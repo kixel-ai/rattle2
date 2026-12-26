@@ -15,6 +15,53 @@ fn joined(axiom: Option<&str>) -> Mode {
     }
 }
 
+/// Runs the step that compares a verdict's axioms with the committed ones, on these files.
+fn compares(committed: Option<&str>, listed: &str) -> Result<(), String> {
+    let plan = plan(&[library("a"), program("b")], &Mode::Linked(foreign()));
+    let step = step(&plan, "b.axioms");
+    let folder = tempfile::tempdir().unwrap();
+    let (ours, theirs) = (folder.path().join("ours"), folder.path().join("theirs"));
+    if let Some(it) = committed {
+        std::fs::write(&ours, it).unwrap();
+    }
+    std::fs::write(&theirs, listed).unwrap();
+    let (program, words) = step.command.split_first().unwrap();
+    let (script, _paths) = words.split_at(words.len() - 2);
+    let mut command = std::process::Command::new(program);
+    let output = command.args(script).args([ours, theirs]).output().unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn only_the_committed_axioms_pass() {
+    let listed = "head\n\naxiom a::f\n    pub fn f();\n";
+    let committed = "head\n\naxiom a::f\n    // Why: it does.\n    pub fn f();\n";
+    // One that has nothing but a reason has no axiom.
+    let reason = "    // Why: it does.\n";
+    for (ours, theirs) in [
+        (committed, listed),
+        (listed, listed),
+        ("", ""),
+        (reason, ""),
+    ] {
+        assert_eq!(compares(Some(ours), theirs), Ok(()));
+    }
+    for (ours, theirs) in [
+        (Some(committed), "head\n"),
+        (Some("head\n"), listed),
+        (None, listed),
+        (None, ""),
+    ] {
+        let said = compares(ours, theirs).unwrap_err();
+        assert!(said.contains("rests on other axioms"), "{said}");
+    }
+    // It says what is new, so that someone can commit that.
+    assert!(compares(None, listed).unwrap_err().contains("> axiom a::f"));
+}
+
 #[test]
 fn a_verdict_takes_only_the_axioms_that_it_was_given() {
     let axioms = |mode: &Mode| {
@@ -196,7 +243,9 @@ fn printing_sees_the_types_of_the_crates_below() {
 fn the_interpreter_sees_only_what_a_function_reaches() {
     let mut plan = Plan::new();
     let mut printing = printing();
-    printing.wanted.interpreted.push("b::m::g_cases".to_owned());
+    let more = "b::m::g_cases".to_owned();
+    printing.wanted.interpreted.push(more.clone());
+    printing.cases.insert(more, file("more"));
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
@@ -211,7 +260,8 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         panic!()
     };
     assert!(steps.iter().map(|it| it.0).eq(ran.iter().map(|it| it.0)));
-    for ((id, step), name) in steps.into_iter().zip(["f_cases", "g_cases"]) {
+    let each = [("f_cases", "cases"), ("g_cases", "more")];
+    for ((id, step), (name, cases)) in steps.into_iter().zip(each) {
         let slice = format!("/proofs/b.{name}.slice");
         let sees: Vec<_> = step.inputs.keys().map(String::as_str).collect();
         let expected = [
@@ -222,6 +272,7 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         ];
         assert_eq!(sees, expected);
         assert_eq!(step.inputs[&slice], From::Step(print));
+        assert_eq!(step.inputs["/proofs/cases.txt"], From::File(file(cases)));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
 }
@@ -457,8 +508,7 @@ fn only_a_count_outlives_its_run() {
     let programs = Programs {
         crate_name: "b".to_owned(),
         programs: ["now", "base"].map(crate::simulate::file).into(),
-        cases: crate::simulate::file("cases"),
-        entries: 2,
+        cases: ["f", "g"].map(crate::simulate::file).into(),
         lacks: vec![1],
     };
     let mut plan = Plan::new();
@@ -477,8 +527,57 @@ fn only_a_count_outlives_its_run() {
         assert_eq!(step.kind.is_reusable(), is_reusable);
         assert!(step.kind.proof().is_none() && step.outputs == [MEASURED]);
         let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
-        assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
+        assert_eq!(
+            inputs,
+            ["/cases/0.txt", "/cases/1.txt", "/programs/0", "/programs/1"]
+        );
     }
+}
+
+/// A library that is below many is planned once. The plan is the same as if it were planned for each, also when a crate of the same
+/// name has other files, uses others or is only tried.
+#[test]
+fn what_was_planned_before_is_planned_the_same() {
+    let mut other = library("b");
+    other.files.insert("src/lib.rt".to_owned(), file("other"));
+    let mut foreign = library("a");
+    foreign.is_foreign = true;
+    let trial = Mode::Trial { only: Vec::new() };
+    let chains = [
+        (vec![library("a"), library("b")], &PROVE),
+        (vec![library("b")], &trial),
+        (vec![library("a"), library("b"), program("c")], &PROVE),
+        (vec![library("b"), library("d")], &PROVE),
+        (vec![library("a"), other, library("d")], &PROVE),
+        (vec![library("a"), library("b")], &Mode::Tests),
+        (vec![foreign, library("b"), program("c")], &PROVE),
+        (vec![library("a"), library("b"), library("d")], &trial),
+        (vec![library("a"), library("b")], &PROVE),
+    ];
+    let (mut kept, mut afresh) = (Plan::new(), Plan::new());
+    for (crates, mode) in chains {
+        for plan in [&mut kept, &mut afresh] {
+            let crates = stacked(&crates);
+            plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
+        }
+        afresh.libraries.clear();
+        assert_eq!(kept.steps, afresh.steps);
+        assert_eq!(kept.exports, afresh.exports);
+        assert_eq!(kept.newest, afresh.newest);
+        let aims = |plan: &Plan| -> Vec<_> {
+            let aims = plan.aims.iter();
+            aims.map(|it| (it.folder.clone(), it.claim.clone(), it.needs.clone()))
+                .collect()
+        };
+        assert_eq!(aims(&kept), aims(&afresh));
+    }
+    // With another logic they are other steps.
+    let mut less = logic();
+    less.crates.pop();
+    let before = kept.steps.len();
+    kept.add(&[library("a")], &PROVE, &less, &tools(), None)
+        .unwrap();
+    assert!(kept.steps.len() > before);
 }
 
 /// So the names for a missed `--only` cost nothing where a proof was, and wait for none where there was none.
@@ -496,4 +595,54 @@ fn bodies_alone_are_those_of_a_proof() {
         );
     }
     assert_eq!(alone.aims()[0].claim, Claim::Unproved);
+}
+
+#[test]
+fn only_the_program_proves_with_its_program_deps() {
+    let root = toml::from_str(include_str!("../../../snek.toml")).unwrap();
+    let entries = [
+        ("record", ""),
+        ("dual", "program-deps = ['record']"),
+        ("consumer", "deps = ['dual']"),
+    ];
+    let entries = entries.map(|(name, text)| (name.to_owned(), toml::from_str(text).unwrap()));
+    let manifest = manifest::Manifest::new(root, entries.into()).unwrap();
+    let mut dual = library("dual");
+    dual.files.insert("src/main.rt".into(), file("main"));
+    dual.of_program.insert("src/main.rt".into());
+    for (root, mode, has_record) in [
+        ("dual", PROVE, true),
+        ("dual", Mode::Tests, false),
+        ("consumer", PROVE, false),
+    ] {
+        let folders = match mode {
+            Mode::Tests => manifest.library_chain(root),
+            _ => manifest.chain(root),
+        }
+        .unwrap();
+        let crates: Vec<_> = folders
+            .iter()
+            .map(|name| match name.as_str() {
+                "dual" => dual.clone(),
+                "consumer" => program(name),
+                _ => library(name),
+            })
+            .collect();
+        let plan = plan(&crates, &mode);
+        for kind in [Kind::Contracts, Kind::Theorem, Kind::Verdict] {
+            let steps = plan
+                .steps()
+                .map(|(_, step)| step)
+                .filter(|it| it.kind == kind);
+            let mut paths = steps
+                .flat_map(|it| it.inputs.keys().chain(&it.outputs))
+                .peekable();
+            assert!(paths.peek().is_some(), "{root} {mode:?} {kind:?}");
+            assert_eq!(
+                paths.any(|path| path.starts_with("/proofs/record.")),
+                has_record,
+                "{root} {mode:?} {kind:?}"
+            );
+        }
+    }
 }

@@ -1,0 +1,937 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_asked(c_first: boundary_tuple_u16_bool, c_second: boundary_tuple_u16_bool, c_ask: Option<&'static boundary_asked_ask>, c_ask_data: Option<&'static boundary_asked_ask_data>) -> boundary_tuple_bool_bool
+    requires { ⊤ }
+{
+    let function = match c_ask { None => missing(), Some(it) => it };
+    let data = c_ask_data;
+    let a2 = &mut |p0: (u16, bool, )| { let given = boundary_asked_ask_call(function, data, lower_boundary_tuple_u16_bool(p0)); given };
+    let given = boundary::aliases::asked(lift_boundary_tuple_u16_bool(c_first), lift_boundary_tuple_u16_bool(c_second), a2);
+    lower_boundary_tuple_bool_bool(given)
+}
+
+pub unsafe fn boundary_mask(c_column: boundary::Column) -> u8
+    requires { ⊤ }
+{
+    let given = boundary::mask(c_column);
+    given
+}
+
+pub unsafe fn boundary_remaining(c_now: u64, c_start: u64, c_timeout: u64) -> u64
+    requires { ⊤ }
+{
+    let given = boundary::remaining(c_now, c_start, c_timeout);
+    given
+}
+
+pub unsafe fn boundary_count_if(c_bytes: boundary_Bytes_ref, c_test: Option<&'static boundary_count_if_test>, c_test_data: Option<&'static boundary_count_if_test_data>, c_status: Option<&mut i32>) -> usize
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let function = match c_test { None => missing(), Some(it) => it };
+    let data = c_test_data;
+    let a1 = &mut |p0: u8| { let given = boundary_count_if_test_call(function, data, p0); given };
+    let given = boundary::count_if(a0.get(), a1);
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_deposit(c_amount: u64) -> u64
+    requires { ⊤ }
+{
+    let given = boundary::deposit(c_amount);
+    given
+}
+
+pub unsafe fn boundary_first_digit(c_text: boundary_String_ref, c_status: Option<&mut i32>) -> boundary_option_u32
+    requires { ⊤ }
+{
+    if c_text.lent.is_none() { missing() }
+    let a0 = match c_text.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_option_u32::None;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::first_digit(a0.get());
+    a0.end();
+    lower_boundary_option_u32(given)
+}
+
+pub unsafe fn boundary_reverse(c_bytes: boundary_Bytes_mut, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    };
+    let mut a0 = a0;
+    let given = boundary::reverse(a0.get_mut());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_operators(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::operators(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_vectors(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::vectors(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_zoo(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::zoo(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_levels(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::levels(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_halvings(c_number: u64) -> u32
+    requires { ⊤ }
+{
+    let given = boundary::aliases::halvings(c_number);
+    given
+}
+
+pub unsafe fn boundary_logged(c_log: Option<&boundary_Journal>, c_line: boundary_Bytes_ref, c_ports: Option<&boundary_Vec_tuple_u16_bool>, c_status: Option<&mut i32>) -> usize
+    requires { ⊤ }
+{
+    let a0 = match c_log { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    if c_line.lent.is_none() { missing() }
+    let a1 = match c_line.lent.begin() {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let a2 = match c_ports { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a1.end();
+            a0.undo();
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let a2 = a2.into_value();
+    let given = boundary::aliases::logged(a0.get_mut(), a1.get(), a2);
+    call::put_back(a0);
+    a1.end();
+    given
+}
+
+pub unsafe fn boundary_opened(c_route: Option<&boundary_Route>, c_least: u16, c_out: &mut Slot<Option<boundary_Route>>, c_err: &mut Slot<boundary_tuple_u16_bool>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    let a0 = match c_route { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::aliases::opened(a0, c_least);
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(boundary_Route { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_boundary_tuple_u16_bool(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn boundary_count_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::count_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_deposit_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::deposit_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_digit_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::digit_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_mask_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::mask_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_remaining_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::remaining_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_reverse_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::reverse_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_after(c_acks: boundary_Vec_Acked_ref, c_count: usize, c_status: Option<&mut i32>) -> boundary_Vec_Acked_ref
+    requires { ⊤ }
+{
+    if c_acks.lent.is_none() { missing() }
+    let a0 = match c_acks.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Vec_Acked_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (a0, lent) = a0.lend(move |it| boundary::crossing::after(it, c_count));
+    a0.end();
+    boundary_Vec_Acked_ref { lent: lent }
+}
+
+pub unsafe fn boundary_crossing_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::crossing::crossing_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_cut(c_bytes: Option<&boundary_Bytes>, c_at: usize, c_status: Option<&mut i32>) -> Option<boundary_Bytes>
+    requires { ⊤ }
+{
+    let a0 = match c_bytes { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let given = boundary::crossing::cut(a0.get_mut(), c_at);
+    call::put_back(a0);
+    match given { None => None, Some(it) => Some(boundary_Bytes { handle: call::handle(it) }) }
+}
+
+pub unsafe fn boundary_decode(c_bytes: boundary_Bytes_ref, c_out: &mut Slot<boundary_Signal>, c_err: &mut Slot<boundary_Refused>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::crossing::decode(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(lower_boundary_Signal(r0));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_boundary_Refused(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn boundary_encode(c_signal: boundary_Signal, c_out_: Option<&boundary_Bytes>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let a1 = match c_out_ { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut a1 = a1.own();
+    let given = boundary::crossing::encode(lift_boundary_Signal(c_signal), a1.get_mut());
+    call::put_back(a1);
+    given
+}
+
+pub unsafe fn boundary_extended(c_first: Option<&boundary_Bytes>, c_second: boundary_Bytes_ref, c_status: Option<&mut i32>) -> Option<boundary_Bytes>
+    requires { ⊤ }
+{
+    let a0 = match c_first { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    if c_second.lent.is_none() { missing() }
+    let a1 = match c_second.lent.begin() {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let a0 = a0.into_value();
+    let given = boundary::crossing::extended(a0, a1.get());
+    a1.end();
+    Some(boundary_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_halve(c_acks: Option<&boundary_Vec_Acked>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let a0 = match c_acks { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let given = boundary::crossing::halve(a0.get_mut());
+    call::put_back(a0);
+    given
+}
+
+pub unsafe fn boundary_swapped(c_it: boundary_Only) -> boundary_Only
+    requires { ⊤ }
+{
+    let given = boundary::crossing::swapped(lift_boundary_Only(c_it));
+    lower_boundary_Only(given)
+}
+
+pub unsafe fn boundary_turned(c_event: Option<&boundary_Event>, c_status: Option<&mut i32>) -> Option<boundary_Event>
+    requires { ⊤ }
+{
+    let a0 = match c_event { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::crossing::turned(a0);
+    Some(boundary_Event { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_unused(c_acks: boundary_Vec_Acked_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_acks.lent.is_none() { missing() }
+    let a0 = match c_acks.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::crossing::unused(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_weight(c_event: Option<&boundary_Event>, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    let a0 = match c_event { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::crossing::weight(a0);
+    given
+}
+
+pub unsafe fn boundary_hash(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::owned::hash(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_joined(c_first: Option<&boundary_Journal>, c_second: &mut boundary_Journal_ref, c_status: Option<&mut i32>) -> Option<boundary_Journal>
+    requires { ⊤ }
+{
+    let a0 = match c_first { None => None, Some(it) => Some(match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a1 = if c_second.lent.is_none() { None } else { Some(match c_second.lent.pass() {
+        Err(why) => {
+            if let Some(it) = a0 { it.undo(); }
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+    let given = boundary::owned::joined(a0, match &a1 { None => None, Some(it) => Some(it.get()) });
+    if let Some(it) = a1 { it.end(); }
+    Some(boundary_Journal { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_owned_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::owned::owned_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_bag() -> Option<boundary_Bag>
+    requires { ⊤ }
+{
+    let given = boundary::parcels::bag();
+    Some(boundary_Bag { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_last(c_bag: &mut boundary_Bag_ref, c_status: Option<&mut i32>) -> boundary_Bytes_ref
+    requires { ⊤ }
+{
+    if c_bag.lent.is_none() { missing() }
+    let a0 = match c_bag.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (a0, lent) = a0.lend(move |it| match boundary::parcels::last(it) {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    a0.end();
+    if !is_some { return boundary_Bytes_ref { lent: Borrow::none() }; }
+    boundary_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn boundary_latest(c_stamps: boundary_Vec_Stamp_ref, c_out: &mut Slot<u32>, c_err: &mut Slot<boundary_Fault>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    if c_stamps.lent.is_none() { missing() }
+    let a0 = match c_stamps.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::parcels::latest(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(r0);
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_boundary_Fault(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn boundary_paid(c_stamp: boundary_Stamp, c_days: u32) -> boundary_Stamp
+    requires { ⊤ }
+{
+    let given = boundary::parcels::paid(lift_boundary_Stamp(c_stamp), c_days);
+    lower_boundary_Stamp(given)
+}
+
+pub unsafe fn boundary_parcels_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::parcels::parcels_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_price(c_weight: parcel::Weight) -> u16
+    requires { ⊤ }
+{
+    let given = boundary::parcels::price(c_weight);
+    given
+}
+
+pub unsafe fn boundary_put(c_bag: Option<&boundary_Bag>, c_thing: boundary_Bytes_ref, c_status: Option<&mut i32>) -> usize
+    requires { ⊤ }
+{
+    let a0 = match c_bag { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    if c_thing.lent.is_none() { missing() }
+    let a1 = match c_thing.lent.begin() {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let mut a0 = a0.own();
+    let given = boundary::parcels::put(a0.get_mut(), a1.get());
+    call::put_back(a0);
+    a1.end();
+    given
+}
+
+pub unsafe fn boundary_weighed(c_grams: u16, c_out: &mut Slot<parcel::Weight>, c_err: &mut Slot<boundary_Fault>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    let given = boundary::parcels::weighed(c_grams);
+    match given {
+        Ok(r0) => {
+            c_out.put(r0);
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_boundary_Fault(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn boundary_add_sample(c_samples: Option<&boundary_Vec_Sample>, c_sample: boundary_Sample, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let a0 = match c_samples { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let given = boundary::values::add_sample(a0.get_mut(), lift_boundary_Sample(c_sample));
+    call::put_back(a0);
+    given
+}
+
+pub unsafe fn boundary_chosen(c_samples: Option<&boundary_Vec_Sample>, c_choose: Option<&'static boundary_chosen_choose>, c_choose_data: Option<&'static boundary_chosen_choose_data>, c_status: Option<&mut i32>) -> Option<boundary_Vec_Sample>
+    requires { ⊤ }
+{
+    let a0 = match c_samples { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let function = match c_choose { None => missing(), Some(it) => it };
+    let data = c_choose_data;
+    let a1 = &mut |p0: boundary::values::Sample, p1: (u8, [u8; 2], )| { let given = boundary_chosen_choose_call(function, data, lower_boundary_Sample(p0), lower_boundary_tuple_u8_array_u8_2(p1)); lift_boundary_option_Sample(given) };
+    let given = boundary::values::chosen(a0, a1);
+    Some(boundary_Vec_Sample { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_coded(c_bytes: boundary_Bytes_ref, c_key: boundary_array_u8_4, c_room: usize, c_out0: &mut Slot<u32>, c_out1: &mut Slot<Option<boundary_Bytes>>, c_out2: &mut Slot<boundary_result_usize_usize>, c_status: Option<&mut i32>)
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::coded(a0.get(), lift_boundary_array_u8_4(c_key), c_room);
+    a0.end();
+    let (r0, r1, r2,) = given;
+            c_out0.put(r0);
+            c_out1.put(Some(boundary_Bytes { handle: call::handle(r1) }));
+            c_out2.put(lower_boundary_result_usize_usize(r2));
+}
+
+pub unsafe fn boundary_last_shelf(c_shelves: Option<&boundary_Vec_Shelf>, c_status: Option<&mut i32>) -> Option<boundary_Shelf>
+    requires { ⊤ }
+{
+    let a0 = match c_shelves { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::values::last_shelf(a0);
+    match given { None => None, Some(it) => Some(boundary_Shelf { handle: call::handle(it) }) }
+}
+
+pub unsafe fn boundary_piped(c_bytes: boundary_Bytes_ref, c_pipe: Option<&'static boundary_piped_pipe>, c_pipe_data: Option<&'static boundary_piped_pipe_data>, c_status: Option<&mut i32>) -> Option<boundary_Bytes>
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let function = match c_pipe { None => missing(), Some(it) => it };
+    let data = c_pipe_data;
+    let a1 = &mut |p0: std::vec::Vec<u8>| { let given = boundary_piped_pipe_call(function, data, boundary_Bytes { handle: call::handle(p0) }); match given { None => missing(), Some(it) => { let boundary_Bytes { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } } };
+    let given = boundary::values::piped(a0.get(), a1);
+    a0.end();
+    Some(boundary_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_repeat(c_text: Option<&boundary_String>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let a0 = match c_text { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let given = boundary::values::repeat(a0.get_mut());
+    call::put_back(a0);
+    given
+}
+
+pub unsafe fn boundary_samples_number(c_samples: boundary_Vec_Sample_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_samples.lent.is_none() { missing() }
+    let a0 = match c_samples.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::samples_number(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_scaled(c_it: boundary_Scale) -> boundary_Scale
+    requires { ⊤ }
+{
+    let given = boundary::values::scaled(lift_boundary_Scale(c_it));
+    lower_boundary_Scale(given)
+}
+
+pub unsafe fn boundary_sent(c_message: Option<&boundary_Message>, c_send: Option<&'static boundary_sent_send>, c_send_data: Option<&'static boundary_sent_send_data>, c_status: Option<&mut i32>) -> Option<boundary_Message>
+    requires { ⊤ }
+{
+    let a0 = match c_message { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let function = match c_send { None => missing(), Some(it) => it };
+    let data = c_send_data;
+    let a1 = &|p0: boundary::values::Message, p1: boundary::Column| { let mut ok: Option<boundary_Message> = None; let mut err: Option<boundary_String> = None; if boundary_sent_send_call(function, data, boundary_Message { handle: call::handle(p0) }, p1, &mut ok, &mut err) { match err { None => {}, Some(it) => { let boundary_String { handle } = it; ffi_free::free(handle); } } Ok(match ok { None => missing(), Some(it) => { let boundary_Message { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } }) } else { match ok { None => {}, Some(it) => { let boundary_Message { handle } = it; ffi_free::free(handle); } } Err(match err { None => missing(), Some(it) => { let boundary_String { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } }) } };
+    let given = boundary::values::sent(a0, a1);
+    Some(boundary_Message { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_sentence(c_words: Option<&boundary_Vec_String>, c_status: Option<&mut i32>) -> Option<boundary_String>
+    requires { ⊤ }
+{
+    let a0 = match c_words { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::values::sentence(a0);
+    Some(boundary_String { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_shelves(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> Option<boundary_Vec_Shelf>
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::shelves(a0.get());
+    a0.end();
+    Some(boundary_Vec_Shelf { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_turn(c_kind: Option<&boundary_Kind>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let a0 = match c_kind { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut a0 = a0.own();
+    let given = boundary::values::turn(a0.get_mut());
+    call::put_back(a0);
+    given
+}
+
+pub unsafe fn boundary_values_cases(c_bytes: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::values_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_widest(c_all: Option<&boundary_Vec_Wide>, c_status: Option<&mut i32>) -> boundary_option_Wide
+    requires { ⊤ }
+{
+    let a0 = match c_all { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_option_Wide::None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::values::widest(a0);
+    lower_boundary_option_Wide(given)
+}
+
+pub unsafe fn boundary_words(c_text: boundary_String_ref, c_status: Option<&mut i32>) -> Option<boundary_Vec_String>
+    requires { ⊤ }
+{
+    if c_text.lent.is_none() { missing() }
+    let a0 = match c_text.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::words(a0.get());
+    a0.end();
+    Some(boundary_Vec_String { handle: call::handle(given) })
+}
+

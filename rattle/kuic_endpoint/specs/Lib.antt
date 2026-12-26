@@ -1,0 +1,44 @@
+-- What leads to a connection, and what a toy seals and signs.
+mod specs where
+
+use Rattle.kuic_provider.specs as provider
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_endpoint.types use secret-Secret as Secret
+from Rattle.kuic_tables.specs.Routes use at, first_in, held_by
+from Rattle.kuic_tables.specs.Members use Reaches, owner_at
+from Rattle.kuic_tables.types use members-Members as Members, routes-Routes as Routes
+from native.List use replicate, take
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from std.List use List, ◌++◌
+
+abbrev pub padding : List ℕ
+padding = replicate 32 7
+
+abbrev pub sealed : Secret → (nonce plain : List ℕ) → List ℕ
+sealed Secret.Toy nonce plain = plain ++ nonce
+sealed (Secret.Foreign id) nonce plain = provider.sealed id nonce plain
+
+abbrev pub signature : Secret → (text : List ℕ) → List ℕ
+signature Secret.Toy text = take 32 (text ++ padding)
+signature (Secret.Foreign id) text = provider.signature id text
+
+-- Whom a name leads to: an attempt, a connection or another path of one, by its number.
+abbrev pub to : Routes → (name : List ℕ) → Option ℕ
+to routes name = at routes.names name
+
+abbrev pub LeadsTo : Routes → (owner : ℕ) → Type 0
+LeadsTo routes owner = (name : List ℕ) × (to routes name ≡ some owner)
+
+mod _ {T : Type 0} where
+  -- Some name leads to this path of this connection.
+  abbrev pub Leads : Members T → (id path : ℕ) → Type 0
+  Leads members id path = Reaches members.routes.names members.paths id path
+
+  abbrev pub name_in : Members T → (number : ℕ) → Option ℕ → Option (List ℕ)
+  name_in _ _ none = none
+  name_in members number (some owner) = first_in number (held_by members.routes.owners owner)
+
+  -- What the ID of this number of a connection's path is, as a name.
+  abbrev pub name_of : Members T → (id path number : ℕ) → Option (List ℕ)
+  name_of members id path number = name_in members number (owner_at members.connections id path)

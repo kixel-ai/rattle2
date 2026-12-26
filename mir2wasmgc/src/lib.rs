@@ -1,5 +1,4 @@
-//! Writes WebAssembly that uses the engine's garbage collector, from the MIR of a crate that Rattle proved. It is a prototype, to
-//! measure beside `mir2js` and the `wasm32` of `mir2rs`.
+//! Writes WebAssembly with garbage collection from the MIR of a crate that Rattle proved.
 //!
 //! Rattle's proof is of the MIR. That this crate translates it right is only tested, against Rattle's own interpreter.
 //!
@@ -20,6 +19,9 @@ mod ir;
 mod memory;
 mod module;
 mod ops;
+mod package;
 mod shape;
+mod typescript;
 
 pub use config::{Options, Source, describe, generate, translate};
+pub use package::package;

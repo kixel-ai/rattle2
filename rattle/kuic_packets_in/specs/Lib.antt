@@ -19,5 +19,5 @@ pub from Once use Gives, Remembers, Runs, TakesNew, Went, is_gone, times
 pub from Open {𝓁} use Comes, Judged, State, rules, state
 pub from Shown use Refuses, Turns, shown
 pub from Rattle.kuic_base.specs.Sets use covers
-pub from Rattle.kuic_base.specs.Varints use ReadsVarint
+pub from Rattle.kuic_varint.specs.Varints use ReadsVarint
 pub from Rattle.kuic_frame.specs use Reads, varint

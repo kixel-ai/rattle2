@@ -2,13 +2,14 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
+use kuic_fields::PathId;
 use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose};
 use kuic_packet::SpaceId;
 use kuic_paths::Path;
 use kuic_spaces::PacketSpaces;
 use kuic_timing::stats::FrameStats;
 
-use crate::acks::{Room, write_acks};
+use crate::acks::{Room, Subject, write_acks};
 use crate::crypto::{unacked, write_again};
 
 /// A close frame starts only in a packet with this much room, which holds one without a reason.
@@ -51,12 +52,12 @@ pub struct Farewell<'a> {
 /// Fills a packet that ends the connection: ACKs, as the peer may have had no other, and the close, if that still fits.
 ///
 /// Nothing is marked as sent, so that another one has it all again.
-pub fn write_close<C: Controller>(path: &Path<C>, packets: &PacketSpaces, space: SpaceId, farewell: Farewell<'_>, now: Instant, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+pub fn write_close<C: Controller>(path: &Path<C>, id: PathId, packets: &PacketSpaces, space: SpaceId, farewell: Farewell<'_>, now: Instant, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
     ensures { specs.Stays end out.old out.new }
 {
     if let Some(numbers) = path.spaces.get(space) {
         let room = Room { end: end.saturating_sub(CLOSE_ROOM), reserve: 0, trim: false };
-        if write_acks(numbers, path.receiving_ecn, None, now, room, out).is_some() {
+        if write_acks(Subject::new(id, space, numbers, path.receiving_ecn), None, now, room, out).is_some() {
             stats.acks = stats.acks.saturating_add(1);
         }
     }

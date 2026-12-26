@@ -1,8 +1,10 @@
 -- What follows from the specs.
 mod Lemmas {𝓁} where
 
+pub mod Books
 pub mod Dated
 pub mod Lasts
+pub mod Ledger
 pub mod Numbers
 pub mod Once
 pub mod Watched

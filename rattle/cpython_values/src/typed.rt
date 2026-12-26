@@ -1,0 +1,41 @@
+//! Functions of CPython's whose own types can't say all: when they fail, or whose lifetime a result has. A model can't have a lifetime,
+//! so `cpython_raw` declares these without one or without the token, and nothing but this module calls them.
+
+use cpython_raw::{
+    Object, PyErr_Occurred, PyLong_AsUnsignedLongLong, PyTuple_GetItem, Python, Raised, mir2llvm_py_text,
+};
+
+/// The exception that is set, after a function that says by nothing else that it set one.
+pub fn raised(python: Python<'_>) -> Option<Raised> {
+    match PyErr_Occurred(python) {
+        // SAFETY: this is it.
+        Some(_) => Some(unsafe { Raised::seen() }),
+        None => None,
+    }
+}
+
+/// The number of an `int` that isn't negative, unless that has more than 64 bits. For anything else CPython sets an exception.
+pub fn unsigned(python: Python<'_>, object: &Object) -> Result<u64, Raised> {
+    let number = PyLong_AsUnsignedLongLong(python, object);
+    if number == 0xffff_ffff_ffff_ffff {
+        if let Some(raised) = raised(python) {
+            return Err(raised);
+        }
+    }
+    Ok(number)
+}
+
+/// The text of a `str`, which that keeps as UTF-8 for as long as it lives. Of any other object, and of half of a surrogate pair, there
+/// is none, and an exception is set.
+#[inline]
+pub fn text<'a>(_python: Python<'_>, object: &'a Object) -> Option<&'a [u8]> {
+    // SAFETY: the token says that this thread is attached, and the slice has the lifetime of the object.
+    unsafe { mir2llvm_py_text(object) }
+}
+
+/// An item of a tuple, which never changes once others have it. So it keeps each for as long as it lives.
+#[inline]
+pub fn tuple_item<'a>(_python: Python<'_>, tuple: &'a Object, at: isize) -> Option<&'a Object> {
+    // SAFETY: as above.
+    unsafe { PyTuple_GetItem(tuple, at) }
+}

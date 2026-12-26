@@ -1,16 +1,21 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
+use crate::measure_core::go;
 use crate::repo::Tree;
-use crate::store::Store;
-use crate::{Host, drive, rs};
+#[cfg(feature = "rs")]
+use crate::rs;
+use crate::store::{Store, Trust};
+use crate::{Host, drive};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
 use snek::Digest;
+use snek::answers;
 use snek::bench::{self, Cost, Measured, Programs};
+use snek::cases;
 use snek::manifest::name_of;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
-use snek::session::{Found, Outputs, Policy, Session, State};
+use snek::session::Found;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
@@ -106,7 +111,8 @@ pub struct Report {
 struct Program {
     folder: String,
     entries: Vec<String>,
-    cases: Digest,
+    /// The inputs of each.
+    cases: Vec<Digest>,
     /// What the driver prints for each entry, from the interpreter's answers.
     totals: Vec<u64>,
     /// How Rattle built it here.
@@ -144,7 +150,8 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
             wanted.push((folder, entries));
         } else if !words.crates.is_empty() {
             bail!(
-                "rattle/{folder}/snek.toml has nothing `interpreted`, so there is nothing to run"
+                "{}/snek.toml has nothing `interpreted`, so there is nothing to run",
+                host.repo.path(&folder)
             );
         }
     }
@@ -187,27 +194,30 @@ fn entry(folder: &str) -> String {
 }
 
 fn program(host: &Host, folder: &str, native: Digest) -> Result<Program> {
-    let mir = host.repo.root.join("rattle").join(folder).join("mir");
-    let read = |file: &str| {
-        let path = mir.join(file);
-        fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))
-    };
     let rs = host.manifest.rs(folder).context("it is a program")?;
-    let cases = read("cases.txt")?;
-    let mut totals = Vec::new();
+    let recorded = host.repo.cases(folder)?;
+    let (mut cases, mut totals) = (Vec::new(), Vec::new());
     for path in &rs.interpreted {
-        let file = format!("{}.txt", name_of(&path.replace("::", "/")));
-        let answers = read(&file)?;
-        ensure!(
-            answers.lines().count() == cases.lines().count(),
-            "rattle/{folder}/mir/{file} hasn't an answer for each input"
+        let function = answers::short(path);
+        let own = recorded.iter().filter(|it| it.function == function);
+        let answers: Option<Vec<_>> = own.map(|it| it.answer.clone()).collect();
+        let answers = answers.filter(|it| !it.is_empty());
+        let answers = answers.with_context(|| {
+            format!(
+                "{} hasn't an answer for each input of {function}",
+                host.repo.path(folder)
+            )
+        })?;
+        totals.push(bench::total(&answers.join("\n"))?);
+        cases.push(
+            host.store
+                .add_bytes(cases::inputs(&recorded, function).as_bytes())?,
         );
-        totals.push(bench::total(&answers)?);
     }
     Ok(Program {
         folder: folder.to_owned(),
         entries: rs.interpreted.clone(),
-        cases: host.store.add_bytes(cases.as_bytes())?,
+        cases,
         totals,
         native,
         other: None,
@@ -236,7 +246,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
             .context("it has no src/main.rt")?;
         let source = fs::read_to_string(host.store.file(*main)?)?;
         let source = bench::driver(&source, name_of(folder), entries)
-            .with_context(|| format!("can't measure rattle/{folder}"))?;
+            .with_context(|| format!("can't measure {}", host.repo.path(folder)))?;
         *main = host.store.add_bytes(source.as_bytes())?;
         let mut add = |mode| plan.add(&crates, &mode, &host.logic, &host.tools, None);
         add(Mode::Unproved)?;
@@ -265,45 +275,9 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
         .context("a step that passed has an output")
 }
 
-/// Runs all steps, and gives what each made, or fails with what the first that failed says.
-pub fn go(
-    host: &Host,
-    plan: &Plan,
-    jobs: usize,
-    folders: &BTreeMap<String, String>,
-) -> Result<BTreeMap<StepId, Outputs>> {
-    let mut session = Session::new(plan, host.toolchain.clone(), Policy::Reuse, jobs);
-    let printed = drive::run(
-        &mut session,
-        &host.repo,
-        &host.store,
-        &host.sandbox,
-        folders,
-    );
-    let mut made = BTreeMap::new();
-    for (id, step) in plan.steps() {
-        match session.state(id) {
-            State::Reused(it) | State::Passed(it) => {
-                made.insert(id, it.clone());
-            }
-            State::Refused => {
-                let text = printed
-                    .texts
-                    .get(&id)
-                    .map(String::as_str)
-                    .unwrap_or_default();
-                bail!("{} failed:\n{}", step.name(), text.trim_end());
-            }
-            State::Broken(why) => bail!("{} didn't run: {why}", step.name()),
-            _ => {}
-        }
-    }
-    Ok(made)
-}
-
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.
 fn at_base(tree: &Tree, store: &Store, programs: &mut [Program]) -> Result<()> {
-    let host = Host::at(tree.repo())?;
+    let host = Host::at(tree.repo()?)?;
     let mut shared = Vec::new();
     let mut wanted = Wanted::new();
     for it in programs {
@@ -383,32 +357,40 @@ fn at_once<T: Sync, U: Send>(all: &[T], act: impl Fn(&T) -> Result<U> + Sync) ->
 
 /// Compiles the Rust that `snek rs` makes of this function.
 fn compile(store: &Store, rustc: &str, mir: Digest, entry: &str) -> Result<Digest> {
-    const PROGRAM: &str = "program";
-    let mir = fs::read(store.file(mir)?)?;
-    let files = rs::program(&mir, entry).with_context(|| format!("can't translate {entry}"))?;
-    let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
-    let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
-    let key = Digest::of_parts(key.map(str::as_bytes));
-    if let Found::Whole(it) = store.look(key)
-        && let Some(digest) = it.get(PROGRAM)
+    #[cfg(feature = "rs")]
     {
-        return Ok(*digest);
+        const PROGRAM: &str = "program";
+        let mir = fs::read(store.file(mir)?)?;
+        let files = rs::program(&mir, entry).with_context(|| format!("can't translate {entry}"))?;
+        let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
+        let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
+        let key = Digest::of_parts(key.map(str::as_bytes));
+        if let Found::Whole(it) = store.look(key, Trust::Bytes)
+            && let Some(digest) = it.get(PROGRAM)
+        {
+            return Ok(*digest);
+        }
+        let folder = tempfile::tempdir()?;
+        for (name, text) in &files {
+            fs::write(folder.path().join(name), text)?;
+        }
+        let mut command = Command::new("rustc");
+        command.args(FLAGS).args(["-o", PROGRAM, "main.rs"]);
+        crate::repo::output(command.current_dir(folder.path()))
+            .with_context(|| format!("can't compile the Rust of {entry}"))?;
+        let digest = store.add_bytes(&fs::read(folder.path().join(PROGRAM))?)?;
+        store.keep(
+            key,
+            &format!("{entry}.rustc"),
+            &[(PROGRAM.to_owned(), digest)].into(),
+        )?;
+        Ok(digest)
     }
-    let folder = tempfile::tempdir()?;
-    for (name, text) in &files {
-        fs::write(folder.path().join(name), text)?;
+    #[cfg(not(feature = "rs"))]
+    {
+        let _ = (store, rustc, mir, entry);
+        bail!("snek was built without the rs feature, so benchmarking is unavailable")
     }
-    let mut command = Command::new("rustc");
-    command.args(FLAGS).args(["-o", PROGRAM, "main.rs"]);
-    crate::repo::output(command.current_dir(folder.path()))
-        .with_context(|| format!("can't compile the Rust of {entry}"))?;
-    let digest = store.add_bytes(&fs::read(folder.path().join(PROGRAM))?)?;
-    store.keep(
-        key,
-        &format!("{entry}.rustc"),
-        &[(PROGRAM.to_owned(), digest)].into(),
-    )?;
-    Ok(digest)
 }
 
 /// Of each program, what each entry costs in its native build and in the other one.
@@ -424,8 +406,7 @@ fn measure(
         let of = |programs| Programs {
             crate_name: name_of(&it.folder).to_owned(),
             programs,
-            cases: it.cases,
-            entries: it.entries.len(),
+            cases: it.cases.clone(),
             lacks: it.other.iter().flat_map(Other::lacks).collect(),
         };
         let builds = own.into_iter().chain(other);
@@ -481,7 +462,7 @@ fn report(
             let total = program.totals.get(index);
             ensure!(
                 total == Some(&own.total),
-                "Rattle's own binary gives other answers for {path} than its interpreter, which `just mir {}` asks again",
+                "Rattle's own binary gives other answers for {path} than its interpreter, which `snek prove --write {}` asks again",
                 name_of(&program.folder)
             );
             let other = program.other.as_ref();

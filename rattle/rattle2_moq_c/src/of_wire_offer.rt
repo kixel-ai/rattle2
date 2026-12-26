@@ -1,0 +1,224 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_wire_Offer_free(c_self: Option<rattle2_moq_wire_Offer>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_wire_Offer { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_debug(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_from_fields(c_path: Option<&rattle2_moq_Vec_wire_RouteHop>, c_draining: bool, c_priority: i8, c_cost: u64, c_marked: bool, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_Offer>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_path ≡ None) }
+{
+    let a0 = match c_path { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = moq_wire::messages::Offer { path: a0, draining: c_draining, priority: c_priority, cost: c_cost, marked: c_marked };
+    Some(rattle2_moq_wire_Offer { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_get_path(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> rattle2_moq_Vec_wire_RouteHop_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.path.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_Vec_wire_RouteHop_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    rattle2_moq_Vec_wire_RouteHop_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_get_draining(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().draining.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_get_priority(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> i8
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().priority.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_get_cost(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().cost.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_get_marked(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().marked.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_into_fields(c_self: Option<&rattle2_moq_wire_Offer>, c_out0: &mut Slot<Option<rattle2_moq_Vec_wire_RouteHop>>, c_out1: &mut Slot<bool>, c_out2: &mut Slot<i8>, c_out3: &mut Slot<u64>, c_out4: &mut Slot<bool>, c_status: Option<&mut i32>)
+    requires { c_out4.old ≡ None }
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::messages::Offer { path: f0, draining: f1, priority: f2, cost: f3, marked: f4 } = own; (f0, f1, f2, f3, f4,) };
+    let (r0, r1, r2, r3, r4,) = given;
+            c_out0.put(Some(rattle2_moq_Vec_wire_RouteHop { handle: call::handle(r0) }));
+            c_out1.put(r1);
+            c_out2.put(r2);
+            c_out3.put(r3);
+            c_out4.put(r4);
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_clone(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_Offer>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(rattle2_moq_wire_Offer { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_eq(c_self: &mut rattle2_moq_wire_Offer_ref, c_other: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Offer_hash(c_self: &mut rattle2_moq_wire_Offer_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

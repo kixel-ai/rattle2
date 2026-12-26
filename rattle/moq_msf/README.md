@@ -21,7 +21,7 @@ A broadcast lists its tracks in a catalog, as JSON. [`moq_msf`](.) ports what mo
 
 **Not proven, only tested:** which reason a refusal gives, which namespaces lead somewhere and where, which names are reserved, versions, durations and frame rates that are floats, where an audio track's numbers come from, and that `list` refuses only what it must.
 
-**It does the same as moq's own crates**, by [`just parity moq_msf`](../../parity/msf/src): on 4 million random inputs of each of three kinds, and on 32 MiB of init data and a byte more. [1,481 inputs](moq.txt) are recorded, where Rattle's interpreter and our Rust give the same answers.
+**It does the same as moq's own crates**, by [`just parity moq_msf`](../../parity/msf/src): on 4 million random inputs of each of three kinds, and on 32 MiB of init data and a byte more. 1,481 inputs are recorded, where Rattle's interpreter and our Rust give the same answers.
 
 What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is read, whether a codec's text is valid, and what an init segment says.
 

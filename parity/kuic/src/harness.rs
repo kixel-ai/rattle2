@@ -44,11 +44,9 @@ fn record(scripts: &[Script]) {
     inputs.extend((0..400).map(|_| input(&mut random, 120)));
     inputs.extend((0..20).map(|_| input(&mut random, 900)));
     for bytes in inputs {
-        let answers: Vec<String> = scripts
-            .iter()
-            .map(|it| (it.kuic)(&bytes).to_string())
-            .collect();
-        println!("{} {}", hex(&bytes), answers.join(" "));
+        for it in scripts {
+            println!("{}_cases {} {}", it.name, hex(&bytes), (it.kuic)(&bytes));
+        }
     }
 }
 

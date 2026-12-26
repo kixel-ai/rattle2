@@ -1,0 +1,30 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Address_is_none(c_self: boundary::owned::Address) -> bool
+    requires { ⊤ }
+{
+    let own = c_self;
+    let given = boundary::owned::Address::is_none(&own);
+    given
+}
+
+pub unsafe fn boundary_Address_none() -> boundary::owned::Address
+    requires { ⊤ }
+{
+    let given = boundary::owned::Address::none();
+    given
+}
+

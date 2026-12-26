@@ -14,18 +14,8 @@ mod test;
 
 /// The library that the build of each generated crate translates with. Its runtime is tested by itself too.
 pub const TRANSLATOR: &str = "mir2rs";
-
-/// What the tests of `mir2rs` itself read of the crates.
-const READ_BY_TRANSLATOR: [&str; 8] = [
-    "rattle/boundary/mir/rpkg.sha256",
-    "rattle/boundary/snek.toml",
-    "rattle/loudness/mir/rpkg.sha256",
-    "rattle/loudness/snek.toml",
-    "rattle/rbsp/mir/rpkg.sha256",
-    "rattle/rbsp/snek.toml",
-    "rattle/slab/mir/rpkg.sha256",
-    "rattle/slab/snek.toml",
-];
+/// The zero-dependency crate whose tests exercise translated runtime support.
+pub const RUNTIME: &str = "mir2rs-rt";
 
 /// What `cargo metadata` prints.
 #[derive(Debug, Deserialize)]
@@ -42,6 +32,23 @@ struct Package {
     name: String,
     version: String,
     manifest_path: String,
+    metadata: Option<PackageMetadata>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PackageMetadata {
+    #[serde(default)]
+    snek: SnekMetadata,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SnekMetadata {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    targets: Vec<String>,
+    #[serde(default)]
+    inputs: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -79,6 +86,7 @@ pub struct Workspace {
     specs: BTreeMap<String, String>,
     /// The folder of each member in the checkout.
     folders: BTreeMap<String, String>,
+    metadata: BTreeMap<String, SnekMetadata>,
     /// The files that Git knows or would add.
     files: BTreeSet<String>,
     /// The folder in rattle/ of each generated crate.
@@ -105,7 +113,8 @@ impl Workspace {
     ) -> Result<Self, Error> {
         let member_ids: BTreeSet<_> = metadata.workspace_members.into_iter().collect();
         let (mut names, mut members) = (BTreeMap::new(), BTreeMap::new());
-        let (mut specs, mut folders) = (BTreeMap::new(), BTreeMap::new());
+        let (mut specs, mut folders, mut package_metadata) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         for it in metadata.packages {
             if member_ids.contains(&it.id) {
                 let folder = it
@@ -121,6 +130,7 @@ impl Workspace {
                 folders.insert(it.name.clone(), folder.to_owned());
                 specs.insert(it.name.clone(), format!("{}@{}", it.name, it.version));
                 members.insert(it.name.clone(), it.id.clone());
+                package_metadata.insert(it.name.clone(), it.metadata.unwrap_or_default().snek);
             }
             names.insert(it.id, it.name);
         }
@@ -134,7 +144,7 @@ impl Workspace {
                     name.to_owned(),
                     recorded.map_err(|it| Error(format!("{it}")))?,
                 );
-                programs.insert(name.to_owned(), format!("rattle/{folder}"));
+                programs.insert(name.to_owned(), manifest.path(folder));
             }
         }
         Ok(Workspace {
@@ -143,6 +153,7 @@ impl Workspace {
             members,
             specs,
             folders,
+            metadata: package_metadata,
             files,
             programs,
             answers,
@@ -158,6 +169,13 @@ impl Workspace {
     pub fn member(&self, id: &str) -> Option<&str> {
         let name = self.names.get(id)?;
         (self.members.get(name)? == id).then_some(name)
+    }
+
+    /// The package name in Cargo's formatted dependency ID, such as
+    /// `registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0 ["std"]`.
+    pub fn dependency_name(&self, formatted: &str) -> Option<&str> {
+        let id = formatted.split_once(' ').map_or(formatted, |(id, _)| id);
+        self.names.get(id).map(String::as_str)
     }
 
     /// What Cargo calls a crate of ours.
@@ -185,6 +203,25 @@ impl Workspace {
     /// Whether `mir2rs` writes this crate's Rust.
     pub fn is_generated(&self, name: &str) -> bool {
         self.programs.contains_key(name)
+    }
+
+    /// Whether a package is a tool that has its own checks instead of crate tests.
+    pub fn is_tool(&self, name: &str) -> bool {
+        self.metadata.get(name).and_then(|it| it.role.as_deref()) == Some("tool")
+    }
+
+    /// Whether a package has opted into a target by name.
+    pub fn metadata_targets(&self, name: &str) -> &[String] {
+        self.metadata
+            .get(name)
+            .map_or(&[], |it| it.targets.as_slice())
+    }
+
+    /// Extra files a package's tests read outside its normal source tree.
+    pub fn metadata_inputs(&self, name: &str) -> &[String] {
+        self.metadata
+            .get(name)
+            .map_or(&[], |it| it.inputs.as_slice())
     }
 
     /// A crate with all that it and its tests use. What `mir2rs` writes stands for it below others.
@@ -234,10 +271,10 @@ impl Workspace {
     /// The files that a crate and its tests are made of, but for the Rust that `mir2rs` writes.
     pub fn inputs(&self, name: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
-        if name == TRANSLATOR {
-            found.extend(READ_BY_TRANSLATOR.map(ToOwned::to_owned));
-        }
         for it in self.closure(name)?.own {
+            if it == name {
+                found.extend(self.metadata_inputs(&it).iter().cloned());
+            }
             let folder = self.folder(&it)?;
             let is_input = |file: &&String| {
                 let Some(inside) = below(file, folder) else {
@@ -267,16 +304,6 @@ impl Workspace {
                     "rattle-ir/src/proof.rs",
                 ];
                 found.extend(between.map(ToOwned::to_owned));
-                // What the tests of several crates share.
-                let has = |file: &str| found.contains(&format!("{folder}/tests/{file}.rs"));
-                let mut shared = Vec::new();
-                if has("said/mod") {
-                    shared.push("generated/sorted.rs".to_owned());
-                }
-                let of_sessions = ["endpoints", "model"].into_iter();
-                let of_sessions = of_sessions.filter(|file| it.ends_with("_session") && has(file));
-                shared.extend(of_sessions.map(|file| format!("generated/session_{file}.rs")));
-                found.extend(shared);
             }
         }
         Ok(found)
@@ -303,56 +330,14 @@ impl Workspace {
 
     /// The files that the runtime's own tests are about, and what they are built with.
     pub fn runtime(&self) -> impl Iterator<Item = &str> {
-        let others = ["mir2rs/Cargo.toml", "mir2rs/src/lib.rs"];
-        self.files().filter(|it| is_runtime(it)).chain(others)
-    }
-
-    /// The files of the library whose tests are the runtime's.
-    pub fn translator(&self) -> impl Iterator<Item = &str> {
-        self.files().filter(|it| it.starts_with("mir2rs/src/"))
+        let own = ["mir2rs-rt/Cargo.toml"];
+        self.files()
+            .filter(|it| it.starts_with("mir2rs-rt/src/"))
+            .chain(own)
     }
 }
 
 /// The path of this file inside of a folder.
 fn below<'a>(file: &'a str, folder: &str) -> Option<&'a str> {
     file.strip_prefix(folder)?.strip_prefix('/')
-}
-
-fn is_runtime(file: &str) -> bool {
-    let is_own = matches!(
-        file.rsplit('/').next(),
-        Some("rt.rs" | "simd.rs" | "test.rs")
-    );
-    file.starts_with("mir2rs/src/test/") || file.starts_with("mir2rs/src/") && is_own
-}
-
-/// Checks that a file of the translator has no test, and that one of the runtime's tests tests only the runtime. Both are in the
-/// same library, and the key of those tests has only the runtime.
-pub fn check_runtime(file: &str, text: &str) -> Result<(), Error> {
-    if !is_runtime(file) {
-        return if text.contains("#[test]") {
-            Err(Error(format!(
-                "{file} has a test, which has to be in src/test.rs"
-            )))
-        } else {
-            Ok(())
-        };
-    }
-    let is_word = |it: char| it.is_alphanumeric() || it == '_';
-    for (at, _) in text.match_indices("crate::") {
-        let before = text.get(..at).and_then(|it| it.chars().next_back());
-        let after = text.get(at..).and_then(|it| it.strip_prefix("crate::"));
-        let after = after.unwrap_or("");
-        // As in `mycrate::`.
-        if before.is_some_and(is_word) || !after.starts_with(|it| is_word(it) || it == '{') {
-            continue;
-        }
-        let used = after.split(|it| !is_word(it)).next().unwrap_or("");
-        if !matches!(used, "rt" | "simd") {
-            return Err(Error(format!(
-                "{file} uses `crate::{used}`, so the runtime's tests don't only test the runtime"
-            )));
-        }
-    }
-    Ok(())
 }

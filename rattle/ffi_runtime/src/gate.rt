@@ -198,6 +198,19 @@ impl Gate {
         self.epoch
     }
 
+    /// Whether some use of the value goes on.
+    #[inline]
+    #[total]
+    pub fn is_used(&self) -> bool
+        ensures { result ≡ specs.gate.is_used (now self.now).phase }
+    {
+        match &self.phase {
+            Phase::Moved { .. } => false,
+            Phase::Lent { uses, .. } => *uses != 0,
+            Phase::Alone { .. } | Phase::Taken { .. } => true,
+        }
+    }
+
     /// While nobody has the value alone, the other half of the link tells what it is lent as, or that it is gone.
     #[inline]
     #[total]
@@ -269,6 +282,20 @@ impl Gate {
             }
         }
     }
+
+    /// The same for the use that stood for those of a lane, if it is over.
+    #[inline]
+    #[total]
+    pub(crate) fn rested(self, standing: Option<Piece>) -> Gate
+        requires { (piece : _) → standing ≡ Some piece → piece.name ≡ (names self).life }
+        ensures { names result ≡ names self }
+    {
+        match standing {
+            None => self,
+            Some(piece) => self.leave(piece),
+        }
+    }
+
     /// A direct use begins that has the value alone.
     #[inline]
     #[total]

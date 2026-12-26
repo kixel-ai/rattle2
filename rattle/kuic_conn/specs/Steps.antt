@@ -1,21 +1,29 @@
 -- What the peer has to do to be heard.
+from Rattle.kuic_core.specs.Calls use Books
 from Rattle.kuic_life.specs use Waits, is_theirs
 from Rattle.kuic_life.types use life-Life, lost-Lost as Lost
-from Rattle.kuic_packets_in.specs.Once use Remembers, TakesNew
+from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.types use open-Step as Step
-from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use rank
 from Rattle.kuic_timing.types use state-Phase
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 
+-- No number of any path can be taken that couldn't before.
+abbrev pub Keeps : (before after : Books) → Type 0
+Keeps before after = (path : ℕ) (space : SpaceId) (n : ℕ) → before path space n ≡ true → after path space n ≡ true
+
+-- A number that never came on a path before did.
+abbrev pub Takes : (before after : Books) → Type 0
+Takes before after = (path : ℕ) × (space : SpaceId) × (n : ℕ) × (before path space n ≡ false) × (after path space n ≡ true)
+
 -- What puts off the end of an idle connection, by what came (RFC 9000, section 10.1):
--- 1. A packet that a key opened, with a number that never came before.
+-- 1. A packet that a key opened, with a number that never came before on its path.
 -- 2. The one Retry that a client takes. `retried` is the ID that it chose.
 -- Nothing else does.
-unfoldable pub Heard : (old new : life-Life) (before after : spaces-Spaces) (retried retried_ : Option (List ℕ)) → Type 0
+unfoldable pub Heard : (old new : life-Life) (before after : Books) (retried retried_ : Option (List ℕ)) → Type 0
 Heard old new before after retried retried_ =
-    Remembers before after × (retried ≢ None → retried_ ≢ None)
-    × (Waits old new ⊎ TakesNew before after ⊎ ((retried ≡ None) × (retried_ ≢ None)))
+    Keeps before after × (retried ≢ None → retried_ ≢ None)
+    × (Waits old new ⊎ Takes before after ⊎ ((retried ≡ None) × (retried_ ≢ None)))
 
 -- Whether a server answered already, so that nothing without a key means anything to the client (RFC 9000, sections 6.2 and 17.2.5).
 abbrev pub is_answered : state-Phase Unit → (retried : Option (List ℕ)) → Bool
@@ -30,7 +38,7 @@ Whole (Step.Data packet) = packet.contents.is_refused ≡ false
 Whole _ = ⊤
 
 -- What an opened packet does. One that came without a key neither puts off the end, but for the one Retry, nor completes the handshake.
-unfoldable pub Acts : Step → (old new : life-Life) (before after : spaces-Spaces) (retried retried_ : Option (List ℕ)) → Type 0
+unfoldable pub Acts : Step → (old new : life-Life) (before after : Books) (retried retried_ : Option (List ℕ)) → Type 0
 Acts (Step.Handshake _) old new before after retried retried_ = retried_ ≡ retried
 Acts (Step.Data _) old new before after retried retried_ = retried_ ≡ retried
 Acts _ old new before after retried retried_ = Heard old new before after retried retried_ × (rank new.state.phase ≡ rank old.state.phase)
@@ -40,6 +48,12 @@ abbrev pub Tells : Option Lost → Type 0
 Tells None = ⊤
 Tells (Some (Lost.Fault _)) = ⊤
 Tells (Some lost) = is_theirs lost ≡ true
+
+-- A packet whose frames are to be read has a new number, and none of its frames was refused yet.
+abbrev pub Brings : (before after : Books) → Step → Type 0
+Brings before after (Step.Handshake packet) = Takes before after × (packet.contents.is_refused ≡ false)
+Brings before after (Step.Data packet) = Takes before after × (packet.contents.is_refused ≡ false)
+Brings before after _ = ⊤
 
 -- Why a step may end the connection. One that is dropped, or waits for a key, never does.
 abbrev pub Ends : Step → Option Lost → Type 0

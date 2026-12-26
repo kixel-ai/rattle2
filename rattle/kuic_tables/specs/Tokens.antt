@@ -1,0 +1,30 @@
+-- What the cache of `tokens.rt` has for each server.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_tables.types use tokens-Server as Server
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub tokens : Option Server → List (List ℕ)
+tokens none = []
+tokens (some it) = it.tokens
+
+abbrev pub first : List (List ℕ) → Option (List ℕ)
+first [] = none
+first (it ∷ _) = some it
+
+abbrev pub after : List (List ℕ) → List (List ℕ)
+after [] = []
+after (_ ∷ rest) = rest
+
+abbrev pub oldest : Option Server → Option (List ℕ)
+oldest it = first (tokens it)
+
+abbrev pub used : Bool → List (List ℕ) → List (List ℕ)
+used here list = cond here (after list) list
+
+-- A server's tokens are as they were, or it was forgotten.
+abbrev pub no_more : (now was : Option Server) → Type 0
+no_more now was = (now ≡ was) ⊎ (now ≡ none)

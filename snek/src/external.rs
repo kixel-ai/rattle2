@@ -5,15 +5,16 @@
 //!
 //! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
 
-use crate::repo::{PARTS, crate_of, output};
-use crate::store::{Store, set_mode};
+use crate::bundle;
+use crate::repo::{PARTS, Reader, crate_of, is_of_cargo, output};
+use crate::store::set_mode;
 use crate::upstream::{Blobs, git, listed};
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sha1::{Digest as _, Sha1};
 use snek::Digest;
-use snek::manifest::{External, Manifest, Outside, name_of, outside_folder};
+use snek::manifest::{self, External, Manifest, Outside, name_of, outside_folder};
 use snek::plan::Crate;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -28,12 +29,8 @@ struct Root {
     #[serde(default)]
     external: BTreeMap<String, External>,
     /// The folder with its crates.
-    #[serde(default = "crates_dir")]
+    #[serde(default = "manifest::crates_dir")]
     crates_dir: String,
-}
-
-fn crates_dir() -> String {
-    "rattle".to_owned()
 }
 
 /// The same of a crate's.
@@ -101,6 +98,9 @@ impl Tree {
             let Some(inside) = inside.filter(|_| part.is_some_and(|it| PARTS.contains(&it))) else {
                 continue;
             };
+            if is_of_cargo(inside) {
+                continue;
+            }
             // It would be more than a line of `sources.sha256`.
             ensure!(
                 !path.contains('\n'),
@@ -219,15 +219,19 @@ impl Externals {
         found.map(|it| it.0.as_str())
     }
 
-    /// Reads the crate that this stands for, as `Repo::read` does one of ours.
-    pub fn read(&self, folder: &str, store: &Store) -> Result<Crate> {
+    /// Reads the crate that this stands for, as `Repo::read` does one of ours. Its bytes are checked against its commit for
+    /// a look too.
+    pub fn read(&self, folder: &str, reader: Reader<'_>) -> Result<Crate> {
         let (_, from) = self.crates.get(folder).context("it was resolved")?;
         let tree = self.trees.get(&from.rev).context("it was fetched")?;
-        let mut files = BTreeMap::new();
+        let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
         for (path, bytes) in tree.files(&from.path)? {
-            files.insert(path, store.add_bytes(&bytes)?);
+            files.insert(path.clone(), reader.add(&bytes)?);
+            if path.starts_with("src/") {
+                sources.insert(path, bytes);
+            }
         }
-        crate_of(folder, files, store)
+        Ok(crate_of(folder, files, &sources))
     }
 }
 
@@ -267,15 +271,40 @@ pub fn resolve(
         all.crates.insert(outside_folder(&name), (place, from));
         found.insert(name, it);
     }
-    Ok((manifest.resolve(found)?, all))
+    let brought = brought(&manifest, &found)?;
+    Ok((manifest.resolve(found, brought)?, all))
 }
 
-/// What the commit has of a crate, and where the crates are that it uses.
+/// The crates that some of these use, and that neither their repositories nor ours have, but `snek`.
+fn brought(
+    manifest: &Manifest,
+    found: &BTreeMap<String, Outside>,
+) -> Result<Vec<(String, manifest::Entry)>> {
+    let mut entries: Vec<_> = manifest
+        .entries()
+        .map(|(folder, it)| (folder.clone(), it.clone()))
+        .collect();
+    let before = entries.len();
+    for (name, it) in found {
+        let deps = it.deps.iter().filter(|it| !found.contains_key(*it));
+        let entry = manifest::Entry {
+            deps: deps.cloned().collect(),
+            ..manifest::Entry::default()
+        };
+        entries.push((outside_folder(name), entry));
+    }
+    bundle::complete(manifest.root(), &mut entries)?;
+    let new = entries.into_iter().skip(before);
+    Ok(new.filter(|it| it.1.is_brought).collect())
+}
+
+/// What the commit has of a crate, and where the crates are that it uses, but for those that only `snek` has.
 fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, External)>)> {
     let own = format!("{}/snek.toml", from.path);
     let (entry, root): (Entry, Root) = (tree.toml(&own)?, tree.toml("snek.toml")?);
-    let mut deps = Vec::new();
+    let (mut deps, mut names) = (Vec::new(), Vec::new());
     for dep in &entry.deps {
+        names.push(name_of(dep).to_owned());
         let path = format!("{}/{dep}", root.crates_dir);
         let beside = External {
             path,
@@ -293,6 +322,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
                 );
                 it.clone()
             }
+            None if !is_beside && bundle::CRATES.contains(&dep.as_str()) => continue,
             None => {
                 ensure!(
                     is_beside,
@@ -316,7 +346,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
     }
     let it = Outside {
         from: from.clone(),
-        deps: deps.iter().map(|it| it.0.clone()).collect(),
+        deps: names,
         files,
     };
     Ok((it, deps))

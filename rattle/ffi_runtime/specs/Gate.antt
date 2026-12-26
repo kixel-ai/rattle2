@@ -104,6 +104,13 @@ abbrev pub one_less : Phase → Phase
 one_less (lent loan uses) = lent loan (uses - 1)
 one_less phase = phase
 
+abbrev pub is_used : Phase → Bool
+is_used moved = false
+is_used (lent _ zero) = false
+is_used (lent _ (suc _)) = true
+is_used alone = true
+is_used (taken _) = true
+
 abbrev pub is_loan : Phase → Bool
 is_loan (lent loan _) = loan
 is_loan _ = false

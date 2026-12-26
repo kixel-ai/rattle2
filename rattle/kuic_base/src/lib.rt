@@ -2,7 +2,7 @@
 #![never_panics]
 
 pub mod array_range_set;
-pub mod coding;
+pub use kuic_varint::coding;
 pub mod range_set;
 pub mod store;
-pub mod varint;
+pub use kuic_varint::varint;

@@ -2,8 +2,7 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::varint::VarInt;
-use kuic_fields::Side;
+use kuic_fields::{PathId, Side};
 use kuic_frame::{Code, Crypto, NewConnectionId, TransportError};
 use kuic_frames_out::Tokens;
 use kuic_handshake::{Asked, Peer, Session, expected, is_same, refuses_version, retry};
@@ -11,14 +10,17 @@ use kuic_keys::OpenKey;
 use kuic_life::Lost;
 use kuic_numbers::{Arrivals, Random};
 use kuic_packet::{Header, HeaderKey, PacketKey, SpaceId};
-use kuic_packets_in::Plain;
+use kuic_multipath::{Env, Many};
+use kuic_packets_in::{Plain, Rules};
 use kuic_params::TransportParameters;
+use kuic_route::Around;
 use kuic_route::moves::Controllers;
 use kuic_stream_state::Params;
+use kuic_varint::varint::VarInt;
 use qmux_order::Wake;
 use qmux_streams::Limits;
 
-use crate::conn::Connection;
+use crate::conn::{Connection, env};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
 ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
@@ -146,10 +148,38 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
-        if self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency) {
+        if self.core.is_confirmed() {
+            return;
+        }
+        // Only path 0 ran the handshake, but the frame may come on any.
+        let at = self.core.route().id;
+        self.go(PathId(0));
+        let is_new = self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency);
+        self.go(at);
+        if is_new {
             self.names.token = Vec::new();
             self.session.confirmed();
+            if let Some(many) = self.many.as_deref_mut() {
+                many.on_confirmed(&mut self.core, &mut env!(self, now));
+            }
         }
+    }
+
+    /// The handshake is complete. If both ends allow several paths, there may be some from now on.
+    pub(crate) fn start_paths(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let Some(paths) = self.parts.config.max_paths else { return };
+        let most = match &self.names.peer {
+            Some(peer) => peer.max_path_id,
+            None => None,
+        };
+        let Some(most) = most else { return };
+        self.many = Some(Box::new(Many::new(&mut self.core, &mut env!(self, now), paths, most)));
+        self.rules = Rules::new(self.core.side(), &self.parts.config, true);
+        // The ACKs of several paths have no times yet.
+        self.arrivals = None;
     }
 
     /// Takes what the peer says of itself.
@@ -161,6 +191,14 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             return Err(TransportError::new(Code::crypto(MISSING_EXTENSION), "transport parameters missing"));
         };
         self.names.ids.check(&params, self.core.side())?;
+        // Several paths need IDs to tell them apart (RFC 10069, section 2.1).
+        let is_unnamed = match params.initial_source_connection_id() {
+            Some(it) => it.as_slice().is_empty(),
+            None => true,
+        };
+        if self.parts.config.max_paths.is_some() && params.initial_max_path_id().is_some() && is_unnamed {
+            return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "initial_max_path_id with an empty connection ID"));
+        }
         self.set_params(&params);
         // The peer may use more of our IDs by now.
         if let Some(peer) = &self.names.peer {
@@ -209,6 +247,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 ids.prefer(&frame);
             }
         }
+        let sends = match self.parts.config.address_discovery {
+            kuic_settings::AddressDiscovery::Send | kuic_settings::AddressDiscovery::Both => true,
+            kuic_settings::AddressDiscovery::Auto => !self.is_client(),
+            _ => false,
+        };
+        self.names.tells = sends && peer.takes_address;
         self.names.peer = Some(peer);
     }
 

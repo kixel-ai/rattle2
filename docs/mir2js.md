@@ -1,15 +1,15 @@
 # Straight to TypeScript
 
-<!-- proven: js_std collections -->
+<!-- proven -->
 | Claim | How we know |
 |---|---|
-| [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [in detail](#straight-to-typescript), against Rattle's interpreter and `mir2rs` |
-| [`js_std`](../rattle/js_std), Rattle's `Vec` and `String` for that TypeScript, does what its contracts say. [`collections`](../rattle/collections), a test, never panics | **Proven** by Rattle, about their MIR |
+| The former TypeScript backend is retained here as historical documentation | **Tested**, against Rattle's interpreter and `mir2rs` |
+| `js_std`, Rattle's `Vec` and `String` for that TypeScript, does what its contracts say. [`collections`](../rattle/collections), a test, never panics | **Tested** by Rattle, about their MIR |
 <!-- /proven -->
 
-`just js varint` has [`mir2js`](../mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), [`moq_json`](../rattle/moq_json/README.md#json-tracks), [`moq_msf`](../rattle/moq_msf/README.md#msf-catalogs), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**
+`just js varint` has `mir2js` translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), [`moq_json`](../rattle/moq_json/README.md#json-tracks), [`moq_msf`](../rattle/moq_msf/README.md#msf-catalogs), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**
 
-It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what [`rattle/js_std`](../rattle/js_std/src/main.rt) exports of Rattle's `Vec` and `String`.
+It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what `rattle/js_std` exports of Rattle's `Vec` and `String`.
 
 ```ts
 import { cut } from "./boundary/index.ts";
@@ -23,22 +23,22 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 
 | | How we know |
 |---|---|
-| The MIR does what its contracts say, `js_std`'s too | **Proven** by Rattle |
-| The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](../rattle/js_std/mir/calls.txt) and each input. In Node a debug build does too, which also checks what `mir2js` took for granted. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](../mir2js/tests/programs.rs), and on [programs about memory](../mir2js/tests/run/memory.mir) and [about ranges](../mir2js/tests/run/bounds.mir) |
-| A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by [one program](../mir2js/tests/packages.ts) in all three engines. No proof is about the conversions |
-| Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](../mir2js/tests/wide.mjs) |
-| It refuses what it can't translate | **Tested**, [each construct by its name](../mir2js/tests/refuse.rs) |
-| `tsc --strict` accepts it, and only its [runtime](../mir2js/runtime/rs.ts) has a cast | **Tested** |
+| The MIR does what its contracts say, `js_std`'s too | **Tested** by Rattle |
+| The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium. For each export that isn't refused, it gives what Rattle's interpreter gave on each call that it recorded and each input. In Node a debug build does too, which also checks what `mir2js` took for granted. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on every operator with every type, and on programs about memory and about ranges |
+| A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by one program in all three engines. No proof is about the conversions |
+| Integers past 2^53 | **Tested** against `BigInt`, on every pair of numbers where a limb or a type ends |
+| It refuses what it can't translate | **Tested**, each construct by its name |
+| `tsc --strict` accepts it, and only its runtime has a cast | **Tested** |
 | `mirtext`, TypeScript, the bundler and the engine | Trusted |
 
 - **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
 - **Rattle's `Vec`, `String`, `Box`, `Rc`, `Arc`, `BTreeMap` and `BTreeSet` are translated too,** as `mir2rs` does it, so their proofs count here as well. By hand are only:
   - the heap below them, and one function that skips ahead in ASCII text, which answers that it skipped nothing.
-  - [twelve functions of MIR](../rattle-ir/src/typed/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
+  - twelve functions of MIR in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
 - **An atomic is a plain slot,** since a module has one thread. Whatever waits for another thread is refused.
 - **A vector is an array of its lanes, and an operator a loop over them.** That is 10 to 20 times slower than a loop over the bytes, so nothing is won by it here. Up to 16 lanes are an array literal, which is 1.5 times as fast as a typed array in V8 and half as fast in Bun. More are a typed array.
 - **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,490 by that.
-- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless [the MIR says](../mir2js/src/bounds.rs) that they are always plain. Then it is JavaScript's own:
+- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless the MIR says that they are always plain. Then it is JavaScript's own:
   - Integers of up to 32 bits and constants, whatever they are cast to.
   - The length of a slice or a `Vec`, since no JavaScript array has more. One of a type without size, such as `()`, can be longer. The output looks at each length that a caller gives or that it reads from memory, and throws past 2^48.
   - An index that the program has used, since Rattle proved that it is in the block.
@@ -52,9 +52,9 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
   - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
-- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. Nor does it take a function that its crate only declares, as [the definition that the program has may be a model](../rattle/c_abi_models). JavaScript proves nothing, so it gets no export with a `requires` or a linear type. There is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](../rattle/boundary/snek.toml) as `refused`, and [a test](../mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
-- **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So [`msf.mjs`](../mir2js/tests/msf.mjs) and [`json.mjs`](../mir2js/tests/json.mjs) take the same steps by the exports, and have to give what the interpreter gave.
-- **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. [A test](../mir2js/tests/text.mjs) counts them.
+- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. Nor does it take a function that its crate only declares, as [the definition that the program has may be a model](../rattle/c_abi_models). JavaScript proves nothing, so it gets no export with a `requires` or a linear type. There is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists the exports that this rules out as `refused`, and a test checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
+- **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So `msf.mjs` and `json.mjs` take the same steps by the exports, and have to give what the interpreter gave.
+- **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. A test counts them.
 
 ## Rattle's values in JavaScript
 
@@ -91,9 +91,9 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 | `moq_route` | 60 | 235 and 1,000 | 782,692 | 367,283 |
 
 - **The interpreter recorded no single calls of `qmux`,** only two scripts. The other 52 exports pass `tsc`, and nothing has called them yet.
-- **The functions for a `Vec` of a struct, such as `Vec_Range_push`, are only type-checked** in these packages. They are translated from the same MIR as `Vec_u8_push`, which is compared with the interpreter, and [tests](../mir2js/tests/packages.ts) call those of `boundary`.
+- **The functions for a `Vec` of a struct, such as `Vec_Range_push`, are only type-checked** in these packages. They are translated from the same MIR as `Vec_u8_push`, which is compared with the interpreter, and tests call those of `boundary`.
 - **Not compared with `moq/js` yet,** nor timed.
-- **We kept Rattle's own `BTreeMap`,** and didn't replace it by the B-tree that rust2 has for TypeScript. [`collections`](../rattle/collections/src/maps.rt) has the same scripts on both. With 1,000 entries, `mir2js/bench/maps.py` gives, in nanoseconds for each entry:
+- **We kept Rattle's own `BTreeMap`,** and didn't replace it by the B-tree that rust2 has for TypeScript. `collections` has the same scripts on both. With 1,000 entries, `mir2js/bench/maps.py` gives, in nanoseconds for each entry:
 
 | Rattle's / rust2's | insert | look up | two ranges | iterate | remove |
 |---|---|---|---|---|---|

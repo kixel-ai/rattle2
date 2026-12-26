@@ -1,25 +1,53 @@
 //! Connection IDs, given and retired, and tokens for later connections.
 
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
+use kuic_fields::PathId;
 use kuic_frame::{NewConnectionId, NewToken, RetireConnectionId};
 use kuic_resend::{IssuedCid, Retransmits, ThinRetransmits};
 use kuic_timing::stats::FrameStats;
+use kuic_varint::varint::VarInt;
 use std::net::SocketAddr;
 
-/// The frame that gives an ID of ours, unless the peer retired it since. Only path 0 is there.
-fn given(issued: &IssuedCid, ids: &CidState) -> Option<NewConnectionId> {
-    if issued.path.0 != 0 || !ids.is_active(issued.sequence) {
+use crate::several::Others;
+
+/// The IDs of one path number, whose path isn't abandoned. Nobody may have opened it yet.
+#[derive(Copy, Clone)]
+pub struct Named<'a> {
+    pub path: PathId,
+    pub ours: &'a CidState,
+    /// Whether the peer issued any of its own.
+    pub has_theirs: bool,
+}
+
+/// Those of this path number, unless it's abandoned or spent.
+pub fn named<'a>(ids: &[Named<'a>], path: PathId) -> Option<Named<'a>> {
+    'ids: for it in ids {
+        if it.path.0 == path.0 {
+            return Some(*it);
+        }
+    }
+    None
+}
+
+/// The path as a frame names it. The frames without a path are for path 0.
+fn name(path: PathId) -> Option<VarInt> {
+    if path.0 == 0 { None } else { Some(VarInt::from(path)) }
+}
+
+/// The frame that gives an ID of ours, unless the peer retired it since, or its path is gone.
+fn given(issued: &IssuedCid, ids: &[Named<'_>]) -> Option<NewConnectionId> {
+    let ours = named(ids, issued.path)?.ours;
+    if !ours.is_active(issued.sequence) {
         return None;
     }
     let sequence = VarInt::from_u64(issued.sequence).ok()?;
     // One that was lost while its batch expired asks for no more than its own number (RFC 9000, section 19.15).
-    let retire = VarInt::from_u64(ids.retire_prior_to().min(issued.sequence)).ok()?;
-    NewConnectionId::new(None, sequence, retire, issued.id, issued.reset_token)
+    let retire = VarInt::from_u64(ours.retire_prior_to().min(issued.sequence)).ok()?;
+    NewConnectionId::new(name(issued.path), sequence, retire, issued.id, issued.reset_token)
 }
 
 /// Writes NEW_CONNECTION_ID, the one that was queued last first.
-pub fn write_given(ids: &CidState, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+pub fn write_given(ids: &[Named<'_>], pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
     ensures { specs.Stays end out.old out.new }
 {
     'given: while let Some(issued) = pending.new_cids.pop() {
@@ -35,12 +63,14 @@ pub fn write_given(ids: &CidState, pending: &mut Retransmits, sent: &mut ThinRet
 }
 
 /// Writes RETIRE_CONNECTION_ID, the one that was queued last first.
-pub fn write_retired(pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+pub fn write_retired(ids: &[Named<'_>], pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
     ensures { specs.Stays end out.old out.new }
 {
     'retired: while let Some((path, number)) = pending.pop_retired() {
-        let (0, Ok(sequence)) = (path.0, VarInt::from_u64(number)) else { continue };
-        let frame = RetireConnectionId { path: None, sequence };
+        // Those of an abandoned path went with it.
+        let is_there = named(ids, path).is_some_and(|it| it.has_theirs);
+        let (true, Ok(sequence)) = (is_there, VarInt::from_u64(number)) else { continue };
+        let frame = RetireConnectionId { path: name(path), sequence };
         if end.saturating_sub(out.len()) <= frame.size_bound() {
             pending.add_retired(path, number);
             break;
@@ -60,12 +90,23 @@ pub trait Tokens {
 /// A longer token fits no packet.
 const LONGEST: usize = 1 << 14;
 
-/// Writes NEW_TOKEN. One for an address that the path has left is dropped, as only that address could use it.
-pub fn write_tokens<T: Tokens>(tokens: &mut T, remote: SocketAddr, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+/// Whether an open path is there. The one that sends is at `remote`.
+pub fn is_reached(address: SocketAddr, remote: SocketAddr, others: Option<&Others<'_>>) -> bool {
+    if address == remote {
+        return true;
+    }
+    match others {
+        Some(others) => others.open.iter().any(|it| it.remote == address),
+        None => false,
+    }
+}
+
+/// Writes NEW_TOKEN. One for an address that no path has any more is dropped, as only that address could use it.
+pub fn write_tokens<T: Tokens>(tokens: &mut T, remote: SocketAddr, others: Option<&Others<'_>>, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
     ensures { specs.Stays end out.old out.new }
 {
     'tokens: while let Some(address) = pending.new_tokens.pop() {
-        if address != remote {
+        if !is_reached(address, remote, others) {
             continue;
         }
         let Some(token) = tokens.issue(address) else { break };

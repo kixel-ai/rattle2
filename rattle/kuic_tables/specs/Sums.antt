@@ -1,0 +1,89 @@
+-- The sum over a table, when what one key has changes.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.kuic_tables.specs.Lists use id_symm, same_own
+from Rattle.kuic_tables.specs.Routes use owner_of, same_id
+from Rattle.std.specs.Collections.Hashed use AreDistinct
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {V : Type 0} (weight : V → ℕ) where
+  abbrev pub weighs : Option V → ℕ
+  weighs none = 0
+  weighs (some it) = weight it
+
+  abbrev pub sum : List (ℕ × V) → ℕ
+  sum [] = 0
+  sum (first ∷ rest) = weight first.1 + sum rest
+
+abbrev pub but : {V : Type 0} → ℕ → List (ℕ × V) → List (ℕ × V)
+but _ [] = []
+but id (first ∷ rest) = cond (same_id id first.0) (but id rest) (first ∷ but id rest)
+
+mod _ {V : Type 0} where
+  abbrev pub HasDistinct : List (ℕ × V) → Type 0
+  HasDistinct list = AreDistinct same_id list
+
+  but_of : (id : ℕ) (list : List (ℕ × V)) (other : ℕ) → owner_of (but id list) other ≡ cond (same_id id other) none (owner_of list other)
+  but_of id [] other = by_bool (same_id id other) (λ e. grind only e) λ e. grind only e
+  but_of id (first ∷ rest) other = by_bool (same_id id first.0)
+      (λ here. by_bool (same_id id other)
+        (λ e. grind only (here, e, but_of id rest other))
+        λ e.
+          let apart : same_id other first.0 ≡ false = ap (same_id other) (sym (same_nat id first.0 here)) ∙ id_symm other id ∙ e in
+          grind only (here, e, apart, but_of id rest other))
+      λ here. by_bool (same_id other first.0)
+        (λ e.
+          let apart : same_id id other ≡ false = ap (same_id id) (same_nat other first.0 e) ∙ here in
+          grind only (here, e, apart))
+        λ e. grind only (here, e, but_of id rest other)
+
+  but_distinct : (id : ℕ) (list : List (ℕ × V)) → HasDistinct list → HasDistinct (but id list)
+  but_distinct _ [] _ = tt
+  but_distinct id (first ∷ rest) (alone, distinct) = by_bool (same_id id first.0)
+      (λ here. subst HasDistinct (sym (ap (λ b. cond b (but id rest) (first ∷ but id rest)) here)) (but_distinct id rest distinct))
+      λ here. subst HasDistinct (sym (ap (λ b. cond b (but id rest) (first ∷ but id rest)) here))
+        (but_of id rest first.0 ∙ grind only (here, alone), but_distinct id rest distinct)
+
+  but_none : (id : ℕ) (list : List (ℕ × V)) → owner_of list id ≡ none → but id list ≡ list
+  but_none _ [] _ = refl
+  but_none id (first ∷ rest) e = by_bool (same_id id first.0)
+      (λ here. absurd (grind only (here, e)))
+      λ here. grind only (here, but_none id rest (grind only (here, e)))
+
+  mod _ (weight : V → ℕ) where
+    -- A table's sum is one key's part and the rest.
+    pub parted : (id : ℕ) (list : List (ℕ × V)) → HasDistinct list
+        → sum weight list ≡ weighs weight (owner_of list id) + sum weight (but id list)
+    parted _ [] _ = refl
+    parted id (first ∷ rest) (alone, distinct) = by_bool (same_id id first.0)
+        (λ here.
+          let gone : but id rest ≡ rest = but_none id rest (ap (owner_of rest) (same_nat id first.0 here) ∙ alone) in
+          grind only (here, gone))
+        λ here. grind only (here, parted id rest distinct)
+
+    -- Two tables with the same lookups have the same sum.
+    pub same_sum : (one two : List (ℕ × V)) → HasDistinct one → HasDistinct two
+        → ((id : ℕ) → owner_of one id ≡ owner_of two id) → sum weight one ≡ sum weight two
+    same_sum [] [] _ _ _ = refl
+    same_sum [] (first ∷ _) _ _ same = absurd (grind only (same first.0, same_own first.0))
+    same_sum (first ∷ rest) two (alone, distinct) distinct_two same =
+        let own : owner_of two first.0 ≡ some first.1 = sym (same first.0) ∙ grind only (same_own first.0) in
+        let left = same_sum rest (but first.0 two) distinct (but_distinct first.0 two distinct_two) λ id. by_bool (same_id first.0 id)
+          (λ e. ap (owner_of rest) (sym (same_nat first.0 id e)) ∙ alone ∙ grind only (but_of first.0 two id, e))
+          λ e. grind only (but_of first.0 two id, e, same id, id_symm id first.0) in
+        grind only (left, own, parted first.0 two distinct_two)
+
+    -- What one key has changes, and the sum by just that.
+    pub changed : (id : ℕ) (value : Option V) (old new : List (ℕ × V)) → HasDistinct old → HasDistinct new
+        → ((other : ℕ) → owner_of new other ≡ cond (same_id id other) value (owner_of old other))
+        → sum weight new + weighs weight (owner_of old id) ≡ sum weight old + weighs weight value
+    changed id value old new was is each =
+        let rest = same_sum (but id new) (but id old) (but_distinct id new is) (but_distinct id old was) λ other. by_bool (same_id id other)
+          (λ e. grind only (but_of id new other, but_of id old other, e))
+          λ e. grind only (but_of id new other, but_of id old other, each other, e) in
+        let own : owner_of new id ≡ value = grind only (each id, same_own id) in
+        grind only (parted id new is, parted id old was, rest, own)

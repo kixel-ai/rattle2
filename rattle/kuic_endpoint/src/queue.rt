@@ -1,0 +1,46 @@
+//! The queue of what a socket has to send that waits for it, by who asked for it, for items that are numbers.
+
+use kuic_demux::flows::Addr;
+use kuic_demux::queue::Queue;
+use moq_dial::names::Seeds;
+
+/// The items may be keys of a table of the caller's. Each source gets at most an eighth of the queue.
+#[derive(Drop)]
+pub struct Waiting {
+    it: Queue<u64>,
+}
+
+impl Waiting {
+    pub fn new(seeds: Seeds, capacity: u64) -> Waiting {
+        Waiting { it: Queue::new(seeds, capacity) }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.it.is_empty()
+    }
+
+    /// What all of it costs.
+    pub fn cost(&self) -> u64 {
+        self.it.cost()
+    }
+
+    /// How many sources it knows of, which is at most the number of its items.
+    pub fn sources(&self) -> usize {
+        self.it.sources()
+    }
+
+    /// Adds an item. False if there is no room, the source has its share, or it costs nothing.
+    pub fn push(&mut self, source: Addr, cost: u64, item: u64) -> bool {
+        self.it.push(source, cost, item)
+    }
+
+    /// Takes the oldest item.
+    pub fn pop(&mut self) -> Option<u64> {
+        self.it.pop()
+    }
+
+    /// Drops all items. The seeds are for those that come later.
+    pub fn clear(&mut self, seeds: Seeds) {
+        self.it.clear(seeds);
+    }
+}

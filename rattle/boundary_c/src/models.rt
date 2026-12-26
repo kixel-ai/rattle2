@@ -1,0 +1,40 @@
+// Written by `snek ffi`. Do not edit.
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call;
+
+#[unsafe(defines(boundary_raw::calls::boundary_asked_ask_call))]
+fn boundary_asked_ask_call(_function: &boundary_asked_ask, _data: Option<&boundary_asked_ask_data>, p0: boundary_tuple_u16_bool) -> bool {
+    let _ = p0;
+    false
+}
+
+#[unsafe(defines(boundary_raw::calls::boundary_chosen_choose_call))]
+fn boundary_chosen_choose_call(_function: &boundary_chosen_choose, _data: Option<&boundary_chosen_choose_data>, p0: boundary_Sample, p1: boundary_tuple_u8_array_u8_2) -> boundary_option_Sample {
+    let _ = p0;
+    let _ = p1;
+    boundary_option_Sample::None
+}
+
+#[unsafe(defines(boundary_raw::calls::boundary_count_if_test_call))]
+fn boundary_count_if_test_call(_function: &boundary_count_if_test, _data: Option<&boundary_count_if_test_data>, p0: u8) -> bool {
+    let _ = p0;
+    false
+}
+
+#[unsafe(defines(boundary_raw::calls::boundary_piped_pipe_call))]
+fn boundary_piped_pipe_call(_function: &boundary_piped_pipe, _data: Option<&boundary_piped_pipe_data>, p0: boundary_Bytes) -> Option<boundary_Bytes> {
+    let it = p0;
+    let boundary_Bytes { handle } = it; ffi_free::free(handle);
+    None
+}
+
+#[unsafe(defines(boundary_raw::calls::boundary_sent_send_call))]
+fn boundary_sent_send_call(_function: &boundary_sent_send, _data: Option<&boundary_sent_send_data>, p0: boundary_Message, p1: boundary::Column, _ok: &mut Option<boundary_Message>, _err: &mut Option<boundary_String>) -> bool {
+    let it = p0;
+    let boundary_Message { handle } = it; ffi_free::free(handle);
+    let _ = p1;
+    false
+}
+

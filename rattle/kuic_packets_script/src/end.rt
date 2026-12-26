@@ -3,13 +3,12 @@
 use crate::toys::{check, fail, Draw, Mask, Opener, Seal, Session, Steady, Tickets, millis};
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_fields::{ConnectionId, PathId, Side};
 use kuic_frame::{Close, Frame, Frames};
-use kuic_frames_out::Sources;
+use kuic_frames_out::{Named, Sources};
 use kuic_keys::{Arrival, Keyring};
-use kuic_loss::{Context, Received, Shared, on_ack, on_timeout};
+use kuic_loss::{Context, Received, Role, Shared, on_ack, on_timeout};
 use kuic_numbers::PacketNumberFilter;
 use kuic_packet::{FixedLength, PartialDecode, SpaceId};
 use kuic_packets_out::{Ask, Envelope, Fault, Outcome, Sender, transmit};
@@ -22,6 +21,7 @@ use kuic_stream_state::{Params, StreamsState};
 use kuic_timing::stats::{FrameStats, UdpStats};
 use kuic_timing::{AckFrequencyState, Liveness, TimerTable};
 use kuic_timing::ack_frequency::Limits;
+use kuic_varint::varint::VarInt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
@@ -240,7 +240,7 @@ impl End {
     }
 
     pub fn context(&self) -> Context {
-        Context { now: self.now, path: PathId(0), side: self.side, closed: self.closed, confirmed: self.confirmed, highest: self.highest }
+        Context { now: self.now, path: PathId(0), side: self.side, closed: self.closed, confirmed: self.confirmed, highest: self.highest, role: Role { carries: true, contested: false } }
     }
 
     pub fn pass(&mut self, time: Duration) {
@@ -335,6 +335,7 @@ impl End {
             spins: true,
             local: None,
         };
+        let ids = [Named { path: PathId(0), ours: &self.ids, has_theirs: true }];
         let ask = Ask { context, envelope, datagrams: self.datagrams, established: self.established, reason, is_full: false, ping: self.ping };
         let mut sender = Sender {
             sources: Sources {
@@ -345,7 +346,9 @@ impl End {
                 limits: self.limits,
                 probe: &mut self.probe,
                 arrivals: None,
-                ids: &self.ids,
+                carries: true,
+                ids: &ids,
+                others: None,
                 tokens: &mut self.tickets,
                 stats: &mut self.frames,
             },

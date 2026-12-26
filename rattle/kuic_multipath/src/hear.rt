@@ -1,0 +1,328 @@
+//! What the peer's packets do to the paths.
+
+use kongest::Controller;
+use kuic_core::Core;
+use kuic_fields::{PathId, PathStatus};
+use kuic_frame::{Code, NewConnectionId, TransportError};
+use kuic_keys::OpenKey;
+use kuic_loss::Received;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::Arrived;
+use kuic_resend::IssuedCid;
+use kuic_route::moves::Controllers;
+use kuic_route::{Answer, Reason, State};
+use kuic_send::Report;
+use kuic_timing::Timer;
+use kuic_varint::varint::VarInt;
+use std::net::{IpAddr, SocketAddr};
+
+use crate::carry::check_frequency;
+use crate::many::{Env, Many, violation};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+impl Many {
+    // ---- ACKs, and where the peer is
+
+    /// An ACK came for a path. What became of streams that someone observes is added to `reports`. Says whether the peer counts as stale no
+    /// longer.
+    pub fn on_ack<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, received: &Received<'_>, reports: &mut Vec<Report>) -> Result<bool, TransportError>
+        requires { received.now.exponent ≤ 20 }
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        if !self.go(core, path) {
+            // It may be late, but one of a path that never was acknowledges what nobody sent.
+            return if core.ledger().is_spent(path) { Ok(false) } else { Err(violation("unsent packet acked")) };
+        }
+        let done = self.on_ack_here(core, env, received, reports);
+        self.go(core, at);
+        done
+    }
+
+    /// The same of the path in use.
+    fn on_ack_here<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, received: &Received<'_>, reports: &mut Vec<Report>) -> Result<bool, TransportError>
+        requires { received.now.exponent ≤ 20 }
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let heard = core.on_ack(env.now, received, &mut env.shared)?;
+        if heard.black_hole {
+            self.shrink(core, env);
+        }
+        self.requeue_lost(core);
+        if heard.is_back {
+            self.on_path_up(core, env);
+        }
+        if heard.is_validated {
+            // It may take over from those that waited for such a path.
+            self.abandon_expired(core, env);
+        }
+        if heard.is_back || heard.is_validated {
+            core.arm(env.now, env.shared.frequency);
+        }
+        let is_live = match heard.heard_us {
+            Some(heard_us) => core.on_progress(env.now, heard_us, env.shared.frequency),
+            None => false,
+        };
+        if !core.route().is_abandoned() {
+            check_frequency(core, env);
+        }
+        'reports: for it in heard.reports {
+            reports.push(it);
+        }
+        let abandons = match core.several_mut() {
+            Some(it) => it.take_abandons(),
+            None => Vec::new(),
+        };
+        'abandons: for path in abandons {
+            self.on_abandon_heard(core, path);
+        }
+        Ok(is_live)
+    }
+
+    /// A PATH_RESPONSE came on the path in use.
+    pub fn on_response<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, token: u64, arrived: &Arrived)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let answer = core.on_response(env.now, token, arrived, &mut env.shared, env.around.random);
+        if answer == Answer::Validated {
+            self.on_validated(core, env);
+            core.arm(env.now, env.shared.frequency);
+        }
+    }
+
+    /// The peer moved the path in use, as its newest packet came from elsewhere. One that the packet abandoned moves no more. The path goes to
+    /// another ID of the peer's, so that nobody can tell by it that the peer is the same (RFC 9000, section 9.5).
+    pub fn migrate<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, remote: SocketAddr, local: Option<IpAddr>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if core.route().is_abandoned() {
+            return Ok(());
+        }
+        let was_live = is_live(core);
+        core.migrate(env.now, remote, local, &mut env.shared, &mut env.around);
+        self.shrink(core, env);
+        self.requeue_lost(core);
+        if is_live(core) {
+            // It's back where it was before.
+            self.report(core);
+            self.on_path_up(core, env);
+        } else if was_live {
+            // Others go first until the address answered.
+            self.report(core);
+            self.rank(core, env);
+        }
+        core.ids_mut().switch_id(&mut env.shared.packets.data.pending, self.paths())
+    }
+
+    // ---- Frames about paths
+
+    /// The peer abandoned a path.
+    pub fn on_abandon<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: VarInt, code: VarInt) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let path = self.named(core, path)?;
+        let at = core.route().id;
+        if self.go(core, path) {
+            let done = self.on_abandon_here(core, env, code);
+            self.go(core, at);
+            return done;
+        }
+        if !core.ledger().is_spent(path) {
+            // Nobody used the number, which is spent by that.
+            self.due.abandon(path, VarInt::from(Code::NO_ERROR));
+            self.retire(core, env, path);
+            self.unanswered.push(path);
+        }
+        Ok(())
+    }
+
+    /// The same of the path in use.
+    fn on_abandon_here<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, code: VarInt) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if core.route().is_abandoned() {
+            core.drain(env.now, env.shared.frequency);
+            return Ok(());
+        }
+        if !core.has_other() {
+            return Err(TransportError::new(Code::NO_VIABLE_PATH, "peer abandoned the last path"));
+        }
+        if core.route().id.0 == 0 && core.has_keys(SpaceId::Handshake) {
+            return Err(violation("path 0 abandoned before the handshake is confirmed"));
+        }
+        self.abandon(core, env, Reason::Remote(code), Code::NO_ERROR);
+        Ok(())
+    }
+
+    /// The peer said how it wants a path used, which may come before the path. One that isn't newer than the last came late.
+    pub fn on_status<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: VarInt, sequence: VarInt, status: PathStatus) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let path = self.named(core, path)?;
+        if self.is_retired(core, path) {
+            return Ok(());
+        }
+        let sequence = sequence.into_inner();
+        let is_late = self.statuses.iter().any(|it| it.0.0 == path.0 && it.1 >= sequence);
+        if is_late {
+            return Ok(());
+        }
+        self.statuses.retain(|it| it.0.0 != path.0);
+        self.statuses.push((path, sequence, status));
+        let is_open = match core.path(path) {
+            Some(it) => !it.is_abandoned(),
+            None => false,
+        };
+        if is_open {
+            self.rank(core, env);
+        }
+        Ok(())
+    }
+
+    /// The peer lets us use path numbers up to this one.
+    pub fn on_max_path_id<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, most: VarInt) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let most = match PathId::from_varint(most) {
+            Some(it) if it.0 >= self.first_max.0 => it,
+            _ => return Err(violation("invalid MAX_PATH_ID")),
+        };
+        // A lower one came late.
+        if most.0 > self.remote_max.0 {
+            self.remote_max = most;
+            self.collect(core);
+            self.issue(core);
+        }
+        Ok(())
+    }
+
+    /// The peer would open more paths than we allow, which asks for nothing.
+    pub fn on_paths_blocked<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, most: VarInt) -> Result<(), TransportError> {
+        self.named(core, most)?;
+        Ok(())
+    }
+
+    /// The peer has no ID of ours for a path. `next` is the number of the one that it lacks.
+    pub fn on_cids_blocked<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, path: VarInt, next: VarInt) -> Result<(), TransportError> {
+        let path = self.named(core, path)?;
+        let issued = match core.path(path) {
+            Some(it) => it.ids.ours().issued(),
+            None if core.ledger().is_spent(path) => return Ok(()),
+            None => match self.spare_at(path) {
+                Some(at) => self.spare[at].ours().issued(),
+                None => 0,
+            },
+        };
+        if next.into_inner() > issued {
+            return Err(violation("PATH_CIDS_BLOCKED past the CIDs issued"));
+        }
+        Ok(())
+    }
+
+    // ---- Connection IDs
+
+    /// The peer issued an ID for a path. That may be before we issue ours, or before either end opens the path.
+    pub fn on_new_id<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, frame: &NewConnectionId) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let (at, side, paths) = (core.route().id, core.side(), self.paths());
+        if self.go(core, path) {
+            let done = if core.route().is_abandoned() {
+                Ok(false)
+            } else {
+                core.ids_mut().on_new_id(frame, side, &mut env.shared.packets.data.pending, paths)
+            };
+            if let Ok(true) = done {
+                // The path waited for it, and the data or those paths may have waited for the path.
+                self.due.cids_unblocked(path);
+                core.start_path(env.now, env.shared.frequency);
+                self.on_path_up(core, env);
+                env.wake();
+            }
+            self.go(core, at);
+            return match done {
+                Ok(_) => Ok(()),
+                Err(error) => Err(error),
+            };
+        }
+        if core.ledger().is_spent(path) {
+            return Ok(());
+        }
+        let spare = self.reserve(path);
+        if self.spare[spare].on_new_id(frame, side, &mut env.shared.packets.data.pending, paths)? {
+            self.due.cids_unblocked(path);
+            env.wake();
+        }
+        Ok(())
+    }
+
+    /// The peer retired an ID of ours for a path.
+    pub fn on_retired_id<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, sequence: VarInt) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let (at, sequence) = (core.route().id, sequence.into_inner());
+        let is_new = if self.go(core, path) {
+            let is_abandoned = core.route().is_abandoned();
+            let done = core.ids_mut().on_retired_id(sequence, is_abandoned, env.timers);
+            self.go(core, at);
+            done?
+        } else if core.ledger().is_spent(path) {
+            return Ok(());
+        } else if let Some(spare) = self.spare_at(path) {
+            self.collect(core);
+            let is_new = self.spare[spare].on_retired_id(sequence, false, env.timers)?;
+            let events = self.spare[spare].take_events();
+            self.take(events);
+            is_new
+        } else {
+            return Err(violation("RETIRE_CONNECTION_ID for unissued sequence number"));
+        };
+        if is_new {
+            self.arm_ids(core, env.timers);
+        }
+        Ok(())
+    }
+
+    /// The endpoint issued IDs of ours for a path, of `asked` that it was asked for. A path that is gone needs none.
+    pub fn on_new_ids<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, asked: u32, ids: &[IssuedCid])
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let is_due = env.timers.get(Timer::PushNewCid).is_none_or(|at| at <= env.now);
+        let at = core.route().id;
+        let pending = &mut env.shared.packets.data.pending;
+        if self.go(core, path) {
+            if core.route().is_abandoned() {
+                self.go(core, at);
+                return;
+            }
+            core.ids_mut().on_new_ids(asked, ids, env.now, pending, env.timers);
+            self.go(core, at);
+        } else if let Some(spare) = self.spare_at(path) {
+            self.spare[spare].on_new_ids(asked, ids, env.now, pending, env.timers);
+        } else {
+            return;
+        }
+        if is_due {
+            self.arm_ids(core, env.timers);
+        }
+    }
+}
+
+/// Whether the address of the path in use is the peer's.
+fn is_live<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(core: &Core<C, H, S, O>) -> bool {
+    core.route().state() == State::Live
+}

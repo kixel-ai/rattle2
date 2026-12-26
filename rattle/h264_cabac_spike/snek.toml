@@ -1,0 +1,38 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7"]
+# What safe Rust can call.
+exports = [
+  "h264_cabac_spike::engine::impl-Context::new",
+  "h264_cabac_spike::engine::impl-Context::state",
+  "h264_cabac_spike::engine::impl-Engine-a::start",
+  "h264_cabac_spike::engine::impl-Engine-a::resume",
+  "h264_cabac_spike::engine::impl-Engine-a::consumed",
+  "h264_cabac_spike::engine::impl-Engine-a::offset",
+  "h264_cabac_spike::engine::impl-Engine-a::range",
+  "h264_cabac_spike::engine::impl-Engine-a::decision",
+  "h264_cabac_spike::engine::impl-Engine-a::bypass",
+  "h264_cabac_spike::engine::impl-Engine-a::terminate",
+  "h264_cabac_spike::engine::impl-Engine-a::exp_golomb",
+  "h264_cabac_spike::cases::engine_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["h264_cabac_spike::cases::engine_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/h264_decoder"
+name = "bins"
+pairs = [["*/port]", "*/kodecs]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/h264_decoder"
+checkout = "kodecs.h264-decoder"
+answers = "mir/cases.txt"
+count = 100000
+
+[oracle.files."kodecs.h264-decoder"]
+"kodecs-h264/src/decode/cabac.rs" = "f508971db7dcdb0bbc138cbdae413368fe8786ae"
+"kodecs-h264/src/decode/tables.rs" = "f91be6d6794289d3551d7afd152e5dff6671d043"

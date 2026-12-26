@@ -1,0 +1,24 @@
+[package]
+name = "aac_dsp_spike"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+license = "MIT OR Apache-2.0"
+
+[lib]
+path = "../lib.rs"
+
+[features]
+# For its own tests, `allow_avx2`, by which they run both sets of vector registers.
+sets = []
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+aac_dsp_spike = { path = ".", features = ["sets"] }
+record = { workspace = true }
+
+[lints]
+workspace = true

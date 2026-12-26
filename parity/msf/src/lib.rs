@@ -148,7 +148,7 @@ fn record() {
             .fold(1_u64, |hash, it| {
                 hash.wrapping_mul(31).wrapping_add(u64::from(it))
             });
-        println!("{} {hex} {hash}", TARGETS[index].0);
+        println!("{}_cases {hex} {hash}", TARGETS[index].0);
     }
 }
 

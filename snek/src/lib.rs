@@ -21,6 +21,7 @@ extern crate std;
 
 pub mod answers;
 pub mod bench;
+pub mod cases;
 mod digest;
 pub mod explain;
 pub mod frame;

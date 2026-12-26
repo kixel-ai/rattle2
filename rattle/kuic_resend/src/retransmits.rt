@@ -5,9 +5,9 @@ use std::mem::take;
 use std::net::SocketAddr;
 use std::ops::Range;
 
-use kuic_base::varint::VarInt;
 use kuic_fields::{PathId, StreamId};
 use kuic_frame::StopSending;
+use kuic_varint::varint::VarInt;
 
 use crate::frames::{Crypto, IssuedCid, Streams, queue_all, queue_crypto};
 
@@ -117,6 +117,11 @@ impl Retransmits {
         ensures { elim result [ Some _ ↦ length self.old.retire_cids ≡ length self.new.retire_cids + 1 | None ↦ ⊤ ] }
     {
         self.retire_cids.pop()
+    }
+
+    /// Drops the retirements of all but these paths.
+    pub fn keep_retired(&mut self, paths: &[PathId]) {
+        self.retire_cids.retain(|it| paths.iter().any(|path| path.0 == it.0.0));
     }
 
     /// How many of the peer's connection IDs are to be retired.

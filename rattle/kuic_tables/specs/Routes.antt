@@ -1,0 +1,100 @@
+-- What the two tables of `routes.rt` say, as functions of a name and of an owner's number.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_tables.types use routes-Held as Held
+from Rattle.moq_dial.specs.Names use at as value_at, size as table_size
+from Rattle.moq_dial.specs.Targets use same_bytes as alike
+from Rattle.moq_dial.types use names-Names as Names
+from RattleOwnership.References use RefValue
+use Rattle.std.specs.Collections.Hashed as hashed
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some it = hashed.is_some it
+
+abbrev pub referent : Option (RefValue (List ℕ)) → Option (List ℕ)
+referent it = hashed.referent it
+
+abbrev pub same_bytes : List ℕ → List ℕ → Bool
+same_bytes x y = alike x y
+
+abbrev pub same_id : ℕ → ℕ → Bool
+same_id x y = is_eq (nat_cmp x y)
+
+abbrev pub is : ℕ → Option ℕ → Bool
+is _ none = false
+is id (some own) = same_id id own
+
+abbrev pub other_than : ℕ → Option ℕ → Option ℕ
+other_than id it = cond (is id it) none it
+
+-- ---- Names
+
+abbrev pub at : {V : Type 0} → Names V → List ℕ → Option V
+at names name = value_at names name
+
+abbrev pub size : {V : Type 0} → Names V → ℕ
+size names = table_size names
+
+-- One name now leads there, and each other where it did.
+abbrev pub Assigned : List ℕ → Option ℕ → (old new : Names ℕ) → Type 0
+Assigned name value old new = (other : List ℕ) → at new other ≡ cond (same_bytes name other) value (at old other)
+
+-- ---- Owners
+
+abbrev pub lists : List Held → List ℕ → Bool
+lists [] _ = false
+lists (first ∷ rest) name = same_bytes first.name name || lists rest name
+
+abbrev pub without : List ℕ → List Held → List Held
+without _ [] = []
+without name (first ∷ rest) = cond (same_bytes first.name name) (without name rest) (first ∷ without name rest)
+
+abbrev pub first_in : ℕ → List Held → Option (List ℕ)
+first_in _ [] = none
+first_in role (first ∷ rest) = cond (same_id first.role role) (some first.name) (first_in role rest)
+
+abbrev pub role_before : ℕ → List Held → Option ℕ
+role_before _ [] = none
+role_before end (first ∷ rest) = cond (ltb first.role end) (some first.role) (role_before end rest)
+
+-- What a table of values by owner has for one.
+abbrev pub owner_of : {V : Type 0} → List (ℕ × V) → ℕ → Option V
+owner_of map id = hashed.lookup map (λ key. same_id id key)
+
+abbrev pub owner : List (ℕ × List Held) → ℕ → Option (List Held)
+owner owners id = owner_of owners id
+
+abbrev pub held : Option (List Held) → List Held
+held none = []
+held (some it) = it
+
+abbrev pub held_by : List (ℕ × List Held) → ℕ → List Held
+held_by owners id = held (owner owners id)
+
+abbrev pub unlisted : List ℕ → Option (List Held) → Option (List Held)
+unlisted _ none = none
+unlisted name (some it) = some (without name it)
+
+-- No owner has this name any more, and nothing else changed.
+abbrev pub Unlisted : List ℕ → (old new : List (ℕ × List Held)) → Type 0
+Unlisted name old new = (id : ℕ) → owner new id ≡ unlisted name (owner old id)
+
+abbrev pub plus : Bool → Held → Option (List Held) → Option (List Held)
+plus _ _ none = none
+plus here it (some list) = some (cond here (list ++ [ it ]) list)
+
+-- ---- What always holds
+
+pub record Valid (next : ℕ) (owners : List (ℕ × List Held)) (names : Names ℕ) : Type 0 where
+  -- No number is used again.
+  pub known : (id : ℕ) → is_some (owner owners id) ≡ true → id < next
+  pub few : (id : ℕ) → length (held_by owners id) ≤ 32
+  -- A name leads to an owner that lists it, and an owner lists no other name.
+  pub listed : (name : List ℕ) (id : ℕ) → at names name ≡ some id → lists (held_by owners id) name ≡ true
+  pub leads : (name : List ℕ) (id : ℕ) → lists (held_by owners id) name ≡ true → at names name ≡ some id

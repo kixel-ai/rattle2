@@ -5,16 +5,15 @@ deps = [
   "mux_cut",
   "mux_init",
   "mux_order",
-  "mux_scale",
   "mux_sets",
   "mux_size",
   "mux_timing",
   "mux_write",
-  "rangemap",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # What safe Rust can call.
 exports = [
   "moq_mux_fmp4::cases::write",
@@ -77,5 +76,5 @@ package = "parity/mux"
 [oracle]
 harness = "parity/mux"
 checkout = "moq.mux"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 4000000

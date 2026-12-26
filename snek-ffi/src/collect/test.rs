@@ -21,6 +21,7 @@ fn opaque(name: &str, marks: &str) -> Named {
         is_send: !has("unsent"),
         is_sync: !has("unsent") && !has("unsync"),
         is_eq: has("eq"),
+        is_hash: has("eq") && !has("unhashed"),
         room: has("copy").then_some((8, 4)),
     }
 }
@@ -33,6 +34,7 @@ fn types() -> Vec<Named> {
         opaque("Word", "borrows copy"),
         opaque("Mark", "copy"),
         opaque("Id", "copy eq"),
+        opaque("Own", "copy eq unhashed"),
     ]
 }
 
@@ -47,6 +49,7 @@ fn a_struct_without_fields() {
             debug: true,
             partial_eq: true,
             eq: true,
+            hash: true,
         },
     }));
     let made = api::Api {
@@ -76,6 +79,11 @@ fn read(text: &str) -> Surface {
 
 /// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
 fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
+    api_with(receiver, params, result, EffectFlags::NONE)
+}
+
+/// The same, of one whose MIR may do this.
+fn api_with(receiver: &str, params: &[&str], result: &str, effects: EffectFlags) -> Result<Api> {
     let receiver = (!receiver.is_empty()).then(|| read(receiver));
     let owner = receiver.as_ref().map(|it| match it {
         Surface::Reference { target, .. } => (**target).clone(),
@@ -98,7 +106,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
         types: types(),
         conversions: Vec::new(),
     };
-    convert("c", &made, &HashMap::from([("c::f", EffectFlags::NONE)]))
+    convert("c", &made, &HashMap::from([("c::f", effects)]))
 }
 
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
@@ -259,7 +267,7 @@ fn the_lone_field_of_a_variant() {
     assert_eq!(taken(page.clone()), some(Type::Tuple(vec![some(page)])));
 }
 
-/// `==` and a hash only where Rattle derives them, and never of a float.
+/// `==` and a hash only where Rattle derives them, and never of a float. A hash of the crate's own leaves the `==`.
 #[test]
 fn what_is_compared() {
     let has = |param: &str, name: &str| {
@@ -272,6 +280,24 @@ fn what_is_compared() {
     assert!(has("Vec<Id>", "Vec_Id") && !has("Vec<Mark>", "Vec_Mark"));
     assert!(has("Vec<u8>", "Bytes") && has("String", "String"));
     assert!(!has("Vec<f32>", "Vec_f32"));
+    for (param, name) in [("Own", "Own"), ("Vec<Own>", "Vec_Own")] {
+        let all = added(param, name);
+        assert!(all.contains(&"eq".into()) && !all.contains(&"hash".into()));
+    }
+}
+
+/// Rattle aligns 128 bits to 16 bytes, and Rust to only 8 on some targets, so a list of these moves its items to a new block.
+#[test]
+fn a_list_that_is_rebuilt() {
+    let rebuilds = |params: &[&str], result: &str| {
+        let it = collected("", params, result).unwrap_or_else(|error| panic!("{error}"));
+        it.rebuilds
+    };
+    for (item, is_rebuilt) in [("u64", false), ("u128", true), ("i128", true)] {
+        let list = format!("Vec<{item}>");
+        assert_eq!(rebuilds(&[&list], "()"), is_rebuilt, "taking {list}");
+        assert_eq!(rebuilds(&[], &list), is_rebuilt, "giving {list}");
+    }
 }
 
 #[test]
@@ -353,6 +379,22 @@ fn what_the_glue_drops() {
     assert!(!facts("Tail<'_>", &[], "()"));
     assert!(!facts("", &["Tail<'_>"], "()"));
     assert!(!facts("", &["Word<'_>"], "()"));
+}
+
+/// One that calls itself again may run for long, and runs foreign code only if its cycle does.
+#[test]
+fn a_function_that_recurses() {
+    let facts = |effects: EffectFlags| {
+        let api = api_with("", &["u32"], "u32", effects).unwrap_or_else(|error| panic!("{error}"));
+        let it = &api.functions[0];
+        (it.no_foreign_callback, it.no_block)
+    };
+    let recurses = EffectFlags::LOOPS_OR_RECURSES;
+    assert_eq!(facts(EffectFlags::NONE), (true, true));
+    assert_eq!(facts(recurses), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_ALLOC), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_CALLBACK), (false, false));
+    assert_eq!(facts(EffectFlags::ALL), (false, false));
 }
 
 #[test]

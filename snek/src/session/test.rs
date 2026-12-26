@@ -1,15 +1,19 @@
 use super::*;
-use crate::ledger::{Standing, settle};
-use crate::plan::{Crate, Kind, Mode};
+use crate::ledger::{Standing, settle as settle_result};
+use crate::plan::{Aim, Crate, Kind, Mode};
 use crate::simulate::{Random, World, file, library, plan, program};
 use alloc::collections::BTreeSet;
-use std::println;
+use std::{format, println};
 
 fn chain() -> [Crate; 3] {
     [library("a"), library("b"), program("c")]
 }
 
 const PROVE: Mode = Mode::Prove { executable: None };
+
+fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
+    settle_result(session, aim).expect("valid simulated ledger")
+}
 
 /// The names of all that a step reads, and of all that those read.
 fn below(plan: &Plan, id: StepId, found: &mut BTreeSet<String>) {
@@ -231,4 +235,83 @@ fn all_that_a_step_can_see_is_in_its_key() {
     is_new(&toolchain, step, &swapped);
     other.remove("/a");
     is_new(&toolchain, step, &other);
+}
+
+#[test]
+fn what_runs_stays_within_the_budget() {
+    let crates: Vec<_> = (0..12).map(|it| library(&format!("c{it}"))).collect();
+    let mut plan = Plan::new();
+    for it in crates {
+        let (logic, tools) = (crate::simulate::logic(), crate::simulate::tools());
+        plan.add(&[it], &PROVE, &logic, &tools, None).unwrap();
+    }
+    let weight = |step: &Step| if step.kind == Kind::Theorem { 4 } else { 1 };
+    for (budget, light, heavy) in [(20, 20, 5), (7, 7, 1), (3, 3, 1), (1, 1, 1)] {
+        let mut random = Random(1);
+        let toolchain = crate::simulate::toolchain();
+        let mut session = Session::weighted(&plan, toolchain, Policy::Afresh, budget, weight);
+        let mut running: Vec<StepId> = Vec::new();
+        let (mut most, mut heaviest) = (0, 0);
+        loop {
+            while let Some(order) = session.next() {
+                let Order::Run(id, _) = order else { panic!() };
+                running.push(id);
+            }
+            if running.is_empty() {
+                break;
+            }
+            let weights = running.iter().map(|it| weight(plan.step(*it).unwrap()));
+            let total: usize = weights.clone().sum();
+            // One that is over it by itself runs alone.
+            assert!(total <= budget || running.len() == 1, "{total} of {budget}");
+            most = most.max(running.len());
+            heaviest = heaviest.max(weights.filter(|it| *it == 4).count());
+            let id = running.swap_remove(random.below(running.len()));
+            let outputs = plan.step(id).unwrap().outputs.iter();
+            let outputs = outputs.map(|it| (it.clone(), file(it))).collect();
+            session.ended(id, Ended::Passed(outputs));
+        }
+        assert_eq!(most, light, "{budget}");
+        assert!((1..=heavy).contains(&heaviest), "{heaviest} of {heavy}");
+        assert!(
+            plan.steps()
+                .all(|it| matches!(session.state(it.0), State::Passed(_)))
+        );
+    }
+}
+
+/// 500 crates, each on up to three before it. A look at every step for each order would take minutes.
+#[test]
+fn a_large_plan_runs_to_its_end() {
+    let mut random = Random(1);
+    let mut plan = Plan::new();
+    let mut all: Vec<(Crate, BTreeSet<usize>)> = Vec::new();
+    for at in 0..500_usize {
+        let mut used = BTreeSet::new();
+        for _ in 0..random.below(4).min(at) {
+            let dep = at - 1 - random.below(at.min(60));
+            used.extend(all[dep].1.iter().copied().chain([dep]));
+        }
+        let mut own = library(&format!("c{at}"));
+        own.below = used.iter().map(|it| format!("c{it}")).collect();
+        let crates = used.iter().map(|it| all[*it].0.clone());
+        let crates: Vec<_> = crates.chain([own.clone()]).collect();
+        let (logic, tools) = (crate::simulate::logic(), crate::simulate::tools());
+        for mode in [&PROVE, &Mode::Tests] {
+            plan.add(&crates, mode, &logic, &tools, None).unwrap();
+        }
+        all.push((own, used));
+    }
+    let start = std::time::Instant::now();
+    let mut world = World::default();
+    let count = plan.steps().count();
+    let edges = plan.steps().flat_map(|it| it.1.inputs.values());
+    let edges = edges.filter(|it| matches!(it, From::Step(_))).count();
+    world.run(&plan, Policy::Reuse, 4, &mut random);
+    assert_eq!(world.ran.len(), count);
+    let cold = start.elapsed();
+    world.run(&plan, Policy::OnlyLook, 4, &mut random);
+    assert_eq!(world.told.len(), count);
+    let warm = start.elapsed() - cold;
+    println!("{count} steps, {edges} inputs from others: cold {cold:?}, then warm {warm:?}");
 }

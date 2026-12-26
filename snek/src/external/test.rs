@@ -1,6 +1,8 @@
 use super::*;
 use crate::affected::is_stale;
+use crate::chains::{Crates, Folders};
 use crate::repo::{Repo, SOURCES_FILE, write};
+use crate::store::Store;
 use std::collections::BTreeSet;
 use std::process::Command;
 use std::time::SystemTime;
@@ -17,7 +19,8 @@ const BASE: &str = "https://example.com/base.git";
 impl World {
     fn new() -> Self {
         let it = World {
-            folder: TempDir::new().unwrap(),
+            // Match the physical paths that child processes see through macOS's /tmp symlink.
+            folder: TempDir::new_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap(),
         };
         for name in ["codecs", "base"] {
             let work = it.path(name);
@@ -70,7 +73,7 @@ impl World {
         ] {
             write(&root.join(path), text.as_bytes()).unwrap();
         }
-        Repo { root }
+        Repo::at(root).unwrap()
     }
 
     fn config(&self) -> Vec<String> {
@@ -146,6 +149,7 @@ fn chain(world: &World) -> (String, String) {
             ("rattle/rbsp/snek.toml", "deps = [\"bits\"]"),
             ("rattle/rbsp/README.md", "no part"),
             ("rattle/rbsp/src/lib.rt", "// $Id$\n"),
+            ("rattle/rbsp/src/lib.rs", "// of the package of its Rust"),
             ("rattle/rbsp/proofs/Lib.antt", "module rbsp"),
             ("rattle/bits/snek.toml", "deps = [\"base\"]"),
             ("rattle/bits/src/lib.rt", "// bits"),
@@ -176,7 +180,9 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
     let store = Store::open(&world.path("store"), SystemTime::now()).unwrap();
     let place = externals.place("external/rbsp").unwrap();
     assert_eq!(externals.at(place), Some("external/rbsp"));
-    let rbsp = externals.read("external/rbsp", &store).unwrap();
+    let rbsp = externals
+        .read("external/rbsp", Reader::Run(&store))
+        .unwrap();
     assert_eq!((&*rbsp.folder, rbsp.name()), ("external/rbsp", "rbsp"));
     let files: Vec<_> = rbsp.files.iter().map(|it| (it.0.as_str(), *it.1)).collect();
     let expected = [
@@ -184,6 +190,27 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
         ("src/lib.rt", Digest::of(b"// $Id$\n")),
     ];
     assert_eq!(files, expected);
+
+    // A command finds it below ours, and a look reads the same as a run.
+    let crates = Crates {
+        repo: &repo,
+        manifest: &manifest,
+        externals: &externals,
+    };
+    let asked = [repo.root.join("rattle/p").to_str().unwrap().to_owned()];
+    let chains = crates.chains(&asked, Folders::Each).unwrap();
+    assert_eq!(chains, [crates.chain("p").unwrap()]);
+    assert_eq!(crates.ours(place), Some("external/rbsp"));
+    let seen = repo.seen();
+    let [run, look] = [Reader::Run(&store), Reader::Look(&seen)].map(|reader| {
+        let mut known = crates.read_all(&chains, reader).unwrap();
+        assert_eq!(known.len(), all.len());
+        crates.read(&chains[0], &mut known, reader).unwrap()
+    });
+    assert_eq!(run, look);
+    let folders: Vec<_> = run.iter().map(|it| it.folder.as_str()).collect();
+    assert_eq!(folders[..4], all[..4]);
+    assert_eq!(run[3].files, rbsp.files);
 
     let sources = repo.sources().unwrap().of(&manifest, "p").unwrap();
     let names = sources.lines().filter(|it| is_outside(it));
@@ -253,7 +280,11 @@ fn an_edited_or_missing_file_in_the_cache_is_refused() {
     }
     // Also between when a run looked at it first and when it reads the crate.
     fs::write(tree.join("rattle/rbsp/src/lib.rt"), "// other").unwrap();
-    assert!(externals.read("external/rbsp", &store).is_err());
+    assert!(
+        externals
+            .read("external/rbsp", Reader::Run(&store))
+            .is_err()
+    );
 }
 
 #[test]
@@ -305,6 +336,21 @@ fn crates_of_one_name_and_cycles_are_refused() {
     let said = world.refused(&repo);
     assert!(said.starts_with("rattle/bits and "), "{said}");
     fs::remove_dir_all(repo.root.join("rattle/bits")).unwrap();
+    // Nor can the one that `snek` brings be beside that of another repository, which says what to pin instead.
+    let files = [
+        ("rattle/bits/snek.toml", "deps = [\"record\"]"),
+        ("rattle/record/snek.toml", ""),
+    ];
+    let records = world.commit("codecs", &files);
+    let rbsp = external("rbsp", CODECS, &records);
+    let repo = world.ours(&rbsp);
+    let uses = "deps = [\"rbsp\", \"record\"]\n[rs]\nexports = [\"p::f\"]";
+    write(&repo.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    let said = world.refused(&repo);
+    let (_, pin) = said.split_once("at the root:\n").expect("a pin");
+    let pinned = world.ours(&(rbsp + pin));
+    write(&pinned.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    world.resolve(&pinned).unwrap();
 
     let cycle = world.commit("codecs", &[("rattle/bits/snek.toml", "deps = [\"rbsp\"]")]);
     let said = world.refused(&world.ours(&external("rbsp", CODECS, &cycle)));
@@ -317,6 +363,57 @@ fn crates_of_one_name_and_cycles_are_refused() {
     let both = world.commit("codecs", &files);
     let said = world.refused(&world.ours(&external("rbsp", CODECS, &both)));
     assert!(said.contains("`base` is both"), "{said}");
+}
+
+/// So that no repository has to copy `record`, or to pin ours for it.
+#[test]
+fn a_crate_elsewhere_can_use_what_snek_brings() {
+    let world = World::new();
+    let files = [
+        ("snek.toml", ""),
+        ("rattle/rbsp/snek.toml", "deps = [\"record\"]"),
+        ("rattle/rbsp/src/lib.rt", "// rbsp"),
+    ];
+    let codecs = world.commit("codecs", &files);
+    let repo = world.ours(&external("rbsp", CODECS, &codecs));
+    let sources = |manifest: &Manifest| repo.sources().unwrap().of(manifest, "p").unwrap();
+    let stale =
+        |manifest: &Manifest| is_stale(&repo, manifest, &mut repo.sources().unwrap(), "p").unwrap();
+    let file = repo.folder("p/mir").join(SOURCES_FILE);
+    let check = |line: &str| {
+        let (whole, _) = world.resolve(&repo).unwrap();
+        assert_eq!(whole.chain("p").unwrap(), ["record", "external/rbsp", "p"]);
+        let text = sources(&whole);
+        assert!(text.contains(line), "{text}");
+        write(&file, text.as_bytes()).unwrap();
+        // Also on a host that gets nothing of that repository.
+        assert!(!stale(&whole) && !stale(&repo.manifest().unwrap()));
+        // Of another `record`, or of a part of it.
+        let at = text.find("  rattle/record/").unwrap();
+        let other = format!("{}0{}", &text[..at - 1], &text[at..]);
+        let other = if other == text {
+            format!("{}1{}", &text[..at - 1], &text[at..])
+        } else {
+            other
+        };
+        let start = text[..at].rfind('\n').unwrap() + 1;
+        let end = at + text[at..].find('\n').unwrap() + 1;
+        let part = format!("{}{}", &text[..start], &text[end..]);
+        for old in [other, part] {
+            write(&file, old.as_bytes()).unwrap();
+            assert!(stale(&whole) && stale(&repo.manifest().unwrap()));
+        }
+    };
+    check("  rattle/record/src/calls.rt\n");
+
+    // Ours goes first, for both.
+    write(&repo.folder("record/snek.toml"), b"").unwrap();
+    write(&repo.folder("record/src/lib.rt"), b"// ours").unwrap();
+    write(&repo.folder("record/src/more.rt"), b"").unwrap();
+    check(&format!(
+        "{}  rattle/record/src/lib.rt\n",
+        Digest::of(b"// ours")
+    ));
 }
 
 /// Hosts that prove nothing look only at the commits, and get no repository.

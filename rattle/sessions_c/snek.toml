@@ -1,0 +1,53 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "moq_ietf_session",
+  "moq_session",
+  "session_edge",
+]
+
+[c]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+pointers = [
+  "sessions_c::types::sessions_Bytes",
+  "sessions_c::types::sessions_ietf_Endpoint",
+  "sessions_c::types::sessions_lite_Endpoint",
+]
+borrows = [
+  "sessions_c::types::sessions_Bytes_mut",
+  "sessions_c::types::sessions_Bytes_ref",
+  "sessions_c::types::sessions_ietf_Endpoint_ref",
+  "sessions_c::types::sessions_lite_Endpoint_ref",
+]
+
+[c.values]
+"session_edge::Stream" = "[u64; 2]"
+
+[c.exports]
+"sessions_c::library::sessions_contract" = "sessions_contract"
+"sessions_c::library::sessions_hold" = "sessions_hold"
+"sessions_c::library::sessions_release" = "sessions_release"
+"sessions_c::library::sessions_status_holder" = "sessions_status_holder"
+"sessions_c::library::sessions_status_message" = "sessions_status_message"
+"sessions_c::of_bytes::sessions_Bytes_as_mut" = "sessions_Bytes_as_mut"
+"sessions_c::of_bytes::sessions_Bytes_as_ref" = "sessions_Bytes_as_ref"
+"sessions_c::of_bytes::sessions_Bytes_clone" = "sessions_Bytes_clone"
+"sessions_c::of_bytes::sessions_Bytes_eq" = "sessions_Bytes_eq"
+"sessions_c::of_bytes::sessions_Bytes_free" = "sessions_Bytes_free"
+"sessions_c::of_bytes::sessions_Bytes_hash" = "sessions_Bytes_hash"
+"sessions_c::of_bytes::sessions_Bytes_zeroed" = "sessions_Bytes_zeroed"
+"sessions_c::of_edge_stream::sessions_edge_Stream_eq" = "sessions_edge_Stream_eq"
+"sessions_c::of_edge_stream::sessions_edge_Stream_hash" = "sessions_edge_Stream_hash"
+"sessions_c::of_edge_stream::sessions_edge_Stream_serial" = "sessions_edge_Stream_serial"
+"sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_accept" = "sessions_ietf_Endpoint_accept"
+"sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_bytes" = "sessions_ietf_Endpoint_bytes"
+"sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_free" = "sessions_ietf_Endpoint_free"
+"sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_new" = "sessions_ietf_Endpoint_new"
+"sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_recv" = "sessions_ietf_Endpoint_recv"
+"sessions_c::of_lite_endpoint::sessions_lite_Endpoint_accept" = "sessions_lite_Endpoint_accept"
+"sessions_c::of_lite_endpoint::sessions_lite_Endpoint_bytes" = "sessions_lite_Endpoint_bytes"
+"sessions_c::of_lite_endpoint::sessions_lite_Endpoint_free" = "sessions_lite_Endpoint_free"
+"sessions_c::of_lite_endpoint::sessions_lite_Endpoint_new" = "sessions_lite_Endpoint_new"
+"sessions_c::of_lite_endpoint::sessions_lite_Endpoint_recv" = "sessions_lite_Endpoint_recv"

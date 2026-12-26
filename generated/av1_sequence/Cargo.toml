@@ -12,7 +12,10 @@ path = "../lib.rs"
 mir2rs = { workspace = true }
 
 [dev-dependencies]
-chosen = { workspace = true }
+record = { workspace = true }
 
 [lints]
 workspace = true
+
+[package.metadata.snek]
+inputs = ["generated/sorted.rs"]

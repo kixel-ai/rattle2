@@ -1,6 +1,6 @@
 deps = [
   "kio",
-  "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "kuic_cids",
@@ -40,5 +40,5 @@ package = "parity/kuic_ids"
 [oracle]
 harness = "parity/kuic_ids"
 ported = ["moq.quic-base", "moq.quic-ids", "moq.quic-wire"]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 2000000

@@ -40,7 +40,7 @@ fn committed(folder: &Path) -> Result<String> {
     Ok(hash.to_owned())
 }
 
-pub(crate) fn is_hash(text: &str) -> bool {
+pub fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
 }
 
@@ -59,7 +59,7 @@ pub fn json(folder: &Path) -> Result<Vec<u8>> {
 pub fn json_from(store: &Path, folder: &Path) -> Result<Vec<u8>> {
     let hash = committed(folder)?;
     let path = store.join(file_name(&hash));
-    let help = "`just fetch` gets it, or on x86-64 Linux `just mir` proves it";
+    let help = "`snek fetch` gets it, or on x86-64 Linux `snek prove --write` proves it";
     let packed =
         std::fs::read(&path).map_err(|_| format!("this host lacks the package {hash}; {help}"))?;
     unpacked(&packed)

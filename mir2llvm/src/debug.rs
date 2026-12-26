@@ -9,11 +9,11 @@ use crate::Options;
 use crate::code::BOOL;
 use crate::emit::Emitter;
 use crate::form::Form;
-use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::marks;
 use rattle_ir::syntax::{Operand, Statement};
 use rattle_ir::types::{Id, Result, Type};
-use std::collections::HashMap;
+use rattle_lower::lines::{Parameter, Written};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 /// The number of the first node, after those that a module has anyway.
@@ -27,7 +27,6 @@ pub type Node = usize;
 /// The nodes of a module.
 pub struct Debug<'t> {
     options: &'t Options,
-    lines: Option<&'t Lines>,
     nodes: Vec<String>,
     /// The number of each, so that a function that is written again has the same.
     numbers: HashMap<String, Node>,
@@ -39,7 +38,9 @@ pub struct Debug<'t> {
 /// A function of ours.
 #[derive(Clone, Copy)]
 pub struct Scope<'t> {
-    node: Node,
+    pub node: Node,
+    /// The place of what nobody wrote in it.
+    pub nowhere: Node,
     written: Option<&'t Written>,
 }
 
@@ -52,10 +53,9 @@ impl<'t> Scope<'t> {
 }
 
 impl<'t> Debug<'t> {
-    pub fn new(options: &'t Options, lines: Option<&'t Lines>) -> Self {
+    pub fn new(options: &'t Options) -> Self {
         let mut debug = Debug {
             options,
-            lines,
             nodes: Vec::new(),
             numbers: HashMap::new(),
             kept: HashMap::new(),
@@ -92,11 +92,6 @@ impl<'t> Debug<'t> {
         ))
     }
 
-    /// Where the function with this path in MIR is written, if that is known.
-    pub fn written(&self, path: &str) -> Option<&'t Written> {
-        self.lines?.0.get(path)
-    }
-
     /// The function with this symbol in LLVM's text, which two with one name differ in. Debuggers see it only as a symbol, since they
     /// would show it in place of the name.
     pub fn function(
@@ -121,7 +116,17 @@ impl<'t> Debug<'t> {
             self.unit
         );
         let node = self.named(format!("@{symbol}"), text);
-        Scope { node, written }
+        let nowhere = self.place(node, None);
+        Scope {
+            node,
+            nowhere,
+            written,
+        }
+    }
+
+    fn place(&mut self, function: Node, line: Option<usize>) -> Node {
+        let line = self.line(line);
+        self.node(format!("!DILocation(line: {line}, scope: !{function})"))
     }
 
     fn line(&self, line: Option<usize>) -> usize {
@@ -131,8 +136,7 @@ impl<'t> Debug<'t> {
     /// Where a statement of a function is written, by its number there. Without one it is none that somebody wrote.
     pub fn location(&mut self, scope: Scope, statement: Option<usize>) -> Node {
         let line = || *scope.written?.statements.get(statement?)?;
-        let line = self.line(line());
-        self.node(format!("!DILocation(line: {line}, scope: !{})", scope.node))
+        self.place(scope.node, line())
     }
 
     /// A parameter of a function, by its place from 0 on.
@@ -155,26 +159,6 @@ impl<'t> Debug<'t> {
         let all: Vec<String> = variables.iter().map(|it| format!("!{it}")).collect();
         let all = self.node(format!("!{{{}}}", all.join(", ")));
         self.kept.insert(scope.node, all);
-    }
-
-    /// Adds the function to its definition, and a place to each instruction that has none yet.
-    pub fn define(&mut self, scope: Scope, definition: &str) -> String {
-        const START: &str = "{\nentry:\n";
-        let (head, body) = definition.split_once(START).unwrap_or((definition, ""));
-        let nowhere = self.location(scope, None);
-        let mut text = format!("{head}!dbg !{} {START}", scope.node);
-        for line in body.lines() {
-            text += line;
-            // The others are labels, the end and what is known of variables. An `alloca` runs as part of the function's head.
-            let is_instruction = line.starts_with("  ")
-                && !line.starts_with("  #dbg_")
-                && !line.contains(" = alloca ");
-            if is_instruction && !line.contains(", !dbg !") {
-                let _ = write!(text, ", !dbg !{nowhere}");
-            }
-            text.push('\n');
-        }
-        text
     }
 
     /// All nodes, and what tells LLVM of them.
@@ -273,20 +257,30 @@ impl Emitter<'_> {
     }
 
     /// Whether what a value has in it may change where only a shared reference leads to it.
-    pub fn has_cell(&self, id: Id) -> Result<bool> {
-        Ok(match self.types.get(id).clone() {
-            Type::Array(inner, _) | Type::MaybeUninit(inner) => self.has_cell(inner)?,
-            Type::Named(path, _) if path == "core::cell::UnsafeCell" => true,
-            Type::Named(..) => {
-                for &it in self.types.variants(id)?.iter().flatten() {
-                    if self.has_cell(it)? {
-                        return Ok(true);
-                    }
+    pub fn has_cell(&mut self, id: Id) -> Result<bool> {
+        let mut seen = HashSet::from([id]);
+        let mut next = vec![id];
+        while let Some(it) = next.pop() {
+            let inner = match (self.cells.get(&it).copied(), self.types.get(it)) {
+                (Some(false), _) => continue,
+                (Some(true), _) => {
+                    self.cells.insert(id, true);
+                    return Ok(true);
                 }
-                false
-            }
-            _ => false,
-        })
+                (None, Type::Named(path, _)) if path == "core::cell::UnsafeCell" => {
+                    self.cells.extend([(id, true), (it, true)]);
+                    return Ok(true);
+                }
+                (None, Type::Array(inner, _) | Type::MaybeUninit(inner)) => vec![*inner],
+                (None, Type::Named(..)) => self.types.variants(it)?.concat(),
+                _ => Vec::new(),
+            };
+            // The first field comes off first.
+            next.extend(inner.into_iter().rev().filter(|it| seen.insert(*it)));
+        }
+        // All that this leads to was looked at too.
+        self.cells.extend(seen.into_iter().map(|it| (it, false)));
+        Ok(false)
     }
 }
 

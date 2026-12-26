@@ -4,24 +4,14 @@ use av1_sequence::{Error, ObuHeader, SequenceHeader};
 
 mod said;
 
+const CASES: &str = include_str!("../../../rattle/av1_sequence/mir/cases.txt");
+
+/// All fields of a header, of which `header_cases` answers another hash.
 #[test]
-fn moq_mux_agrees() {
-    let recorded = include_str!("../../../rattle/av1_sequence/moq.txt");
-    let list = include_str!("miri/moq_mux_agrees.txt");
-    for [line] in chosen::lines(list, &[[recorded]], chosen::of_script) {
-        let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-            panic!("{line} has other than 3 parts")
-        };
-        let unit: Box<[u8]> = (0..hex.len() / 2)
-            .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let header = SequenceHeader::parse(&unit);
-        assert_eq!(
-            said::hash(&header).to_string(),
-            answer,
-            "{line}\n{header:?}"
-        );
-    }
+fn header() {
+    record::replay(CASES, "header", |unit| {
+        said::hash(&SequenceHeader::parse(unit))
+    });
 }
 
 /// What a catalog needs of a clip that SVT-AV1 wrote, as a caller reads it.

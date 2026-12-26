@@ -901,19 +901,16 @@ fn both(code: &mut Code, all: Vec<Expr>) -> Result<[Expr; 2]> {
     }
 }
 
-/// An operator on unsigned numbers of 128 bits, whose result is one or a `bool`.
+/// An operator on numbers of 128 bits, whose result is one or a `bool`.
 pub fn double(
     e: &mut Emitter,
     code: &mut Code,
     op: Binary,
+    signed: bool,
     a: Vec<Expr>,
     b: Vec<Expr>,
 ) -> Result<Vec<Expr>> {
-    let refused = || {
-        Err(format!(
-            "no translation for the operator `{op:?}` on `u128`"
-        ))
-    };
+    let int = if signed { Int::I128 } else { Int::U128 };
     let ([a, x], [b, y]) = (both(code, a)?, both(code, b)?);
     let ty = ValType::I64;
     let plus = |a: Expr, b: Expr| op2(I::I64Add, a, b);
@@ -922,7 +919,7 @@ pub fn double(
         select(
             is_same,
             op2(I::I64LtU, a.clone(), b.clone()),
-            op2(I::I64LtU, x.clone(), y.clone()),
+            op2(pick(signed, I::I64LtS, I::I64LtU), x.clone(), y.clone()),
         )
     };
     let different = |a: &Expr, x: &Expr, b: &Expr, y: &Expr| {
@@ -958,15 +955,51 @@ pub fn double(
         }
         Binary::Div(mode) | Binary::Rem(mode) if mode != Mode::AnyNan => {
             let is_rest = matches!(op, Binary::Rem(_));
-            let function = e.support("divide u128", &WIDE, &WIDE, divided)?;
+            let function = if !signed {
+                e.support("divide u128", &WIDE, &WIDE, divided)?
+            } else if matches!(mode, Mode::Strict | Mode::Wrapping) {
+                e.support("divide i128", &WIDE, &WIDE, signed_divided)?
+            } else {
+                return no_rule("the operator", op, Leaf::Int(int));
+            };
             let all = e.call(code, function, &WIDE, vec![a, x, b, y]);
             all[if is_rest { 2..4 } else { 0..2 }].to_vec()
         }
         Binary::BitAnd => vec![op2(I::I64And, a, b), op2(I::I64And, x, y)],
         Binary::BitOr => vec![op2(I::I64Or, a, b), op2(I::I64Or, x, y)],
         Binary::BitXor => vec![op2(I::I64Xor, a, b), op2(I::I64Xor, x, y)],
-        _ => return refused(),
+        _ => return no_rule("the operator", op, Leaf::Int(int)),
     })
+}
+
+/// Divide magnitudes. The quotient takes the xor of the signs and the remainder the dividend's sign.
+/// Negation modulo 2^128 works also for MIN, whose magnitude only fits unsigned.
+fn signed_divided(e: &mut Emitter, code: &mut Code, given: Vec<Expr>) -> Result<Vec<Expr>> {
+    let [a, x, b, y] = &given[..] else {
+        return Err("a quotient is of two numbers".into());
+    };
+    let negate = |lo: &Expr, hi: &Expr, sign: &Expr| {
+        // (value XOR mask) - mask, with a borrow iff negating a nonzero low half.
+        let low = op2(I::I64Xor, lo.clone(), sign.clone());
+        let borrow = op2(I::I64LtU, low.clone(), sign.clone());
+        let high = op2(I::I64Xor, hi.clone(), sign.clone());
+        let high = op2(I::I64Sub, high, sign.clone());
+        [
+            op2(I::I64Sub, low, sign.clone()),
+            op2(I::I64Sub, high, op1(I::I64ExtendI32U, borrow)),
+        ]
+    };
+    let [left, right] =
+        [x, y].map(|it| code.hold(ValType::I64, op2(I::I64ShrS, it.clone(), Expr::I64(63))));
+    let args = [negate(a, x, &left), negate(b, y, &right)].concat();
+    let function = e.support("divide u128", &WIDE, &WIDE, divided)?;
+    let all = e.call(code, function, &WIDE, args);
+    let sign = op2(I::I64Xor, left.clone(), right);
+    Ok([
+        negate(&all[0], &all[1], &sign),
+        negate(&all[2], &all[3], &left),
+    ]
+    .concat())
 }
 
 /// The quotient and the remainder of two unsigned numbers of 128 bits.

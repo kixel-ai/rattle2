@@ -175,7 +175,7 @@ fn boundary() -> (&'static Path, rattle_ir::pkg::Package) {
 fn api_of_boundary(export: &str) -> Result<String, String> {
     let (folder, package) = boundary();
     // The other one has a use for AVX2, which the crate asks for.
-    let exports = [export, "boundary::vectors"].map(str::to_owned);
+    let exports = [export, "boundary::cases::vectors"].map(str::to_owned);
     let files = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&exports))?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
@@ -222,11 +222,11 @@ fn functions_that_end() {
     let is_total = |path: &str| package.interface.functions[path].is_total;
     // By a mark of its own, and by the crate's.
     assert!(is_total("boundary::aliases::opened"));
-    assert!(is_total("boundary::first_digit"));
+    assert!(is_total("boundary::cases::first_digit"));
     assert!(is_total("boundary::owned::impl-Journal::push"));
     // Under a condition, and by a `#[partial]`.
     assert!(!is_total("boundary::aliases::halvings"));
-    assert!(!is_total("boundary::deposit"));
+    assert!(!is_total("boundary::cases::deposit"));
     assert!(!is_total("boundary::owned::impl-Vault::deposit"));
 
     let mir = "fn c::f() -> u32 { return 0:u32 }";
@@ -238,6 +238,31 @@ fn functions_that_end() {
     has(&with("\ntotal").expect("a total one"), &[ends]);
     let partial = with("").expect("a partial one");
     assert!(!partial.contains("ends"), "{partial}");
+}
+
+/// Rust would derive another hash than the crate's own. A file in dialect Rust has other traits by these names.
+#[test]
+fn whose_hash_it_is() {
+    let types = &boundary().1.interface.types;
+    for (path, is_own) in [
+        ("boundary::aliases::Bucket", true),
+        ("boundary::loose::Loose", true),
+        ("boundary::loose::Derived", false),
+        ("boundary::crossing::Acked", false),
+    ] {
+        let shape = &types[path];
+        for name in ["PartialEq", "Eq", "Hash"] {
+            assert!(
+                shape.implements.iter().any(|it| it == name),
+                "{path}: {name}"
+            );
+            assert_eq!(
+                shape.has_own(name),
+                is_own && name == "Hash",
+                "{path}: {name}"
+            );
+        }
+    }
 }
 
 #[test]

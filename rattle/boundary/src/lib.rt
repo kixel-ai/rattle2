@@ -1,0 +1,18 @@
+//! The same as a library for other crates of Rattle.
+
+#![total]
+
+pub mod aliases;
+pub mod cases;
+pub mod crossing;
+mod lanes;
+pub mod loose;
+mod numbers;
+pub mod owned;
+pub mod parcels;
+pub mod values;
+
+pub use cases::{
+    Column, count_cases, count_if, deposit, deposit_cases, digit_cases, first_digit, levels, mask, mask_cases,
+    operators, remaining, remaining_cases, reverse, reverse_cases, vectors, zoo,
+};

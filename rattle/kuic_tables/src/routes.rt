@@ -1,0 +1,237 @@
+//! Which connection a name leads to, and which names lead to a connection.
+//!
+//! A name is any bytes. The caller starts each with a byte that says what it is, so that a connection ID is never taken for an
+//! address. A name leads to at most one owner, and an owner that ended, or a name that was retired, has nothing that leads there.
+//!
+//! An owner's number is never used again. So a late call for one that ended finds nothing, and not the next one.
+//!
+//! Each lookup hashes the name once, by SipHash-2-4, and copies nothing. [`Routes::lead`] keeps two copies of the name.
+
+use moq_dial::names::{Names, Seeds};
+use std::collections::HashMap;
+
+/// The most names that one owner has.
+pub const MAX_NAMES: usize = 32;
+
+/// A name that leads to an owner.
+#[derive(Drop)]
+pub(crate) struct Held {
+    /// What the owner calls it, such as a connection ID's sequence number.
+    pub role: u64,
+    pub name: Vec<u8>,
+}
+
+/// How many entries each table has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Sizes {
+    pub owners: usize,
+    pub names: usize,
+}
+
+#[derive(Drop)]
+pub struct Routes {
+    /// The next owner's number.
+    next: u64,
+    names: Names<u64>,
+    /// The keys are ours, so they need no seed.
+    owners: HashMap<u64, Vec<Held>>,
+    ghost valid: { specs.Valid next owners names },
+}
+
+/// Takes a name off a list.
+fn unlist(held: &mut Vec<Held>, name: &[u8])
+    ensures { held.new ≡ specs.without name.now held.old }
+{
+    let mut i = 0;
+    while i < held.len() {
+        if held[i].name.as_slice() == name {
+            held.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+impl Routes {
+    pub fn new(seeds: Seeds) -> Routes
+        ensures { (name : _) → specs.at result.names name ≡ None }
+        ensures owners { (id : ℕ) → specs.owner result.owners id ≡ None }
+        ensures nobody { length result.owners ≡ 0 }
+    {
+        Routes { next: 0, names: Names::new(seeds), owners: HashMap::new() }
+    }
+
+    /// Adds an owner that nothing leads to yet. None once all numbers were used.
+    pub fn begin(&mut self) -> Option<u64>
+        ensures none { result ≡ None → self.new ≡ self.old }
+        ensures some {
+            (id : ℕ) → result ≡ Some id
+            → (specs.owner self.old.owners id ≡ None) × (self.new.names ≡ self.old.names)
+              × ((other : ℕ) → specs.owner self.new.owners other ≡ cond (specs.same_id id other) (Some []) (specs.owner self.old.owners other))
+        }
+        ensures counts { (id : ℕ) → result ≡ Some id → specs.Counts id 1 self.old.owners self.new.owners }
+    {
+        let id = self.next;
+        self.next = id.checked_add(1)?;
+        self.owners.insert(id, Vec::new());
+        Some(id)
+    }
+
+    /// The owner that a name leads to.
+    pub fn find(&self, name: &[u8]) -> Option<u64>
+        ensures { result ≡ specs.at self.now.names name.now }
+        // Two names may lead to one owner, but none to two, or to one that ended.
+        ensures owned { (id : ℕ) → result ≡ Some id → specs.lists (specs.held_by self.now.owners id) name.now ≡ true }
+    {
+        match self.names.get(name) {
+            Some(id) => Some(*id),
+            None => None,
+        }
+    }
+
+    /// Whether there is such an owner.
+    pub fn is_owner(&self, id: u64) -> bool
+        ensures { result ≡ specs.is_some (specs.owner self.now.owners id) }
+    {
+        self.owners.contains_key(&id)
+    }
+
+    /// Makes a name lead nowhere, and gives who it led to.
+    pub fn free(&mut self, name: &[u8]) -> Option<u64>
+        ensures was { result ≡ specs.at self.old.names name.now }
+        ensures names { specs.Assigned name.now None self.old.names self.new.names }
+        ensures owners { specs.Unlisted name.now self.old.owners self.new.owners }
+        ensures next { self.new.next ≡ self.old.next }
+        ensures counts { specs.SameKeys self.old.owners self.new.owners }
+    {
+        let id = self.names.take(name)?;
+        if let Some(held) = self.owners.get_mut(&id) {
+            unlist(held, name);
+        }
+        Some(id)
+    }
+
+    /// Makes a name lead to this owner, and to no other that it led to before. False, and nothing changes, if there is no such
+    /// owner, or it has [`MAX_NAMES`].
+    pub fn lead(&mut self, id: u64, role: u64, name: &[u8]) -> bool
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures names { result ≡ true → specs.Assigned name.now (Some id) self.old.names self.new.names }
+        ensures owners {
+            result ≡ true → (other : ℕ) → specs.owner self.new.owners other
+            ≡ specs.plus (specs.same_id id other) (record { role = role; name = name.now })
+                (specs.unlisted name.now (specs.owner self.old.owners other))
+        }
+        ensures counts { specs.SameKeys self.old.owners self.new.owners }
+    {
+        let Some(held) = self.owners.get(&id) else { return false };
+        if held.len() >= MAX_NAMES {
+            return false;
+        }
+        self.free(name);
+        let Some(held) = self.owners.get_mut(&id) else { unreachable!() };
+        held.push(Held { role, name: name.to_vec() });
+        self.names.put(name.to_vec(), id);
+        true
+    }
+
+    /// Makes a name lead nowhere if it leads to this owner. A name that another one took over stays that one's.
+    pub fn release(&mut self, id: u64, name: &[u8]) -> bool
+        ensures { result ≡ specs.is id (specs.at self.old.names name.now) }
+        ensures kept { result ≡ false → self.new ≡ self.old }
+        ensures names { result ≡ true → specs.Assigned name.now None self.old.names self.new.names }
+        ensures owners { result ≡ true → specs.Unlisted name.now self.old.owners self.new.owners }
+    {
+        if self.find(name) != Some(id) {
+            return false;
+        }
+        self.free(name);
+        true
+    }
+
+    /// How many names an owner has in the roles before this one.
+    pub fn count(&self, id: u64, end: u64) -> usize {
+        let Some(held) = self.owners.get(&id) else { return 0 };
+        let mut count = 0;
+        for i in 0..held.len() {
+            if held[i].role < end {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// The name that an owner has in this role.
+    pub fn name(&self, id: u64, role: u64) -> Option<&[u8]>
+        ensures { specs.referent result ≡ specs.first_in role (specs.held_by self.now.owners id) }
+    {
+        let held = self.owners.get(&id)?;
+        for it in held {
+            if it.role == role {
+                return Some(&it.name);
+            }
+        }
+        None
+    }
+
+    /// Makes the name lead nowhere that an owner has in this role, such as a connection ID that the peer retired, and gives it.
+    pub fn retire(&mut self, id: u64, role: u64) -> Option<Vec<u8>>
+        ensures { result ≡ specs.first_in role (specs.held_by self.old.owners id) }
+        ensures none { result ≡ None → self.new ≡ self.old }
+        ensures some {
+            (name : _) → result ≡ Some name
+            → (specs.at self.old.names name ≡ Some id) × specs.Assigned name None self.old.names self.new.names
+              × specs.Unlisted name self.old.owners self.new.owners
+        }
+        ensures counts { specs.SameKeys self.old.owners self.new.owners }
+    {
+        let name = self.name(id, role)?.to_vec();
+        self.free(&name);
+        Some(name)
+    }
+
+    /// The first role before this one in which an owner has a name.
+    fn role_before(&self, id: u64, end: u64) -> Option<u64>
+        ensures { result ≡ specs.role_before end (specs.held_by self.now.owners id) }
+    {
+        let held = self.owners.get(&id)?;
+        for it in held {
+            if it.role < end {
+                return Some(it.role);
+            }
+        }
+        None
+    }
+
+    /// Makes all names lead nowhere that an owner has in the roles before this one.
+    pub fn clear(&mut self, id: u64, end: u64)
+        ensures gone { (role : ℕ) → role < end → specs.first_in role (specs.held_by self.new.owners id) ≡ None }
+        ensures counts { specs.SameKeys self.old.owners self.new.owners }
+    {
+        'roles: while let Some(role) = self.role_before(id, end) {
+            self.retire(id, role);
+        }
+    }
+
+    /// Removes an owner. No name leads to it from now on, nor to a later owner by mistake.
+    pub fn end(&mut self, id: u64) -> bool
+        ensures { result ≡ specs.is_some (specs.owner self.old.owners id) }
+        ensures names { (name : _) → specs.at self.new.names name ≡ specs.other_than id (specs.at self.old.names name) }
+        ensures owners { (other : ℕ) → specs.owner self.new.owners other ≡ cond (specs.same_id id other) None (specs.owner self.old.owners other) }
+        ensures next { self.new.next ≡ self.old.next }
+        ensures counts { specs.Counts id 0 self.old.owners self.new.owners }
+    {
+        let Some(held) = self.owners.remove(&id) else { return false };
+        for it in &held {
+            self.names.take(&it.name);
+        }
+        true
+    }
+
+    /// How many entries each table has. Strangers add none but by the owners that the caller lets them have.
+    pub fn sizes(&self) -> Sizes
+        ensures { (result.owners ≡ length self.now.owners) × (result.names ≡ specs.size self.now.names) }
+        ensures bound { result.names ≤ 32 * result.owners }
+    {
+        Sizes { owners: self.owners.len(), names: self.names.len() }
+    }
+}

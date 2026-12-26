@@ -44,23 +44,24 @@ fn suggest(host: &Host, chain: &Chain, prefix: &str) -> Result<Vec<String>> {
     let near = names::near(&functions(host, chain)?, prefix);
     let mut lines = Vec::new();
     // A program that wraps a library for others uses it and is below it, and has the library's name for `snek`.
-    let folder = chain.folders.last().and_then(|it| host.ours(it));
+    let folder = chain.folders.last().and_then(|it| host.crates().ours(it));
     if let Some((library, _)) = folder.and_then(|it| it.rsplit_once('/'))
         && chain
             .folders
             .iter()
-            .any(|it| host.ours(it) == Some(library))
+            .any(|it| host.crates().ours(it) == Some(library))
     {
         let found = functions(host, &host.chain(library)?)?;
         let is_there = found.iter().any(|it| it.starts_with(prefix));
-        let wrapper = folder.unwrap_or_default();
+        let wrapper = host.repo.path(folder.unwrap_or_default());
+        let library = host.repo.path(library);
         lines.push(if is_there {
             format!(
-                "this is rattle/{wrapper}, which wraps rattle/{library}, and that has it: just check rattle/{library} --only {prefix}"
+                "this is {wrapper}, which wraps {library}, and that has it: snek check {library} --only {prefix}"
             )
         } else {
             format!(
-                "this is rattle/{wrapper}, which wraps rattle/{library}: `just check rattle/{library}` tries that one"
+                "this is {wrapper}, which wraps {library}: `snek check {library}` tries that one"
             )
         });
         if is_there {
@@ -69,13 +70,13 @@ fn suggest(host: &Host, chain: &Chain, prefix: &str) -> Result<Vec<String>> {
         let there = names::near(&found, prefix);
         // All modules of the one say nothing beside a likely name in the other.
         if there.is_close || !near.is_close {
-            lines.extend(shown(&format!("rattle/{library}"), &there));
+            lines.extend(shown(&library, &there));
         }
         if there.is_close && !near.is_close {
             return Ok(lines);
         }
     }
-    let own = folder.map_or("this crate".to_owned(), |it| format!("rattle/{it}"));
+    let own = folder.map_or("this crate".to_owned(), |it| host.repo.path(it));
     lines.extend(shown(&own, &near));
     Ok(lines)
 }
@@ -100,13 +101,7 @@ fn functions(host: &Host, chain: &Chain) -> Result<BTreeSet<String>> {
         .map(|it| (it.name().to_owned(), it.folder.clone()))
         .collect();
     let mut session = Session::new(&plan, host.toolchain.clone(), Policy::Reuse, drive::JOBS);
-    drive::run(
-        &mut session,
-        &host.repo,
-        &host.store,
-        &host.sandbox,
-        &folders,
-    );
+    host.drive_here(&mut session, &folders)?;
     let mut steps = plan.steps().filter(|it| it.1.kind == Kind::Bodies);
     let (id, _) = steps.next().context("no step for its bodies")?;
     let outputs = session.outputs(id).context("it doesn't compile")?;

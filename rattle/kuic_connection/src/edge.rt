@@ -1,7 +1,8 @@
 //! What safe Rust calls: one [`kuic_conn::Connection`], with types of this crate, which `mir2rs` can pass.
 //!
 //! It does no IO. After each call that isn't about its streams, and after those that wake [`Wake::Transmit`]:
-//! 1. Take [`next_event`](Connection::next_event) until there is none, and do what it says.
+//! 1. Take [`next_event`](Connection::next_event) until there is none, and do what it says. If there may be several paths, take
+//!    [`next_change`](Connection::next_change) too.
 //! 2. Take [`next_wake`](Connection::next_wake) until there is none, and wake whom it names.
 //! 3. Take [`transmit`](Connection::transmit) until there is nothing to send.
 //! 4. Call [`handle_timeout`](Connection::handle_timeout) at [`next_timeout`](Connection::next_timeout).
@@ -9,16 +10,16 @@
 //! What "waits" returns nothing yet, and has `next_wake` name it once it may have something. A name comes once for each time that it waits.
 
 use crate::convert::{self, Conn};
-use crate::types::{Address, Arrived, Config, Congestion, Fail, Id, Invalid, Lease, Limits, Lost, Mark, Preferred, Progress, Report, Says, Start, Stats, Toys, Transmit};
+use crate::types::{Address, Arrived, Change, Config, Congestion, Fail, Id, Invalid, Lease, Limits, Lost, Mark, Open, Path, PathFail, PathFrames, PathState, Preferred, Progress, Report, Says, Start, Stats, Toys, Transmit};
 use crate::types::{AddressDiscovery, End, Event, Ip, Wake};
 use kio::clock::Instant;
-use kuic_base::varint;
 use kuic_crypto::{Chance, Draw, Handle, Tickets, Tls, Toy};
-use kuic_fields::{ConnectionId, Dir, PathId, ResetToken, Side, StreamId};
+use kuic_fields::{ConnectionId, Dir, PathId, PathStatus, ResetToken, Side, StreamId};
 use kuic_packets_in as packets_in;
 use kuic_params::{Order, PreferredAddress, TransportParameters};
 use kuic_resend::IssuedCid;
 use kuic_stream_state::StreamsState;
+use kuic_varint::varint;
 use qmux_order::Wake as Waited;
 use qmux_streams::Written;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -77,6 +78,8 @@ pub fn defaults() -> Config {
 }
 
 /// The transport parameters that an endpoint sends in its handshake, for its TLS session. They have what `config` says of its limits.
+///
+/// A client without an ID can't take several paths, so a server answers it with `max_paths` of None.
 pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
     let discovery = match config.address_discovery {
         AddressDiscovery::Off => None,
@@ -85,7 +88,7 @@ pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
         AddressDiscovery::Send => Some(kuic_params::AddressDiscovery::Send),
         AddressDiscovery::Both => Some(kuic_params::AddressDiscovery::Both),
     };
-    let config = convert::settings(config)?;
+    let config = convert::settings_of(config, &says.ours, says.is_server)?;
     let mut it = TransportParameters::new();
     if let Some(timeout) = config.max_idle_timeout() {
         it.set_max_idle_timeout(timeout);
@@ -112,6 +115,10 @@ pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
         it.set_max_receive_timestamps_per_ack(varint::VarInt::from_u32(most.get()));
     }
     it.set_address_discovery(discovery);
+    if let Some(paths) = config.max_paths {
+        // The first one has the number 0.
+        it.set_initial_max_path_id(Some(PathId(paths.get() as u32 - 1)));
+    }
     it.set_initial_source_connection_id(Some(convert::cid(&says.ours)?));
     if says.is_server {
         it.set_original_destination_connection_id(convert::some_cid(&says.first)?);
@@ -148,7 +155,7 @@ fn preferred(it: &Preferred) -> Result<Option<PreferredAddress>, Invalid> {
     Ok(PreferredAddress::new(v4, v6, id, ResetToken(it.reset_token)))
 }
 
-/// A QUIC connection on one path, from its first datagram to its end.
+/// A QUIC connection, from its first datagram to its end.
 pub struct Connection {
     slot: Slot<Conn>,
     /// Until it is dropped.
@@ -176,7 +183,12 @@ struct Brings {
 /// Starts a connection, if its settings are valid.
 fn start(from: Start, config: &Config, brings: Brings) -> Result<Connection, Invalid> {
     let controls = convert::controls(config.congestion);
-    let config = convert::settings(config)?;
+    let has_paths = config.max_paths.is_some();
+    let config = convert::settings_of(config, &from.ours, from.is_server)?;
+    // Two paths have packets of the same number, so keys that ignore the path would use a nonce twice.
+    if has_paths && !brings.session.multipath() {
+        return Err(Invalid::Paths);
+    }
     if from.token.len() as u64 >= 1 << 62 {
         return Err(Invalid::Number);
     }
@@ -248,6 +260,7 @@ impl Connection {
             Some(Mark::Ce) => Some(packets_in::Mark::Ce),
             None => None,
         };
+        let path = PathId(arrived.path);
         let arrived = packets_in::Arrived {
             remote: convert::remote(arrived.remote),
             local: convert::local(arrived.local),
@@ -255,20 +268,22 @@ impl Connection {
             at: Instant::from_nanos(arrived.at),
             stamp: convert::instant(arrived.stamp),
         };
-        it.on_datagram(bytes, arrived);
+        it.on_datagram(path, bytes, arrived);
     }
 
     /// Fills `out` with at most `datagrams` of them for one address, or waits for something to send.
     pub fn transmit(&mut self, now: u64, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit> {
         let it = self.it_mut()?;
         match it.transmit(Instant::from_nanos(now), datagrams.max(1), out) {
-            Some(sent) => Some(Transmit {
-                remote: convert::address(sent.remote),
-                local: convert::own_local(sent.local),
-                size: sent.size,
-                segment: sent.segment,
-                ecn: sent.ecn,
-                probes_mtu: sent.probes_mtu,
+            Some(kuic_conn::Sent { transmit, path, socket }) => Some(Transmit {
+                path: path.0,
+                socket,
+                remote: convert::address(transmit.remote),
+                local: convert::own_local(transmit.local),
+                size: transmit.size,
+                segment: transmit.segment,
+                ecn: transmit.ecn,
+                probes_mtu: transmit.probes_mtu,
             }),
             None => {
                 it.streams_mut().0.waits.wait_for(Waited::Transmit);
@@ -298,15 +313,15 @@ impl Connection {
         Some(convert::wake(self.it_mut()?.streams_mut().0.waits.next_wake()?))
     }
 
-    /// Gives IDs of ours that [`Event::NeedIds`] asked for, of which there were `asked`.
-    pub fn add_ids(&mut self, asked: u32, ids: Vec<Id>, now: u64) -> Result<(), Invalid> {
+    /// Gives a path the IDs of ours that [`Event::NeedIds`] asked for, of which there were `asked`.
+    pub fn add_ids(&mut self, path: u32, asked: u32, ids: Vec<Id>, now: u64) -> Result<(), Invalid> {
         let Some(it) = self.it_mut() else { return Ok(()) };
         let mut own = Vec::new();
         for given in &ids {
             let id = convert::cid(&given.id)?;
-            own.push(IssuedCid { path: PathId(0), sequence: given.number, id, reset_token: ResetToken(given.reset_token) });
+            own.push(IssuedCid { path: PathId(path), sequence: given.number, id, reset_token: ResetToken(given.reset_token) });
         }
-        it.on_new_ids(asked, &own, Instant::from_nanos(now));
+        it.on_new_ids(PathId(path), asked, &own, Instant::from_nanos(now));
         Ok(())
     }
 
@@ -445,6 +460,67 @@ impl Connection {
             Some(it) => it.probe_target(),
             None => 0,
         }
+    }
+
+    // ---- Paths
+
+    /// Opens another path, once both ends allowed several and the handshake is complete. It gets the lowest number that neither end used, sends
+    /// nothing until the handshake is confirmed and the peer gave an ID for it, and has data once it's the best.
+    pub fn open_path(&mut self, now: u64, open: Open) -> Result<u32, PathFail> {
+        let Some(it) = self.it_mut() else { return Err(PathFail::ConnectionLost) };
+        let status = if open.is_backup { PathStatus::Backup } else { PathStatus::Available };
+        let open = kuic_multipath::Open { socket: open.socket, remote: convert::remote(open.remote), status };
+        match it.open_path(Instant::from_nanos(now), open) {
+            Ok(path) => Ok(path.0),
+            Err(error) => Err(convert::path_fail(error)),
+        }
+    }
+
+    /// Abandons a path if another can take over, and tells the peer. What it had in flight goes on the others.
+    pub fn abandon_path(&mut self, now: u64, path: u32) -> Result<(), PathFail> {
+        let Some(it) = self.it_mut() else { return Err(PathFail::ConnectionLost) };
+        convert::of_path(it.abandon_path(Instant::from_nanos(now), PathId(path)))
+    }
+
+    /// Tells the peer how we want a path used. One that either end calls a backup has data only while no other answers.
+    pub fn set_backup(&mut self, now: u64, path: u32, is_backup: bool) -> Result<(), PathFail> {
+        let Some(it) = self.it_mut() else { return Err(PathFail::ConnectionLost) };
+        let status = if is_backup { PathStatus::Backup } else { PathStatus::Available };
+        convert::of_path(it.set_path_status(Instant::from_nanos(now), PathId(path), status))
+    }
+
+    /// The next path whose state changed. Several changes of one path since the last call count as one, the last. The only path of a connection
+    /// says nothing.
+    pub fn next_change(&mut self) -> Option<Change> {
+        let (path, state) = self.it_mut()?.next_change()?;
+        Some(convert::change(path, state))
+    }
+
+    /// The paths that there are, the lowest first. An abandoned one stays for a while.
+    pub fn paths(&self) -> Vec<u32> {
+        let mut paths = Vec::new();
+        if let Some(it) = self.it() {
+            paths.push(it.core().route().id.0);
+            for route in it.core().others() {
+                paths.push(route.id.0);
+            }
+        }
+        paths.sort_unstable();
+        paths
+    }
+
+    pub fn path_state(&self, path: u32) -> Option<PathState> {
+        Some(convert::state(self.it()?.core().path(PathId(path))?.state()))
+    }
+
+    pub fn path_stats(&self, path: u32) -> Option<Path> {
+        Some(convert::path(self.it()?.core().path(PathId(path))?))
+    }
+
+    /// The frames about paths that went out and came in, once both ends allowed several.
+    pub fn path_frames(&self) -> Option<(PathFrames, PathFrames)> {
+        let (sent, received) = self.it()?.many()?.stats();
+        Some((convert::path_frames(sent), convert::path_frames(received)))
     }
 
     // ---- The end of a session

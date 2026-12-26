@@ -1,0 +1,278 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_DraftDatagram_free(c_self: Option<moq_wire_DraftDatagram>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_DraftDatagram { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_DraftDatagram_debug(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_DraftDatagram_from_fields(c_track_alias: u64, c_group_id: u64, c_object_id: moq_wire_option_u64, c_publisher_priority: moq_wire_option_u8, c_end_of_group: bool, c_properties: Option<&moq_wire_Bytes>, c_body: Option<&moq_wire_DatagramBody>, c_status: Option<&mut i32>) -> Option<moq_wire_DraftDatagram>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_body ≡ None) }
+{
+    let a5 = match c_properties { None => None, Some(it) => Some(match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a6 = match c_body { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            if let Some(it) = a5 { it.undo(); }
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a5 = match a5 { None => None, Some(it) => Some(it.into_value()) };
+    let a6 = a6.into_value();
+    let given = moq_wire::drafts::DraftDatagram { track_alias: c_track_alias, group_id: c_group_id, object_id: lift_moq_wire_option_u64(c_object_id), publisher_priority: lift_moq_wire_option_u8(c_publisher_priority), end_of_group: c_end_of_group, properties: a5, body: a6 };
+    Some(moq_wire_DraftDatagram { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_track_alias(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().track_alias.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_group_id(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().group_id.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_object_id(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().object_id.clone();
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_publisher_priority(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> moq_wire_option_u8
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u8::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().publisher_priority.clone();
+    own.end();
+    lower_moq_wire_option_u8(given)
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_end_of_group(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().end_of_group.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_properties(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> moq_wire_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.properties { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    if !is_some { return moq_wire_Bytes_ref { lent: Borrow::none() }; }
+    moq_wire_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_DraftDatagram_get_body(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> moq_wire_DatagramBody_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.body)) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_DatagramBody_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    moq_wire_DatagramBody_ref { lent: lent.near() }
+}
+
+pub unsafe fn moq_wire_DraftDatagram_into_fields(c_self: Option<&moq_wire_DraftDatagram>, c_out0: &mut Slot<u64>, c_out1: &mut Slot<u64>, c_out2: &mut Slot<moq_wire_option_u64>, c_out3: &mut Slot<moq_wire_option_u8>, c_out4: &mut Slot<bool>, c_out5: &mut Slot<Option<moq_wire_Bytes>>, c_out6: &mut Slot<Option<moq_wire_DatagramBody>>, c_status: Option<&mut i32>)
+    requires { c_out6.old ≡ None }
+    requires { c_out5.old ≡ None }
+    requires { c_out4.old ≡ None }
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::drafts::DraftDatagram { track_alias: f0, group_id: f1, object_id: f2, publisher_priority: f3, end_of_group: f4, properties: f5, body: f6 } = own; (f0, f1, f2, f3, f4, f5, f6,) };
+    let (r0, r1, r2, r3, r4, r5, r6,) = given;
+            c_out0.put(r0);
+            c_out1.put(r1);
+            c_out2.put(lower_moq_wire_option_u64(r2));
+            c_out3.put(lower_moq_wire_option_u8(r3));
+            c_out4.put(r4);
+            c_out5.put(match r5 { None => None, Some(it) => Some(moq_wire_Bytes { handle: call::handle(it) }) });
+            c_out6.put(Some(moq_wire_DatagramBody { handle: call::handle(r6) }));
+}
+
+pub unsafe fn moq_wire_DraftDatagram_clone(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> Option<moq_wire_DraftDatagram>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_DraftDatagram { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_DraftDatagram_eq(c_self: &mut moq_wire_DraftDatagram_ref, c_other: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftDatagram_hash(c_self: &mut moq_wire_DraftDatagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

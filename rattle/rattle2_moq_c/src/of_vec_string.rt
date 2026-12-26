@@ -1,0 +1,174 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_Vec_String_free(c_self: Option<rattle2_moq_Vec_String>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_Vec_String { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn rattle2_moq_Vec_String_as_ref(c_self: Option<&rattle2_moq_Vec_String>, c_status: Option<&mut i32>) -> rattle2_moq_Vec_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+{
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    rattle2_moq_Vec_String_ref { lent }
+}
+
+pub unsafe fn rattle2_moq_Vec_String_new(c_room: usize) -> Option<rattle2_moq_Vec_String>
+    requires { ⊤ }
+{
+    let given = std::vec::Vec::with_capacity(c_room);
+    Some(rattle2_moq_Vec_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_Vec_String_push(c_self: Option<&rattle2_moq_Vec_String>, c_item: Option<&rattle2_moq_String>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_item ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_item { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let a0 = a0.into_value();
+    let given = own.get_mut().push(a0);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn rattle2_moq_Vec_String_pop(c_self: Option<&rattle2_moq_Vec_String>, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().pop();
+    call::put_back(own);
+    match given { None => None, Some(it) => Some(rattle2_moq_String { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_Vec_String_get(c_self: rattle2_moq_Vec_String_ref, c_index: usize, c_status: Option<&mut i32>) -> rattle2_moq_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ ⊤ ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match it.get(c_index) { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { missing(); }
+    rattle2_moq_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_Vec_String_clone(c_self: rattle2_moq_Vec_String_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_Vec_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().to_vec();
+    own.end();
+    Some(rattle2_moq_Vec_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_Vec_String_eq(c_self: rattle2_moq_Vec_String_ref, c_other: rattle2_moq_Vec_String_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_Vec_String_hash(c_self: rattle2_moq_Vec_String_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(&own.get());
+    own.end();
+    given
+}
+

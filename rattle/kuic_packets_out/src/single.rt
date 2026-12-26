@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::coding::write_var;
 use kuic_frame::kind;
 use kuic_frames_out::paths::{TOKEN_SIZE, write_challenge, write_response};
 use kuic_frames_out::Carried;
@@ -12,6 +11,7 @@ use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_paths::{Path, Response};
 use kuic_resend::ThinRetransmits;
 use kuic_timing::Timer;
+use kuic_varint::coding::write_var;
 
 use crate::gate::Allowance;
 use crate::open::{Held, Place, begin};

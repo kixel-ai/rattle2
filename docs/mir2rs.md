@@ -3,11 +3,11 @@
 <!-- proven: spike boundary -->
 | Claim | How we know |
 |---|---|
-| [`sum`](../rattle/spike/src/main.rt) of `spike` returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](../rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](proving.md#the-package-of-a-crate), [`rattle-ir`](../rattle-ir) reads it, and [`mir2rs`](../mir2rs) translates it to Rust | **Tested.** [What we translate](testing.md#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](../rattle/spike/mir/cases.txt) |
-| The [safe functions](../mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](../generated/boundary/tests/safe.rs) [them](../generated/boundary/tests/owned.rs) [from](../generated/boundary/tests/crossing.rs) [Rust](../generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](../mir2rs/tests/refuse.rs) |
+| `sum` of `spike` returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
+| [`mirtext`](../rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](proving.md#the-package-of-a-crate), [`rattle-ir`](../rattle-ir) reads it, and [`mir2rs`](../mir2rs) translates it to Rust | **Tested.** [What we translate](testing.md#what-is-tested) gives the same answers as Rattle's interpreter on 203 inputs |
+| The safe functions around it ask nothing of a caller that Rust doesn't check | **Tested**, by calling them from Rust, and by what `mir2rs` refuses |
 | A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
-| rustc, LLVM, rust2, Node and Python | Trusted. A [test](../snek-ffi/python/test.py) calls `sum_of` from Python |
+| rustc, LLVM, rust2, Node and Python | Trusted. A test calls `sum_of` from Python |
 | [`boundary`](../rattle/boundary), which only exists to test the translators, never panics and always ends, but for the functions that say otherwise by `#[partial]` or `total_if` | **Proven** by Rattle, about its MIR. What it gives is only tested |
 <!-- /proven -->
 
@@ -128,11 +128,11 @@ pub unsafe fn f3_sum(mut _0: T1_RefSlice) -> u64 {
 </td></tr>
 </table>
 
-The proof is [one invariant and one measure](../rattle/spike/proofs/Invariants.antt) for the loop, and [a set of lemmas](../rattle/spike/proofs/Lib.antt) for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used. `rt::Int::sub` is `unchecked_sub` on a 64-bit machine, where a debug build checks it, and aborts on overflow on a 32-bit one.
+The proof is one invariant and one measure for the loop, and a set of lemmas for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used. `rt::Int::sub` is `unchecked_sub` on a 64-bit machine, where a debug build checks it, and aborts on overflow on a 32-bit one.
 
 ## A drop flag
 
-`route` moves its packet on only one branch, so its MIR keeps a flag, `_7`, for whether there is still a packet to drop. [The full MIR](../rattle/spike/mir/shown.mir) of all three functions is what Rattle's verdict covers.
+`route` moves its packet on only one branch, so its MIR keeps a flag, `_7`, for whether there is still a packet to drop. The full MIR of all three functions is what Rattle's verdict covers.
 
 ```rust
 pub fn route(packet: Packet, is_ours: bool, inbox: &mut Vec<Packet>) {
@@ -190,8 +190,8 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 ## What the translator covers
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
-- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](../rattle/boundary/src/main.rt) with or without a level.
-- **Vectors**: [`simd.rs`](../mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](simd.md#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
+- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and `Mutex` with or without a level.
+- **Vectors**: `simd.rs` has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](simd.md#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
@@ -235,7 +235,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | In Rattle | In Rust |
 |---|---|
 | Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `[u8; 4]`, tuples, `Option`, `Result` | The same. An array's length has to be a number in the source |
-| `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](../rattle/spike/src/main.rt) |
+| `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as `Summable` |
 | A public struct whose fields are all `pub`, with no invariant and no destructor of its own | [A Rust struct](#plain-structs) with the same `pub` fields |
 | Any other public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom`, whose error can be a type of the crate too |
 | `&[T]` and `&mut [T]` of a `Copy` struct | The same, with no copy |
@@ -286,7 +286,7 @@ assert_eq!(message.body, [5, 6, 7]);
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
-Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](../generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on 203 inputs, on [each target that we test](testing.md#what-is-tested).
+Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: the same operations from safe Rust and in Rattle's interpreter agree on 203 inputs, on [each target that we test](testing.md#what-is-tested).
 
 ### Types of other crates
 
@@ -297,7 +297,7 @@ boundary::price(weight);
 
 - **The crate that declares a type says what it is**: its fields, its docs, and whether it has an invariant or a destructor.
 - **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix. [A library of several crates](snek-ffi.md#a-library-of-several-crates) is one generated crate, so there they share it.
-- **An alias stands for the type behind it**, as Rattle's compiler resolves it, also if it takes arguments: `Result<Route>` of [`aliases.rt`](../rattle/boundary/src/aliases.rt) is a `Result<Route, (u16, bool)>` in Rust. So does a callback that takes one. What we refuse of a type, we refuse behind an alias too, by its own name: `Raw` there is a `*const u8`.
+- **An alias stands for the type behind it**, as Rattle's compiler resolves it, also if it takes arguments: `Result<Route>` of `aliases.rt` is a `Result<Route, (u16, bool)>` in Rust. So does a callback that takes one. What we refuse of a type, we refuse behind an alias too, by its own name: `Raw` there is a `*const u8`.
 - **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
 
 ### Names and docs
@@ -326,11 +326,11 @@ std::thread::scope(|scope| {
 | A destructor and each method have no undefined behavior, on any value that proven code made | **Proven** by Rattle, about their MIR |
 | Forgetting a value is safe | Rattle's own `forget` is a safe function of any type, so its proofs allow that |
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
-| `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
+| `mirtext` copies that, and what each reference leads to, from the compiler's file, and `mir2rs` writes the right wrapper | **Tested**: the same operations from safe Rust and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
 
 ### Stand-ins
 
-A crate can use another that only its proof needs in Rattle. [`boundary`](../rattle/boundary/snek.toml) is proven with [`rattle/clock`](../rattle/clock) and [`rattle/codec`](../rattle/codec), and runs with [`stand-ins`](../stand-ins/src/lib.rs): `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does. [`kuic_connection`](../rattle/kuic_connection/README.md#a-connection-for-rust) takes its TLS that way.
+A crate can use another that only its proof needs in Rattle. `boundary` is proven with [`rattle/clock`](../rattle/clock) and [`rattle/codec`](../rattle/codec), and runs with `stand-ins`: `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does. [`kuic_connection`](../rattle/kuic_connection/README.md#a-connection-for-rust) takes its TLS that way.
 
 ```rust
 pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>

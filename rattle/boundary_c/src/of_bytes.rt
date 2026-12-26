@@ -1,0 +1,116 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Bytes_free(c_self: Option<boundary_Bytes>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Bytes { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn boundary_Bytes_as_ref(c_self: Option<&boundary_Bytes>, c_status: Option<&mut i32>) -> boundary_Bytes_ref
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Bytes_ref { lent }
+}
+
+pub unsafe fn boundary_Bytes_as_mut(c_self: Option<&boundary_Bytes>, c_status: Option<&mut i32>) -> boundary_Bytes_mut
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { missing() };
+    let own = match call::take(&c_self.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_mut { lent: Loan::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Bytes_mut { lent: call::lend_mut(own.own(), |it| it.as_mut_slice()) }
+}
+
+pub unsafe fn boundary_Bytes_zeroed(c_len: usize) -> Option<boundary_Bytes>
+    requires { ⊤ }
+{
+    let given = call::zeroed(c_len, 0);
+    Some(boundary_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Bytes_clone(c_self: boundary_Bytes_ref, c_status: Option<&mut i32>) -> Option<boundary_Bytes>
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().to_vec();
+    own.end();
+    Some(boundary_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Bytes_eq(c_self: boundary_Bytes_ref, c_other: boundary_Bytes_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn boundary_Bytes_hash(c_self: boundary_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(&own.get());
+    own.end();
+    given
+}
+

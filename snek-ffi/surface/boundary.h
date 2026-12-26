@@ -2,9 +2,13 @@ const char *boundary_status_message(snek_status status);
 
 const char *boundary_status_holder(void);
 
-uintptr_t boundary_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
+typedef struct boundary_hold_room {
+	uint64_t room[4];
+} boundary_hold_room;
 
-void boundary_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
+void boundary_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, boundary_hold_room *held);
+
+void boundary_release(const void *node, uint64_t epoch, bool is_mut, boundary_hold_room *held);
 
 typedef struct boundary_Journal boundary_Journal;
 
@@ -42,15 +46,6 @@ typedef struct boundary_Counter_ref {
 	uint64_t epoch;
 } boundary_Counter_ref;
 
-typedef struct boundary_Reader boundary_Reader;
-
-typedef struct boundary_Reader_ref {
-	const void *ptr;
-	size_t len;
-	const void *node;
-	uint64_t epoch;
-} boundary_Reader_ref;
-
 typedef struct boundary_Vault boundary_Vault;
 
 typedef struct boundary_Vault_ref {
@@ -68,15 +63,6 @@ typedef struct boundary_Bag_ref {
 	const void *node;
 	uint64_t epoch;
 } boundary_Bag_ref;
-
-typedef struct boundary_Slip boundary_Slip;
-
-typedef struct boundary_Slip_ref {
-	const void *ptr;
-	size_t len;
-	const void *node;
-	uint64_t epoch;
-} boundary_Slip_ref;
 
 typedef struct boundary_Shelf boundary_Shelf;
 
@@ -227,11 +213,6 @@ typedef enum boundary_Event_Kind {
 	BOUNDARY_EVENT_KIND_NOTED = 2,
 } boundary_Event_Kind;
 
-typedef enum boundary_Slip_Kind {
-	BOUNDARY_SLIP_KIND_BLANK = 0,
-	BOUNDARY_SLIP_KIND_WRITTEN = 1,
-} boundary_Slip_Kind;
-
 typedef enum boundary_Kind_Kind {
 	BOUNDARY_KIND_KIND_PLAIN = 0,
 	BOUNDARY_KIND_KIND_TAGGED = 1,
@@ -381,11 +362,6 @@ typedef struct boundary_option_u32 {
 	uint32_t value;
 } boundary_option_u32;
 
-typedef struct boundary_option_u8 {
-	bool some;
-	uint8_t value;
-} boundary_option_u8;
-
 typedef struct boundary_result_usize_usize {
 	bool ok;
 	size_t value;
@@ -479,8 +455,6 @@ BOUNDARY_MUST_USE boundary_Journal *boundary_Journal_new(void);
 
 void boundary_Journal_push(boundary_Journal *self, uint8_t byte, snek_status *status);
 
-BOUNDARY_MUST_USE boundary_Reader *boundary_Journal_reader(const boundary_Journal *self, snek_status *status);
-
 BOUNDARY_MUST_USE boundary_Journal *boundary_Journal_take(boundary_Journal *self, snek_status *status);
 
 void boundary_Route_free(boundary_Route *self);
@@ -531,14 +505,6 @@ uint32_t boundary_Counter_add(boundary_Counter_ref self, uint32_t amount, snek_s
 
 BOUNDARY_MUST_USE boundary_Counter *boundary_Counter_new(void);
 
-void boundary_Reader_free(boundary_Reader *self);
-
-static inline boundary_Reader_ref boundary_Reader_as_ref(const boundary_Reader *self);
-
-boundary_option_u8 boundary_Reader_next(boundary_Reader *self, snek_status *status);
-
-boundary_Bytes_ref boundary_Reader_rest(boundary_Reader_ref self, snek_status *status);
-
 void boundary_Vault_free(boundary_Vault *self);
 
 static inline boundary_Vault_ref boundary_Vault_as_ref(const boundary_Vault *self);
@@ -550,24 +516,6 @@ BOUNDARY_MUST_USE boundary_Vault *boundary_Vault_new(void);
 void boundary_Bag_free(boundary_Bag *self);
 
 static inline boundary_Bag_ref boundary_Bag_as_ref(const boundary_Bag *self);
-
-void boundary_Slip_free(boundary_Slip *self);
-
-static inline boundary_Slip_ref boundary_Slip_as_ref(const boundary_Slip *self);
-
-BOUNDARY_MUST_USE boundary_String *boundary_Slip_debug(boundary_Slip_ref self, snek_status *status);
-
-boundary_Slip_Kind boundary_Slip_which(boundary_Slip_ref self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Slip *boundary_Slip_new_blank(void);
-
-BOUNDARY_MUST_USE boundary_Slip *boundary_Slip_new_written(const boundary_Bytes *to, boundary_Stamp stamp, snek_status *status);
-
-boundary_Bytes_ref boundary_Slip_get_written_to(boundary_Slip_ref self, snek_status *status);
-
-boundary_option_Stamp boundary_Slip_get_written_stamp(boundary_Slip_ref self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Slip *boundary_Slip_clone(boundary_Slip_ref self, snek_status *status);
 
 void boundary_Shelf_free(boundary_Shelf *self);
 
@@ -833,8 +781,6 @@ void boundary_Sample_raise(boundary_Sample *self, int16_t by);
 
 BOUNDARY_MUST_USE boundary_String *boundary_Sample_debug(boundary_Sample self);
 
-BOUNDARY_MUST_USE boundary_String *boundary_Scale_debug(boundary_Scale self);
-
 void boundary_Wide_grow(boundary_Wide *self);
 
 uint64_t boundary_Wide_low(boundary_Wide self);
@@ -863,6 +809,8 @@ uint64_t boundary_Fault_hash(boundary_Fault self);
 
 BOUNDARY_MUST_USE boundary_String *boundary_NoCode_debug(boundary_NoCode self);
 
+boundary_tuple_bool_bool boundary_asked(boundary_tuple_u16_bool first, boundary_tuple_u16_bool second, bool (*ask)(void *data, boundary_tuple_u16_bool), void *ask_data);
+
 uint8_t boundary_mask(boundary_Column column);
 
 uint64_t boundary_remaining(uint64_t now, uint64_t start, uint64_t timeout);
@@ -882,8 +830,6 @@ uint64_t boundary_vectors(boundary_Bytes_ref bytes, snek_status *status);
 uint64_t boundary_zoo(boundary_Bytes_ref bytes, snek_status *status);
 
 uint64_t boundary_levels(boundary_Bytes_ref bytes, snek_status *status);
-
-boundary_tuple_bool_bool boundary_asked(boundary_tuple_u16_bool first, boundary_tuple_u16_bool second, bool (*ask)(void *data, boundary_tuple_u16_bool), void *ask_data);
 
 uint32_t boundary_halvings(uint64_t number);
 
@@ -944,10 +890,6 @@ uint64_t boundary_parcels_cases(boundary_Bytes_ref bytes, snek_status *status);
 uint16_t boundary_price(boundary_Weight weight);
 
 size_t boundary_put(boundary_Bag *bag, boundary_Bytes_ref thing, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Slip *boundary_slip(const boundary_Bytes *bytes, snek_status *status);
-
-uint64_t boundary_slip_number(boundary_Slip *slip, snek_status *status);
 
 BOUNDARY_MUST_USE bool boundary_weighed(uint16_t grams, boundary_Weight *out, boundary_Fault *err);
 

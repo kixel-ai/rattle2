@@ -36,6 +36,23 @@ static_assert(std::is_trivially_copyable_v<Journal_ref> && !std::is_convertible_
 static_assert(!std::is_convertible_v<Bytes_ref, Bytes> && !std::is_constructible_v<Bytes, Bytes_ref>);
 static_assert(!std::is_constructible_v<String, const char *> && !std::is_constructible_v<String, std::string>);
 
+// That a call aborts, in a process of its own.
+template <typename F>
+static void aborts(F call) {
+	fflush(nullptr);
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		std::signal(SIGABRT, SIG_DFL);
+		CHECK(freopen("/dev/null", "w", stderr));
+		call();
+		_exit(0);
+	}
+	int how;
+	CHECK(waitpid(child, &how, 0) == child);
+	CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT);
+}
+
 static Journal journal_of(uint8_t byte) {
 	Journal journal = Journal::new_();
 	journal.push(byte);
@@ -60,9 +77,31 @@ static void moves() {
 	// A call that is refused takes nothing.
 	Journal one = Journal::new_(), other = Journal::new_();
 	{
-		boundary::Reader reader = one.reader();
+		const Bytes_ref none = one.as_ref().bytes();
+		boundary_hold_room held;
+		boundary_hold(none.node, none.epoch, false, &status, &held);
+		CHECK(status == 0);
 		THROWS(one.append(std::move(other)), SNEK_STATUS_BORROWED);
 		THROWS(std::move(one).finish(), SNEK_STATUS_BORROWED);
+		try {
+			one.push(9);
+			CHECK(!"it was refused");
+		} catch (const snek::error &it) {
+			CHECK(std::string_view(it.what()).starts_with("boundary::Journal::push: "));
+		}
+		boundary_release(none.node, none.epoch, false, &held);
+	}
+	{
+		// What is held outlives the object that owned it. LeakSanitizer sees that the release frees it.
+		std::optional<Journal> held_one = journal_of(5);
+		const Bytes_ref lent = held_one->as_ref().bytes();
+		boundary_hold_room held;
+		boundary_hold(lent.node, lent.epoch, false, &status, &held);
+		CHECK(status == 0);
+		held_one.reset();
+		CHECK(SAYS(lent, "\5"));
+		boundary_release(lent.node, lent.epoch, false, &held);
+		THROWS(boundary::hash(lent), SNEK_STATUS_OUTLIVED);
 	}
 	other.push(7);
 	one.append(std::move(other));
@@ -139,59 +178,42 @@ static void stays() {
 	count_allocations(SIZE_MAX);
 }
 
-// A reader keeps its journal borrowed until it drops, and alive even if C++ drops that first.
-static void holds() {
-	std::optional<Journal> journal = journal_of(7);
-	journal->push(8);
-	std::optional<boundary::Reader> reader = journal->reader();
-	try {
-		journal->push(9);
-		CHECK(!"it was refused");
-	} catch (const snek::error &it) {
-		const std::string_view what = it.what();
-		CHECK(it.status() == SNEK_STATUS_BORROWED);
-		CHECK(what.starts_with("boundary::Journal::push: ") && what.ends_with(", held by boundary_Journal_reader"));
-	}
-	CHECK(SAYS(journal->as_ref().bytes(), "\7\10"));
-	reader.reset();
-	journal->push(9);
-	reader = journal->reader();
-	journal.reset();
-	const boundary_option_u8 next = reader->next();
-	CHECK(next.some && next.value == 7);
-	const Bytes_ref rest = reader->as_ref().rest();
-	CHECK(SAYS(rest, "\10\11"));
-	reader.reset();
-	THROWS(boundary::hash(rest), SNEK_STATUS_OUTLIVED);
-}
-
-// What borrows from a page that C++ drops first, and from a list.
+// What a call borrows from a page, and from a list.
 static void lends() {
-	std::optional<lent::Page> page = lent::Page::new_(BYTES(lent, "\1\2\3"));
-	page->push(4);
-	CHECK(!page->tail(5) && SAYS(page->as_ref().bytes(), "\1\2\3\4"));
-	page->push(5);
-	std::optional<lent::Tail> tail = page->tail(1);
-	const lent::Tail other = tail->as_ref().clone();
+	lent::Page page = lent::Page::new_(BYTES(lent, "\1\2\3"));
+	page.push(4);
+	CHECK(SAYS(page.as_ref().bytes(), "\1\2\3\4"));
 	int count = 0;
-	CHECK(lent::sum_after(std::move(*tail), [&] {
-		// The call has the tail, and the tail has the page.
-		THROWS(tail->as_ref().rest(), SNEK_STATUS_MOVED);
-		THROWS(page->push(1), SNEK_STATUS_BORROWED);
-		page.reset();
+	CHECK(lent::sum_after(page.as_ref(), [&] {
+		// The call has the page.
+		THROWS(page.push(1), SNEK_STATUS_BORROWED);
 		count++;
-	}) == 14 && count == 1);
-	tail.reset();
-	CHECK(SAYS(other.as_ref().rest(), "\2\3\4\5"));
+	}) == 10 && count == 1);
+	page.push(5);
+	lent_Scale scale{.count = 4, .factor = 2};
+	lent::Scale_count(scale, page.as_ref());
+	CHECK(scale.count == 9 && scale.factor == 2);
+	const lent::Tally whole = lent::Tally::new_(std::move(page));
+	THROWS(lent::Scale_count(scale, page.as_ref()), SNEK_STATUS_MOVED);
+	CHECK(scale.count == 9);
+	const boundary::String_ref text = boundary::String::view("text").value();
+	const boundary::String copied = text.clone();
+	CHECK(text == copied.as_ref() && std::hash<boundary::String_ref>()(text) == std::hash<boundary::String_ref>()(copied.as_ref()));
 
 	lent::Vec_Mark marks = lent::Vec_Mark::new_(1);
 	marks.push(lent::Mark_new(3)), marks.push(lent::Mark_new(4));
-	const lent::Marks all = lent::Marks::of(marks);
-	THROWS(marks.push(lent::Mark_new(5)), SNEK_STATUS_BORROWED);
-	CHECK(all.as_ref().sum() == 7 && marks.as_ref().len == 2);
+	const lent::Vec_Mark_ref all = marks.as_ref();
+	CHECK(lent::marked(all) == 7 && all.len == 2);
+	lent::Vec_Mark others = all.clone();
+	CHECK(others.pop().some && others.pop().some && !others.pop().some);
+	others.push(all.get(1));
+	CHECK(lent::marked(others.as_ref()) == 4);
+	CHECK(lent::taken(std::move(marks)) == 7);
+	THROWS(lent::marked(all), SNEK_STATUS_OUTLIVED);
 	lent::Bytes bytes = lent::Bytes::zeroed(2);
 	bytes.as_mut().ptr[0] = 1;
 	CHECK(SAYS(bytes.as_ref(), "\1\0"));
+	CHECK(bytes.as_ref().clone() == bytes && !(bytes.as_ref() == BYTES(lent, "\1")));
 	uint8_t own[2] = {1, 2};
 	CHECK(lent::Bytes::view_mut(own).ptr == own);
 }
@@ -203,7 +225,7 @@ static void borrows() {
 	journal->push(8);
 	THROWS(boundary::hash(bytes), SNEK_STATUS_OUTLIVED);
 
-	// C++ writes through this one, and Rust reads it, until something else uses the journal.
+	// C++ writes through this one, and the library reads it, until something else uses the journal.
 	boundary::Bytes_mut place = journal->bytes_mut();
 	place.ptr[1] = 9;
 	boundary::reverse(place);
@@ -244,9 +266,10 @@ static void alone() {
 	};
 	CHECK(tally->as_ref().add(beside) == 1);
 	const lent::Page_ref page = tally->as_ref().page();
-	CHECK(tally->as_ref().add(nothing) == 2 && SAYS(page.bytes(), "page"));
-	const lent::Page_ref renewed = tally->renewed();
+	CHECK(SAYS(page.bytes(), "page"));
+	CHECK(tally->as_ref().add(nothing) == 2);
 	THROWS(page.bytes(), SNEK_STATUS_OUTLIVED);
+	const lent::Page_ref renewed = tally->renewed();
 	CHECK(renewed.bytes().len == 0);
 	tally.reset();
 	THROWS(renewed.bytes(), SNEK_STATUS_OUTLIVED);
@@ -259,7 +282,7 @@ static void values() {
 	const boundary_Code code = boundary::Code_try_from_array_u8_2({{2, 9}}).value();
 	CHECK(boundary::Code_into_tuple_u8_u8(code)._1 == 7);
 
-	// Equal values are one in a set, of what Rust owns as of plain ones.
+	// Equal values are one in a set, of what the library owns as of plain ones.
 	std::unordered_set<boundary_Stamp> stamps = {{true, 4}, {true, 4}, {true, 5}};
 	CHECK(stamps.size() == 2 && stamps.contains({true, 5}) && !stamps.contains({false, 5}));
 	std::unordered_set<String> names;
@@ -283,18 +306,19 @@ static void callbacks() {
 	});
 	CHECK(kept->as_ref().len > 0 && given.as_ref().len > 0);
 
-	fflush(nullptr);
-	const pid_t child = fork();
-	CHECK(child >= 0);
-	if (child == 0) {
-		std::signal(SIGABRT, SIG_DFL);
-		CHECK(freopen("/dev/null", "w", stderr));
-		(void)boundary::count_if(BYTES(boundary, "\1"), [](uint8_t) -> bool { throw std::runtime_error("no"); });
-		_exit(0);
-	}
-	int how;
-	CHECK(waitpid(child, &how, 0) == child);
-	CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT);
+	aborts([] { (void)boundary::count_if(BYTES(boundary, "\1"), [](uint8_t) -> bool { throw std::runtime_error("no"); }); });
+}
+
+// C++ has no address for an empty span either.
+static void views() {
+	const boundary::Vec_u32_ref none = boundary::Vec_u32::view({});
+	CHECK(none.ptr && (uintptr_t)none.ptr % alignof(uint32_t) == 0 && none.len == 0);
+	CHECK(none.clone().as_ref() == none);
+	const boundary::Bytes_mut nothing = Bytes::view_mut({});
+	CHECK(nothing.ptr && nothing.len == 0);
+	boundary::reverse(nothing);
+	aborts([] { (void)boundary::Vec_u32_ref(boundary_Vec_u32_view(nullptr, 4)).clone(); });
+	aborts([] { boundary::reverse(boundary::Bytes_mut(boundary_Bytes_view_mut(nullptr, 4))); });
 }
 
 static void threads() {
@@ -307,11 +331,11 @@ static void threads() {
 int main(void) {
 	at = "moves", moves();
 	at = "stays", stays();
-	at = "holds", holds();
 	at = "lends", lends();
 	at = "borrows", borrows();
 	at = "alone", alone();
 	at = "values", values();
 	at = "callbacks", callbacks();
+	at = "views", views();
 	at = "threads", threads();
 }

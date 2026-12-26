@@ -4,17 +4,24 @@ use anyhow::{Context, Result, ensure};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(all(test, target_os = "linux"))]
 mod test;
 
 /// A pipe with a byte for each core. Whoever has taken one out may use a core, and puts it back.
-pub struct Cores(File);
+pub struct Cores {
+    pipe: File,
+    /// Where another process can open it.
+    path: PathBuf,
+    /// Goes with this.
+    _folder: tempfile::TempDir,
+}
 
 impl Cores {
     pub fn new(count: usize) -> Result<Self> {
-        // One with a name can be opened for both ends at once. The name is only needed until then.
+        // One with a name can be opened for both ends at once.
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("cores");
         let made = Command::new("mkfifo").arg(&path).status();
@@ -22,9 +29,17 @@ impl Cores {
             made.context("can't start `mkfifo`")?.success(),
             "`mkfifo` failed"
         );
-        let mut pipe = File::options().read(true).write(true).open(path)?;
+        let mut pipe = File::options().read(true).write(true).open(&path)?;
         pipe.write_all(&vec![b'.'; count])?;
-        Ok(Cores(pipe))
+        Ok(Cores {
+            pipe,
+            path,
+            _folder: folder,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// A command for this program whose descriptor 5 is the pipe, as `rattle/interpret.sh` expects.
@@ -33,7 +48,7 @@ impl Cores {
         command
             .args(["-c", "exec \"$@\" 5<&0 </dev/null", "bash"])
             .arg(program)
-            .stdin(self.0.try_clone()?);
+            .stdin(self.pipe.try_clone()?);
         Ok(command)
     }
 }

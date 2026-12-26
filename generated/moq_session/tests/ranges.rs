@@ -13,6 +13,9 @@ use session_wire::{
     Anchor, Answer, Asked, Edge, Edit, Slice, Why, answers, slice, subscribe, update,
 };
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 const INTERNAL: u32 = 0x0;
 const TOO_FAR_BEHIND: u32 = 0x5;
 const NOT_SUPPORTED: u32 = 0x30;
@@ -234,8 +237,16 @@ impl Peer {
     }
 }
 
-/// So many random scripts, whose length is below `most`.
-fn scripts(run: fn(&[u8]) -> u64, count: u32, most: u64) {
+/// Random scripts.
+fn scripts(run: fn(&[u8]) -> u64) {
+    // How many, and what their length is below.
+    let (count, most) = if cfg!(miri) {
+        (6, 40)
+    } else if IS_SMOKE {
+        (300, 120)
+    } else {
+        (5000, 120)
+    };
     let mut state = 7u64;
     let mut next = || {
         // SplitMix64
@@ -255,15 +266,13 @@ fn scripts(run: fn(&[u8]) -> u64, count: u32, most: u64) {
 /// Whatever is asked, changed, published and lost, each group gets one stream or one word, at the right time.
 #[test]
 fn any_script_is_served() {
-    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
-    scripts(serve_cases, count, most);
+    scripts(serve_cases);
 }
 
 /// The same on a track with times.
 #[test]
 fn any_script_with_times_is_served() {
-    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
-    scripts(time_cases, count, most);
+    scripts(time_cases);
 }
 
 /// Every script of a few steps, of those that matter most, after these first bytes.
@@ -282,7 +291,7 @@ fn short_scripts(first: &[u8]) {
         &[10, 0],
         &[12, 8],
     ];
-    let depth = 4;
+    let depth = if IS_SMOKE { 3 } else { 4 };
     for number in 0..steps.len().pow(depth) {
         let mut script = first.to_vec();
         let mut number = number;
@@ -797,6 +806,172 @@ fn the_time_of_a_lost_group_is_named() {
     assert_eq!(peer.over_of(at), Some(Over::Fin));
 }
 
+/// The words on lost groups that a subscription heard.
+fn named(peer: &Peer, at: usize) -> Vec<Answer> {
+    let is_lost = |it: &Answer| matches!(it, Answer::Lost(..));
+    peer.answers(at).into_iter().filter(is_lost).collect()
+}
+
+/// A range started in the time of a group that it doesn't have, which was still open. Once that ends, the peer hears that no group
+/// starts there, and doesn't wait for one until the track ends.
+#[test]
+fn the_time_of_an_open_group_is_named_once_it_ends() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 14, None);
+    // `append` would say already that no group is between the two.
+    let next = peer.end.begin(track, 16).unwrap();
+    assert_eq!(peer.end.write_at(next, 16, &[7], 0), Some(1));
+    let at = peer.ask("v", &[Asked::groups(15, 16)]);
+    peer.fin(at);
+    let start = Answer::Start(0, Some(15), Edge::Largest(16, 0, false));
+    assert_eq!(peer.answers(at), [start]);
+    assert!(peer.end.finish_at(open, 16));
+    peer.drive();
+    assert_eq!(named(&peer, at), [Answer::Lost(Why::Skip, 15, 16)]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// The same for ranges that still wait for their START, as the open group is the newest.
+#[test]
+fn a_range_in_the_time_of_an_open_group_starts_once_it_ends() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 140, None);
+    let ranges = [Asked::groups(150, 155), Asked::groups(152, 1000)];
+    let at = peer.ask("v", &ranges);
+    assert_eq!(peer.answers(at), []);
+    assert!(peer.end.finish_at(open, 160));
+    peer.drive();
+    let edge = Edge::Largest(140, 0, true);
+    let expected = [
+        Answer::Start(0, None, edge),
+        Answer::Start(1, Some(160), edge),
+        Answer::Lost(Why::Skip, 150, 155),
+        Answer::Lost(Why::Skip, 155, 160),
+    ];
+    assert_eq!(peer.answers(at), expected);
+    // An update has the group itself sent, whose end covers what was named.
+    let edit = Edit {
+        add: vec![Asked::groups(140, 158)],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    assert_eq!(heads(&peer), [140]);
+    assert_eq!(named(&peer, at).len(), 2);
+    put_until(&mut peer, track, 200, Some(300));
+    peer.end.finish_track(track);
+    peer.fin(at);
+    let named = named(&peer, at);
+    assert_eq!(named[2..], [Answer::Lost(Why::Skip, 160, 200)]);
+    assert_eq!(heads(&peer), [140, 200]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// A range takes only some frames of a group, so its stream ends before the group does and doesn't say where that is. Another range
+/// has the keys behind it.
+#[test]
+fn the_time_of_a_group_that_a_range_cut_is_named() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 140, None);
+    // So that the other range has its answer before the group ends.
+    let next = peer.end.begin(track, 200).unwrap();
+    assert_eq!(peer.end.write_at(next, 200, &[7], 0), Some(1));
+    let first = Asked {
+        end: Anchor::At(140, 1),
+        ..Asked::groups(140, 0)
+    };
+    let at = peer.ask("v", &[first, Asked::groups(141, 1000)]);
+    assert_eq!(peer.answers(at).len(), 2);
+    let mut keys = heads(&peer);
+    keys.sort_unstable();
+    assert_eq!(keys, [140, 200]);
+    let overs = peer.given.iter().filter(|it| it.over == Some(Over::Fin));
+    assert_eq!(overs.filter(|it| it.bytes.first() == Some(&0)).count(), 1);
+    assert_eq!(named(&peer, at), []);
+    assert!(peer.end.finish_at(open, 160));
+    peer.drive();
+    assert_eq!(named(&peer, at), [Answer::Lost(Why::Skip, 141, 160)]);
+}
+
+/// The same if both ranges are asked for after that. The second one starts behind the group, and hears of the keys before that once
+/// the stream of the first one's frames is over, as that says nothing of them.
+#[test]
+fn the_time_of_a_group_that_ended_is_named_once_its_stream_is_cut() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let group = put_until(&mut peer, track, 140, None);
+    assert_eq!(peer.end.write_at(group, 141, &[7], 0), Some(1));
+    assert!(peer.end.finish_at(group, 160));
+    let first = Asked {
+        end: Anchor::At(140, 1),
+        ..Asked::groups(140, 0)
+    };
+    let at = peer.ask("v", &[first, Asked::groups(150, 1000)]);
+    assert_eq!(heads(&peer), [140]);
+    let edge = Edge::Largest(140, 1, true);
+    let expected = [
+        Answer::Start(0, Some(140), edge),
+        Answer::Start(1, Some(160), edge),
+        Answer::Lost(Why::Skip, 150, 160),
+    ];
+    assert_eq!(peer.answers(at), expected);
+}
+
+/// Another range has some of the keys before the end of the group, so what is left is in two parts.
+#[test]
+fn a_range_hears_of_all_before_the_end_of_a_group() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    put_until(&mut peer, track, 140, Some(160));
+    let at = peer.ask("v", &[Asked::groups(152, 155)]);
+    let edit = Edit {
+        add: vec![Asked::groups(150, 1000)],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    let lost = [(152, 155), (150, 152), (155, 160)];
+    let lost = lost.map(|(from, end)| Answer::Lost(Why::Skip, from, end));
+    assert_eq!(named(&peer, at), lost);
+}
+
+/// So many groups end while the peer doesn't read that the track forgets some of these changes. The peer hears of all once it does.
+#[test]
+fn no_end_of_a_group_is_forgotten() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let groups: Vec<Group> = (0..40)
+        .map(|it| {
+            let group = peer.end.begin(track, 10 * it).unwrap();
+            assert_eq!(peer.end.write_at(group, 10 * it, &[7], 0), Some(1));
+            group
+        })
+        .collect();
+    // Behind each group, but none of them.
+    let ranges: Vec<Asked> = (0..39)
+        .map(|it| Asked::groups(10 * it + 5, 10 * it + 8))
+        .collect();
+    let at = peer.ask("v", &ranges);
+    peer.fin(at);
+    assert_eq!(peer.answers(at).len(), 39);
+    // Nothing is driven in between.
+    for (it, group) in (1..).zip(groups) {
+        assert!(peer.end.finish_at(group, 10 * it));
+    }
+    peer.drive();
+    let expected: Vec<Answer> = (0..39)
+        .map(|it| Answer::Lost(Why::Skip, 10 * it + 5, 10 * it + 8))
+        .collect();
+    let mut all = named(&peer, at);
+    all.sort_by_key(|it| match it {
+        Answer::Lost(_, from, _) => *from,
+        _ => 0,
+    });
+    assert_eq!(all, expected);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
 /// A subscriber tells only so many runs of keys apart, so it hears of a gap no sooner than of the group before that.
 #[test]
 fn a_gap_is_named_after_the_group_before_it() {
@@ -920,4 +1095,16 @@ fn an_evicted_group_gets_too_old_as_well() {
         168, 69, 245, 0, 0, 27, 0, 0, 148, 0, 0, 0, 57, 0, 178, 0, 0, 0, 223, 95, 0, 0, 0,
     ];
     assert_ne!(time_cases(&script), 0);
+}
+
+/// One range heard of a key in the time of a group before another one got that group, which was too old by then. The keys on both
+/// sides of that one have to have a name as well.
+#[test]
+fn a_late_group_is_named_around_what_has_a_name() {
+    for script in [
+        &[0, 28, 22, 31, 231, 0, 8, 0, 17][..],
+        &[18, 22, 46, 255, 212, 0, 174],
+    ] {
+        assert_ne!(time_cases(script), 0, "{script:?}");
+    }
 }

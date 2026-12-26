@@ -26,7 +26,7 @@ pub fn decode_extensions_length(r: &mut Decoder<'_>) -> Result<usize, DecodeErro
 }
 
 /// In which order a subscriber wants the groups.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum GroupOrder {
     /// As the publisher likes.
     Any,
@@ -105,7 +105,7 @@ impl Param for GroupOrder {
 }
 
 /// What the type of a subgroup's stream says.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct GroupFlags {
     /// The group has extensions.
     pub has_extensions: bool,
@@ -194,7 +194,7 @@ impl GroupFlags {
 }
 
 /// What starts a subgroup's stream.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct GroupHeader {
     pub track_alias: u64,
     pub group_id: u64,

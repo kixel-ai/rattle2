@@ -18,17 +18,17 @@
 
 | Claim | How we know |
 |---|---|
-| **Exact lag.** Between two messages that a reader gets, each position was either missed or expired, and is counted as such, also over segments that are gone | **Proven** ([`counted`](src/reader.rt)) |
+| **Exact lag.** Between two messages that a reader gets, each position was either missed or expired, and is counted as such, also over segments that are gone | **Proven** (`counted`) |
 | **The right message.** What a reader gets is what this log has at that position, and isn't older than `max_age` | **Proven.** Each message has a proof of the log up to itself, from a [ghost history](../history) that only grows. A contract can't see through a `Weak`, so the reader compares the position and the log's address at run time |
-| **Order.** Positions have no gaps, groups go up within a route, and neither the route nor the time goes back | **Proven** ([`Ordered`](specs/Log.antt)) |
-| **Eviction.** Publishing removes what is too old, and then the oldest one if the log is full, and nothing else | **Proven** of what the [writer](src/writer.rt) keeps |
+| **Order.** Positions have no gaps, groups go up within a route, and neither the route nor the time goes back | **Proven** (`Ordered`) |
+| **Eviction.** Publishing removes what is too old, and then the oldest one if the log is full, and nothing else | **Proven** of what the writer keeps |
 | **No deadlock and no panic**, but for a panic in the caller's `wake`. No position wraps around | **Proven** |
-| A message counts as missed only if it was evicted, and a close evicts none | **Tested** against [a log that keeps everything](../../generated/fanout/tests/model.rs), on 400 random runs |
-| No wake is lost | **Tested.** [`loom`](../../generated/fanout/tests/wakes.rs) tries every order with up to three preemptions, and each old value that an atomic may still show. It has the log's steps, and not its code, and finds all five planted bugs |
-| [The translation](snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](../../generated/fanout/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
-| [Threads](../../generated/fanout/tests/threads.rs) that read, join and leave while another publishes | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+| A message counts as missed only if it was evicted, and a close evicts none | **Tested** against a log that keeps everything, on 400 random runs |
+| No wake is lost | **Tested.** `loom` tries every order with up to three preemptions, and each old value that an atomic may still show. It has the log's steps, and not its code, and finds all five planted bugs |
+| The translation does what Rattle's interpreter does | **Tested** on 203 inputs, also from safe Rust, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
+| Threads that read, join and leave while another publishes | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 
-**No contract speaks of** skipping a slot that has yet to be filled, or of losing what is left at a close. That neither happens is **tested**, by [two threads](fanout_race/src/main.rt). That a reader looks again after a close is only tested by `loom`.
+**No contract speaks of** skipping a slot that has yet to be filled, or of losing what is left at a close. That neither happens is **tested**, by two threads. That a reader looks again after a close is only tested by `loom`.
 
 **Is it faster?** Than `moq-net`, by far. Than moq's ring, in what it does for each reader, though not in what a wake costs. `just rs-bench fanout` publishes a 64-byte message to 64 readers on some workers. These are instructions for each message, in Valgrind, with one thread playing all workers:
 
@@ -95,7 +95,7 @@ moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/1320
 | Claim | How we know |
 |---|---|
 | What `fanout` and `worker` promise [above](#fanout) and [there](../worker/README.md#workers) | **Proven** by Rattle, about their MIR only |
-| Their translation, [`rattle-worker`](../../worker)'s queues, and [the wrapper](../../parity/relay/moq-net/designs.rs) that turns groups into messages and wakes viewers | **Tested** only. On one thread, each viewer gets each frame in order, also [with groups of many frames](../../parity/relay/tests/groups.rs), at 4 workers. That noticed all six bugs that we planted in the wrapper by hand, which no recipe repeats. With threads, only the real relay ran it, and lost no group in these runs |
+| Their translation, [`rattle-worker`](../../worker)'s queues, and the wrapper that turns groups into messages and wakes viewers | **Tested** only. On one thread, each viewer gets each frame in order, also with groups of many frames, at 4 workers. That noticed all six bugs that we planted in the wrapper by hand, which no recipe repeats. With threads, only the real relay ran it, and lost no group in these runs |
 | The counts | **Measured.** In Valgrind the benchmark fails unless every group came through the log. In the real relay 94% did, and the rest came while viewers were still joining |
 
 **Limits.** We ran no real relay with 16 workers, where moq's gain was largest: moq's harness wants a fast core for each, and this Core Ultra 7 270K Plus has 8. In Valgrind no lock is contended and no thread wakes, so its 16 can't stand in for that. It also overstates the win: the logs save 70k to 84k for each frame there with 512 viewers, and 40k to 50k in the real relay. Other work on the machine moves the real counts: an earlier three runs, under a load of up to 78, spread from 104k to 142k for the logs, and lost groups in some. The track's messages never expire: with a `max_age`, `fanout` reads the clock at each poll, about 2,000 instructions for each frame in Valgrind. The wrapper locks each engine, which a relay built for them wouldn't.

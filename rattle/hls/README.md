@@ -19,10 +19,10 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 | Claim | How we know |
 |---|---|
 | **No deadlock and no panic**, if a caller holds none of these locks. Safe Rust can't get at one | **Proven**, by Rattle's default tactic. We only gave levels, four loop measures and a `total_if` for whatever locks |
-| [Two threads](players/src/main.rt) that replace, list and drop renditions end, whatever the schedule | **Proven** |
+| Two threads that replace, list and drop renditions end, whatever the schedule | **Proven** |
 | What is listed, numbered or evicted | Nothing is proven. **Tested**: no segment is listed twice |
-| [The translation](snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](../../generated/hls/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
-| [Four threads](../../generated/hls/tests/threads.rs) work on the translation | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+| The translation does what Rattle's interpreter does | **Tested** on 203 inputs, also from safe Rust, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
+| Four threads work on the translation | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 | The model locks as moq-hls does | Only by reading. It leaves out wakers, tasks, time, `Media`, and the locks of init builds and fetches |
 
 **Two things differ from moq-hls.** The feed owns the part of a rendition that it reaches, which has no way back to the feed, and prunes it at the next `register`. moq-hls calls `Weak::upgrade` under that lock, which retries in a loop that isn't proven to end. The lineage is a flat list, as contracts can't see through the `Arc` and `Mutex` of windows that link to each other. moq [plans that too](https://github.com/moq-dev/moq/blob/main/quest/0.22.0/oss-scan/hls-lineage.md).

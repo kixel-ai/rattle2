@@ -1,0 +1,83 @@
+# Written by `snek ffi`. Do not edit.
+deps = ["ffi_free", "ffi_runtime", "history", "slab"]
+
+[c]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+pointers = [
+  "slab_c::types::slab_Bytes",
+  "slab_c::types::slab_Cache",
+  "slab_c::types::slab_SliceRef",
+  "slab_c::types::slab_StreamSlab",
+]
+borrows = [
+  "slab_c::types::slab_Bytes_mut",
+  "slab_c::types::slab_Bytes_ref",
+  "slab_c::types::slab_Cache_ref",
+  "slab_c::types::slab_SliceRef_ref",
+  "slab_c::types::slab_StreamSlab_ref",
+]
+
+[c.values]
+"slab::arena::GroupId" = "[u64; 2]"
+"slab::cache::Frame" = "[u32; 3]"
+"slab::cache::TrackId" = "[u64; 2]"
+
+[c.exports]
+"slab_c::functions::slab_cache_cases" = "slab_cache_cases"
+"slab_c::functions::slab_store_cases" = "slab_store_cases"
+"slab_c::library::slab_contract" = "slab_contract"
+"slab_c::library::slab_hold" = "slab_hold"
+"slab_c::library::slab_release" = "slab_release"
+"slab_c::library::slab_status_holder" = "slab_status_holder"
+"slab_c::library::slab_status_message" = "slab_status_message"
+"slab_c::of_bytes::slab_Bytes_as_mut" = "slab_Bytes_as_mut"
+"slab_c::of_bytes::slab_Bytes_as_ref" = "slab_Bytes_as_ref"
+"slab_c::of_bytes::slab_Bytes_clone" = "slab_Bytes_clone"
+"slab_c::of_bytes::slab_Bytes_eq" = "slab_Bytes_eq"
+"slab_c::of_bytes::slab_Bytes_free" = "slab_Bytes_free"
+"slab_c::of_bytes::slab_Bytes_hash" = "slab_Bytes_hash"
+"slab_c::of_bytes::slab_Bytes_zeroed" = "slab_Bytes_zeroed"
+"slab_c::of_cache::slab_Cache_advance" = "slab_Cache_advance"
+"slab_c::of_cache::slab_Cache_allocated" = "slab_Cache_allocated"
+"slab_c::of_cache::slab_Cache_append" = "slab_Cache_append"
+"slab_c::of_cache::slab_Cache_begin" = "slab_Cache_begin"
+"slab_c::of_cache::slab_Cache_chunk" = "slab_Cache_chunk"
+"slab_c::of_cache::slab_Cache_close" = "slab_Cache_close"
+"slab_c::of_cache::slab_Cache_contains" = "slab_Cache_contains"
+"slab_c::of_cache::slab_Cache_expire" = "slab_Cache_expire"
+"slab_c::of_cache::slab_Cache_finish" = "slab_Cache_finish"
+"slab_c::of_cache::slab_Cache_frame" = "slab_Cache_frame"
+"slab_c::of_cache::slab_Cache_free" = "slab_Cache_free"
+"slab_c::of_cache::slab_Cache_kept" = "slab_Cache_kept"
+"slab_c::of_cache::slab_Cache_new" = "slab_Cache_new"
+"slab_c::of_cache::slab_Cache_open" = "slab_Cache_open"
+"slab_c::of_cache::slab_Cache_pin" = "slab_Cache_pin"
+"slab_c::of_cache::slab_Cache_push" = "slab_Cache_push"
+"slab_c::of_cache::slab_Cache_resize" = "slab_Cache_resize"
+"slab_c::of_cache::slab_Cache_touch" = "slab_Cache_touch"
+"slab_c::of_cache::slab_Cache_trim" = "slab_Cache_trim"
+"slab_c::of_cache::slab_Cache_unpin" = "slab_Cache_unpin"
+"slab_c::of_cache::slab_Cache_used" = "slab_Cache_used"
+"slab_c::of_frame::slab_Frame_end" = "slab_Frame_end"
+"slab_c::of_frame::slab_Frame_eq" = "slab_Frame_eq"
+"slab_c::of_frame::slab_Frame_first" = "slab_Frame_first"
+"slab_c::of_frame::slab_Frame_hash" = "slab_Frame_hash"
+"slab_c::of_frame::slab_Frame_is_finished" = "slab_Frame_is_finished"
+"slab_c::of_group_id::slab_GroupId_eq" = "slab_GroupId_eq"
+"slab_c::of_group_id::slab_GroupId_hash" = "slab_GroupId_hash"
+"slab_c::of_slice_ref::slab_SliceRef_free" = "slab_SliceRef_free"
+"slab_c::of_slice_ref::slab_SliceRef_len" = "slab_SliceRef_len"
+"slab_c::of_stream_slab::slab_StreamSlab_allocated" = "slab_StreamSlab_allocated"
+"slab_c::of_stream_slab::slab_StreamSlab_append" = "slab_StreamSlab_append"
+"slab_c::of_stream_slab::slab_StreamSlab_append_whole" = "slab_StreamSlab_append_whole"
+"slab_c::of_stream_slab::slab_StreamSlab_extend" = "slab_StreamSlab_extend"
+"slab_c::of_stream_slab::slab_StreamSlab_free" = "slab_StreamSlab_free"
+"slab_c::of_stream_slab::slab_StreamSlab_get" = "slab_StreamSlab_get"
+"slab_c::of_stream_slab::slab_StreamSlab_new" = "slab_StreamSlab_new"
+"slab_c::of_stream_slab::slab_StreamSlab_publish" = "slab_StreamSlab_publish"
+"slab_c::of_stream_slab::slab_StreamSlab_release" = "slab_StreamSlab_release"
+"slab_c::of_stream_slab::slab_StreamSlab_slice" = "slab_StreamSlab_slice"
+"slab_c::of_stream_slab::slab_StreamSlab_tail" = "slab_StreamSlab_tail"
+"slab_c::of_stream_slab::slab_StreamSlab_trim" = "slab_StreamSlab_trim"
+"slab_c::of_track_id::slab_TrackId_eq" = "slab_TrackId_eq"
+"slab_c::of_track_id::slab_TrackId_hash" = "slab_TrackId_hash"

@@ -1,0 +1,65 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_Decoded_free(c_self: Option<moq_wire_Decoded>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_Decoded { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_Decoded_consumed(c_self: &mut moq_wire_Decoded_ref, c_status: Option<&mut i32>) -> usize
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::Decoded::consumed(own.get());
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_Decoded_written(c_self: &mut moq_wire_Decoded_ref, c_status: Option<&mut i32>) -> moq_wire_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match moq_wire::Decoded::written(it) {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return moq_wire_Bytes_ref { lent: Borrow::none() }; }
+    moq_wire_Bytes_ref { lent: lent }
+}
+

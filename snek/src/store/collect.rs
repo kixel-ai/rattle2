@@ -35,7 +35,7 @@ pub struct Collected {
     pub entries: usize,
     /// How many objects it deleted.
     pub objects: usize,
-    /// How many unpacked copies of objects it deleted, whose loss costs least.
+    /// How many files it deleted that are quick to make again: unpacked copies of objects, and the Rust of `snek rs emit`.
     pub copies: usize,
     /// How many bytes all of those had.
     pub freed: u64,
@@ -135,6 +135,15 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
             fs::remove_file(root.join("roots").join(flake.to_string()))?;
         }
     }
+    let checked = root.join(crate::checked::FOLDER);
+    // An older snek makes none.
+    if checked.exists() {
+        for (tree, meta) in files(&checked, "")? {
+            if is_old(meta.modified()?, limits, now) {
+                fs::remove_file(checked.join(tree.to_string()))?;
+            }
+        }
+    }
     // Whoever needs such a file again makes or fetches it.
     let mirs = root.join("mir");
     let kinds = Kind::ALL.map(Kind::suffix).into_iter().chain([OLD_MIR]);
@@ -172,7 +181,7 @@ fn pins(live: &[Lease]) -> Result<BTreeSet<Digest>> {
 }
 
 /// The files of a folder that are named by a hash. Others aren't ours to delete.
-fn files(folder: &Path, suffix: &str) -> Result<Vec<(Digest, fs::Metadata)>> {
+pub(super) fn files(folder: &Path, suffix: &str) -> Result<Vec<(Digest, fs::Metadata)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;

@@ -3,7 +3,6 @@
 use crate::tls::{Toy, params};
 use crate::toys::{Draw, Mask, Opener, Seal, Steadies, Steady, Tickets, check, fail, tag};
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_conn::{Connection, Event, Start};
 use kuic_fields::{ConnectionId, Dir, PathId, ResetToken, Side, StreamId};
 use kuic_keys::Limits;
@@ -12,6 +11,7 @@ use kuic_packets_in::{Arrived, Mark};
 use kuic_packets_out::Transmit;
 use kuic_resend::IssuedCid;
 use kuic_settings::Config;
+use kuic_varint::varint::VarInt;
 use qmux_order::Wake;
 use qmux_streams::Written;
 use std::net::SocketAddr;
@@ -195,7 +195,7 @@ impl Node {
 
     pub fn hear(&mut self, now: Instant, bytes: &mut [u8], remote: SocketAddr, mark: Option<Mark>) {
         let before = self.remote();
-        self.conn.on_datagram(bytes, Arrived { remote, local: None, mark, at: now, stamp: None });
+        self.conn.on_datagram(PathId(0), bytes, Arrived { remote, local: None, mark, at: now, stamp: None });
         self.moves += (self.remote() != before) as u64;
         self.follow(now);
     }
@@ -219,7 +219,7 @@ impl Node {
     pub fn transmit(&mut self, now: Instant) -> Option<Transmit> {
         let it = self.conn.transmit(now, 10, &mut self.out);
         self.follow(now);
-        it
+        Some(it?.transmit)
     }
 
     pub fn close(&mut self, now: Instant) {
@@ -248,10 +248,11 @@ impl Node {
                         self.cids.push((self.issued, cid(bytes)));
                         self.issued += 1;
                     }
-                    self.conn.on_new_ids(count, &ids, now);
+                    self.conn.on_new_ids(path, count, &ids, now);
                 }
                 Event::Route(kuic_route::Event::Retired { sequence, .. }) => self.cids.retain(|it| it.0 != sequence),
                 Event::Route(kuic_route::Event::ResetToken { token, .. }) => self.resets.push(token),
+                Event::Route(kuic_route::Event::ForgetToken { .. } | kuic_route::Event::Gone { .. }) => fail("the only path is gone"),
                 Event::Token(_) => self.tokens += 1,
                 Event::Report(_) => {}
                 Event::Draining => {

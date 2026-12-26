@@ -11,7 +11,7 @@ use std::marker::{Owns, PhantomData};
 /// A name under which one life after the other can go on. A contract sees the name. It is the only one of its name, and
 /// there is no life of that name while there is this.
 #[derive(Drop)]
-pub struct Vacant(PhantomData<()>);
+pub struct Vacant(pub(crate) PhantomData<()>);
 
 unsafe impl Owns for Vacant {
     ghost Value = { ℕ };
@@ -49,7 +49,7 @@ unsafe impl Owns for Life {
 }
 
 /// It is linear, so a piece that is out is one that somebody still has.
-pub struct Piece(PhantomData<()>);
+pub struct Piece(pub(crate) PhantomData<()>);
 
 unsafe impl Owns for Piece {
     ghost Value = { specs.life.Piece };

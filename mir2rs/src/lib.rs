@@ -14,22 +14,12 @@ mod boundary;
 mod config;
 mod emit;
 mod fold;
+mod fuse;
 mod library;
 mod map;
 mod modules;
 mod ops;
-#[cfg(test)]
-#[expect(
-    dead_code,
-    improper_ctypes_definitions,
-    reason = "translations use the rest"
-)]
-mod rt;
-#[cfg(test)]
-mod simd;
 mod surface;
-#[cfg(test)]
-mod test;
 
 pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
@@ -44,8 +34,14 @@ use rattle_ir::{arms, interface, layout, syntax, types};
 /// The names and the text of the files of support code that each translation has a copy of.
 pub fn runtime() -> [(&'static str, String); 2] {
     [
-        ("rt.rs", include_str!("rt.rs").to_string()),
-        ("simd.rs", include_str!("simd.rs").to_string()),
+        (
+            "rt.rs",
+            include_str!("../../mir2rs-rt/src/rt.rs").to_string(),
+        ),
+        (
+            "simd.rs",
+            include_str!("../../mir2rs-rt/src/simd.rs").to_string(),
+        ),
     ]
 }
 

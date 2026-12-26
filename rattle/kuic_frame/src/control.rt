@@ -1,9 +1,9 @@
 //! The frames that manage streams, connection IDs and paths.
 
 use crate::kind::{self, put};
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, Error, Field, MAX_CID_SIZE, PathId, PathStatus, RESET_TOKEN_SIZE, ResetToken, StreamId};
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// A stream ends early.
@@ -73,7 +73,9 @@ impl NewConnectionId {
     }
 
     /// The path that it is for, if this is a PATH_NEW_CONNECTION_ID.
-    pub fn path(&self) -> Option<VarInt> {
+    pub fn path(&self) -> Option<VarInt>
+        ensures { result ≡ self.now.path }
+    {
         self.path
     }
 

@@ -7,21 +7,21 @@
 | `kuic_buffer` answers as moq's own `kuic` does | **Tested**, [in detail](#quic-buffers) |
 <!-- /proven -->
 
-[`rattle/kuic_buffer`](.) is what `kuic` keeps of each stream, for one owner, on [`rattle/slab`](../slab/README.md#slabs). [`assembler.rt`](src/assembler.rt) puts what a peer sends back in order, and [`send_buffer.rt`](src/send_buffer.rt) keeps what the peer doesn't have yet and says what to send next. Neither does IO.
+[`rattle/kuic_buffer`](.) is what `kuic` keeps of each stream, for one owner, on [`rattle/slab`](../slab/README.md#slabs). `assembler.rt` puts what a peer sends back in order, and `send_buffer.rt` keeps what the peer doesn't have yet and says what to send next. Neither does IO.
 
 | | |
 |---|---|
 | **No panic, overflow or read out of bounds,** whatever a peer sends, and every method always ends (`#![never_panics]`, `#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
-| **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset ([`stored`](specs/State.antt)) |
+| **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset (`stored`) |
 | **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, the end of a piece or page, or `max`. `read_into` does the same into a reader's own buffer, leaves what is after them as it was, and stops only at a gap or once that is full | **Proven** (`Reads`) |
 | **`buffered` is exactly how many bytes came** and weren't read, each once, and at most the window | **Proven** (`counted`) |
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame's bytes, offset and length fit in the space that its caller gives, if that is 16 bytes at least. The caller leaves room for the type and the stream's ID | **Proven** |
-| **What comes after a gap is in pages of 1 KiB,** each of which has a byte that wasn't read, and which together cover at most the window and the rest of a page at each end. Both hold between any two calls | **Proven** ([`Used`](specs/State.antt), and `bounded` of [`Assembler`](src/assembler.rt)) |
+| **What comes after a gap is in pages of 1 KiB,** each of which has a byte that wasn't read, and which together cover at most the window and the rest of a page at each end. Both hold between any two calls | **Proven** (`Used`, and `bounded` of `Assembler`) |
 | **A frame costs its own bytes** and a look-up for each page of them, whatever gaps a peer left and however far ahead it writes | **Measured** below. Rattle proves nothing about time |
-| What an assembler keeps of a peer's bytes takes at most the window, an eighth of it for bits, and a few pages and slabs, not counting its list of pieces and its map of pages. A single byte after a gap takes a page of 1,160 bytes. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. A page is freed with its last byte, and a slab too, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](../../kuic_buffer/tests/buffers.rs) |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](moq.txt) in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 500,000 random inputs of each kind |
-| [`rattle-kuic-buffer`](../../kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](../../kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
+| What an assembler keeps of a peer's bytes takes at most the window, an eighth of it for bits, and a few pages and slabs, not counting its list of pieces and its map of pages. A single byte after a gap takes a page of 1,160 bytes. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. A page is freed with its last byte, and a slab too, but for the one that the next bytes go to | **Tested** on frames that a peer could pick |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on 462 recorded inputs in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 500,000 random inputs of each kind |
+| [`rattle-kuic-buffer`](../../kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against plain maps, also in Miri, with no leak. It forbids `unsafe` |
 
 **It differs from `kuic` inside.**
 

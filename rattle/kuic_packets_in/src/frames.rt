@@ -1,10 +1,10 @@
 //! Which frames a packet may have (RFC 9000, table 3), and which ones the peer may send at all.
 
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::{Ack, Close, Code, ConnectionClose, Crypto, Frame, FrameType, TransportError, kind};
 use kuic_settings::{AddressDiscovery, Config};
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 
 /// A frame of an Initial or a Handshake packet, for its connection to act on.
 #[derive(Copy, Clone)]
@@ -22,20 +22,28 @@ pub struct Rules {
     pub side: Side,
     /// We asked for the times of an ACK.
     pub timestamps: bool,
+    /// No more than so many times.
+    pub most_times: u32,
     pub reset_stream_at: bool,
     /// The most bytes of a DATAGRAM frame, if we take any.
     pub datagram: Option<usize>,
     /// We asked for our address.
     pub address: bool,
+    /// Both ends allow several paths (RFC 10069).
+    pub multipath: bool,
 }
 
 impl Rules {
-    pub fn new(side: Side, config: &Config) -> Rules
-        ensures { result ≡ specs.rules side config.now }
+    pub fn new(side: Side, config: &Config, multipath: bool) -> Rules
+        ensures { result ≡ record (specs.rules side config.now multipath) { most_times = result.most_times } }
     {
         Rules {
             side,
             timestamps: config.receive_timestamps.is_some(),
+            most_times: match config.receive_timestamps {
+                Some(most) => most.get(),
+                None => 0,
+            },
             reset_stream_at: config.reset_stream_at,
             datagram: match config.datagram.receive_buffer {
                 Some(most) => Some(most.min(65_535)),
@@ -46,6 +54,7 @@ impl Rules {
                 AddressDiscovery::Auto => side == Side::Client,
                 AddressDiscovery::Off | AddressDiscovery::Send => false,
             },
+            multipath,
         }
     }
 }
@@ -67,14 +76,15 @@ pub(crate) fn asks(frame: &Frame<'_>) -> bool
     !matches!(frame, Frame::Padding | Frame::Ack(_) | Frame::PathAck(_) | Frame::Close(_))
 }
 
-/// Whether a frame may go in a packet that only probes a path (RFC 9000, section 9.1).
+/// Whether a frame may go in a packet that only probes a path (RFC 9000, section 9.1). PATH_NEW_CONNECTION_ID isn't among those.
 pub(crate) fn is_probing(frame: &Frame<'_>) -> bool
     ensures { result ≡ specs.probes frame.now }
 {
-    matches!(
-        frame,
-        Frame::Padding | Frame::PathChallenge(_) | Frame::PathResponse(_) | Frame::NewConnectionId(_) | Frame::ObservedAddress(_)
-    )
+    match frame {
+        Frame::Padding | Frame::PathChallenge(_) | Frame::PathResponse(_) | Frame::ObservedAddress(_) => true,
+        Frame::NewConnectionId(it) => it.path().is_none(),
+        _ => false,
+    }
 }
 
 /// Takes a frame of an Initial or a Handshake packet. `ty` is the type that it was read by.
@@ -110,6 +120,13 @@ pub(crate) fn check(rules: &Rules, frame: &Frame<'_>, size: usize) -> Result<(),
             Some(_) => return Ok(()),
         },
         Frame::ObservedAddress(_) if !rules.address => "unsolicited OBSERVED_ADDRESS",
+        Frame::PathAck(it) if rules.multipath => match it.timestamps {
+            None => return Ok(()),
+            Some(_) if !rules.timestamps => "unexpected receive timestamps",
+            Some(count) if count > rules.most_times => "too many receive timestamps",
+            Some(_) => return Ok(()),
+        },
+        _ if rules.multipath => return Ok(()),
         Frame::PathAck(_)
         | Frame::PathAbandon(_)
         | Frame::PathStatus { .. }

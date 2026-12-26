@@ -61,16 +61,19 @@ struct Metadata {
 }
 
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
-/// includes.
+/// includes. This build script owns the regular files in that directory, including any left from older translations.
 pub fn build() -> ExitCode {
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
-    let run = || {
+    let run = || -> Result<()> {
         let package = variable("CARGO_PKG_NAME")?;
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
         let folder = find(&here, package)?;
         // It may name the folder.
         println!("cargo::rerun-if-changed={}", here.join(CARGO).display());
+        // Its `crates_dir` says where that is.
+        let config = root(&here)?.join("snek.toml");
+        println!("cargo::rerun-if-changed={}", config.display());
         // Cargo itself runs a build script again when the translator changes.
         for input in ["snek.toml", HASH] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
@@ -82,7 +85,21 @@ pub fn build() -> ExitCode {
             Some("s" | "z") => Goal::Size,
             _ => Goal::Speed,
         };
-        write(&folder, Path::new(&variable("OUT_DIR")?), goal, None)
+        let out = PathBuf::from(variable("OUT_DIR")?);
+        let names = write_crate(&folder, &out, goal, None)?;
+        // Cargo reuses OUT_DIR, and snek checks the entire directory against the translation.
+        let failed = |error| format!("can't read {}: {error}", out.display());
+        for entry in std::fs::read_dir(&out).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let name = entry.file_name();
+            if entry.file_type().map_err(failed)?.is_file()
+                && !names.iter().any(|generated| name == *generated)
+            {
+                std::fs::remove_file(entry.path())
+                    .map_err(|error| format!("can't remove {}: {error}", entry.path().display()))?;
+            }
+        }
+        Ok(())
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -93,11 +110,25 @@ pub fn build() -> ExitCode {
     }
 }
 
+/// The `snek.toml` at a repository's root, of which `snek` has the rest.
+#[derive(Debug, Deserialize)]
+struct Root {
+    crates_dir: Option<PathBuf>,
+}
+
+/// The root of the repository that has this folder, which isn't a proven crate's.
+fn root(here: &Path) -> Result<&Path> {
+    let root = here.ancestors().find(|it| it.join("snek.toml").exists());
+    Ok(root.ok_or("no folder above it has a snek.toml")?)
+}
+
 /// The folder of the proven crates in the repository that has this one.
 pub fn rattle(here: &Path) -> Result<PathBuf> {
-    let root = here.ancestors().find(|it| it.join("snek.toml").exists());
-    let root = root.ok_or("no folder above it has a snek.toml")?;
-    Ok(root.join("rattle"))
+    let root = root(here)?;
+    let config = root.join("snek.toml");
+    let own: Root = toml::from_str(&read(&config)?)
+        .map_err(|error| format!("{}: {error}", config.display()))?;
+    Ok(root.join(own.crates_dir.unwrap_or_else(|| "rattle".into())))
 }
 
 /// The `[rs]` of the crate in this folder.
@@ -173,14 +204,26 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
 pub const MAP: &str = "mir.map";
 
 /// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
+/// Leaves other files in `out` alone.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
+    write_crate(folder, out, goal, exports).map(|_| ())
+}
+
+fn write_crate(
+    folder: &Path,
+    out: &Path,
+    goal: Goal,
+    exports: Option<&[String]>,
+) -> Result<[&'static str; 6]> {
     let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
-    for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
+    let files = files.map_err(|error| format!("{}: {error}", folder.display()))?;
+    let names = files.each_ref().map(|(name, _)| *name);
+    for (name, text) in files {
         let path = out.join(name);
         std::fs::write(&path, text)
             .map_err(|error| format!("can't write {}: {error}", path.display()))?;
     }
-    Ok(())
+    Ok(names)
 }
 
 fn parse_config(config: &Path) -> Result<Manifest> {
@@ -207,6 +250,7 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
         false => "",
     };
     let library = "// Written by mir2rs. Don't edit it.\n\
+         // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
          mod rt;\n\

@@ -59,20 +59,14 @@ fn answer(mut case: &[u8]) -> u64 {
     hash.0
 }
 
+const CASES: &str = include_str!("../../../rattle/flate/mir/cases.txt");
+
 #[test]
 fn flate_cases() {
-    let cases = include_str!("../../../rattle/flate/mir/cases.txt");
-    let answers = include_str!("../../../rattle/flate/mir/flate_cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
-    assert!(cases.lines().count() > 200);
-    for (index, (case, expected)) in cases.lines().zip(answers.lines()).enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 12 != 0 || case.len() > 2 * 400) {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(answer(&bytes).to_string(), expected, "case {index}: {case}");
-    }
+    record::replay(CASES, "flate_cases", answer);
+}
+
+#[test]
+fn no_other_function_has_cases() {
+    record::has_only(CASES, &["flate_cases"]);
 }

@@ -93,7 +93,7 @@ def source():
     out = ""
     for _ in range(random.choice([0, 1, 2, 3])):
         name = random.choice(NAMES)
-        out += random.choice(["", "", "  ", "// ", "/", "x ", "pub ", "é", "_"])
+        out += random.choice(["", "", "  ", "// ", "/", "x ", "pub ", "é", "_", '"https://a"; ', "/* a */", "/* /* */ ", "*/", "'\"' ", "'\\'' ", 'r#"//"#', "'a "])
         out += random.choice(
             [f"mod {name};", f"mod\n{name}", f"mod {name}2;", f"amod {name};", f"mod/{name}", f'#[path = "{name}.rt"]', f'include!("{name}/mod.rt")', f"mod // {name}\n{name};"]
             + ['extern "C" fn f();', 'extern "Rattle" fn f();', "external", 'extern \n\t"Rattle"', "extern", 'extern"C"', 'extern\v"Rattle"', "externé", "mod", "}"]

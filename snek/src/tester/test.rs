@@ -1,6 +1,8 @@
 use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
+use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -19,12 +21,13 @@ fn checkout() -> (TempDir, PathBuf) {
          [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
         "0".repeat(40)
     );
-    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\"]\n\
-                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n";
+    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\", \"serde\"]\n\
+                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n\
+                [[package]]\nname = \"serde\"\nversion = \"0.0.0\"\n";
     for (path, text) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
         ),
         ("Cargo.lock", lock),
         ("snek.toml", &snek),
@@ -32,7 +35,7 @@ fn checkout() -> (TempDir, PathBuf) {
             "app/Cargo.toml",
             &package(
                 "app",
-                "[dependencies]\nlow = { path = \"../generated/low\" }\n",
+                "[dependencies]\nlow = { path = \"../generated/low\" }\nserde = { path = \"../external/serde\" }\n",
             ),
         ),
         ("app/src/lib.rs", ""),
@@ -41,6 +44,8 @@ fn checkout() -> (TempDir, PathBuf) {
         ("generated/lib.rs", ""),
         ("generated/low/Cargo.toml", &package("low", "")),
         ("generated/low/src/lib.rs", ""),
+        ("external/serde/Cargo.toml", &package("serde", "")),
+        ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
@@ -70,6 +75,65 @@ fn written(text: &str) -> Written {
     }
 }
 
+fn rust_files(root: &Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, files);
+        } else if path.extension().is_some_and(|it| it == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn embedded_rattle_paths(root: &Path) -> BTreeSet<String> {
+    let mut files = Vec::new();
+    for crate_root in [
+        "mir2rs",
+        "mir2rs-rt",
+        "rattle-ir",
+        "rattle-lower",
+        "rattle-typed",
+        "record",
+        "snek",
+    ] {
+        rust_files(&root.join(crate_root), &mut files);
+    }
+    let mut paths = BTreeSet::new();
+    for file in files {
+        let text = fs::read_to_string(file).unwrap();
+        let mut rest = text.as_str();
+        while let Some(start) = ["include_str!", "include_bytes!"]
+            .into_iter()
+            .filter_map(|macro_name| rest.find(macro_name).map(|at| (at, macro_name)))
+            .min_by_key(|it| it.0)
+        {
+            rest = &rest[start.0 + start.1.len()..];
+            let end = ["include_str!", "include_bytes!"]
+                .into_iter()
+                .filter_map(|macro_name| rest.find(macro_name))
+                .chain(rest.find(';'))
+                .min()
+                .unwrap_or(rest.len());
+            let statement = &rest[..end];
+            if let Some(path) = statement.find("rattle/").map(|at| {
+                statement[at..]
+                    .split('"')
+                    .next()
+                    .expect("the embedded path has a closing quote")
+            }) {
+                paths.insert(path.to_owned());
+            }
+            rest = if rest.as_bytes().get(end) == Some(&b';') {
+                &rest[end + 1..]
+            } else {
+                &rest[end..]
+            };
+        }
+    }
+    paths
+}
+
 struct Keys {
     processes: std::sync::Arc<Processes>,
     root: PathBuf,
@@ -94,13 +158,7 @@ impl Keys {
     }
 
     fn open(&self) -> Checkout {
-        Checkout::open(
-            Repo {
-                root: self.root.clone(),
-            },
-            &self.processes,
-        )
-        .unwrap()
+        Checkout::open(Repo::at(self.root.clone()).unwrap(), &self.processes).unwrap()
     }
 
     fn of(&self, name: &str) -> Digest {
@@ -264,7 +322,7 @@ fn said(built: &mut Built, checkout: &Checkout, name: &str, file: &Path, out: &P
 fn what_rustc_read_has_to_be_in_the_key() {
     let (_folder, root) = checkout();
     let processes = processes(&[]);
-    let checkout = Checkout::open(Repo { root: root.clone() }, &processes).unwrap();
+    let checkout = Checkout::open(Repo::at(root.clone()).unwrap(), &processes).unwrap();
     let made = root.join(".tmp/target");
     let out = made.join("out");
     fs::create_dir_all(&out).unwrap();
@@ -324,23 +382,65 @@ fn what_rustc_read_has_to_be_in_the_key() {
 #[test]
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
-    let mut files = ["digest.rs", "testing.rs", "tester.rs"]
-        .map(str::to_owned)
-        .to_vec();
-    for folder in ["testing", "tester"] {
-        for it in fs::read_dir(source.join(folder)).unwrap() {
-            let name = it.unwrap().file_name().into_string().unwrap();
-            if name.ends_with(".rs") {
-                files.push(format!("{folder}/{name}"));
+    let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
+    // Target settings and this accounting test are in every target key. CLI, output and lifecycle plumbing are deliberately excluded.
+    known.extend([
+        "tester.rs",
+        "tester/cli.rs",
+        "tester/process.rs",
+        "tester/scratch.rs",
+        "unix.rs",
+        "tester/test.rs",
+        "testing/targets.rs",
+        "testing/cargo/test.rs",
+        "testing/targets/test.rs",
+        "testing/verdict/test.rs",
+        "testing/workspace/test.rs",
+    ]);
+    known.sort_unstable();
+    fn files(root: &Path, folder: &str, found: &mut Vec<String>) {
+        for entry in fs::read_dir(root.join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                files(root, &name, found);
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                found.push(name);
             }
         }
     }
-    files.sort();
-    let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
-    // The targets' settings are in all keys.
-    known.extend(["tester/test.rs", "testing/targets.rs"]);
-    known.sort_unstable();
-    assert_eq!(files, known);
+    let mut all = vec![
+        "digest.rs".to_owned(),
+        "testing.rs".to_owned(),
+        "tester.rs".to_owned(),
+        "unix.rs".to_owned(),
+    ];
+    files(&source, "tester", &mut all);
+    files(&source, "testing", &mut all);
+    let excluded = [
+        "tester.rs",
+        "tester/cli.rs",
+        "tester/process.rs",
+        "tester/scratch.rs",
+        "unix.rs",
+        "tester/test.rs",
+        "testing/targets.rs",
+        "testing/cargo/test.rs",
+        "testing/targets/test.rs",
+        "testing/verdict/test.rs",
+        "testing/workspace/test.rs",
+    ];
+    assert!(
+        excluded
+            .iter()
+            .all(|name| !DECIDING.iter().any(|it| it.0 == *name))
+    );
+    all.sort_unstable();
+    assert_eq!(known, all);
     for (name, text) in DECIDING {
         assert_eq!(
             fs::read_to_string(source.join(name)).unwrap(),
@@ -351,30 +451,126 @@ fn the_text_of_what_decides_is_in_each_key() {
 }
 
 /// `quest test` keeps passes too, by the files that `quest.toml` names. One of `snek test` has to end with an edit of what makes
-/// the keys, and one of a test of a few crates must not end with the MIR of another.
+/// the keys, and one of a test of a few crates must not end with an edit of another.
 #[test]
 fn the_passes_of_quest_toml_name_what_they_depend_on() {
-    let text = fs::read_to_string(Repo::find().unwrap().root.join("quest.toml")).unwrap();
+    let root = Repo::find().unwrap().root;
+    let text = fs::read_to_string(root.join("quest.toml")).unwrap();
     let text: toml::Table = toml::from_str(&text).unwrap();
+    let tests = text["tests"].as_table().unwrap();
+    let run = |name: &str| tests[name]["run"].as_str().unwrap();
     let (mut run_snek, mut read_all_mir) = (Vec::new(), Vec::new());
-    for (name, test) in text["tests"].as_table().unwrap() {
+    let (mut read_all_manifests, mut read_the_flake) = (Vec::new(), Vec::new());
+    let flake_inputs = [
+        "flake.nix",
+        "nix/rattle-root.nix",
+        "nix/shells/default.nix",
+        "nix/shells/llvm.nix",
+        "nix/shells/tv.nix",
+    ];
+    for (name, test) in tests {
         if test.get("cache").and_then(toml::Value::as_bool) == Some(false) {
             continue;
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
-        if test["run"].as_str().unwrap().contains("snek.sh test") {
+        let is_named = |file: &str| {
+            has(file)
+                || file.starts_with("flake.") && has("flake.*")
+                || Path::new(file)
+                    .ancestors()
+                    .any(|it| has(&format!("{}/**", it.display())))
+        };
+        if name == "tools" {
+            // Keep every Rattle file embedded by a crate in this task in its cache key.
+            for path in embedded_rattle_paths(&root) {
+                assert!(is_named(&path), "{name} lacks {path}");
+            }
+        }
+        // What is bundled in `snek` is part of it.
+        if has("snek/**") || has("snek/src/**") {
+            for file in crate::bundle::names().chain(["snek/build.rs"]) {
+                assert!(is_named(file), "{name} lacks {file}");
+            }
+        }
+        if run(name).contains("snek.sh test") {
             assert!(has("snek/**"), "{name} lacks snek/**");
             run_snek.push(name.as_str());
         }
         if ["rattle/**", "rattle/**/mir/**"].into_iter().any(has) {
             read_all_mir.push(name.as_str());
         }
+        if flake_inputs.iter().any(|it| has(it)) {
+            read_the_flake.push(name.as_str());
+        }
+        if ["rattle/**", "rattle/**/snek.toml"].into_iter().any(has) {
+            read_all_manifests.push(name.as_str());
+            continue;
+        }
+        // What reads the MIR of a crate reads its `[rs]`, `[js]` or `[c]` too.
+        for path in paths {
+            let Some(folder) = path.as_str().unwrap().strip_suffix("/mir/**") else {
+                continue;
+            };
+            let manifest = format!("{folder}/snek.toml");
+            assert!(has(&manifest), "{name} lacks {manifest}");
+        }
     }
     assert_eq!(run_snek, ["crates"]);
     // These build or translate all programs.
     read_all_mir.sort_unstable();
     assert_eq!(read_all_mir, ["clippy", "crates", "emit"]);
+    // So do these, or they run `snek`, which reads the manifest of every crate, or look for each crate that has a lock.
+    read_all_manifests.sort_unstable();
+    let expected = [
+        "clippy",
+        "crates",
+        "emit",
+        "ffi",
+        "plans-standing",
+        "snek-ffi",
+        "snek-ffi-c",
+        "snek-ffi-libraries",
+        "snek-ffi-python",
+        "tools",
+    ];
+    assert_eq!(read_all_manifests, expected);
+    // These use more of the flake than the dev shell, which is in every key, or `snek`, which has the flake in it.
+    read_the_flake.sort_unstable();
+    let expected = [
+        "clippy",
+        "crates",
+        "emit",
+        "ffi",
+        "mir2llvm",
+        "mir2llvm-tv",
+        "plans",
+        "plans-standing",
+        "snek-ffi-c",
+        "snek-ffi-libraries",
+        "snek-ffi-python",
+        "tools",
+    ];
+    assert_eq!(read_the_flake, expected);
+    // Each names those of `parity` that it runs, so a new one could be in neither.
+    let words = [run("plans"), run("plans-standing")].map(|it| {
+        it.split_once("cargo test -p parity ")
+            .unwrap()
+            .1
+            .split_whitespace()
+    });
+    let mut ran: Vec<_> = words.into_iter().flatten().collect();
+    ran.retain(|it| !["--test", "--lib", "--bins"].contains(it));
+    ran.sort_unstable();
+    let mut binaries = Vec::new();
+    for it in fs::read_dir(root.join("parity/tests")).unwrap() {
+        let path = it.unwrap().path();
+        if path.join("main.rs").exists() || path.extension().is_some_and(|it| it == "rs") {
+            binaries.push(path.file_stem().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    binaries.sort_unstable();
+    assert_eq!(ran, binaries);
 }
 
 #[test]
@@ -467,7 +663,7 @@ fn a_test_ends_as_it_says() {
     assert_eq!(process::of_signal(-6), "\nsignal: 6, SIGABRT\n");
     // `ulimit` gives the limit in seconds.
     assert_eq!(run("ulimit -S -t; ulimit -c", false).output, "200\n0\n");
-    let limit = process::of_signal(-rustix::process::Signal::XCPU.as_raw());
+    let limit = process::of_signal(-Signal::XCPU.as_raw());
     assert!(limit.contains("200 seconds of CPU"), "{limit}");
 }
 
@@ -541,12 +737,67 @@ fn what_it_started_ends_with_it() {
     };
     wait(&|| mark.exists());
     let started = fs::read_to_string(&mark).unwrap();
-    let started = rustix::process::Pid::from_raw(started.trim().parse().unwrap()).unwrap();
-    let own = rustix::process::Pid::from_child(&child);
-    rustix::process::kill_process(own, rustix::process::Signal::TERM).unwrap();
+    let started: i32 = started.trim().parse().unwrap();
+    let own = i32::try_from(child.id()).unwrap();
+    kill_process(own, Signal::TERM).unwrap();
     let child = std::cell::RefCell::new(child);
     let ended = || child.borrow_mut().try_wait().unwrap();
     wait(&|| ended().is_some());
     assert_eq!(ended().unwrap().code(), Some(143));
-    wait(&|| rustix::process::test_kill_process(started).is_err());
+    wait(&|| kill_process(started, Signal::ZERO).is_err());
+}
+
+#[test]
+fn profile_keys_only_include_relevant_packages() {
+    let (folder, root) = checkout();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("debug"),
+    };
+    let original = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.other]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_eq!(keys.of("app"), original, "an unrelated package profile");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.low]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), original, "a dependency package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.serde]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(
+        keys.of("app"),
+        changed,
+        "an external dependency package profile"
+    );
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.\"https://github.com/rust-lang/crates.io-index#serde@0.0.0\"]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a URL package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap() + "\n[profile.dev]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a global profile");
 }

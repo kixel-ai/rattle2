@@ -1,0 +1,72 @@
+-- Rows of a block, at once and one sample at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.h264_mc_spike.specs use filled, lanes, painted, written
+from Rattle.h264_mc_spike.crate.proofs.Lanes use same
+from native.List use drop, get_or, length, set, take
+from std.Bool use Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sized : {A : Type 0} (n : ℕ) (f : ℕ → A) → length (lanes n f) ≡ n
+sized zero f = refl
+sized (suc n) f = ap suc (sized n (λ i. f (suc i)))
+
+-- Past the front, a row is one of the rest.
+beyond : (average : Bool) (value : ℕ → ℕ) (count : ℕ) (first : ℕ) (dst : List ℕ) (to from : ℕ)
+    → filled average value count (first ∷ dst) (suc to) from ≡ first ∷ filled average value count dst to from
+beyond average value zero first dst to from = refl
+beyond average value (suc count) first dst to from =
+    ap (λ it. filled average value count it (suc to + 1) (from + 1)) set-next
+    ∙ ap (λ next. filled average value count (first ∷ set dst to (written average (value from) (get_or dst to 0))) next (from + 1)) omega
+    ∙ beyond average value count first (set dst to (written average (value from) (get_or dst to 0))) (to + 1) (from + 1)
+  where
+    set-next : set (first ∷ dst) (suc to) (written average (value from) (get_or (first ∷ dst) (suc to) 0))
+        ≡ first ∷ set dst to (written average (value from) (get_or dst to 0))
+    set-next = grind
+
+pub at-once : (average : Bool) (value : ℕ → ℕ) (count : ℕ) (dst : List ℕ) (to from : ℕ) → to + count ≤ length dst
+    → filled average value count dst to from
+      ≡ take to dst ++ lanes count (λ i. written average (value (from + i)) (get_or dst (to + i) 0)) ++ drop (to + count) dst
+unfolding take drop get_or
+at-once average value count dst zero from within =
+    front count dst from (omega within) ∙ ap₂ ◌++◌ (same count (λ i. ap (λ n. written average (value (from + i)) (get_or dst n 0)) omega)) (ap (λ n. drop n dst) omega)
+  where
+    front : (count : ℕ) (dst : List ℕ) (from : ℕ) → count ≤ length dst
+        → filled average value count dst 0 from
+          ≡ lanes count (λ i. written average (value (from + i)) (get_or dst i 0)) ++ drop count dst
+    front zero dst from _ = refl
+    front (suc count) [] from within = absurd (omega within)
+    front (suc count) (x ∷ dst) from within =
+        let first : written average (value from) x ≡ written average (value (from + 0)) x = ap (λ n. written average (value n) x) omega in
+        let rest : lanes count (λ i. written average (value (from + 1 + i)) (get_or dst i 0)) ≡ lanes count (λ i. written average (value (from + suc i)) (get_or dst i 0))
+              = same count (λ i. ap (λ n. written average (value n) (get_or dst i 0)) omega) in
+        beyond average value count (written average (value from) x) dst 0 (from + 1)
+        ∙ ap₂ ◌∷◌ first (front count dst (from + 1) (omega within) ∙ ap (λ it. it ++ drop count dst) rest)
+at-once average value count [] (suc to) from within = absurd (omega within)
+at-once average value count (x ∷ dst) (suc to) from within =
+    beyond average value count x dst to from ∙ ap (λ it. x ∷ it) (at-once average value count dst to from (omega within)
+      ∙ ap (λ it. take to dst ++ it ++ drop (to + count) dst)
+          (same count (λ i. ap (λ old. written average (value (from + i)) old) (past i)))
+      ∙ ap (λ it. take to dst ++ lanes count (λ i. written average (value (from + i)) (get_or (x ∷ dst) (suc to + i) 0)) ++ it) rest)
+  where
+    past : (i : ℕ) → get_or dst (to + i) 0 ≡ get_or (x ∷ dst) (suc to + i) 0
+    past i = grind
+    rest : drop (to + count) dst ≡ drop (suc to + count) (x ∷ dst)
+    rest = grind
+
+pub painted-next : (average : Bool) (value : ℕ → ℕ) (width dst_stride src_stride left : ℕ) (dst : List ℕ) (to from : ℕ) → 0 < left
+    → painted average value width dst_stride src_stride left dst to from
+      ≡ painted average value width dst_stride src_stride (left - 1) (filled average value width dst to from) (to + dst_stride) (from + src_stride)
+painted-next average value width dst_stride src_stride zero dst to from some = absurd (omega some)
+painted-next average value width dst_stride src_stride (suc left) dst to from _ =
+    let same : left ≡ suc left - 1 = omega in
+    ap (λ n. painted average value width dst_stride src_stride n (filled average value width dst to from) (to + dst_stride) (from + src_stride)) same
+
+pub filled-next : (average : Bool) (value : ℕ → ℕ) (left : ℕ) (dst : List ℕ) (to from : ℕ) → 0 < left
+    → filled average value left dst to from
+      ≡ filled average value (left - 1) (set dst to (written average (value from) (get_or dst to 0))) (to + 1) (from + 1)
+filled-next average value zero dst to from some = absurd (omega some)
+filled-next average value (suc left) dst to from _ =
+    let same : left ≡ suc left - 1 = omega in
+    ap (λ n. filled average value n (set dst to (written average (value from) (get_or dst to 0))) (to + 1) (from + 1)) same

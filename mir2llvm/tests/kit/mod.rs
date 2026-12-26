@@ -8,10 +8,11 @@ pub mod platforms;
 pub mod replay;
 pub mod tools;
 
-use mir2llvm::{Binding, Options, Request};
-use rattle_ir::lines::Lines;
+use mir2llvm::python::Extension;
+use mir2llvm::{Binding, Module, Options, Request};
 use rattle_ir::pkg::Package;
 use rattle_ir::{parse, proof};
+use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +23,8 @@ pub struct Foreign {
     pub sources: Vec<PathBuf>,
     /// The names that only the process has which loads it.
     pub host: BTreeSet<String>,
+    /// The tables of an extension of CPython's.
+    pub python: Option<Extension>,
 }
 
 pub fn foreign(folder: &Path) -> Result<Foreign, String> {
@@ -41,6 +44,7 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
         all.filter_map(|it| Some(it.as_str()?.to_string()))
             .collect::<Vec<_>>()
     };
+    let python = c.get("python").map(|it| it.clone().try_into::<Extension>());
     Ok(Foreign {
         binding: Binding {
             exports: names("exports"),
@@ -48,14 +52,22 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
             opaque: list("opaque").into_iter().collect(),
             handles: list("handles").into_iter().collect(),
             pointers: list("pointers").into_iter().collect(),
+            borrows: list("borrows").into_iter().collect(),
+            values: names("values"),
         },
         sources: list("sources").iter().map(|it| folder.join(it)).collect(),
         host: list("host").into_iter().collect(),
+        python: python.transpose().map_err(|it| format!("{path:?}: {it}"))?,
     })
 }
 
 /// Translates a text of our own.
 pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<String, String> {
+    module(mir, request, options).map(|it| it.text)
+}
+
+/// The same, with what else a library has to know of it.
+pub fn module(mir: &str, request: &Request, options: &Options) -> Result<Module, String> {
     mir2llvm::translate(&parse::parse(mir)?, request, options)
 }
 
@@ -99,12 +111,9 @@ impl Crate {
         })
     }
 
-    /// The functions that Rattle's interpreter ran on each line of `mir/cases.txt`, but those that only a program of the tests has.
+    /// The functions that Rattle's interpreter ran on lines of `mir/cases.txt`, but those that only a program of the tests has.
     pub fn recorded(&self) -> Result<Vec<String>, String> {
-        let is_recorded = |it: &&String| {
-            let file = self.folder.join(format!("mir/{}.txt", end(it)));
-            file.exists() && self.package.program.functions.contains_key(*it)
-        };
+        let is_recorded = |it: &&String| self.package.program.functions.contains_key(*it);
         Ok(self
             .interpreted
             .iter()
@@ -114,7 +123,12 @@ impl Crate {
     }
 
     pub fn translate(&self, exports: &[String], options: &Options) -> Result<String, String> {
-        let lines = options.has_debug.then(|| Lines::read(&self.folder));
+        self.module(exports, options).map(|it| it.text)
+    }
+
+    pub fn module(&self, exports: &[String], options: &Options) -> Result<Module, String> {
+        let has_lines = options.has_simd_report && self.folder.join(LINES).exists();
+        let lines = (options.has_debug || has_lines).then(|| Lines::read(&self.folder));
         let lines = lines.transpose()?;
         let request = Request {
             exports,

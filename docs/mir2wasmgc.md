@@ -6,20 +6,20 @@
 | [`mir2wasmgc`](#straight-to-webassembly-gc), a prototype, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [in detail](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 <!-- /proven -->
 
-[`mir2wasmgc`](../mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](../rattle-ir/src/typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
+`mir2wasmgc` is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same frontend as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
 **Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time, also in Bun, whose JavaScriptCore is Safari's. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, and of `collections` but two, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](../mir2wasmgc/tests/programs.rs) and [programs about memory](../mir2js/tests/run/memory.mir) |
+| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, and of `collections` but two, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for every operator with every type and programs about memory |
 | So does a module that a host only gives arrays, and one without the destructors that only free memory | **Tested**, on the same |
-| `instead.mir` does what Rattle's own functions do, and `wasm-opt` changes nothing | **Tested**, the latter only [as it is timed](../mir2wasmgc/bench/run.py), on the answers of what it times |
-| It refuses what it can't translate | **Tested**, [each construct by its name](../mir2wasmgc/tests/refuse.rs) |
+| `instead.mir` does what Rattle's own functions do, and `wasm-opt` changes nothing | **Tested**, the latter only as it is timed, on the answers of what it times |
+| It refuses what it can't translate | **Tested**, each construct by its name |
 | `mirtext` and the engine | Trusted |
 
-- **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where [`Lender`](../mir2wasmgc/glue.mjs) copies it. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
+- **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where `Lender` copies it. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
 - **A slice is on one of the two.** A function that has one from the host and one of its own in the same place, as `moq_wire` does with `ietf`'s, gets a copy of the host's, and copies a `&mut` one back.
 - **Lengths:** Rattle proves an index less than a length of 64 bits, and WebAssembly's arrays count in 32. So a longer allocation than 2^31 - 1 fails, as Rattle lets one, and a longer slice from a host traps.
 - **A NaN loses the bits that say which it is,** once a program looks at them.

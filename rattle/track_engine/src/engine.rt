@@ -5,7 +5,7 @@ use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use crate::stall::Line;
 use crate::turns::Turns;
 use rangemap::one_sided::at_or_before;
-use slab::store::StreamSlab;
+use slab_store::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
 use track_demand::demand::Demand;
 use track_parts::group::{Frame, Group, Shed};
@@ -819,8 +819,16 @@ impl Engine {
             return false;
         }
         let (track, key) = (cached.track, cached.key);
-        self.pass_over(track, key.saturating_add(1), end);
-        self.finish(id)
+        let next = key.saturating_add(1);
+        self.pass_over(track, next, end);
+        let is_whole = self.finish(id);
+        if is_whole && end > next {
+            if let Some(it) = self.tracks.get_mut(track) {
+                it.holes.close(next, end - 1);
+                it.look_back(&mut self.woken);
+            }
+        }
+        is_whole
     }
 
     /// Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`. As with

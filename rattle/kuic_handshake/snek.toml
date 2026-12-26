@@ -1,5 +1,4 @@
 deps = [
-  "kuic_base",
   "kuic_buffer",
   "kuic_fields",
   "kuic_frame",

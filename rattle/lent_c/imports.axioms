@@ -1,0 +1,9 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom lent_raw::calls::lent_Tally_add_then_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_Tally_add_then_call(function: &lent_Tally_add_then, data: Option<&lent_Tally_add_then_data>);
+
+axiom lent_raw::calls::lent_sum_after_then_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_sum_after_then_call(function: &lent_sum_after_then, data: Option<&lent_sum_after_then_data>);

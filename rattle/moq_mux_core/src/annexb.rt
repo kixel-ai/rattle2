@@ -6,7 +6,7 @@
 use rbsp::start_code::find;
 
 /// Why Annex B or length-prefixed units can't be read.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum NalError {
     /// The buffer doesn't begin with a start code.
     MissingStartCode,
@@ -186,7 +186,7 @@ pub fn is_config_record(data: &[u8]) -> bool {
 }
 
 /// Whose units these are.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum Codec {
     H264,
     H265,

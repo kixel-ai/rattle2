@@ -12,9 +12,9 @@ use crate::module::Export;
 use crate::shape::{At, Leaf, Shape, ShapeId, Unit};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::Surface;
-use rattle_ir::typed::vars::Var;
-use rattle_ir::typed::written::id_of;
 use rattle_ir::types::{Id, Result, Type};
+use rattle_ir::written::id_of;
+use rattle_typed::vars::Var;
 use std::collections::{BTreeMap, HashMap};
 use wasm_encoder::{Instruction as I, ValType};
 
@@ -171,10 +171,16 @@ impl Shared {
             return emitter.unify(&known, vars);
         }
         self.known.insert(own, vars.to_vec());
-        if let Surface::Reference { target, .. } = surface {
-            // MIR doesn't say what a reference leads to.
-            let Ok(ty) = id_of(emitter.types, target) else {
-                return Ok(());
+        if let Surface::Reference { target, .. }
+        | Surface::Vec(target)
+        | Surface::Slice {
+            element: target, ..
+        } = surface
+        {
+            // A vector may be the only place a shared type (e.g. String) appears in this crate.
+            let ty = match emitter.types.get(ty) {
+                Type::Named(_, args) if !args.is_empty() => args[0],
+                _ => id_of(emitter.types, target)?,
             };
             let own = (key(target), ty);
             let inner = match self.known.get(&own) {

@@ -10,7 +10,10 @@ doctest = false
 [dependencies]
 mir2llvm = { workspace = true }
 rattle-ir = { workspace = true }
+rattle-lower = { workspace = true }
 toml = { workspace = true }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

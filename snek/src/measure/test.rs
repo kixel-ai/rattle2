@@ -13,7 +13,7 @@ fn program(other: Option<Other>) -> Program {
     Program {
         folder: "x/a".to_owned(),
         entries: ["a::f", "a::g"].map(str::to_owned).into(),
-        cases: Digest::of(b"cases"),
+        cases: [b"f", b"g"].map(|it| Digest::of(it)).into(),
         totals: TOTALS.into(),
         native: Digest::of(b"native"),
         other,
@@ -113,7 +113,7 @@ fn a_compiler_that_changes_an_answer_is_no_faster() {
     own.totals = vec![7, 8];
     let measured = costs([5, 5], None, TOTALS);
     let error = report(Unit::Instructions, None, &[own], &[measured]).unwrap_err();
-    assert!(error.to_string().contains("`just mir a`"));
+    assert!(error.to_string().contains("`snek prove --write a`"));
 }
 
 #[test]

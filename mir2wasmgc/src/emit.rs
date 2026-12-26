@@ -1,7 +1,7 @@
 //! Translates a program's functions and statics, from its exports on, with every generic argument filled in.
 //!
 //! A function has a copy for each thing that its callers want its pointers to lead to, where its types don't say that, and for
-//! each way to be a pointer. It is found in two walks, as in `mir2js`: the first finds what all pointers lead to, and the second
+//! each way to be a pointer. It is found in two walks: the first finds what all pointers lead to, and the second
 //! writes the code.
 
 use crate::body::{Body, Value};
@@ -11,10 +11,10 @@ use crate::ops;
 use crate::shape::{At, Class, Form, Info, Leaf, Shape, ShapeId, Shapes, Unit};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::syntax::{self, Callee, Constant, Generic, Int, Term};
-use rattle_ir::typed::facts::{Facts, Sum};
-use rattle_ir::typed::flow::{self, Flow};
-use rattle_ir::typed::vars::{Target, Var, Vars};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
+use rattle_typed::facts::{Facts, Sum};
+use rattle_typed::flow::{self, Flow};
+use rattle_typed::vars::{Target, Var, Vars};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use wasm_encoder::{Instruction as I, ValType};
@@ -57,6 +57,8 @@ pub struct Emitter<'t, 'p> {
     pub taken: HashSet<(ShapeId, usize, usize)>,
     /// Whether the slices that a host gives are in linear memory.
     pub is_hybrid: bool,
+    /// A JavaScript caller can write the whole linear memory.
+    pub host_memory: bool,
     /// Whether to leave out what `drops` finds.
     pub is_optimized: bool,
     /// Which destructors that is.
@@ -98,6 +100,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             gc: memory::Types::default(),
             taken: HashSet::new(),
             is_hybrid,
+            host_memory: false,
             is_optimized,
             frees: HashMap::new(),
             schemes: HashMap::new(),
@@ -876,7 +879,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// Whether a program can change a value of this type that others see.
-    fn can_change(&mut self, ty: Id) -> bool {
+    pub fn can_change(&mut self, ty: Id) -> bool {
         let (mut seen, mut open) = (HashSet::from([ty]), vec![ty]);
         while let Some(it) = open.pop() {
             let more = match self.types.get(it).clone() {
@@ -912,6 +915,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 }
             };
             let var = self.pointer(can_change)?;
+            if self.host_memory {
+                self.is_on(var, Unit::Collected)?;
+            }
             self.leads_to(var, ty, &vars)?;
             if can_change {
                 self.statics.insert(path.to_string(), var);
@@ -1139,7 +1145,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let parts = Vec::new();
             return Ok(Value::new(ty, vars, parts));
         };
-        if let Shape::Leaf(Leaf::Tag(_)) = info.shape {
+        // A struct of just such an enum has its shape, but the value of its field.
+        if form.is_enum && matches!(info.shape, Shape::Leaf(Leaf::Tag(_))) {
             let code = vec![Expr::I32(variant as i32)];
             return Ok(Value {
                 ty,

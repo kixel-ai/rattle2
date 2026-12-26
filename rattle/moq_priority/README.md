@@ -7,22 +7,22 @@
 | `moq_priority` ranks and wakes as moq's own | **Tested**, [in detail](#priority-queue) |
 <!-- /proven -->
 
-[`moq_priority`](src/priority.rt) is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It started as [a port in Rattle's dialect of Rust](../GUIDE.md#port-in-the-dialect-of-rust-first).
+`moq_priority` is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It started as [a port in Rattle's dialect of Rust](../GUIDE.md#port-in-the-dialect-of-rust-first).
 
-**It runs no code of an executor.** Whoever waits is a number, and a change gives a [`WokenTicket`](../wait/src/ticket.rt) for each that has to wake. The queue has one owner and no lock. [`rattle-priority`](../../priority/src/lib.rs) is safe Rust around it, with moq's API: handles that end when dropped, one `Waker` for each entry, and the lock, which is open whenever a waker runs or goes.
+**It runs no code of an executor.** Whoever waits is a number, and a change gives a `WokenTicket` for each that has to wake. The queue has one owner and no lock. `rattle-priority` is safe Rust around it, with moq's API: handles that end when dropped, one `Waker` for each entry, and the lock, which is open whenever a waker runs or goes.
 
 | Claim | How we know |
 |---|---|
 | Every function of the queue ends and none panics, whatever the calls. So each `expect`, `assert!`, index and `remove` that moq's file has too can't fail | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| `insert`, `remove` and each half of `steer` give one ticket for each entry with a waiter whose rank changed, and no other. Whoever waits on one that kept its rank still does | **Proven** ([`Woke`](specs/Wakes.antt)). A proof fails if the queue loses a ticket, gives one twice, wakes someone whose rank stayed, or leaves the waiter there beside its ticket: we planted each |
+| `insert`, `remove` and each half of `steer` give one ticket for each entry with a waiter whose rank changed, and no other. Whoever waits on one that kept its rank still does | **Proven** (`Woke`). A proof fails if the queue loses a ticket, gives one twice, wakes someone whose rank stayed, or leaves the waiter there beside its ticket: we planted each |
 | No ticket is lost in the queue, or by who calls it from Rattle | **Proven.** They are linear, so losing one doesn't compile. A Rust caller gets numbers from `pop_woken`, which it can ignore |
-| The rank that a handle or `watch` gives is where its entry is | **Proven** ([`Ranks`, `Parked`](specs/Wakes.antt)) |
-| The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is | **Proven**, as [one invariant](specs/Queue.antt) |
-| [A handle in Rattle](src/queue.rt) has its entry until its `end` | **Proven**, by [claims](src/claims.rt) that exist only in the proof. For the handles of `rattle-priority`, which threads share, it is only **tested** |
+| The rank that a handle or `watch` gives is where its entry is | **Proven** (`Ranks`, `Parked`) |
+| The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is | **Proven**, as one invariant |
+| A handle in Rattle has its entry until its `end` | **Proven**, by claims that exist only in the proof. For the handles of `rattle-priority`, which threads share, it is only **tested** |
 | The set is empty unless the list is full | **Tested** only |
 | `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](../../priority/tests), on x86-64 also with AddressSanitizer. A waker that panics leaves no stream behind. They saw all three mistakes that we planted in it |
-| It ranks and wakes as moq's own file | **Tested** by [`just parity moq_priority`](../../parity/priority/src/lib.rs), wrapper included, on 2,000 random scripts of 293,095 steps |
-| The Rust does the same as Rattle's interpreter | **Tested** on [recorded scripts](mir/cases.txt) in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7) |
+| It ranks and wakes as moq's own file | **Tested** by `just parity moq_priority`, wrapper included, on 2,000 random scripts of 293,095 steps |
+| The Rust does the same as Rattle's interpreter | **Tested** on recorded scripts in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7) |
 
 **A change takes 13 to 43% fewer instructions than in moq's file, and one that wakes many takes 10 to 14% more,** wrapper included. `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest. In `churn` they wait once, and in `parked` each that is woken waits again:
 

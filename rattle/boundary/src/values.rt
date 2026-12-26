@@ -6,7 +6,7 @@ use crate::owned::{Journal, hash};
 use std::num::MaybeNan;
 
 /// The compiler moves its fields around, and Rust has them in the same places.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub is_last: bool,
     pub at: u64,
@@ -38,7 +38,7 @@ pub fn scaled(it: Scale) -> Scale {
 }
 
 /// 32-bit ARM aligns its number to 8 bytes in Rust.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Wide {
     pub small: u8,
     pub number: u128,
@@ -65,7 +65,7 @@ pub fn widest(all: Vec<Wide>) -> Option<Wide> {
     found
 }
 
-#[derive(Drop)]
+#[derive(Drop, Clone, Debug)]
 pub enum Kind {
     Plain,
     Tagged(String),
@@ -73,7 +73,7 @@ pub enum Kind {
 }
 
 /// It has each kind of field.
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Message {
     pub name: String,
     pub key: [u8; 4],
@@ -242,6 +242,7 @@ pub struct Noisy {
 
 impl Drop for Noisy {
     #[partial]
+    #[never_panics]
     fn drop(&mut self) {
         crate::deposit(0);
     }
@@ -266,7 +267,7 @@ pub struct Code {
 }
 
 /// Why bytes aren't a code.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum NoCode {
     Length(usize),
     Order { low: u8, high: u8 },
@@ -391,7 +392,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
                 message.number()
             }
             2 => {
-                add_sample(&mut samples, Sample::new(crate::number(more, 0), byte as i16));
+                add_sample(&mut samples, Sample::new(crate::cases::number(more, 0), byte as i16));
                 samples_number(&samples)
             }
             3 => {
@@ -402,7 +403,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
             }
             4 => {
                 wide.grow();
-                let other = Wide { small: byte, number: crate::number(more, 0) as u128 };
+                let other = Wide { small: byte, number: crate::cases::number(more, 0) as u128 };
                 let mut all = Vec::new();
                 all.push(wide);
                 all.push(other);
@@ -422,7 +423,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
                 hash(sentence(words).as_bytes()).wrapping_add(count)
             }
             7 => code_number(Code::try_from(more)),
-            8 => code_number(Code::try_from([byte, (crate::number(more, 0) % 256) as u8])),
+            8 => code_number(Code::try_from([byte, (crate::cases::number(more, 0) % 256) as u8])),
             9 => {
                 let mut seen: u64 = 0;
                 let old = std::mem::replace(&mut samples, Vec::new());

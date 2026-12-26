@@ -1,17 +1,4 @@
-deps = [
-  "kio",
-  "kongest",
-  "kuic_base",
-  "kuic_fields",
-  "kuic_tokens",
-  "rand_pcg",
-  "rangemap",
-  "moq_data",
-  "webrtc_mux",
-  "webrtc_ice",
-  "webrtc_rate",
-  "webrtc_sdp",
-]
+deps = ["kio", "webrtc_mux", "webrtc_ice", "webrtc_rate", "webrtc_sdp"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -135,7 +122,7 @@ package = "parity/webrtc"
 [oracle]
 harness = "parity/webrtc"
 checkout = "moq.webrtc"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 1000000
 
 [oracle.files."moq.webrtc"]

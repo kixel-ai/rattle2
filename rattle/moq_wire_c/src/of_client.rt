@@ -1,0 +1,174 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_Client_free(c_self: Option<moq_wire_Client>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_Client { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_Client_debug(c_self: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_Client_from_fields(c_versions: Option<&moq_wire_Vec_u64>, c_parameters: Option<&moq_wire_Bytes>, c_status: Option<&mut i32>) -> Option<moq_wire_Client>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_versions ≡ None) ⊎ (c_parameters ≡ None) }
+{
+    let a0 = match c_versions { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = match c_parameters { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let a1 = a1.into_value();
+    let given = moq_wire::messages::Client { versions: a0, parameters: a1 };
+    Some(moq_wire_Client { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_Client_get_versions(c_self: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> moq_wire_Vec_u64_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.versions.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Vec_u64_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    moq_wire_Vec_u64_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_Client_get_parameters(c_self: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> moq_wire_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.parameters.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    moq_wire_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_Client_into_fields(c_self: Option<&moq_wire_Client>, c_out0: &mut Slot<Option<moq_wire_Vec_u64>>, c_out1: &mut Slot<Option<moq_wire_Bytes>>, c_status: Option<&mut i32>)
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::messages::Client { versions: f0, parameters: f1 } = own; (f0, f1,) };
+    let (r0, r1,) = given;
+            c_out0.put(Some(moq_wire_Vec_u64 { handle: call::handle(r0) }));
+            c_out1.put(Some(moq_wire_Bytes { handle: call::handle(r1) }));
+}
+
+pub unsafe fn moq_wire_Client_clone(c_self: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Client>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_Client { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_Client_eq(c_self: &mut moq_wire_Client_ref, c_other: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_Client_hash(c_self: &mut moq_wire_Client_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

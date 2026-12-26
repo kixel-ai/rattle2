@@ -13,47 +13,6 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks`, `ffi-replay` and `rattle-fixtures` have none.
-pub const TOOLS: [&str; 18] = [
-    "ffi-replay",
-    "marks",
-    "migrate",
-    "mir2js",
-    "mir2llvm",
-    "mir2llvm-tv",
-    "mir2rs",
-    "mir2wasmgc",
-    "parity",
-    "rattle-fixtures",
-    "rattle-ir",
-    "rattle-native",
-    "record",
-    "snek",
-    "snek-ffi",
-    "snek-python",
-    "snek-std",
-    "waits",
-];
-
-/// These aren't tested on 32 bits.
-const OF_64_BITS: [&str; 1] = ["stand-ins"];
-
-/// The crates whose tests run on 32 bits: those that between them reach what `mir2rs` writes differently there, and those that
-/// ship to such a machine. The others only have to build, unless someone names them.
-const RUN_ON_32_BITS: [&str; 11] = [
-    "boundary",
-    "h264_transform",
-    "kongest",
-    "kuic_base",
-    "moq_auth",
-    "moq_mux_core",
-    "moq_mux_fmp4",
-    "moq_wire",
-    "rbsp",
-    "slab",
-    "wire_simd",
-];
-
 /// Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 const WIDE: &str = "spike";
 
@@ -117,7 +76,6 @@ pub struct Target {
     without: &'static [&'static str],
     only: &'static [&'static str],
     /// Only the tests of these run, if there are any, and the other crates only have to build.
-    run: &'static [&'static str],
     /// Also checks that it refuses this crate.
     pub refuses: Option<&'static str>,
 }
@@ -141,7 +99,6 @@ impl Target {
             is_chosen: false,
             without: &[],
             only: &[],
-            run: &[],
             refuses: None,
         }
     }
@@ -194,12 +151,19 @@ impl Target {
             is_chosen: _,
             without: _,
             only: _,
-            run: _,
             refuses: _,
         } = self;
         format!(
             "{name:?} {tool:?} {arguments:?} {triple:?} {environment:?} {emulator:?} {cpu:?} {select:?} {has_docs} {runtime:?} {is_only_built}"
         )
+    }
+
+    /// The Cargo target directory. The two QEMU SIMD checks share one compilation.
+    pub fn cargo_dir_name(&self) -> &'static str {
+        match self.name {
+            "no-avx2" | "no-fma" => "no-avx2-fma",
+            name => name,
+        }
     }
 
     /// Whether `mir2rs` writes for size there, as its build does for this level.
@@ -213,6 +177,17 @@ impl Target {
         &self,
         manifest: &Manifest,
         members: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, Error> {
+        self.crates_with_tools(manifest, members, &BTreeSet::new(), &BTreeSet::new())
+    }
+
+    /// The crates to test, with tool packages excluded according to Cargo metadata.
+    pub fn crates_with_tools(
+        &self,
+        manifest: &Manifest,
+        members: &BTreeSet<String>,
+        tools: &BTreeSet<String>,
+        without: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, Error> {
         let set =
             |it: Vec<&str>| -> BTreeSet<_> { it.into_iter().map(ToOwned::to_owned).collect() };
@@ -242,8 +217,10 @@ impl Target {
             return Ok(here);
         }
         let is_left_out = |it: &String| {
-            let others = TOOLS.iter().chain(self.without);
-            others.into_iter().any(|other| other == it) || (host.contains(it) && !here.contains(it))
+            tools.contains(it)
+                || without.contains(it)
+                || self.without.iter().any(|other| other == it)
+                || (host.contains(it) && !here.contains(it))
         };
         Ok(members
             .iter()
@@ -253,14 +230,18 @@ impl Target {
     }
 
     /// Those of [`Target::crates`] that only have to build there, though the tests of others run.
-    pub fn only_built(&self, crates: &BTreeSet<String>) -> Result<BTreeSet<String>, Error> {
-        if self.run.is_empty() {
+    pub fn only_built(
+        &self,
+        crates: &BTreeSet<String>,
+        run: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, Error> {
+        if run.is_empty() {
             return Ok(BTreeSet::new());
         }
-        if let Some(it) = self.run.iter().find(|it| !crates.contains(**it)) {
+        if let Some(it) = run.iter().find(|it| !crates.contains(*it)) {
             return Err(Error(format!("{} doesn't test `{it}`", self.name)));
         }
-        let is_run = |it: &&String| self.run.contains(&it.as_str());
+        let is_run = |it: &&String| run.contains(*it);
         Ok(crates.iter().filter(|it| !is_run(it)).cloned().collect())
     }
 }
@@ -277,7 +258,7 @@ pub fn all(host: &Host) -> Vec<Target> {
             .optimized("2")
             .built_for(&host.triple)
     };
-    // Each set of vector registers that `mir2rs/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
+    // Each set of vector registers that `mir2rs-rt/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
     let vectors = |name, flags: &str| {
         let it = Target {
             is_chosen: true,
@@ -349,8 +330,7 @@ pub fn all(host: &Host) -> Vec<Target> {
         // Built for size, as a page does, so this also runs what `mir2rs` writes for that. The debug checks stay.
         Target {
             emulator: Some("wasmtime"),
-            without: &OF_64_BITS,
-            run: &RUN_ON_32_BITS,
+            without: &[],
             refuses: Some(WIDE),
             ..Target::new("wasm32", "wasm32", Runner::Wasm32)
         }
@@ -367,8 +347,7 @@ pub fn all(host: &Host) -> Vec<Target> {
         // optimizations. The debug checks stay.
         Target {
             emulator: Some("qemu-arm"),
-            without: &OF_64_BITS,
-            run: &RUN_ON_32_BITS,
+            without: &[],
             runtime: Some(""),
             refuses: Some(WIDE),
             ..Target::new("armv7", "armv7", Runner::Armv7)

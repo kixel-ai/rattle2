@@ -13,23 +13,23 @@
 | | How we know |
 |---|---|
 | It never panics and always ends, on any text at all | **Proven** by Rattle, about its MIR, for all but the `main` that reads and writes files |
-| Whatever it writes is a valid module of WebAssembly 2.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](../wasm), against [our own reading](../wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
+| Whatever it writes is a valid module of WebAssembly 2.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](../wasm), against our own reading of the standard. V8 also takes every module that came of 2,000 damaged programs |
 | The module computes what the MIR says, for the functions that `mir2wasm --covered EXPORT...` calls covered: all of `spike` and [`varint`](../varint), and `comb::fade` | **Proven**, [as below](#what-the-modules-compute), from the parsed program on |
-| So does it for what isn't covered: floats, and what calls such a function, so the rest of `comb` | **Tested.** `spike`, `comb` and `varint` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](tests/small.py) what we worked out by hand |
-| It refuses what it can't translate | **Tested**, on [14 constructs](tests/refuse.py), each by its name |
+| So does it for what isn't covered: floats, and what calls such a function, so the rest of `comb` | **Tested.** `spike`, `comb` and `varint` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do two small programs what we worked out by hand |
+| It refuses what it can't translate | **Tested**, on 14 constructs, each by its name |
 | `mirtext`, the engines, and that Rattle compiles the compiler as it proved it | Trusted |
 
 ## What the modules compute
 
-[`IsRight`](specs/Means.antt) says it of every program and every set of covered functions that call only each other. Say that each run of such a function, in **Rattle's own semantics of MIR**, ends within a number of steps, never has undefined behavior, meets a condition on its result and memory, and aborts only where that is allowed. Then its code, on the same arguments and bytes, meets the same condition. It may trap only where the MIR may abort, or if the stack has no room for that many calls. It says nothing of a function that doesn't end.
+`IsRight` says it of every program and every set of covered functions that call only each other. Say that each run of such a function, in **Rattle's own semantics of MIR**, ends within a number of steps, never has undefined behavior, meets a condition on its result and memory, and aborts only where that is allowed. Then its code, on the same arguments and bytes, meets the same condition. It may trap only where the MIR may abort, or if the stack has no room for that many calls. It says nothing of a function that doesn't end.
 
-The compiler itself decides what is covered, and its answer is **proven** too. [One program](proofs/Example.antt), which reads a struct's field and adds one, goes through the whole theorem to 42, so the theorem doesn't ask for what can't be.
+The compiler itself decides what is covered, and its answer is **proven** too. One program, which reads a struct's field and adds one, goes through the whole theorem to 42, so the theorem doesn't ask for what can't be.
 
 **What it rests on**, each only tested:
 
 - **The parser**, which reads the MIR, makes the generic types concrete and lays them out. The theorem assumes that its table has the sizes, offsets, tags and niches that Rattle's types have. Of these, only the rule that places a struct's fields is **proven**, by Rattle's own `place_in_order`.
-- **[Our semantics of WebAssembly](../wasm/specs/Run.antt)**, which [`random_modules.py`](../wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules.
-- **[How a single thread runs](specs/Runs.antt)** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
+- **Our semantics of WebAssembly**, which `random_modules.py` compares with wasmtime and V8 on random modules.
+- **How a single thread runs** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
 
 **The proof doesn't see a mistake in the parser**, such as `lt` read as `<=`, or an enum's fields over its tag. Only the comparison with Rattle's interpreter does.
 

@@ -12,19 +12,19 @@ the expression for auth's trailing backslashes `odd`. It expands
 Run `nix develop --command just paths` on x86-64 Linux. The build uses the
 pinned sandbox. `just drift` checks the original Rust files against moq main.
 
-- [The contracts](specs/Lib.antt) and [their proofs](proofs/Lib.antt) cover
+- The contracts and their proofs cover
   the native MIR. The path functions cannot panic. Both escape checks count
   the same trailing run. Auth returns exactly the aligned suffix, and each
   forward iterator step returns the first part and the correct next state.
   Reverse iteration has a safety proof only.
-- [Agreement](proofs/Agreement.antt) chains that step relation into lists.
+- Agreement chains that step relation into lists.
   `partition` constructs a unique list for every byte string. `agreement`
   proves both directions and the suffix rule for every path and prefix.
   `codec` proves the round trip and that the UTF-8 output satisfies
   `is_segment`'s contract. `segment_clear` proves it contains no separator.
   `#![total]` has Rattle prove that each function ends too.
 - To check either escape rule, change its `% 2 == 1` to `% 2 == 0` in
-  [auth](src/strip.rt) or [routing](src/lib.rt) and rerun `just paths`.
+  auth or routing and rerun `just paths`.
   The corresponding `strip-odd-returns` or `escaped-returns` proof fails.
   Restore it before trying the other change.
 
@@ -64,7 +64,7 @@ segment by `is_segment`, though as a standalone path it has no parts.
 
 ## Shared examples
 
-[Each row](cases.json) pairs a raw path with its expected parts. Cross the
+Each row pairs a raw path with its expected parts. Cross the
 rows as path and prefix. Remove the prefix parts from the front and join the
 rest with `/`, or expect failure when the prefix parts differ. Use only pairs
 accepted by `Path.from` for TypeScript net, which takes the prefix first.

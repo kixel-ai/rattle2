@@ -1,5 +1,5 @@
 /// When something was sent. Its module is private, and only its crate's root exports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Stamp {
     pub is_paid: bool,
     /// Counts from the first of January, which is 0.
@@ -7,7 +7,7 @@ pub struct Stamp {
 }
 
 /// Why something can't be sent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fault {
     /// It has no stamp.
     Unpaid = 2,
@@ -72,7 +72,7 @@ impl Bag {
 }
 
 /// What is written on a parcel, which it borrows.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Slip<'a> {
     Blank,
     Written {

@@ -24,9 +24,7 @@ Decided 2026-12-25: ✅ extend `snek ffi` with async task/cancellation and fork 
 
 ## Required
 
-- [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - establishes the proven Rattle C ABI glue
 - [Python and Kotlin by snek ffi](/quest/m13/ffi-python-and-kotlin.md) - provides the Python and Kotlin generators to extend with async/fork
-- [Swift by snek ffi](/quest/m13/ffi-swift-and-go.md) - provides the Swift and Go generators to extend with async/cancellation
 - [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md) - provides the Node and React Native generators to extend with async/Promise
 
 ## Related

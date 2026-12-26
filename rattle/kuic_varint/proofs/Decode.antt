@@ -1,0 +1,61 @@
+-- What a varint's bytes make up is the one number that they can be read as.
+from RattleGenerated.Prelude use ThisTarget
+mod Decode ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_varint.crate.needs use varint-impl-Codec-for-VarInt-decode-returns-goal
+from Rattle.kuic_varint.specs.Lemmas.Varints use first-of, read1, read2, read4, read8, unique
+from Rattle.kuic_varint.specs.Varints use ReadsVarint
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from RattleGenerated.Prelude use List, inl, inr, ℕ, ◌*◌, ◌-◌, ◌^◌, ◌++◌, ◌≡◌
+from native.List use get_elem?
+from std.Option use some
+from std.Path use subst, sym, ◌∙◌
+
+-- What `decode` found, and that it's all there is to find.
+abbrev Found : (old new : List ℕ) (value : ℕ) → Type 0
+Found old new value = (bytes : List ℕ) × ReadsVarint bytes value × (old ≡ bytes ++ new)
+
+pub varint-impl-Codec-for-VarInt-decode-returns {𝓁} : varint-impl-Codec-for-VarInt-decode-returns-goal {𝓁}
+varint-impl-Codec-for-VarInt-decode-returns known =
+    let old = known.args.buf.old.rest.now in
+    let new = known.args.buf.new.rest.now in
+    let head = known.in-Some.field-0.now in
+    let first : get_elem? old 0 ≡ some head = grind_qf only (known.rest.ensures.value, known.first-first.ensures, known.in-Some.is) in
+    let found : Found old new known.if-first-lt64.value = elim known.if-first-lt64.branch [
+        inl way ↦
+          let bytes = way.in_ok-whole.field-0 in
+          let taken = way.whole.ensures.reads bytes way.in_ok-whole.is in
+          let is : known.if-first-lt64.value ≡ of_big_endian bytes =
+            grind_qf only (way.value-is, way.value.is, way.from_be_bytes.ensures.value) in
+          (bytes, subst (ReadsVarint bytes) (sym is) (read1 bytes head taken.1 (first-of 0 bytes new taken.1 taken.0 first) way.if-first-lt64.is), taken.0)
+        | inr way ↦ elim way.if-first-lt128.branch [
+          inl next ↦
+            let bytes = next.in_ok-whole-2.field-0 in
+            let taken = next.whole-then-first-lt128.ensures.reads bytes next.in_ok-whole-2.is in
+            let is : known.if-first-lt64.value ≡ of_big_endian bytes - 2 ^ 14 =
+              grind_qf only (way.value-is, next.value-is, next.value.is, next.from_be_bytes-then-first-lt128.ensures.value) in
+            (bytes, subst (ReadsVarint bytes) (sym is) (read2 bytes head taken.1 next.ranges-value-field-0.value-items (first-of 1 bytes new taken.1 taken.0 first) way.if-first-lt64.is next.if-first-lt128.is), taken.0)
+          | inr next ↦ elim next.if-first-lt192.branch [
+            inl last ↦
+              let bytes = last.in_ok-whole-3.field-0 in
+              let taken = last.whole-then-first-lt192.ensures.reads bytes last.in_ok-whole-3.is in
+              let is : known.if-first-lt64.value ≡ of_big_endian bytes - 2 ^ 31 =
+                grind_qf only (way.value-is, next.value-is, last.value-is, last.value.is, last.from_be_bytes-then-first-lt192.ensures.value) in
+              (bytes, subst (ReadsVarint bytes) (sym is) (read4 bytes head taken.1 last.ranges-value-field-0.value-items (first-of 3 bytes new taken.1 taken.0 first) next.if-first-lt128.is last.if-first-lt192.is), taken.0)
+            | inr last ↦
+              let bytes = last.in_ok-whole-4.field-0 in
+              let taken = last.whole-else-first-lt192.ensures.reads bytes last.in_ok-whole-4.is in
+              let is : known.if-first-lt64.value ≡ of_big_endian bytes - 3 * 2 ^ 62 =
+                grind_qf only (way.value-is, next.value-is, last.value-is, last.value.is, last.from_be_bytes-else-first-lt192.ensures.value) in
+              (bytes, subst (ReadsVarint bytes) (sym is) (read8 bytes head taken.1 last.ranges-value-field-0.value-items (first-of 7 bytes new taken.1 taken.0 first) last.if-first-lt192.is known.ranges-first.first), taken.0)
+          ]
+        ]
+      ] in
+    record {
+      reads = λ value is. 
+        let same : known.if-first-lt64.value ≡ value = grind_qf only is in
+        subst (Found old new) same found;
+      finds = λ bytes rest value is whole. 
+        let same = unique found.0 bytes new rest known.if-first-lt64.value value found.1 is (sym found.2 ∙ whole) in
+        (grind_qf only (same.1), same.2)
+    }

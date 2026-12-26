@@ -1,0 +1,31 @@
+fn cpython_raw::model::python() -> t0 {
+    term t0 = cpython_raw::Python
+    term t1 = non_null
+    term t2 = core::marker::PhantomData<t1>
+    let _0: t0
+    let _1: unit
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _1 = call "cpython_raw::model::extern-only_in_models"()
+    _2 = construct t2.0()
+    _0 = construct t0.0(_2)
+    return _0
+}
+
+type cpython_raw::Python {
+    term t0 = non_null
+    term t1 = core::marker::PhantomData<t0>
+    variant(t1)
+}
+
+type core::marker::PhantomData<t0> {
+    variant()
+}
+

@@ -1,0 +1,39 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn slab_SliceRef_free(c_self: Option<slab_SliceRef>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let slab_SliceRef { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn slab_SliceRef_len(c_self: &mut slab_SliceRef_ref, c_status: Option<&mut i32>) -> u32
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = slab::store::SliceRef::len(own.get());
+    own.end();
+    given
+}
+

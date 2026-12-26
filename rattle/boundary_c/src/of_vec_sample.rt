@@ -1,0 +1,108 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Vec_Sample_free(c_self: Option<boundary_Vec_Sample>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Vec_Sample { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn boundary_Vec_Sample_as_ref(c_self: Option<&boundary_Vec_Sample>, c_status: Option<&mut i32>) -> boundary_Vec_Sample_ref
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Vec_Sample_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Vec_Sample_ref { lent }
+}
+
+pub unsafe fn boundary_Vec_Sample_new(c_room: usize) -> Option<boundary_Vec_Sample>
+    requires { ⊤ }
+{
+    let given = std::vec::Vec::with_capacity(c_room);
+    Some(boundary_Vec_Sample { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Vec_Sample_push(c_self: Option<&boundary_Vec_Sample>, c_item: boundary_Sample, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().push(lift_boundary_Sample(c_item));
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn boundary_Vec_Sample_pop(c_self: Option<&boundary_Vec_Sample>, c_status: Option<&mut i32>) -> boundary_option_Sample
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_option_Sample::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().pop();
+    call::put_back(own);
+    lower_boundary_option_Sample(given)
+}
+
+pub unsafe fn boundary_Vec_Sample_get(c_self: boundary_Vec_Sample_ref, c_index: usize, c_status: Option<&mut i32>) -> boundary_Sample
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Sample { is_last: false, at: 0, level: 0 };
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get().get(c_index) { None => missing(), Some(it) => it.clone() };
+    own.end();
+    lower_boundary_Sample(given)
+}
+
+pub unsafe fn boundary_Vec_Sample_clone(c_self: boundary_Vec_Sample_ref, c_status: Option<&mut i32>) -> Option<boundary_Vec_Sample>
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().to_vec();
+    own.end();
+    Some(boundary_Vec_Sample { handle: call::handle(given) })
+}
+

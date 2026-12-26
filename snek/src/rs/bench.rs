@@ -5,7 +5,7 @@
 use crate::measure::{Unit, change, clock, columns, mean_ratio, row, shown};
 use crate::mir::{Kind, Mirs, Releases};
 use crate::repo::{Repo, Tree, output};
-use crate::store::Store;
+use crate::store::{Store, Trust};
 use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -85,7 +85,8 @@ pub(super) fn targets<'a>(
         let benches = manifest.rs(folder).map_or(&[][..], |it| &it.benches);
         ensure!(
             !benches.is_empty() || crates.is_empty(),
-            "rattle/{folder}/snek.toml has no [[rs.benches]], so there is nothing to compare it with"
+            "{}/snek.toml has no [[rs.benches]], so there is nothing to compare it with",
+            manifest.path(folder)
         );
         if benches.is_empty() {
             without.push(name_of(folder).to_owned());
@@ -229,7 +230,7 @@ impl<'a> Base<'a> {
         let key = Digest::of_parts(parts.map(str::as_bytes));
         // A time is of the host's load too, so it is never kept.
         if !self.by_clock
-            && let Found::Whole(it) = self.store.look(key)
+            && let Found::Whole(it) = self.store.look(key, Trust::Bytes)
             && let Some(digest) = it.get(COSTS)
         {
             return Ok(serde_json::from_slice(&fs::read(
@@ -240,15 +241,17 @@ impl<'a> Base<'a> {
             Some(it) => it,
             None => {
                 let tree = Tree::of(self.repo, self.commit.clone())?;
-                fetch_mir(&tree.repo()).with_context(|| format!("can't build {}", self.commit))?;
+                let fallback = self.repo.manifest()?.root().mir_url.clone();
+                fetch_mir(&tree.repo()?, fallback.as_deref())
+                    .with_context(|| format!("can't build {}", self.commit))?;
                 tree
             }
         };
-        let root = tree.repo().root;
+        let root = tree.repo()?.root;
         self.tree = Some(tree);
         let mut costs = Costs::new();
         if has(&root, package, target) {
-            let repo = Repo { root: root.clone() };
+            let repo = Repo::at(root.clone())?;
             upstream::prepare(&root, &repo.manifest()?, harness)
                 .with_context(|| format!("can't build {}", self.commit))?;
             let there = Swole::new(&root, package, target, self.by_clock);
@@ -278,10 +281,11 @@ pub(super) fn harness<'a>(crates: &[(&str, &'a snek::manifest::Bench)]) -> Resul
 }
 
 /// Gets the MIR that a commit's builds read, which has the hashes that it says.
-pub(super) fn fetch_mir(repo: &Repo) -> Result<()> {
+/// When an older commit predates `mir_url` in `snek.toml`, falls back to the current checkout's `mir_url`.
+pub(super) fn fetch_mir(repo: &Repo, fallback_mir_url: Option<&str>) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = crate::programs(&manifest, &[])?;
-    let releases = Releases::of(&manifest.root().repository);
+    let releases = Releases::of(manifest.root()).or_base(fallback_mir_url);
     let mirs = Mirs::new(&crate::cache()?, Kind::Mir);
     releases.fetch(
         &crate::committed(repo, &manifest, &folders, Kind::Mir)?,

@@ -12,13 +12,14 @@ doctest = false
 # In Rust, as each generated crate builds this, and `mir2rs` is tested on hosts that no C compiler here is for.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 serde = { workspace = true }
-serde_json = { version = "1", features = ["unbounded_depth"] }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
 rattle-fixtures = { workspace = true }
 tempfile = { workspace = true }
-zstd = "0.14"
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

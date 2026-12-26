@@ -8,8 +8,8 @@
 
 [`rattle/cancellation`](.) has one small task twice, to decide if our state machines should be futures. A frame comes on a stream into a [slab](../slab/README.md#slabs). Whoever stops early must give the slab its bytes back and tell the peer to stop. It is native Rattle with a stream in memory, and nothing ships it.
 
-- [`steps.rt`](src/steps.rt) is the sans-IO way: a linear `Receiver` that borrows the store for each step, and one `end` for all ways to stop.
-- [`task.rt`](src/task.rt) has `receive`, an `async fn` with a `canceled` clause, and `receive_all`, a `#[linear]` one around the steps.
+- `steps.rt` is the sans-IO way: a linear `Receiver` that borrows the store for each step, and one `end` for all ways to stop.
+- `task.rt` has `receive`, an `async fn` with a `canceled` clause, and `receive_all`, a `#[linear]` one around the steps.
 
 **We decided:**
 
@@ -21,7 +21,7 @@
 
 | Claim | How we know |
 |---|---|
-| Both leave the same behind, wherever their executor stops them: the whole frame, or no piece of the slab and a stream that is told to stop | **Proven** by Rattle, as [one contract](specs/Lib.antt) for both |
+| Both leave the same behind, wherever their executor stops them: the whole frame, or no piece of the slab and a stream that is told to stop | **Proven** by Rattle, as one contract for both |
 | The steps have a result once they waited more often than twice the bytes that the stream has left, plus one | **Proven** for the steps. **No clause can say it of a future** |
 | Dropping the future at any `await`, or before its first poll, does the same | **Proven**, by its `canceled` clause |
 | They agree on 5 streams, each stopped after 0 to 11 waits | **Tested** by `just cancellation-sim` |
@@ -36,7 +36,7 @@
 | Progress | A clause of `push`, and one of the driver | Can't | Can't, but `push` still does |
 | Two at once on one store | They can borrow it in turn, but [see below](#what-the-cancellation-example-lacks) | No, as each borrows the store until it ends. In a `RefCell`, contracts see nothing of it | No |
 
-**A stuck task passes.** [`hang`](src/task.rt) waits forever and never reads, and is proven `#[total]` with the clauses of `receive`. That is no mistake in Rattle, whose docs say that no contract says that a future is ever ready. A `push` that takes nothing and asks for more fails its `progress` clause.
+**A stuck task passes.** `hang` waits forever and never reads, and is proven `#[total]` with the clauses of `receive`. That is no mistake in Rattle, whose docs say that no contract says that a future is ever ready. A `push` that takes nothing and asks for more fails its `progress` clause.
 
 **What they cost.** Lines leave out blanks, comments and the 150 lines of proof that all share. Instructions are those in user space for each frame at `-O3`:
 
@@ -59,10 +59,10 @@ The `async fn` needs more proof for its guard, for each `await`, and to carry it
 - Rattle has [a pass](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/passes/common/resume) that turns the jump into nested blocks and copies the rest of a loop's turn. It is 1,004 lines of Rattle, and 2,389 of contracts and proofs. Ours would have no proof, and make the 11,200 lines that we only test up to a tenth longer, with the most intricate control flow in them.
 - To hand Rust such a future also takes `Pin`, wakers and lifetimes at the [boundary](../../docs/mir2rs.md#what-safe-rust-can-call), which we haven't estimated.
 
-So [`mir2rs` refuses a coroutine by name](../../mir2rs/tests/refuse.rs), as **tested**. If a crate that we ship ever needs one, port that pass first.
+So `mir2rs` refuses a coroutine by name, as **tested**. If a crate that we ship ever needs one, port that pass first.
 
 ## What the cancellation example lacks
 
-- **A frame in several pieces.** A piece only grows while nothing is written behind it. So if two receivers take turns on one store, the first gives up its frame, although the store has room. [`cache.rt`](../slab/src/cache.rt) starts another piece there, and a real receiver has to as well.
+- **A frame in several pieces.** A piece only grows while nothing is written behind it. So if two receivers take turns on one store, the first gives up its frame, although the store has room. `cache.rt` starts another piece there, and a real receiver has to as well.
 - **A promise that a frame arrives.** Any version may give up, and the contract only says what is left then. That a whole frame comes when there is room is **tested**.
 - **A real socket or runtime.** The stream is in memory, with one owner.

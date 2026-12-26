@@ -7,16 +7,16 @@
 | They read the same as kodecs' own | **Tested**, [in detail](#h264-and-opus) |
 <!-- /proven -->
 
-What kodecs' decoders of H.264 and Opus read first of a stranger's bits, from kodecs at [`17f1035`](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7). [`kodecs_h264`](src) is all that `kodecs-h264` parses before a slice's macroblocks: NAL units, parameter sets and slice headers. [`opus_range`](../opus_range/src/decoder.rt) is the decoder of `kodecs-opus`'s range coder. The rest of both decoders stays in Rust, and is not proven. H.264 and H.265 share [one reader of bits](../rbsp/src).
+What kodecs' decoders of H.264 and Opus read first of a stranger's bits, from kodecs at [`17f1035`](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7). [`kodecs_h264`](src) is all that `kodecs-h264` parses before a slice's macroblocks: NAL units, parameter sets and slice headers. `opus_range` is the decoder of `kodecs-opus`'s range coder. The rest of both decoders stays in Rust, and is not proven. H.264 and H.265 share [one reader of bits](../rbsp/src).
 
 | Claim | How we know |
 |---|---|
 | Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes and the calls | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| Every SPS, PPS and slice header that [`Parser`](src/parser.rt) gives has its sizes within [what a decoder relies on](specs/Lib.antt): a picture and its decoded picture buffer fit the level (or level 6.2, if the standard has no such level), a crop leaves something, a slice starts in the picture of the SPS that the parser has for it, each of its lists has up to 32 references, and it has as many weights as references | **Proven** |
+| Every SPS, PPS and slice header that `Parser` gives has its sizes within what a decoder relies on: a picture and its decoded picture buffer fit the level (or level 6.2, if the standard has no such level), a crop leaves something, a slice starts in the picture of the SPS that the parser has for it, each of its lists has up to 32 references, and it has as many weights as references | **Proven** |
 | Opus's range is above 2^23 after every call, so it is never 0, and a table's symbol is an index of the table | **Proven**, for any table and any calls |
-| A read past either end of an Opus frame gives zeros, as [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716#section-4.1) says | **Proven** of [the two functions](../opus_range/src/decoder.rt) that take a byte from it. That a symbol is then what it would be with zeros there is **tested** |
+| A read past either end of an Opus frame gives zeros, as [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716#section-4.1) says | **Proven** of the two functions that take a byte from it. That a symbol is then what it would be with zeros there is **tested** |
 | Both answer as kodecs' own do, errors included | **Tested** by [`just parity kodecs_h264 opus_range`](../../parity/kodecs_syntax/src): once 430,000 H.264 streams, mutated from kodecs' fixtures or made up, and 18 million scripts of calls to the range decoder, and 100,000 of each in every run. `just kodecs-syntax-streams` compares all units of kodecs' 99 conformance streams from ITU-T H.264.1, with 16,645 slices |
-| kodecs-opus decodes the same with our range decoder in it | **Tested** by [`just opus-range`](../../generated/opus_range/kodecs.sh): all of its tests pass in debug, release and AddressSanitizer |
+| kodecs-opus decodes the same with our range decoder in it | **Tested** by `just opus-range`: all of its tests pass in debug, release and AddressSanitizer |
 
 **No contract says that a value is the one that was sent**, for H.264 or Opus. Only the comparisons do. **The Rust is tested** on 549 recorded inputs: it, Rattle's interpreter and kodecs agree in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of the short ones.
 

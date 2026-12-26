@@ -14,24 +14,24 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
-- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](moq_priority/README.md#priority-queue) took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and moq's `priority.rs` took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
 - **What such a port still costs is its invariant.** Under `#![never_panics]`, `priority.rs` and its first stand-ins left about 45 goals in 20 functions, and closing them took 3,100 lines of specifications and proofs for 1,200 of source. Nearly all of that is what the list, the set and the slab keep true, which native Rattle would owe as well. The dialect itself only cost native `Ord`, `BTreeSet` and `KeyedMutex`, a search of our own, and `cmp` in place of `==`, which says nothing of its result there.
 - **Keep a `Waker` out,** as [below](#wakes-are-tickets). The port had stand-ins for `Waker` at first, and each function that used one had to be let panic.
 - **Prove it without its `main.rt` too,** if another crate may use it. The laws of its own `Ord` belong in `specs/Lemmas`, as `crate.impl_proofs` exists only in a program, and an `impl Drop` without a body needs `#[partial]` under `#![total(derives)]`.
-- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
+- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. It takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
 
 ## Work in this order
 
 1. **Write the contract and the plainest version.** That is your oracle.
 2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic. A run that doesn't crash shows nothing about them: assert each `requires` that you plan.
 3. **Write the fast version under the same contract,** and compare the two. Check first that your random input reaches the new code: plant a mistake there and see it caught.
-4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../docs/proving.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
+4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a `snek.toml` with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
 
 | Carries over to our Rust | Doesn't |
 |---|---|
-| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](moq_track/README.md#what-each-lever-is-worth) than `noalias` could |
+| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: that gave more than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
@@ -52,7 +52,7 @@ slots.as_mut_slice()[0].take() // a second `take` is refused: `IsFull` is open
 
 - `put`, `get`, `get_mut`, `take`, `clear` on a `Slot`; `put`, `at`, `at_mut`, `try_grow`, `into_vec` on `Slots`. `Slots::try_with_capacity` gives an `Err` where `with_capacity` aborts.
 - `slot::move_within` is `memmove`. `slot::with_slots` lends a full `&mut [T]` as slots, which the closure has to fill again. `slot::empty_array()` needs no heap.
-- **It never drops a value.** Whatever is full when it goes away leaks, and Rattle proves that, as a leak is safe. So give the owner a `Drop` that empties it by a method whose `ensures` says so, as [`Chunks`](kuic_sent/src/chunks.rt) has, and run AddressSanitizer on inputs that end with full slots.
+- **It never drops a value.** Whatever is full when it goes away leaks, and Rattle proves that, as a leak is safe. So give the owner a `Drop` that empties it by a method whose `ensures` says so, as `Chunks` has, and run AddressSanitizer on inputs that end with full slots.
 - Say which are full in a type invariant, such as `ghost packed: { len ≤ 8 × specs.AreFullIn slots 0 len }`. An invariant that mentions a `T` also owes `NAME-is_parametric`. Copy `$R/tests/programs/by_hand/slots`.
 
 ### Linearity is the default
@@ -73,22 +73,22 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 - `fn drop(&mut self);` with no body drops the fields, and a pattern can still take the type apart. A real body rules that out.
 - `for` drops its iterator, so take linear items by `while let`.
 - `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
-- Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
+- Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as `wait` does.
 
 ### Wakes are tickets
 
-**Let a change give a [`WokenTicket`](wait/src/ticket.rt) for each task to wake,** and let its caller deliver them. A `std::task::Waker` runs its executor's code behind a `dyn`, of which nothing is known. So what wakes, clones, compares or drops one may always panic, isn't proven to end, and has none of its other panics checked.
+**Let a change give a `WokenTicket` for each task to wake,** and let its caller deliver them. A `std::task::Waker` runs its executor's code behind a `dyn`, of which nothing is known. So what wakes, clones, compares or drops one may always panic, isn't proven to end, and has none of its other panics checked.
 
-- **Keep a number where moq keeps a waker.** Taking it out of the table and making its ticket are then one step, which [a count](moq_priority/specs/Wakes.antt) can prove: tickets and parked entries of a number add up to what they were.
+- **Keep a number where moq keeps a waker.** Taking it out of the table and making its ticket are then one step, which a count can prove: tickets and parked entries of a number add up to what they were.
 - **Pass `&mut Vec<WokenTicket>` down,** so that a change allocates nothing once it has grown. Deliver with `deliver_from`, after you unlock.
 - **A `Drop` can't give tickets.** Make the handle linear, and end it by a call that takes them.
-- **For Rust,** export a type that keeps the tickets and has `pop_woken`, as [`moq_priority`](moq_priority/src/export.rt) does. A safe wrapper has the lock and one `Waker` for each number, and wakes and drops them with the lock open. It is only tested, so keep it small.
+- **For Rust,** export a type that keeps the tickets and has `pop_woken`, as `moq_priority` does. A safe wrapper has the lock and one `Waker` for each number, and wakes and drops them with the lock open. It is only tested, so keep it small.
 
 **Only the standard waker will do** where you implement or poll a `Future` of others, as an `async fn`, `select!` or a foreign socket does. Its `Context` holds a `Waker`, and there is no number to keep. Do that at the edge, in functions of their own with `panics_only_if { ⊤ }` and the lock open.
 
 ### Work that can be stopped
 
-[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](cancellation/README.md#cancellation).
+[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. We keep the steps.
 
 - **Make the state linear, with one `end(self, ..)`** for success and for every way to stop. Then nobody can forget to clean up, not even by `mem::forget`. A `Drop` or a `canceled` clause misses that.
 - **State progress, or a stuck session passes.** `#[total]` says that a step ends, and not that it did something. Let "more" promise that it took all bytes, that there were some, and that it still lacks some:
@@ -130,7 +130,7 @@ All of it takes no room and does nothing at run time.
 |---|---|
 | `std::cell::Seen<T>` | A snapshot. After `Seen::of(&x)`, its `.1` is what `x` was, also in an invariant. |
 | `std::algebra::Half` | Two halves that agree on a number. Keep one under a lock and one outside, and the outside knows a fact about the locked value. |
-| `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes, which [`history`](history/src/lib.rt) has for any item |
+| `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes, which `history` has for any item |
 
 A contract sees nothing in a `Cell`, a `RefCell` or a plain `Mutex`. `KeyedCell<T>` and `KeyedMutex<T>` keep a `HasKey` key of their value the same, which a contract does see. `KeyedMutex` has only `with`, which is `#[partial]`, and no level. So nothing that locks through it is proven to end: prefer one owner, and a lock around it in Rust.
 
@@ -160,16 +160,16 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - Take what you need, unlock, and only then wake or call back.
 - **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
-- **`Condvar::listen` lets a stuck program pass.** It is what a lock with a level allows: `listen()` under it, `unlock()`, and `wait()`. But no contract says that anyone notifies. So copy [`sleepers.rt`](doorbell/src/sleepers.rt), where only a mark gives a `Listener` and clearing the mark gives a linear `Duty` to wake, and state as an invariant that nobody is marked while there is news. It doesn't prove that the notice goes to the right `Condvar`, so keep one for each lock. A linear value doesn't fit in a type with `Drop`, so it lies in a `Slot` beside its flag.
+- **`Condvar::listen` lets a stuck program pass.** It is what a lock with a level allows: `listen()` under it, `unlock()`, and `wait()`. But no contract says that anyone notifies. So copy `sleepers.rt`, where only a mark gives a `Listener` and clearing the mark gives a linear `Duty` to wake, and state as an invariant that nobody is marked while there is news. It doesn't prove that the notice goes to the right `Condvar`, so keep one for each lock. A linear value doesn't fit in a type with `Drop`, so it lies in a `Slot` beside its flag.
 - **To see that a wait is proven, delete the wake.** If it still proves, the contract says nothing.
-- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or [`reply`](reply/src/main.rt) for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. [What each costs](doorbell/README.md#what-is-worth-using).
+- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or `reply` for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. What each costs.
 - A helper may take a guard and unlock it, with `#[partial]` and `spec { λ run. releasing (..) (λ _ guard. guard.debt) run }`, but not in a crate with `#![never_panics]`. One that returns a guard needs a proof by hand.
 
 ### Collections and lawful traits
 
 - Look-ups take `K: HashKey<Q>, Q: HashQuery` or `K: OrdKey<Q>, Q: OrdQuery`, with a sized query such as `&str`, in place of `Borrow<Q>` and `Q: ?Sized`. Your own keys owe `keeps_eq` and `keeps_hash`, or `keeps_cmp`.
-- To know which entry `range(..=k).next_back()` or `range(k..).next()` of a `BTreeMap` gives, call `at_or_before` or `at_or_after` of [`rattle/rangemap`](rangemap/src/one_sided.rt), or cite `yields_before` or `yields_after`. `auto` proves that such a range never panics. If its `-ends` goal is open, the key's derived `Ord` isn't `#[total]`: put that on the type. If an `is_backward` goal is, `one_sided` in the `default_tactic` proves it.
-- **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. A `BuildHasher` of your own that calls `DefaultHasher::new_with_keys` compiles, but `HashMap`'s contracts then say nothing: they ask that all hashers of a type give a key the same number. So take the keys from Rust, and look up a tag that they made: copy [`SeededState` and `Tagged`](moq_data/src/seeds.rt).
+- To know which entry `range(..=k).next_back()` or `range(k..).next()` of a `BTreeMap` gives, call `at_or_before` or `at_or_after` of `rattle/rangemap`, or cite `yields_before` or `yields_after`. `auto` proves that such a range never panics. If its `-ends` goal is open, the key's derived `Ord` isn't `#[total]`: put that on the type. If an `is_backward` goal is, `one_sided` in the `default_tactic` proves it.
+- **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. A `BuildHasher` of your own that calls `DefaultHasher::new_with_keys` compiles, but `HashMap`'s contracts then say nothing: they ask that all hashers of a type give a key the same number. So take the keys from Rust, and look up a tag that they made: copy `SeededState` and `Tagged`.
 
 ```rattle
 let seeds = SeededState::new(key0, key1);
@@ -195,13 +195,13 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 
 | Helper | Use it? |
 |---|---|
-| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`rbsp`](rbsp/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop. **It needs vector registers:** on wasm32 without `simd128` it takes [1.4 to 2.2 times the loop's cycles](rbsp/README.md#whole-streams) |
+| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 (`rbsp`). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop. **It needs vector registers:** on wasm32 without `simd128` it takes 1.4 to 2.2 times the loop's cycles |
 | `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
 | `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
 | `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
 | `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
 | `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
-| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma` or, on a CPU that has it, with [`avx2 = true`](../docs/simd.md#avx2-and-fma-in-a-build-for-any-x86-64) in the crate's `snek.toml`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](rbsp/README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma` or, on a CPU that has it, with `avx2 = true` in the crate's `snek.toml`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target (the numbers) |
 | `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
 | `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
 | `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
@@ -209,19 +209,27 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
 | `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
 | `are_bytes` | For a proof that needs `< 256`. It runs nothing |
-| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now. **Never for a secret:** [it is a hint](#secrets-stay-foreign) |
 | `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
 
 MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
+
+### Secrets stay foreign
+
+MIR can't say that code takes the same time for all inputs, or that a write has to happen. No contract sees either, so a proof holds without them.
+
+- **`select_unpredictable` isn't constant-time.** It becomes LLVM's `select` with `!unpredictable`, a hint about branch prediction, and LLVM may make a branch of it. Compare tags and tokens in Rust that is made for that, as `is_same` is, and look at its machine code.
+- **`[T]::fill` doesn't wipe.** `Bulk::Fill` becomes a `memset` that isn't volatile, so LLVM drops it if nobody reads the bytes again. Wipe in Rust, with `write_volatile` and a `compiler_fence`, as `PacketKey::seal` does.
+- **`Vec::truncate` and `clear` leave the bytes in the spare capacity.** Check what can fail before you copy a secret, as `seal` does.
 
 ### Memory
 
 A proof of "never panics" still allows an abort when an allocation fails, and says nothing about how much is held.
 
 - **State who bounds what a peer grows.** A crate that keeps something for a peer says so in a contract: an invariant with its own limit, or a `requires` that its caller has to meet. This matters more than a failed allocation, and a comment isn't enough.
-- **`specs/Allows.antt` has Rattle prove what a function may do.** `no_more` is no heap at all, `fallible_allocations` never aborts for memory, and `allocations` may. The longest path wins. Set the default `""` to `no_more` for one `just check CRATE`, and it lists each function that may allocate. [`slab`](slab/specs/Allows.antt) shows the form. A list doesn't change the MIR, but it changes `sources.sha256` of each program that uses the crate.
+- **`specs/Allows.antt` has Rattle prove what a function may do.** `no_more` is no heap at all, `fallible_allocations` never aborts for memory, and `allocations` may. The longest path wins. Set the default `""` to `no_more` for one `just check CRATE`, and it lists each function that may allocate. `slab` shows the form. A list doesn't change the MIR, but it changes `sources.sha256` of each program that uses the crate.
 - **A new parser can have `no_more` for all that it reads,** with no proof to write, if it is laid out for that. Put `read` and `write` in two traits: a generic function may do all that any method of its bounds may, so reading a pair `(A, B)` counts what `write` does. Keep an IP address as bytes, as `std::net` only promises `allocations`. `kuic`'s codecs do neither, so just the leaves of theirs could have it.
-- **To give an error instead of an abort**, use `try_push`, `try_extend_from_copies` and `try_reserve_exact`, and pass it on. Make each `ensures` hold only if `result ≡ Ok tt`. In the generated Rust these give the error too, where `push` calls `std::process::abort()`. It isn't free: 40% more instructions for a QUIC header, and about 1% for `slab`. `VecDeque` and `HashMap` have no such form. Nor has `Vec::zeroed`, so copy `zeroed` from [`slab`](slab/src/store.rt) with [its proof](slab/proofs/Zeroed.antt).
+- **To give an error instead of an abort**, use `try_push`, `try_extend_from_copies` and `try_reserve_exact`, and pass it on. Make each `ensures` hold only if `result ≡ Ok tt`. In the generated Rust these give the error too, where `push` calls `std::process::abort()`. It isn't free: 40% more instructions for a QUIC header, and about 1% for `slab`. `VecDeque` and `HashMap` have no such form. Nor has `Vec::zeroed`, so copy `zeroed` from `slab_store` with its proof.
 - **`Vec::zeroed`** is right for a large buffer, or one that is only partly used: with a tenth of it written, it took half the instructions of `try_resize` at 64 KiB, and far fewer page faults at 8 MiB.
 - **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
 - `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
@@ -231,12 +239,12 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 
 ### Sharing without a lock
 
-Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](lock_free/README.md#without-a-lock) what each costs.
+Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the README what each costs.
 
 - **Never leave a shared place empty.** Let both sides only swap, each a value of its own. Then the invariant of the `AtomicPtr` is that it owns a value, `keeping_only_latest` proves the swap by hand once, and all above it is safe code.
 - **Say what must not change by a ghost key.** What comes out of a swap is any value that was put in, so its contract can only say that the first field is the same. Put a `std::cell::Seen` there.
 - **To show that a reader gets what a writer wrote,** give the writer a `history::Ledger` and each message a `Seen` of it. `Ledger::covers` then says that what was seen is how the log starts. It says nothing of what never arrives: test that with `loom`.
-- **Derive once, and prove that it fits.** `KeyedOnce<K, T>` with `Suits` holds only what suits its key, as in [`Derived`](lock_free/src/derived.rt). `set` gives the value back while another thread stores its own, so use that and don't wait.
+- **Derive once, and prove that it fits.** `KeyedOnce<K, T>` with `Suits` holds only what suits its key, as in `Derived`. `set` gives the value back while another thread stores its own, so use that and don't wait.
 - **Give each writer a count of its own,** and have the reader add them up. With 4 threads that is over 100 times cheaper than a `fetch_add` that they share.
 - Write the order that you need, though Rattle makes `Relaxed` stronger: that is what a port to Rust would copy. On ARM64 the stronger one costs a writer about 3 ns, and a load nothing.
 
@@ -246,7 +254,7 @@ Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills
 
 ### Which system calls, and in what order
 
-`specs/Allows.antt` lists the calls that a function may make, in any order. Clauses about IO say more: the order, the arguments and the answers. [`native_relay`](native_relay/specs/Lib.antt) has both, and [`lockdown`](lockdown) is the smallest example.
+`specs/Allows.antt` lists the calls that a function may make, in any order. Clauses about IO say more: the order, the arguments and the answers. `native_relay` has both, and [`lockdown`](lockdown) is the smallest example.
 
 ```rattle
 #[partial]
@@ -266,9 +274,9 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 
 ### Foreign calls
 
-**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](c_abi/README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
+**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: the proof then needs no axiom. Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. **Don't write what `snek ffi` can:** `rattle/snek.sh ffi CRATE --lang c` writes `CRATE_c`, all of a crate's C functions over [`ffi_runtime`](ffi_runtime), and `CRATE_raw` for its callbacks. If Git has a `CRATE_c`, run that again after each change of what `CRATE` exports or of its docs, then `just mir --upload CRATE_c`. A test compares them. A program that Rattle's own compiler makes gets its C as follows.
 
-What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](native_ffi/README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of `native_ffi`'s `snek.toml` names the code and the list of axioms, `just prove` does the rest, and the README has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.
@@ -328,12 +336,12 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
-- Declare a relation that has to hold over many calls as `unfoldable`, and put its reflexivity and transitivity lemmas in the `default_tactic`. Callers then need almost no proof by hand, as with `Drains` of [`kuic_sent`](kuic_sent/lemmas/Drains.antt).
+- Declare a relation that has to hold over many calls as `unfoldable`, and put its reflexivity and transitivity lemmas in the `default_tactic`. Callers then need almost no proof by hand, as with `Drains` of `kuic_sent`.
 - When a goal about a whole record fails, answer it field by field with `grind default_tactic`. An exact clause, such as `self.new ≡ record self.old { .. }`, lets `auto` prove large goals.
 
 ## What an edit costs
 
-An edit to `kuic_base`, and the CPU time of `just prove kuic_wire kuic_recovery` after it. 16 crates are above it:
+The figures below were measured before `kuic_varint` was split from `kuic_base`. They describe an edit to `kuic_base`, and the CPU time of `just prove kuic_wire kuic_recovery` after it. 16 crates were above it:
 
 | Edit | Crates above that run again | CPU |
 |---|---:|---:|
@@ -376,6 +384,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `Some LIMIT ↦ ⊤` in a clause | `LIMIT` is a fresh variable that matches anything. Write `result ≡ Some types.LIMIT`. |
 | `a - b` on `ℕ` | It stops at 0, so state `b ≤ a` as well. |
 | `a+b`, `[1, 2]` in AnTT | `a+b` is one name. Write `a + b` and `[ 1, 2 ]`. |
+| `Box<dyn Trait>` in a crate with `#![never_panics]` | A call or drop through it may panic, unless the trait's method has a `spec` with `panics_only_if (Lift ⊥)`. No impl of that may be in such a crate, so put the trait in a crate below and the impl in one above, as `ffi_parked` and `ffi_free` do. Such a type isn't `Hidden` any more, and its `impl Model` needs `ghost reads_ends = { true };`. |
 | `#[never_panics]` on a generic function | It assumes that every method of its bounds never panics, and each caller owes that. If it calls none, write `panics_only_if { ⊥ }`. |
 | `xs.iter().map(\|x\| v.push(*x))` | A captured `&mut` is lost to the proof. Use a `for` loop. |
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |

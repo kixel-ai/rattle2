@@ -3,11 +3,12 @@
 use super::checkout::{Checkout, Written, in_folder};
 use super::miri;
 use super::process::{Done, Processes, each, of_signal, which};
+use super::scratch::Scratch;
 use anyhow::{Context, Result, ensure};
 use snek::testing::cargo::{Built, Message};
 use snek::testing::targets::{Target, Tool};
 use snek::testing::verdict::{Ended, is_out_of_room, is_refusal, is_skipped, judge, passed_in};
-use snek::testing::workspace::TRANSLATOR;
+use snek::testing::workspace::{RUNTIME, TRANSLATOR};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
@@ -43,8 +44,7 @@ pub struct Outcome {
 pub struct Tester<'a> {
     pub checkout: &'a Checkout,
     pub processes: &'a Processes,
-    /// The folder of this run.
-    pub folder: &'a Path,
+    pub scratch: &'a Scratch,
     pub is_arm_linux: bool,
     /// Tests that run at once on a target. Most have threads of their own.
     pub lanes: usize,
@@ -160,7 +160,8 @@ impl Tester<'_> {
 
     /// Builds and tests these for a target.
     pub fn attempt(&self, target: &Target, tried: &Tried, written: &Written) -> Result<Outcome> {
-        let into = self.folder.join(target.name);
+        let cargo_dir = self.scratch.target(target.cargo_dir_name())?;
+        let into = cargo_dir.folder.as_path();
         let mut outcome = Outcome::default();
         let (mut names, mut ended) = (BTreeSet::new(), Ended::default());
         let mut jobs = Vec::new();
@@ -168,14 +169,14 @@ impl Tester<'_> {
         let mut wanted = tried.crates.clone();
         if is_miri && tried.has_runtime {
             // nextest builds all that it runs at once, and with others Cargo may choose other features.
-            wanted.insert(TRANSLATOR.to_owned());
+            wanted.insert(RUNTIME.to_owned());
         }
         if !wanted.is_empty() {
             let how = Building {
                 select: &target.select,
                 ..Building::default()
             };
-            let built = self.build(target, &into, &wanted, &how)?;
+            let built = self.build(target, into, &wanted, &how)?;
             if built.is_whole {
                 names = wanted;
             } else {
@@ -184,7 +185,7 @@ impl Tester<'_> {
             jobs.extend(self.jobs(target, &names, &built, None));
             if is_miri && !names.is_empty() {
                 let output;
-                (ended, output) = miri::interpret(self, target, &into, &names)?;
+                (ended, output) = miri::interpret(self, target, into, &names)?;
                 outcome.problems.extend(output);
                 jobs.clear();
             }
@@ -201,12 +202,12 @@ impl Tester<'_> {
             }
         }
         if let (Some(only), true, false) = (target.runtime, tried.has_runtime, is_miri) {
-            let one = BTreeSet::from([TRANSLATOR.to_owned()]);
+            let one = BTreeSet::from([RUNTIME.to_owned()]);
             let how = Building {
                 select: &["--lib"],
                 ..Building::default()
             };
-            let built = self.build(target, &into, &one, &how)?;
+            let built = self.build(target, into, &one, &how)?;
             if built.is_whole {
                 let jobs = self.jobs(target, &one, &built, Some(only));
                 self.run_all(target, &jobs, &mut ended, &mut outcome)?;
@@ -216,17 +217,26 @@ impl Tester<'_> {
             }
         }
         if target.has_docs {
-            self.document(target, &into, &names, written, &mut ended, &mut outcome)?;
+            self.document(target, into, &names, written, &mut ended, &mut outcome)?;
         }
         let (passed, problems) = judge(&names, &ended, target.is_only_built);
-        outcome.passed = passed;
+        outcome.passed = passed
+            .into_iter()
+            .map(|it| {
+                if it == RUNTIME {
+                    TRANSLATOR.to_owned()
+                } else {
+                    it
+                }
+            })
+            .collect();
         outcome.problems.extend(problems);
         outcome.count = ended.counts.values().sum();
         if !tried.only_built.is_empty() {
-            self.only_build(target, &into, &tried.only_built, written, &mut outcome)?;
+            self.only_build(target, into, &tried.only_built, written, &mut outcome)?;
         }
         if let Some(name) = tried.refused {
-            self.refuse(target, &into, name, written, &mut outcome)?;
+            self.refuse(target, into, name, written, &mut outcome)?;
         }
         Ok(outcome)
     }

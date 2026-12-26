@@ -4,11 +4,10 @@ members = [
   "generated/*",
   "json",
   "kuic_buffer",
-  "migrate",
-  "mir2js",
   "mir2llvm",
   "mir2llvm-tv",
   "mir2rs",
+  "mir2rs-rt",
   "mir2wasmgc",
   "model",
   "mux",
@@ -17,23 +16,20 @@ members = [
   "priority",
   "rattle-ir",
   "rattle-ir/fixtures",
+  "rattle-lower",
+  "rattle-typed",
   "record",
-  "record/chosen",
   "record/marks",
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/replay",
-  "snek-ffi/waits",
-  "snek-python",
-  "snek-std",
   "stand-ins",
   "track",
   "wait",
   "worker",
 ]
-# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
-exclude = [".tmp"]
+# Both have workspaces of their own. Cargo looks for those of the checkouts in `.tmp` only after it tried one that it already knows.
+exclude = [".tmp", "migrate"]
 resolver = "3"
 
 [workspace.package]
@@ -41,31 +37,54 @@ edition = "2024"
 publish = false
 
 [workspace.lints.rust]
-# Translations use no vector registers with it, which the benchmarks compare.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
+# Translations use no vector registers with `mir2rs_scalar`, which the benchmarks compare. `record/choose.py` sets the other.
+unexpected_cfgs = { level = "warn", check-cfg = [
+  "cfg(mir2rs_choosing)",
+  "cfg(mir2rs_scalar)",
+] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
-chosen = { path = "record/chosen" }
+bytes = "1"
 getrandom = "0.4"
+klaw = "0.7"
+loom = "0.7"
+rand = { version = "0.10.5", default-features = false }
+rand_pcg = "0.10.3"
 kio = "0.7.3"
-mir2js = { path = "mir2js" }
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+mir2wasmgc = { path = "mir2wasmgc" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
+rattle-lower = { path = "rattle-lower" }
+rattle-typed = { path = "rattle-typed" }
 record = { path = "record" }
+rcgen = { version = "0.14", default-features = false }
+rind-rcgen = { version = "0.14.5", default-features = false }
+rind-rustls = { version = "0.23.5", default-features = false, features = [
+  "std",
+] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = [
+  "float_roundtrip",
+  "unbounded_depth",
+] }
 sha1 = { version = "0.11", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
 snek-ffi = { path = "snek-ffi" }
-spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
+swole = "=0.2.0"
 tempfile = "3"
-toml = "1"
+toml = { version = "1", default-features = false, features = [
+  "std",
+  "serde",
+  "parse",
+] }
 
 # `snek` hashes and unpacks hundreds of megabytes on each run, which takes minutes without optimizations.
 [profile.dev.package.sha2]
@@ -78,10 +97,7 @@ opt-level = 3
 opt-level = 3
 
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
-# passes. The tests of `mir2js` and `mir2wasmgc` translate the largest crates. All that takes ten times as long without optimizations.
-[profile.dev.package.mir2js]
-opt-level = 3
-
+# passes. The tests of `mir2wasmgc` translate the largest crates. All that takes ten times as long without optimizations.
 [profile.dev.package.mir2llvm]
 opt-level = 3
 
@@ -96,6 +112,16 @@ opt-level = 3
 
 [profile.dev.package.rattle-ir]
 opt-level = 3
+
+[profile.dev.package.rattle-lower]
+opt-level = 3
+
+[profile.dev.package.rattle-typed]
+opt-level = 3
+
+# Each `just check` and `just status` plans every crate with it.
+[profile.dev.package.snek]
+opt-level = 2
 
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
 [profile.dev.package.snek_ledger]

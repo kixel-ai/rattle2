@@ -6,8 +6,8 @@ from RattleOwnership.References use MutValue, RefValue
 from Rattle.kuic_buffer.specs.Bytes use Fit, Span, Spans, end_of, last_end
 from Rattle.kuic_buffer.specs.Chunks use Kept, Sized, pieces_of, spans_of
 from Rattle.kuic_buffer.types use pieces-Chunk
-from Rattle.slab.specs use Accounts, All, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
-from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.slab_store.specs use Accounts, All, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌^◌, ◌⊎◌
 from native.List use

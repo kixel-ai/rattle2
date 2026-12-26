@@ -44,6 +44,21 @@ impl Lent {
     }
 }
 
+/// `Name`, `Name(..)` or `Name { field: .. }`.
+fn whole(name: &str, form: Form, parts: &[Part], values: Vec<String>) -> String {
+    match form {
+        Form::Unit => name.to_string(),
+        Form::Tuple => format!("{name}({})", values.join(", ")),
+        Form::Named => {
+            let fields = parts.iter().zip(&values);
+            let fields: Vec<String> = fields
+                .map(|(it, value)| format!("{}: {value}", it.name))
+                .collect();
+            format!("{name} {{ {} }}", fields.join(", "))
+        }
+    }
+}
+
 /// A closure that safe Rust passes. Its table's number counts down from the largest.
 pub fn external_number(index: usize) -> u32 {
     u32::MAX - index as u32
@@ -99,6 +114,20 @@ impl Emitter<'_, '_> {
             let text = self
                 .wrapper(&name, id)
                 .map_err(|error| format!("can't export the type {name}: {error}"))?;
+            self.modules.texts[at] += &text;
+        }
+        // Only an export lends, so each type is there by now. One may need another.
+        let mut done = 0;
+        while let Some(&id) = self.shared.get(done) {
+            done += 1;
+            let wrapped = self.modules.wrapped.iter().find(|it| it.id == id);
+            let Some((name, at)) = wrapped.map(|it| (it.name.clone(), it.module)) else {
+                return Err(format!("{} has no Rust type", self.types.name(id)));
+            };
+            self.modules.at = at;
+            let text = self
+                .shared_text(&name, id)
+                .map_err(|error| format!("can't lend the type {name}: {error}"))?;
             self.modules.texts[at] += &text;
         }
         Ok(())
@@ -298,7 +327,7 @@ impl Emitter<'_, '_> {
                 surface.rust()
             ));
         }
-        // For the call, MIR's value and Rust's own the same blocks.
+        // For the call, MIR's value and Rust's lead to the same blocks.
         if !is_mut && !self.is_shallow(target, own, true)? {
             return Err(format!(
                 "`{}` leads to an opaque type that isn't `Copy` or to a `&mut`, of which MIR can't have a second one",
@@ -306,7 +335,11 @@ impl Emitter<'_, '_> {
             ));
         }
         // Nothing unwinds between the two, so nobody sees the place without its value.
-        let value = self.incoming(target, own, &format!("core::ptr::read({place})"))?;
+        let value = match is_mut {
+            true => self.incoming(target, own, &format!("core::ptr::read({place})"))?,
+            // Others may still read what this leads to, so nothing may own it or say that it is alone.
+            false => self.incoming_shared(target, own, place)?,
+        };
         let name = format!("lent_{place}");
         let back = match is_mut {
             true => {
@@ -381,7 +414,7 @@ impl Emitter<'_, '_> {
         Ok(text + &self.conversions(id)?)
     }
 
-    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
+    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones unless the crate has its own.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
         let all = self.numbers(id, "self.0")?.unwrap_or_default();
         let equal: Vec<String> = all
@@ -392,18 +425,24 @@ impl Emitter<'_, '_> {
             true => "{ let _ = other; true }".to_string(),
             false => equal.join(" && "),
         };
+        let mut text = format!(
+            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
+             impl{generics} Eq for {name}{generics} {{}}\n\n"
+        );
+        if !self.is_hash(id)? {
+            return Ok(text);
+        }
         let mut hash: Vec<String> = (all.iter())
             .map(|it| format!("core::hash::Hash::hash(&{it}, state);"))
             .collect();
         if hash.is_empty() {
             hash.push("let _ = state;".into());
         }
-        Ok(format!(
-            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
-             impl{generics} Eq for {name}{generics} {{}}\n\n\
-             impl{generics} core::hash::Hash for {name}{generics} {{\n    #[inline]\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {{\n        {}\n    }}\n}}\n\n",
+        text += &format!(
+            "impl{generics} core::hash::Hash for {name}{generics} {{\n    #[inline]\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {{\n        {}\n    }}\n}}\n\n",
             hash.join("\n        ")
-        ))
+        );
+        Ok(text)
     }
 
     /// The conversions from and to a type, unless another type's text already has them.
@@ -565,7 +604,7 @@ impl Emitter<'_, '_> {
 
         // The crate's own comparison may be another one than Rust would derive.
         for name in &shape.implements {
-            if shape.derives.contains(name) {
+            if !shape.has_own(name) {
                 continue;
             }
             match name.as_str() {
@@ -574,6 +613,7 @@ impl Emitter<'_, '_> {
                     traits.eq = false;
                 }
                 "Eq" => traits.eq = false,
+                "Hash" => traits.hash = false,
                 "Clone" => traits.clone = false,
                 "Debug" => traits.debug = false,
                 _ => return Err(format!("no rule for its `{name}`")),
@@ -623,18 +663,7 @@ impl Emitter<'_, '_> {
                 };
                 outgoing.push(value.map_err(|it| refused(part, it))?);
             }
-            // `Name`, `Name(..)` or `Name { field: .. }`.
-            let whole = |name: &str, values: Vec<String>| match form {
-                Form::Unit => name.to_string(),
-                Form::Tuple => format!("{name}({})", values.join(", ")),
-                Form::Named => {
-                    let fields = parts.iter().zip(&values);
-                    let fields: Vec<String> = fields
-                        .map(|(it, value)| format!("{}: {value}", it.name))
-                        .collect();
-                    format!("{name} {{ {} }}", fields.join(", "))
-                }
-            };
+            let whole = |name: &str, values| whole(name, *form, parts, values);
             let rust = match is_enum {
                 true => format!("{name}::{variant}"),
                 false => name.to_string(),
@@ -693,7 +722,10 @@ impl Emitter<'_, '_> {
             (value.traits.debug, "Debug"),
             (value.traits.partial_eq, "PartialEq"),
             (value.traits.partial_eq && value.traits.eq, "Eq"),
-            (value.traits.partial_eq && value.traits.eq, "Hash"),
+            (
+                value.traits.partial_eq && value.traits.eq && value.traits.hash,
+                "Hash",
+            ),
         ] {
             if is_there {
                 derived.push(name);
@@ -745,6 +777,44 @@ impl Emitter<'_, '_> {
              {inside}unsafe fn {name}__from_mir{generics}(it: mir::{ty}) -> {name}{generics} {{\n    match {variant} {{\n{from}        \
              _ => rt::unreachable(),\n    }}\n}}\n\n",
             inside = self.modules.inside()
+        ))
+    }
+
+    /// What makes MIR's value from a `&` of a type of [`Self::value_text`], which Rust keeps.
+    fn shared_text(&mut self, name: &str, id: Id) -> Result<String> {
+        let path = self.path_of(id)?;
+        let kind = self.kind(id)?;
+        let Kind::Value(value) = &*kind else {
+            return Err("it is opaque".into());
+        };
+        let interface: &Interface = self.interface;
+        let shape = &interface.types[&path];
+        let mut arms = String::new();
+        for (index, (variant, form, parts)) in value.variants.iter().enumerate() {
+            let mut fields = Vec::new();
+            for (at, part) in parts.iter().enumerate() {
+                let field = self.incoming_shared(&part.surface, part.id, &format!("f{at}"));
+                let refused = |it| format!("its field `{variant}.{}`: {it}", part.name);
+                fields.push(field.map_err(refused)?);
+            }
+            let rust = match shape.variants {
+                Some(_) => format!("{name}::{variant}"),
+                None => name.to_string(),
+            };
+            let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
+            let value = self.construct(id, index, &fields)?;
+            let _ = writeln!(
+                arms,
+                "        {} => {value},",
+                whole(&rust, *form, parts, names)
+            );
+        }
+        Ok(format!(
+            "/// # Safety\n/// Only MIR may have the result, to read while the reference is there. It may not drop it.\n#[inline]\n\
+             {}unsafe fn {name}__ref_into_mir{generics}(it: &{name}{generics}) -> mir::{} {{\n    match it {{\n{arms}    }}\n}}\n\n",
+            self.modules.inside(),
+            self.ty(id)?,
+            generics = lifetimes(&shape.lifetimes),
         ))
     }
 

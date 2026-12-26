@@ -7,12 +7,12 @@
 | [`loudness`](#a-start-code-and-the-low-level-helpers), the decibels and gains of a sound compressor, never panics or goes out of bounds, and always ends | **Proven** by Rattle, about its MIR, [in detail](#a-start-code-and-the-low-level-helpers) |
 <!-- /proven -->
 
-Two loops gained from Rattle's less known helpers. [`rattle/rbsp`](src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. `kodecs_h264`, `kodecs_h265` and `moq_mux_core` [all find their units by it](#whole-streams). [`rattle/loudness`](../loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls that one yet, and it is only worth it on a CPU with FMA.
+Two loops gained from Rattle's less known helpers. `rattle/rbsp` searches for `0 0 1`, which starts each unit of H.264 and H.265. `kodecs_h264`, `kodecs_h265` and `moq_mux_core` [all find their units by it](#whole-streams). `rattle/loudness` has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls that one yet, and it is only worth it on a CPU with FMA.
 
 | Claim | How we know |
 |---|---|
 | Neither panics, overflows or reads out of bounds, and both end | **Proven** |
-| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](specs/Lib.antt)) |
+| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** (`IsFirstCode`) |
 | Each logarithm and power is one of the two floats around the true value | **Proven** in Rattle's `core`. We prove nothing of the product around it |
 | The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, [fewer in debug and on 32 bits](../../docs/testing.md#which-tests-run-on-32-bits), and against `f64` maths on 2,000 lengths. The search runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
 

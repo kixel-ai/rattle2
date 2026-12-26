@@ -1,0 +1,254 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_free(c_self: Option<moq_wire_DraftSubscribeUpdate>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_DraftSubscribeUpdate { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_from_fields(c_request_id: u64, c_subscriber_priority: moq_wire_option_u8, c_forward: moq_wire_option_bool, c_filter: moq_wire_option_Filter, c_authorization_token: Option<&moq_wire_Token>, c_new_group: moq_wire_option_u64, c_fill: moq_wire_option_Fill, c_status: Option<&mut i32>) -> Option<moq_wire_DraftSubscribeUpdate>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) }
+{
+    let a4 = match c_authorization_token { None => None, Some(it) => Some(match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a4 = match a4 { None => None, Some(it) => Some(it.into_value()) };
+    let given = moq_wire::drafts::DraftSubscribeUpdate { request_id: c_request_id, subscriber_priority: lift_moq_wire_option_u8(c_subscriber_priority), forward: lift_moq_wire_option_bool(c_forward), filter: lift_moq_wire_option_Filter(c_filter), authorization_token: a4, new_group: lift_moq_wire_option_u64(c_new_group), fill: lift_moq_wire_option_Fill(c_fill) };
+    Some(moq_wire_DraftSubscribeUpdate { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_request_id(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().request_id.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_subscriber_priority(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_option_u8
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u8::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().subscriber_priority.clone();
+    own.end();
+    lower_moq_wire_option_u8(given)
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_forward(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_option_bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_bool::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().forward.clone();
+    own.end();
+    lower_moq_wire_option_bool(given)
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_filter(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_option_Filter
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Filter::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().filter.clone();
+    own.end();
+    lower_moq_wire_option_Filter(given)
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_authorization_token(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_Token_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Token_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    if !is_some { return moq_wire_Token_ref { lent: Near::none() }; }
+    moq_wire_Token_ref { lent: lent.near() }
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_new_group(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().new_group.clone();
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_get_fill(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> moq_wire_option_Fill
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Fill::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().fill.clone();
+    own.end();
+    lower_moq_wire_option_Fill(given)
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_into_fields(c_self: Option<&moq_wire_DraftSubscribeUpdate>, c_out0: &mut Slot<u64>, c_out1: &mut Slot<moq_wire_option_u8>, c_out2: &mut Slot<moq_wire_option_bool>, c_out3: &mut Slot<moq_wire_option_Filter>, c_out4: &mut Slot<Option<moq_wire_Token>>, c_out5: &mut Slot<moq_wire_option_u64>, c_out6: &mut Slot<moq_wire_option_Fill>, c_status: Option<&mut i32>)
+    requires { c_out6.old ≡ None }
+    requires { c_out5.old ≡ None }
+    requires { c_out4.old ≡ None }
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::drafts::DraftSubscribeUpdate { request_id: f0, subscriber_priority: f1, forward: f2, filter: f3, authorization_token: f4, new_group: f5, fill: f6 } = own; (f0, f1, f2, f3, f4, f5, f6,) };
+    let (r0, r1, r2, r3, r4, r5, r6,) = given;
+            c_out0.put(r0);
+            c_out1.put(lower_moq_wire_option_u8(r1));
+            c_out2.put(lower_moq_wire_option_bool(r2));
+            c_out3.put(lower_moq_wire_option_Filter(r3));
+            c_out4.put(match r4 { None => None, Some(it) => Some(moq_wire_Token { handle: call::handle(it) }) });
+            c_out5.put(lower_moq_wire_option_u64(r5));
+            c_out6.put(lower_moq_wire_option_Fill(r6));
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_clone(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> Option<moq_wire_DraftSubscribeUpdate>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_DraftSubscribeUpdate { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_eq(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_other: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_DraftSubscribeUpdate_hash(c_self: &mut moq_wire_DraftSubscribeUpdate_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

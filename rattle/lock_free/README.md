@@ -14,19 +14,19 @@
 | [An audio callback's ring](https://github.com/moq-dev/moq/blob/b4a2b70402/rs/moq-audio/src/ring.rs) | The callback may never wait | `ringbuf`, and about 17 atomics around it | Proved one |
 | What a key determines, such as [a decoded key](https://github.com/moq-dev/moq/blob/b4a2b70402/rs/moq-auth/src/key.rs) | All workers read it | `OnceLock`, and a comment that nobody may change the key behind it | Proved that they fit |
 | [Counters that a scrape reads](https://github.com/moq-dev/moq/blob/b4a2b70402/rs/moq-net/src/stats.rs) | Two threads | An atomic for each session | Measured |
-| [The queue between workers](../../worker/src/queue.rs) | Two owners | `unsafe` Rust | Nothing. The ring's blocks would do, but only hold audio |
-| [`native_relay`'s mail](../native_relay/src/mail.rt), and moq-auth's map of keys | Two threads | A lock that nobody else wants, beside a system call | Nothing to win |
+| The queue between workers | Two owners | `unsafe` Rust | Nothing. The ring's blocks would do, but only hold audio |
+| `native_relay`'s mail, and moq-auth's map of keys | Two threads | A lock that nobody else wants, beside a system call | Nothing to win |
 
-**[The ring](src/ring.rt)** hands over whole blocks of 128 samples. The writer fills its spare block and swaps it for the empty one at the next place, and the reader swaps an empty one back. So a place is never empty, and there is nothing to allocate, free or wait for. Only [that swap](src/exchange.rt) is proved by hand.
+**The ring** hands over whole blocks of 128 samples. The writer fills its spare block and swaps it for the empty one at the next place, and the reader swaps an empty one back. So a place is never empty, and there is nothing to allocate, free or wait for. Only that swap is proved by hand.
 
 | Claim | How we know |
 |---|---|
-| **Neither `push` nor `read` ever waits, wakes, allocates, frees, makes a system call or panics**, and each ends | **Proven**, about the MIR, by [`no_more`](specs/Allows.antt). Making a ring allocates, and dropping its last end frees |
-| **Each sample is read once and in order.** Whatever a reader has given out is how the stream starts that its writer wrote | **Proven**, by the contracts of `push`, `read` and `covers`, from which [a round trip](src/cases.rt) follows |
-| Every sample arrives | **Tested**, and not proven: a ring that stopped for good would keep the contracts. [`loom`](../../generated/lock_free/tests/swaps.rs) tries every order of a model with at most three interruptions, and sees all five planted bugs. The translation does [what a queue does](../../generated/lock_free/tests/ring.rs) |
-| [What a secret determines](src/secret.rt), the two blocks that HMAC starts from, is what RFC 2104 says of the key beside it, whichever thread stored it. Asking never waits | **Proven** |
-| [The translation](snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](../../generated/lock_free/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 8 bytes in Miri |
-| It allocates nothing in `push` and `read`, and [its threads](../../generated/lock_free/tests/threads.rs) have no data race | **Tested**, the threads also in ThreadSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+| **Neither `push` nor `read` ever waits, wakes, allocates, frees, makes a system call or panics**, and each ends | **Proven**, about the MIR, by `no_more`. Making a ring allocates, and dropping its last end frees |
+| **Each sample is read once and in order.** Whatever a reader has given out is how the stream starts that its writer wrote | **Proven**, by the contracts of `push`, `read` and `covers`, from which a round trip follows |
+| Every sample arrives | **Tested**, and not proven: a ring that stopped for good would keep the contracts. `loom` tries every order of a model with at most three interruptions, and sees all five planted bugs. The translation does what a queue does |
+| What a secret determines, the two blocks that HMAC starts from, is what RFC 2104 says of the key beside it, whichever thread stored it. Asking never waits | **Proven** |
+| The translation does what Rattle's interpreter does | **Tested** on 203 inputs, also from safe Rust, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 8 bytes in Miri |
+| It allocates nothing in `push` and `read`, and its threads have no data race | **Tested**, the threads also in ThreadSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 
 `just rs-bench lock_free` counts them beside Rust's, and `swole` in [`parity/lock_free`](../../parity/lock_free/benches) times them all. Here on a Xeon 6973P-C and on Azure's Neoverse V3, where nothing counts instructions. A frame of 480 samples, in and out on one thread:
 

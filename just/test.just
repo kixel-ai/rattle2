@@ -1,0 +1,87 @@
+# Tests and lints. `just ci` runs all that has to pass.
+
+# Test the Rust of all crates, or of these, on each target that this host runs or on those of `--target`, such as `just test slab --target asan,armv7`. What passed before is skipped.
+[group('test')]
+[positional-arguments]
+test *args:
+    quest gate rattle/snek.sh test "$@"
+
+# Test the Rust of all crates, or of these, only on this host and in debug. `just test` has the other targets.
+[group('test')]
+test-fast *crates:
+    quest gate rattle/snek.sh test --target debug {{ crates }}
+
+# Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
+[group('test')]
+[positional-arguments]
+miri *args:
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+
+# Lint these packages, or those with a file that isn't as on origin/main, but not those that use one. That is the whole workspace if what all share changed.
+[group('test')]
+clippy *packages:
+    @packages=$(just/changed.sh packages {{ packages }}); if [ -n "$packages" ]; then quest gate cargo clippy $packages --all-targets -- -D warnings; else echo "no package changed"; fi
+
+# Check that `mir2rs` takes these crates, or each that has an `[rs]`. Their Rust goes to .tmp/generated.
+[group('test')]
+emit *crates:
+    quest gate just/emit.sh {{ crates }}
+
+# Check that `just fix` would leave these files and folders as they are, or all that aren't as on origin/main.
+[group('test')]
+[positional-arguments]
+fmt-check *files:
+    just/format.sh "$@"
+
+# Test `snek` with Rattle, on crates that hold and crates that don't.
+[group('test')]
+test-prove: toolchain
+    quest gate rattle/test.sh
+
+# Test the native program that decides for `snek` where `SNEK_RUNNER` names it, also with all of `just test-prove` and `just test-external`.
+[group('test')]
+test-runner: toolchain
+    quest gate rattle/test_runner.sh rattle/test.sh rattle/test_external.sh
+
+# Test an executable of `snek` in a repository with none of our scripts, as others use it: this checkout's, or `nix build .#snek`'s.
+[group('test')]
+test-standalone snek="":
+    {{ if snek == "" { "cargo build -q -p snek" } else { "" } }}
+    quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { quote(snek) } }}
+
+# Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
+[group('test')]
+test-external: toolchain
+    quest gate rattle/test_external.sh
+
+# Test `just migrate` on small crates of Rust, and rattle/thiserror.
+[group('test')]
+test-migrate: toolchain
+    quest gate rattle/test_migrate.sh
+
+# Translate Rattle's own first programs, and compare what they print with its answers.
+[group('test')]
+first-programs *names: toolchain
+    quest gate rattle/first_programs.sh {{ names }}
+
+# Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
+[group('test')]
+mir2rs-corpus *names: toolchain
+    quest gate rattle/corpus.py {{ names }}
+
+# Do the same with programs that others wrote, which rattle/corpus/third_party.tsv pins. It gets them from GitHub.
+[group('test')]
+mir2rs-third-party *names: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus.py --third-party {{ names }}
+
+# Prove those programs, all that they use and rattle/corpus/bench with the pinned Rattle, allowing no axiom.
+[group('test')]
+third-party-prove: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus/third_party.sh prove $(python3 -I rattle/corpus/patch.py labels)
+
+# Run their own tests, or those with these names, on what `just third-party-prove` made. Once all have passed, rattle/corpus/requests.py picks from what they sent.
+[group('test')]
+third-party-tests *names: toolchain
+    nix develop .#third-party --command quest gate rattle/corpus/third_party.sh tests {{ names }}

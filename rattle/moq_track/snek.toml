@@ -1,5 +1,4 @@
 deps = [
-  "record",
   "track_datagrams",
   "track_demand",
   "track_engine",
@@ -7,6 +6,7 @@ deps = [
   "track_parts",
   "track_subscriber",
 ]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -139,14 +139,11 @@ pairs = [
   ],
 ]
 
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
-[js]
-
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/net"
 checkout = "moq.net"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 500000
 profile = "cache"
 

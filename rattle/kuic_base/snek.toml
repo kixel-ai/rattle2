@@ -1,7 +1,9 @@
-deps = ["rangemap", "record"]
+deps = ["kuic_varint", "rangemap"]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # What safe Rust can call.
 exports = [
   "kuic_base::plain::impl-Offsets::new",
@@ -40,9 +42,6 @@ interpreted = [
 # It prints a line for each call in `mir/calls.txt`.
 calls = "kuic_base::recorded"
 
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
-[js]
-
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/kuic"
@@ -51,12 +50,10 @@ package = "parity/kuic"
 [oracle]
 harness = "parity/kuic"
 ported = ["moq.quic-assembler", "moq.quic-base"]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 2000000
 
 [oracle.files."moq.quic-base"]
-"rs/kuic/src/coding.rs" = "a08ff6f3a916a2328e761407a54c56a399057415"
 "rs/kuic/src/range_set/array_range_set.rs" = "5b29f12498ce9cf0df6d3d15f59e4e7839ba52fa"
 "rs/kuic/src/range_set/btree_range_set.rs" = "2d9251b3b4f0ad604c75d7220dfc268425ff4bcc"
 "rs/kuic/src/range_set/mod.rs" = "2ff3eaa1f690b7369cddf04b451b8acb48829dc5"
-"rs/kuic/src/varint.rs" = "d169ee2b2673416956e6c42e38d022835f732ca1"

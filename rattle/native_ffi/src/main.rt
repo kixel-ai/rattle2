@@ -3,6 +3,8 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
+mod provider;
+
 use native_crypto::{Keys, handshake, new_identity};
 use native_crypto::packet::{open, seal};
 use native_udp::{Entry, Socket};
@@ -38,6 +40,16 @@ fn seal_all(keys: &mut Keys) -> Vec<u8>
         }
     }
     bytes
+}
+
+/// Whether a payload that `seal` finds too short is refused with nothing written. A `Vec` that never got any room can't hide
+/// a part of it there. It leaves the key as it was.
+fn refuses_short(keys: &mut Keys) -> bool
+    requires { keys.old.seal.sent ≡ [] }
+    ensures { result ≡ true → keys.new.seal.sent ≡ [] }
+{
+    let mut bytes = Vec::new();
+    !seal(&mut bytes, keys, 0, &[7; 3]) && bytes.capacity() == 0
 }
 
 fn runs(to: SocketAddr) -> Vec<Entry> {
@@ -120,11 +132,14 @@ fn exchange(ip: IpAddr, from: &mut Keys, to: &Keys, coalesces: bool) -> bool
 #[unconfined]
 fn main() -> u8 {
     let identity = new_identity();
+    if !provider::check(&identity) { return 7; }
     let Some((mut client, mut server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     // Each exchange numbers its packets from 0, so it takes a key that sealed nothing.
     let Some((mut client_v6, mut server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     let (v4, v6) = (IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST));
-    if !exchange(v4, &mut client, &server, true) {
+    if !refuses_short(&mut client) {
+        6
+    } else if !exchange(v4, &mut client, &server, true) {
         2
     } else if !exchange(v4, &mut server, &client, false) {
         3

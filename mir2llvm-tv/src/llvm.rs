@@ -38,6 +38,10 @@ impl Ty {
         }
     }
 
+    fn is_float(&self) -> bool {
+        matches!(self.lane_type(), Ty::Float | Ty::Double)
+    }
+
     pub fn lanes(&self) -> Option<u32> {
         match self {
             Ty::Vector(count, _) => Some(*count),
@@ -78,6 +82,129 @@ pub struct Flags {
     pub nneg: bool,
 }
 
+/// An enum of LLVM's words for something. A word that isn't one has no rule.
+macro_rules! words {
+    ($(#[$about:meta])* $name:ident { $($one:ident = $word:literal,)* }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $name {
+            $($one,)*
+        }
+
+        impl $name {
+            fn of(word: &str) -> Option<$name> {
+                match word {
+                    $($word => Some($name::$one),)*
+                    _ => None,
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, to: &mut std::fmt::Formatter) -> std::fmt::Result {
+                to.write_str(match self {
+                    $($name::$one => $word,)*
+                })
+            }
+        }
+    };
+}
+
+words! {
+    /// What an instruction computes from two integers.
+    Integer {
+        Add = "add",
+        Sub = "sub",
+        Mul = "mul",
+        UDiv = "udiv",
+        SDiv = "sdiv",
+        URem = "urem",
+        SRem = "srem",
+        And = "and",
+        Or = "or",
+        Xor = "xor",
+        Shl = "shl",
+        LShr = "lshr",
+        AShr = "ashr",
+    }
+}
+
+words! {
+    /// What an instruction computes from two floats.
+    Floating {
+        Add = "fadd",
+        Sub = "fsub",
+        Mul = "fmul",
+        Div = "fdiv",
+        Rem = "frem",
+    }
+}
+
+words! {
+    /// What an `icmp` asks.
+    Compare {
+        Eq = "eq",
+        Ne = "ne",
+        Ult = "ult",
+        Ule = "ule",
+        Ugt = "ugt",
+        Uge = "uge",
+        Slt = "slt",
+        Sle = "sle",
+        Sgt = "sgt",
+        Sge = "sge",
+    }
+}
+
+words! {
+    /// What an `fcmp` asks. LLVM has more, which `mir2llvm` never writes.
+    CompareFloats {
+        Equal = "oeq",
+        NotEqual = "une",
+        Less = "olt",
+        LessOrEqual = "ole",
+        Greater = "ogt",
+        GreaterOrEqual = "oge",
+        AnyNan = "uno",
+    }
+}
+
+words! {
+    /// How a value becomes one of another type.
+    Cast {
+        Trunc = "trunc",
+        ZExt = "zext",
+        SExt = "sext",
+        Bitcast = "bitcast",
+        PtrToInt = "ptrtoint",
+        PtrToAddr = "ptrtoaddr",
+        IntToPtr = "inttoptr",
+        SiToFp = "sitofp",
+        UiToFp = "uitofp",
+        FpToSi = "fptosi",
+        FpToUi = "fptoui",
+        FpExt = "fpext",
+        FpTrunc = "fptrunc",
+    }
+}
+
+words! {
+    /// What an `atomicrmw` does.
+    Update {
+        Exchange = "xchg",
+        Add = "add",
+        Sub = "sub",
+        And = "and",
+        Nand = "nand",
+        Or = "or",
+        Xor = "xor",
+        Min = "min",
+        Max = "max",
+        UMin = "umin",
+        UMax = "umax",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Instruction {
     /// The bytes and the alignment, and how many bits it is for if those are no bytes.
@@ -99,11 +226,12 @@ pub enum Instruction {
     },
     /// How many bytes each step is.
     Step(u64, Operand, Operand),
-    Binary(String, Flags, Ty, Operand, Operand),
-    Compare(String, Ty, Operand, Operand),
-    CompareFloats(String, Ty, Operand, Operand),
+    Binary(Integer, Flags, Ty, Operand, Operand),
+    BinaryFloats(Floating, Ty, Operand, Operand),
+    Compare(Compare, Ty, Operand, Operand),
+    CompareFloats(CompareFloats, Ty, Operand, Operand),
     Negate(Ty, Operand),
-    Cast(String, Flags, Typed, Ty),
+    Cast(Cast, Flags, Typed, Ty),
     Select(Typed, Typed, Typed),
     ExtractValue(Operand, usize),
     InsertValue(Ty, Operand, Typed, usize),
@@ -119,7 +247,7 @@ pub enum Instruction {
     },
     /// The empty assembly that hides a value from the optimizer.
     Hide(Operand),
-    Update(String, Operand, Typed, Order),
+    Update(Update, Operand, Typed, Order),
     CompareExchange(Operand, Typed, Typed, Order, Order),
     Fence(Order),
     Jump(String),
@@ -193,16 +321,17 @@ pub struct Module {
 }
 
 /// What the runtime has. Its attributes are assumed of it, so they have to be just these.
-const DECLARATIONS: [&str; 10] = [
-    r#"declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind("alloc,uninitialized,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
-    r#"declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind("alloc,zeroed,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
+const DECLARATIONS: [&str; 11] = [
+    "declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allocsize(0)",
+    "declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allocsize(0)",
     "declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind",
-    r#"declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind("free") "alloc-family"="mir2llvm""#,
+    "declare void @mir2llvm_deallocate(ptr, i64, i64) nounwind",
     "declare void @mir2llvm_abort() noreturn nounwind cold",
     "declare void @mir2llvm_holds(i1 zeroext) nounwind",
     "declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind",
     "declare void @mir2llvm_wake(ptr, i32) nounwind",
     "declare i64 @mir2llvm_write(i32, ptr, i64) nounwind",
+    "declare i32 @mir2llvm_compare_bytes(ptr, ptr, i64) nofree nounwind willreturn memory(argmem: read)",
     "declare i32 @memcmp(ptr, ptr, i64) nounwind",
 ];
 
@@ -514,8 +643,43 @@ impl Reader<'_> {
         is_it
     }
 
+    /// Two operands of one type, which is of floats or isn't, as the instruction asks.
+    fn pair(&mut self, word: &str, is_float: bool) -> Result<(Ty, Operand, Operand)> {
+        let ty = self.ty()?;
+        if ty.is_float() != is_float {
+            return Err(format!("no rule for `{word}` of {ty:?}"));
+        }
+        let a = self.operand(&ty)?;
+        self.wants(",")?;
+        let b = self.operand(&ty)?;
+        Ok((ty, a, b))
+    }
+
     fn instruction(&mut self) -> Result<Instruction> {
         let word = self.word()?;
+        if let Some(op) = Integer::of(&word) {
+            let flags = self.flags(match op {
+                Integer::Add | Integer::Sub | Integer::Mul => &["nuw", "nsw"],
+                Integer::UDiv | Integer::SDiv | Integer::LShr | Integer::AShr => &["exact"],
+                _ => &[],
+            });
+            let (ty, a, b) = self.pair(&word, false)?;
+            return Ok(Instruction::Binary(op, flags, ty, a, b));
+        }
+        if let Some(op) = Floating::of(&word) {
+            let (ty, a, b) = self.pair(&word, true)?;
+            return Ok(Instruction::BinaryFloats(op, ty, a, b));
+        }
+        if let Some(how) = Cast::of(&word) {
+            let flags = self.flags(match how {
+                Cast::Trunc => &["nuw", "nsw"],
+                Cast::ZExt => &["nneg"],
+                _ => &[],
+            });
+            let from = self.typed()?;
+            self.wants("to")?;
+            return Ok(Instruction::Cast(how, flags, from, self.ty()?));
+        }
         Ok(match word.as_str() {
             "alloca" => {
                 let ty = self.ty()?;
@@ -601,46 +765,22 @@ impl Reader<'_> {
                 self.wants("i64")?;
                 Instruction::Step(size, from, self.operand(&Ty::Int(64))?)
             }
-            "add" | "sub" | "mul" | "shl" | "udiv" | "sdiv" | "lshr" | "ashr" | "urem" | "srem"
-            | "and" | "or" | "xor" | "fadd" | "fsub" | "fmul" | "fdiv" | "frem" => {
-                let allowed: &[&str] = match word.as_str() {
-                    "add" | "sub" | "mul" => &["nuw", "nsw"],
-                    "udiv" | "sdiv" | "lshr" | "ashr" => &["exact"],
-                    _ => &[],
-                };
-                let flags = self.flags(allowed);
-                let ty = self.ty()?;
-                let a = self.operand(&ty)?;
-                self.wants(",")?;
-                let b = self.operand(&ty)?;
-                Instruction::Binary(word, flags, ty, a, b)
-            }
             "icmp" | "fcmp" => {
                 let how = self.word()?;
-                let ty = self.ty()?;
-                let a = self.operand(&ty)?;
-                self.wants(",")?;
-                let b = self.operand(&ty)?;
-                match word.as_str() {
-                    "icmp" => Instruction::Compare(how, ty, a, b),
-                    _ => Instruction::CompareFloats(how, ty, a, b),
+                let none = || format!("no rule for `{word} {how}`");
+                if word == "icmp" {
+                    let how = Compare::of(&how).ok_or_else(none)?;
+                    let (ty, a, b) = self.pair(&word, false)?;
+                    Instruction::Compare(how, ty, a, b)
+                } else {
+                    let how = CompareFloats::of(&how).ok_or_else(none)?;
+                    let (ty, a, b) = self.pair(&word, true)?;
+                    Instruction::CompareFloats(how, ty, a, b)
                 }
             }
             "fneg" => {
                 let (ty, a) = self.typed()?;
                 Instruction::Negate(ty, a)
-            }
-            "trunc" | "zext" | "sext" | "bitcast" | "ptrtoint" | "ptrtoaddr" | "inttoptr"
-            | "sitofp" | "uitofp" | "fptosi" | "fptoui" | "fpext" | "fptrunc" => {
-                let allowed: &[&str] = match word.as_str() {
-                    "trunc" => &["nuw", "nsw"],
-                    "zext" => &["nneg"],
-                    _ => &[],
-                };
-                let flags = self.flags(allowed);
-                let from = self.typed()?;
-                self.wants("to")?;
-                Instruction::Cast(word, flags, from, self.ty()?)
             }
             "select" => {
                 let condition = self.typed()?;
@@ -732,6 +872,8 @@ impl Reader<'_> {
             "call" => self.call()?,
             "atomicrmw" => {
                 let how = self.word()?;
+                let how =
+                    Update::of(&how).ok_or_else(|| format!("no rule for `atomicrmw {how}`"))?;
                 let to = self.pointer()?;
                 self.wants(",")?;
                 let value = self.typed()?;

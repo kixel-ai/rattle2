@@ -22,8 +22,7 @@ rbsp = { path = ".", features = ["sets"] }
 memchr = "2"
 moq_mux_core = { path = "../moq_mux_core" }
 record = { workspace = true }
-swole = "=0.2.0"
-
+swole = { workspace = true }
 [[bench]]
 name = "start_code"
 harness = false

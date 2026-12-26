@@ -31,7 +31,13 @@ pub fn measured(python: Python<'_>, object: &Object) -> Result<Owned, Raised>
     }
 {
     let length = PyBytes_Size(python, object).finish()?;
-    PyBytes_FromStringAndSize(python, &(length as u64).to_le_bytes())
+    // Exercise detaching around a calculation on our own data, then call Python again.
+    let bytes = cpython::detached(python, move ||
+        ensures { result ≡ little_endian 8 length }
+    {
+        (length as u64).to_le_bytes()
+    });
+    PyBytes_FromStringAndSize(python, &bytes)
 }
 
 /// Makes an object, looks at it through a borrow and gives it back. It has the right length, unless there was no memory for one.

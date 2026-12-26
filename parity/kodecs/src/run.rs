@@ -59,16 +59,24 @@ fn fuzz(target: &Target, count: u64) {
     println!("{}: {count} inputs agree: {kinds:#?}", target.name);
 }
 
-pub fn record(targets: &[Target], more: Vec<(&'static str, Vec<u8>)>) {
-    let print = |target: &Target, input: &[u8]| {
+/// Prints what kodecs answers to `more` and to random inputs. `record/choose.py` leaves out none of `more`, and none at all if
+/// `is_all_kept`.
+pub fn record(targets: &[Target], more: Vec<(&'static str, Vec<u8>)>, is_all_kept: bool) {
+    let print = |target: &Target, input: &[u8], is_kept: bool| {
         compare(target, input);
         let answer = (target.real)(input).map_or(0, |it| hash(&it));
         let hex: String = input.iter().map(|it| format!("{it:02x}")).collect();
-        println!("{} {hex} {answer}", target.name);
+        // Of the others, the function in Rattle answers another hash.
+        let function = match target.name {
+            it @ ("handshake" | "chunks" | "serializer") => format!("{it}_cases"),
+            it => it.to_string(),
+        };
+        let keep = if is_kept { " keep" } else { "" };
+        println!("{function} {hex} {answer}{keep}");
     };
     for (name, input) in more {
         let target = targets.iter().find(|it| it.name == name).expect("a target");
-        print(target, &input);
+        print(target, &input, true);
     }
     for target in targets.iter().filter(|it| it.recorded > 0) {
         let mut rng = StdRng::seed_from_u64(2);
@@ -82,7 +90,7 @@ pub fn record(targets: &[Target], more: Vec<(&'static str, Vec<u8>)>) {
             let count = kinds.entry(compare(target, &input)).or_default();
             if *count < target.recorded {
                 *count += 1;
-                print(target, &input);
+                print(target, &input, is_all_kept);
             }
         }
     }

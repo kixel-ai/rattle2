@@ -22,13 +22,13 @@ Rattle has more ways to wait and to share than our crates use. For each we asked
 
 **`Condvar::listen` doesn't say so.** We took the `notify_all` out of Rattle's own example of it, and that was still proven, though it then sleeps for ever. `Listener::wait` isn't total, and its contract says nothing about wakes.
 
-So [`sleepers.rt`](src/sleepers.rt) makes the wake a debt. The only way to a `Listener` is to set a mark under the lock. Whoever clears that mark gets a linear `Duty`, which only waking everyone uses up. Nothing ties that to the right `Condvar`, so a type may have only one. And [an invariant](src/bell.rt) lets nobody be marked asleep while there is something to hear.
+So `sleepers.rt` makes the wake a debt. The only way to a `Listener` is to set a mark under the lock. Whoever clears that mark gets a linear `Duty`, which only waking everyone uses up. Nothing ties that to the right `Condvar`, so a type may have only one. And an invariant lets nobody be marked asleep while there is something to hear.
 
 | Claim | How we know |
 |---|---|
 | **Whoever rings or closes the doorbell notifies all who were marked asleep**, and nobody unlocks it with a sleeper marked and something to hear | **Proven** of the MIR. Four broken versions are refused: one that doesn't notify, one that loses the mark, one that sleeps on news, and one that sleeps without a mark. That the notice goes to the `Condvar` they sleep on is only by reading: a `Doorbell` has one |
 | `raise`, `close` and `try_next` end, and nothing panics or deadlocks | **Proven**, if the caller holds no other lock with a level |
-| A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by [threads that take turns](../../generated/doorbell/tests/threads.rs), natively and in ThreadSanitizer, AddressSanitizer and Miri. A lost wake would hang them |
+| A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by threads that take turns, natively and in ThreadSanitizer, AddressSanitizer and Miri. A lost wake would hang them |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs. |
 | In `reply`, both who wait for an answer are woken, find that there is one, and end | **Proven**, as its `main` is total. Four broken versions are refused, one of which loses the promise |
 | It is the right answer | **Tested** only |
@@ -71,4 +71,4 @@ Each has the loop around it. How often the kernel is asked depends on timing, an
 | Raw `#[thread_local] static` | **No** | No faster than a field of the thread's owner, and each use needs a proof by hand | Translates |
 | `std::thread_local!` and `ThreadLocal<T>` | **No** | Slower than a field, and what each worker keeps already has an owner. No crate of ours has a use for an order of drops | Only if the value has no drop, or in a whole program |
 
-**The translator had a gap here.** If a thread of Rust's calls a crate that keeps a value with a drop in a `std::thread_local!`, that drop never runs, as only a whole program or a thread of Rattle's runs them. `mir2rs` now [refuses such a crate](../../mir2rs/tests/refuse.rs). We have none.
+**The translator had a gap here.** If a thread of Rust's calls a crate that keeps a value with a drop in a `std::thread_local!`, that drop never runs, as only a whole program or a thread of Rattle's runs them. `mir2rs` now refuses such a crate. We have none.

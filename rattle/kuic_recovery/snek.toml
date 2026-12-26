@@ -1,6 +1,7 @@
 deps = [
   "kio",
   "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_ack",
   "kuic_frame",
@@ -14,7 +15,6 @@ deps = [
   "kuic_probe",
   "kuic_spaces",
   "kuic_paths",
-  "kuic_seal",
   "kuic_keys",
 ]
 
@@ -74,5 +74,5 @@ ported = [
   "moq.quic-recovery",
   "moq.quic-wire",
 ]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 2000000

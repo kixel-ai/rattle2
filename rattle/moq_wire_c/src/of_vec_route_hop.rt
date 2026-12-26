@@ -1,0 +1,156 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_Vec_RouteHop_free(c_self: Option<moq_wire_Vec_RouteHop>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_Vec_RouteHop { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_as_ref(c_self: Option<&moq_wire_Vec_RouteHop>, c_status: Option<&mut i32>) -> moq_wire_Vec_RouteHop_ref
+    requires { ⊤ }
+    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+{
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Vec_RouteHop_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    moq_wire_Vec_RouteHop_ref { lent }
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_new(c_room: usize) -> Option<moq_wire_Vec_RouteHop>
+    requires { ⊤ }
+{
+    let given = std::vec::Vec::with_capacity(c_room);
+    Some(moq_wire_Vec_RouteHop { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_push(c_self: Option<&moq_wire_Vec_RouteHop>, c_item: moq_wire_RouteHop, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().push(lift_moq_wire_RouteHop(c_item));
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_pop(c_self: Option<&moq_wire_Vec_RouteHop>, c_status: Option<&mut i32>) -> moq_wire_option_RouteHop
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_RouteHop::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().pop();
+    call::put_back(own);
+    lower_moq_wire_option_RouteHop(given)
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_get(c_self: moq_wire_Vec_RouteHop_ref, c_index: usize, c_status: Option<&mut i32>) -> moq_wire_RouteHop
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ ⊤ ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_RouteHop { node: moq_wire_NodeName { relay: 0, marked: false }, session: 0 };
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get().get(c_index) { None => missing(), Some(it) => it.clone() };
+    own.end();
+    lower_moq_wire_RouteHop(given)
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_clone(c_self: moq_wire_Vec_RouteHop_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Vec_RouteHop>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().to_vec();
+    own.end();
+    Some(moq_wire_Vec_RouteHop { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_eq(c_self: moq_wire_Vec_RouteHop_ref, c_other: moq_wire_Vec_RouteHop_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_Vec_RouteHop_hash(c_self: moq_wire_Vec_RouteHop_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(&own.get());
+    own.end();
+    given
+}
+

@@ -21,12 +21,12 @@ for frame in rattle_mux::fmp4::frames(&fragment, None, track)? { /* its payload,
 | A time in another scale is the nearest tick, or `None` if 64 bits don't hold it. A `trun` duration is exact, or an error | **Proven** |
 | A shift between clocks rounds down, so all tracks of one scale move alike. An edit list moves each sample by the same | **Proven** |
 | The first start code is the first `0 0 1` | **Proven** |
-| The offsets that [`whole.rt`](src/whole.rt) gives [other languages](../../docs/rust2.md#other-languages) are inside the buffer. Units are in order, and no two units or samples share a byte | **Proven** |
+| The offsets that `whole.rt` gives [other languages](../../docs/rust2.md#other-languages) are inside the buffer. Units are in order, and no two units or samples share a byte | **Proven** |
 | What the units, boxes and samples say, such as which one is a keyframe | **Tested**. No contract speaks of it |
 | All of it does the same as moq-mux | **Tested** by [`just parity moq_mux_core`](../../parity/mux/src): 4 million random inputs of each of four kinds, 780,000 of them fragments that are good. Private parts too, in a copy of moq-mux that has our tests in it |
 | `rattle-mux`, and the translation to Rust | **Tested** only |
 
-**The Rust is tested** on [1,180 recorded inputs](moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. TypeScript and Python [give the same too](../../docs/rust2.md#other-languages).
+**The Rust is tested** on 1,180 recorded inputs: it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. TypeScript and Python [give the same too](../../docs/rust2.md#other-languages).
 
 A few things differ from moq-mux:
 

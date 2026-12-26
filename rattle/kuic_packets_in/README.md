@@ -24,14 +24,14 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 | | |
 |---|---|
 | **No panic, overflow or index out of bounds** (`#![never_panics]`) on any bytes at all, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller and cipher that do so | **Proven** |
-| **What no key opens changes nothing but the count for the integrity limit** ([`Judged`](specs/Open.antt)). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
-| **No packet number is taken twice** ([`at_most_once`](lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`, and [no call of a connection](../kuic_conn/README.md#quic-connection) forgets one |
-| **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes ([`Kept`](src/kept.rt)). One that is kept comes back as it was, and in order | **Proven** |
-| **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** ([`in_handshake`](specs/Frames.antt), [`may_send`](specs/Frames.antt)), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
-| **A datagram counts once,** and to an address that isn't validated only if it came from there ([`Credit::count`](src/datagram.rt)) | **Proven** |
-| **A packet is acknowledged only once all its frames were read,** and then it waits for its ACK. If it asks for one, that is due at once in the handshake or after a CE mark, and else a timer runs. If it doesn't, no ACK is due, so ACKs aren't answered with ACKs ([`Hears`](specs/Numbers.antt)). It can only go unacknowledged if 64 ranges of later packets are | **Proven**, up to the queue of ACKs. That [`transmit`](../kuic_packets_out/README.md#quic-sending) sends them in time is tested |
+| **What no key opens changes nothing but the count for the integrity limit** (`Judged`). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
+| **No packet number is taken twice** (`at_most_once`), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`, and [no call of a connection](../kuic_conn/README.md#quic-connection) forgets one |
+| **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes (`Kept`). One that is kept comes back as it was, and in order | **Proven** |
+| **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** (`in_handshake`, `may_send`), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
+| **A datagram counts once,** and to an address that isn't validated only if it came from there (`Credit::count`) | **Proven** |
+| **A packet is acknowledged only once all its frames were read,** and then it waits for its ACK. If it asks for one, that is due at once in the handshake or after a CE mark, and else a timer runs. If it doesn't, no ACK is due, so ACKs aren't answered with ACKs (`Hears`). It can only go unacknowledged if 64 ranges of later packets are | **Proven**, up to the queue of ACKs. That [`transmit`](../kuic_packets_out/README.md#quic-sending) sends them in time is tested |
 | During the handshake, and from a peer that may not move, only packets from the path's address are read. No 1-RTT packet is before the handshake ended (RFC 9001, section 5.7). A server's Initials all need the token of the first. Packets without protection go only to a client in its handshake, as `Plain`, and change nothing | **Proven** |
-| Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by [`just kuic-packets`](../kuic_packets.sh) on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads [made-up packets](../kuic_packets_script/expected.txt), with each frame at each level, that we checked one by one |
+| Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by `just kuic-packets` on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads made-up packets, with each frame at each level, that we checked one by one |
 | The header is read right, and a key opens only what the peer sealed | [As for the wire](../kuic_wire/README.md#quic-wire), and trusted to the crypto provider |
 | It does what `kuic` does with the same packets, and so does the Rust that we translate it to | **Tested**, as part of [the connection](../kuic_connection/README.md#a-connection-for-rust) |
 
@@ -45,9 +45,9 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 | 1-RTT packets before the handshake ended | 16 copies, only of what the peer's key opened. **Proven** |
 | Many tiny frames | Each takes at least a byte, which is **proven**, and a run of PADDING is one |
 | ACK ranges without end | At least 2 bytes each, read once as an iterator. Of the peer's packets we keep 64 ranges, and none is kept of its ACK here. **Proven** for the 64 |
-| Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. [`take_size`](src/packet.rt) gives them once |
+| Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. `take_size` gives them once |
 
-**It differs from `kuic`,** and [a test for each](../../generated/kuic_connection/tests/endpoints/differences.rs) shows how:
+**It differs from `kuic`,** and a test for each shows how:
 
 - **A server compares an Initial's token before it decrypts it,** and before the packet's number is taken.
 - **A datagram counts to its address after its packets were read,** and not before, so one that moves the path counts there.

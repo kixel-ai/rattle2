@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# run.sh OUT: in the Swift shell, or with Apple's compiler on macOS.
+set -euo pipefail
+out=$1
+flags=(-parse-as-library -swift-version 6 -warnings-as-errors -enable-experimental-feature Lifetimes)
+if [ "$(uname)" = Darwin ]; then
+	# Array.span in the client needs macOS 26. The bindings only need buffer.span.
+	target="$(uname -m)-apple-macosx26.0"
+	# Apple Swift has its own sanitizer runtime and no LeakSanitizer.
+	unset ASAN_OPTIONS
+	# Nix's apple-sdk sets these to an SDK without Swift. Use Apple's compiler
+	# with its own SDK selection, while leaving the shell environment unchanged.
+	swiftc() { env -u DEVELOPER_DIR -u SDKROOT /usr/bin/swiftc "$@"; }
+	libraries=$out/plain
+	extension=dylib
+else
+	libraries=$out/lib
+	extension=so
+fi
+
+link=(-Xlinker -rpath -Xlinker "$libraries")
+if [ "$extension" = so ]; then link+=(-Xlinker -z -Xlinker separate-code); fi
+
+for name in slab moq_wire; do
+	dir=$out/$name-swift
+	source=$dir/swift/$name.swift
+	if [ "$(uname)" = Darwin ]; then
+		swiftc "${flags[@]}" -target "$(uname -m)-apple-macosx12.3" -I "$dir/swift" -typecheck "$source"
+	fi
+	for mode in address thread; do
+		if [ "$mode" = thread ]; then
+			[ "$name" = slab ] || continue
+			lib=$out/plain-slab/libslab_c.a
+		else
+			lib=$libraries/lib${name}_c.$extension
+		fi
+		args=("${flags[@]}" "-sanitize=$mode" -I "$dir/swift")
+		if [ "$extension" = dylib ]; then args+=(-target "$target"); fi
+		swiftc "${args[@]}" -module-name Bindings -emit-module -emit-module-path "$dir/Bindings.swiftmodule" -c "$source" -o "$dir/binding.o"
+		client() {
+			swiftc "${args[@]}" -I "$dir" "$1" "$dir/binding.o" "$lib" "${link[@]}" -o "$dir/client"
+			"$dir/client"
+		}
+		if [ "$mode" = address ]; then client "$dir/replay.swift"; fi
+		if [ "$name" = slab ]; then client snek-ffi/swift/handles.swift; fi
+	done
+done

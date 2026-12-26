@@ -1,6 +1,6 @@
 //! Reads a proven crate, and writes its module. The `[rs]` in a crate's `snek.toml` says what a host gets of it.
 
-use crate::describe::{Describer, Description};
+use crate::describe::{Describer, Description, borrowed};
 use crate::emit::Emitter;
 use crate::host::{self, Entry, Shared};
 use crate::ir;
@@ -10,9 +10,9 @@ use rattle_ir::pkg::Package;
 use rattle_ir::proof::{self, read};
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Program;
-use rattle_ir::typed::instead;
-use rattle_ir::typed::written::{check, whole};
 use rattle_ir::types::{Result, Types};
+use rattle_ir::written::{check, id_of, whole};
+use rattle_typed::instead;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -29,8 +29,7 @@ struct Rs {
     exports: Vec<String>,
 }
 
-/// The exports of a crate that has no `[rs]`, as one that is only a test of `mir2js`. Those have names here that this crate gives
-/// them too.
+/// Exports of a web test crate without an `[rs]` section.
 #[derive(Debug, Default, Deserialize)]
 struct Js {
     #[serde(default)]
@@ -59,11 +58,20 @@ impl Source {
             (None, Some(js)) if !js.exports.is_empty() => js.exports.into_keys().collect(),
             _ => return Err(failed("it has no exports in an [rs] or a [js]".into())),
         };
+        let name = name.ok_or("a crate's folder has no name")?;
         Ok(Source {
-            name: name.ok_or("a crate's folder has no name")?.into(),
+            name: name.into(),
             exports,
             package: proof::package(folder)?,
         })
+    }
+
+    /// The paths a web package exposes, including the facade path of re-exports.
+    pub fn public_exports(&self) -> Vec<String> {
+        self.exports
+            .iter()
+            .map(|it| public_path(&self.name, it).unwrap_or_else(|| it.clone()))
+            .collect()
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
@@ -84,8 +92,21 @@ impl Source {
             &paths,
             options,
             Some((&self.package.interface, is_described)),
+            false,
+            &BTreeMap::new(),
         )
     }
+}
+
+/// Return the public facade path for an export from another crate.
+fn public_path(name: &str, path: &str) -> Option<String> {
+    // `slab` historically exposed these dependency items under its own facade path.
+    // Keep that one established WebAssembly API while leaving other cross-crate exports
+    // at their MIR paths.
+    (name == "slab")
+        .then(|| path.strip_prefix("slab_store::store::"))
+        .flatten()
+        .map(|rest| format!("slab::store::{rest}"))
 }
 
 /// How to write a module.
@@ -128,7 +149,7 @@ pub fn describe(source: &Source, options: Options) -> Result<(Vec<u8>, String)> 
 
 /// Translates the functions at these paths. Tests want this, for MIR of their own.
 pub fn translate(program: &Program, entries: &[&str], options: Options) -> Result<Vec<u8>> {
-    on_a_deep_stack(|| Ok(module_of(program, entries, options, None)?.0))
+    on_a_deep_stack(|| Ok(module_of(program, entries, options, None, false, &BTreeMap::new())?.0))
 }
 
 /// The owner of the function at a path, if it is a method, and its name.
@@ -172,9 +193,12 @@ fn module_of(
     paths: &[&str],
     options: Options,
     interface: Option<(&Interface, bool)>,
+    web: bool,
+    aliases: &BTreeMap<String, String>,
 ) -> Result<(Vec<u8>, Description)> {
     let mut types = Types::new(program);
     let mut emitter = Emitter::new(&mut types, !options.is_pure, options.is_optimized);
+    emitter.host_memory = web;
     let mut shared = Shared::default();
     let mut entries = Vec::new();
     for path in paths {
@@ -206,7 +230,15 @@ fn module_of(
         }
         entries.push(Entry {
             path: path.to_string(),
-            name: name_of(path),
+            name: if web {
+                aliases
+                    .get(*path)
+                    .map(String::as_str)
+                    .unwrap_or(path)
+                    .to_string()
+            } else {
+                name_of(path)
+            },
             parameters,
             result,
             vars,
@@ -215,10 +247,55 @@ fn module_of(
     }
     let mut known = HashMap::new();
     for it in &entries {
-        it.lend(&mut emitter)?;
+        if web {
+            // The only pointers into host memory are slices lent directly for one call.
+            // Anything a handle can keep (including a borrowed result) stays on the GC heap.
+            for (i, vars) in it.vars.iter().enumerate() {
+                let surface = &it.surfaces[i];
+                if i < it.parameters.len() {
+                    if let Surface::Reference {
+                        target,
+                        is_mut: false,
+                        ..
+                    } = surface
+                    {
+                        let target = id_of(emitter.types, target)?;
+                        if emitter.can_change(target) {
+                            return Err(format!(
+                                "in {}: no web binding for shared reference to `{}` that can change",
+                                it.path,
+                                surface.rust()
+                            ));
+                        }
+                    }
+                    web_argument(surface).map_err(|err| format!("in {}: {err}", it.path))?;
+                } else if borrowed_list(surface) {
+                    return Err(format!(
+                        "in {}: no web binding for a returned container of borrowed slices",
+                        it.path
+                    ));
+                } else if surface.has_reference() {
+                    return Err(format!(
+                        "in {}: no web binding for a returned reference",
+                        it.path
+                    ));
+                }
+                let direct = i < it.parameters.len()
+                    && matches!(&it.surfaces[i], Surface::Slice { .. } | Surface::Str { .. })
+                    && host::lent(&mut emitter, it.parameters[i])?.is_some();
+                if !direct {
+                    for &var in vars {
+                        emitter.is_on(var, crate::shape::Unit::Collected)?;
+                    }
+                }
+            }
+        }
         for (&ty, vars) in it.parameters.iter().chain([&it.result]).zip(&it.vars) {
             emitter.lead_by_type(ty, vars, &mut known)?;
         }
+    }
+    for it in &entries {
+        it.lend(&mut emitter)?;
     }
     emitter.vars.settle();
     let mut functions = Vec::new();
@@ -254,6 +331,91 @@ fn module_of(
         description = describer.description;
     }
     emitter.functions.iter_mut().for_each(ir::tidy);
+    if web && !emitter.data.is_empty() {
+        return Err("a static would be writable through the host's linear memory".into());
+    }
     let module = module::write(emitter, &exports, options.has_names)?;
     Ok((module, description))
+}
+
+// A list whose elements borrow can retain a pointer into a directly lent region.
+fn borrowed_list(surface: &Surface) -> bool {
+    match surface {
+        Surface::Vec(element) | Surface::Slice { element, .. } => {
+            borrowed(element) || borrowed_list(element)
+        }
+        _ => surface.parts().into_iter().any(borrowed_list),
+    }
+}
+
+// A mutable object may not store a reference to another argument. The binding does
+// not track such changes of lifetime inside an existing handle.
+fn web_argument(surface: &Surface) -> Result<()> {
+    let supported = match surface {
+        Surface::Reference { target, .. } => !crate::describe::borrowed(target),
+        Surface::Slice {
+            element, is_mut, ..
+        } => match &**element {
+            Surface::Scalar(name) => name == "u8",
+            Surface::Named { .. } => !is_mut,
+            _ if borrowed(element) => false,
+            _ => false,
+        },
+        Surface::Vec(element) if borrowed(element) => false,
+        _ => {
+            for part in surface.parts() {
+                web_argument(part)?;
+            }
+            !surface.has_reference()
+        }
+    };
+    if !supported {
+        return Err(format!("no web binding for `{}`", surface.rust()));
+    }
+    Ok(())
+}
+
+/// Link before inference, so shared values have one representation and one heap. A module's
+/// export names are full paths, since different crates routinely export e.g. `read`.
+pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, Description)> {
+    on_a_deep_stack(move || {
+        for source in &sources {
+            if !Types::new(&source.package.program).has_own_heap() {
+                return Err(format!("{} has its own allocator", source.name));
+            }
+        }
+        let mut all_aliases = BTreeMap::new();
+        let mut programs = sources.into_iter();
+        let mut all = programs.next().ok_or("no crate for the web package")?;
+        for export in &all.exports {
+            if let Some(public) = public_path(&all.name, export) {
+                all_aliases.insert(export.clone(), public);
+            }
+        }
+        for source in programs {
+            all.package.program.join(source.package.program)?;
+            all.package.interface.join(source.package.interface)?;
+            for export in &source.exports {
+                if let Some(public) = public_path(&source.name, export) {
+                    all_aliases.insert(export.clone(), public);
+                }
+            }
+            all.exports.extend(source.exports);
+        }
+        all.exports.sort();
+        all.exports.dedup();
+        let paths: Vec<_> = all.exports.iter().map(String::as_str).collect();
+        let options = Options {
+            is_optimized: true,
+            ..Options::default()
+        };
+        module_of(
+            &all.program()?,
+            &paths,
+            options,
+            Some((&all.package.interface, true)),
+            true,
+            &all_aliases,
+        )
+    })
 }

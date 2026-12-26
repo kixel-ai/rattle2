@@ -59,6 +59,7 @@ fn constructs_without_a_rule() {
         "_2 = intrinsic atomic_load.acquire_release<u32>(_1)",
         "_7 = intrinsic atomic_store.seq_cst<u32>(_1, _2)",
         "_2 = intrinsic swap.acquire_release<u32>(_1, _2)",
+        "_2 = intrinsic compare_exchange.seq_cst<u32>(_1, _2, _2)",
         "_2 = intrinsic fetch.add.wrapping.acquire_release<u32>(_1, _2)",
     ] {
         if let Err(error) = translate(it) {
@@ -109,10 +110,6 @@ fn constructs_without_a_rule() {
         ),
         ("_7 = intrinsic wait(_1, _2)", "the intrinsic `Wait`"),
         ("_7 = intrinsic wake(_1)", "the intrinsic `Wake`"),
-        (
-            "_2 = intrinsic compare_exchange.seq_cst<u32>(_1, _2, _2)",
-            "`CompareExchange",
-        ),
         ("_7 = intrinsic spin_loop()", "the intrinsic `SpinLoop`"),
         // Foreign code has only a number from `mirtext`.
         ("_0 = call #7d1(_0)", "a call of foreign code"),
@@ -267,15 +264,6 @@ fn a_hash_map() {
     assert!(error.contains("a pointer leads to two types"), "{error}");
 }
 
-/// An `Arc` that may be the only owner of its value takes an atomic operation that one thread would have no use for.
-#[test]
-fn a_change_of_a_shared_value() {
-    let mut own = Source::read(&run::source("collections")).expect("its proof");
-    own.exports = vec!["collections::shared::owners".into()];
-    let error = mir2wasmgc::generate(&own, Options::default()).expect_err("an `Arc::get_mut`");
-    assert!(error.contains("the intrinsic `CompareExchange"), "{error}");
-}
-
 /// Only Rattle's own heap has the garbage collector in its place.
 #[test]
 fn an_allocator_of_its_own() {
@@ -296,6 +284,37 @@ fn export(mir: &str, interface: &str) -> Result<(), String> {
         exports: vec!["c::f".into()],
     };
     mir2wasmgc::generate(&own, Options::default()).map(|_| ())
+}
+
+/// `instead.mir` has functions in place of some of Rattle's, and was written for just those.
+#[test]
+fn another_version_of_what_ours_stands_for() {
+    let interface = "public_fn c::f {\nparameter x \"u32\"\nresult \"u32\"\n}\n";
+    let of_block = "std::collections::btree_map::block::impl-Block-K-V::";
+    for (item, path) in [
+        (
+            "fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit { return 0:unit }".into(),
+            "core::mem::swap",
+        ),
+        // One that nothing here knows of may look into a block.
+        (
+            format!("fn \"{of_block}look\"() -> unit {{ return 0:unit }}"),
+            "look",
+        ),
+        (
+            "type std::collections::btree_map::block::Block<t0, t1> { variant(non_null, usize) }"
+                .into(),
+            "Block",
+        ),
+    ] {
+        let mir = format!("fn c::f(_0: u32) -> u32 {{ return _0 }}\n{item}");
+        let error = export(&mir, interface).expect_err(path);
+        let is_named = error.contains(&format!("{path} is "));
+        assert!(
+            is_named && error.contains("`instead.mir` isn't written for"),
+            "{error}"
+        );
+    }
 }
 
 #[test]

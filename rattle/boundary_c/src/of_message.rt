@@ -1,0 +1,266 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Message_free(c_self: Option<boundary_Message>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Message { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn boundary_Message_into_parts(c_self: Option<&boundary_Message>, c_out0: &mut Slot<Option<boundary_String>>, c_out1: &mut Slot<Option<boundary_Bytes>>, c_out2: &mut Slot<Option<boundary_Kind>>, c_status: Option<&mut i32>)
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = boundary::values::Message::into_parts(own);
+    let (r0, r1, r2,) = given;
+            c_out0.put(Some(boundary_String { handle: call::handle(r0) }));
+            c_out1.put(Some(boundary_Bytes { handle: call::handle(r1) }));
+            c_out2.put(Some(boundary_Kind { handle: call::handle(r2) }));
+}
+
+pub unsafe fn boundary_Message_new(c_name: boundary_String_ref, c_key: boundary_array_u8_4, c_status: Option<&mut i32>) -> Option<boundary_Message>
+    requires { ⊤ }
+{
+    if c_name.lent.is_none() { missing() }
+    let a0 = match c_name.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::Message::new(a0.get(), lift_boundary_array_u8_4(c_key));
+    a0.end();
+    Some(boundary_Message { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Message_number(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = boundary::values::Message::number(own.get());
+    own.end();
+    given
+}
+
+pub unsafe fn boundary_Message_push(c_self: Option<&boundary_Message>, c_byte: u8, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = boundary::values::Message::push(own.get_mut(), c_byte);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn boundary_Message_from_fields(c_name: Option<&boundary_String>, c_key: boundary_array_u8_4, c_body: Option<&boundary_Bytes>, c_samples: Option<&boundary_Vec_Sample>, c_kind: Option<&boundary_Kind>, c_route: boundary_option_tuple_u16_Column, c_status: Option<&mut i32>) -> Option<boundary_Message>
+    requires { ⊤ }
+{
+    let a0 = match c_name { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a2 = match c_body { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a3 = match c_samples { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a2.undo();
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a4 = match c_kind { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a3.undo();
+            a2.undo();
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let a2 = a2.into_value();
+    let a3 = a3.into_value();
+    let a4 = a4.into_value();
+    let given = boundary::values::Message { name: a0, key: lift_boundary_array_u8_4(c_key), body: a2, samples: a3, kind: a4, route: lift_boundary_option_tuple_u16_Column(c_route) };
+    Some(boundary_Message { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Message_get_name(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_String_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend_text(move |it| it.name.as_str()) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_String_ref { lent: lent }
+}
+
+pub unsafe fn boundary_Message_get_key(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_array_u8_4
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_array_u8_4 { items: [0, 0, 0, 0] };
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().key.clone();
+    own.end();
+    lower_boundary_array_u8_4(given)
+}
+
+pub unsafe fn boundary_Message_get_body(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_Bytes_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.body.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn boundary_Message_get_samples(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_Vec_Sample_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.samples.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Vec_Sample_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Vec_Sample_ref { lent: lent }
+}
+
+pub unsafe fn boundary_Message_get_kind(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_Kind_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.kind)) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Kind_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Kind_ref { lent: lent.near() }
+}
+
+pub unsafe fn boundary_Message_get_route(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> boundary_option_tuple_u16_Column
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_option_tuple_u16_Column::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().route.clone();
+    own.end();
+    lower_boundary_option_tuple_u16_Column(given)
+}
+
+pub unsafe fn boundary_Message_into_fields(c_self: Option<&boundary_Message>, c_out0: &mut Slot<Option<boundary_String>>, c_out1: &mut Slot<boundary_array_u8_4>, c_out2: &mut Slot<Option<boundary_Bytes>>, c_out3: &mut Slot<Option<boundary_Vec_Sample>>, c_out4: &mut Slot<Option<boundary_Kind>>, c_out5: &mut Slot<boundary_option_tuple_u16_Column>, c_status: Option<&mut i32>)
+    requires { c_out5.old ≡ None }
+    requires { c_out4.old ≡ None }
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let boundary::values::Message { name: f0, key: f1, body: f2, samples: f3, kind: f4, route: f5 } = own; (f0, f1, f2, f3, f4, f5,) };
+    let (r0, r1, r2, r3, r4, r5,) = given;
+            c_out0.put(Some(boundary_String { handle: call::handle(r0) }));
+            c_out1.put(lower_boundary_array_u8_4(r1));
+            c_out2.put(Some(boundary_Bytes { handle: call::handle(r2) }));
+            c_out3.put(Some(boundary_Vec_Sample { handle: call::handle(r3) }));
+            c_out4.put(Some(boundary_Kind { handle: call::handle(r4) }));
+            c_out5.put(lower_boundary_option_tuple_u16_Column(r5));
+}
+
+pub unsafe fn boundary_Message_clone(c_self: &mut boundary_Message_ref, c_status: Option<&mut i32>) -> Option<boundary_Message>
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(boundary_Message { handle: call::handle(given) })
+}
+

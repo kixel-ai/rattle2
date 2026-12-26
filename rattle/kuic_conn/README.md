@@ -6,7 +6,7 @@
 | [A QUIC connection](#quic-connection) on one path, from the handshake to its close, never panics whatever comes, stays closed once it is, sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. Two of them finish a handshake and deliver their streams over a bad network in [a script](#quic-connection), but nothing compares them with `kuic` yet |
 <!-- /proven -->
 
-Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for [several paths](../../quest/m10/kuic-connection.md), and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for several paths, and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
 
 | Crate | Holds |
 |---|---|
@@ -33,15 +33,15 @@ while let Some(event) = it.next_event() { act(event) }
 | | |
 |---|---|
 | **No panic, overflow or index out of bounds** (`#![never_panics]`) on any datagram, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any TLS session, cipher, congestion controller, and source of tokens and random numbers that do so | **Proven** |
-| **A closed connection stays closed,** for the first reason. No call forgets a number of the peer's that came, so with [`at_most_once`](../kuic_packets_in/lemmas/Once.antt) it acts on no packet twice ([`Lasts`](../kuic_core/specs/Calls.antt)) | **Proven** for each call |
-| **Between any two calls** ([`Core`](../kuic_core/src/core.rt)), the timer of loss detection is as RFC 9002 has it, no key sealed a number that the path is still to send, and none of those is in flight | **Proven** as invariants |
-| **All that the path ever sent has a history** ([`history`](../kuic_core/lemmas/Once.antt)): no number was sent twice, and each packet left flight once or is still in it | **Proven** |
-| **Only a packet with a new number, that a key opened, puts off the end of an idle connection,** or makes a closed one answer. The one Retry that a client takes also puts it off ([`Heard`](specs/Steps.antt)) | **Proven** for each datagram |
-| **Packets that no key protects** can end the handshake of a client that heard nothing of its server yet, with a Version Negotiation, or start it again, with a Retry. After that they change nothing ([`plain`](src/shake.rt), [`Refuses` and `Retries`](../kuic_handshake/specs/Plain.antt)) | **Proven**, up to who sent them, which nobody can tell |
-| **What may end it:** a packet that a key opened ends it only by a fault, or by the peer's own close, and one that is dropped never does ([`Ends`](specs/Steps.antt)) | **Proven** |
+| **A closed connection stays closed,** for the first reason. No call forgets a number of the peer's that came, so with `at_most_once` it acts on no packet twice (`Lasts`) | **Proven** for each call |
+| **Between any two calls** (`Core`), the timer of loss detection is as RFC 9002 has it, no key sealed a number that the path is still to send, and none of those is in flight | **Proven** as invariants |
+| **All that the path ever sent has a history** (`history`): no number was sent twice, and each packet left flight once or is still in it | **Proven** |
+| **Only a packet with a new number, that a key opened, puts off the end of an idle connection,** or makes a closed one answer. The one Retry that a client takes also puts it off (`Heard`) | **Proven** for each datagram |
+| **Packets that no key protects** can end the handshake of a client that heard nothing of its server yet, with a Version Negotiation, or start it again, with a Retry. After that they change nothing (`plain`, `Refuses` and `Retries`) | **Proven**, up to who sent them, which nobody can tell |
+| **What may end it:** a packet that a key opened ends it only by a fault, or by the peer's own close, and one that is dropped never does (`Ends`) | **Proven** |
 | **`next_timeout` is the first of all deadlines,** and `on_timeout` leaves none of the connection's own end due. That the streams name their deadline right isn't stated | **Proven** |
-| **A closed connection that owes no close sends nothing.** It answers the 1st, 2nd, 4th, 8th packet and so on ([`Answers`](../kuic_life/src/answers.rt)) | **Proven** |
-| Two of them finish a handshake, move, change keys and IDs, deliver every byte of their streams, and close, over a network that loses, repeats, reorders and damages datagrams, while a stranger sends too | **Tested** by [`just kuic-packets`](../kuic_packets.sh) with toy keys and a toy TLS, on 6,000 random pairs in an unproved build, and on fewer in Rattle's interpreter. [Scenes](../kuic_packets_script/src/lives.rt) that we read one by one show the Retry, the Version Negotiation, the timeouts, the close and the reset |
+| **A closed connection that owes no close sends nothing.** It answers the 1st, 2nd, 4th, 8th packet and so on (`Answers`) | **Proven** |
+| Two of them finish a handshake, move, change keys and IDs, deliver every byte of their streams, and close, over a network that loses, repeats, reorders and damages datagrams, while a stranger sends too | **Tested** by `just kuic-packets` with toy keys and a toy TLS, on 6,000 random pairs in an unproved build, and on fewer in Rattle's interpreter. Scenes that we read one by one show the Retry, the Version Negotiation, the timeouts, the close and the reset |
 | It gets on: a frame does what it says, an ACK or a handshake message goes out in time, and a lost packet is sent again | No contract says so. The same script **tests** it |
 | It works with a real TLS, does what `kuic` does, and gets every byte across whatever is lost | **Tested** on the Rust that we translate it to, [in detail](../kuic_connection/README.md#a-connection-for-rust) |
 

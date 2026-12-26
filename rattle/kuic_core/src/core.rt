@@ -2,25 +2,32 @@
 
 use kio::clock::Instant;
 use kongest::{Controller, Init};
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
+use kuic_frame::Datagram;
 use kuic_keys::{Keyring, OpenKey};
 use kuic_life::{Due, Life, Lost};
-use kuic_loss::{Context, Shared, arm, check_ack_frequency, on_timeout, probe_timeout};
+use kuic_loss::{Context, Role, Shared, arm, check_ack_frequency, on_timeout, probe_timeout};
 use kuic_numbers::Random;
+use kuic_fields::PathId;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::Kept;
 use kuic_paths::{Path, PathData};
 use kuic_route::moves::Controllers;
-use kuic_route::{Around, Ids, Route};
+use kuic_route::{Around, Ids, Route, Silence};
+use kuic_settings::Config;
+use kuic_timing::ack_frequency::Limits;
 use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
+
+use crate::all::{stop, stop_all};
+use crate::ledger::Ledger;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
 ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, is_silence, waiting };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
 ghost { from Rattle.kuic_timing.specs use IsFirst, at, earlier, owes_close, path_timer, rank };
-ghost { from native.List use set };
+ghost { from native.List use get_elem?, set };
 
 #[keyed_by(HeaderKey, PacketKey)]
 pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
@@ -30,24 +37,37 @@ pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
     /// The handshake is confirmed, and its keys are gone (RFC 9001, section 4.1.2).
     pub(crate) confirmed: bool,
     pub(crate) life: Life,
+    /// The path in use, which all calls but those of [`paths`](crate::paths) are about.
     pub(crate) route: Route<C>,
+    /// The other paths, if there may be several.
+    pub(crate) others: Vec<Route<C>>,
+    /// The path that has the connection's data. Any other sends only frames of its own.
+    pub(crate) carrier: PathId,
+    pub(crate) ledger: Ledger,
     pub(crate) ring: Keyring<H, S, O>,
     pub(crate) kept: Kept,
     /// When more of the handshake last went out before a probe timeout.
     pub(crate) recovered: Option<Instant>,
     ghost timed: { specs.Timed route.path },
-    ghost watched: { specs.Watched life.state.phase confirmed route.path },
+    ghost watched: { specs.Watched life.state.phase confirmed (specs.is_left route.abandoned) route.path },
     ghost fresh: { specs.Fresh route.id.field-0 ring route.path.spaces },
     ghost counted: { specs.Counted route.path.tracked route.path.spaces },
+    ghost others_hold: { specs.AllHold life.state.phase confirmed ring others },
+    ghost apart: { specs.Apart ledger route others },
+    ghost unopened: { specs.Unopened ledger ring },
 }
 
-/// What the path's timers did.
+/// What a timer of the path did.
 #[derive(Copy, Clone)]
 pub struct Fired {
+    /// It was due.
+    pub is_due: bool,
     /// The path carries less than it did, so datagrams that wait may be too large.
     pub shrank: bool,
-    /// The path's address is validated, and the peer may be told of it.
-    pub validated: bool,
+    /// The path went silent, so another is to take over.
+    pub silent: bool,
+    /// Its address didn't answer in time, and this came of it.
+    pub validation: Option<Silence>,
 }
 
 /// Takes a timer that is due.
@@ -79,6 +99,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// One that has no keys yet. The first key phase has `first_phase` packets.
     pub fn new(side: Side, life: Life, route: Route<C>, first_phase: u64) -> Core<C, H, S, O>
         requires { specs.Empty route.path.tracked }
+        requires first { route.id.field-0 ≡ 0 }
         ensures { (result.side ≡ side) × (result.life ≡ life) × (result.route ≡ route) × (result.confirmed ≡ false) }
     {
         Core {
@@ -87,6 +108,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             confirmed: false,
             life,
             route,
+            others: Vec::new(),
+            carrier: PathId(0),
+            ledger: Ledger::new(),
             ring: Keyring::new(first_phase),
             kept: Kept::new(),
             recovered: None,
@@ -131,6 +155,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// The path's connection IDs.
     pub fn ids_mut(&mut self) -> &mut Ids
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
         ensures { self.new ≡ record self.old { route = record self.old.route { ids = result.new } } }
     {
         &mut self.route.ids
@@ -143,58 +169,118 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     pub fn context(&self, now: Instant) -> Context
-        ensures { result ≡ specs.context now self.now.route.id self.now.side self.now.life.state.phase self.now.confirmed self.now.highest }
+        ensures { result ≡ specs.context now self.now.route.id (specs.is_left self.now.route.abandoned) self.now.side self.now.life.state.phase self.now.confirmed self.now.highest result.role }
     {
-        Context { now, path: self.route.id, side: self.side, closed: self.is_closed(), confirmed: self.confirmed, highest: self.highest }
+        Context {
+            now,
+            path: self.route.id,
+            side: self.side,
+            closed: self.is_closed() || self.route.is_abandoned(),
+            confirmed: self.confirmed,
+            highest: self.highest,
+            role: Role { carries: self.carries(), contested: self.is_contested() },
+        }
     }
 
+    /// The path's own probe timeout.
     pub fn probe_timeout(&self, space: SpaceId, frequency: &AckFrequencyState) -> Duration {
         probe_timeout(&self.route.path, space, frequency)
     }
 
+    /// The longest one of an open path. What is in flight on the slowest path counts for the connection too (RFC 10069, section 2.5).
+    pub fn slowest(&self, space: SpaceId, frequency: &AckFrequencyState) -> Duration {
+        let mut most = if self.route.is_abandoned() { Duration::ZERO } else { self.probe_timeout(space, frequency) };
+        'others: for it in &self.others {
+            if !it.is_abandoned() {
+                most = most.max(probe_timeout(&it.path, space, frequency));
+            }
+        }
+        most
+    }
+
+    /// When the oldest of our IDs expire, on any open path.
+    pub fn ids_timeout(&self) -> Option<Instant> {
+        let mut first = if self.route.is_abandoned() { None } else { self.route.ids.ours().next_timeout() };
+        'others: for it in &self.others {
+            if !it.is_abandoned() {
+                first = earlier(first, it.ids.ours().next_timeout());
+            }
+        }
+        first
+    }
+
     /// How many bytes come around the frames of a 1-RTT packet, at most.
     pub fn overhead(&self) -> usize {
-        self.ring.overhead_1rtt(self.route.ids.active().as_slice().len() as u8, 4)
+        let len = match self.route.ids.active() {
+            Some(it) => it.as_slice().len() as u8,
+            None => 0,
+        };
+        self.ring.overhead_1rtt(len, 4)
+    }
+
+    /// The most bytes of a DATAGRAM frame's payload, by what the path carries and what the peer takes, if both ends take any.
+    pub fn max_datagram(&self, config: &Config, most: Option<u64>) -> Option<usize> {
+        config.datagram.receive_buffer?;
+        let mtu = self.route.path.data.current_mtu() as usize;
+        let path = Datagram::max_payload(mtu.saturating_sub(self.overhead()) as u64)?;
+        let peer = Datagram::max_payload(most?)?;
+        usize::try_from(path.min(peer)).ok()
     }
 
     // ---- Its timers
 
-    /// When to call [`Self::on_timeout`] and [`Self::on_life_timeout`].
+    /// When to call [`Self::on_timeout`], for each path, and [`Self::on_life_timeout`].
     pub fn next_timeout(&self) -> Option<Instant>
         ensures {
-            (first : _) × IsFirst self.now.route.path.timers.table.deadlines first
-              × (result ≡ earlier (earlier (earlier self.now.life.idle self.now.life.close) self.now.life.stale) first)
+            (first rest : _) × IsFirst self.now.route.path.timers.table.deadlines first × (self.now.others ≡ [] → self.now.route.more ≡ None → rest ≡ None)
+              × (result ≡ earlier (earlier (earlier (earlier self.now.life.idle self.now.life.close) self.now.life.stale) first) rest)
         }
+        ensures others { (i : ℕ) (it : _) → get_elem? self.now.others i ≡ Some it → (first : _) × IsFirst it.path.timers.table.deadlines first × specs.Until result first }
     {
-        earlier(self.life.next_timeout(), self.route.path.next_timeout())
+        let mut rest = self.route.next_timeout();
+        let mut i = 0;
+        'others: while i < self.others.len() {
+            let it = &self.others[i];
+            rest = earlier(rest, earlier(it.path.next_timeout(), it.next_timeout()));
+            i += 1;
+        }
+        earlier(earlier(self.life.next_timeout(), self.route.path.next_timeout()), rest)
     }
 
-    /// Does what the path's timers ask for by `now`.
-    pub fn on_timeout<R: Random, F: Controllers<C>>(&mut self, now: Instant, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Fired
+    /// Does what a timer of the path asks for, if it's due by `now`.
+    pub fn on_timeout<R: Random, F: Controllers<C>>(&mut self, timer: PathTimer, now: Instant, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Fired
         ensures lasts { specs.Continues self.old self.new }
         ensures life { self.new.life ≡ self.old.life }
     {
-        let mut fired = Fired { shrank: false, validated: false };
+        let mut fired = Fired { is_due: false, shrank: false, silent: false, validation: None };
         let context = self.context(now);
-        if takes(&mut self.route.path.timers, PathTimer::LossDetection, now) {
-            fired.shrank = on_timeout(&mut self.route.path, context, shared);
-            if let Some(limits) = &around.limits {
-                check_ack_frequency(&self.route.path, limits, shared);
+        if !takes(&mut self.route.path.timers, timer, now) {
+            return fired;
+        }
+        fired.is_due = true;
+        match timer {
+            PathTimer::LossDetection => {
+                let expiry = on_timeout(&mut self.route.path, context, shared);
+                fired.shrank = expiry.black_hole;
+                fired.silent = expiry.silent;
             }
-        }
-        if takes(&mut self.route.path.timers, PathTimer::PathValidation, now) {
-            // The address that it goes back to may carry less.
-            let before = self.route.path.data.current_mtu();
-            fired.validated = self.route.on_silence(context, shared, around);
-            fired.shrank = fired.shrank || self.route.path.data.current_mtu() < before;
-        }
-        if takes(&mut self.route.path.timers, PathTimer::KeepAlive, now) {
-            self.ask(now, shared.frequency);
-        }
-        if takes(&mut self.route.path.timers, PathTimer::MaxAckDelay, now) {
-            wait_over(&mut self.route.path);
+            PathTimer::PathValidation => {
+                // The address that it goes back to may carry less.
+                let before = self.route.path.data.current_mtu();
+                fired.validation = Some(self.route.on_silence(context, shared, around));
+                fired.shrank = self.route.path.data.current_mtu() < before;
+            }
+            PathTimer::KeepAlive => self.ask(now, shared.frequency),
+            PathTimer::MaxAckDelay => wait_over(&mut self.route.path),
         }
         fired
+    }
+
+    /// Asks the peer for other ACKs, if the path with the data would have them. `limits` is what it allows of ACK_FREQUENCY.
+    pub fn check_frequency(&self, limits: &Limits, shared: &mut Shared<'_>) {
+        if self.carries() {
+            check_ack_frequency(&self.route.path, limits, shared);
+        }
     }
 
     /// Does the next thing that the connection's life asks for by `now`. Ask again until nothing is due.
@@ -208,7 +294,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures rest { result ≡ None → Later self.new.life.idle now × Later self.new.life.close now × Later self.new.life.stale now }
         ensures fewer { result ≢ None → waiting self.new.life < waiting self.old.life }
     {
-        let pto = self.probe_timeout(self.highest, frequency);
+        let pto = self.slowest(self.highest, frequency);
         let due = self.life.on_timeout(now, pto)?;
         if due != Due::Stale {
             self.silence();
@@ -218,6 +304,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// Sets the timer of loss detection again, once something else than a packet changed what it goes by.
     pub fn arm(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
         ensures same { self.new ≡ record self.old { route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } } } }
     {
         let context = self.context(now);
@@ -235,23 +323,38 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// Sets when to ask the peer whether it's there, and when it counts as stale.
     pub fn arm_keep_alive(&mut self, frequency: &AckFrequencyState)
-        ensures {
+        ensures lasts { specs.Continues self.old self.new }
+        ensures rest {
             self.new ≡ record self.old {
               life = record self.old.life { stale = self.new.life.stale };
               route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } }
             }
         }
     {
-        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let pto = self.slowest(SpaceId::Data, frequency);
         self.life.arm_stale(pto);
-        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
-        match self.life.ask_at(sent, pto) {
+        if self.route.id.0 != 0 && !self.sends() {
+            return;
+        }
+        match self.ask_at(pto) {
             Some(at) => self.route.path.timers.set(PathTimer::KeepAlive, at),
             None => self.route.path.timers.stop(PathTimer::KeepAlive),
         }
     }
 
-    /// Changes how long the peer may say nothing before it is asked.
+    /// When to ask the peer on this path. `pto` is the longest probe timeout.
+    fn ask_at(&self, pto: Duration) -> Option<Instant> {
+        if self.route.is_abandoned() {
+            return None;
+        }
+        let heard = match self.route.path.several.as_deref() {
+            Some(it) => Some(it.heard),
+            None => None,
+        };
+        self.life.ask_at(self.route.path.spaces.data.time_of_last_ack_eliciting, heard, self.carries(), pto)
+    }
+
+    /// Changes how long the peer may say nothing before it is asked. The other paths go by it once they're armed again.
     pub fn set_ping_interval(&mut self, interval: Duration, frequency: &AckFrequencyState)
         ensures lasts { specs.Continues self.old self.new }
     {
@@ -271,9 +374,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             }
         }
     {
-        let pto = self.probe_timeout(SpaceId::Data, frequency);
-        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
-        let Some(mut at) = self.life.ask_at(sent, pto) else { return };
+        let pto = self.slowest(SpaceId::Data, frequency);
+        let Some(mut at) = self.ask_at(pto) else { return };
         if at.to_nanos() <= now.to_nanos() {
             self.route.path.keep_alive_probe = true;
             let Some(again) = self.life.ask_again_at(now, pto) else { return };
@@ -359,35 +461,39 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         self.life.on_close_sent();
     }
 
-    /// Ends the connection, and says whether it was open until now. Only the first reason counts.
-    pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts. `is_here` is as `Life::end` has it.
+    pub fn end(&mut self, lost: Lost, is_here: bool, now: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Continues self.old self.new }
         ensures waits { Waits self.old.life self.new.life }
         ensures closes { (2 ≤ rank self.new.life.state.phase) × (is_silence lost ≡ true → rank self.new.life.state.phase ≡ 4) }
         ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
         ensures stops { result ≡ true → (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+        ensures others { result ≡ true → (i : ℕ) (it : _) → get_elem? self.new.others i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
-        let pto = self.probe_timeout(self.highest, frequency);
-        let was_open = self.life.end(lost, now, pto);
+        let pto = self.slowest(self.highest, frequency);
+        let was_open = self.life.end(lost, is_here, now, pto);
         if was_open {
             self.silence();
         }
         was_open
     }
 
-    /// A closed connection waits for nothing on its path, and reads none of what came too early.
+    /// A closed connection waits for nothing on its paths, and reads none of what came too early.
     fn silence(&mut self)
         requires { 2 ≤ rank self.old.life.state.phase }
-        ensures { (self.new.life ≡ self.old.life) × (self.new.route.path.spaces ≡ self.old.route.path.spaces) }
+        ensures { self.new.life ≡ self.old.life }
+        ensures lasts { specs.Continues self.old self.new }
         ensures stops { (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+        ensures others { (i : ℕ) (it : _) → get_elem? self.new.others i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
-        self.route.path.stop_timers();
+        stop(&mut self.route);
+        stop_all(&mut self.others);
         self.kept.clear();
     }
 
     /// Everything can go.
     pub fn retire(self) {
-        let Core { ring, life: _, route: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
+        let Core { ring, life: _, route: _, others: _, carrier: _, ledger: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
         ring.retire();
     }
 }

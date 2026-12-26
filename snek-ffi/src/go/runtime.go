@@ -71,8 +71,8 @@ type I128 struct {
 // The bit of a handle's state that says that Free ended it. Those below count the calls that use it.
 const ended_ = 1 << 40
 
-// handle_ is what an owned value is a pointer to. Rust checks how calls share the value, and this only that none uses it once
-// Rust freed it: whoever uses an ended one last frees it.
+// handle_ is what an owned value is a pointer to. The library checks how calls share the value, and this only that none uses it once
+// it is freed: whoever uses an ended one last frees it.
 type handle_ struct {
 	state atomic.Int64
 	raw   uintptr
@@ -140,7 +140,7 @@ func (h *handle_) raw_() uintptr {
 	return h.raw
 }
 
-// ref_ is a borrow of what only Rust reads. Its lender is what has to stay for Rust to check it, or nil if that is no handle.
+// ref_ is a borrow of what only the library reads. Its lender is what has to stay for that to check it, or nil if that is no handle.
 type ref_ struct {
 	_             [0]func()
 	at, len, node uintptr
@@ -155,11 +155,11 @@ func (r ref_) enter_() error {
 	return r.lender.enter_()
 }
 
-// The node of a borrow of memory that no value of Rust's lent.
-const own_ = 1
+// The node of a borrow of memory that no value of the library's lent.
+const own_ = 0
 
 // span_ is a borrow of items that Go can read in place. What `own` points at stays: it is Go's memory, or the library's own. `at`
-// is no pointer, as the memory of a value of Rust's may have become Go's meanwhile.
+// is no pointer, as the memory of a value of the library's may have become Go's meanwhile.
 type span_[T any] struct {
 	_         [0]func()
 	own       *T
@@ -189,11 +189,12 @@ func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
 	defer r.lender.leave_()
 	at := r.own
 	if at == nil {
-		held, place, err := hold_(r.at, r.node, r.epoch, is_mut)
+		var held held_
+		place, err := hold_(r.at, r.node, r.epoch, is_mut, &held)
 		if err != nil {
 			return err
 		}
-		defer release_(r.node, r.epoch, is_mut, held)
+		defer release_(r.node, r.epoch, is_mut, &held)
 		at = (*T)(place)
 	}
 	use(unsafe.Slice(at, r.len))
@@ -203,8 +204,8 @@ func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
 // shared_ is a `&[T]`.
 type shared_[T any] struct{ span_[T] }
 
-// Read calls `read` with the items where they are. It must not change them, nor keep them once it returned. Copies and
-// allocates nothing.
+// Read calls `read` with the items where they are. It must not change them, nor keep them once it returned. Copies
+// and allocates nothing.
 func (r shared_[T]) Read(read func([]T)) error {
 	return r.in_place_(false, read)
 }
@@ -218,7 +219,8 @@ func (r shared_[T]) Copy() (out []T, err error) {
 // text_ is a `&str`.
 type text_ struct{ span_[byte] }
 
-// Read calls `read` with the text where it is, which must not keep it once it returned. Copies and allocates nothing.
+// Read calls `read` with the text where it is, which must not keep it once it returned. Copies and allocates
+// nothing.
 func (r text_) Read(read func(string)) error {
 	return r.in_place_(false, func(it []byte) { read(unsafe.String(unsafe.SliceData(it), len(it))) })
 }

@@ -3,7 +3,7 @@
 use crate::crates::{Subject, made_again, proving, tells};
 use crate::ledger::{Standing, settle, standing};
 use crate::plan::{Aim, Claim, Kind, Mode, Plan, StepId};
-use crate::run::{Run, World};
+use crate::run::{Run, World, even};
 use crate::session::State;
 use crate::simulate::Random;
 use crate::transcript::Transcript;
@@ -78,12 +78,12 @@ impl<'a> Question<'a> {
 
     /// What `snek` shows of a claim.
     pub fn settled(&self, aim: &Aim) -> Standing {
-        settle(&self.run.session, aim)
+        settle(&self.run.session, aim).unwrap_or_else(|_| Standing::rejected())
     }
 
     /// What `snek` knows of a claim with this record.
     pub fn known(&self, aim: &Aim, last: Option<&Record>) -> Standing {
-        standing(&self.run.session, aim, last)
+        standing(&self.run.session, aim, last).unwrap_or_else(|_| Standing::rejected())
     }
 
     fn claim(&mut self, tag: u8, aim: &Aim, of: &Subject, role: Option<&Mode>) {
@@ -384,7 +384,7 @@ impl Answers<'_> {
 
 /// Runs a session to its end, whose steps end in any order.
 pub fn over<'a>(plan: &'a Plan, world: &World, random: &mut Random) -> Question<'a> {
-    let mut run = Run::new(plan, world);
+    let mut run = Run::new(plan, world, &even(plan));
     let start = run.transcript.bytes.len();
     loop {
         // It may as well ask later.

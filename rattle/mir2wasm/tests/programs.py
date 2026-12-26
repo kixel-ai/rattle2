@@ -18,7 +18,7 @@ class Program:
     name: str
     # Whose folder in rattle/ has the cases, and whose MIR `snek` has.
     exports: list[str]
-    # By the name of the file with the interpreter's answers.
+    # By the functions' names in cases.txt.
     answers: dict[str, Callable]
 
     @property
@@ -33,11 +33,12 @@ class Program:
     def mir(self):
         return subprocess.run([RATTLE / "snek.sh", "inspect", "mir", self.name], check=True, stdout=subprocess.PIPE).stdout
 
-    def cases(self):
-        return [bytes.fromhex(it) for it in (self.folder / "cases.txt").read_text().splitlines()]
-
-    def expected(self, name):
-        return [int(it) for it in (self.folder / f"{name}.txt").read_text().splitlines()]
+    def cases(self, name):
+        """The inputs of a function, and what the interpreter answered."""
+        rows = [it.split(" ") for it in (self.folder / "cases.txt").read_text().splitlines()]
+        own = [(bytes.fromhex(it[1]), int(it[2])) for it in rows if it[0] == name]
+        assert own, f"{self.name} has no cases of {name}"
+        return [list(it) for it in zip(*own)]
 
 
 def on_slice(function):

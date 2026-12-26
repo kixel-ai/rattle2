@@ -1,0 +1,86 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Shelf_free(c_self: Option<boundary_Shelf>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Shelf { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn boundary_Shelf_from_fields(c_journal: Option<&boundary_Journal>, c_column: boundary::Column, c_status: Option<&mut i32>) -> Option<boundary_Shelf>
+    requires { ⊤ }
+{
+    let a0 = match c_journal { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = boundary::values::Shelf { journal: a0, column: c_column };
+    Some(boundary_Shelf { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Shelf_get_journal(c_self: &mut boundary_Shelf_ref, c_status: Option<&mut i32>) -> boundary_Journal_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.journal)) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Journal_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    boundary_Journal_ref { lent: lent.near() }
+}
+
+pub unsafe fn boundary_Shelf_get_column(c_self: &mut boundary_Shelf_ref, c_status: Option<&mut i32>) -> boundary_Column_given
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Column_given { value: MaybeUninit::uninit() };
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().column.clone();
+    own.end();
+    boundary_Column_given { value: MaybeUninit::new(given) }
+}
+
+pub unsafe fn boundary_Shelf_into_fields(c_self: Option<&boundary_Shelf>, c_out0: &mut Slot<Option<boundary_Journal>>, c_out1: &mut Slot<boundary::Column>, c_status: Option<&mut i32>)
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let boundary::values::Shelf { journal: f0, column: f1 } = own; (f0, f1,) };
+    let (r0, r1,) = given;
+            c_out0.put(Some(boundary_Journal { handle: call::handle(r0) }));
+            c_out1.put(r1);
+}
+

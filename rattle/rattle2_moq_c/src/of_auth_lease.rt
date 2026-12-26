@@ -1,0 +1,235 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_auth_Lease_free(c_self: Option<rattle2_moq_auth_Lease>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_auth_Lease { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_close(c_self: Option<&rattle2_moq_auth_Lease>, c_reason: rattle2_moq_String_ref, c_sent: u64, c_received: u64, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Closed>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_reason.lent.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    if c_reason.lent.is_none() { missing() }
+    let a0 = match c_reason.lent.begin() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::close(own.get_mut(), a0.get(), c_sent, c_received);
+    call::put_back(own);
+    a0.end();
+    Some(rattle2_moq_auth_Closed { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_closed(c_self: &mut rattle2_moq_auth_Lease_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Closed>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::Lease::closed(own.get());
+    own.end();
+    match given { None => None, Some(it) => Some(rattle2_moq_auth_Closed { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_due(c_self: Option<&rattle2_moq_auth_Lease>, c_now: u64, c_status: Option<&mut i32>) -> rattle2_moq_option_auth_Due
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_auth_Due::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::due(own.get_mut(), c_now);
+    call::put_back(own);
+    lower_rattle2_moq_option_auth_Due(given)
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_epoch(c_self: &mut rattle2_moq_auth_Lease_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::Lease::epoch(own.get());
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_expires(c_self: &mut rattle2_moq_auth_Lease_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::Lease::expires(own.get());
+    own.end();
+    lower_rattle2_moq_option_u64(given)
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_failed(c_self: Option<&rattle2_moq_auth_Lease>, c_now: u64, c_jitter: u32, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::failed(own.get_mut(), c_now, c_jitter);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_immediate(c_self: Option<&rattle2_moq_auth_Lease>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::immediate(own.get_mut());
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_new(c_expires: rattle2_moq_option_u64, c_revalidate: rattle2_moq_option_u64, c_now: u64, c_wall: u64) -> Option<rattle2_moq_auth_Lease>
+    requires { ⊤ }
+{
+    let given = moq_auth::decide::Lease::new(lift_rattle2_moq_option_u64(c_expires), lift_rattle2_moq_option_u64(c_revalidate), c_now, c_wall);
+    Some(rattle2_moq_auth_Lease { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_next(c_self: &mut rattle2_moq_auth_Lease_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::Lease::next(own.get());
+    own.end();
+    lower_rattle2_moq_option_u64(given)
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_refuse(c_self: Option<&rattle2_moq_auth_Lease>, c_reason: rattle2_moq_auth_Reason, c_detail: rattle2_moq_String_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Closed>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = if c_detail.lent.is_none() { None } else { Some(match c_detail.lent.begin() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::refuse(own.get_mut(), lift_rattle2_moq_auth_Reason(c_reason), match &a1 { None => None, Some(it) => Some(it.get()) });
+    call::put_back(own);
+    if let Some(it) = a1 { it.end(); }
+    Some(rattle2_moq_auth_Closed { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_renew(c_self: Option<&rattle2_moq_auth_Lease>, c_expires: rattle2_moq_option_u64, c_revalidate: rattle2_moq_option_u64, c_now: u64, c_wall: u64, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::renew(own.get_mut(), lift_rattle2_moq_option_u64(c_expires), lift_rattle2_moq_option_u64(c_revalidate), c_now, c_wall);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Lease_revalidate(c_self: Option<&rattle2_moq_auth_Lease>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_auth::decide::Lease::revalidate(own.get_mut());
+    call::put_back(own);
+    given
+}
+

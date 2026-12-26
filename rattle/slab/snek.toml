@@ -1,7 +1,9 @@
-deps = ["record"]
+deps = ["slab_store"]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # What safe Rust can call.
 exports = [
   "slab::cache::impl-Cache::advance",
@@ -27,18 +29,18 @@ exports = [
   "slab::cache::impl-Frame::end",
   "slab::cache::impl-Frame::first",
   "slab::cache::impl-Frame::is_finished",
-  "slab::store::impl-SliceRef::len",
-  "slab::store::impl-StreamSlab::allocated",
-  "slab::store::impl-StreamSlab::append",
-  "slab::store::impl-StreamSlab::append_whole",
-  "slab::store::impl-StreamSlab::extend",
-  "slab::store::impl-StreamSlab::get",
-  "slab::store::impl-StreamSlab::new",
-  "slab::store::impl-StreamSlab::publish",
-  "slab::store::impl-StreamSlab::release",
-  "slab::store::impl-StreamSlab::slice",
-  "slab::store::impl-StreamSlab::tail",
-  "slab::store::impl-StreamSlab::trim",
+  "slab_store::store::impl-SliceRef::len",
+  "slab_store::store::impl-StreamSlab::allocated",
+  "slab_store::store::impl-StreamSlab::append",
+  "slab_store::store::impl-StreamSlab::append_whole",
+  "slab_store::store::impl-StreamSlab::extend",
+  "slab_store::store::impl-StreamSlab::get",
+  "slab_store::store::impl-StreamSlab::new",
+  "slab_store::store::impl-StreamSlab::publish",
+  "slab_store::store::impl-StreamSlab::release",
+  "slab_store::store::impl-StreamSlab::slice",
+  "slab_store::store::impl-StreamSlab::tail",
+  "slab_store::store::impl-StreamSlab::trim",
   "slab::cases::cache_cases",
   "slab::cases::store_cases",
 ]
@@ -68,12 +70,7 @@ pairs = [
   ],
 ]
 
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
-[js]
-
 # What it is a port of.
 [oracle.files."moq.net"]
 "rs/moq-net/src/model/cache.rs" = "60b9830ee1a4ca522dd69307b91b7f9ae61ffa49"
-"rs/moq-net/src/model/frame/safe.rs" = "7a2dfd4dda300356a5bca605d2c02b9da54308e5"
-"rs/moq-net/src/model/frame/segment.rs" = "114de209c596dec6e217e7580bd5d1375b4e3ba2"
 "rs/moq-net/src/model/track/state.rs" = "cc05825ab9e3cc5ad089c3d8eb10abe34da894b0"

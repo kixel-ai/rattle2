@@ -3,22 +3,24 @@
 //! It starts with the exports and goes on to what they use, with every generic argument filled in. The whole program is known,
 //! so a call through a `dyn` picks one of the functions that its tables can lead to.
 
+use crate::abi;
 use crate::body;
 use crate::code::{Code, Scalar, literal};
-use crate::debug::{Debug, Scope, quoted};
+use crate::debug::{Debug, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
-use crate::{Options, Request, symbol};
-use rattle_ir::export::{ExportSchema, Module};
+use crate::{Module, Options, Request, Scalarized, symbol};
 use rattle_ir::interface;
-use rattle_ir::mono::{
+use rattle_ir::syntax::{Constant, Inline};
+use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
+use rattle_lower::export::{self, ExportSchema};
+use rattle_lower::lines::{Lines, Written};
+use rattle_lower::mono::{
     self, ConstantTarget, DispatchArm, DispatchId, FuncKind, HeapOp, Item, LoweredUnit,
     MonoDispatch, MonoFuncId, MonoSignature, Purpose, RuntimeHook, StaticId, ThreadLocalId,
     TypeTable,
 };
-use rattle_ir::syntax::{Constant, Inline};
-use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -36,6 +38,13 @@ pub struct Emitter<'t> {
     pub forms: HashMap<Id, Rc<Form>>,
     /// `None` if nobody asked for it.
     pub debug: Option<Debug<'t>>,
+    /// Where the functions are written, if that is known.
+    lines: Option<&'t Lines>,
+    /// What [`has_cell`](Emitter::has_cell) found.
+    pub cells: HashMap<Id, bool>,
+    /// What [`Module`] says of the functions so far.
+    needs_wide: bool,
+    pub scalarized: BTreeSet<Scalarized>,
     /// The first number that a function with each path has.
     firsts: HashMap<&'t str, MonoFuncId>,
 }
@@ -43,10 +52,10 @@ pub struct Emitter<'t> {
 /// Lowers the program from the exports on, without the types that only C knows.
 fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUnit<'t>> {
     if let Some(it) = request.binding {
-        it.check_types(types.program)?;
+        it.check_types(types.program, request.interface)?;
         it.opaque.iter().for_each(|it| types.hide(it));
     }
-    let modules = request.interface.iter().map(|interface| Module {
+    let modules = request.interface.iter().map(|interface| export::Module {
         name: None,
         of: &interface.name,
         interface,
@@ -55,7 +64,7 @@ fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUni
     let named = request.binding.iter().flat_map(|it| it.exports.keys());
     for path in request.exports.iter().chain(named) {
         check_callbacks(&exports, path)
-            .and_then(|()| exports.add(&mut types, path, &[], None))
+            .and_then(|()| exports.add(&mut types, path, &[]))
             .map_err(|error| format!("can't export {path}: {error}"))?;
     }
     let own = mono::Request {
@@ -80,7 +89,7 @@ fn check_callbacks(exports: &ExportSchema, path: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn emit(types: Types, request: &Request, options: &Options) -> Result<String> {
+pub fn emit(types: Types, request: &Request, options: &Options) -> Result<Module> {
     let unit = &lowered(types, request)?;
     let mut firsts = HashMap::new();
     for (id, it) in unit.program.functions() {
@@ -92,9 +101,11 @@ pub fn emit(types: Types, request: &Request, options: &Options) -> Result<String
         options,
         imported: Vec::new(),
         forms: HashMap::new(),
-        debug: options
-            .has_debug
-            .then(|| Debug::new(options, request.lines)),
+        debug: options.has_debug.then(|| Debug::new(options)),
+        lines: request.lines,
+        cells: HashMap::new(),
+        needs_wide: false,
+        scalarized: BTreeSet::new(),
         firsts,
     };
     let mut exports = String::new();
@@ -138,21 +149,28 @@ pub fn emit(types: Types, request: &Request, options: &Options) -> Result<String
     text += DECLARATIONS;
     text.extend(emitter.imported.iter().map(String::as_str));
     text += &emitter.attributes();
-    Ok(text)
+    Ok(Module {
+        text,
+        needs_wide: emitter.needs_wide,
+        scalarized: emitter.scalarized.into_iter().collect(),
+    })
 }
 
-/// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator are what LLVM knows of `malloc`,
-/// and what rustc says of Rust's: a block is new, and may be left out if nothing needs it.
+/// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator say that a block is new,
+/// and how large and how aligned it is. They leave out `allockind` and `alloc-family`, which `malloc` has: with those, LLVM takes an
+/// allocation that nothing needs as one that worked and drops it, so a size that no system has would be `Ok`, and not the error that
+/// `fallible_allocations` lets a program count on.
 const DECLARATIONS: &str = "
-declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind(\"alloc,uninitialized,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
-declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind(\"alloc,zeroed,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
+declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allocsize(0)
+declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allocsize(0)
 declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind
-declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind(\"free\") \"alloc-family\"=\"mir2llvm\"
+declare void @mir2llvm_deallocate(ptr, i64, i64) nounwind
 declare void @mir2llvm_abort() noreturn nounwind cold
 declare void @mir2llvm_holds(i1 zeroext) nounwind
 declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind
 declare void @mir2llvm_wake(ptr, i32) nounwind
 declare i64 @mir2llvm_write(i32, ptr, i64) nounwind
+declare i32 @mir2llvm_compare_bytes(ptr, ptr, i64) nofree nounwind willreturn memory(argmem: read)
 declare i32 @memcmp(ptr, ptr, i64) nounwind
 ";
 
@@ -178,6 +196,9 @@ impl<'t> Emitter<'t> {
         let mut text = "\nattributes #0 = { nounwind".to_string();
         if !self.options.cpu.is_empty() {
             let _ = write!(text, " \"target-cpu\"=\"{}\"", self.options.cpu);
+        }
+        if !self.options.features.is_empty() {
+            let _ = write!(text, " \"target-features\"=\"{}\"", self.options.features);
         }
         if self.options.is_sanitized {
             text += " sanitize_address";
@@ -278,20 +299,27 @@ impl<'t> Emitter<'t> {
         let cold = if hint.is_cold { " cold" } else { "" };
         let symbol = self.internal(id);
         let start = format!(
-            "\n; {path}\ndefine internal fastcc {} @{symbol}({}) #0{inline}{cold} {{\nentry:\n",
+            "\n; {path}\ndefine internal fastcc {} @{symbol}({}) #0{inline}{cold}",
             signature.result,
             names.join(", ")
         );
         // Of the others, the lines are those of a body that isn't used.
-        let mut scope = None;
-        let body = match &own.kind {
+        let written = match &own.kind {
+            FuncKind::Body => self.lines.and_then(|it| it.0.get(path)),
+            _ => None,
+        };
+        let mut code = self.code(&symbol, path, written);
+        let code = match &own.kind {
             FuncKind::Heap(operation) => {
-                self.allocator_text(*operation, &own.scope, parameters, result)?
+                self.allocator_text(code, *operation, &own.scope, parameters, result)?
             }
-            FuncKind::Hook(RuntimeHook::HasKept) => "  ret i1 false\n".into(),
+            FuncKind::Hook(RuntimeHook::HasKept) => {
+                code.line(format_args!("ret i1 false"));
+                code
+            }
             FuncKind::Hook(it) => return Err(format!("the runtime has no {}", it.path())),
             FuncKind::ForeignImport { path, symbol } => {
-                self.import_text(path, symbol, parameters, result)?
+                self.import_text(code, path, symbol, parameters, result)?
             }
             FuncKind::Declared => {
                 return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into());
@@ -302,39 +330,33 @@ impl<'t> Emitter<'t> {
                     "no translation for `{it}`, which a module of Rust stands in for"
                 ));
             }
-            FuncKind::Body => {
-                if let Some(debug) = &mut self.debug {
-                    let written = debug.written(path);
-                    scope = Some(debug.function(&symbol, path, written));
-                }
-                body::text(self, own, parameters, result, scope)?
-            }
+            FuncKind::Body => body::text(self, code, own, written, parameters, result)?,
         };
-        Ok(self.defined(scope, &symbol, path, format!("{start}{body}}}\n")))
+        Ok(self.defined(&start, code))
     }
 
-    /// Adds what debuggers know of a function to its text. Without a scope it is one that nobody wrote.
-    pub fn defined(
-        &mut self,
-        scope: Option<Scope<'t>>,
-        symbol: &str,
-        name: &str,
-        text: String,
-    ) -> String {
-        let Some(debug) = &mut self.debug else {
-            return text;
-        };
-        let scope = scope.unwrap_or_else(|| debug.function(symbol, name, None));
-        debug.define(scope, &text)
+    /// Starts the code of a function with this name in LLVM's text, and this one for debuggers. One that nobody wrote is `written`
+    /// nowhere.
+    pub fn code(&mut self, symbol: &str, name: &str, written: Option<&'t Written>) -> Code<'t> {
+        let debug = self.debug.as_mut();
+        let scope = debug.map(|it| it.function(symbol, name, written));
+        Code::new(self.options, scope)
+    }
+
+    /// The text of a function that is complete, whose `head` is all before its body.
+    pub fn defined(&mut self, head: &str, code: Code) -> String {
+        self.needs_wide |= code.needs_wide;
+        format!("{head} {}", code.body())
     }
 
     fn allocator_text(
         &mut self,
+        mut code: Code<'t>,
         operation: HeapOp,
         known: &'t mono::Scope,
         parameters: &[Id],
         result: Id,
-    ) -> Result<String> {
+    ) -> Result<Code<'t>> {
         let mut words = Vec::new();
         for &parameter in parameters {
             words.push(self.types.name(parameter));
@@ -363,10 +385,16 @@ impl<'t> Emitter<'t> {
                 "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)",
             ),
             HeapOp::Deallocate if has(&["raw_pointer", "usize", "usize"]) => {
-                return Ok(
-                    "  %is_empty = icmp eq i64 %a2, 0\n  br i1 %is_empty, label %end, label %some\n\
-                     some:\n  call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)\n  br label %end\nend:\n  ret void\n"
-                    .into());
+                let is_empty = code.value(format_args!("icmp eq i64 %a2, 0"));
+                code.line(format_args!("br i1 {is_empty}, label %end, label %some"));
+                code.starts("some".into());
+                code.line(format_args!(
+                    "call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)"
+                ));
+                code.goes_to("end");
+                code.starts("end".into());
+                code.line(format_args!("ret void"));
+                return Ok(code);
             }
             _ => {
                 let operation = operation.name();
@@ -385,7 +413,7 @@ impl<'t> Emitter<'t> {
         if self.layout(error)?.size != 0 {
             return Err("the allocator's error has a size".into());
         }
-        body::allocated(self, known, size, align, call, result)
+        body::allocated(self, code, known, [size, align, call], result)
     }
 
     // ---- Exports
@@ -396,7 +424,8 @@ impl<'t> Emitter<'t> {
         let own = self.unit.program[id].signature.clone()?;
         let MonoSignature { parameters, result } = own;
         let name = self.function(id);
-        let mut code = Code::new(self.options);
+        let symbol = symbol(path);
+        let mut code = self.code(&symbol, &symbol, None);
         let mut own = Vec::new();
         let mut arguments = Vec::new();
         for (index, &ty) in parameters.iter().enumerate() {
@@ -411,10 +440,7 @@ impl<'t> Emitter<'t> {
             if form.registers().is_none() {
                 // The callee has it for itself, and the caller's may change.
                 let layout = &form.layout;
-                let own = code.value(format_args!(
-                    "alloca [{} x i8], align {}",
-                    layout.size, layout.align
-                ));
+                let own = code.alloca(&format!("[{} x i8]", layout.size), layout.align);
                 value::copy(&mut code, layout, &own, &from, false);
                 from = own;
             }
@@ -451,17 +477,12 @@ impl<'t> Emitter<'t> {
                 code.line(format_args!("ret void"));
             }
         }
-        let symbol = symbol(path);
-        let text = format!(
-            "\ndefine {declared} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
-            own.join(", "),
-            code.text
-        );
-        Ok(self.defined(None, &symbol, &symbol, text))
+        let head = format!("\ndefine {declared} @{symbol}({}) #0", own.join(", "));
+        Ok(self.defined(&head, code))
     }
 
-    /// A type that C passes by value, and how a caller has to extend it.
-    fn by_value(&self, ty: Id) -> Option<(Scalar, &'static str)> {
+    /// A type that C passes by value, and how a caller has to extend it, with a space after that.
+    fn by_value(&self, ty: Id) -> Option<(Scalar, String)> {
         let is_plain = matches!(
             self.types.get(ty),
             Type::Bool
@@ -474,11 +495,9 @@ impl<'t> Emitter<'t> {
                 | Type::NonNull
         );
         let scalar = Scalar::of(self.types, ty).filter(|it| is_plain && it.bits() <= 64)?;
-        let extension = match self.types.get(ty) {
-            Type::Bool => "zeroext ",
-            Type::Int(it) if it.bits() < 32 && it.is_signed() => "signext ",
-            Type::Int(it) if it.bits() < 32 => "zeroext ",
-            _ => "",
+        let extension = match abi::extension(self.options.target, scalar.kind) {
+            "" => String::new(),
+            it => format!("{it} "),
         };
         Some((scalar, extension))
     }
@@ -504,20 +523,26 @@ impl<'t> Emitter<'t> {
             Purpose::Constant(_, ty) => (&[][..], *ty),
         };
         let signature = self.signature(parameters, result)?;
-        let mut code = Code::new(self.options);
+        let arms = arms.as_ref().map_err(Clone::clone)?;
+        let name = format!("dyn {}", dispatch.trait_name);
+        let mut code = self.code(&format!("dyn{number}"), &name, None);
+        let id = code.value(format_args!("load i32, ptr %table, align 8"));
         let mut cases = String::new();
-        for (table, target) in arms.as_ref().map_err(Clone::clone)? {
+        for (table, _) in arms {
             let table = table.index();
-            let label = format!("table{table}");
-            let mut arm = Code::new(self.options);
+            let _ = write!(cases, " i32 {table}, label %table{table}");
+        }
+        code.line(format_args!("switch i32 {id}, label %other [{cases} ]"));
+        for (table, target) in arms {
+            code.starts(format!("table{}", table.index()));
             match (target, &dispatch.purpose) {
                 (DispatchArm::Constant(target), _) => {
-                    let value = self.constant(&mut arm, *target)?;
+                    let value = self.constant(&mut code, *target)?;
                     let form = self.form(result)?;
-                    value::give(&mut arm, &form, &value);
+                    value::give(&mut code, &form, &value);
                 }
                 (DispatchArm::Function(it), Purpose::Pointer(_)) => {
-                    arm.line(format_args!("ret ptr {}", self.function(*it)));
+                    code.line(format_args!("ret ptr {}", self.function(*it)));
                 }
                 (DispatchArm::Function(it), _) => {
                     let arguments: Vec<String> = signature
@@ -533,36 +558,29 @@ impl<'t> Emitter<'t> {
                         arguments.join(", ")
                     );
                     if signature.result == "void" {
-                        arm.line(format_args!("{call}"));
-                        arm.line(format_args!("ret void"));
+                        code.line(format_args!("{call}"));
+                        code.line(format_args!("ret void"));
                     } else {
-                        let value = arm.value(format_args!("{call}"));
-                        arm.line(format_args!("ret {} {value}", signature.result));
+                        let value = code.value(format_args!("{call}"));
+                        code.line(format_args!("ret {} {value}", signature.result));
                     }
                 }
             }
-            let _ = write!(cases, " i32 {table}, label %{label}");
-            // Each arm has registers of its own names.
-            let text = arm
-                .text
-                .replace('%', &format!("%{label}."))
-                .replace(&format!("%{label}.a"), "%a");
-            let _ = write!(code.text, "{label}:\n{text}");
         }
+        code.starts("other".into());
+        code.line(format_args!("call void @mir2llvm_abort()"));
+        code.line(format_args!("unreachable"));
         let mut names = vec!["ptr %table".to_string()];
         for (index, it) in signature.parameters.iter().enumerate() {
             names.push(format!("{it} %a{index}"));
         }
-        let text = format!(
-            "\n; a `dyn` of {}\ndefine internal fastcc {} @dyn{number}({}) #0 {{\nentry:\n  %id = load i32, ptr %table, align 8\n  \
-             switch i32 %id, label %other [{cases} ]\n{}other:\n  call void @mir2llvm_abort()\n  unreachable\n}}\n",
+        let head = format!(
+            "\n; a `dyn` of {}\ndefine internal fastcc {} @dyn{number}({}) #0",
             dispatch.trait_name,
             signature.result,
-            names.join(", "),
-            code.text
+            names.join(", ")
         );
-        let name = format!("dyn {}", dispatch.trait_name);
-        Ok(self.defined(None, &format!("dyn{number}"), &name, text))
+        Ok(self.defined(&head, code))
     }
 
     /// The value of a witness's constant, which isn't one of a table.

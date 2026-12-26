@@ -7,14 +7,14 @@
 | Those definitions are what the standards say, and it works with `rustls` | **Tested**, [in detail](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
 <!-- /proven -->
 
-Could a relay's TLS and token checks run on cryptography written in Rattle, with no axiom? [`rattle-cat`](https://github.com/mikekelly/rattle-cat) is the most complete there is, so we audited it at [the pinned commits](third_party.tsv).
+Could a relay's TLS and token checks run on cryptography written in Rattle, with no axiom? [`rattle-cat`](https://github.com/mikekelly/rattle-cat) is the most complete there is, so we audited it at the pinned commits.
 
 - **TLS: no.** Calls to foreign cryptography stay. It has no QUIC, no browser could connect to it, it encrypts 80 to 230 times slower, and the time it takes depends on its secret keys.
 - **Token checks: not yet, but this is where to start.** It has none of the algorithms or the format that moq's tokens use. A signature's check has no secret, though, so what Rattle can't prove about timing does no harm there.
 
 ## What its contracts say
 
-`just third-party-prove` proves all 17 programs, and every crate that they use, with our pinned Rattle. Each gets a verdict for its executable at `-O3`. [It allows](prove.py) no axiom and no unproven module, and there is none. It refuses X25519 with an 18 for a 19 in one carry, and an axiom that nothing uses.
+`just third-party-prove` proves all 17 programs, and every crate that they use, with our pinned Rattle. Each gets a verdict for its executable at `-O3`. It allows no axiom and no unproven module, and there is none. It refuses X25519 with an 18 for a 19 in one carry, and an axiom that nothing uses.
 
 A contract says that the code computes a definition in AnTT. **That the definition is what the standard says is not proven**: its authors reviewed it, and proved that it gives some of the standard's own examples. All are research code by their own word, with no outside audit.
 
@@ -37,14 +37,14 @@ All of this ran on the executables that have a verdict:
 
 - **Their own tests**: 69 of 69 pass (`just third-party-tests`), with NIST's vectors and handshakes with OpenSSL 3.5.5.
 - **[Ours](../../parity/crypto/src)** (`just crypto-check`) share no code with theirs:
-  - Wycheproof, from [its own repository](../../parity/crypto/fetch.sh): all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
+  - Wycheproof, from its own repository: all 1,076 tests of X25519, HMAC-SHA-384 and 512 and ML-DSA-65, and the 66 of AES-GCM with a key, nonce and tag of the sizes that it takes.
   - 4,500 random inputs of X25519, SHA-2, HMAC and AES-GCM, and 25 keys of ML-DSA-65 with damaged signatures too. [`rind`](https://github.com/kixel-ai/rind) and [`aws-lc-rs`](https://github.com/aws/aws-lc-rs) give the same answers.
   - 150 JWS that we signed, damaged or wrote another way.
   - Handshakes with `rustls` in both directions, on `rind` and on `aws-lc`, with several records each way and a clean end. Rattle's client refuses a wrong name, an expired chain, a damaged certificate and a damaged record. Its server refuses a name that isn't its own, and `rustls` refuses an expired chain or a damaged record from it. Neither direction connects if `rustls` offers only X25519.
 
 ## What it costs
 
-`just crypto-bench`, in µs on one core of an Intel Core Ultra 7 270K Plus. It is the CPU time of many operations, the least of 7 rounds, and other runs gave the same within 2%. [The benchmark](bench/src/main.rt) has a verdict too. A handshake is both sides, with `rustls` on `rind` and on `aws-lc`, and the same suite, keys and certificates.
+`just crypto-bench`, in µs on one core of an Intel Core Ultra 7 270K Plus. It is the CPU time of many operations, the least of 7 rounds, and other runs gave the same within 2%. The benchmark has a verdict too. A handshake is both sides, with `rustls` on `rind` and on `aws-lc`, and the same suite, keys and certificates.
 
 | Compiled by Rattle at `-O3` | `rattle-cat` | `rind` | `aws-lc` | Slower than `rind` | Than `aws-lc` |
 |---|--:|--:|--:|--:|--:|

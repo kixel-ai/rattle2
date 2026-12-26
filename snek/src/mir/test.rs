@@ -1,41 +1,7 @@
 use super::*;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use tempfile::TempDir;
-
-/// GitHub's command line, with a folder for each release.
-const GH: &str = include_str!("gh.sh");
-
-struct GitHub {
-    folder: TempDir,
-    gh: PathBuf,
-}
-
-impl GitHub {
-    fn new() -> Self {
-        let folder = TempDir::new().unwrap();
-        let gh = folder.path().join("gh");
-        fs::write(&gh, GH).unwrap();
-        fs::write(folder.path().join("state"), "uploaded").unwrap();
-        GitHub { folder, gh }
-    }
-
-    fn releases(&self) -> Releases<'_> {
-        Releases {
-            repository: "o/r",
-            // A test that runs a file that it wrote fails if another one forks in between.
-            gh: ["bash".into(), self.gh.clone().into()].into(),
-        }
-    }
-
-    fn asset(&self, digest: Digest) -> PathBuf {
-        let release = self.folder.path().join(release_of(digest));
-        release.join(Kind::Mir.asset(digest))
-    }
-
-    fn calls(&self) -> usize {
-        let log = fs::read_to_string(self.folder.path().join("log"));
-        log.unwrap_or_default().lines().count()
-    }
-}
 
 /// The caches of two hosts, the first with the MIR of these programs.
 fn hosts(programs: &[&str]) -> ([Mirs; 2], Named, TempDir) {
@@ -50,103 +16,107 @@ fn hosts(programs: &[&str]) -> ([Mirs; 2], Named, TempDir) {
 }
 
 #[test]
-fn another_host_gets_what_one_uploads() {
-    let (github, ([first, second], named, _folder)) = (GitHub::new(), hosts(&["p", "q", "r"]));
-    let releases = github.releases();
-    let refused = releases.fetch(&named, &second).unwrap_err().to_string();
-    assert!(
-        refused.contains("no release of o/r has the MIR of p q r"),
-        "{refused}"
-    );
-    assert!(refused.contains("`just upload p q r`"), "{refused}");
-    let refused = releases.check(&named, Kind::Mir).unwrap_err().to_string();
-    assert!(refused.contains("the MIR of p q r"), "{refused}");
+fn public_fetch_verifies_and_uses_user_agent_then_cache_is_offline() {
+    let folder = TempDir::new().unwrap();
+    let mirs = Mirs::new(folder.path(), Kind::Mir);
+    let bytes = b"public MIR";
+    let digest = Digest::of(bytes);
+    let packed = zstd::encode_all(&bytes[..], 1).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let worker = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0; 1];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            request.extend(byte);
+        }
+        let request = String::from_utf8(request).unwrap();
+        assert!(request.contains("GET /"));
+        assert!(request.to_ascii_lowercase().contains("user-agent: snek/"));
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            packed.len()
+        )
+        .unwrap();
+        stream.write_all(&packed).unwrap();
+    });
+    let base = format!("http://{address}");
+    let releases = Releases { base: None }.or_base(Some(&base));
+    let wanted = Named::from([("p".to_owned(), digest)]);
+    assert_eq!(releases.fetch(&wanted, &mirs).unwrap(), ["p"]);
+    worker.join().unwrap();
+    assert_eq!(mirs.read(digest).unwrap(), bytes);
+    // A valid cache hit does not create another network request.
+    assert!(releases.fetch(&wanted, &mirs).unwrap().is_empty());
+}
 
-    assert_eq!(releases.upload(&named, &first).unwrap(), ["p", "q", "r"]);
-    releases.check(&named, Kind::Mir).unwrap();
-    assert_eq!(releases.fetch(&named, &second).unwrap(), ["p", "q", "r"]);
-    assert_eq!(second.read(named["q"]).unwrap(), b"the MIR of q");
-    let before = github.calls();
-    assert!(releases.fetch(&named, &second).unwrap().is_empty());
-    assert_eq!(
-        github.calls(),
-        before,
-        "a host that has all needs no network"
-    );
+#[test]
+fn missing_mir_url_is_refused() {
+    let folder = TempDir::new().unwrap();
+    let mirs = Mirs::new(folder.path(), Kind::Mir);
+    let digest = Digest::of(b"missing");
+    let wanted = Named::from([("p".to_owned(), digest)]);
+    let releases = Releases { base: None };
+    for err in [
+        releases.fetch(&wanted, &mirs).unwrap_err(),
+        releases.check(&wanted, Kind::Mir).unwrap_err(),
+        releases.upload(&wanted, &mirs).unwrap_err(),
+    ] {
+        assert!(err.to_string().contains("mir_url"), "{err:#}");
+    }
 }
 
 #[test]
 fn lines_are_no_mir_even_with_the_same_hash() {
-    let (github, ([first, second], named, folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
-    let [ours, theirs] = ["a", "b"].map(|it| Mirs::new(&folder.path().join(it), Kind::Lines));
+    let ([first, second], named, folder) = hosts(&["p"]);
+    let ours = Mirs::new(&folder.path().join("a"), Kind::Lines);
     assert!(ours.read(named["p"]).is_none());
-    let refused = releases.check(&named, Kind::Lines).unwrap_err().to_string();
-    assert!(refused.contains("has the lines of p, which"), "{refused}");
-    let refused = releases.fetch(&named, &theirs).unwrap_err().to_string();
-    assert!(refused.contains("`just lines p` makes"), "{refused}");
-
     ours.add(b"the MIR of p").unwrap();
-    assert_eq!(releases.upload(&named, &ours).unwrap(), ["p"]);
-    releases.check(&named, Kind::Lines).unwrap();
-    assert_eq!(releases.fetch(&named, &theirs).unwrap(), ["p"]);
-    assert!(theirs.read(named["p"]).is_some());
+    assert_eq!(ours.read(named["p"]).unwrap(), b"the MIR of p");
+    assert_eq!(first.read(named["p"]).unwrap(), b"the MIR of p");
     assert!(second.read(named["p"]).is_none());
+    assert_ne!(Kind::Mir.asset(named["p"]), Kind::Lines.asset(named["p"]));
 }
 
 #[test]
-fn an_upload_replaces_nothing() {
-    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
-    fs::write(github.asset(named["p"]), "another's").unwrap();
-    assert!(releases.upload(&named, &first).unwrap().is_empty());
-    assert_eq!(fs::read(github.asset(named["p"])).unwrap(), b"another's");
+fn shared_objects_transfer_once() {
+    let digest = Digest::of(b"same");
+    let wanted = Named::from([("one".into(), digest), ("two".into(), digest)]);
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let names = each_object(&wanted, |_| {
+        calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(names, ["one", "two"]);
+    assert_eq!(calls.into_inner(), 1);
 }
 
 #[test]
 fn a_changed_byte_is_refused() {
-    let (github, ([first, second], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
-    let asset = github.asset(named["p"]);
-    let whole = fs::read(&asset).unwrap();
+    let ([first, _], named, folder) = hosts(&["p"]);
+    let asset = folder.path().join("asset.rpkg.zst");
+    let whole = fs::read(first.path(named["p"])).unwrap();
     for index in 0..whole.len() {
         let mut bytes = whole.clone();
         bytes[index] ^= 1;
         fs::write(&asset, bytes).unwrap();
         // Some bits of zstd's header mean nothing, and then the MIR is the right one.
-        match releases.fetch(&named, &second) {
-            Ok(_) => assert_eq!(second.read(named["p"]).unwrap(), b"the MIR of p"),
-            Err(error) => assert!(format!("{error:#}").contains("is damaged"), "{error:#}"),
+        let mut decoded = Vec::new();
+        if verify(&asset, named["p"], &mut decoded).is_ok() {
+            assert_eq!(decoded, b"the MIR of p");
         }
-        let _ = fs::remove_file(second.path(named["p"]));
     }
-    // A bundle of something else, under the right name.
+    for length in 0..whole.len() {
+        fs::write(&asset, &whole[..length]).unwrap();
+        assert!(verify(&asset, named["p"], std::io::sink()).is_err());
+    }
     fs::write(&asset, zstd::encode_all(&b"the MIR of q"[..], 1).unwrap()).unwrap();
-    let refused = format!("{:#}", releases.fetch(&named, &second).unwrap_err());
-    assert!(
-        refused.contains("is damaged: it has other bytes than its name says"),
-        "{refused}"
-    );
-    assert!(second.read(named["p"]).is_none());
-}
-
-#[test]
-fn an_upload_that_was_cut_off_counts_as_none() {
-    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    fs::write(github.folder.path().join("state"), "starter").unwrap();
-    let releases = github.releases();
-    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
-    assert!(
-        refused.contains("isn't whole in the release mir-"),
-        "{refused}"
-    );
-    assert!(releases.check(&named, Kind::Mir).is_err());
-    // Nor does the next one take what that left for whole.
-    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
-    assert!(refused.contains("delete it there"), "{refused}");
+    let refused = verify(&asset, named["p"], std::io::sink()).unwrap_err();
+    assert!(refused.to_string().contains("SHA-256"));
 }
 
 #[test]
@@ -207,5 +177,63 @@ fn files_of_two_proofs_are_refused() {
     }
     write("g_cases.txt", "left behind");
     let refused = committed(folder.path()).unwrap_err().to_string();
-    assert!(refused.contains("`just mir`"), "{refused}");
+    assert!(refused.contains("`snek prove --write`"), "{refused}");
+}
+
+#[test]
+fn a_file_is_read_again_only_after_a_write() {
+    let folder = TempDir::new().unwrap();
+    for (kind, digest) in Kind::ALL.map(|it| {
+        let digest = Mirs::new(folder.path(), it).add(b"the bytes").unwrap();
+        (it, digest)
+    }) {
+        // Each is another run.
+        let open = || Mirs::new(folder.path(), kind);
+        let path = open().path(digest);
+        crate::seen::test::settle(&path);
+        assert!(!open().is_seen(digest));
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest), "a run noted that it read it");
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest), "a renewal keeps that");
+
+        // After a day, a use is noted, and it is read once more.
+        let old = SystemTime::now() - RENEWED * 2;
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(old).unwrap();
+        crate::seen::test::settle(&path);
+        assert!(open().renew(digest));
+        let used = fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(used > old);
+        crate::seen::test::settle(&path);
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest));
+
+        // In place, of the same size, and with the old time.
+        let whole = fs::read(&path).unwrap();
+        let mut bytes = whole.clone();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&path, bytes).unwrap();
+        file.set_modified(used).unwrap();
+        assert!(!open().renew(digest), "another byte");
+        fs::write(&path, whole).unwrap();
+        assert!(open().renew(digest));
+        fs::remove_file(&path).unwrap();
+        assert!(!open().renew(digest));
+    }
+}
+
+#[test]
+fn only_what_git_has_of_a_program_is_known() {
+    let (cache, folder) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let mirs = Mirs::new(cache.path(), Kind::Mir);
+    let [digest, other] = [&b"a package"[..], b"another"].map(|it| mirs.add(it).unwrap());
+    assert!(!mirs.is_committed(folder.path(), digest), "no file");
+    let hashes = hash_file(digest, &BTreeMap::new());
+    let place = folder.path().join("mir").join(HASH_FILE);
+    crate::repo::write(&place, hashes.as_bytes()).unwrap();
+    assert!(mirs.is_committed(folder.path(), digest));
+    assert!(!mirs.is_committed(folder.path(), other));
+    fs::remove_file(mirs.path(digest)).unwrap();
+    assert!(!mirs.is_committed(folder.path(), digest), "no package");
 }

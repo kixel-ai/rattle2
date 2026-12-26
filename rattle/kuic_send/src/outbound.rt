@@ -3,9 +3,9 @@
 use crate::observe::Observations;
 use crate::sending::Sending;
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, StreamId};
 use kuic_resend::Retransmits;
+use kuic_varint::varint::VarInt;
 use qmux_half::{End, Fail, Outbox, Writes};
 use qmux_order::{Admission, LEVELS, Rank, Schedule, SendStalls, Wait, Waits, Wake, headroom, max_headroom};
 use qmux_streams::{Limits, Written};

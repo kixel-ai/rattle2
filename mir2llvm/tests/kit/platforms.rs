@@ -25,7 +25,10 @@ const ALL: Duration = Duration::from_secs(1200);
 fn more(target: Target) -> &'static [Part] {
     match target {
         _ if target.is_windows() => &[
-            ("ucrtbase.dll", &["exit", "puts"]),
+            (
+                "ucrtbase.dll",
+                &["exit", "fegetround", "fesetround", "puts"],
+            ),
             (
                 "kernel32.dll",
                 &[
@@ -42,36 +45,44 @@ fn more(target: Target) -> &'static [Part] {
             &[
                 "backtrace",
                 "exit",
+                "fegetround",
+                "fesetround",
                 "pthread_create",
                 "pthread_join",
                 "puts",
                 "sleep",
             ],
         )],
-        _ if target.is_android() => &[(
-            "libc.so",
-            &[
-                "__libc_init",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
-        _ => &[(
-            "libc.so.6",
-            &[
-                "__libc_start_main",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
+        _ if target.is_android() => &[
+            ("libm.so", &["fegetround", "fesetround"]),
+            (
+                "libc.so",
+                &[
+                    "__libc_init",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
+        _ => &[
+            ("libm.so.6", &["fegetround", "fesetround"]),
+            (
+                "libc.so.6",
+                &[
+                    "__libc_start_main",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
     }
 }
 
@@ -245,7 +256,14 @@ impl Programs {
         let source = root.join("mir2llvm/tests/programs/runtime.c");
         let mut inputs = vec![self.c(&source, &["-O1"])?];
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
-        self.link("runtime".into(), &inputs)
+        self.link("runtime".into(), &inputs)?;
+        if self.target.is_apple() {
+            let older = format!("#define MIR2LLVM_OLD_APPLE 1\n{}", mir2llvm::RUNTIME);
+            inputs.truncate(1);
+            inputs.extend(self.counted(root, "older", &older)?);
+            self.link("runtime-older".into(), &inputs)?;
+        }
+        Ok(())
     }
 
     /// The random functions that cross to C and back.
@@ -368,25 +386,24 @@ impl Programs {
         let options = self.options(level);
         let text = own.translate(&recorded, &options)?;
         let module = tools::save(self.work.join(format!("{}.ll", subject.name)), &text)?;
-        let mir = own.folder.join("mir");
+        let path = own.folder.join("mir/cases.txt");
+        let cases = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
         let mut text = include_str!("../programs/cases.c").to_string();
         let mut main = String::new();
-        let embedded = |name: &str, file: &str| {
-            let path = mir.join(file);
-            format!(
-                "static const char {name}[] = {{\n#embed \"{}\" suffix(,)\n0}};\n",
-                path.display()
-            )
-        };
-        text += &embedded("inputs", "cases.txt");
         for path in &recorded {
             let (symbol, name) = (mir2llvm::symbol(path), super::end(path));
-            text += &embedded(&format!("answers_{name}"), &format!("{name}.txt"));
-            let _ = writeln!(text, "uint64_t {symbol}(const struct bytes *);");
+            let own = cases
+                .lines()
+                .filter_map(|it| it.strip_prefix(name)?.strip_prefix(' '));
+            let own = own.fold(String::new(), |all, it| all + it + "\n");
+            let own = tools::save(self.work.join(format!("{}-{name}.txt", subject.name)), &own)?;
             let _ = writeln!(
-                main,
-                "  compare(\"{path}\", {symbol}, inputs, answers_{name});"
+                text,
+                "static const char cases_{name}[] = {{\n#embed \"{}\" suffix(,)\n0}};",
+                own.display()
             );
+            let _ = writeln!(text, "uint64_t {symbol}(const struct bytes *);");
+            let _ = writeln!(main, "  compare(\"{path}\", {symbol}, cases_{name});");
         }
         let _ = writeln!(
             text,
@@ -545,14 +562,20 @@ pub fn shipped(
 ) -> Result<(Built, BTreeSet<String>)> {
     let own = root.join("rattle/c_abi_models");
     let foreign = foreign(&own)?;
-    let wide = ["wide::unsigned", "wide::signed", "wide::floats"].map(String::from);
+    let wide = [
+        "wide::unsigned",
+        "wide::signed",
+        "wide::floats",
+        "wide::rounds",
+    ]
+    .map(String::from);
     let request = Request {
         exports: &wide,
         ..Request::default()
     };
     let mut modules = vec![
         library::module(&own, &foreign.binding, options)?,
-        super::translate(include_str!("../wide.mir"), &request, options)?,
+        super::module(include_str!("../wide.mir"), &request, options)?,
     ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
@@ -563,7 +586,7 @@ pub fn shipped(
             ..Request::default()
         };
         let text = include_str!("../local.mir");
-        modules.push(super::translate(text, &request, options)?);
+        modules.push(super::module(text, &request, options)?);
         exports.insert("local_next".into());
     }
     let library = Library {
@@ -573,6 +596,7 @@ pub fn shipped(
         sources: foreign.sources,
         exports: exports.clone(),
         host: foreign.host,
+        may_take: BTreeSet::new(),
         level,
         limit: LIMIT,
     };

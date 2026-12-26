@@ -1,7 +1,9 @@
-deps = ["rangemap", "rbsp", "record"]
+deps = ["rangemap", "rbsp"]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
 # picks one as it runs. Only the search for start codes reaches one.
 avx2 = true
@@ -102,14 +104,11 @@ rattle-mux = ["host", "asan", "wasm32", "armv7"]
 [[rs.benches]]
 package = "parity/mux"
 
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
-[js]
-
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/mux"
 checkout = "moq.mux"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 4000000
 
 [oracle.files."moq.mux"]

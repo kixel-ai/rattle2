@@ -10,7 +10,7 @@ use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use mir2rs::Map;
-use rattle_ir::lines::{self, Lines as Written};
+use rattle_lower::lines::{self, Lines as Written};
 use snek::bench::paired;
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,9 +45,11 @@ pub fn run(words: &Inspect) -> Result<()> {
             );
         }
     }
+    let fallback = host.manifest.root().mir_url.as_deref();
     let tree = words.base.as_ref().map(|it| {
         let tree = Tree::of(&host.repo, Tree::commit(&host.repo, it)?)?;
-        fetch_mir(&tree.repo()).with_context(|| format!("can't build {}", tree.commit))?;
+        fetch_mir(&tree.repo()?, fallback)
+            .with_context(|| format!("can't build {}", tree.commit))?;
         anyhow::Ok(tree)
     });
     let tree = tree.transpose()?;
@@ -223,7 +225,7 @@ fn at_base(repo: &Repo, tree: &Tree) -> Result<Side> {
     let own = own.context("the checkout's name isn't UTF-8")?;
     let root = worktree(&list, own, &tree.commit)
         .with_context(|| format!("swole has no worktree of {}", tree.commit))?;
-    Side::new(root, Host::at(tree.repo())?)
+    Side::new(root, Host::at(tree.repo()?)?)
 }
 
 /// The one of these worktrees that swole made of this checkout and commit, which it calls `NAME-HASH`.

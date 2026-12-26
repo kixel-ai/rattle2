@@ -12,13 +12,13 @@ What `moq-net` decides about groups and frames, apart from its cache, at the sam
 | Claim | How we know |
 |---|---|
 | Every function ends, and none panics, overflows, or reads out of bounds, whatever the calls and their order | **Proven** by Rattle, for `usize` of 32 and 64 bits |
-| An account never holds more than its maximum. It takes a charge just when that fits | **Proven** ([`Account`](../moq_record/src/account.rt)) |
-| The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** ([`Ordered`](../moq_data/specs/Ordered.antt)). That the list goes from the newest entry to the oldest is only **tested** |
-| A slot's key is never used again, and finds the value that was put there | **Proven** ([`Slots`](../moq_data/src/slots.rt)) |
-| A group is handed out once, unless it was given back | **Proven** ([`Delivered`](../moq_record/src/delivered.rt)), over the proven [ranges](../rangemap/README.md#ranges) |
-| The segments of a frame that is read never have more bytes than it declared, only a frame of exactly that size is whole, and all of them together have room for at most twice the bytes that they hold | **Proven** of [`Output`](../moq_data/src/flate.rt), which [the codec](../flate/README.md#deflate) writes to |
+| An account never holds more than its maximum. It takes a charge just when that fits | **Proven** (`Account`) |
+| The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** (`Ordered`). That the list goes from the newest entry to the oldest is only **tested** |
+| A slot's key is never used again, and finds the value that was put there | **Proven** (`Slots`) |
+| A group is handed out once, unless it was given back | **Proven** (`Delivered`), over the proven [ranges](../rangemap/README.md#ranges) |
+| The segments of a frame that is read never have more bytes than it declared, only a frame of exactly that size is whole, and all of them together have room for at most twice the bytes that they hold | **Proven** of `Output`, which [the codec](../flate/README.md#deflate) writes to |
 | A reader ends once its record has more than 4,096 gaps that nothing accounts for. What only counts up to that is whether a record may have so many, so its caller has to ask | **Tested** |
-| A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes [a tag](../moq_data/src/seeds.rt) that SipHash made. That equal keys have equal tags is only **tested** |
+| A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes a tag that SipHash made. That equal keys have equal tags is only **tested** |
 | What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just parity moq_model`: 500,000 random scripts for each of eight parts, and 125,000 groups of frames that each side compressed, some of them broken, [but for one kind](../flate/README.md#where-it-differs-from-zlib-rs) |
 
 What differs from `moq-net`:
@@ -28,4 +28,4 @@ What differs from `moq-net`:
 - Ranges that go away and come back between two calls of `settle` are the same ones here. `moq-net` compares where they are in memory, so it retires what they left behind once more. The scripts give it the old ones.
 - Some of `moq-net`'s accessors aren't here, as nothing calls them yet.
 
-**The Rust is tested** on [486 recorded scripts](moq.txt), in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Rattle's interpreter runs half of them, and Miri the short ones.
+**The Rust is tested** on 486 recorded scripts, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Rattle's interpreter runs half of them, and Miri the short ones.

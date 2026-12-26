@@ -40,6 +40,14 @@ fn numbered(text: &str) -> (String, Statements) {
     (out, numbers)
 }
 
+/// Before a name whose address is all that is asked for, and never that of a copy for AVX2.
+const PLAIN: &str = "crate::mir::";
+
+/// The address of the function with this name, which is the same wherever this is.
+pub fn pointer(name: &str) -> String {
+    format!("{PLAIN}{name} as *const () as *mut u8")
+}
+
 /// A name that [`Folded::text`] replaces.
 pub fn name(plain: &str) -> String {
     format!("{MARK}{plain}{MARK}")
@@ -153,6 +161,15 @@ fn split(text: &str) -> (Vec<&str>, Vec<&str>) {
     parts
 }
 
+/// The names in a text but for those of which it only has the address.
+fn reached(text: &str) -> Vec<&str> {
+    let (between, names) = split(text);
+    let own = names.into_iter().zip(between);
+    own.filter(|(_, before)| !before.ends_with(PLAIN))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
     let mut statements = Vec::new();
     for item in &mut items {
@@ -226,8 +243,9 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
         .collect();
     loop {
         let mut has_changed = false;
-        for ((_, names), &class) in shapes.iter().zip(&classes) {
-            if !reaches[class] && names.iter().any(|&it| reaches[classes[it]]) {
+        for (item, &class) in items.iter().zip(&classes) {
+            let names = reached(&item.text);
+            if !reaches[class] && names.iter().any(|it| reaches[classes[found[it]]]) {
                 reaches[class] = true;
                 has_changed = true;
             }
@@ -260,7 +278,7 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
                 .iter()
                 .filter_map(|(item, statements)| Some((item.path.clone()?, (*statements).clone())));
             let mut others = Vec::new();
-            for it in split(&class[0].0.text).1 {
+            for it in reached(&class[0].0.text) {
                 others.push(folded.text(&self::name(it))?);
             }
             let function = Function {
@@ -327,7 +345,9 @@ impl Folded {
         for name in &chosen {
             let Function { text, of, docs, .. } = &self.functions[name];
             // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
-            // callers, which have the features. Only what the library calls is compiled by itself.
+            // callers, which have the features. With a mere `inline` beside them, LLVM leaves loops over vectors in calls, which
+            // took up to 58% more instructions in `rs bench h264_transform`. One compiled apart would be slow and still right, since Rust passes vectors in
+            // memory. Only what the library calls is compiled by itself.
             let plain = text.strip_prefix(INLINE_ALWAYS);
             let (attributes, text) = match plain {
                 Some(it) if entries.contains(name) => (AVX2, it),

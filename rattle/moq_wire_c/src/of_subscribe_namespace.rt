@@ -1,0 +1,204 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_SubscribeNamespace_free(c_self: Option<moq_wire_SubscribeNamespace>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_SubscribeNamespace { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_from_fields(c_authorization_token: Option<&moq_wire_Token>, c_request_id: u64, c_namespace_: Option<&moq_wire_String>, c_hidden: bool, c_status: Option<&mut i32>) -> Option<moq_wire_SubscribeNamespace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_namespace_ ≡ None) }
+{
+    let a0 = match c_authorization_token { None => None, Some(it) => Some(match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a2 = match c_namespace_ { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            if let Some(it) = a0 { it.undo(); }
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+    let a2 = a2.into_value();
+    let given = moq_wire::drafts::SubscribeNamespace { authorization_token: a0, request_id: c_request_id, namespace: a2, hidden: c_hidden };
+    Some(moq_wire_SubscribeNamespace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_get_authorization_token(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> moq_wire_Token_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Token_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    if !is_some { return moq_wire_Token_ref { lent: Near::none() }; }
+    moq_wire_Token_ref { lent: lent.near() }
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_get_request_id(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().request_id.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_get_namespace(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> moq_wire_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend_text(move |it| it.namespace.as_str()) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    moq_wire_String_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_get_hidden(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().hidden.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_into_fields(c_self: Option<&moq_wire_SubscribeNamespace>, c_out0: &mut Slot<Option<moq_wire_Token>>, c_out1: &mut Slot<u64>, c_out2: &mut Slot<Option<moq_wire_String>>, c_out3: &mut Slot<bool>, c_status: Option<&mut i32>)
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::drafts::SubscribeNamespace { authorization_token: f0, request_id: f1, namespace: f2, hidden: f3 } = own; (f0, f1, f2, f3,) };
+    let (r0, r1, r2, r3,) = given;
+            c_out0.put(match r0 { None => None, Some(it) => Some(moq_wire_Token { handle: call::handle(it) }) });
+            c_out1.put(r1);
+            c_out2.put(Some(moq_wire_String { handle: call::handle(r2) }));
+            c_out3.put(r3);
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_clone(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> Option<moq_wire_SubscribeNamespace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_SubscribeNamespace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_eq(c_self: &mut moq_wire_SubscribeNamespace_ref, c_other: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_SubscribeNamespace_hash(c_self: &mut moq_wire_SubscribeNamespace_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

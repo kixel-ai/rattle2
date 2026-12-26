@@ -29,14 +29,14 @@ A call that has to wait gives `None` or `false`, and `next_wake` says later whom
 | | |
 |---|---|
 | **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#[total]`) | **Proven** |
-| **We never send more than the peer granted,** on a stream or on all of them, and what all sent is exactly what each did, those that closed included ([`Outbox`](../qmux_half/src/outbox.rt), [`Outgoing`](../qmux_half/src/outgoing.rt)) | **Proven** |
-| **We never take more than we granted,** on a stream or on all of them. No credit is made up: what the peer may still send and what readers hold fit in the window, with what it is still over after it shrank. Credit counts as granted once we decide on it, before the peer hears ([`Inbox`](../qmux_half/src/inbox.rt), [`Incoming`](../qmux_half/src/incoming.rt)) | **Proven** |
+| **We never send more than the peer granted,** on a stream or on all of them, and what all sent is exactly what each did, those that closed included (`Outbox`, `Outgoing`) | **Proven** |
+| **We never take more than we granted,** on a stream or on all of them. No credit is made up: what the peer may still send and what readers hold fit in the window, with what it is still over after it shrank. Credit counts as granted once we decide on it, before the peer hears (`Inbox`, `Incoming`) | **Proven** |
 | **A STREAM frame has as many bytes as it says** on drafts 01 and 02, and parameters and pings are read as they were written | **Proven** |
-| **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream ([`Connection`](../qmux_connection/src/connection.rt)) | **Proven** |
+| **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream (`Connection`) | **Proven** |
 | How many streams may be open, who goes first, whom a call wakes, when it pings or times out, which stream is evicted, which error a peer's mistake gives, that nothing follows the reason of a close, and that draft-00 has each frame in a message of its own | **Tested** |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](moq.txt) in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), on some of them in Miri, and by `just parity qmux` on 1 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
-| It passes [43 of moq's own tests](../../generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also in Miri |
-| **Two endpoints go on together.** A writer without credit gets some, the reason of a close arrives, and both come to rest | **Tested** by [`klaw`](../../generated/qmux/tests/endpoints.rs), on every schedule of one stream of at most 3 bytes, a window of 1 or 2 and a transport with room for 1 or 2 records each way |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on 462 recorded scripts in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7), on some of them in Miri, and by `just parity qmux` on 1 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
+| It passes 43 of moq's own tests of `mux`, golden bytes included | **Tested**, also in Miri |
+| **Two endpoints go on together.** A writer without credit gets some, the reason of a close arrives, and both come to rest | **Tested** by `klaw`, on every schedule of one stream of at most 3 bytes, a window of 1 or 2 and a transport with room for 1 or 2 records each way |
 
 No proof about one endpoint says that two go on, so `klaw` also has to find two bugs in what drives them: one doesn't send the credit that a reader gave back, and one ends the transport before the reason of a close is out. Its states are the same if their endpoints answer the same to a list of questions. A test checks that such states go on alike, for one step.
 
@@ -55,4 +55,4 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
 - What only QUIC needs isn't there, as retransmission, limits on the rate, and to quiesce. [QUIC's streams](../kuic_streams/README.md#quic-streams) have it.
 
-We haven't compared speeds, and [nothing gives it to TypeScript yet](../../quest/m14/mir2js-collections-and-moq.md).
+We haven't compared speeds, and nothing gives it to TypeScript yet.

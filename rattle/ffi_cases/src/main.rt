@@ -7,12 +7,13 @@
 pub mod bytes;
 pub mod claims;
 pub mod journal;
+pub mod passed;
 pub mod tally;
 pub mod walks;
 
 use ffi_runtime::gate::Status;
 
-/// What a call answers, by the numbers that `snek-std` gives. Without an error it is 0.
+/// What a call answers, by the numbers of `ffi_runtime`. Without an error it is 0.
 pub(crate) fn code(status: Status) -> u32 {
     match status {
         Status::Moved => 1,

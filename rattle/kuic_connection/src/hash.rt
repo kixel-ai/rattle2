@@ -1,6 +1,6 @@
 //! Sums up all that a connection answers.
 
-use crate::types::{Address, Config, Event, Fail, Frames, Ip, Limits, Lost, Report, Stats, Transmit, Udp};
+use crate::types::{Address, Change, Config, Event, Fail, Frames, Ip, Limits, Lost, Path, PathFail, PathFrames, PathState, Reason, Report, Stats, Transmit, Udp};
 use crate::edge::VarInt;
 
 const SEED: u64 = 0xcbf29ce484222325;
@@ -84,6 +84,11 @@ impl Hash {
 
     pub fn transmit(&mut self, it: &Transmit, out: &[u8]) {
         self.mark("transmit");
+        self.word(it.path as u64);
+        self.some(match it.socket {
+            Some(socket) => Some(socket as u64),
+            None => None,
+        });
         self.address(it.remote);
         self.word(it.size as u64);
         self.word(it.segment as u64);
@@ -105,19 +110,78 @@ impl Hash {
     pub fn event(&mut self, event: &Event) {
         self.mark("event");
         match event {
-            Event::NeedIds(count) => self.some(Some(*count as u64)),
-            Event::Retired(number) => {
+            Event::NeedIds(path, count) => {
+                self.some(Some(*count as u64));
+                self.word(*path as u64);
+            }
+            Event::Retired(path, number) => {
                 self.word(20);
+                self.word(*path as u64);
                 self.word(*number);
             }
-            Event::ResetToken(remote, token) => {
+            Event::ResetToken(path, remote, token) => {
+                self.word(*path as u64);
                 self.address(*remote);
                 self.bytes(token);
+            }
+            Event::ForgetToken(path) => {
+                self.word(23);
+                self.word(*path as u64);
+            }
+            Event::PathGone(path) => {
+                self.word(24);
+                self.word(*path as u64);
             }
             Event::Token(token) => self.bytes(token),
             Event::Report(it) => self.report(it),
             Event::Draining => self.word(21),
             Event::Drained => self.word(22),
+        }
+    }
+
+    pub fn state(&mut self, state: PathState) {
+        match state {
+            PathState::Validating => self.word(40),
+            PathState::Live => self.word(41),
+            PathState::Abandoned(Reason::Local) => self.word(42),
+            PathState::Abandoned(Reason::Remote(code)) => {
+                self.word(43);
+                self.word(code.get());
+            }
+            PathState::Abandoned(Reason::TimedOut) => self.word(44),
+            PathState::Abandoned(Reason::ValidationFailed) => self.word(45),
+        }
+    }
+
+    pub fn change(&mut self, change: Change) {
+        self.mark("change");
+        self.word(change.path as u64);
+        self.state(change.state);
+    }
+
+    pub fn path_fail(&mut self, fail: PathFail) {
+        self.word(match fail {
+            PathFail::ConnectionLost => 1010,
+            PathFail::NotNegotiated => 1011,
+            PathFail::NotClient => 1012,
+            PathFail::Forbidden => 1013,
+            PathFail::Limit => 1014,
+            PathFail::Unknown => 1015,
+            PathFail::Last => 1016,
+        });
+    }
+
+    pub fn of_path(&mut self, result: Result<(), PathFail>) {
+        match result {
+            Ok(()) => self.word(4),
+            Err(fail) => self.path_fail(fail),
+        }
+    }
+
+    pub fn path_frames(&mut self, it: &PathFrames) {
+        self.mark("path frames");
+        for word in [it.path_abandon, it.path_status, it.max_path_id, it.paths_blocked, it.path_cids_blocked] {
+            self.word(word);
         }
     }
 
@@ -201,7 +265,18 @@ impl Hash {
         self.udp(&it.udp_received);
         self.frames(&it.frames_sent);
         self.frames(&it.frames_received);
-        let path = &it.path;
+        self.path(&it.path);
+        let credit = &it.credit;
+        self.mark("credit");
+        for word in [credit.receive_window, credit.stream_receive_window, credit.available, credit.peak, credit.held, credit.evicted] {
+            self.word(word);
+        }
+        for word in [credit.held_by_readers, credit.held_by_evicted, credit.stalls, credit.stalled] {
+            self.word(word);
+        }
+    }
+
+    pub fn path(&mut self, path: &Path) {
         self.mark("path");
         self.address(path.remote);
         self.some(path.bandwidth);
@@ -212,14 +287,6 @@ impl Hash {
             self.word(word);
         }
         for word in [path.sent_bandwidth_probes, path.sent_bandwidth_probe_bytes, path.window_blocked, path.pacing_blocked] {
-            self.word(word);
-        }
-        let credit = &it.credit;
-        self.mark("credit");
-        for word in [credit.receive_window, credit.stream_receive_window, credit.available, credit.peak, credit.held, credit.evicted] {
-            self.word(word);
-        }
-        for word in [credit.held_by_readers, credit.held_by_evicted, credit.stalls, credit.stalled] {
             self.word(word);
         }
     }

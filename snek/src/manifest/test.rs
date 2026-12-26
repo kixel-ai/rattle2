@@ -113,20 +113,15 @@ fn a_library_for_c_is_kept_beside_the_packages() {
 }
 
 #[test]
-fn a_library_for_javascript_is_kept_too() {
-    let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"\n\
-              [js.vec]\nany = [\"b::push\"]\ncopy = [\"b::get\"]\nother = [\"b::at\"]\ncopied = [\"u8\"]\nmoved = [\"b::T\"]";
-    let both = "[rs]\nexports = []\n[js]\nrefused = [\"d::f\"]";
-    let manifest = of(&[("b", js), ("d", both)]).unwrap();
+fn a_program_just_for_wasmgc_is_kept_too() {
+    let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"";
+    let manifest = of(&[("b", js), ("d", "[rs]\nexports = []")]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
     assert_eq!(kept, [("d", "d"), ("b", "b")]);
     assert_eq!(manifest.programs().count(), 1);
-    let it = manifest.js("b").unwrap();
-    assert_eq!(it.functions(), ["b::f", "b::push", "b::get", "b::at"]);
-    assert_eq!(
-        (&*it.vec.copied, &*it.vec.moved),
-        (&["u8".to_owned()][..], &["b::T".to_owned()][..])
-    );
+    let it = manifest.wanted("b").unwrap();
+    assert_eq!(it.exports, ["b::f"]);
+    assert_eq!(it.calls.as_deref(), Some("b::calls"));
     for more in [
         "[rs]\nexports = []",
         "[c]\nexports = {}",
@@ -363,7 +358,7 @@ fn an_oracle_that_makes_no_sense_is_refused() {
         &(HARNESS.to_owned() + "checkout = \"moq.wire\"\nported = [\"moq.wire\"]"),
     ] {
         let error = refused(text);
-        assert!(error.starts_with("the [oracle] of rattle/a"), "{error}");
+        assert!(error.starts_with("the [oracle] of `a`"), "{error}");
     }
     assert!(refused(&(HARNESS.to_owned() + "checkout = \"moq.no\"")).contains("moq.no"));
     assert!(refused(&port("../a.rs", "")).contains("../a.rs"));
@@ -461,7 +456,7 @@ fn a_crate_of_another_repository_is_none_of_ours() {
     };
     let resolve = |all: Vec<_>| {
         let manifest = Manifest::new(root(), ours()).unwrap();
-        manifest.resolve(all.into_iter().collect())
+        manifest.resolve(all.into_iter().collect(), Vec::new())
     };
     let whole = resolve([outside("rbsp", &["bits"]), outside("bits", &[])].into()).unwrap();
     assert_eq!(
@@ -480,4 +475,75 @@ fn a_crate_of_another_repository_is_none_of_ours() {
         resolve([outside("rbsp", &["bits"]), outside("bits", &["rbsp"])].into()),
         Err(Error::Cycle(_))
     ));
+}
+
+#[test]
+fn program_deps_stop_at_the_library_boundary() {
+    let manifest = of(&[
+        ("base", ""),
+        ("tools/record", "deps = ['base']\n[oracle]\nharness = 'parity/x'\ncheckout = 'moq.wire'\nanswers = 'cases.txt'"),
+        ("dual", "deps = ['base']\nprogram-deps = ['tools/record']\n[rs]\nexports = []\nstand-ins = { record = 'ours::record' }"),
+        ("consumer", "deps = ['dual']"),
+    ]).unwrap();
+    assert_eq!(
+        manifest.chain("dual").unwrap(),
+        ["base", "tools/record", "dual"]
+    );
+    assert_eq!(manifest.below("dual").unwrap(), ["base", "record"]);
+    assert_eq!(manifest.library_below("dual").unwrap(), ["base"]);
+    assert_eq!(
+        manifest.answers("dual").unwrap(),
+        ["rattle/tools/record/cases.txt".to_owned()].into()
+    );
+    assert!(manifest.answers("consumer").unwrap().is_empty());
+    assert_eq!(
+        manifest.chain("consumer").unwrap(),
+        ["base", "dual", "consumer"]
+    );
+    assert_eq!(manifest.below("consumer").unwrap(), ["base", "dual"]);
+    for folder in ["consumer", "dual"] {
+        assert_eq!(manifest.declared(folder), manifest.chain(folder));
+        assert_eq!(
+            manifest.library_declared(folder),
+            manifest.library_chain(folder)
+        );
+    }
+    // Even if a sibling brings record, the library alone still sees only base.
+    assert_eq!(
+        manifest.seen(
+            Some("dual"),
+            ["record".to_owned(), "base".to_owned()].into()
+        ),
+        ["base"]
+    );
+}
+
+#[test]
+fn program_deps_are_resolved_and_checked() {
+    let program = "program-deps = ['b']";
+    assert_eq!(
+        of(&[("a", program)]).unwrap_err(),
+        Error::NoDep("a".into(), "b".into())
+    );
+    assert_eq!(
+        of(&[("a", program), ("b", "deps = ['a']")]).unwrap_err(),
+        Error::Cycle(["a", "b", "a"].map(ToOwned::to_owned).into())
+    );
+    for duplicate in [
+        "deps = ['b']\nprogram-deps = ['b']",
+        "program-deps = ['b','b']",
+    ] {
+        assert_eq!(
+            of(&[("a", duplicate), ("b", "")]).unwrap_err(),
+            Error::Duplicate("a".into(), "b".into())
+        );
+    }
+    let root = with("b", "https://a.b/c", REV, "rattle/b");
+    let manifest = Manifest::new(
+        root,
+        [("a".into(), toml::from_str(program).unwrap())].into(),
+    )
+    .unwrap();
+    assert_eq!(manifest.declared("a").unwrap(), ["external/b", "a"]);
+    assert_eq!(manifest.library_declared("a").unwrap(), ["a"]);
 }

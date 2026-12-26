@@ -1,0 +1,168 @@
+//! The text of a source without its comments, by the rules of Rattle's own lexer: a `//` or a `/*` in a string or a character starts
+//! none, and those between `/*` and `*/` nest.
+//!
+//! It takes a clause for code too, though that is AnTT. A quote in an AnTT comment can so hide where a string starts.
+
+use crate::names::NEWLINE;
+use crate::words::SLASH;
+
+pub const STAR: u8 = b'*';
+pub const HASH: u8 = b'#';
+pub const QUOTE: u8 = b'"';
+pub const APOSTROPHE: u8 = b'\'';
+pub const BACKSLASH: u8 = b'\\';
+/// What a raw string starts with, maybe after a `b` or a `c`.
+pub const FOR_RAW: u8 = b'r';
+
+/// Where the text is after a byte.
+#[derive(Clone, Copy)]
+pub enum Place {
+    /// In none of the others.
+    Plain,
+    /// After a `//`, up to the end of the line.
+    Line,
+    /// Between the two bytes of a `/*` or a `*/`, after which so many comments are open.
+    Second(u64),
+    /// In so many comments, one in the other.
+    Block(u64),
+    /// In a string or a character, which this byte ends.
+    Quoted(u8),
+    /// The same, after a `\`.
+    Escaped(u8),
+    /// Before the first quote of a raw string with so many `#`.
+    Opening(usize),
+    /// In that string.
+    Raw(usize),
+}
+
+/// The text without its comments, which can name any file. A line's end stays, and so does the last byte of a `*/`, as no word goes on
+/// after a comment.
+pub fn code(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.code text.now }
+{
+    let mut out = Vec::new();
+    let mut place = Place::Plain;
+    let mut i = 0;
+    'bytes: while i < text.len() {
+        let it = text[i];
+        place = next(place, it, &text[i + 1..]);
+        if !is_comment(place) {
+            out.push(it);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether a byte that leads here is part of a comment.
+fn is_comment(place: Place) -> bool
+    ensures { result ≡ specs.is_comment place }
+{
+    match place {
+        Place::Line | Place::Second(_) | Place::Block(_) => true,
+        _ => false,
+    }
+}
+
+/// Where the text is after this byte, which the rest comes after.
+fn next(place: Place, first: u8, rest: &[u8]) -> Place
+    requires { specs.depth place + 1 < 2 ^ 64 }
+    ensures { result ≡ specs.next place first rest.now }
+{
+    match place {
+        Place::Plain => begins(first, rest),
+        Place::Line => if first == NEWLINE { Place::Plain } else { Place::Line },
+        Place::Second(depth) => if depth == 0 { Place::Plain } else { Place::Block(depth) },
+        Place::Block(depth) => in_block(depth, first, rest),
+        Place::Quoted(quote) => {
+            if first == BACKSLASH {
+                Place::Escaped(quote)
+            } else if first == quote {
+                Place::Plain
+            } else {
+                Place::Quoted(quote)
+            }
+        }
+        Place::Escaped(quote) => Place::Quoted(quote),
+        Place::Opening(count) => if first == QUOTE { Place::Raw(count) } else { Place::Opening(count) },
+        Place::Raw(count) => if first == QUOTE && count <= hashes(rest) { Place::Plain } else { Place::Raw(count) },
+    }
+}
+
+/// The same outside of all comments and strings.
+fn begins(first: u8, rest: &[u8]) -> Place
+    ensures { result ≡ specs.begins first rest.now }
+{
+    if first == SLASH {
+        if has(rest, 0, SLASH) {
+            Place::Line
+        } else if has(rest, 0, STAR) {
+            Place::Second(1)
+        } else {
+            Place::Plain
+        }
+    } else if first == QUOTE {
+        Place::Quoted(QUOTE)
+    } else if first == APOSTROPHE {
+        if is_character(rest) { Place::Quoted(APOSTROPHE) } else { Place::Plain }
+    } else if first == FOR_RAW {
+        let count = hashes(rest);
+        if has(rest, count, QUOTE) { Place::Opening(count) } else { Place::Plain }
+    } else {
+        Place::Plain
+    }
+}
+
+/// The same in so many comments.
+fn in_block(depth: u64, first: u8, rest: &[u8]) -> Place
+    requires { depth + 1 < 2 ^ 64 }
+    ensures { result ≡ specs.in_block depth first rest.now }
+{
+    if first == SLASH && has(rest, 0, STAR) {
+        Place::Second(depth + 1)
+    } else if first == STAR && has(rest, 0, SLASH) {
+        Place::Second(depth.saturating_sub(1))
+    } else {
+        Place::Block(depth)
+    }
+}
+
+/// Whether what comes after a `'` makes that a character and no lifetime.
+fn is_character(rest: &[u8]) -> bool
+    ensures { result ≡ specs.is_character rest.now }
+{
+    has(rest, 0, BACKSLASH) || has(rest, letter_len(rest), APOSTROPHE)
+}
+
+/// How many bytes the first letter has in UTF-8.
+fn letter_len(text: &[u8]) -> usize
+    ensures { result ≡ specs.letter_len text.now }
+{
+    if text.is_empty() || text[0] < 0x80 {
+        1
+    } else if text[0] < 0xe0 {
+        2
+    } else if text[0] < 0xf0 {
+        3
+    } else {
+        4
+    }
+}
+
+/// Whether the text has this byte there.
+fn has(text: &[u8], at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.has text.now at byte }
+{
+    if at < text.len() { text[at] == byte } else { false }
+}
+
+/// How many `#` the text starts with.
+fn hashes(text: &[u8]) -> usize
+    ensures { result ≡ specs.hashes text.now }
+{
+    let mut i = 0;
+    'hashes: while i < text.len() && text[i] == HASH {
+        i += 1;
+    }
+    i
+}

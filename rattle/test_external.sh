@@ -17,15 +17,13 @@ fail() {
 }
 says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
 
-mkdir -p "$work/cache" "$work/ours/rattle" "$work/github"
+mkdir -p "$work/cache" "$work/ours/rattle" "$work/store"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
-cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/ours"
-cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret,lines} "$work/ours/rattle"
-cp snek/src/mir/gh.sh "$work/github/gh"
-printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/ours/rattle/snek.sh"
-chmod +x "$work/ours/rattle/snek.sh" "$work/github/gh"
-echo uploaded >"$work/github/state"
-export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/ours PATH=$work/github:$PATH
+cp snek.toml "$work/ours"
+cp snek/src/mir/curl.sh "$work/store/curl"
+chmod +x "$work/store/curl"
+export SNEK_R2_ENDPOINT=https://r2.test SNEK_R2_BUCKET=bucket SNEK_R2_ACCESS_KEY_ID=testid SNEK_R2_SECRET_ACCESS_KEY=testsecret
+export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/ours PATH=$work/store:$PATH
 # Git gets these in place of what a manifest names.
 export GIT_CONFIG_COUNT=2
 export GIT_CONFIG_KEY_0=url.$work/codecs.insteadOf GIT_CONFIG_VALUE_0=https://example.com/codecs
@@ -66,7 +64,8 @@ pub fn beside(x: u32) -> u64
     test_low::low(x)
 }
 RATTLE
-crate "$codecs/rattle/test_double" 'deps = ["test_beside"]' lib.rt <<'RATTLE'
+# It also uses a crate that its repository lacks, as `snek` brings it.
+crate "$codecs/rattle/test_double" 'deps = ["record", "test_beside"]' lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
     ensures { result ≡ 2 * x }
@@ -108,7 +107,7 @@ run() { "$snek" "$@" >"$work/log" 2>&1; }
 run prove --write || fail "a program that uses crates of two other repositories"
 says 'rattle/test_shipped: proven'
 for crate in test_double test_beside test_low; do says "external/$crate: proven"; done
-for name in "$good:rattle/test_double/src/lib.rt" "$good:rattle/test_beside/proofs/Lib.antt" "$good:snek.toml" "$base:rattle/test_low/snek.toml"; do
+for name in "$good:rattle/test_double/src/lib.rt" "$good:rattle/test_beside/proofs/Lib.antt" "$good:snek.toml" "$base:rattle/test_low/snek.toml" rattle/record/src/lib.rt; do
 	grep -qF "  $name" "$beside/sources.sha256" || fail "sources.sha256 lacks $name"
 done
 run prove --check || fail "--check of what --write wrote"

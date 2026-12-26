@@ -1,6 +1,9 @@
 //! What LLVM's instructions do, by its language reference. Those that nothing else can see run here, until one that can be seen comes.
 
-use crate::llvm::{Argument, Instruction, Line, Operand, Ty, own_align, stored_bytes};
+use crate::llvm::{
+    Argument, Cast, Compare, CompareFloats, Floating, Instruction, Integer, Line, Operand, Ty,
+    own_align, stored_bytes,
+};
 use crate::rope::{Piece, Rope};
 use crate::term::{Arithmetic, Count, Float, Op, T};
 use crate::walk::{Private, Reg, State, Step, Stop, Walk, failed};
@@ -124,7 +127,9 @@ impl<'p> Walk<'_, 'p> {
 
     // ---- Control
 
-    pub fn line(&self, state: &State) -> Step<&'p Line> {
+    /// The instruction that this state is at, which is where a failure from here on is.
+    pub fn line(&mut self, state: &State) -> Step<&'p Line> {
+        self.m.here.at = Some(state.at);
         let block = self.code.blocks.get(state.at.0);
         let line = block.and_then(|it| it.get(state.at.1));
         line.ok_or_else(|| Stop::Failed("LLVM's block has no end".into()))
@@ -140,10 +145,7 @@ impl<'p> Walk<'_, 'p> {
     pub fn next(&mut self, state: &mut State) -> Step<&'p Line> {
         loop {
             let line = self.line(state)?;
-            let is_done = self
-                .silent(state, line)
-                .map_err(|it| self.placed(it, &line.text))?;
-            if !is_done {
+            if !self.silent(state, line)? {
                 if let Some(write) = self.idle_write(state, line)? {
                     state.idle.remove(write);
                     state.at.1 += 1;
@@ -153,18 +155,6 @@ impl<'p> Walk<'_, 'p> {
                 state.idle.clear();
                 return Ok(line);
             }
-        }
-    }
-
-    pub fn placed(&self, it: Stop, text: &str) -> Stop {
-        match it {
-            Stop::Failed(why) if !why.contains(" at `") => {
-                Stop::Failed(format!("{why}, at `{text}`"))
-            }
-            Stop::Refused(why) if !why.contains(" at `") => {
-                Stop::Refused(format!("{why}, at `{text}`"))
-            }
-            it => it,
         }
     }
 
@@ -260,16 +250,14 @@ impl<'p> Walk<'_, 'p> {
         }
     }
 
-    /// Whether two places of this size are one or share no byte.
+    /// Whether two places of this size share no byte. For LLVM's `memcpy` MIR never needs them to be one.
     fn are_apart(&mut self, a: T, b: T, size: u64) -> T {
         let size = self.m.terms.number(size);
         let [after, before] = [(a, b), (b, a)].map(|(a, b)| {
             let distance = self.m.terms.sub(a, b);
             self.m.terms.at_most(false, size, distance)
         });
-        let is_apart = self.m.terms.and(after, before);
-        let is_one = self.m.terms.equal(a, b);
-        self.m.terms.or(is_one, is_apart)
+        self.m.terms.and(after, before)
     }
 
     fn filled(&mut self, state: &mut State, arguments: &[Argument], size: u64) -> Step<Rope> {
@@ -399,23 +387,27 @@ impl<'p> Walk<'_, 'p> {
                 };
                 self.give(line, it)?;
             }
-            Instruction::Binary(name, flags, ty, a, b) => {
-                let is_float = matches!(ty.lane_type(), Ty::Float | Ty::Double);
-                let it = self.each(state, ty, &[a, b], |walk, state, it| match is_float {
-                    true => walk.float_binary(name, it[0], it[1]),
-                    false => walk.integer_binary(state, name, *flags, it[0], it[1]),
+            Instruction::Binary(op, flags, ty, a, b) => {
+                let it = self.each(state, ty, &[a, b], |walk, state, it| {
+                    Ok(walk.integer_binary(state, *op, *flags, it[0], it[1]))
+                })?;
+                self.give(line, it)?;
+            }
+            Instruction::BinaryFloats(op, ty, a, b) => {
+                let it = self.each(state, ty, &[a, b], |walk, _, it| {
+                    Ok(walk.float_binary(*op, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::Compare(how, ty, a, b) => {
                 let it = self.each(state, ty, &[a, b], |walk, _, it| {
-                    walk.compare(how, it[0], it[1])
+                    Ok(walk.compare(*how, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::CompareFloats(how, ty, a, b) => {
                 let it = self.each(state, ty, &[a, b], |walk, _, it| {
-                    walk.compare_floats(how, it[0], it[1])
+                    Ok(walk.compare_floats(*how, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
@@ -427,8 +419,8 @@ impl<'p> Walk<'_, 'p> {
                 })?;
                 self.give(line, it)?;
             }
-            Instruction::Cast(name, flags, (from, a), to) => {
-                let it = self.cast(state, name, *flags, from, a, to)?;
+            Instruction::Cast(how, flags, (from, a), to) => {
+                let it = self.cast(state, *how, *flags, from, a, to)?;
                 self.give(line, it)?;
             }
             Instruction::Select((how, condition), (ty, a), (_, b)) => {
@@ -528,14 +520,17 @@ impl<'p> Walk<'_, 'p> {
                 arguments,
                 result,
                 is_fast: false,
-            } if name.starts_with("llvm.") || name == "memcmp" => {
+            } if name.starts_with("llvm.")
+                || name == "memcmp"
+                || name == "mir2llvm_compare_bytes" =>
+            {
                 if !self.known_call(state, line, name, arguments, result)? {
                     return Ok(false);
                 }
             }
             Instruction::Jump(label) => {
-                let block = self.code.labels.get(label);
-                let block = &self.code.blocks[*block.ok_or("a jump to no block")?];
+                let index = *self.code.labels.get(label).ok_or("a jump to no block")?;
+                let block = &self.code.blocks[index];
                 // Only a loop that fills an array goes back to its own block.
                 let is_fill = matches!(
                     block.first().map(|it| &it.does),
@@ -544,7 +539,7 @@ impl<'p> Walk<'_, 'p> {
                 if !is_fill {
                     return Ok(false);
                 }
-                self.fill(state, block, label)?;
+                self.fill(state, index, label)?;
                 return Ok(true);
             }
             Instruction::Phi(..) => {
@@ -587,16 +582,16 @@ impl<'p> Walk<'_, 'p> {
     fn integer_binary(
         &mut self,
         state: &State,
-        name: &str,
+        name: Integer,
         flags: crate::llvm::Flags,
         a: T,
         b: T,
-    ) -> Step<T> {
+    ) -> T {
         let width = self.m.terms.width(a);
         let how = match name {
-            "add" => Some(Arithmetic::Add),
-            "sub" => Some(Arithmetic::Sub),
-            "mul" => Some(Arithmetic::Mul),
+            Integer::Add => Some(Arithmetic::Add),
+            Integer::Sub => Some(Arithmetic::Sub),
+            Integer::Mul => Some(Arithmetic::Mul),
             _ => None,
         };
         if let Some(how) = how {
@@ -612,20 +607,19 @@ impl<'p> Walk<'_, 'p> {
             }
         }
         let op = match name {
-            "add" => return Ok(self.m.terms.add(a, b)),
-            "sub" => return Ok(self.m.terms.sub(a, b)),
-            "mul" => Op::Mul,
-            "udiv" => Op::UDiv,
-            "sdiv" => Op::SDiv,
-            "urem" => Op::URem,
-            "srem" => Op::SRem,
-            "and" => Op::And,
-            "or" => Op::Or,
-            "xor" => Op::Xor,
-            "shl" => Op::Shl,
-            "lshr" => Op::LShr,
-            "ashr" => Op::AShr,
-            _ => return Err(format!("no rule for `{name}`").into()),
+            Integer::Add => return self.m.terms.add(a, b),
+            Integer::Sub => return self.m.terms.sub(a, b),
+            Integer::Mul => Op::Mul,
+            Integer::UDiv => Op::UDiv,
+            Integer::SDiv => Op::SDiv,
+            Integer::URem => Op::URem,
+            Integer::SRem => Op::SRem,
+            Integer::And => Op::And,
+            Integer::Or => Op::Or,
+            Integer::Xor => Op::Xor,
+            Integer::Shl => Op::Shl,
+            Integer::LShr => Op::LShr,
+            Integer::AShr => Op::AShr,
         };
         if matches!(op, Op::UDiv | Op::SDiv | Op::URem | Op::SRem) {
             let zero = self.m.terms.constant(0, width);
@@ -658,72 +652,72 @@ impl<'p> Walk<'_, 'p> {
                 format!("`exact` is on a `{name}` without a rest")
             });
         }
-        Ok(self.m.terms.binary(op, a, b))
+        self.m.terms.binary(op, a, b)
     }
 
-    fn compare(&mut self, how: &str, a: T, b: T) -> Step<T> {
+    fn compare(&mut self, how: Compare, a: T, b: T) -> T {
         let terms = &mut self.m.terms;
-        let is_signed = how.starts_with('s');
-        Ok(match how {
-            "eq" => terms.equal(a, b),
-            "ne" => {
+        match how {
+            Compare::Eq => terms.equal(a, b),
+            Compare::Ne => {
                 let same = terms.equal(a, b);
                 terms.not(same)
             }
-            "ult" | "slt" => terms.less(is_signed, a, b),
-            "ule" | "sle" => terms.at_most(is_signed, a, b),
-            "ugt" | "sgt" => terms.less(is_signed, b, a),
-            "uge" | "sge" => terms.at_most(is_signed, b, a),
-            _ => return Err(format!("no rule for `icmp {how}`").into()),
-        })
+            Compare::Ult => terms.less(false, a, b),
+            Compare::Slt => terms.less(true, a, b),
+            Compare::Ule => terms.at_most(false, a, b),
+            Compare::Sle => terms.at_most(true, a, b),
+            Compare::Ugt => terms.less(false, b, a),
+            Compare::Sgt => terms.less(true, b, a),
+            Compare::Uge => terms.at_most(false, b, a),
+            Compare::Sge => terms.at_most(true, b, a),
+        }
     }
 
-    fn compare_floats(&mut self, how: &str, a: T, b: T) -> Step<T> {
+    fn compare_floats(&mut self, how: CompareFloats, a: T, b: T) -> T {
         let terms = &mut self.m.terms;
-        Ok(match how {
-            "oeq" => terms.float(Float::Equal, vec![a, b], 1),
-            "une" => {
+        match how {
+            CompareFloats::Equal => terms.float(Float::Equal, vec![a, b], 1),
+            CompareFloats::NotEqual => {
                 let same = terms.float(Float::Equal, vec![a, b], 1);
                 terms.not(same)
             }
-            "olt" => terms.float(Float::Less, vec![a, b], 1),
-            "ole" => terms.float(Float::LessOrEqual, vec![a, b], 1),
-            "ogt" => terms.float(Float::Less, vec![b, a], 1),
-            "oge" => terms.float(Float::LessOrEqual, vec![b, a], 1),
-            "uno" => {
+            CompareFloats::Less => terms.float(Float::Less, vec![a, b], 1),
+            CompareFloats::LessOrEqual => terms.float(Float::LessOrEqual, vec![a, b], 1),
+            CompareFloats::Greater => terms.float(Float::Less, vec![b, a], 1),
+            CompareFloats::GreaterOrEqual => terms.float(Float::LessOrEqual, vec![b, a], 1),
+            CompareFloats::AnyNan => {
                 let first = terms.float(Float::IsNan, vec![a], 1);
                 let second = terms.float(Float::IsNan, vec![b], 1);
                 terms.or(first, second)
             }
-            _ => return Err(format!("no rule for `fcmp {how}`").into()),
-        })
+        }
     }
 
     /// The bits of a NaN are the processor's choice, and MIR says nothing of them, so it chose the same.
-    fn float_binary(&mut self, name: &str, a: T, b: T) -> Step<T> {
-        let op = match name {
-            "fadd" => Float::Add,
-            "fsub" => Float::Sub,
-            "fmul" => Float::Mul,
-            "fdiv" => Float::Div,
+    fn float_binary(&mut self, op: Floating, a: T, b: T) -> T {
+        let op = match op {
+            Floating::Add => Float::Add,
+            Floating::Sub => Float::Sub,
+            Floating::Mul => Float::Mul,
+            Floating::Div => Float::Div,
             // C's `fmod`, as MIR's is.
-            "frem" => Float::Rem,
-            _ => return Err(format!("no rule for `{name}`").into()),
+            Floating::Rem => Float::Rem,
         };
         let width = self.m.terms.width(a);
-        Ok(self.m.terms.float(op, vec![a, b], width))
+        self.m.terms.float(op, vec![a, b], width)
     }
 
     fn cast(
         &mut self,
         state: &mut State,
-        name: &str,
+        how: Cast,
         flags: crate::llvm::Flags,
         from: &Ty,
         a: &Operand,
         to: &Ty,
     ) -> Step<Reg> {
-        if name == "bitcast" && from.lanes() != to.lanes() {
+        if how == Cast::Bitcast && from.lanes() != to.lanes() {
             let bits = self.lanes_of(state, from, a)?;
             let whole = self.m.terms.concat(&bits);
             let bits = to.lane_bits()?;
@@ -735,19 +729,22 @@ impl<'p> Walk<'_, 'p> {
                 }
             });
         }
-        if matches!(name, "ptrtoint" | "ptrtoaddr" | "inttoptr" | "bitcast") {
+        if matches!(
+            how,
+            Cast::Bitcast | Cast::PtrToInt | Cast::PtrToAddr | Cast::IntToPtr
+        ) {
             // They keep all bits, also those that have no value.
             return match from.lane_bits()? == to.lane_bits()? {
                 true => self.operand(state, from, a),
-                false => Err(format!("`{name}` to another size").into()),
+                false => Err(format!("`{how}` to another size").into()),
             };
         }
         let width = to.lane_bits()?;
         self.each(state, from, &[a], |walk, state, it| {
             let a = it[0];
             let own = walk.m.terms.width(a);
-            Ok(match name {
-                "zext" => {
+            Ok(match how {
+                Cast::ZExt => {
                     if flags.nneg {
                         let sign = walk.m.terms.extract(a, own - 1, 1);
                         let goal = walk.m.terms.not(sign);
@@ -757,8 +754,8 @@ impl<'p> Walk<'_, 'p> {
                     }
                     walk.m.terms.zero_extend(a, width)
                 }
-                "sext" => walk.m.terms.sign_extend(a, width),
-                "trunc" => {
+                Cast::SExt => walk.m.terms.sign_extend(a, width),
+                Cast::Trunc => {
                     let low = walk.m.terms.extract(a, 0, width);
                     for (is_on, is_signed) in [(flags.nuw, false), (flags.nsw, true)] {
                         if is_on {
@@ -771,21 +768,21 @@ impl<'p> Walk<'_, 'p> {
                     }
                     low
                 }
-                "sitofp" => walk.m.terms.float(Float::OfSigned, vec![a], width),
-                "uitofp" => walk.m.terms.float(Float::OfUnsigned, vec![a], width),
-                "fpext" | "fptrunc" => walk.m.terms.float(Float::Convert, vec![a], width),
-                "fptosi" | "fptoui" => {
-                    let (op, fits) = match name {
-                        "fptosi" => (Float::ToSigned, Float::FitsSigned),
+                Cast::SiToFp => walk.m.terms.float(Float::OfSigned, vec![a], width),
+                Cast::UiToFp => walk.m.terms.float(Float::OfUnsigned, vec![a], width),
+                Cast::FpExt | Cast::FpTrunc => walk.m.terms.float(Float::Convert, vec![a], width),
+                Cast::FpToSi | Cast::FpToUi => {
+                    let (op, fits) = match how {
+                        Cast::FpToSi => (Float::ToSigned, Float::FitsSigned),
                         _ => (Float::ToUnsigned, Float::FitsUnsigned),
                     };
                     let goal = walk.m.fits_float(fits, a, width);
-                    walk.must(state, goal, &|| {
-                        format!("`{name}` is of a number that fits")
-                    });
+                    walk.must(state, goal, &|| format!("`{how}` is of a number that fits"));
                     walk.m.terms.float(op, vec![a], width)
                 }
-                _ => return Err(format!("no rule for `{name}`").into()),
+                Cast::Bitcast | Cast::PtrToInt | Cast::PtrToAddr | Cast::IntToPtr => {
+                    return Err(format!("`{how}` of a lane").into());
+                }
             })
         })
     }
@@ -916,10 +913,23 @@ impl<'p> Walk<'_, 'p> {
                 self.give(line, it)?;
                 return Ok(true);
             }
-            "memcmp" => {
+            "memcmp" | "mir2llvm_compare_bytes" => {
                 let mut all = vec![self.m.in_space(state.space)];
                 for it in arguments {
                     all.push(self.number(state, &it.value.0, &it.value.1)?);
+                }
+                // C's own takes no null pointer, also for no bytes. We never call it for none.
+                if first == "memcmp" {
+                    for (it, what) in [
+                        (all[1], "`memcmp`'s first pointer isn't null"),
+                        (all[2], "`memcmp`'s second pointer isn't null"),
+                        (all[3], "`memcmp` has bytes to compare"),
+                    ] {
+                        let zero = self.m.terms.number(0);
+                        let is_zero = self.m.terms.equal(it, zero);
+                        let goal = self.m.terms.not(is_zero);
+                        self.must(state, goal, &|| what.into());
+                    }
                 }
                 self.reads_run(state, all[1], all[3])?;
                 self.reads_run(state, all[2], all[3])?;
@@ -1057,7 +1067,7 @@ impl<'p> Walk<'_, 'p> {
                 ("fma", &[a, b, c]) => walk.m.terms.float(Float::MulAdd, vec![a, b, c], width),
                 ("sqrt", &[a]) => walk.m.terms.float(Float::Sqrt, vec![a], width),
                 ("copysign", &[a, b]) => walk.m.terms.copy_sign(a, b),
-                ("trunc" | "floor" | "ceil" | "round" | "rint", &[a]) => {
+                ("trunc" | "floor" | "ceil" | "round" | "roundeven", &[a]) => {
                     let what = walk.m.rounding(first).ok_or("no rule for a rounding")?;
                     walk.m
                         .terms
@@ -1106,14 +1116,14 @@ impl<'p> Walk<'_, 'p> {
 
     /// `mir2llvm` writes an array of one value as a loop, whose shape is always this. It only writes to an `alloca`, so MIR sees one
     /// value.
-    fn fill(&mut self, state: &mut State, block: &'p [Line], own: &str) -> Step<()> {
+    fn fill(&mut self, state: &mut State, index: usize, own: &str) -> Step<()> {
         let wrong = || Stop::Refused("a loop of another shape than one that fills an array".into());
-        let [phi, step, middle @ .., add, test, branch] = block else {
+        let [phi, step, middle @ .., add, test, branch] = &self.code.blocks[index][..] else {
             return Err(wrong());
         };
         let from = self.code.labels.iter().find(|it| *it.1 == state.at.0);
         let from = from.ok_or_else(wrong)?.0;
-        let (Instruction::Phi(Ty::Int(64), ways), Some(index)) = (&phi.does, phi.result) else {
+        let (Instruction::Phi(Ty::Int(64), ways), Some(round)) = (&phi.does, phi.result) else {
             return Err(wrong());
         };
         let next = add.result.ok_or_else(wrong)?;
@@ -1124,7 +1134,7 @@ impl<'p> Walk<'_, 'p> {
         };
         let (
             Instruction::Binary(
-                name,
+                op,
                 flags,
                 Ty::Int(64),
                 Operand::Register(old),
@@ -1137,11 +1147,11 @@ impl<'p> Walk<'_, 'p> {
             return Err(wrong());
         };
         let is_shape = is_even
-            && name == "add"
+            && *op == Integer::Add
             && *flags == Default::default()
-            && how == "eq"
-            && *by == index
-            && *old == index
+            && *how == Compare::Eq
+            && *by == round
+            && *old == round
             && *new == next
             && test.result == Some(*done)
             && again == own;
@@ -1170,14 +1180,15 @@ impl<'p> Walk<'_, 'p> {
             narrow: None,
         });
         // The index is only for the address.
-        self.registers[index] = Some(Reg::Poison);
+        self.registers[round] = Some(Reg::Poison);
         let at = step.result.ok_or_else(wrong)?;
         self.registers[at] = Some(Reg::Private(Private::At(scratch, 0)));
-        let place = state.at;
         let before = self.filling.replace(scratch);
-        for line in middle {
-            let is_done = self.silent(state, line)?;
-            if !is_done || state.at.0 != place.0 {
+        // After the `phi` and the step.
+        state.at = (index, 2);
+        for at in 0..middle.len() {
+            let line = self.line(state)?;
+            if !self.silent(state, line)? || state.at != (index, 3 + at) {
                 return Err(wrong());
             }
         }
@@ -1211,12 +1222,9 @@ fn moved(it: Private, more: i64) -> Private {
     }
 }
 
-/// Two places that are one are fine for `memcpy`.
 fn may_overlap(a: &Private, b: &Private, size: u64) -> bool {
     match (a, b) {
-        (Private::At(a, from), Private::At(b, to)) => {
-            a == b && from != to && from.abs_diff(*to) < size
-        }
+        (Private::At(a, from), Private::At(b, to)) => a == b && from.abs_diff(*to) < size,
         (Private::Pick(_, first, second), it) | (it, Private::Pick(_, first, second)) => {
             may_overlap(first, it, size) || may_overlap(second, it, size)
         }

@@ -1,1 +1,1 @@
-deps = ["kuic_base", "kuic_fields"]
+deps = ["kuic_base", "kuic_varint", "kuic_fields"]

@@ -5,18 +5,21 @@ import contextlib
 import ctypes
 import faulthandler
 import gc
+import importlib.machinery
+import importlib.util
 import os
 import pathlib
 import random
+import shutil
 import struct
 import sys
+import tempfile
 import threading
 import time
 
 import boundary
 import moq_wire
 import slab
-import spike
 import waits
 
 LIMIT = 40
@@ -64,18 +67,9 @@ def text_of(data, library=boundary):
     return library.String.view(data).clone()
 
 
-def test_spike():
-    """The README's function gives what Rattle's interpreter gave."""
-    folder = pathlib.Path("rattle/spike/mir")
-    cases, answers = ((folder / f"{it}.txt").read_text().splitlines() for it in ("cases", "sum"))
-    assert cases and len(cases) == len(answers)
-
-    def sum(data):
-        return spike.sum_of(spike.Summable.try_from_bytes(bytes_of(data, spike)))
-
-    for case, answer in zip(cases, answers):
-        assert sum(bytes.fromhex(case)) == int(answer), case
-    assert sum(b"rattle") == 652
+def test_readme():
+    """What the README shows."""
+    assert boundary.hash(boundary.Bytes.view(b"rattle")) == 9569401199
 
 
 def test_moves():
@@ -204,7 +198,7 @@ def test_holds():
     """What a value keeps borrowed is refused to others until that drops, and lives as long."""
     journal = journal_of(7, 8)
     reader = journal.reader()
-    refuses("borrowed by what Journal.reader() returned: free() that first", lambda: journal.push(9), journal.finish, journal.bytes_mut)
+    refuses("by what another call returned", lambda: journal.push(9), journal.finish, journal.bytes_mut)
     assert journal.bytes().copy() == b"\7\10"
     del reader
     journal.push(9)
@@ -226,6 +220,27 @@ def test_holds():
     assert type(boundary.slip_number(twin)) is int
     boundary.reverse(data.as_mut())
     assert data.copy() == b"yad\6"
+
+    # A view made from an exporter pins the underlying buffer until the last live use ends.
+    for consume in (lambda it: it.free(), boundary.slip_number):
+        data = bytes_of(b"\6day")
+        slip = boundary.slip(boundary.Bytes.view(data.read()))
+        twin = slip.clone()
+        slip.free()
+        refuses(HELD, data.as_mut)
+        assert twin.get_written_to().copy() == b"day"
+        consume(twin)
+        boundary.reverse(data.as_mut())
+        assert data.copy() == b"yad\6"
+
+    data = bytes_of(b"\6day")
+    slip = boundary.slip(boundary.Bytes.view(data.read()))
+    part = slip.get_written_to()
+    slip.free()
+    refuses(HELD, data.as_mut)
+    assert part.copy() == b"day"
+    del part
+    boundary.reverse(data.as_mut())
 
 
 def test_borrows():
@@ -270,7 +285,7 @@ def test_reads():
         assert view.readonly and view == b"bytes" and hash(view) == hash(b"bytes") and view[1:3] == b"yt"
         with Raises(TypeError, "read-only"):
             view[0] = 1
-        refuses("or by a memoryview: release() that first", data.as_mut, lambda: boundary.cut(data, 1), data.free)
+        refuses("or by a memoryview: free() or release() that first", data.as_mut, lambda: boundary.cut(data, 1), data.free)
         # Reading beside it is fine.
         assert data.copy() == b"bytes" and len(data) == 5
         part = view[1:]
@@ -317,7 +332,7 @@ def test_views():
     writes, theirs = place.write(), bytes_of(b"theirs", slab).read()
     released = memoryview(b"released")
     released.release()
-    many = bytearray(b"array"), memoryview(bytearray(b"array")).toreadonly(), writes, writes.toreadonly(), theirs, memoryview(b"gaps")[::2]
+    many = memoryview(bytearray(b"array")).toreadonly(), writes, writes.toreadonly(), theirs, memoryview(b"gaps")[::2]
     for wrong in many:
         with Raises(TypeError, "copy it with bytes()"):
             boundary.Bytes.view(wrong)
@@ -326,7 +341,7 @@ def test_views():
         boundary.Vec_u32.view(b"four")
     with Raises(ValueError, "released"):
         boundary.Bytes.view(released)
-    for wrong in "text", [1, 2], None, 3:
+    for wrong in bytearray(b"array"), "text", [1, 2], None, 3:
         with Raises(TypeError, "view() argument must be bytes or memoryview, not"):
             boundary.Bytes.view(wrong)
     text = boundary.String.view("n\u00e9")
@@ -521,6 +536,57 @@ def test_waits():
     assert waits.live() == 0
 
 
+def test_shares():
+    """Any number of calls may read a value that keeps a borrow, also at once. One that changes or frees it has it alone."""
+    numbers = memoryview(struct.pack("3N", 5, 6, 7)).cast("Q")
+    own = waits.Vec_usize.view(numbers).clone()
+    one, other = waits.exporter(own, 1), waits.exporter(waits.Vec_usize.view(numbers), 2)
+    assert waits.is_level(one, one) and waits.is_level(one, other)
+    assert one.next() == 5 and not waits.is_level(one, other)
+    gate = waits.Gate.new()
+
+    def run(n):
+        if n < THREADS - 1:
+            assert one.left(gate) == 2
+            return
+        while gate.waiting() < THREADS - 1:
+            pass
+        assert one.get_type() == 1 and one.get_items().read().tolist() == [6, 7]
+        refuses(HELD, one.next, one.free, own.free, library=waits)
+        gate.open()
+
+    together(THREADS, run)
+    assert [one.next(), one.next(), one.next()] == [6, 7, None]
+    one.free()
+    refuses(MOVED, one.next, library=waits)
+    own.free()
+    assert waits.below(3).read().tolist() == [0, -1, -2]
+
+
+def test_steps():
+    """While threads step through a value that keeps a borrow, nothing changes what lent it, and no step is lost."""
+    rounds = 200
+    journal = journal_of(*(n % 251 for n in range(rounds)))
+    reader, seen = journal.reader(), []
+
+    def run(n):
+        if n % 2:
+            for _ in range(rounds):
+                refuses(HELD, lambda: journal.push(1))
+            return
+        while True:
+            try:
+                step = reader.next()
+            except boundary.BorrowError:
+                continue
+            if step is None:
+                break
+            seen.append(step)
+
+    together(THREADS, run)
+    assert sorted(seen) == sorted(n % 251 for n in range(rounds))
+
+
 def test_not_sync():
     """A value that isn't `Sync` has one user at a time, though its method only reads it. The gate has many."""
     gate, count, refused = waits.Gate.new(), waits.Count.new(), []
@@ -610,6 +676,39 @@ def test_visits():
 
     together(THREADS, run)
     assert guest.visits() == sum(done)
+
+
+def test_imports():
+    """Threads run the same extension at once, past the lock of `import`. Each class is made once, and all of its module are whole."""
+    [library] = pathlib.Path(boundary.__path__[0]).glob("_native.*.so")
+    with tempfile.TemporaryDirectory() as folder:
+        for turn in range(12):
+            # Another file has classes of its own, which nothing made yet.
+            path = pathlib.Path(folder, f"{turn}.so")
+            shutil.copyfile(library, path)
+            start, modules = threading.Barrier(THREADS), [None] * THREADS
+
+            def run(n):
+                loader = importlib.machinery.ExtensionFileLoader("boundary._native", str(path))
+                module = importlib.util.module_from_spec(importlib.util.spec_from_file_location(loader.name, path, loader=loader))
+                start.wait()
+                loader.exec_module(module)
+                modules[n] = module
+                # What each kind of class has as its data: an owned value, a borrow of it, one to change, a memoryview's and a plain one.
+                for byte in range(20):
+                    own = module.Bytes.view(bytes([byte, n])).clone()
+                    with own.as_mut().write() as view:
+                        view[1] = byte
+                    lent = own.view(own.read())
+                    assert type(lent) is module.BytesRef and lent.copy() == bytes([byte, byte]) == own.copy()
+                    stamp = module.Stamp.from_fields(True, byte)
+                    assert type(stamp) is module.Stamp and stamp == module.Stamp.from_fields(True, byte)
+                    assert module.Event_Kind(module.Event_Kind.DATA.value) is module.Event_Kind.DATA
+
+            together(THREADS, run)
+            for name, it in vars(modules[0]).items():
+                if isinstance(it, type):
+                    assert all(getattr(module, name) is it for module in modules), f"{name} was made twice"
 
 
 if __name__ == "__main__":

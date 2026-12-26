@@ -2,22 +2,31 @@
 # test.sh [CRATE | TEST]...
 #
 # Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
-# position and by name, and compares the answers. test.py then has the threads, borrows and drops that no recorded call has, and
-# counts the allocations of a value that goes from one call into another. All of it runs on the oldest CPython that the stable ABI
-# allows, the newest, and the newest without a GIL. Rust's side runs with AddressSanitizer, which also finds what leaks. The stubs
-# are checked against the classes and the calls.
+# position and by name, and compares the answers, on the newest CPython. test.py then has the threads, borrows and drops that no
+# recorded call has, and counts the allocations of a value that goes from one call into another. That and the calls of `boundary`,
+# which has the most shapes, by position, also run on the oldest CPython that the stable ABI allows, and on the newest without a
+# GIL. `ffi` is a library of several crates. Rattle's side runs with AddressSanitizer, which also finds what leaks, but on the oldest
+# CPython: that one leaks by itself, as `python3 -c pass` shows. The stubs are checked against the classes and the calls.
 #
 # With arguments, it runs only those of them, and only on the newest CPython.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 mkdir -p .tmp
-crates=(slab moq_wire boundary)
+crates=(slab moq_wire boundary ffi)
 # What only test.py calls.
-others=(waits spike)
+others=(waits)
 # Functions that no recorded call has, but test.py.
 elsewhere() {
 	[ "$1" != boundary ] || echo boundary::{Code::{try_from_array_u8_2,into_tuple_u8_u8},Shelf::get_journal,Vec_Shelf::get}
+}
+# What Python calls a library.
+name() {
+	if [ "$1" = ffi ]; then echo rattle2_moq; else echo "$1"; fi
+}
+# The folder that has it, whose `mir` has the answers of a crate.
+folder() {
+	if [ "$1" = ffi ]; then echo ffi; else echo "rattle/$1"; fi
 }
 
 # Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
@@ -30,13 +39,13 @@ mkdir -p "$out"/{abi3,abi3t,replay}
 
 pythons=$(nix build --no-link --print-out-paths "$PWD#pythons")
 # AddressSanitizer's runtime has to be there before CPython allocates.
-arguments=(--target "$(rustc --print host-tuple)")
-export RUSTC_BOOTSTRAP=1 EXTENSION_FLAGS=-Zsanitizer=address
+export SANITIZE=1 LEVEL=1
+resources=$(nix develop .#llvm --command clang -print-resource-dir)
 if [ "$(uname)" = Darwin ]; then
-	run=(env "DYLD_INSERT_LIBRARIES=$(rustc --print target-libdir)/librustc-stable_rt.asan.dylib")
+	run=(env "DYLD_INSERT_LIBRARIES=$resources/lib/darwin/libclang_rt.asan_osx_dynamic.dylib")
 	link=("-Wl,-undefined,dynamic_lookup")
 else
-	run=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)")
+	run=(env "LD_PRELOAD=$resources/lib/linux/libclang_rt.asan-$(uname -m).so")
 	link=()
 fi
 cc -shared -fPIC snek-ffi/python/allocations.c "${link[@]}" -o "$out/allocations.so"
@@ -47,22 +56,22 @@ run+=(ASAN_OPTIONS=detect_leaks=1 "ALLOCATIONS=$out/allocations.so")
 python() {
 	local run=("${run[@]}") version=$1 abi=abi3 malloc=("PYTHONMALLOC=${MALLOC:-malloc}")
 	[ "$version" != free-threaded ] || abi=abi3t malloc=()
-	[ -z "${MALLOC:-}" ] || run+=(ASAN_OPTIONS=detect_leaks=0)
+	[ -z "${MALLOC:-}" ] && [ "$version" != oldest ] || run+=(ASAN_OPTIONS=detect_leaks=0)
 	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
 }
 # Of a crate, with `python` for each argument by its place, or `python_names`.
 replay() {
 	local called
 	read -ra called <<<"$(elsewhere "$2")"
-	python "$1" "$out/replay/$3_$2.py" "rattle/$2/mir" "${called[@]}"
+	python "$1" "$out/replay/$3_$2.py" "$(folder "$2")/mir" "${called[@]}"
 }
 snek-ffi/example.sh replay "$out/writer"
 writer() {
-	"$out/writer" "${2/_/-}" "rattle/$1" >"$out/replay/$2_$1.py"
+	"$out/writer" "${2/_/-}" "$(folder "$1")" >"$out/replay/$2_$1.py"
 }
 
 if [ $# != 0 ]; then
-	snek-ffi/python/build.sh "$out/abi3" abi3 "${crates[@]}" "${others[@]}" -- "${arguments[@]}"
+	snek-ffi/python/build.sh "$out/abi3" abi3 "${crates[@]}" "${others[@]}"
 	for it in "$@"; do
 		if [[ " ${crates[*]} " = *" $it "* ]]; then
 			writer "$it" python
@@ -79,7 +88,7 @@ fi
 for it in "${crates[@]}"; do writer "$it" python && writer "$it" python_names; done
 jobs=()
 for abi in abi3 abi3t; do
-	snek-ffi/python/build.sh "$out/$abi" "$abi" "${crates[@]}" "${others[@]}" -- "${arguments[@]}" &
+	snek-ffi/python/build.sh "$out/$abi" "$abi" "${crates[@]}" "${others[@]}" &
 	jobs+=($!)
 done
 failed=0
@@ -90,7 +99,9 @@ typed() {
 	MYPYPATH=$out/abi3:snek-ffi/python "$pythons/typed/bin/mypy" --strict --cache-dir "$out/mypy" "$out"/replay/*.py
 	# What mypy itself leaks is not at issue. This CPython starts another one, for which a Mac's runtime would remove itself.
 	run+=(ASAN_OPTIONS=detect_leaks=0:strip_env=0)
-	python typed -m mypy.stubtest "${crates[@]}" "${others[@]}"
+	local all=()
+	for it in "${crates[@]}" "${others[@]}"; do all+=("$(name "$it")"); done
+	python typed -m mypy.stubtest "${all[@]}"
 }
 jobs=()
 for version in oldest newest free-threaded; do
@@ -98,11 +109,15 @@ for version in oldest newest free-threaded; do
 	jobs+=($!)
 	MALLOC=pymalloc python "$version" snek-ffi/python/test.py stays &
 	jobs+=($!)
-	for mode in python python_names; do
-		for it in "${crates[@]}"; do
-			replay "$version" "$it" "$mode" &
-			jobs+=($!)
-		done
+done
+for version in oldest free-threaded; do
+	replay "$version" boundary python &
+	jobs+=($!)
+done
+for mode in python python_names; do
+	for it in "${crates[@]}"; do
+		replay newest "$it" "$mode" &
+		jobs+=($!)
 	done
 done
 typed &

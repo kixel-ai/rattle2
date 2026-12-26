@@ -28,6 +28,7 @@ fn only_a_parameter(surface: &Surface) -> String {
 }
 
 /// What a public type of the crate is in Rust.
+#[derive(Clone)]
 pub enum Kind {
     /// Rust can only pass its values on. If all its fields are public, this is why it isn't a [`Value`].
     Opaque(Option<String>),
@@ -35,6 +36,7 @@ pub enum Kind {
 }
 
 /// A struct or an enum with nothing to hide. Rust has one of its own, with the same variants and fields.
+#[derive(Clone)]
 pub struct Value {
     /// The one variant of a struct has no name.
     pub variants: Vec<(String, Form, Vec<Part>)>,
@@ -43,6 +45,7 @@ pub struct Value {
     pub traits: Traits,
 }
 
+#[derive(Clone)]
 pub struct Part {
     pub name: String,
     pub docs: Vec<String>,
@@ -57,6 +60,7 @@ pub struct Traits {
     pub debug: bool,
     pub partial_eq: bool,
     pub eq: bool,
+    pub hash: bool,
 }
 
 impl Traits {
@@ -65,6 +69,7 @@ impl Traits {
         debug: true,
         partial_eq: true,
         eq: true,
+        hash: true,
     };
 
     pub fn and(self, other: Traits) -> Traits {
@@ -73,6 +78,7 @@ impl Traits {
             debug: self.debug && other.debug,
             partial_eq: self.partial_eq && other.partial_eq,
             eq: self.eq && other.eq,
+            hash: self.hash && other.hash,
         }
     }
 }
@@ -280,10 +286,15 @@ impl Emitter<'_, '_> {
             debug: false,
             partial_eq: false,
             eq: false,
+            hash: false,
         };
         let own = match (surface, self.types.get(id).clone()) {
             (Surface::Float(_) | Surface::MaybeNan(_), _) => {
-                return Ok(Traits { eq: false, ..all });
+                return Ok(Traits {
+                    eq: false,
+                    hash: false,
+                    ..all
+                });
             }
             (Surface::Reference { .. } | Surface::Callback(_), _) => return Ok(none),
             (Surface::Named { .. }, _) => {
@@ -295,6 +306,7 @@ impl Emitter<'_, '_> {
                             clone: self.is_copy(id)?,
                             partial_eq: is_eq,
                             eq: is_eq,
+                            hash: self.is_hash(id)?,
                             ..none
                         }
                     }
@@ -393,7 +405,6 @@ impl Emitter<'_, '_> {
 
     /// MIR's `Vec` for one of Rust's, which this takes.
     fn vec_incoming(&mut self, element: &Surface, id: Id, value: &str) -> Result<String> {
-        let [ty, header, global] = self.vec_types(id)?;
         let own = self.argument(id, 0)?;
         // A stand-in may give another `Vec` than MIR's, and the element's name here makes rustc say so.
         let is_exact = self.is_exact(element, own)?;
@@ -408,10 +419,15 @@ impl Emitter<'_, '_> {
                 (self.ty(own)?, items)
             }
         };
-        let parts = format!("rt::vec_parts::<{item}>");
+        self.vec_of_parts(id, &format!("rt::vec_parts::<{item}>({items})"))
+    }
+
+    /// MIR's `Vec` with the block, the capacity and the length that this Rust gives.
+    fn vec_of_parts(&mut self, id: Id, parts: &str) -> Result<String> {
+        let [ty, header, global] = self.vec_types(id)?;
         Ok(format!(
-            "{{ let (block, capacity, len) = {parts}({items}); \
-             {ty} {{ f0: {header} {{ f0: block, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
+            "{{ let (block, capacity, len) = {parts}; \
+             {ty} {{ f0: {header} {{ f0: block as *mut u8, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
         ))
     }
 
@@ -553,6 +569,89 @@ impl Emitter<'_, '_> {
                 let table = self.external(callback)?;
                 format!("{ty} {{ f0: (&raw mut {place}).cast(), f1: {table} }}")
             }
+        })
+    }
+
+    /// Whether Rust's type is `Copy`.
+    fn is_copied(&mut self, surface: &Surface, id: Id) -> Result<bool> {
+        let own = match (surface, self.types.get(id).clone()) {
+            (Surface::Named { .. }, _) => return self.is_copy(id),
+            (Surface::Vec(_) | Surface::String | Surface::Callback(_), _) => return Ok(false),
+            (Surface::Slice { is_mut, .. } | Surface::Reference { is_mut, .. }, _) => {
+                return Ok(!is_mut);
+            }
+            (Surface::Tuple(_), _) => self.tuple(id)?.unwrap_or_default(),
+            (Surface::Array { .. }, Type::Array(own, _)) => vec![own],
+            (Surface::Option(_) | Surface::Result(..), Type::Named(_, arguments)) => arguments,
+            _ => return Ok(true),
+        };
+        for (surface, own) in surface.parts().into_iter().zip(own) {
+            if !self.is_copied(surface, own)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// MIR's value for what a `&` of Rust's leads to, if that [`is_shallow`](Self::is_shallow) and shared. Rust never has a
+    /// second owner of a block, nor a pointer that could write to one.
+    pub fn incoming_shared(&mut self, surface: &Surface, id: Id, place: &str) -> Result<String> {
+        if self.is_copied(surface, id)? {
+            return self.incoming(surface, id, &format!("(*{place})"));
+        }
+        self.check(surface, id)?;
+        let ty = self.ty(id)?;
+        Ok(match surface {
+            Surface::Vec(element) => {
+                let own = self.argument(id, 0)?;
+                if !self.is_exact(element, own)? {
+                    return Err(only_a_parameter(surface));
+                }
+                self.wrap(element, own);
+                let item = self.modules.rust(element);
+                self.vec_of_parts(id, &format!("rt::vec_ref_parts::<{item}>({place})"))?
+            }
+            Surface::String => {
+                let bytes = self.string_bytes(id)?;
+                let bytes = self.vec_of_parts(bytes, &format!("rt::string_ref_parts({place})"))?;
+                format!("{ty} {{ f0: {bytes} }}")
+            }
+            Surface::Array { element, .. } => {
+                let Type::Array(own, _) = *self.types.get(id) else {
+                    return Err(format!("{} isn't an array", self.types.name(id)));
+                };
+                let it = self.incoming_shared(element, own, "it")?;
+                format!("{place}.each_ref().map(|it| {it})")
+            }
+            Surface::Tuple(surfaces) => {
+                let own = self.tuple(id)?.unwrap_or_default();
+                let mut fields = Vec::new();
+                for (index, (surface, own)) in surfaces.iter().zip(own).enumerate() {
+                    fields.push(self.incoming_shared(surface, own, &format!("(&all.{index})"))?);
+                }
+                let value = self.construct(id, 0, &fields)?;
+                format!("{{ let all = {place}; {value} }}")
+            }
+            Surface::Option(inner) => {
+                let own = self.argument(id, 0)?;
+                let inner = self.incoming_shared(inner, own, "it")?;
+                format!("match {place} {{ None => {ty}::v0(), Some(it) => {ty}::v1({inner}) }}")
+            }
+            Surface::Result(ok, err) => {
+                let (own_ok, own_err) = (self.argument(id, 0)?, self.argument(id, 1)?);
+                let ok = self.incoming_shared(ok, own_ok, "it")?;
+                let err = self.incoming_shared(err, own_err, "it")?;
+                format!("match {place} {{ Ok(it) => {ty}::v0({ok}), Err(it) => {ty}::v1({err}) }}")
+            }
+            Surface::Named { name, .. } if self.is_value(id) => {
+                self.wrap(surface, id);
+                if !self.shared.contains(&id) {
+                    self.shared.push(id);
+                }
+                let name = self.modules.named(name, &self.path_of(id)?);
+                format!("{name}__ref_into_mir({place})")
+            }
+            _ => return Err(only_a_parameter(surface)),
         })
     }
 

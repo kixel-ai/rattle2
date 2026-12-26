@@ -5,10 +5,9 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
-use rattle_ir::interface::Interface;
-use rattle_ir::lines::Lines;
+use crate::{Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
 use rattle_ir::proof;
+use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,7 +21,7 @@ pub struct Library<'t> {
     /// `libNAME` is the start of its files' names, but on Windows, where that is `NAME`.
     pub name: &'t str,
     /// What [`translate`](crate::translate) gave for each crate.
-    pub modules: Vec<String>,
+    pub modules: Vec<Module>,
     /// More C files that are part of it, such as those with what the crates call.
     pub sources: Vec<PathBuf>,
     /// The names of all that it exports.
@@ -30,6 +29,8 @@ pub struct Library<'t> {
     /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused, and on Windows
     /// each of these too, as a library there says which file has a name.
     pub host: BTreeSet<String>,
+    /// More of these, of which it may take only some, as an extension of CPython's does of what its tables and its crates know.
+    pub may_take: BTreeSet<String>,
     /// Where the paths in debug information start. Those of the sources have to be below it.
     pub root: &'t Path,
     /// How far LLVM optimizes the modules, from 0 to 3.
@@ -40,10 +41,13 @@ pub struct Library<'t> {
 
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
-pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<String> {
+pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
     let package = proof::package(folder)?;
     check_axioms(folder, binding, &package.interface)?;
-    let lines = options.has_debug.then(|| Lines::read(folder)).transpose()?;
+    // A report does without them, and most crates have none.
+    let has_lines = options.has_simd_report && folder.join(LINES).exists();
+    let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
+    let lines = lines.transpose()?;
     let request = Request {
         binding: Some(binding),
         interface: Some(&package.interface),
@@ -53,28 +57,7 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Str
     translate(&package.program, &request, options)
 }
 
-/// Compares [`AXIOMS`] in this folder with this interface. A crate that calls nothing in C has no such file.
-pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> Result<()> {
-    let path = folder.join(AXIOMS);
-    let is_there = path.exists();
-    if binding.imports.is_empty() {
-        return match is_there {
-            true => Err(format!(
-                "{} is of no use, as nothing is called in C",
-                path.display()
-            )),
-            false => Ok(()),
-        };
-    }
-    let committed = if is_there {
-        proof::read(&path)?
-    } else {
-        String::new()
-    };
-    binding
-        .check_axioms(interface, &committed)
-        .map_err(|it| format!("{}: {it}", path.display()))
-}
+pub use rattle_lower::binding::{AXIOMS, check_axioms};
 
 /// The files that [`Library::build`] made.
 #[derive(Clone, Debug)]
@@ -106,8 +89,8 @@ impl Library<'_> {
         let run = |command: &mut Command| run_within(command, self.limit);
 
         let mut parts = Vec::new();
-        for (index, text) in self.modules.iter().enumerate() {
-            let module = save(work.join(format!("module{index}.ll")), text)?;
+        for (index, own) in self.modules.iter().enumerate() {
+            let module = save(work.join(format!("module{index}.ll")), &own.text)?;
             let passes = tools::pipeline(self.level, options);
             if passes.is_empty() {
                 parts.push(module);
@@ -118,7 +101,7 @@ impl Library<'_> {
             parts.push(output);
         }
         let mut sources = vec![save(work.join("runtime.c"), RUNTIME)?];
-        if self.modules.iter().any(|it| is_wide(it)) {
+        if self.modules.iter().any(|it| it.needs_wide) {
             sources.push(save(work.join("wide.c"), WIDE)?);
         }
         let headers = match options.has_debug {
@@ -250,7 +233,8 @@ impl Library<'_> {
         for it in stand_ins(target, &system(options), &work, self.limit)? {
             linker.arg(it.strip_prefix(folder).unwrap_or(&it));
         }
-        if options.is_sanitized {
+        // Elsewhere the program that loads the library has it, which may be another compiler's. Two of them can't be in one process.
+        if options.is_sanitized && target.is_apple() {
             // What loads the library may lack the path to it.
             let sanitizer = PathBuf::from(tools::address_sanitizer()?);
             let folder = sanitizer.parent().ok_or("it is in no folder")?;
@@ -262,7 +246,7 @@ impl Library<'_> {
                 // A packager may give it a longer name.
                 linker.args(["-dylib", "-dead_strip", "-headerpad_max_install_names"]);
                 linker.args(["-install_name", &format!("@rpath/{file}")]);
-                for it in &self.host {
+                for it in self.host.iter().chain(&self.may_take) {
                     linker.args(["-U", &format!("_{it}")]);
                 }
                 if options.has_debug {
@@ -318,7 +302,8 @@ impl Library<'_> {
                 "the library doesn't take {it} from the program that loads it"
             ));
         }
-        if let (true, Some(it)) = (target.is_windows(), self.host.first()) {
+        let theirs = self.host.first().or(self.may_take.first());
+        if let (true, Some(it)) = (target.is_windows(), theirs) {
             return Err(format!(
                 "a library for Windows has to say which file has {it}, and not only that its process does"
             ));
@@ -328,6 +313,7 @@ impl Library<'_> {
         let is_there = |it: &&String| {
             system.contains(it.as_str())
                 || self.host.contains(*it)
+                || self.may_take.contains(*it)
                 || (options.is_sanitized
                     && (it.starts_with("__asan_") || LINKER_NAMES.contains(&it.as_str())))
                 || (target.is_windows() && WINDOWS_NAMES.contains(&it.as_str()))
@@ -387,11 +373,4 @@ const WINDOWS_NAMES: [&str; 2] = ["__chkstk", "_fltused"];
 /// What a program is linked with to call this DLL. The static library has the name without `.dll`.
 fn import(shared: &Path) -> PathBuf {
     shared.with_extension("dll.lib")
-}
-
-/// Whether LLVM may call a function of [`WIDE`] for this module.
-fn is_wide(module: &str) -> bool {
-    let operators = ["div ", "rem ", "itofp "];
-    let mut lines = module.lines().filter(|it| it.contains(" i128 "));
-    lines.any(|line| operators.iter().any(|it| line.contains(it)))
 }

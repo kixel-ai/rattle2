@@ -1,0 +1,287 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn slab_StreamSlab_free(c_self: Option<slab_StreamSlab>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let slab_StreamSlab { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn slab_StreamSlab_allocated(c_self: &mut slab_StreamSlab_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = slab::store::StreamSlab::allocated(own.get());
+    own.end();
+    given
+}
+
+pub unsafe fn slab_StreamSlab_append(c_self: Option<&slab_StreamSlab>, c_bytes: slab_Bytes_ref, c_status: Option<&mut i32>) -> Option<slab_SliceRef>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let given = slab::store::StreamSlab::append(own.get_mut(), a0.get());
+    call::put_back(own);
+    a0.end();
+    match given { None => None, Some(it) => Some(slab_SliceRef { handle: call::handle(it) }) }
+}
+
+pub unsafe fn slab_StreamSlab_append_whole(c_self: Option<&slab_StreamSlab>, c_bytes: slab_Bytes_ref, c_status: Option<&mut i32>) -> Option<slab_SliceRef>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let given = slab::store::StreamSlab::append_whole(own.get_mut(), a0.get());
+    call::put_back(own);
+    a0.end();
+    match given { None => None, Some(it) => Some(slab_SliceRef { handle: call::handle(it) }) }
+}
+
+pub unsafe fn slab_StreamSlab_extend(c_self: Option<&slab_StreamSlab>, c_piece: Option<&slab_SliceRef>, c_bytes: slab_Bytes_ref, c_status: Option<&mut i32>) -> u32
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_piece ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_piece { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    if c_bytes.lent.is_none() { missing() }
+    let a1 = match c_bytes.lent.begin() {
+        Err(why) => {
+            a0.undo();
+            own.undo();
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let mut a0 = a0.own();
+    let given = slab::store::StreamSlab::extend(own.get_mut(), a0.get_mut(), a1.get());
+    call::put_back(own);
+    call::put_back(a0);
+    a1.end();
+    given
+}
+
+pub unsafe fn slab_StreamSlab_get(c_self: &mut slab_StreamSlab_ref, c_piece: &mut slab_SliceRef_ref, c_status: Option<&mut i32>) -> slab_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_piece.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return slab_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    if c_piece.lent.is_none() { missing() }
+    let a0 = match c_piece.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return slab_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let p1 = a0.get();
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match slab::store::StreamSlab::get(it, p1) {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    a0.end();
+    if !is_some { return slab_Bytes_ref { lent: Borrow::none() }; }
+    slab_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn slab_StreamSlab_new(c_size: u32, c_limit: u32) -> Option<slab_StreamSlab>
+    requires { ⊤ }
+{
+    let given = slab::store::StreamSlab::new(c_size, c_limit);
+    Some(slab_StreamSlab { handle: call::handle(given) })
+}
+
+pub unsafe fn slab_StreamSlab_publish(c_self: Option<&slab_StreamSlab>, c_count: u32, c_status: Option<&mut i32>) -> Option<slab_SliceRef>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = slab::store::StreamSlab::publish(own.get_mut(), c_count);
+    call::put_back(own);
+    match given { None => None, Some(it) => Some(slab_SliceRef { handle: call::handle(it) }) }
+}
+
+pub unsafe fn slab_StreamSlab_release(c_self: Option<&slab_StreamSlab>, c_piece: Option<&slab_SliceRef>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_piece ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_piece { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let a0 = a0.into_value();
+    let given = slab::store::StreamSlab::release(own.get_mut(), a0);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn slab_StreamSlab_slice(c_self: Option<&slab_StreamSlab>, c_piece: &mut slab_SliceRef_ref, c_start: u32, c_len: u32, c_status: Option<&mut i32>) -> Option<slab_SliceRef>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsThere c_piece.old.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    if c_piece.lent.is_none() { missing() }
+    let a0 = match c_piece.lent.pass() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let given = slab::store::StreamSlab::slice(own.get_mut(), a0.get(), c_start, c_len);
+    call::put_back(own);
+    a0.end();
+    match given { None => None, Some(it) => Some(slab_SliceRef { handle: call::handle(it) }) }
+}
+
+pub unsafe fn slab_StreamSlab_tail(c_self: Option<&slab_StreamSlab>, c_least: u32, c_status: Option<&mut i32>) -> slab_Bytes_mut
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return slab_Bytes_mut { lent: Loan::none() };
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = call::lend_mut(own, move |it| match slab::store::StreamSlab::tail(it, c_least) {
+        None => &mut [],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    if !is_some { return slab_Bytes_mut { lent: Loan::none() }; }
+    slab_Bytes_mut { lent: lent }
+}
+
+pub unsafe fn slab_StreamSlab_trim(c_self: Option<&slab_StreamSlab>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = slab::store::StreamSlab::trim(own.get_mut());
+    call::put_back(own);
+    given
+}
+

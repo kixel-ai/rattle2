@@ -4,13 +4,15 @@
 mod kit;
 
 use mir2llvm::library::check_axioms;
+use mir2llvm::python::Abi;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
-use rattle_ir::export::{ExportSchema, Module};
 use rattle_ir::interface::Interface;
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_ir::types::Types;
+use rattle_lower::export::{ExportSchema, Module};
+use rattle_lower::lines::{Lines, Written};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -171,7 +173,7 @@ fn what_only_a_safe_surface_refuses() {
             interface: &interface,
         };
         let mut schema = ExportSchema::new(vec![module], Some(&binding), &[]);
-        let id = schema.add(&mut types, "t::f", &[], None).expect("t::f");
+        let id = schema.add(&mut types, "t::f", &[]).expect("t::f");
         let error = schema.check_safe(id).expect_err(message);
         assert!(error.contains(message), "{error}");
 
@@ -413,6 +415,31 @@ fn a_reference_leads_to_what_c_has() {
             }
         }
     }
+}
+
+/// Rattle's own `MaybeUninit` is a struct of what may be there, which C has as a field alone, and what it leads to counts.
+#[test]
+fn a_field_may_have_no_value() {
+    let types = "type t::U { term t0 = non_null term t1 = core::mem::maybe_uninit::MaybeUninit<t0> variant(t1) }
+        type core::mem::maybe_uninit::MaybeUninit<t0> { term t1 = maybe_uninit t0 variant(t1) }";
+    for (field, message) in [
+        ("MaybeUninit<&u8>", None),
+        (
+            "MaybeUninit<&T>",
+            Some("nothing says that C has the layout of `T`"),
+        ),
+    ] {
+        let shapes =
+            format!("public_type t::U {{\nrepr \"C\"\nfield \"it\" \"{field}\" public\n}}\n");
+        let made = to_c("t::U", "\"U\" \"t::U\"", types, &shapes);
+        match message {
+            None => assert!(made.is_ok(), "{field}: {:?}", made.err()),
+            Some(it) => assert!(made.is_err_and(|error| error.contains(it)), "{field}"),
+        }
+    }
+    let alone = "u32 term t2 = core::mem::maybe_uninit::MaybeUninit<t1>";
+    let error = to_c(alone, "\"MaybeUninit<u32>\"", types, "").unwrap_err();
+    assert!(error.contains("it is only a field there"), "{error}");
 }
 
 /// `t::Object` is opaque, `t::Owned` is a strong reference to one, and `t::Token` has no bytes.
@@ -718,7 +745,7 @@ fn nothing_looks_into_an_opaque_type() {
         ),
         (
             pointer("t::Object", handle("t::Object")),
-            "t::Object is a pointer, so it can't be opaque or a handle too",
+            "t::Object is a handle, so it can't be a pointer too",
         ),
     ] {
         let error = bound("", binding).expect_err(message);
@@ -752,6 +779,461 @@ fn a_model_of_an_object_is_refused() {
     }
 }
 
+/// These helpers don't touch an opaque object. They still mustn't make a GIL token or length or consume an exception in a library.
+#[test]
+fn only_the_models_can_call_the_token_helpers() {
+    let folder = folder("cpython_models");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    for helper in ["python", "clear", "length", "save", "restore"] {
+        let path = format!("cpython_raw::model::{helper}");
+        let request = Request {
+            exports: std::slice::from_ref(&path),
+            binding: Some(&Binding::default()),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let error = mir2llvm::translate(&program, &request, &Options::default())
+            .expect_err("a model-only call");
+        assert!(
+            error.contains("extern-only_in_models") && error.contains("only declares"),
+            "{path}: {error}"
+        );
+    }
+}
+
+/// What C makes of a `t::f` that takes a `t::T` as `written` says and gives a number, where `binding` says what C has for it.
+fn crosses(
+    ty: &str,
+    written: &str,
+    types: &str,
+    shapes: &str,
+    binding: Binding,
+) -> Result<String, String> {
+    let last = ty.matches(" term ").count();
+    let mir = format!("fn t::f(_0: t{last}) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
+    let source = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n{shapes}");
+    let interface = rattle_fixtures::interface("t", &source)?;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        ..binding
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    kit::translate(&mir, &request, &Options::default())
+}
+
+/// The body of the function that C calls.
+fn from_c(text: &str) -> &str {
+    let body = text.split(" @f(").nth(1).expect("C's own");
+    body.split_once("\n}").expect("an end").0
+}
+
+/// C has a borrow as an address, a length, the address of what lent it and an epoch, by value and where a reference leads to it.
+#[test]
+fn a_borrow_is_the_struct_of_four() {
+    let shape =
+        |lines: &str| format!("public_type t::T {{\n{lines}field \"a\" \"u8\" private\n}}\n");
+    let binding = || Binding {
+        borrows: ["t::T".to_string()].into(),
+        ..Binding::default()
+    };
+    let good = "type t::T { variant(non_null, usize, raw_pointer, u64) }";
+    let by_value = crosses("t::T", "\"T\" \"t::T\"", good, &shape(""), binding());
+    by_value.expect("by value");
+    for written in ["&T", "&mut T"] {
+        let written = format!("\"{written}\" \"t::T\"");
+        let text = crosses("non_null", &written, good, &shape(""), binding()).expect(&written);
+        // No copy: the struct is already the callee's.
+        assert!(!from_c(&text).contains("alloca"), "{text}");
+    }
+    let four =
+        "a borrow there is an address and a length, then the address of what lent it and an epoch";
+    let cell = "type t::T { term t0 = u64 term t1 = core::cell::UnsafeCell<t0> variant(non_null, usize, raw_pointer, t1) }
+        type core::cell::UnsafeCell<t0> { variant(t0) }";
+    for (types, lines, message) in [
+        (
+            "type t::T { variant(non_null, usize, raw_pointer) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, usize, raw_pointer, u64, u64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, u32, u32, raw_pointer, u64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, usize, raw_pointer, f64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, raw_pointer, raw_pointer, u64) }",
+            "",
+            four,
+        ),
+        (cell, "", "it may change where a `&` leads to it"),
+        (good, "lifetime \"'a\"\n", "C has no generic types"),
+    ] {
+        for (ty, written) in [("t::T", "T"), ("non_null", "&T")] {
+            let written = format!("\"{written}\" \"t::T\"");
+            let error = crosses(ty, &written, types, &shape(lines), binding()).expect_err(types);
+            assert!(error.contains(message), "{written}, {types}: {error}");
+        }
+    }
+    let written = "\"&'a T\" \"t::T\"";
+    let error = crosses("non_null", written, good, &shape(""), binding()).expect_err("a lifetime");
+    assert!(error.contains("Leave its lifetime out"), "{error}");
+}
+
+/// C may give null for no elements, and with a length the process ends before ours gets it.
+#[test]
+fn no_elements_are_at_null() {
+    let slice = "type core::slice::RefSlice<t0> { variant(non_null, usize) }
+        type core::slice::MutSlice<t0> { variant(non_null, usize) } type t::T { variant(raw_pointer, usize, raw_pointer, u64) }
+        type t::U { term t0 = t::T variant(t0) }";
+    let shape = "public_type t::T {\nfield \"a\" \"u8\" private\n}\n\
+        public_type t::U {\nrepr \"transparent\"\nfield \"a\" \"T\" public\n}\n";
+    for (ty, written) in [
+        ("u32 term t1 = core::slice::RefSlice<t0>", "\"&[u32]\""),
+        ("u32 term t1 = core::slice::MutSlice<t0>", "\"&mut [u32]\""),
+        ("t::T", "\"T\" \"t::T\""),
+        ("t::U", "\"U\" \"t::U\""),
+        ("non_null", "\"&T\" \"t::T\""),
+        ("non_null", "\"&mut T\" \"t::T\""),
+    ] {
+        let binding = Binding {
+            borrows: ["t::T".to_string()].into(),
+            ..Binding::default()
+        };
+        let text = crosses(ty, written, slice, shape, binding).expect(written);
+        let body = from_c(&text);
+        let (stop, call) = (body.find("@mir2llvm_abort()"), body.find("call fastcc"));
+        assert!(stop.is_some() && stop < call, "{written}: {body}");
+        assert!(body.contains("icmp ne i64 "), "{written}: {body}");
+        // Only the address of a slice needs one, as a borrow at null is none.
+        let has_other = body.contains("inttoptr (i64 4 to ptr)");
+        assert_eq!(has_other, written.contains('['), "{written}: {body}");
+    }
+}
+
+/// CPython would only miss a wrong name as it loads the library.
+#[test]
+fn an_import_that_no_host_has_is_refused() {
+    let folder = folder("cpython_models");
+    let mut foreign = kit::foreign(&folder).expect("its `[c]`");
+    let tables = foreign.python.take().expect("its `[c.python]`");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    for (symbol, is_there) in [("PyErr_Clear", true), ("PyErr_Claer", false)] {
+        let path = "cpython_raw::PyErr_Clear".to_string();
+        foreign.binding.imports.insert(path, symbol.into());
+        let exports: Vec<String> = foreign.binding.exports.keys().cloned().collect();
+        let request = Request {
+            exports: &exports,
+            binding: Some(&foreign.binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let mut module =
+            mir2llvm::translate(&program, &request, &Options::default()).expect("a module");
+        let binding = &foreign.binding;
+        let added = tables.add(&mut module, binding, &interface, &foreign.host, Abi::Abi3);
+        match added {
+            Ok(_) => assert!(is_there, "{symbol}"),
+            Err(error) => assert!(!is_there && error.contains(symbol), "{symbol}: {error}"),
+        }
+    }
+}
+
+/// Each address there is as large as the next, whatever it leads to.
+#[test]
+fn a_slice_of_references_to_what_one_side_knows() {
+    let types = "type t::Object { variant(u64) }
+        type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    let shapes = "public_type t::Object {\nfield \"a\" \"u64\" private\n}\n";
+    let ty = "non_null term t2 = core::slice::RefSlice<t1>";
+    to_c(ty, "\"&[&Object]\" \"t::Object\"", types, shapes).expect("addresses");
+}
+
+/// C gives a slice that may be missing as a struct, whose address is null then. It gets none of ours that way.
+#[test]
+fn an_import_may_give_a_slice() {
+    let ty = "term t0 = non_null term t1 = u8 term t2 = core::slice::RefSlice<t1> term t3 = core::option::Option<t2>";
+    let mir = format!(
+        "fn \"t::extern-g\"(_0: non_null) -> t3 {{ {ty} let _1: t3 _1 = call \"t::extern-g\"(_0) return _1 }}
+        fn t::f(_0: non_null) -> u32 {{ {ty} let _1: t3 _1 = call \"t::extern-g\"(_0) return 0:u32 }}
+        fn t::h(_0: non_null) -> t3 {{ {ty} let _1: t3 _1 = call t::h(_0) return _1 }}
+        type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}
+        type core::option::Option<t0> {{ variant() variant(t0) }}"
+    );
+    let shape = "public_fn t::g {\nparameter it \"&'static u8\"\nresult \"Option<&'static [u8]>\"\n}\n\
+        public_fn t::h {\nparameter it \"&'static u8\"\nresult \"Option<&'static [u8]>\"\n}\n\
+        public_fn t::f {\nparameter it \"&'static u8\"\nresult \"u32\"\n}\n";
+    let mut interface = rattle_fixtures::interface("t", shape).expect("an interface");
+    let make = |interface: &Interface, binding: Binding| {
+        let request = Request {
+            binding: Some(&binding),
+            interface: Some(interface),
+            ..Request::default()
+        };
+        kit::translate(&mir, &request, &Options::default())
+    };
+    let names = || BTreeMap::from([("t::g".to_string(), "g".to_string())]);
+    let exported = Binding {
+        exports: BTreeMap::from([("t::h".to_string(), "h".to_string())]),
+        ..Binding::default()
+    };
+    let error = make(&interface, exported).expect_err("a result of ours");
+    assert!(
+        error.contains("only an import can return a slice"),
+        "{error}"
+    );
+    let signature = interface.functions.remove("t::g").expect("it");
+    interface.imports.insert("t::g".into(), signature);
+    let imported = Binding {
+        exports: BTreeMap::from([("t::f".to_string(), "f".to_string())]),
+        imports: names(),
+        ..Binding::default()
+    };
+    let text = make(&interface, imported).expect("C's struct");
+    assert!(text.contains("declare { ptr, i64 } @g(ptr"), "{text}");
+}
+
+/// Nothing looks for null in a struct, so a slice is no field there, and no element.
+#[test]
+fn a_slice_is_only_a_parameter() {
+    let slice = "type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    for (ty, written) in [
+        ("non_null", "&&[u8]"),
+        ("non_null", "&[&[u8]; 2]"),
+        ("u8 term t2 = core::slice::RefSlice<t1>", "&[&[u8]]"),
+    ] {
+        let error = to_c(ty, &format!("\"{written}\""), slice, "").expect_err(written);
+        assert!(error.contains("nothing leads to one"), "{written}: {error}");
+    }
+    for (path, written) in [("RefSlice", "&[u8]"), ("MutSlice", "&mut [u8]")] {
+        let slice = format!("type core::slice::{path}<t0> {{ variant(non_null, usize) }}");
+        let within = format!("term t0 = u8 term t1 = core::slice::{path}<t0>");
+        let field = format!("field \"a\" \"{written}\" public\n");
+        let own = |repr: &str, rest: &str| {
+            format!("public_type t::T {{\nrepr \"{repr}\"\n{rest}{field}}}\n")
+        };
+        let array = format!("field \"a\" \"[{written}; 2]\" public\n");
+        for (types, shapes) in [
+            (
+                format!("type t::T {{ {within} variant(t1) }}"),
+                own("C", ""),
+            ),
+            (
+                format!("type t::T {{ {within} variant(t1) }}"),
+                own("transparent", ""),
+            ),
+            (
+                format!("type t::T {{ {within} variant(t1) tag u32 }}"),
+                own("u32", "enum\nvariant \"A\" tuple\n"),
+            ),
+            (
+                format!("type t::T {{ {within} term t2 = [t1; 2] variant(t2) }}"),
+                format!("public_type t::T {{\nrepr \"C\"\n{array}}}\n"),
+            ),
+        ] {
+            for (ty, reference) in [("t::T", "T"), ("non_null", "&T")] {
+                let reference = format!("\"{reference}\" \"t::T\"");
+                let types = format!("{types} {slice}");
+                let error = to_c(ty, &reference, &types, &shapes).expect_err(&types);
+                assert!(
+                    error.contains("a slice is a parameter there"),
+                    "{reference} {types} {shapes}: {error}"
+                );
+            }
+        }
+    }
+}
+
+/// An export without a binding extends what each target's C does.
+#[test]
+fn an_export_extends_as_its_target_does() {
+    // As `clang` has it, for `bool`, `i8`, `u8`, `i16`, `u16` and a number that fills its register.
+    let all = ["zeroext", "signext", "zeroext", "signext", "zeroext", ""];
+    let only_bool = ["zeroext", "", "", "", "", ""];
+    for target in Target::ALL {
+        let expected = match target {
+            Target::LinuxX64
+            | Target::AndroidX64
+            | Target::MacX64
+            | Target::MacArm64
+            | Target::IosArm64
+            | Target::IosSimulatorArm64 => all,
+            Target::WindowsX64 => only_bool,
+            _ => [""; 6],
+        };
+        let types = [
+            ("bool", "i1"),
+            ("i8", "i8"),
+            ("u8", "i8"),
+            ("i16", "i16"),
+            ("u16", "i16"),
+            ("u32", "i32"),
+        ];
+        for ((ty, llvm), extension) in types.into_iter().zip(expected) {
+            let mir = format!("fn t::f(_0: {ty}) -> {ty} {{ return _0 }}");
+            let request = Request {
+                exports: &["t::f".to_string()],
+                ..Request::default()
+            };
+            let options = Options {
+                target,
+                ..Options::default()
+            };
+            let text = kit::translate(&mir, &request, &options).expect(ty);
+            let space = if extension.is_empty() { "" } else { " " };
+            let result = format!("define {extension}{space}{llvm} @t_f(");
+            let parameter = format!("({llvm} {extension}{space}%a0)");
+            let found = text.lines().find(|it| it.contains("@t_f("));
+            let found = found.expect("C's own");
+            assert!(
+                found.starts_with(&result) && found.contains(&parameter),
+                "{target:?} {ty}: {found}"
+            );
+        }
+    }
+}
+
+/// With `is_checked`, an amount of the width or more stops the program, before a cast could make it one that fits.
+#[test]
+fn a_funnel_shift_is_by_less_than_the_width() {
+    let shift = "_2 = load *(_1: u32) _2 = intrinsic funnel_shl(_2, _2, _0)";
+    let values = Facts {
+        values: true,
+        ..Facts::default()
+    };
+    let text = |facts, is_checked| {
+        let mir =
+            format!("fn t::f(_0: usize, _1: non_null) -> u32 {{ let _2: u32 {shift} return _2 }}");
+        let request = Request {
+            exports: &["t::f".to_string()],
+            ..Request::default()
+        };
+        let options = Options {
+            facts,
+            is_checked,
+            ..Options::default()
+        };
+        kit::translate(&mir, &request, &options).expect(shift)
+    };
+    let checked = text(values, true);
+    let test = checked.find("icmp ule i64 %").expect("a test of all of it");
+    assert!(checked[test..].contains(", 31\n"), "{checked}");
+    let places = [", 31\n", "@mir2llvm_holds(", "trunc ", "@llvm.fshl"];
+    let places = places.map(|it| checked[test..].find(it).expect(it));
+    assert!(places.is_sorted(), "{checked}");
+    for other in [text(values, false), text(Facts::default(), true)] {
+        assert!(!other.contains("icmp ule"), "{other}");
+    }
+}
+
+/// C copies such a value as numbers, which have to be just as many bytes and aligned as they are.
+#[test]
+fn a_value_has_the_size_of_its_numbers() {
+    let shape = "public_type t::T {\nfield \"a\" \"u32\" private\nfield \"b\" \"u32\" private\n}\n";
+    let types = "type t::T { variant(u32, u32) }";
+    let made = |numbers: &str, own: Binding| {
+        let binding = Binding {
+            values: BTreeMap::from([("t::T".into(), numbers.into())]),
+            ..own
+        };
+        crosses("t::T", "\"T\" \"t::T\"", types, shape, binding)
+    };
+    made("[u32; 2]", Binding::default()).expect("the same");
+    let others = "it has 8 bytes, aligned to 4, and not those of";
+    for (numbers, message) in [
+        ("[u32; 1]", others),
+        ("[u32; 3]", others),
+        ("[u64; 1]", others),
+        ("[u8; 8]", others),
+        ("[u32; 0]", "is no array of numbers"),
+        ("[f32; 2]", "is no array of numbers"),
+        ("u64", "is no array of numbers"),
+    ] {
+        let error = made(numbers, Binding::default()).expect_err(numbers);
+        assert!(error.contains(message), "{numbers}: {error}");
+    }
+    let both = Binding {
+        borrows: ["t::T".to_string()].into(),
+        ..Binding::default()
+    };
+    let error = made("[u32; 2]", both).expect_err("two ways");
+    assert!(
+        error.contains("t::T is a borrow, so it can't be a value too"),
+        "{error}"
+    );
+}
+
+/// C can make an enum whose number no variant has, and no proof covers one. So each that C passes or lends is looked at first.
+#[test]
+fn an_enum_of_c_is_one_of_its_variants() {
+    let choice = "type t::E { variant() variant() tag u32 }";
+    let shape =
+        "public_type t::E {\nrepr \"u32\"\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+    let within = "type t::T { term t0 = t::E variant(u32, t0) }";
+    let outer =
+        "public_type t::T {\nrepr \"C\"\nfield \"a\" \"u32\" public\nfield \"b\" \"E\" public\n}\n";
+    let types = format!("{choice} {within}");
+    let shapes = format!("{shape}{outer}");
+    let is_checked = |ty: &str, written: &str| {
+        let made = crosses(ty, written, &types, &shapes, Binding::default());
+        let text = made.unwrap_or_else(|it| panic!("{written}: {it}"));
+        let body = from_c(&text);
+        let has_check = body.contains("switch i32") && body.contains("@mir2llvm_abort()");
+        // What ours gets is what was looked at.
+        let (check, call) = (body.find("switch i32"), body.find("call fastcc"));
+        assert!(!has_check || check < call, "{written}: {body}");
+        has_check
+    };
+    assert!(is_checked("t::E", "\"E\" \"t::E\""));
+    assert!(is_checked("t::T", "\"T\" \"t::T\""));
+    assert!(is_checked("non_null", "\"&T\" \"t::T\""));
+    assert!(is_checked("non_null", "\"&mut E\" \"t::E\""));
+    // It has no value yet, and a number needs no look.
+    assert!(!is_checked("non_null", "\"&mut MaybeUninit<T>\" \"t::T\""));
+    assert!(!is_checked("u32", "\"u32\""));
+}
+
+/// An import named `*` calls what its first argument leads to, so that has to be a function of C's.
+#[test]
+fn a_callback_is_an_opaque_type() {
+    let folder = folder("lent_c");
+    let binding = kit::foreign(&folder).expect("its [c]").binding;
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    let translate = |binding: &Binding| {
+        let request = Request {
+            binding: Some(binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        mir2llvm::translate(&program, &request, &Options::default())
+    };
+    let text = translate(&binding).expect("all of it").text;
+    assert!(text.contains("call void %a0(ptr"), "it calls no argument");
+    assert!(!text.contains("@*"), "it has a symbol of this name");
+    let mut other = binding.clone();
+    // C also has only the address of a handle, but nothing to call there.
+    let function = other.opaque.take("lent_raw::calls::lent_Tally_add_then");
+    other.handles.extend(function);
+    let error = translate(&other).expect_err("no function");
+    assert!(
+        error.contains("the first argument of lent_raw::calls::lent_Tally_add_then_call has to be a `&` of an opaque type"),
+        "{error}"
+    );
+}
+
 fn folder(name: &str) -> PathBuf {
     let root = std::env::current_dir().expect("a folder");
     let root = root.ancestors().find(|it| it.join("snek.toml").exists());
@@ -774,7 +1256,7 @@ fn a_binding_names_what_there_is() {
         };
         mir2llvm::translate(&program, &request, &Options::default())
     };
-    let text = translate(&|_| ()).expect("all of it");
+    let text = translate(&|_| ()).expect("all of it").text;
     assert!(text.contains("call i32 @c_abi_first("), "it doesn't call C");
     assert!(!text.contains("c_abi_models"), "it has a model");
 
@@ -833,7 +1315,9 @@ fn c_gets_a_copy_of_a_large_struct() {
             target,
             ..Options::default()
         };
-        let text = mir2llvm::translate(&program, &request, &options).expect("all of it");
+        let text = mir2llvm::translate(&program, &request, &options)
+            .expect("all of it")
+            .text;
         let (before, call) = text.split_once(" @c_abi_shifted(").expect("a call");
         let (call, _) = call.split_once('\n').expect("a line");
         let body = before.rsplit_once("define ").expect("a function").1;
@@ -886,11 +1370,17 @@ fn rust_is_refused_by_name() {
     let folder = folder("boundary");
     let own = kit::Crate::read(&folder).expect("its files");
     for (export, message) in [
-        ("count_if", "the callback `&mut (dyn FnMut(u8) -> bool"),
+        (
+            "cases::count_if",
+            "the callback `&mut (dyn FnMut(u8) -> bool",
+        ),
         ("values::chosen", "the callback `&mut (dyn FnMut(Sample,"),
         ("values::piped", "the callback `&mut (dyn FnMut(Vec<u8>)"),
         ("values::sent", "the callback `&(dyn Fn(Message,"),
-        ("remaining", "`clock`, which a module of Rust stands in for"),
+        (
+            "cases::remaining",
+            "`clock`, which a module of Rust stands in for",
+        ),
         (
             "values::coded",
             "`codec`, which a module of Rust stands in for",
@@ -911,4 +1401,272 @@ fn what_hangs_is_stopped() {
     let limit = std::time::Duration::from_millis(20);
     let error = kit::tools::run_within(endless.arg("600"), limit);
     assert!(error.expect_err("it never ends").contains("it hangs"));
+}
+
+/// An address changes by a `usize`, and LLVM changes only numbers. Nothing else fits, as in Rattle.
+#[test]
+fn an_atomic_address_changes_by_bytes() {
+    let of = |ty: &str, operand: &str| {
+        let statement =
+            format!("_1 = intrinsic fetch.add.wrapping.acquire_release<{ty}>(_1, {operand})");
+        translate(&statement, Facts::ALL)
+    };
+    let text = of("raw_pointer", "_0").expect("a `usize`");
+    let update = text
+        .lines()
+        .find_map(|it| it.trim().split_once(" = atomicrmw "));
+    let (old, update) = update.expect("one step");
+    assert!(
+        update.starts_with("add ptr ") && update.ends_with(", i64 %a0 acq_rel"),
+        "{update}"
+    );
+    assert!(
+        text.contains(&format!("inttoptr i64 {old} to ptr")),
+        "{text}"
+    );
+    for (ty, operand) in [
+        ("raw_pointer", "_1"),
+        ("raw_pointer", "1:u32"),
+        ("non_null", "_0"),
+        ("non_null", "_1"),
+        ("usize", "_1"),
+    ] {
+        of(ty, operand).expect_err("another type");
+    }
+}
+
+/// All ways of a `dyn` are in one function, and one of them reads a constant into a register of its own.
+#[test]
+fn the_ways_of_a_dyn_share_no_register() {
+    let request = Request {
+        exports: &["small::through".to_string()],
+        ..Request::default()
+    };
+    for has_debug in [false, true] {
+        let options = Options {
+            has_debug,
+            ..Options::default()
+        };
+        let text = kit::translate(include_str!("small.mir"), &request, &options).expect("a `dyn`");
+        let dispatches: Vec<&str> = text
+            .split("\n; a `dyn` of ")
+            .skip(1)
+            .filter_map(|it| it.split("\n}\n").next())
+            .collect();
+        assert_eq!(dispatches.len(), 2, "{text}");
+        for it in dispatches {
+            assert_eq!(it.matches("\ntable").count(), 2, "{it}");
+            let set = it.lines().filter_map(|it| it.trim().split_once(" = "));
+            let set: Vec<&str> = set.map(|it| it.0).collect();
+            // The table's number, and a result for each way.
+            assert_eq!(set.len(), 3, "{it}");
+            assert_eq!(BTreeSet::from_iter(&set).len(), 3, "{it}");
+            // Each has a place for debuggers, or none has.
+            let own = it.lines().filter(|it| it.starts_with("  "));
+            assert!(
+                own.clone().all(|it| it.contains(", !dbg !") == has_debug),
+                "{it}"
+            );
+        }
+    }
+}
+
+/// A library has `wide.c` only for what LLVM can call of it.
+#[test]
+fn only_some_of_128_bits_calls_c() {
+    let needs = |ty: &str, statement: &str| {
+        let mir = format!(
+            "fn t::f(_0: non_null) -> u32 {{ let _1: {ty} let _2: f64 let _3: u64
+             _1 = load *(_0: {ty}) _2 = load *(_0: f64) _3 = load *(_0: u64) {statement} return 0:u32 }}"
+        );
+        let request = Request {
+            exports: &["t::f".to_string()],
+            ..Request::default()
+        };
+        let made = kit::module(&mir, &request, &Options::default());
+        made.unwrap_or_else(|it| panic!("{ty} {statement}: {it}"))
+            .needs_wide
+    };
+    for ty in ["u128", "i128"] {
+        for statement in [
+            "_1 = div.strict T _1, _1",
+            "_1 = rem.wrapping T _1, _1",
+            "_2 = rounding_cast.strict T -> f64 _1",
+            "_1 = saturating_cast f64 -> T _2",
+        ] {
+            assert!(needs(ty, &statement.replace('T', ty)), "{ty} {statement}");
+        }
+        for statement in [
+            "_1 = add.wrapping T _1, _1",
+            "_1 = shl.wrapping T _1, 1:u32",
+            "_3 = div.strict u64 _3, _3",
+            "_2 = rounding_cast.strict u64 -> f64 _3",
+        ] {
+            assert!(!needs(ty, &statement.replace('T', ty)), "{ty} {statement}");
+        }
+    }
+}
+
+/// `rint` rounds as the thread does. Where a processor lacks the instruction, a library brings what LLVM calls.
+#[test]
+fn a_half_goes_to_the_even_one() {
+    let made = |way: &str, target: Target| {
+        let mir = format!(
+            "fn t::f(_0: non_null) -> u32 {{ let _1: f64 _1 = load *(_0: f64)
+             _1 = to_whole.strict.{way} f64 _1 store *(_0: f64) = _1 return 0:u32 }}"
+        );
+        let request = Request {
+            exports: &["t::f".to_string()],
+            ..Request::default()
+        };
+        let options = Options {
+            target,
+            ..Options::default()
+        };
+        kit::module(&mir, &request, &options).expect("it has a translation")
+    };
+    for (target, needs_wide) in [(Target::WindowsX64, true), (Target::AndroidArm64, false)] {
+        let own = made("ties_even", target);
+        assert!(own.text.contains("@llvm.roundeven.f64("), "{}", own.text);
+        assert_eq!(own.needs_wide, needs_wide);
+        assert!(!made("ties_away", target).needs_wide);
+    }
+}
+
+/// A function of vectors, with what it says of those that go lane by lane.
+fn vectors(statement: &str, lines: Option<&Lines>, options: Options) -> (String, Vec<String>) {
+    let mir = format!(
+        "fn t::f(_0: non_null) -> u32 {{
+           term t0 = simd [u8; 16] term t1 = simd [u8; 8] term t2 = simd [f32; 4] term t3 = simd [u32; 4]
+           let _1: t0 let _2: t1 let _3: t2 let _4: t3 let _5: f32 let _6: u32
+           _1 = load *(_0: t0) _2 = load *(_0: t1) _3 = load *(_0: t2) _4 = load *(_0: t3)
+           block {{ {statement} }}
+           return 0:u32
+         }}"
+    );
+    let request = Request {
+        exports: &["t::f".to_string()],
+        lines,
+        ..Request::default()
+    };
+    let made = kit::module(&mir, &request, &options).expect(statement);
+    let all = made.scalarized.iter().map(|it| it.to_string()).collect();
+    (made.text, all)
+}
+
+/// The report says which operation, where, and why, and changes no code.
+#[test]
+fn what_goes_lane_by_lane_is_reported() {
+    let written = Written {
+        file: "rattle/t/src/lib.rt".into(),
+        line: Some(1),
+        statements: vec![None, None, None, None, None, Some(12)],
+        ..Written::default()
+    };
+    let lines = Lines([("t::f".to_string(), written)].into());
+    let swizzle = "_1 = vector swizzle _1, _1";
+    for (target, statement, expected) in [
+        (
+            Target::LinuxX64,
+            swizzle,
+            Some("swizzle of 16 x u8: the processor may lack `ssse3`"),
+        ),
+        (
+            Target::LinuxX64,
+            "_2 = vector swizzle _1, _2",
+            Some("swizzle of 8 x u8: `pshufb` looks up 16 bytes in 16, and these are 8 in 16"),
+        ),
+        (
+            Target::LinuxArm64,
+            "_1 = vector swizzle _2, _1",
+            Some("swizzle of 16 x u8: Arm looks up 8 or 16 bytes in 16, and these are 16 in 8"),
+        ),
+        (
+            Target::LinuxArm64,
+            "_5 = vector fold add.any_nan 0:f32, _3",
+            Some("fold Add(AnyNan) of 4 x f32: no reduction"),
+        ),
+        (
+            Target::LinuxArm64,
+            "_1 = vector shuffle _1, _2, [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23]",
+            Some("shuffle of 16 x u8: the vectors have 16 and 8 lanes"),
+        ),
+        (Target::LinuxArm64, swizzle, None),
+        (Target::LinuxArm64, "_2 = vector swizzle _1, _2", None),
+        (
+            Target::LinuxX64,
+            "_6 = vector fold add.wrapping 0:u32, _4",
+            None,
+        ),
+    ] {
+        let of = |has_simd_report, lines| {
+            let options = Options {
+                target,
+                has_simd_report,
+                ..Options::default()
+            };
+            vectors(statement, lines, options)
+        };
+        let (text, none) = of(false, Some(&lines));
+        assert!(none.is_empty(), "nobody asked: {none:?}");
+        for (lines, place) in [(None, ""), (Some(&lines), " (rattle/t/src/lib.rt:12)")] {
+            let (own, all) = of(true, lines);
+            assert_eq!(own, text, "{statement}");
+            match (expected, &all[..]) {
+                (None, []) => {}
+                (Some(it), [only]) => {
+                    let start = format!("t::f statement 5{place}: {it}");
+                    assert!(only.starts_with(&start), "{only}, and not {start}");
+                }
+                _ => panic!("{statement}: {all:?}"),
+            }
+        }
+    }
+}
+
+/// LLVM's names for a processor say what it has, and so do features, of which the last counts.
+#[test]
+fn a_lookup_is_one_instruction_where_there_is_one() {
+    for (cpu, features, has) in [
+        ("", "", false),
+        ("x86-64", "", false),
+        ("nocona", "", false),
+        ("x86-64-v2", "", true),
+        ("haswell", "", true),
+        ("skylake", "", true),
+        ("znver4", "", true),
+        ("haswell", "-ssse3", false),
+        ("haswell", "-sse3", false),
+        ("haswell", "-avx2", true),
+        ("", "+ssse3", true),
+        ("x86-64", "+avx2", true),
+        ("", "+sse3", false),
+        ("", "+avx2,-ssse3", false),
+        ("", "-ssse3,+avx2", true),
+    ] {
+        let options = Options {
+            cpu: cpu.into(),
+            features: features.into(),
+            ..Options::default()
+        };
+        let (text, _) = vectors("_1 = vector swizzle _1, _1", None, options);
+        let own = text.contains("@llvm.x86.ssse3.pshuf.b.128(");
+        assert_eq!(own, has, "{cpu} {features}");
+        // LLVM has to know it too, or it has no such instruction.
+        let attribute = format!("\"target-features\"=\"{features}\"");
+        assert_eq!(text.contains(&attribute), !features.is_empty(), "{text}");
+    }
+    for (cpu, features) in [("a\"b", ""), ("", "ssse3"), ("", "+ssse3,"), ("", "+a\"b")] {
+        let options = Options {
+            cpu: cpu.into(),
+            features: features.into(),
+            ..Options::default()
+        };
+        let request = Request::default();
+        let error = kit::translate("", &request, &options).expect_err(features);
+        assert!(
+            error.contains("is called") || error.contains("+NAME"),
+            "{error}"
+        );
+    }
 }

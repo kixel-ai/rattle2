@@ -1,5 +1,79 @@
 //! The targets that a module can be for. Each has 64 bits, as Rattle proves its library for no other.
 
+use crate::Options;
+
+/// The x86-64 processors of LLVM's without `ssse3`, which no new one lacks. What `llc -mcpu=help` lists and this doesn't has it, or can't
+/// run 64 bits.
+const WITHOUT_SSSE3: [&str; 12] = [
+    "amdfam10",
+    "athlon-fx",
+    "athlon64",
+    "athlon64-sse3",
+    "barcelona",
+    "generic",
+    "k8",
+    "k8-sse3",
+    "nocona",
+    "opteron",
+    "opteron-sse3",
+    "x86-64",
+];
+
+/// Whether LLVM takes a processor with this feature to have `ssse3` too.
+fn brings_ssse3(feature: &str) -> bool {
+    let others = [
+        "ssse3",
+        "sse4.1",
+        "sse4.2",
+        "f16c",
+        "fma",
+        "fma4",
+        "sha512",
+        "sm3",
+        "sm4",
+        "vaes",
+        "vpclmulqdq",
+        "xop",
+    ];
+    feature.starts_with("avx") || others.contains(&feature)
+}
+
+impl Options {
+    /// Whether code may have x86-64's `pshufb`. As in LLVM, the last feature that says something of it counts, and what `ssse3` needs
+    /// takes it away.
+    pub(crate) fn has_ssse3(&self) -> bool {
+        if self.target.is_arm() {
+            return false;
+        }
+        let of_cpu = !self.cpu.is_empty() && !WITHOUT_SSSE3.contains(&self.cpu.as_str());
+        self.features.split(',').fold(of_cpu, |has, it| {
+            match (it.strip_prefix('+'), it.strip_prefix('-')) {
+                (Some(it), _) => has || brings_ssse3(it),
+                (_, Some("sse" | "sse2" | "sse3" | "ssse3")) => false,
+                _ => has,
+            }
+        })
+    }
+
+    /// Refuses what LLVM would only warn of, or take for another attribute.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let is_name = |it: &str| {
+            let is_part = |it: char| it.is_ascii_alphanumeric() || "-_.".contains(it);
+            !it.is_empty() && it.chars().all(is_part)
+        };
+        if !self.cpu.is_empty() && !is_name(&self.cpu) {
+            return Err(format!("no processor is called `{}`", self.cpu));
+        }
+        let features = self.features.split(',');
+        for it in features.filter(|_| !self.features.is_empty()) {
+            if !it.strip_prefix(['+', '-']).is_some_and(is_name) {
+                return Err(format!("a feature is `+NAME` or `-NAME`, and not `{it}`"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// An operating system and a processor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -72,11 +146,11 @@ impl Target {
         match self {
             Target::LinuxX64 => "x86_64-unknown-linux-gnu",
             Target::LinuxArm64 => "aarch64-unknown-linux-gnu",
-            // The first with a futex that is public.
-            Target::MacX64 => "x86_64-apple-macosx14.4.0",
-            Target::MacArm64 => "arm64-apple-macosx14.4.0",
-            Target::IosArm64 => "arm64-apple-ios17.4.0",
-            Target::IosSimulatorArm64 => "arm64-apple-ios17.4.0-simulator",
+            // The oldest systems that moq's Swift package supports.
+            Target::MacX64 => "x86_64-apple-macosx12.3.0",
+            Target::MacArm64 => "arm64-apple-macosx12.3.0",
+            Target::IosArm64 => "arm64-apple-ios16.0.0",
+            Target::IosSimulatorArm64 => "arm64-apple-ios16.0.0-simulator",
             Target::AndroidX64 => "x86_64-unknown-linux-android24",
             Target::AndroidArm64 => "aarch64-unknown-linux-android24",
             Target::WindowsX64 => "x86_64-pc-windows-msvc",
@@ -109,7 +183,15 @@ impl Target {
     }
 
     pub fn is_arm(self) -> bool {
-        self.triple().starts_with("a")
+        match self {
+            Target::LinuxArm64
+            | Target::MacArm64
+            | Target::IosArm64
+            | Target::IosSimulatorArm64
+            | Target::AndroidArm64
+            | Target::WindowsArm64 => true,
+            Target::LinuxX64 | Target::MacX64 | Target::AndroidX64 | Target::WindowsX64 => false,
+        }
     }
 
     pub fn is_apple(self) -> bool {
@@ -137,9 +219,9 @@ impl Target {
     /// What Apple's linkers call the system, and the oldest version of it that has all that the runtime calls.
     pub fn apple_version(self) -> (&'static str, &'static str) {
         match self {
-            Target::IosArm64 => ("ios", "17.4"),
-            Target::IosSimulatorArm64 => ("ios-simulator", "17.4"),
-            _ => ("macos", "14.4"),
+            Target::IosArm64 => ("ios", "16.0"),
+            Target::IosSimulatorArm64 => ("ios-simulator", "16.0"),
+            _ => ("macos", "12.3"),
         }
     }
 }

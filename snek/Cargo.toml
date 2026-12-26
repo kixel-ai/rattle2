@@ -9,31 +9,50 @@ publish.workspace = true
 # It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
 doctest = false
 
+[features]
+default = ["rs", "llvm", "ffi", "wasmgc"]
+rs = ["dep:mir2rs"]
+llvm = ["dep:mir2llvm"]
+ffi = ["dep:snek-ffi"]
+wasmgc = ["dep:mir2wasmgc"]
+
 [dependencies]
 anyhow = "1"
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", default-features = false, features = [
+  "std",
+  "derive",
+  "env",
+  "help",
+  "usage",
+  "error-context",
+] }
 # Only for `snek c`, and for what a program takes as given of C.
-mir2llvm = { workspace = true }
-# Only for `snek js`.
-mir2js = { workspace = true }
-# Only for `snek rs`.
-mir2rs = { workspace = true }
+mir2llvm = { workspace = true, optional = true }
+### Only for `snek rs`.
+mir2rs = { workspace = true, optional = true }
+mir2wasmgc = { workspace = true, optional = true }
 rattle-ir = { workspace = true }
+rattle-lower = { workspace = true }
 serde = { workspace = true }
-serde_json = "1"
+serde_json = { workspace = true }
 # Only for `snek ffi`.
-snek-ffi = { workspace = true }
+snek-ffi = { workspace = true, optional = true }
 # Only for the names that Git gives the files of other repositories.
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
-zstd = "0.14"
+zstd = { version = "0.14", default-features = false }
+
+[build-dependencies]
+sha2 = { workspace = true }
 
 # What `snek test` starts has to end with it.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", features = ["process"] }
+libc = "0.2"
 signal-hook = "0.4"
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

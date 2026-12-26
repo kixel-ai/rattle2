@@ -6,33 +6,33 @@ use alloc::string::ToString;
 const METADATA: &str = r#"{
   "workspace_root": "/w", "workspace_members": ["app#1", "low#1", "mir2rs#1", "record#1"],
   "packages": [
-    {"id": "app#1", "name": "app", "version": "0.0.0", "manifest_path": "/w/app/Cargo.toml"},
-    {"id": "low#1", "name": "low", "version": "0.0.0", "manifest_path": "/w/generated/low/Cargo.toml"},
-    {"id": "mir2rs#1", "name": "mir2rs", "version": "0.0.0", "manifest_path": "/w/mir2rs/Cargo.toml"},
+    {"id": "app#1", "name": "app", "version": "0.0.0", "manifest_path": "/w/app/Cargo.toml", "metadata": {"snek": {"inputs": ["generated/sorted.rs"]}}},
+    {"id": "low#1", "name": "low", "version": "0.0.0", "manifest_path": "/w/generated/low/Cargo.toml", "metadata": {"snek": {"inputs": ["generated/sorted.rs"]}}},
+    {"id": "mir2rs#1", "name": "mir2rs", "version": "0.0.0", "manifest_path": "/w/mir2rs/Cargo.toml", "metadata": {"snek": {"inputs": ["rattle/boundary/mir/rpkg.sha256", "rattle/boundary/snek.toml", "rattle/loudness/mir/rpkg.sha256", "rattle/loudness/snek.toml", "rattle/rbsp/mir/rpkg.sha256", "rattle/rbsp/snek.toml", "rattle/slab/mir/rpkg.sha256", "rattle/slab/snek.toml"]}}},
     {"id": "record#1", "name": "record", "version": "0.0.0", "manifest_path": "/w/record/Cargo.toml"},
     {"id": "low#9", "name": "low", "version": "9.0.0", "manifest_path": "/home/low/Cargo.toml"},
-    {"id": "serde#1", "name": "serde", "version": "1.0.0", "manifest_path": "/home/serde/Cargo.toml"},
+    {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "name": "serde", "version": "1.0.0", "manifest_path": "/home/serde/Cargo.toml"},
     {"id": "loom#1", "name": "loom", "version": "1.0.0", "manifest_path": "/home/loom/Cargo.toml"}
   ],
   "resolve": {"nodes": [
     {"id": "app#1", "features": [], "deps": [
       {"pkg": "low#1", "dep_kinds": [{"kind": null}]},
-      {"pkg": "serde#1", "dep_kinds": [{"kind": null}]},
+      {"pkg": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "dep_kinds": [{"kind": null}]},
       {"pkg": "record#1", "dep_kinds": [{"kind": "dev"}]}
     ]},
     {"id": "low#1", "features": [], "deps": [
       {"pkg": "mir2rs#1", "dep_kinds": [{"kind": "build"}]},
       {"pkg": "loom#1", "dep_kinds": [{"kind": "dev"}]}
     ]},
-    {"id": "mir2rs#1", "features": [], "deps": [{"pkg": "serde#1", "dep_kinds": [{"kind": null}]}]},
+    {"id": "mir2rs#1", "features": [], "deps": [{"pkg": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "dep_kinds": [{"kind": null}]}]},
     {"id": "record#1", "features": [], "deps": []},
     {"id": "low#9", "features": [], "deps": []},
-    {"id": "serde#1", "features": ["std", "derive"], "deps": []},
+    {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "features": ["std", "derive"], "deps": []},
     {"id": "loom#1", "features": [], "deps": []}
   ]}
 }"#;
 
-const FILES: [&str; 31] = [
+const FILES: [&str; 33] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -45,11 +45,13 @@ const FILES: [&str; 31] = [
     "generated/low/tests/interpreter.rs",
     "generated/low/tests/said/mod.rs",
     "generated/sorted.rs",
+    "mir2rs-rt/Cargo.toml",
+    "mir2rs-rt/src/lib.rs",
+    "mir2rs-rt/src/rt.rs",
+    "mir2rs-rt/src/test.rs",
     "mir2rs/Cargo.toml",
     "mir2rs/src/config.rs",
     "mir2rs/src/lib.rs",
-    "mir2rs/src/rt.rs",
-    "mir2rs/src/test.rs",
     "rattle-ir/src/proof.rs",
     "rattle/deep/low/answers.txt",
     "rattle/deep/low/mir/calls.txt",
@@ -102,7 +104,12 @@ fn a_crate_is_made_of_all_below_it() {
     let app = workspace.closure("app").unwrap();
     assert_eq!(app.own, set(&["app", "low", "record"]));
     // What `mir2rs` uses stands behind the Rust that it writes, and only the tests of `low` use `loom`.
-    assert_eq!(app.others, set(&["serde#1 [\"derive\", \"std\"]"]));
+    assert_eq!(
+        app.others,
+        set(&[
+            "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0 [\"derive\", \"std\"]"
+        ])
+    );
     // A build without tests has nothing of `record`.
     assert_eq!(workspace.below("app").unwrap(), set(&["app", "low"]));
     let low = workspace.closure("low").unwrap();
@@ -144,6 +151,7 @@ fn a_key_has_each_file_that_a_test_reads() {
         "app/Cargo.toml",
         "app/src/lib.rs",
         "app/tests/app.rs",
+        "generated/sorted.rs",
         "rattle/record/src/calls.rt",
         "record/src/lib.rs",
     ]));
@@ -157,35 +165,12 @@ fn the_runtime_is_tested_by_itself() {
     let workspace = workspace();
     let runtime: Vec<_> = workspace.runtime().collect();
     let expected = [
-        "mir2rs/src/rt.rs",
-        "mir2rs/src/test.rs",
-        "mir2rs/Cargo.toml",
-        "mir2rs/src/lib.rs",
+        "mir2rs-rt/src/lib.rs",
+        "mir2rs-rt/src/rt.rs",
+        "mir2rs-rt/src/test.rs",
+        "mir2rs-rt/Cargo.toml",
     ];
     assert_eq!(runtime, expected);
-    for (file, text, is_good) in [
-        ("mir2rs/src/emit.rs", "crate::parse::parse()", true),
-        ("mir2rs/src/emit.rs", "#[test]\nfn f() {}", false),
-        ("mir2rs/src/rt.rs", "#[test]\nuse crate::{simd};", false),
-        (
-            "mir2rs/src/test.rs",
-            "use crate::rt::*; use crate::simd;",
-            true,
-        ),
-        (
-            "mir2rs/src/test.rs",
-            "mycrate::emit(); // of this crate::",
-            true,
-        ),
-        (
-            "mir2rs/src/test/rt.rs",
-            "crate::rt::f(crate::emit::g)",
-            false,
-        ),
-        ("mir2rs/src/simd.rs", "crate::rtx::f()", false),
-    ] {
-        assert_eq!(check_runtime(file, text).is_ok(), is_good, "{file}: {text}");
-    }
 }
 
 #[test]

@@ -4,9 +4,9 @@ use crate::kind::{self, put};
 use kuic_ack::timestamps::size;
 use kuic_ack::{AckIter, Blocks, EcnCounts, ReceiveTimestamps, Timestamps, blocks};
 use kuic_base::array_range_set::ArrayRangeSet;
-use kuic_base::coding::{Reader, get_var, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Error, Field, PathId};
+use kuic_varint::coding::{Reader, get_var, write_var};
+use kuic_varint::varint::VarInt;
 use std::ops::Range;
 
 /// The packets that arrived.
@@ -122,6 +122,7 @@ pub fn write(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Opti
 pub fn write_path(out: &mut Vec<u8>, path: PathId, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
     requires some { ranges.now ≢ [] }
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    ensures grows { length out.old ≤ length out.new }
 {
     let ty = if ecn.is_some() { kind::PATH_ACK_ECN } else { kind::PATH_ACK };
     put(out, ty, &VarInt::from(path));

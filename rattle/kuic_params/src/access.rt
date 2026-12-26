@@ -3,8 +3,8 @@
 use crate::params::TransportParameters;
 use crate::slot::Slot;
 use crate::value::{AddressDiscovery, PreferredAddress, Value};
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, PathId, ResetToken};
+use kuic_varint::varint::VarInt;
 
 ghost { from native.List use set };
 

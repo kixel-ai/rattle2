@@ -3,11 +3,11 @@
 <!-- proven: cpython_models -->
 | Claim | How we know |
 |---|---|
-| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR in `cpython_models`, for a CPython that keeps [four contracts](../cpython_models/imports.axioms) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven**, with [its axioms](../cpython_models/imports.axioms) by Rattle, about its MIR in `cpython_models`, for a CPython that keeps four contracts |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [in detail](#cpythons-rules-as-types) |
 <!-- /proven -->
 
-**An import never takes or gives a bare address where the other side has a rule about it.** [`cpython_raw`](../cpython_raw/src/lib.rt) shows that for four functions of CPython's stable ABI. `mir2llvm` calls CPython's own, with no C of ours in between.
+**An import never takes or gives a bare address where the other side has a rule about it.** `cpython_raw` shows that for four functions of CPython's stable ABI. `mir2llvm` calls CPython's own, with no C of ours in between.
 
 ```rust
 /// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
@@ -23,7 +23,7 @@ pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Resul
 | Null, or a length of -1, says that an exception is set | a `Result`, or a `Length` that has to become one, with a linear `Raised` | null, or -1 | the compiler |
 | A new `bytes` object has the bytes that it was made of | the `ensures` | nothing | the proof |
 
-**Only the last is the proof's.** Rattle's compiler checks the others by types, moves and lifetimes, which no theorem states, so it is trusted there as `rustc` would be. None of it costs an instruction: [`length_or`](src/lib.rt) is a call, a test of the sign and `PyErr_Clear`.
+**Only the last is the proof's.** Rattle's compiler checks the others by types, moves and lifetimes, which no theorem states, so it is trusted there as `rustc` would be. None of it costs an instruction: `length_or` is a call, a test of the sign and `PyErr_Clear`.
 
 ```toml
 # rattle/cpython_models/snek.toml
@@ -37,7 +37,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 | | How we know |
 |---|---|
 | `cpython_bytes` keeps its contracts, such as that a new object has the right length and `is_kept` is true, as long as CPython keeps its own | **Proven** by Rattle, about its MIR |
-| CPython keeps [those four](../cpython_models/imports.axioms) | Assumed, from its documentation |
+| CPython keeps those four | Assumed, from its documentation |
 | `mir2llvm` calls each as CPython's `Python.h` declares it | **Tested**, by what `clang` makes of that header |
 | The library works in CPython 3.14 | **Tested** on x86-64 Linux, ARM64 Linux and ARM64 macOS, at `-O0` with AddressSanitizer and at `-O3`: it answers as Rattle's interpreter does, raises CPython's own `TypeError`, and after 1,000 calls no reference and no object is left or lost. The test sees `Py_IncRef` in the place of `Py_DecRef` |
 

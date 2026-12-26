@@ -2,6 +2,7 @@ deps = [
   "kio",
   "kongest",
   "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "kuic_frames_out",
@@ -20,7 +21,6 @@ deps = [
   "kuic_sent",
   "kuic_settings",
   "kuic_spaces",
-  "kuic_stream_state",
   "kuic_timing",
 ]
 

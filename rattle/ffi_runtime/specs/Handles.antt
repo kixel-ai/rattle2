@@ -3,10 +3,11 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Block use Hull, Shelf, Spot
 from Rattle.ffi_runtime.specs.Gate use Event, is_moved
-from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Kept use Stays
+from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Nodes use Filled, Happened, Names
-from Rattle.ffi_runtime.specs.Objects use Began, FindsGone, Inner, IsBusy, Loans, Object, Shared, TakesOut, place_of
+from Rattle.ffi_runtime.specs.Objects use Began, FindsGone, Inner, IsBusy, IsLaned, Loans, Object, Shared, TakesOut, Track, place_of
 from Rattle.ffi_runtime.types use gate-Status as Status, handle-End, handle-Handle, handle-Keep, handle-Out, handle-Settled
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -22,19 +23,19 @@ Hulls _ _ = Hull
 
 mod _ (T : Type 0) where
   abbrev pub Handle : Type 0
-  Handle = handle-Handle T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+  Handle = handle-Handle T Shelves Spot Stays Stays Addresses Lanes ℕ ℕ Piece Loans Names
 
   abbrev pub Keep : Type 0
-  Keep = handle-Keep T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+  Keep = handle-Keep T Shelves Spot Stays Stays Addresses Lanes ℕ ℕ Piece Loans Names
 
   abbrev pub End : Type 0
-  End = handle-End T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+  End = handle-End T Shelves Spot Stays Stays Addresses Lanes ℕ ℕ Piece Loans Names
 
   abbrev pub Out : Type 0
-  Out = handle-Out T Hulls Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+  Out = handle-Out T Hulls Shelves Spot Stays Stays Addresses Lanes ℕ ℕ Piece Loans Names
 
   abbrev pub Settled : Type 0
-  Settled = handle-Settled T Spot Stays Term Piece Loans Names
+  Settled = handle-Settled T Spot Stays Stays Addresses Lanes Piece Loans Names
 
   abbrev pub Head : Type 0
   Head = Option (Object T)
@@ -56,12 +57,12 @@ mod _ {T : Type 0} where
   abbrev pub IsRest : {X : Type 0} → Names → Hull → Spot (Head T) → Spot X → (link : Owned) → Type 0
   IsRest of hull head room link = (head.at ≡ hull.head) × (room.at ≡ hull.room) × (link.name ≡ of.link)
 
-  abbrev pub IsSettled : Names → Inner T → Piece → Log → Type 0
-  IsSettled of inner piece seen = (inner.link.name ≡ of.link) × (piece.name ≡ of.block) × Filled of seen
+  abbrev pub IsSettled : Names → Inner T → Track T → Piece → Log → Type 0
+  IsSettled of inner track piece seen = IsLaned of track (place_of inner.at) × (inner.link.name ≡ of.link) × (piece.name ≡ of.block) × Filled of seen
 
-  abbrev pub Settles : Names → Spot T → Result (Inner T × Piece × Log) (Spot T) → Type 0
+  abbrev pub Settles : Names → Spot T → Result (Inner T × Track T × Piece × Log) (Spot T) → Type 0
   Settles _ spot (Err again) = again ≡ spot
-  Settles of spot (Ok (inner, piece, seen)) = IsSettled of inner piece seen × (place_of inner.at ≡ spot.at)
+  Settles of spot (Ok (inner, track, piece, seen)) = IsSettled of inner track piece seen × (place_of inner.at ≡ spot.at)
 
   abbrev pub Reuses : Spot T → Result (Settled T) (Spot T) → Type 0
   Reuses spot (Err again) = again ≡ spot

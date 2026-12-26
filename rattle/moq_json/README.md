@@ -20,16 +20,16 @@ if let Some(frame) = writer.update(&value)? {
 | Claim | How we know |
 |---|---|
 | No call panics, overflows or runs forever, whatever a peer sends | **Proven** by Rattle, about the MIR of the three crates |
-| **A reader has the writer's value** after each frame, from any snapshot on, whatever it had before and whichever groups it lost | [**Proven**](lemmas/Converges.antt), of frames as [blocks](#a-value-is-one-block) |
-| `merge(old, diff(old, new))` is `new`, unless `new` has a null that a patch can't say. Then the encoder sends `new` itself | **Proven**, [as defined here](../moq_json_patch/specs/Patch.antt) after the RFC |
+| **A reader has the writer's value** after each frame, from any snapshot on, whatever it had before and whichever groups it lost | **Proven**, of frames as [blocks](#a-value-is-one-block) |
+| `merge(old, diff(old, new))` is `new`, unless `new` has a null that a patch can't say. Then the encoder sends `new` itself | **Proven**, as defined here after the RFC |
 | A reader whose limit holds each of the writer's values takes each frame. No value of a reader exceeds its limit | **Proven** |
 | A value is taken exactly if its keys ascend with none twice, its text is UTF-8, its floats are finite, and at most 127 arrays and objects are inside each other. So is what a patch makes | **Proven** |
 | A group has at most 256 frames, and at most 32 MiB of text or the limit that a caller sets, given how long the caller says that each text is | **Proven** |
-| **Text**: that a block and its JSON are the same value, and that `serde` writes a type as `serde_json` does | **Tested** only, by [these](../../json/tests/serde.rs) and all below |
+| **Text**: that a block and its JSON are the same value, and that `serde` writes a type as `serde_json` does | **Tested** only, by these and all below |
 | It does the same as `moq-json`: a snapshot, a patch or nothing, with the same value and as many bytes, and refusals for the same reason | **Tested** by [`just parity moq_json`](../../parity/json/src), on a million random scripts of values, edits, lost frames and broken texts, but for [the differences below](#what-differs-from-moq-json) |
 | Its patches merge as in the `json-patch` crate | **Tested** on the 400,000 patches in those |
 
-**The Rust is tested** on [759 recorded scripts](moq.txt) with moq-json's answers, and on [1,181 inputs](cases.py) that Rattle's interpreter runs, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of them.
+**The Rust is tested** on 759 recorded scripts with moq-json's answers, and on 1,181 inputs that Rattle's interpreter runs, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of them.
 
 **What `moq-json` promises of a value**, and we do too:
 
@@ -73,20 +73,20 @@ A value is one slice of bytes: a header of 8 bytes, then text, a number, or what
 
 ## Streams and windows
 
-A stream is a log: one group, in which each frame is an entry. A window has the last entries of a log: each group starts with a header that says what the window is, and goes on with pushes at the end and pops from the front. [`moq_json_window`](../moq_json_window) is `moq-json`'s `stream` and `window`, and `rattle-json` has them as [`stream`](../../json/src/stream.rs) and [`window`](../../json/src/window.rs).
+A stream is a log: one group, in which each frame is an entry. A window has the last entries of a log: each group starts with a header that says what the window is, and goes on with pushes at the end and pops from the front. [`moq_json_window`](../moq_json_window) is `moq-json`'s `stream` and `window`, and `rattle-json` has them as `stream` and `window`.
 
 | Claim | How we know |
 |---|---|
 | No call panics, overflows or runs forever, whatever a peer sends | **Proven** by Rattle, about the MIR of the crate |
-| **A window's reader has the writer's entries**, each once, in order and at its index, and never more than the window. That is so after each frame that it takes, from whichever group it joins, whichever groups or ends of groups it loses, and in whatever order groups come. An entry that it lost is one that it was told to skip | [**Proven**](../moq_json_window/lemmas/Converges.antt), of frames as [blocks](#a-value-is-one-block) |
+| **A window's reader has the writer's entries**, each once, in order and at its index, and never more than the window. That is so after each frame that it takes, from whichever group it joins, whichever groups or ends of groups it loses, and in whatever order groups come. An entry that it lost is one that it was told to skip | **Proven**, of frames as [blocks](#a-value-is-one-block) |
 | If each header has the whole window, the reader has exactly the window, with nothing skipped | **Proven** |
 | A reader takes each frame that isn't older than what it has, if its limits hold it | **Proven** |
-| **A stream's reader has each entry** of its group once, in order and at the number of its frame, and a frame that it refuses leaves a gap | [**Proven**](../moq_json_window/lemmas/Collected.antt), in the same way |
+| **A stream's reader has each entry** of its group once, in order and at the number of its frame, and a frame that it refuses leaves a gap | **Proven**, in the same way |
 | Indexes are at most 2^53 - 1. A reader takes no block and no window above the limits that its caller sets. A writer's group has at most 1,024 frames and 32 MiB of text, given how long the caller says that each text is, and its window at most 1 GiB as blocks | **Proven** |
 | **Text**: that a frame's JSON reads back as that frame | **Tested** only, by all below |
-| It does the same as `moq-json`: the same frames with as many bytes, the same window, and the same changes and refusals for a reader | **Tested** by [`just parity moq_json_window`](../../parity/json/src/window.rs), on a million random scripts of edits, lost frames, lost groups, and 4 million frames of strangers, but for [what differs](#what-differs-for-windows) |
+| It does the same as `moq-json`: the same frames with as many bytes, the same window, and the same changes and refusals for a reader | **Tested** by `just parity moq_json_window`, on a million random scripts of edits, lost frames, lost groups, and 4 million frames of strangers, but for [what differs](#what-differs-for-windows) |
 
-The Rust is tested as above, on [649 recorded scripts](../moq_json_window/moq.txt).
+The Rust is tested as above, on 649 recorded scripts.
 
 **What the theorem leaves out:** a path that changes a frame or loses one from the middle of a group, which a QUIC stream doesn't do but a hostile relay can, and a writer that starts its indexes anew under the same name. A reader isn't told that it is behind the writer.
 

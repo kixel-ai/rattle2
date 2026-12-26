@@ -9,21 +9,21 @@
 
 [`track_resume`](.) says how a track's readers go on when its route changes, or when a session is lost and comes back. It ports [`model/resume`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume.rs) of `moq-net`. moq doesn't use it yet.
 
-It holds no frames and knows no time. [`Resume`](src/resume.rt) takes what happened, and gives [commands](src/command.rt): ask this source for these groups, stop asking it, give these up, or drop a group that nobody brings any more. A [front](../moq_front/README.md#fronts)'s `Splice` and `Reroute` are its `splice`, its `Park` is `park`, and its `Release` is `release`. The groups are in [`track_engine`](../moq_track/README.md#tracks), which has one track for all sources, and `track_subscriber` reads them. [`resumes.rt`](../moq_origin/src/resumes.rt) puts all three together.
+It holds no frames and knows no time. `Resume` takes what happened, and gives commands: ask this source for these groups, stop asking it, give these up, or drop a group that nobody brings any more. A [front](../moq_front/README.md#fronts)'s `Splice` and `Reroute` are its `splice`, its `Park` is `park`, and its `Release` is `release`. The groups are in [`track_engine`](../moq_track/README.md#tracks), which has one track for all sources, and `track_subscriber` reads them. `resumes.rt` puts all three together.
 
 A new route takes over at the newest group that has begun, the **boundary**. It is asked for all that readers still want. The routes before it are only asked for what is below that, until those groups are whole.
 
 | | |
 |---|---|
 | **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
-| **No group twice.** A feed may begin a group only if nobody did and it is neither whole nor given up, and may go on with one only if somebody began it. By either it is the group's writer | **Proven** ([`begin`](src/resume.rt)). That a reader isn't given one twice is proven of [its subscription](../moq_track/README.md#tracks) too, also if a group was given up, and then comes from the next route |
+| **No group twice.** A feed may begin a group only if nobody did and it is neither whole nor given up, and may go on with one only if somebody began it. By either it is the group's writer | **Proven** (`begin`). That a reader isn't given one twice is proven of [its subscription](../moq_track/README.md#tracks) too, also if a group was given up, and then comes from the next route |
 | **Nothing from the boundary on comes from a route that was replaced**, however many there were | **Proven** (`Well.under`, and `allowed` of `begin`) |
 | **A switch leaves no gap open.** Each group that readers want and that isn't settled is owed by the new route, which was asked for it now or before. After every step, some source owes each such group, unless there is no route and the front has yet to name the next one | **Proven** (`asked` of `splice`, and `Well.asked`) |
 | **What is given up is reported**, in the same step, but for groups that the caller itself says are whole or won't come | **Proven** (`told`), for each step |
 | **The track isn't over early.** It says so only once every group that readers want is settled, also while there is no route | **Proven** (`ends`), for each step |
-| **No waiting reader is forgotten.** Each group that has begun is a linear [`Owed`](src/command.rt), which only its last frame or a `Drop` settles. While it is there, a source writes it, or its rest is wanted and owed as above | **Proven** (`Well.awaited`, and by its type) |
+| **No waiting reader is forgotten.** Each group that has begun is a linear `Owed`, which only its last frame or a `Drop` settles. While it is there, a source writes it, or its rest is wanted and owed as above | **Proven** (`Well.awaited`, and by its type) |
 | **It decides as moq**, but for [what differs](#where-the-resume-differs) | **Tested** by `just parity moq_origin`, on 200,000 random scripts of three sources and eight groups: which frames a reader has after each step, what is lost, what the route is asked for, and when the track is over |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 of the recorded scripts](../moq_origin/moq.txt) and 1,801 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on 1,500 of the recorded scripts and 1,801 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
 moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume_model.rs), on random switches of its own code. The proof holds for any number of routes and groups.
 
@@ -35,7 +35,7 @@ moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c
 
 ## Where the resume differs
 
-The scripts leave these out. [Tests of our own](../../generated/moq_origin/tests/resumes.rs) have the first three and the end, and nothing tests the other two:
+The scripts leave these out. Tests of our own have the first three and the end, and nothing tests the other two:
 
 - **One source writes a group.** In moq, a reader goes on from whichever copy has more of it. Ours takes only the frames of one source, until the route has more.
 - **A route that lacks a group ends nothing.** If a reader is in a group from a route that was replaced, moq cuts it off once the new one says that it doesn't have that group. Ours goes on while the old one brings it.

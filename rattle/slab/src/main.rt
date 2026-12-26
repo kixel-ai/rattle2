@@ -9,7 +9,7 @@ pub mod arena;
 pub mod cache;
 mod calls;
 mod policy;
-pub mod store;
+pub use slab_store::store;
 pub mod cases;
 
 /// Prints `mir/calls.txt`.

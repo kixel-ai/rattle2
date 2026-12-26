@@ -1,0 +1,205 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_wire_Datagram_free(c_self: Option<rattle2_moq_wire_Datagram>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_wire_Datagram { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_debug(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_from_fields(c_subscribe: u64, c_sequence: rattle2_moq_option_u64, c_timestamp: u64, c_payload: Option<&rattle2_moq_Bytes>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_Datagram>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_payload ≡ None) }
+{
+    let a3 = match c_payload { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a3 = a3.into_value();
+    let given = moq_wire::messages::Datagram { subscribe: c_subscribe, sequence: lift_rattle2_moq_option_u64(c_sequence), timestamp: c_timestamp, payload: a3 };
+    Some(rattle2_moq_wire_Datagram { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_get_subscribe(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().subscribe.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_get_sequence(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().sequence.clone();
+    own.end();
+    lower_rattle2_moq_option_u64(given)
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_get_timestamp(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().timestamp.clone();
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_get_payload(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> rattle2_moq_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let lent = match c_self.lent.lend(move |it| it.payload.as_slice()) {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    rattle2_moq_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_into_fields(c_self: Option<&rattle2_moq_wire_Datagram>, c_out0: &mut Slot<u64>, c_out1: &mut Slot<rattle2_moq_option_u64>, c_out2: &mut Slot<u64>, c_out3: &mut Slot<Option<rattle2_moq_Bytes>>, c_status: Option<&mut i32>)
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::messages::Datagram { subscribe: f0, sequence: f1, timestamp: f2, payload: f3 } = own; (f0, f1, f2, f3,) };
+    let (r0, r1, r2, r3,) = given;
+            c_out0.put(r0);
+            c_out1.put(lower_rattle2_moq_option_u64(r1));
+            c_out2.put(r2);
+            c_out3.put(Some(rattle2_moq_Bytes { handle: call::handle(r3) }));
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_clone(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_Datagram>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(rattle2_moq_wire_Datagram { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_eq(c_self: &mut rattle2_moq_wire_Datagram_ref, c_other: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.pass() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_Datagram_hash(c_self: &mut rattle2_moq_wire_Datagram_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

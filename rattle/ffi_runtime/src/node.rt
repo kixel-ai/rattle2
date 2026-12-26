@@ -1,11 +1,12 @@
 //! Nodes: each one lends one value at a time, to any number of threads. A node is never freed, so whoever keeps a borrow of
 //! a value that is gone may still ask the node, which says that the borrow ended.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, Names, Took, Whose, names, names_in };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, IsLocked, Names, Took, Whose, names, names_in };
 
 use crate::gate::{Gate, Hold, Status, Take, Turn};
 use crate::lend::Lend;
 use crate::life::{Idle, Piece};
+use ffi_parked::{Parked, Two};
 use history::Seen;
 use std::cell::HasKey;
 use std::marker::Model;
@@ -14,11 +15,13 @@ use std::boxed::Box;
 use std::slot::{Slot, from_array};
 use std::sync::{KeyedMutex, Mutex};
 
-/// It is empty only while the thread that has the lock takes a step.
+/// The slots are empty only while the thread that has the lock takes a step. Nothing is parked here once no use goes on, so whatever
+/// ends the last one takes it along.
 #[derive(Drop)]
 struct Locked {
     gate: Slot<Gate>,
-    ghost full: { (it : _) × (gate ≡ Some it) },
+    parked: Slot<Option<Box<dyn Parked>>>,
+    ghost full: { IsLocked gate parked },
 }
 
 impl HasKey for Locked {
@@ -34,6 +37,7 @@ pub struct Node {
 
 impl Model for Node {
     ghost Value = { Names };
+    ghost reads_ends = { true };
     ghost Node = { λ locked. names_in locked.first.gate };
 }
 
@@ -121,7 +125,7 @@ impl Node {
     pub(crate) fn new(gate: Gate) -> &'static Node
         ensures { result.now ≡ names gate }
     {
-        Box::leak(Box::new(Node { locked: KeyedMutex::new(Locked { gate: full(gate) }) }))
+        Box::leak(Box::new(Node { locked: KeyedMutex::new(Locked { gate: full(gate), parked: full(None) }) }))
     }
 
     /// Takes one step, or more that others see as one.
@@ -134,16 +138,43 @@ impl Node {
         }
         ensures ran { (gate : _) × (new : _) × (names gate ≡ self.now) × F-FnOnce.post step gate (new, result) }
     {
-        self.locked.with(move |locked|
+        let (out, over) = self.locked.with(move |locked|
             requires { (gate : _) → locked.old.gate ≡ Some gate → F-FnOnce.pre step gate }
             ensures {
                 (gate : _) × (new : _) × (locked.old.gate ≡ Some gate) × (locked.new.gate ≡ Some new)
-                × F-FnOnce.post step gate (new, result)
+                × F-FnOnce.post step gate (new, result.0)
             }
         {
             let (gate, out) = step(locked.gate.take());
+            let parked = locked.parked.take();
+            let (parked, over) = if gate.is_used() { (parked, None) } else { (None, parked) };
             locked.gate.put(gate);
-            out
+            locked.parked.put(parked);
+            (out, over)
+        });
+        if let Some(it) = over {
+            // The lock is free again, since this drops values.
+            it.end();
+        }
+        out
+    }
+
+    /// Keeps it until the last use of the value ends, which ends it. It comes back if none goes on.
+    #[partial]
+    pub fn park<P: Parked + 'static>(&self, it: Box<P>) -> Option<Box<P>> {
+        self.locked.with(move |locked|
+            ensures { names_in locked.new.gate ≡ names_in locked.old.gate }
+        {
+            if !locked.gate.get().is_used() {
+                return Some(it);
+            }
+            // A block has one last owner, so there is only ever one, but no contract says so.
+            let parked: Box<dyn Parked> = match locked.parked.take() {
+                None => it,
+                Some(other) => Box::new(Two(other, it)),
+            };
+            locked.parked.put(Some(parked));
+            None
         })
     }
 
@@ -164,16 +195,18 @@ impl Node {
         })
     }
 
-    /// A use of the lender itself begins that has the value alone.
+    /// A use of the lender itself begins that has the value alone, once the one is over that stood for a lane's.
     #[inline]
     #[partial]
-    pub fn take(&'static self, since: Seen) -> (Result<Reserved, Status>, Seen)
+    pub(crate) fn take(&'static self, standing: Option<Piece>, since: Seen) -> (Result<Reserved, Status>, Seen)
+        requires { (piece : _) → standing ≡ Some piece → piece.name ≡ self.now.life }
         ensures { Took self.now since result.0 result.1 }
     {
         let (taken, seen) = self.step(move |gate|
+            requires { (piece : _) → standing ≡ Some piece → piece.name ≡ (names gate).life }
             ensures { (names result.0 ≡ names gate) × specs.nodes.TookTurn (names gate) since result.1.0 result.1.1 }
         {
-            match gate.follows(since).take() {
+            match gate.rested(standing).follows(since).take() {
                 Take::Refused(gate, status) => {
                     let mut gate = gate;
                     let seen = gate.witness();

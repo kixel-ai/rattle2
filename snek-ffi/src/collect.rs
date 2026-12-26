@@ -8,22 +8,71 @@ use crate::ir::{
 };
 use crate::name::{join, single, snake};
 use mir2rs::api::{self, Form as Shape, Kind, Named};
-use rattle_ir::export::ExportSchema;
-use rattle_ir::mono::effects::EffectFlags;
-use rattle_ir::mono::{Request, lower};
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
 use rattle_ir::types::Types;
-use std::collections::HashMap;
+use rattle_lower::export::ExportSchema;
+use rattle_lower::mono::effects::EffectFlags;
+use rattle_lower::mono::{Request, lower};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, String>;
 
 /// What safe Rust can call of a proven crate, or of a library of several.
-pub fn collect(source: &mir2rs::Library) -> Result<Api> {
-    let made = source.api()?;
+pub fn collect(source: &mir2rs::Library) -> Result<(Api, Sources)> {
+    let mut made = source.api()?;
+    for it in &mut made.types {
+        // Rust's type may have more, as `mir2rs` derives them where it can.
+        let shape = source.interface.types.get(&it.path);
+        let has = |name: &str| shape.is_some_and(|it| it.implements.iter().any(|own| own == name));
+        if let Kind::Value(value) = Rc::make_mut(&mut it.kind) {
+            value.traits.clone &= has("Clone");
+            value.traits.debug &= has("Debug");
+        }
+    }
     let mut api = convert(&source.name, &made, &effects(source, &made))?;
     api.crates.clone_from(&source.crates);
-    Ok(api)
+    let sources = sources(&source.name, &made);
+    Ok((api, sources))
+}
+
+/// Where Rattle's source has each type and function of an [`Api`], by the path that the API has for it. Those that the crate has no
+/// name for aren't here, nor is what the glue adds.
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
+    pub types: HashMap<Vec<String>, String>,
+    pub functions: HashMap<Vec<String>, String>,
+    /// The number `T` for each type that borrows a `&[T]` in a private field, by its path in Rattle. The type has a `from_parts` that
+    /// makes one of the slice, and an `into_parts` that gives the slice back.
+    pub parts: BTreeMap<String, String>,
+}
+
+fn sources(name: &str, made: &api::Api) -> Sources {
+    let place = |module: &Option<String>, parts: &[&str]| -> Vec<String> {
+        let start = [name].into_iter().chain(module.as_deref());
+        let all = start.chain(parts.iter().copied());
+        all.map(str::to_string).collect()
+    };
+    let types = made.types.iter();
+    let types: HashMap<_, _> = types
+        .map(|it| (place(&it.module, &[&it.name]), it.path.clone()))
+        .collect();
+    let functions = made.functions.iter().map(|it| {
+        let owner = it.owner.as_ref().map(path_of);
+        let owner = owner.and_then(|path| types.iter().find(|it| it.1 == path));
+        let path = match owner {
+            Some((own, _)) => own.iter().cloned().chain([it.name.clone()]).collect(),
+            None => place(&it.module, &[&it.name]),
+        };
+        (path, it.path.clone())
+    });
+    let functions = functions.collect();
+    Sources {
+        types,
+        functions,
+        parts: BTreeMap::new(),
+    }
 }
 
 /// What each function that Rattle proved to end may do, by its path. One that isn't here may do anything.
@@ -33,7 +82,7 @@ fn effects<'a>(source: &mir2rs::Library, made: &'a api::Api) -> HashMap<&'a str,
     let mut exports = ExportSchema::new(Vec::new(), None, &stand_ins);
     let mut paths = Vec::new();
     for it in made.functions.iter().filter(|it| it.is_total) {
-        if exports.add(&mut types, &it.path, &[], None).is_ok() {
+        if exports.add(&mut types, &it.path, &[]).is_ok() {
             paths.push(it.path.as_str());
         }
     }
@@ -104,6 +153,7 @@ struct Raw {
 struct Traits {
     clone: bool,
     eq: bool,
+    hash: bool,
 }
 
 impl<'a> Collector<'a> {
@@ -226,7 +276,7 @@ impl<'a> Collector<'a> {
                     .and_then(|ty| self.check_part(&ty, !it.lifetimes.is_empty()).map(|()| ty))
                     .map_err(|error| format!("its field `{}`: {error}", part.name))?;
                 fields.push(Field {
-                    name: part.name.clone(),
+                    name: plain(&part.name),
                     docs: text(&part.docs),
                     ty,
                 });
@@ -239,7 +289,7 @@ impl<'a> Collector<'a> {
                 ));
             }
             variants.push(Variant {
-                name: name.clone(),
+                name: plain(name),
                 docs: it.variant_docs.get(n).map_or(String::new(), |it| text(it)),
                 discriminant,
                 fields,
@@ -421,6 +471,7 @@ impl<'a> Collector<'a> {
         let all = Traits {
             clone: true,
             eq: true,
+            hash: true,
         };
         let and = |parts: Vec<&Type>| {
             parts.into_iter().fold(all, |all, it| {
@@ -428,11 +479,16 @@ impl<'a> Collector<'a> {
                 Traits {
                     clone: all.clone && it.clone,
                     eq: all.eq && it.eq,
+                    hash: all.hash && it.hash,
                 }
             })
         };
         match ty {
-            Type::F32 | Type::F64 => Traits { eq: false, ..all },
+            Type::F32 | Type::F64 => Traits {
+                eq: false,
+                hash: false,
+                ..all
+            },
             Type::Array(_, it) | Type::Option(it) | Type::Ref(_, it) => self.traits(it),
             Type::Result(ok, err) => and(vec![ok, err]),
             Type::Tuple(parts) => and(parts.iter().collect()),
@@ -458,6 +514,7 @@ impl<'a> Collector<'a> {
         Traits {
             clone: made.is_some_and(|it| it.is_copy || clone(it)),
             eq: made.is_some_and(|it| it.is_eq),
+            hash: made.is_some_and(|it| it.is_hash),
         }
     }
 
@@ -490,9 +547,8 @@ impl<'a> Collector<'a> {
         // Its MIR says nothing of what the glue drops around it.
         let is_dropping = self.is_dropping(owner, &function);
         let effects = effects.filter(|_| !is_dropping);
-        // The committed surfaces promise nothing of a function that recurses, though its effects say whether it calls back.
-        let unsure = EffectFlags::MAY_CALLBACK | EffectFlags::RECURSES;
-        function.no_foreign_callback = effects.is_some_and(|it| !it.intersects(unsure));
+        function.no_foreign_callback =
+            effects.is_some_and(|it| !it.intersects(EffectFlags::MAY_CALLBACK));
         function.no_block = effects.is_some_and(EffectFlags::is_leaf);
         match owner {
             Some(owner) => self.methods(owner).push(function),
@@ -780,7 +836,8 @@ impl<'a> Collector<'a> {
 
     fn is_exact(&self, surface: &Surface) -> bool {
         match surface {
-            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
+            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
+            Surface::Scalar(name) => !name.ends_with("128"),
             Surface::Array { element, .. } => self.is_exact(element),
             Surface::Named { .. } => {
                 match self
@@ -819,9 +876,10 @@ impl<'a> Collector<'a> {
         Ok(())
     }
 
-    /// `==` and a hash, where Rattle derives them.
+    /// `==` where Rattle derives it, and a hash unless the crate has its own.
     fn compared(&mut self, ty: &Type) {
-        if !self.traits(ty).eq {
+        let traits = self.traits(ty);
+        if !traits.eq {
             return;
         }
         let path = self.api.path(ty).cloned().unwrap_or_default();
@@ -832,10 +890,14 @@ impl<'a> Collector<'a> {
             ty: Receiver::Ref.of(&self.api, ty),
         }];
         eq.ok = Type::Bool;
+        self.methods(ty).push(eq);
+        if !traits.hash {
+            return;
+        }
         let docs = "A hash, the same for any two that are equal, and another in each process.";
         let mut hash = made_up(&path, "hash", docs, Access::Hash);
         hash.ok = Type::Int(Int::U64);
-        self.methods(ty).extend([eq, hash]);
+        self.methods(ty).push(hash);
     }
 
     /// The functions that make an object of its parts, look at them, and take it apart again.
@@ -1301,3 +1363,8 @@ fn lifetimes_of(surface: &Surface) -> Vec<Option<String>> {
 
 #[cfg(test)]
 mod test;
+
+/// A name without the `r#` that a keyword has in Rattle. Each generator has its own keywords.
+fn plain(name: &str) -> String {
+    name.strip_prefix("r#").unwrap_or(name).into()
+}

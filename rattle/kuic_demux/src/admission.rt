@@ -1,0 +1,99 @@
+//! Holding a server open until the connections that it admitted have left.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Open,
+    /// It refuses once every admitted connection has left.
+    Draining,
+    /// It refuses already.
+    Stopped,
+    /// Since then, every connection has left, and it stays so.
+    Closed(u64),
+}
+
+/// The times are nanoseconds, by any clock.
+#[derive(Drop)]
+pub struct Admission {
+    active: u64,
+    phase: Phase,
+    ghost left: { (when : ℕ) → phase ≡ types.admission-Phase.Closed when → active ≡ 0 },
+}
+
+impl Admission {
+    pub fn new() -> Admission
+        ensures { (result.phase ≡ types.admission-Phase.Open) × (result.active ≡ 0) }
+    {
+        Admission { active: 0, phase: Phase::Open }
+    }
+
+    pub fn phase(&self) -> Phase
+        ensures { result ≡ self.now.phase }
+    {
+        self.phase
+    }
+
+    /// Admits a connection, or refuses it. An admitted one has to [`leave`](Admission::leave), just once.
+    pub fn enter(&mut self) -> bool
+        ensures phase { self.new.phase ≡ self.old.phase }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures admitted { result ≡ true → self.new.active ≡ self.old.active + 1 }
+        ensures refuses { specs.refuses self.old.phase ≡ true → result ≡ false }
+    {
+        match self.phase {
+            Phase::Open | Phase::Draining => {
+                let Some(active) = self.active.checked_add(1) else { return false };
+                self.active = active;
+                true
+            }
+            Phase::Stopped | Phase::Closed(_) => false,
+        }
+    }
+
+    /// An admitted connection has left.
+    pub fn leave(&mut self, now: u64)
+        ensures { self.new.active ≡ self.old.active - 1 }
+        ensures last {
+            1 ≤ self.old.active → self.new.phase
+            ≡ cond (eqb self.old.active 1 && specs.ends self.old.phase) (types.admission-Phase.Closed now) self.old.phase
+        }
+    {
+        if self.active == 0 {
+            return;
+        }
+        self.active -= 1;
+        if self.active == 0 && self.phase != Phase::Open {
+            self.phase = Phase::Closed(now);
+        }
+    }
+
+    /// Refuses new connections as soon as every admitted one has left, which may be now.
+    pub fn drain(&mut self, now: u64)
+        ensures { self.new.active ≡ self.old.active }
+        ensures none { self.old.active ≡ 0 → specs.is_closed self.new.phase ≡ true }
+        ensures ends { specs.ends self.new.phase ≡ true }
+    {
+        match self.phase {
+            Phase::Open => self.phase = if self.active == 0 { Phase::Closed(now) } else { Phase::Draining },
+            Phase::Draining | Phase::Stopped => {
+                if self.active == 0 {
+                    self.phase = Phase::Closed(now);
+                }
+            }
+            Phase::Closed(_) => {}
+        }
+    }
+
+    /// Refuses new connections from now on.
+    pub fn stop(&mut self, now: u64)
+        ensures { self.new.active ≡ self.old.active }
+        ensures refuses { specs.refuses self.new.phase ≡ true }
+        ensures none { self.old.active ≡ 0 → specs.is_closed self.new.phase ≡ true }
+    {
+        match self.phase {
+            Phase::Open | Phase::Draining | Phase::Stopped => {
+                self.phase = if self.active == 0 { Phase::Closed(now) } else { Phase::Stopped };
+            }
+            Phase::Closed(_) => {}
+        }
+    }
+}

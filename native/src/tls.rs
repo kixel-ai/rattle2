@@ -5,6 +5,7 @@
 //! Rattle aborts.
 
 use std::sync::Arc;
+use std::sync::atomic::{Ordering, compiler_fence};
 
 use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
 use rustls::client::Resumption;
@@ -22,11 +23,18 @@ impl Identity {
     /// Makes a new key, and signs its certificate with it.
     #[expect(clippy::new_without_default, reason = "each is another key")]
     pub fn new() -> Identity {
-        Identity(configs().ok())
+        Identity(configs(true).ok())
+    }
+
+    /// The same test pair with an empty trust store, to exercise unknown_ca.
+    pub fn untrusted() -> Identity {
+        Identity(configs(false).ok())
     }
 }
 
-fn configs() -> Result<(Arc<ClientConfig>, Arc<ServerConfig>), Box<dyn std::error::Error>> {
+fn configs(
+    trusts: bool,
+) -> Result<(Arc<ClientConfig>, Arc<ServerConfig>), Box<dyn std::error::Error>> {
     let key = rind_rcgen::KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
     let mut params = CertificateParams::new(vec![NAME.into()])?;
     // Without a backend of its own, `rcgen` can't draw one.
@@ -36,7 +44,9 @@ fn configs() -> Result<(Arc<ClientConfig>, Arc<ServerConfig>), Box<dyn std::erro
 
     let provider = Arc::new(rind_rustls::default_provider());
     let mut roots = RootCertStore::empty();
-    roots.add(certificate.clone())?;
+    if trusts {
+        roots.add(certificate.clone())?;
+    }
     let mut client = ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(roots)
@@ -55,7 +65,16 @@ pub struct Session {
     /// None once it failed.
     tls: Option<Connection>,
     flight: Vec<u8>,
-    /// Those of the last change, until each is taken.
+    keys: Level,
+    next: Option<quic::Secrets>,
+    received: Option<u8>,
+    known: bool,
+    confirmed: bool,
+}
+
+/// Keys waiting to be moved out exactly once. A key update only replaces packet keys.
+#[derive(Default)]
+pub struct Level {
     seal: PacketKey,
     open: PacketKey,
     hide: HeaderKey,
@@ -72,10 +91,11 @@ impl Session {
         Session {
             tls,
             flight: Vec::new(),
-            seal: PacketKey(None),
-            open: PacketKey(None),
-            hide: HeaderKey(None),
-            show: HeaderKey(None),
+            keys: Level::default(),
+            next: None,
+            received: None,
+            known: false,
+            confirmed: false,
         }
     }
 
@@ -100,19 +120,90 @@ impl Session {
     /// Takes what the peer wrote with these keys, one of [`SAME_KEYS`], for none, and the others. Once this is false, the
     /// session has failed.
     pub fn read(&mut self, keys: u8, bytes: &[u8]) -> bool {
-        let space = match keys {
-            SAME_KEYS => Some(Space::Initial),
-            HANDSHAKE_KEYS => Some(Space::Handshake),
-            DATA_KEYS => Some(Space::ApplicationData),
-            _ => None,
+        self.read_hs(keys, bytes) < 2
+    }
+
+    /// 0 for more, 1 when negotiation first becomes known, otherwise a QUIC transport error.
+    pub fn read_hs(&mut self, keys: u8, bytes: &[u8]) -> u64 {
+        let Some(tls) = &mut self.tls else {
+            return self.fail(0x10a);
         };
-        let is_read = space
-            .zip(self.tls.as_mut())
-            .is_some_and(|(space, tls)| tls.read_hs_in_space(bytes, space).is_ok());
-        if !is_read {
-            self.tls = None;
+        // rustls checks message alignment. The first bytes are in Initial
+        // and later flights cannot go backwards. Read and write advance
+        // separately: a client may read both server flights before writing.
+        if self.received.map_or(keys != SAME_KEYS, |last| keys < last)
+            || (keys == DATA_KEYS && tls.is_handshaking())
+        {
+            return self.fail(0x10a);
         }
-        is_read
+        self.received = Some(keys);
+        let space = match keys {
+            SAME_KEYS => Space::Initial,
+            HANDSHAKE_KEYS => Space::Handshake,
+            DATA_KEYS => Space::ApplicationData,
+            _ => return self.fail(0x10a),
+        };
+        if tls.read_hs_in_space(bytes, space).is_err() {
+            let code = tls
+                .alert()
+                .map_or(0xa, |alert| 0x100 + u64::from(u8::from(alert)));
+            return self.fail(code);
+        }
+        // As in kuic, SNI alone is premature after a HelloRetryRequest.
+        let named = matches!(tls, Connection::Server(s) if s.server_name().is_some());
+        let retried =
+            tls.handshake_kind() == Some(rustls::HandshakeKind::FullWithHelloRetryRequest);
+        if !self.known
+            && (tls.alpn_protocol().is_some() || named && !retried || !tls.is_handshaking())
+        {
+            self.known = true;
+            return 1;
+        }
+        0
+    }
+
+    fn fail(&mut self, code: u64) -> u64 {
+        *self = Self::new(None);
+        code
+    }
+
+    pub fn live(&self) -> bool {
+        self.tls.is_some() || self.confirmed
+    }
+
+    pub fn has_params(&self) -> bool {
+        self.tls
+            .as_ref()
+            .is_some_and(|tls| tls.quic_transport_parameters().is_some())
+    }
+
+    /// Only clients need to keep reading TLS tickets after confirmation.
+    pub fn confirm(&mut self) -> bool {
+        if !self.is_done() {
+            return false;
+        }
+        if matches!(self.tls, Some(Connection::Server(_))) {
+            self.tls = None;
+            self.flight.clear();
+            self.confirmed = true;
+        }
+        true
+    }
+
+    pub fn take_keys(&mut self) -> Level {
+        std::mem::take(&mut self.keys)
+    }
+
+    pub fn next_keys(&mut self) -> Level {
+        let Some(next) = &mut self.next else {
+            return Level::default();
+        };
+        let keys = next.next_packet_keys();
+        Level {
+            seal: PacketKey(Some(keys.local)),
+            open: PacketKey(Some(keys.remote)),
+            ..Level::default()
+        }
     }
 
     /// Writes the next [`flight`](Session::flight), which goes out with the keys from before this call.
@@ -124,12 +215,12 @@ impl Session {
         let (change, keys) = match tls.write_hs(&mut self.flight) {
             None => return SAME_KEYS,
             Some(KeyChange::Handshake { keys }) => (HANDSHAKE_KEYS, keys),
-            Some(KeyChange::OneRtt { keys, .. }) => (DATA_KEYS, keys),
+            Some(KeyChange::OneRtt { keys, next }) => {
+                self.next = Some(next);
+                (DATA_KEYS, keys)
+            }
         };
-        self.seal = PacketKey(Some(keys.local.packet));
-        self.open = PacketKey(Some(keys.remote.packet));
-        self.hide = HeaderKey(Some(keys.local.header));
-        self.show = HeaderKey(Some(keys.remote.header));
+        self.keys = Level::from(keys);
         change
     }
 
@@ -139,7 +230,7 @@ impl Session {
 
     /// Whether the handshake is over, and hasn't failed.
     pub fn is_done(&self) -> bool {
-        self.tls.as_ref().is_some_and(|tls| !tls.is_handshaking())
+        self.confirmed || self.tls.as_ref().is_some_and(|tls| !tls.is_handshaking())
     }
 
     /// The transport parameters that the peer sent, or none yet.
@@ -147,6 +238,38 @@ impl Session {
         self.tls
             .as_ref()
             .and_then(|tls| tls.quic_transport_parameters())
+            .unwrap_or_default()
+    }
+}
+
+impl From<quic::Keys> for Level {
+    fn from(keys: quic::Keys) -> Self {
+        Self {
+            seal: PacketKey(Some(keys.local.packet)),
+            open: PacketKey(Some(keys.remote.packet)),
+            hide: HeaderKey(Some(keys.local.header)),
+            show: HeaderKey(Some(keys.remote.header)),
+        }
+    }
+}
+
+impl Level {
+    /// RFC 9001 sections 5.1 and 5.2, independent of the negotiated TLS suite.
+    pub fn initial(dst: &[u8], server: bool) -> Self {
+        if dst.len() > 20 {
+            return Self::default();
+        }
+        let side = if server {
+            rustls::Side::Server
+        } else {
+            rustls::Side::Client
+        };
+        rind_rustls::default_provider()
+            .cipher_suites
+            .iter()
+            .find(|suite| suite.suite() == rustls::CipherSuite::TLS13_AES_128_GCM_SHA256)
+            .and_then(|suite| suite.tls13()?.quic_suite())
+            .map(|suite| Self::from(suite.keys(dst, side, Version::V1)))
             .unwrap_or_default()
     }
 
@@ -168,10 +291,28 @@ impl Session {
     }
 }
 
+/// Overwrites the bytes with zeros, also where the compiler sees that nobody reads them again, which lets it leave out a `fill`.
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: a reference may be written through.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// Protects what is after a packet's header, in one direction.
+#[derive(Default)]
 pub struct PacketKey(Option<Box<dyn quic::PacketKey>>);
 
 impl PacketKey {
+    pub fn confidentiality_limit(&self) -> u64 {
+        self.0.as_ref().map_or(0, |k| k.confidentiality_limit())
+    }
+
+    pub fn integrity_limit(&self) -> u64 {
+        self.0.as_ref().map_or(0, |k| k.integrity_limit())
+    }
+
     /// 0 if there is no key.
     pub fn tag_len(&self) -> u8 {
         self.0
@@ -184,7 +325,7 @@ impl PacketKey {
     pub fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> bool {
         let is_sealed = self.try_seal(path, number, packet, header_len).is_some();
         if !is_sealed {
-            packet.get_mut(header_len..).unwrap_or_default().fill(0);
+            wipe(packet.get_mut(header_len..).unwrap_or_default());
         }
         is_sealed
     }
@@ -220,6 +361,7 @@ impl PacketKey {
 }
 
 /// Hides packet numbers, in one direction (RFC 9001, section 5.4).
+#[derive(Default)]
 pub struct HeaderKey(Option<Box<dyn quic::HeaderProtectionKey>>);
 
 impl HeaderKey {

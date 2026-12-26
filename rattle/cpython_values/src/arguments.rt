@@ -1,0 +1,88 @@
+//! The arguments of a call by position and by name, each given once.
+
+use crate::error::raise_known;
+use crate::number::{item, text};
+use cpython_raw::{Known, Object, PyTuple_Size, Python, Raised};
+
+#[cold]
+fn wrong<T>(python: Python<'_>, what: &str, message: &str) -> Result<T, Raised> {
+    Err(raise_known(python, Known::TypeError, &format!("{what}() {message}")))
+}
+
+/// Finds each of `names` among the values `given`, of which the last have the names of `keywords`, a tuple, if there is one.
+#[inline]
+pub fn arguments<'a, const N: usize>(
+    python: Python<'_>,
+    what: &str,
+    names: &[&str; N],
+    given: &[&'a Object],
+    keywords: Option<&Object>,
+) -> Result<[&'a Object; N], Raised> {
+    if keywords.is_none() {
+        if let Ok(all) = <[&'a Object; N]>::try_from(given) {
+            return Ok(all);
+        }
+    }
+    named(python, what, names, given, keywords)
+}
+
+#[cold]
+fn named<'a, const N: usize>(
+    python: Python<'_>,
+    what: &str,
+    names: &[&str; N],
+    given: &[&'a Object],
+    keywords: Option<&Object>,
+) -> Result<[&'a Object; N], Raised> {
+    let more = match keywords {
+        None => 0,
+        Some(it) => PyTuple_Size(python, it).finish()?,
+    };
+    let count = given.len().saturating_sub(more);
+    if count > N {
+        return wrong(python, what, &format!("takes {N} arguments, not {count}"));
+    }
+    let mut found: [Option<&'a Object>; N] = [None; N];
+    for n in 0..count {
+        if let (Some(place), Some(it)) = (found.get_mut(n), given.get(n)) {
+            *place = Some(*it);
+        }
+    }
+    if let Some(keywords) = keywords {
+        for n in 0..more {
+            let name = text(python, item(python, keywords, n, "a keyword")?, "a keyword")?;
+            let mut at = N;
+            for own in 0..N {
+                if names[own] == name {
+                    at = own;
+                }
+            }
+            let value = given.get(count.wrapping_add(n));
+            match (found.get_mut(at), value) {
+                (None, _) => return wrong(python, what, &format!("has no argument '{name}'")),
+                (Some(Some(_)), _) => return wrong(python, what, &format!("got the argument '{name}' twice")),
+                (Some(place), Some(value)) => *place = Some(*value),
+                (Some(_), None) => {}
+            }
+        }
+    }
+    finished(python, what, names, found)
+}
+
+/// All of them, or which is the first that nobody gave.
+fn finished<'a, const N: usize>(
+    python: Python<'_>,
+    what: &str,
+    names: &[&str; N],
+    found: [Option<&'a Object>; N],
+) -> Result<[&'a Object; N], Raised> {
+    for n in 0..N {
+        if found[n].is_none() {
+            return wrong(python, what, &format!("lacks the argument '{}'", names[n]));
+        }
+    }
+    Ok(found.map(|it| match it {
+        Some(it) => it,
+        None => unreachable!(),
+    }))
+}

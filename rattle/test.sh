@@ -2,12 +2,17 @@
 # Tests `snek` with the pinned Rattle, on small crates in a checkout and a cache of their own: what holds is proven, once for
 # all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
 set -euo pipefail
+# `just ci --no-cache` sets it.
+unset RATTLE2_NO_CACHE
 
 cd "$(dirname "$0")/.."
+here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
-snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
+# A build beside this one can replace that file, and `snek` takes no pass of another one.
+snek=$work/snek
+cp "${CARGO_TARGET_DIR:-target}/debug/snek" "$snek"
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -21,15 +26,16 @@ fail() {
 mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
-cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
-cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret,lines} "$work/one/rattle"
+cp snek.toml "$work/one"
+# Only the scripts of this test need it.
+cp rattle/sandbox.sh "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
-# Its releases are folders.
-mkdir "$work/github"
-cp snek/src/mir/gh.sh "$work/github/gh"
-chmod +x "$work/one/rattle/snek.sh" "$work/github/gh"
-echo uploaded >"$work/github/state"
-PATH=$work/github:$PATH
+# Its object store is a folder served by a curl stub.
+mkdir "$work/store"
+cp snek/src/mir/curl.sh "$work/store/curl"
+chmod +x "$work/one/rattle/snek.sh" "$work/store/curl"
+export SNEK_R2_ENDPOINT=https://r2.test SNEK_R2_BUCKET=bucket SNEK_R2_ACCESS_KEY_ID=testid SNEK_R2_SECRET_ACCESS_KEY=testsecret
+PATH=$work/store:$PATH
 cd "$work/one"
 for crate in test_double test_program test_shipped; do
 	mkdir -p "rattle/$crate"/{src,proofs}
@@ -68,7 +74,6 @@ RATTLE
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
-# Nix takes a flake only from files that Git knows.
 git init -q .
 git add .
 
@@ -87,7 +92,7 @@ runs() {
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 
-# The sandbox asks Nix for its root once, also when many start together, and again when the flake changes or the root is gone.
+# The sandbox asks Nix for its root once, also when many start together, and again when the root is gone.
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 new=$work/new/rattle2/$RATTLE_COMMIT
@@ -112,11 +117,8 @@ sandboxes() {
 }
 sandboxes "without a root" 1
 sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/rattle-root-*[0-9a-f]
 sandboxes "whose root is gone" 2
-echo '# A comment.' >>flake.nix
-sandboxes "of another flake" 3
-git checkout -q flake.nix
 
 # Those of `snek` and of our scripts that start together on a host without the loader's cache share one, which none replaces.
 mkdir "$work/new/snek"
@@ -150,11 +152,7 @@ prove --executable || fail "the same again"
 says '0 steps ran'
 inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
 
-# What only starts a sandbox is in no key, and what a step sees there is.
-echo '# An edit.' >>rattle/sandbox.sh
-prove || fail "with another sandbox.sh"
-says '0 steps ran'
-git checkout -q rattle/sandbox.sh
+# What a step sees of this host is in its key.
 rm -r "$work/new/snek"
 ln -s "$work/cache/snek" "$work/new/snek"
 cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
@@ -179,7 +177,7 @@ says 'wrote rattle/test_shipped/mir/rpkg.sha256'
 silent 'DIFFERS'
 if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has what nobody uploaded"; fi
 # shellcheck disable=SC2016 # They quote a command.
-says '`just upload shipped` uploads it'
+says '`snek upload shipped` uploads it'
 "$snek" upload >"$work/log" 2>&1 || fail "an upload"
 says 'uploaded the MIR of shipped'
 "$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
@@ -208,7 +206,7 @@ CARGO_MANIFEST_DIR=$work/clone elsewhere status || fail "a status after a fetch"
 says 'rattle/test_shipped mir: unknown'
 silent 'proven'
 
-asset=$(echo "$work"/github/mir-*/*.rpkg.zst)
+asset=$(echo "$work"/store/*.rpkg.zst)
 cp "$asset" "$work/asset"
 printf X | dd of="$asset" bs=1 seek="$(($(stat -c %s "$asset") / 2))" conv=notrunc status=none
 rm -r "$work/elsewhere/snek"
@@ -216,7 +214,7 @@ if elsewhere fetch; then fail "a bundle with another byte was taken"; fi
 says 'is damaged'
 rm "$asset"
 if elsewhere fetch; then fail "a fetch found what isn't there"; fi
-says 'no release of'
+says 'HTTP 404'
 mv "$work/asset" "$asset"
 
 # What a branch from before `snek.toml` brings.
@@ -233,7 +231,7 @@ sha256sum </dev/null | sed 's/-$/rpkg.json/' >"$beside/rpkg.sha256"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a wrong hash"; fi
 says 'DIFFERS rattle/test_shipped/mir/rpkg.sha256'
 # shellcheck disable=SC2016 # They quote a command.
-says '`just mir shipped` writes'
+says '`snek prove --write shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 # Lines that nobody found, and those of another proof.
@@ -303,6 +301,56 @@ cp "$work/lines" "$lines"
 sed -i 1d "$double"
 "$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
 
+# The same files again take that pass and say what it said, until something asks for more, another file is there, or the MIR is gone.
+checked='nothing changed since this host checked all of this'
+again() { "$snek" prove --check "$@" >"$work/log" 2>&1 || fail "--check $* again"; }
+taken() { if [ -n "${SNEK_RUNNER:-}" ]; then silent "$checked"; else says "$checked"; fi; }
+again
+taken
+says 'rattle/test_shipped: proven'
+again --recheck
+silent "$checked"
+RATTLE2_NO_CACHE=1 again
+silent "$checked"
+again --json
+silent "$checked"
+again --no-cache
+silent "$checked"
+says ', 0 reused'
+again
+taken
+rm "$package"
+again
+silent "$checked"
+cmp "$package" "$work/package" || fail "--check left no package"
+again
+taken
+echo 'fn wrong() -> u8 ensures { result ≡ 1 } { 0 }' >rattle/test_double/src/wrong.rt
+echo 'mod wrong;' >>"$double"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check took the pass of other files"; fi
+silent "$checked"
+rm rattle/test_double/src/wrong.rt
+sed -i '$d' "$double"
+again
+taken
+# Of a program that shows nothing, the package is only compared by its hash.
+sed -i '/^shown/d' rattle/test_shipped/snek.toml
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write of what shows nothing"
+again
+silent "$checked"
+for file in rpkg.sha256 sources.sha256; do
+	cp "$beside/$file" "$work/$file"
+	sed -i '1s/^[0-9a-f]*/'"$(printf '0%.0s' {1..64})"'/' "$beside/$file"
+	if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed another $file"; fi
+	says "DIFFERS rattle/test_shipped/mir/$file"
+	cp "$work/$file" "$beside/$file"
+done
+cp "$work/snek.toml" rattle/test_shipped/snek.toml
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+cp "$work/lines" "$lines"
+again
+taken
+
 # What a step makes decides what runs above it, and not what was edited.
 sed -i '1i // A comment.' "$double"
 prove || fail "a comment"
@@ -351,7 +399,7 @@ echo 'deps = ["test_double"]' >rattle/test_double/wrapper/snek.toml
 cp rattle/test_program/proofs/Lib.antt rattle/test_double/wrapper/proofs
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/wrapper/src/main.rt
 if "$snek" check rattle/test_double/wrapper --only double >"$work/log" 2>&1; then fail "a wrapper has what it wraps"; fi
-says 'just check rattle/test_double --only double'
+says 'snek check rattle/test_double --only double'
 rm -r rattle/test_double/wrapper
 
 # AnTT takes each import that `lookup` can print: every module has one of these letters in its path.
@@ -399,6 +447,9 @@ for object in "${objects[@]}"; do
 done
 rm "$mir"
 none_proven
+if "$snek" cache verify >"$work/log" 2>&1; then fail "a damaged cache was verified"; fi
+says 'damaged objects/'
+says 'damaged unpacked/'
 prove || fail "after its cache was damaged"
 says ', 0 reused'
 cmp <("$snek" status rattle/test_program --target mir) <(echo "rattle/test_program mir: proven (Rattle's MIR, $(sha256sum "$mir" | head -c 12))") ||
@@ -423,6 +474,8 @@ none_proven
 prove || fail "after its cache was deleted"
 says ', 0 reused'
 cmp "$mir" "$work/before" || fail "it has other bytes after its cache was deleted"
+"$snek" cache verify >"$work/log" 2>&1 || fail "a whole cache wasn't verified"
+silent 'damaged'
 # A run that adds to the cache deletes what is over its limit, and nothing that it uses itself.
 sed -i '1i // One more comment.' "$double"
 SNEK_CACHE_GB=0 prove || fail "a run with no room for what it doesn't use"
@@ -457,6 +510,22 @@ sed -i 's/^    1$/    2/' "$double"
 if above; then fail "a test ran with an old body of a crate below"; fi
 says '0 passed, 1 failed'
 
+# A crate that is given beside a program on it keeps its own dependencies, in any order.
+mkdir -p rattle/test_top/{src,proofs}
+echo 'deps = ["test_above"]' >rattle/test_top/snek.toml
+cp rattle/test_double/proofs/Lib.antt rattle/test_top/proofs
+printf 'pub fn four() -> u64 {\n    test_double::double(2)\n}\n' >>rattle/test_above/src/lib.rt
+printf 'fn main() -> u8 {\n    let _ = test_above::four();\n    0\n}\n' >rattle/test_top/src/main.rt
+for crates in 'rattle/test_above rattle/test_top' 'rattle/test_top rattle/test_above'; do
+	for command in check prove; do
+		# shellcheck disable=SC2086 # They are words.
+		"$snek" "$command" $crates >"$work/log" 2>&1 || fail "$command $crates"
+		says 'rattle/test_above: '
+		says 'rattle/test_top: '
+	done
+done
+rm -r rattle/test_top
+
 # A crate that is a program and also a library of another one has one record, of the program.
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/src/main.rt
 "$snek" prove >"$work/log" 2>&1 || fail "two programs, one of which uses the other as a library"
@@ -472,5 +541,63 @@ for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm
 	# shellcheck disable=SC2086 # They are words.
 	if "$snek" $words >"$work/log" 2>&1; then fail "snek $words passed"; fi
 done
+
+# The C functions of a crate are proven too, whichever of the runtime's types they use: Rattle asks for a proof of those, and refuses
+# one of any other.
+cp -r "$here"/rattle/{ffi_free,ffi_parked,ffi_runtime,history} rattle/
+goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/proofs/Invariants.antt" 2>/dev/null | paste -sd' '; }
+exported() {
+	mkdir -p "rattle/$1"/{src,proofs}
+	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
+	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
+	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
+}
+exported ffi_plain '"ffi_plain::double"' <<'RATTLE'
+pub fn double(x: u32) -> u64 { x as u64 * 2 }
+RATTLE
+exported ffi_handle '"ffi_handle::impl-Counter::new", "ffi_handle::impl-Counter::set"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+impl Counter {
+    pub fn new(count: u32) -> Counter { Counter { count } }
+    pub fn set(&mut self, count: u32) { self.count = count; }
+}
+RATTLE
+exported ffi_part '"ffi_part::impl-Pair::new", "ffi_part::impl-Pair::first"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+#[derive(Drop)]
+pub struct Pair { one: Counter }
+impl Pair {
+    pub fn new(count: u32) -> Pair { Pair { one: Counter { count } } }
+    pub fn first(&mut self) -> &Counter { &self.one }
+}
+RATTLE
+exported ffi_text '"ffi_text::size"' <<'RATTLE'
+pub fn size(text: &str) -> usize { text.len() }
+RATTLE
+exported ffi_bytes '"ffi_bytes::size"' <<'RATTLE'
+pub fn size(bytes: &[u8]) -> usize { bytes.len() }
+RATTLE
+crates=(ffi_plain ffi_handle ffi_part ffi_text ffi_bytes)
+"$snek" prove --write "${crates[@]}" >"$work/log" 2>&1 || fail "the crates to write C functions for"
+for crate in "${crates[@]}"; do
+	"$snek" ffi "$crate" --lang c >"$work/log" 2>&1 || fail "the C functions of $crate"
+done
+# What an earlier run wrote for more functions goes, unless it is someone's own.
+stale=rattle/ffi_plain_c/proofs/Invariants.antt
+echo '-- By hand.' >"$stale"
+if "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1; then fail "a proof by hand was taken for ours"; fi
+[ -e "$stale" ] || fail "a proof by hand was deleted"
+cp rattle/ffi_bytes_c/proofs/Invariants.antt "$stale"
+"$snek" ffi ffi_plain --lang c >"$work/log" 2>&1 || fail "the C functions of ffi_plain again"
+[ ! -e rattle/ffi_plain_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for plain values"
+[ ! -e rattle/ffi_handle_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for a handle alone"
+[ "$(goals ffi_part)" = cross-Packed ] || fail "ffi_part has the proofs of $(goals ffi_part)"
+[ "$(goals ffi_text)" = 'cross-Single object-Shared' ] || fail "ffi_text has the proofs of $(goals ffi_text)"
+[ "$(goals ffi_bytes)" = 'cross-Packed cross-Single object-Shared' ] || fail "ffi_bytes has the proofs of $(goals ffi_bytes)"
+"$snek" prove "${crates[@]/%/_c}" >"$work/log" 2>&1 || fail "the C functions"
+for crate in "${crates[@]}"; do says "rattle/${crate}_c: proven"; done
 
 echo "snek passes"

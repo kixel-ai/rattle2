@@ -3,5 +3,6 @@
 
 pub mod arena;
 pub mod cache;
+pub mod cases;
 mod policy;
-pub mod store;
+pub use slab_store::store;

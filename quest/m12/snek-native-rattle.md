@@ -1,35 +1,25 @@
-# [M] Move snek's proof kernel to a native Rattle runner
+# [S] Let the native runner decide by default
 
 ## Goal
 
-The part of `snek` that decides what is `proven` or `conditional` runs as a native Rattle x86-64 binary (`snek-runner`) over the 6 proven kernel crates (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`), directly building each `Subject` and `Role`, hashing disk files, computing `is_foreign` and `is_of_program`, and executing `bwrap` sandboxes so no bug in the untrusted Rust planner or TOML parser can ever report a `trial`, `stale`, or unhashed crate as `proven`.
+On x86-64 Linux, `snek prove`, `check`, `status` and `explain` let `snek_runner` decide without `SNEK_RUNNER` being set, and unchanged runs are no slower than with the Rust.
 
 ## Plan
 
-Decided 2026-12-25:
-- ✅ Trim the verified native-Rattle TCB to ONLY the 6 proven kernel crates (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`) with the proven `declares_foreign` and `modules::of_program` checks in [`snek_standing`](/rattle/snek_standing), keeping TOML parsing, DAG planning, goal formatting, and external Git dep resolution in the untrusted Rust `snek` shell (rejected: keeping `snek_toml`/`snek_tables`/`snek_file`/`snek_manifest`/`snek_maker`/`snek_goals`/`snek_reads`; writing a brand-new `verdict-check` crate from scratch).
-- ✅ Have the verified native Rattle `snek-runner` itself hash disk files, compute `is_foreign` and `is_of_program`, build `Subject` and `Role`, execute `bwrap` sandboxes, record step receipts in `snek_ledger`, and settle verdicts via `snek_plan` + `snek_standing` (rejected: trusting the untrusted Rust shell to execute `bwrap` and supply step receipts to a read-only verifier).
-- ✅ Run `snek-runner` outside the sandbox and spawn `bwrap` directly for each step (mirroring [`snek/src/sandbox.rs`](/snek/src/sandbox.rs) so native and Rust `snek` share identical canonical sealed-spec digests and cache entries, using ~40 lines of C around `posix_spawn` and `waitpid` until Rattle has `std::process`, since [the pinned Rattle is trusted](/AGENTS.md)) (rejected: running a native decider inside a sandbox beside a Rust runner outside; running through `mir2rs`).
-- ✅ Upgrade the kept kernel crates (`snek_schedule`, `snek_plan`, `snek_ledger`) off quadratic scans and deep clones before switching the default binary so native `snek` scales cleanly to 500+ crates (rejected: switching the default first with `O(S^2)`/`O(C^2 * I^2)` loops intact). They are, and `just snek-bench` times them. One `snek_plan::memo::Checked` has to serve all claims of a plan, or each library is checked again.
+The runner works and is tested, and is off by default for two reasons.
 
-- **Clean trust boundary (untrusted Rust planner → verified 6-crate `snek-runner`):**
-  - The untrusted Rust `snek` CLI parses `snek.toml` (including `[external.*]`, `crates_dir`, `mir_url`, `[rs]`/`[js]`/`[c]`/`[oracle]`), resolves transitive crate folders, builds the candidate step plan, formats Rattle error goals (`report.rs`), and invokes `snek-runner` with the candidate plan and the user's requested command/mode and target crates.
-  - **`snek-runner` builds `Subject` and `Role` itself and trusts nothing from the candidate plan:**
-    1. Reads and SHA-256-hashes every crate's actual files under `src/`, `specs/`, `lemmas/`, and `proofs/` directly from disk, runs the proven `declares_foreign` check (setting `is_foreign`) and proven `modules::of_program` check (setting `File.is_of_program`, refusing the flag for any file outside `src/` or any file the library names), assembles each `Crate` (`files`, `below`, logic names) into `Subject`, and takes `Role` solely from the requested CLI mode — never from the candidate plan or its claims.
-    2. Drives `snek_schedule::Schedule` (with weighted concurrency budgets matching [snek-scale-status.md](/quest/m9/snek-scale-status.md)) and executes each uncached step directly via `bwrap` (matching [`snek/src/sandbox.rs`](/snek/src/sandbox.rs)'s atomic `ld.so.cache` publication and canonical sealed-spec digest, resetting ignored signals in the ~40-line `posix_spawn`/`waitpid` C shim whose contract is an audited axiom), writing outputs to its content-addressed cache and recording receipts in `snek_ledger`.
-    3. Settles every requested `(Subject, Role)` strictly via `snek_standing::settle` (for `prove`) or `snek_standing::with_record` (for `status`), exiting with 2 on `Wrong` (a bug in the untrusted Rust planner) and never recording an invalid plan.
-- **Performance & coexistence:**
-  - Keep hashing and cache unpacking fast in Rattle (`snek_schedule`, `snek_plan`, and `snek_ledger` scale to 500+ crates, as `just snek-bench` shows).
-  - `mir2rs`, `snek rs`, `snek test`, `snek bench`, `snek ffi`, `snek js`, `snek fetch`/`upload`, and non-x86-64 hosts stay in Rust. On x86-64 Linux, `snek` dispatches `prove`, `check`, `status`, and `explain` verdict settlement through `snek-runner`.
-- **Proven vs tested & verification:**
-  - **Proven** by Rattle (about its MIR, given the audited `posix_spawn`/`waitpid` C shim axiom): `snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`, `declares_foreign`, and `modules::of_program` never report a `trial`, `stale`, foreign-without-axioms, or unhashed crate (including any library file falsely marked program-only) as `proven`.
-  - **Tested only:** the untrusted Rust planner, `posix_spawn` C shim, `bwrap` invocation, cache/record JSON I/O, and end-to-end parity between Rust `snek` and Rattle's compiled x86-64 `snek-runner` binary on recorded and adversarial lying-planner inputs (omitted file, mislabeled `is_of_program`, swapped hash, disguised `extern`, `trial` substituted for `prove`). Switch the default on x86-64 Linux only once answers match and unchanged runs are no slower.
+- **Small unchanged runs are about 0.14 s slower,** as measured. A full `prove` is as fast. Hashing Rattle's compiler, 112 MB, takes the runner 0.2 s on a thread of its own, and all else waits for it at the end.
+  - The pinned Rattle's compiler has `sha256_rounds` and `sha256_schedule`, but `core` doesn't offer them, and its `asm fn` has no SHA instructions. `sha256sum` takes as long. So look again after each bump of Rattle.
+  - For `status` alone, which proves nothing, the runner may go by the file's size, times and inode, as the Rust does. Never for `prove`.
+  - Don't hash in C: a wrong hash there could make a wrong `proven`, and its axiom would say all of SHA-256.
+- **A host has no runner to begin with.** The Rust `snek` has to prove `snek_runner` first, and keep the program in `~/.cache/snek` by the hash of all that made it. Make it at setup, and fail loudly without it on x86-64 Linux, rather than letting the Rust decide in silence. Keep a way to ask for the Rust, which proves the runner itself.
+
+Then drop what only the Rust needs to decide on x86-64 Linux, if other hosts don't use it.
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - fast metadata `status` and `O(V + E)` weighted Rust baseline
 - [Foreign calls](/rattle/native_ffi/README.md#foreign-calls) - how a verdict with foreign code is built and audited
-- [Decide in Rattle what snek reads before a plan](https://github.com/kixel-ai/rattle2/pull/278) - superseded by the 6-crate kernel split
+- The runner in Rattle - what it does, trusts and is tested for
 
 ## Hosts
 

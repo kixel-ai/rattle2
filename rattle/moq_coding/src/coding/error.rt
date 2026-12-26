@@ -100,7 +100,7 @@ impl fmt::Display for DecodeError {
 }
 
 /// An error that occurs during encoding.
-#[derive(Debug, Clone, PartialEq, Eq, Drop)]
+#[derive(Debug, Clone, PartialEq, Eq, Drop, Hash)]
 pub enum EncodeError {
     /// An integer was too large for the QUIC varint range.
     BoundsExceeded,

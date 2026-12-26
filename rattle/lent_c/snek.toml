@@ -1,0 +1,66 @@
+# Written by `snek ffi`. Do not edit.
+deps = ["ffi_free", "ffi_runtime", "history", "lent", "lent_raw"]
+
+[c]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+opaque = [
+  "lent_raw::calls::lent_Tally_add_then",
+  "lent_raw::calls::lent_Tally_add_then_data",
+  "lent_raw::calls::lent_sum_after_then",
+  "lent_raw::calls::lent_sum_after_then_data",
+]
+pointers = [
+  "lent_raw::types::lent_Bytes",
+  "lent_raw::types::lent_Page",
+  "lent_raw::types::lent_Tally",
+  "lent_raw::types::lent_Vec_Mark",
+]
+borrows = [
+  "lent_raw::types::lent_Bytes_mut",
+  "lent_raw::types::lent_Bytes_ref",
+  "lent_raw::types::lent_Page_ref",
+  "lent_raw::types::lent_Tally_ref",
+  "lent_raw::types::lent_Vec_Mark_ref",
+]
+
+[c.values]
+"lent::cases::Mark" = "[u32; 2]"
+
+[c.imports]
+"lent_raw::calls::lent_Tally_add_then_call" = "*"
+"lent_raw::calls::lent_sum_after_then_call" = "*"
+
+[c.exports]
+"lent_c::functions::lent_marked" = "lent_marked"
+"lent_c::functions::lent_sum_after" = "lent_sum_after"
+"lent_c::functions::lent_taken" = "lent_taken"
+"lent_c::library::lent_contract" = "lent_contract"
+"lent_c::library::lent_hold" = "lent_hold"
+"lent_c::library::lent_release" = "lent_release"
+"lent_c::library::lent_status_holder" = "lent_status_holder"
+"lent_c::library::lent_status_message" = "lent_status_message"
+"lent_c::of_bytes::lent_Bytes_as_mut" = "lent_Bytes_as_mut"
+"lent_c::of_bytes::lent_Bytes_as_ref" = "lent_Bytes_as_ref"
+"lent_c::of_bytes::lent_Bytes_clone" = "lent_Bytes_clone"
+"lent_c::of_bytes::lent_Bytes_eq" = "lent_Bytes_eq"
+"lent_c::of_bytes::lent_Bytes_free" = "lent_Bytes_free"
+"lent_c::of_bytes::lent_Bytes_hash" = "lent_Bytes_hash"
+"lent_c::of_bytes::lent_Bytes_zeroed" = "lent_Bytes_zeroed"
+"lent_c::of_mark::lent_Mark_new" = "lent_Mark_new"
+"lent_c::of_page::lent_Page_bytes" = "lent_Page_bytes"
+"lent_c::of_page::lent_Page_free" = "lent_Page_free"
+"lent_c::of_page::lent_Page_new" = "lent_Page_new"
+"lent_c::of_page::lent_Page_push" = "lent_Page_push"
+"lent_c::of_scale::lent_Scale_count" = "lent_Scale_count"
+"lent_c::of_tally::lent_Tally_add" = "lent_Tally_add"
+"lent_c::of_tally::lent_Tally_free" = "lent_Tally_free"
+"lent_c::of_tally::lent_Tally_new" = "lent_Tally_new"
+"lent_c::of_tally::lent_Tally_page" = "lent_Tally_page"
+"lent_c::of_tally::lent_Tally_renewed" = "lent_Tally_renewed"
+"lent_c::of_vec_mark::lent_Vec_Mark_as_ref" = "lent_Vec_Mark_as_ref"
+"lent_c::of_vec_mark::lent_Vec_Mark_clone" = "lent_Vec_Mark_clone"
+"lent_c::of_vec_mark::lent_Vec_Mark_free" = "lent_Vec_Mark_free"
+"lent_c::of_vec_mark::lent_Vec_Mark_get" = "lent_Vec_Mark_get"
+"lent_c::of_vec_mark::lent_Vec_Mark_new" = "lent_Vec_Mark_new"
+"lent_c::of_vec_mark::lent_Vec_Mark_pop" = "lent_Vec_Mark_pop"
+"lent_c::of_vec_mark::lent_Vec_Mark_push" = "lent_Vec_Mark_push"

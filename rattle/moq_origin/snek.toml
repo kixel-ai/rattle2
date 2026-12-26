@@ -1,12 +1,10 @@
 deps = [
   "kio",
-  "paths",
   "kixel_net",
   "kixel_route",
   "front_track",
   "moq_front",
   "origin_route",
-  "origin_index",
   "origin_table",
   "origin_list",
   "origin_fronts",
@@ -123,5 +121,5 @@ interpreted = ["moq_origin::script_cases"]
 [oracle]
 harness = "parity/origin"
 checkout = "moq.origin"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 200000

@@ -3,15 +3,14 @@
 //     run.mjs replay.mjs JSON
 //
 // JSON is a list of `{ module, crate, cases }`. `module` is the file of a module, and beside it `MODULE.json` says what its exports
-// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, whose answers of each function in `cases` are in
-// `mir/NAME.txt`. For each it gives how many answers it compared, which calls it had no export for, how many objects were
-// dropped, which the garbage collector does by itself, and which exports nothing called.
+// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, a line `NAME INPUT ANSWER` for each case of
+// the functions in `cases`. Every recorded call must have an export.
 
 const view = new DataView(new ArrayBuffer(8));
-const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
+export const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
 const isObject = (json) => json !== null && typeof json === "object" && !Array.isArray(json);
-const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && typeof json.object === "string";
-const isOption = (is) => is.enum?.length === 2 && is.enum[0].name === "None" && is.enum[1].name === "Some";
+export const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && typeof json.object === "string";
+export const isOption = (is) => is.enum?.length === 2 && is.enum[0].name === "None" && is.enum[1].name === "Some";
 
 /** Turns the JSON of a line into values of WebAssembly's, a list for each value of the source, and back. */
 export class Values {
@@ -131,7 +130,11 @@ export class Values {
 			else it = typeof json === "string" ? bytesOf(json)[i] : json[i];
 			return this.take(of, it);
 		});
-		return this.call(make, ...values.flat());
+		return this.construct(make, values.flat());
+	}
+
+	construct(make, fields) {
+		return this.call(make, ...fields);
 	}
 
 	variant(is, json) {
@@ -234,6 +237,16 @@ export class Values {
 		return isText || (integer?.[0] === 8 && !integer[1]) ? hexOf(all) : all;
 	}
 
+	script(fn, bytes) {
+		const memory = this.memories[fn.parameters[0].lent];
+		// Nothing keeps one of these, so the next one can have the same place.
+		this.next = this.own.heap?.value;
+		const pointer = this.allocate(memory, bytes.length);
+		if (memory.linear === null) bytes.forEach((it, i) => this.store(memory, pointer, i, [it]));
+		else new Uint8Array(this.own.memory.buffer).set(bytes, pointer[0]);
+		return this.own[fn.export](pointer[0], bytes.length);
+	}
+
 	// ---- What a host gives by itself
 
 	/** The arguments for a parameter, and what it is after the call. */
@@ -250,20 +263,18 @@ export class Values {
 	}
 }
 
-function hexOf(bytes) {
+export function hexOf(bytes) {
 	return Array.from(bytes, (it) => it.toString(16).padStart(2, "0")).join("");
 }
 
 /** `read` gives the text of a file in the crate's `mir`, or nothing if there is none. */
-async function replay(own, description, read, cases) {
-	const { functions } = description;
-	const seen = { calls: 0, cases: 0, drops: 0, skipped: {} };
+export async function replay(values, functions, read, cases) {
+	const seen = { calls: 0, cases: 0, drops: 0 };
 	const called = new Set(cases);
 	const wrong = [];
 	const lines = async (name) => (await read(name))?.split("\n").slice(0, -1);
 	const top = (error) => error.stack.split("\n").slice(0, 8).join("\n");
 
-	const values = new Values(own, description);
 	for (const line of (await lines("calls.txt")) ?? []) {
 		const want = JSON.parse(line);
 		if (want.drop !== undefined) {
@@ -272,12 +283,9 @@ async function replay(own, description, read, cases) {
 			continue;
 		}
 		const it = functions.find((it) => it.call === want.call);
-		if (it === undefined) {
-			seen.skipped[want.call] = (seen.skipped[want.call] ?? 0) + 1;
-			continue;
-		}
+		if (it === undefined) throw new Error(`missing export for ${want.call}`);
 		seen.calls++;
-		called.add(it.export);
+		called.add(it.call);
 		try {
 			const args = want.args.map((json, i) => values.argument(it.parameters[i], json));
 			const result = values.call(it.export, ...args.flatMap((it) => it.given));
@@ -294,28 +302,23 @@ async function replay(own, description, read, cases) {
 	}
 
 	for (const name of cases) {
-		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
-		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
-		const { parameters } = functions.find((it) => it.export === name);
-		const memory = description.memories[parameters[0].lent];
-		inputs.forEach((line, i) => {
+		const rows = (await lines("cases.txt")).filter((it) => it.startsWith(`${name} `));
+		if (rows.length === 0) throw new Error(`${name} has no cases`);
+		const fn = functions.find((it) => it.call === name);
+		for (const line of rows) {
 			seen.cases++;
-			const bytes = bytesOf(line);
+			const [, input, answer] = line.split(" ");
+			const bytes = bytesOf(input);
 			let got;
 			try {
-				// Nothing keeps one of these, so the next one can have the same place.
-				values.next = own.heap?.value;
-				const pointer = values.allocate(memory, bytes.length);
-				if (memory.linear === null) bytes.forEach((it, i) => values.store(memory, pointer, i, [it]));
-				else new Uint8Array(own.memory.buffer).set(bytes, pointer[0]);
-				got = String(BigInt.asUintN(64, own[name](pointer[0], bytes.length)));
+				got = String(BigInt.asUintN(64, values.script(fn, bytes)));
 			} catch (error) {
 				got = top(error);
 			}
-			if (got !== answers[i]) wrong.push(`${name} gave ${got}, not ${answers[i]}, for ${line}`);
-		});
+			if (got !== answer) wrong.push(`${name} gave ${got} for ${line}`);
+		}
 	}
-	const uncalled = functions.filter((it) => !called.has(it.export)).map((it) => it.call);
+	const uncalled = functions.filter((it) => !called.has(it.call)).map((it) => it.call);
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };
 }
 
@@ -323,7 +326,7 @@ export async function main([all], host) {
 	const one = async ({ module, crate, cases }) => {
 		const { instance } = await WebAssembly.instantiate(await host.bytes(module));
 		const description = JSON.parse(await host.text(`${module}.json`));
-		return replay(instance.exports, description, (name) => host.text(`${crate}/mir/${name}`), cases);
+		return replay(new Values(instance.exports, description), description.functions, (name) => host.text(`${crate}/mir/${name}`), cases);
 	};
 	const found = [];
 	for (const it of JSON.parse(all)) found.push(await one(it));

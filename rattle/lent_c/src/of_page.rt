@@ -1,0 +1,74 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use lent_raw::calls::*;
+use lent_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn lent_Page_free(c_self: Option<lent_Page>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let lent_Page { handle } = c_self;
+    ffi_free::free(handle);
+}
+
+pub unsafe fn lent_Page_bytes(c_self: &mut lent_Page_ref, c_status: Option<&mut i32>) -> lent_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return lent_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(move |it| lent::Page::bytes(it));
+    own.end();
+    lent_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn lent_Page_new(c_bytes: lent_Bytes_ref, c_status: Option<&mut i32>) -> Option<lent_Page>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = lent::Page::new(a0.get());
+    a0.end();
+    Some(lent_Page { handle: call::handle(given) })
+}
+
+pub unsafe fn lent_Page_push(c_self: Option<&lent_Page>, c_byte: u8, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = lent::Page::push(own.get_mut(), c_byte);
+    call::put_back(own);
+    given
+}
+

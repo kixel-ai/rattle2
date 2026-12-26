@@ -1,0 +1,214 @@
+//! Runs one step: in its sandbox, or the script that links foreign code.
+
+use crate::disk::{bytes, hash};
+use crate::entry::hex;
+use crate::process;
+use sha256::sha256;
+use snek_key::request::{Digest, Entry};
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::{Arc, Mutex};
+
+/// Far more than any header takes.
+const LONGEST_HEADER: u64 = 1 << 16;
+
+/// What every step of a run shares.
+pub struct Shared {
+    /// This run's own folder, where `snek` puts each file that a step reads, by its hash.
+    pub scratch: String,
+    /// The files there that this has hashed.
+    pub checked: Mutex<HashSet<Digest>>,
+    /// The pipe with a byte for each core, if a step needs it.
+    pub cores: Option<File>,
+}
+
+impl Shared {
+    pub fn place(&self, digest: &Digest) -> String {
+        format!("{}/{}", self.scratch, hex(digest))
+    }
+
+    /// Checks that `snek` put the right file there. Nothing replaces it later.
+    fn check(&self, digest: &Digest) -> Result<(), String> {
+        let is_known = match self.checked.lock() {
+            Ok(it) => it.contains(digest),
+            Err(_) => false,
+        };
+        if is_known {
+            return Ok(());
+        }
+        let path = self.place(digest);
+        if hash(&path)? != *digest {
+            return Err(format!("{path} has other bytes than its name says"));
+        }
+        if let Ok(mut it) = self.checked.lock() {
+            it.insert(*digest);
+        }
+        Ok(())
+    }
+}
+
+/// How to run a step.
+pub enum How {
+    /// With these words, which start its sandbox.
+    Sealed { words: Vec<Vec<u8>>, lends_cores: bool },
+    /// With this script of the checkout at this path, which finds the files at these places.
+    Script { root: String, script: String, files: Vec<(String, Digest)> },
+}
+
+/// All that a thread needs of a step.
+pub struct Job {
+    pub id: usize,
+    pub inputs: Vec<Digest>,
+    pub outputs: Vec<Vec<u8>>,
+    /// The folder that comes back even if the command fails.
+    pub kept: Option<Vec<u8>>,
+    pub how: How,
+}
+
+/// A file that a step wrote, at its place in this run's folder.
+pub struct Made {
+    pub path: Vec<u8>,
+    pub digest: Digest,
+    pub place: String,
+}
+
+/// What a command did.
+pub struct Done {
+    pub status: u8,
+    pub outputs: Vec<Made>,
+    pub kept: Option<String>,
+    /// All that it printed.
+    pub text: Vec<u8>,
+}
+
+impl Job {
+    /// Runs it. An error is the sandbox's own, and says nothing about the step.
+    pub fn run(self, shared: &Arc<Shared>) -> Result<Done, String> {
+        for it in &self.inputs {
+            shared.check(it)?;
+        }
+        let said = format!("{}/said.{}", shared.scratch, self.id);
+        let errors = File::create(&said).map_err(|it| format!("can't write {said}: {it}"))?;
+        let done = match &self.how {
+            How::Sealed { words, lends_cores } => self.seal(words, *lends_cores, &errors, shared),
+            How::Script { root, script, files } => self.script(root, script, files, &errors, shared),
+        };
+        let text = bytes(&said)?;
+        let shown = |why: String| format!("{why}: {}", String::from_utf8_lossy(&text));
+        let mut done = done.map_err(shown)?;
+        // Without it, the folder only has one file more until the run ends.
+        let _ = fs::remove_file(&said);
+        done.text = text;
+        Ok(done)
+    }
+
+    fn seal(&self, words: &[Vec<u8>], lends_cores: bool, errors: &File, shared: &Arc<Shared>) -> Result<Done, String> {
+        let none = None;
+        let cores = if lends_cores { &shared.cores } else { &none };
+        if lends_cores && cores.is_none() {
+            return Err(String::from("nobody made the pipe of the cores"));
+        }
+        let (sent, ended) = process::read(words, errors, cores, |from| self.receive(from, shared))?;
+        let sent = sent?;
+        ended.map_err(|it| format!("the sandbox ended with {it}"))?;
+        Ok(sent)
+    }
+
+    /// Takes what `step.sh` sends, which has run code that we don't trust: how the command ended, and then just the files that were
+    /// asked for, in their order.
+    fn receive(&self, from: &mut impl BufRead, shared: &Arc<Shared>) -> Result<Done, String> {
+        let first = line(from)?;
+        let Some(status) = first.strip_prefix("status ").and_then(|it| it.parse::<u8>().ok()) else {
+            return Err(misplaced(&first));
+        };
+        let mut done = Done { status, outputs: Vec::new(), kept: None, text: Vec::new() };
+        if let Some(path) = &self.kept {
+            let place = format!("{}/kept.{}", shared.scratch, self.id);
+            file(from, path, &place)?;
+            done.kept = Some(place);
+        }
+        if status == 0 {
+            for (i, path) in self.outputs.iter().enumerate() {
+                let place = format!("{}/made.{}.{i}", shared.scratch, self.id);
+                let digest = sha256(file(from, path, &place)?);
+                done.outputs.push(Made { path: path.clone(), digest, place });
+            }
+        }
+        let last = line(from)?;
+        if last != "end" {
+            return Err(misplaced(&last));
+        }
+        match from.fill_buf() {
+            Ok(rest) if rest.is_empty() => Ok(done),
+            _ => Err(String::from("the sandbox sent more after its end")),
+        }
+    }
+
+    /// Links the foreign code of a program. The script sees the whole checkout, so its key names what it has to be hashed for, and a
+    /// change of that while it runs is an error.
+    fn script(
+        &self,
+        root: &str,
+        script: &str,
+        files: &[(String, Digest)],
+        errors: &File,
+        shared: &Arc<Shared>,
+    ) -> Result<Done, String> {
+        let is_same = || -> Result<(), String> {
+            for (path, digest) in files {
+                if hash(path).ok() != Some(*digest) {
+                    return Err(format!("{path} changed while the image was linked, so prove it again"));
+                }
+            }
+            Ok(())
+        };
+        let [output] = self.outputs.as_slice() else { return Err(String::from("a script makes one image")) };
+        let place = format!("{}/made.{}.0", shared.scratch, self.id);
+        File::create(&place).map_err(|it| format!("can't write {place}: {it}"))?;
+        is_same()?;
+        let words = ["bash".to_string(), format!("{root}/{script}"), place.clone()].map(|it| it.into_bytes());
+        process::run(&words, errors).map_err(|it| format!("{script} ended with {it}"))?;
+        is_same()?;
+        let image = bytes(&place)?;
+        if image.is_empty() {
+            return Err(format!("{script} wrote no image"));
+        }
+        let made = Made { path: output.clone(), digest: sha256(image), place };
+        Ok(Done { status: 0, outputs: vec![made], kept: None, text: Vec::new() })
+    }
+}
+
+fn misplaced(header: &str) -> String {
+    format!("the sandbox sent `{header}` out of place")
+}
+
+fn line(from: &mut impl BufRead) -> Result<String, String> {
+    let mut header = Vec::new();
+    from.by_ref()
+        .take(LONGEST_HEADER)
+        .read_until(b'\n', &mut header)
+        .map_err(|it| format!("can't read from the sandbox: {it}"))?;
+    if header.pop() != Some(b'\n') {
+        return Err(String::from("the sandbox stopped before its end"));
+    }
+    String::from_utf8(header).map_err(|_| String::from("a header of the sandbox isn't UTF-8"))
+}
+
+/// Takes the file with this path, and writes it to this place. Returns what is in it.
+fn file(from: &mut impl BufRead, path: &[u8], place: &str) -> Result<Vec<u8>, String> {
+    let header = line(from)?;
+    let size = match header.split_once(' ') {
+        Some((size, it)) if it.as_bytes() == path => size.parse::<u64>().ok(),
+        _ => None,
+    };
+    let Some(size) = size else { return Err(misplaced(&header)) };
+    let mut bytes = Vec::new();
+    from.by_ref().take(size).read_to_end(&mut bytes).map_err(|it| format!("can't read from the sandbox: {it}"))?;
+    if bytes.len() as u64 != size {
+        return Err(format!("the sandbox stopped inside {}", String::from_utf8_lossy(path)));
+    }
+    let written = File::create(place).and_then(|mut it| it.write_all(&bytes));
+    written.map_err(|it| format!("can't write {place}: {it}"))?;
+    Ok(bytes)
+}

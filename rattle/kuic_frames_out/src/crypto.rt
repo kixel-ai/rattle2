@@ -1,13 +1,13 @@
 //! The handshake's bytes.
 
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_frame::Crypto;
 use kuic_packet::SpaceId;
 use kuic_paths::Path;
 use kuic_resend::{Crypto as Queued, Retransmits, ThinRetransmits};
 use kuic_spaces::PacketSpaces;
 use kuic_timing::stats::FrameStats;
+use kuic_varint::varint::VarInt;
 
 /// CRYPTO has at most so many bytes besides its data, and only starts in a packet with more room than that.
 pub const CRYPTO_ROOM: usize = 17;

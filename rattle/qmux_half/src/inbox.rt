@@ -1,8 +1,8 @@
 //! All streams that the peer sends on, and the window that they share.
 
 use crate::incoming::{Arrival, Incoming};
-use kuic_base::varint::VarInt;
 use kuic_frame::TransportError;
+use kuic_varint::varint::VarInt;
 use std::collections::BTreeMap;
 
 /// What a transport keeps of a stream's reader, besides what counts against credit.

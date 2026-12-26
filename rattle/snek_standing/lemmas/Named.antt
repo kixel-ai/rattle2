@@ -4,15 +4,16 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_plan.types use crates-SRC as SRC, steps-LIB_ROOT as LIB
+from Rattle.snek_standing.specs.Comments use code, code_from, has, hashes, is_character, is_comment, next
 from Rattle.snek_standing.specs.Lemmas.Words use starts_itself
 from Rattle.snek_standing.specs.Names use starts
 from Rattle.snek_standing.specs.Modules use
-    AreOfProgram, Reached, code, code_from, declares, ends, find, folder_of, hides, is_source, module_of, named, mentions, mentions_from, mentions_here,
-    opens, root, stem
+    AreOfProgram, Reached, declares, ends, find, folder_of, is_source, module_of, named, mentions, mentions_from, mentions_here, root, stem
 from Rattle.snek_standing.specs.Words use from_word, goes_on, has_slash, has_word, is_letter, name_of
-from Rattle.snek_standing.types use modules-MOD as MOD, modules-RT as RT, modules-Read as Read
+from Rattle.snek_standing.types use
+    Block, Escaped, Line, Opening, Plain, Quoted, Raw, Second, comments-Place as Place, modules-MOD as MOD, modules-RT as RT, modules-Read as Read
 from RattleGenerated.Prelude use Some, ⊤
-from native.Bool use eqb
+from native.Bool use eqb, leb
 from native.List use drop, drop_left, get_elem?, length, length-append, take, take_left
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -30,29 +31,32 @@ abbrev pub ends_word : Bool → Text → Bool
 ends_word inside [] = inside
 ends_word _ (first ∷ rest) = ends_word (is_letter first) rest
 
--- Whether no comment starts in this, where the second comes after it.
-abbrev pub is_plain : Text → Text → Bool
-is_plain [] _ = true
-is_plain (first ∷ rest) after = not (opens first (rest ++ after)) && is_plain rest after
+-- Where the text is after this, which the second comes after.
+abbrev pub place_after : Place → Text → Text → Place
+place_after place [] _ = place
+place_after place (first ∷ more) after = place_after (next place first (more ++ after)) more after
 
--- This is where a line starts.
-abbrev pub IsLineStart : Text → Type 0
-IsLineStart before = (before ≡ []) ⊎ ((lines : Text) × (before ≡ lines ++ [ 10 ]))
+-- Whether no byte of this is in a comment.
+abbrev pub is_shown : Place → Text → Text → Bool
+is_shown _ [] _ = true
+is_shown place (first ∷ more) after =
+    not (is_comment (next place first (more ++ after))) && is_shown (next place first (more ++ after)) more after
 
--- A text has these on a line, before any `//` of that.
-abbrev pub SaysOn : Text → Text → Text → Text → Text → Type 0
-SaysOn text before on said after =
-    (text ≡ before ++ ((on ++ said) ++ after)) × IsLineStart before × (is_plain (on ++ said) after ≡ true)
+-- A text has this there, and no byte of it is in a comment, nor is the end of what comes before.
+abbrev pub SaysAt : Text → Text → Text → Text → Type 0
+SaysAt text before said after =
+    (text ≡ before ++ (said ++ after)) × (is_comment (place_after Plain before (said ++ after)) ≡ false)
+      × (is_shown (place_after Plain before (said ++ after)) said after ≡ true)
 
 -- A text has the word `mod`, then something with no word in it, and then this whole word.
 abbrev pub SaysModule : Text → Text → Type 0
 SaysModule text name =
-    (before on gap after : Text) × SaysOn text before on (MOD ++ (gap ++ name)) after × (ends_word false on ≡ false) × (gap ≢ [])
+    (before gap after : Text) × SaysAt text before (MOD ++ (gap ++ name)) after × (ends_word false before ≡ false) × (gap ≢ [])
       × NoLetter gap × (goes_on name ≡ true) × (goes_on after ≡ false)
 
 -- A text has this anywhere.
 abbrev pub SaysFile : Text → Text → Type 0
-SaysFile text file = (before on after : Text) × SaysOn text before on file after × (file ≢ [])
+SaysFile text file = (before after : Text) × SaysAt text before file after × (file ≢ [])
 
 -- ---- Tests
 
@@ -74,76 +78,194 @@ isnt_same one other isnt = by (is_same one other) refl
     by true is = absurd (isnt (same_text one other is))
     by false is = is
 
+split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
+split true = inl refl
+split false = inr refl
+
+isnt_hidden : (it : Bool) → not it ≡ true → it ≡ false
+isnt_hidden true never = absurd (grind only never)
+isnt_hidden false _ = refl
+
 -- ---- What is left of a text without its comments
 
-opens_never : (first : ℕ) (rest : Text) → not (opens first rest) ≡ true → opens first rest ≡ false
-opens_never first rest is = grind only is
+-- What is kept of this, which the second comes after.
+abbrev kept : Place → Text → Text → Text
+kept _ [] _ = []
+kept place (first ∷ more) after =
+    cond (is_comment (next place first (more ++ after))) [] [ first ] ++ kept (next place first (more ++ after)) more after
 
--- A line is kept up to its first `//`.
-plain_stays : (line after : Text) → is_plain line after ≡ true → code_from false (line ++ after) ≡ line ++ code_from false after
-plain_stays [] _ _ = refl
-plain_stays (first ∷ rest) after is =
-    let (none, more) = parts (not (opens first (rest ++ after))) (is_plain rest after) is in
-    let stays : hides false first (rest ++ after) ≡ false =
-      ap (λ it. cond (eqb first 10) false it) (opens_never first (rest ++ after) none) ∙ cond_same (eqb first 10) in
-    ap (λ it. cond it [] [ first ] ++ code_from it (rest ++ after)) stays ∙ ap (λ it. first ∷ it) (plain_stays rest after more)
+in_parts : (place : Place) (text after : Text)
+    → code_from place (text ++ after) ≡ kept place text after ++ code_from (place_after place text after) after
+in_parts _ [] _ = refl
+in_parts place (first ∷ more) after =
+    let now = next place first (more ++ after) in let own = cond (is_comment now) [] [ first ] in
+    ap (λ it. own ++ it) (in_parts now more after) ∙ sym (append_assoc own (kept now more after) (code_from (place_after now more after) after))
+
+all_kept : (place : Place) (text after : Text) → is_shown place text after ≡ true → kept place text after ≡ text
+all_kept _ [] _ _ = refl
+all_kept place (first ∷ more) after is =
+    let now = next place first (more ++ after) in
+    let (shown, rest) = parts (not (is_comment now)) (is_shown now more after) is in
+    ap (λ it. cond it [] [ first ] ++ kept now more after) (isnt_hidden (is_comment now) shown) ∙ ap (λ it. first ∷ it) (all_kept now more after rest)
+
+still_shown : (place : Place) (text after : Text) → is_comment place ≡ false → is_shown place text after ≡ true
+    → is_comment (place_after place text after) ≡ false
+still_shown _ [] _ shown _ = shown
+still_shown place (first ∷ more) after _ is =
+    let now = next place first (more ++ after) in
+    let (shown, rest) = parts (not (is_comment now)) (is_shown now more after) is in still_shown now more after (isnt_hidden (is_comment now) shown) rest
+
+-- Outside of comments, a word goes on after what is kept just if it does after the text.
+ends_same : (one other : Bool) (place : Place) (text after : Text) → (is_comment place ≡ true) ⊎ (one ≡ other)
+    → is_comment (place_after place text after) ≡ false → ends_word one (kept place text after) ≡ ends_word other text
+ends_same _ _ _ [] _ (inl hidden) shown = absurd (grind only (hidden, shown))
+ends_same _ _ _ [] _ (inr same) _ = same
+ends_same one other place (first ∷ more) after _ shown = by (split (is_comment (next place first (more ++ after))))
+    (λ hidden. ends_same one (is_letter first) (next place first (more ++ after)) more after (inl hidden) shown)
+    (ends_same (is_letter first) (is_letter first) (next place first (more ++ after)) more after (inr refl) shown)
   where
-    cond_same : (is : Bool) → cond is false false ≡ false
-    cond_same true = refl
-    cond_same false = refl
+    now : Place
+    now = next place first (more ++ after)
+    by : (is_comment now ≡ true) ⊎ (is_comment now ≡ false)
+        → (is_comment now ≡ true → ends_word one (kept now more after) ≡ ends_word (is_letter first) more)
+        → ends_word (is_letter first) (kept now more after) ≡ ends_word (is_letter first) more
+        → ends_word one (cond (is_comment now) [] [ first ] ++ kept now more after) ≡ ends_word (is_letter first) more
+    by (inl hidden) in_one _ = ap (λ it. ends_word one (cond it [] [ first ] ++ kept now more after)) hidden ∙ in_one hidden
+    by (inr is) _ out = ap (λ it. ends_word one (cond it [] [ first ] ++ kept now more after)) is ∙ out
 
--- The end of a line ends its comment.
-line_ends : (is_comment : Bool) (lines rest : Text)
-    → (kept : Text) × (code_from is_comment (lines ++ (10 ∷ rest)) ≡ (kept ++ [ 10 ]) ++ code_from false rest)
-line_ends _ [] _ = ([], refl)
-line_ends is_comment (first ∷ lines) rest =
-    let now = hides is_comment first (lines ++ (10 ∷ rest)) in
-    let (kept, is) = line_ends now lines rest in
-    (cond now [] [ first ] ++ kept,
-      ap (λ it. cond now [] [ first ] ++ it) is
-        ∙ sym (append_assoc (cond now [] [ first ]) (kept ++ [ 10 ]) (code_from false rest))
-        ∙ ap (λ it. it ++ code_from false rest) (sym (append_assoc (cond now [] [ first ]) kept [ 10 ])))
+-- Between the two bytes of a `/*` or a `*/` comes no letter.
+abbrev Fits : Place → Text → Type 0
+Fits Plain _ = ⊤
+Fits Line _ = ⊤
+Fits (Second _) text = goes_on text ≡ false
+Fits (Block _) _ = ⊤
+Fits (Quoted _) _ = ⊤
+Fits (Escaped _) _ = ⊤
+Fits (Opening _) _ = ⊤
+Fits (Raw _) _ = ⊤
+
+no_letter : (text : Text) (byte : ℕ) → is_letter byte ≡ false → has text 0 byte ≡ true → goes_on text ≡ false
+no_letter [] _ _ _ = refl
+no_letter (first ∷ _) byte isnt is = let same : first ≡ byte = grind only is in ap is_letter same ∙ isnt
+
+fits_cond : (is : Bool) (one other : Place) (text : Text) → (is ≡ true → Fits one text) → (is ≡ false → Fits other text)
+    → Fits (cond is one other) text
+fits_cond true _ _ _ one _ = one refl
+fits_cond false _ _ _ _ other = other refl
+
+fits_next : (place : Place) (first : ℕ) (rest : Text) → Fits (next place first rest) rest
+fits_next Plain first rest =
+    fits_cond (eqb first 47) (cond (has rest 0 47) Line (cond (has rest 0 42) (Second 1) Plain))
+      (cond (eqb first 34) (Quoted 34)
+        (cond (eqb first 39) (cond (is_character rest) (Quoted 39) Plain)
+          (cond (eqb first 114) (cond (has rest (hashes rest) 34) (Opening (hashes rest)) Plain) Plain)))
+      rest
+      (λ _. fits_cond (has rest 0 47) Line (cond (has rest 0 42) (Second 1) Plain) rest (λ _. tt)
+        (λ _. fits_cond (has rest 0 42) (Second 1) Plain rest (no_letter rest 42 refl) (λ _. tt)))
+      (λ _. fits_cond (eqb first 34) (Quoted 34)
+        (cond (eqb first 39) (cond (is_character rest) (Quoted 39) Plain)
+          (cond (eqb first 114) (cond (has rest (hashes rest) 34) (Opening (hashes rest)) Plain) Plain))
+        rest (λ _. tt)
+        (λ _. fits_cond (eqb first 39) (cond (is_character rest) (Quoted 39) Plain)
+          (cond (eqb first 114) (cond (has rest (hashes rest) 34) (Opening (hashes rest)) Plain) Plain) rest
+          (λ _. fits_cond (is_character rest) (Quoted 39) Plain rest (λ _. tt) (λ _. tt))
+          (λ _. fits_cond (eqb first 114) (cond (has rest (hashes rest) 34) (Opening (hashes rest)) Plain) Plain rest
+            (λ _. fits_cond (has rest (hashes rest) 34) (Opening (hashes rest)) Plain rest (λ _. tt) (λ _. tt)) (λ _. tt))))
+fits_next Line first rest = fits_cond (eqb first 10) Plain Line rest (λ _. tt) (λ _. tt)
+fits_next (Second depth) _ rest = fits_cond (eqb depth 0) Plain (Block depth) rest (λ _. tt) (λ _. tt)
+fits_next (Block depth) first rest =
+    fits_cond (eqb first 47 && has rest 0 42) (Second (depth + 1)) (cond (eqb first 42 && has rest 0 47) (Second (depth - 1)) (Block depth)) rest
+      (λ is. no_letter rest 42 refl (parts (eqb first 47) (has rest 0 42) is).1)
+      (λ _. fits_cond (eqb first 42 && has rest 0 47) (Second (depth - 1)) (Block depth) rest
+        (λ is. no_letter rest 47 refl (parts (eqb first 42) (has rest 0 47) is).1) (λ _. tt))
+fits_next (Quoted quote) first rest =
+    fits_cond (eqb first 92) (Escaped quote) (cond (eqb first quote) Plain (Quoted quote)) rest (λ _. tt)
+      (λ _. fits_cond (eqb first quote) Plain (Quoted quote) rest (λ _. tt) (λ _. tt))
+fits_next (Escaped _) _ _ = tt
+fits_next (Opening count) first rest = fits_cond (eqb first 34) (Raw count) (Opening count) rest (λ _. tt) (λ _. tt)
+fits_next (Raw count) first rest = fits_cond (eqb first 34 && leb count (hashes rest)) Plain (Raw count) rest (λ _. tt) (λ _. tt)
+
+-- The byte that ends a comment is no letter.
+last_byte : (place : Place) (first : ℕ) (rest : Text) → is_comment place ≡ true → Fits place (first ∷ rest)
+    → is_comment (next place first rest) ≡ false → is_letter first ≡ false
+last_byte Plain _ _ never _ _ = absurd (grind only never)
+last_byte Line first _ _ _ shown = elim (split (eqb first 10)) [
+  | inl is ↦ let same : first ≡ 10 = grind only is in ap is_letter same
+  | inr isnt ↦ absurd (grind_qf only (shown, ap (λ it. is_comment (cond it Plain Line)) isnt))
+]
+last_byte (Second _) _ _ _ fits _ = fits
+last_byte (Block depth) first rest _ _ shown = absurd (grind_qf only (shown, always (eqb first 47 && has rest 0 42) (eqb first 42 && has rest 0 47)))
+  where
+    always : (one other : Bool)
+        → is_comment (cond one (Second (depth + 1)) (cond other (Second (depth - 1)) (Block depth))) ≡ true
+    always true _ = refl
+    always false true = refl
+    always false false = refl
+last_byte (Quoted _) _ _ never _ _ = absurd (grind only never)
+last_byte (Escaped _) _ _ never _ _ = absurd (grind only never)
+last_byte (Opening _) _ _ never _ _ = absurd (grind only never)
+last_byte (Raw _) _ _ never _ _ = absurd (grind only never)
 
 -- No word goes on where a comment was cut.
-comment_ends : (rest : Text) → goes_on (code_from true rest) ≡ false
-comment_ends [] = refl
-comment_ends (first ∷ rest) = by (eqb first 10) refl (comment_ends rest)
+comment_ends : (place : Place) (text : Text) → is_comment place ≡ true → Fits place text → goes_on (code_from place text) ≡ false
+comment_ends _ [] _ _ = refl
+comment_ends place (first ∷ rest) hidden fits = by (split (is_comment (next place first rest)))
+    (λ is. comment_ends (next place first rest) rest is (fits_next place first rest))
   where
-    by : (is : Bool) → eqb first 10 ≡ is → goes_on (code_from true rest) ≡ false → goes_on (code_from true (first ∷ rest)) ≡ false
-    by true is _ =
-        let line : first ≡ 10 = grind only is in
-        ap (λ it. goes_on (cond (cond it false true) [] [ first ] ++ code_from (cond it false true) rest)) is ∙ ap is_letter line
-    by false is more = ap (λ it. goes_on (cond (cond it false true) [] [ first ] ++ code_from (cond it false true) rest)) is ∙ more
+    now : Place
+    now = next place first rest
+    by : (is_comment now ≡ true) ⊎ (is_comment now ≡ false) → (is_comment now ≡ true → goes_on (code_from now rest) ≡ false)
+        → goes_on (cond (is_comment now) [] [ first ] ++ code_from now rest) ≡ false
+    by (inl is) more = ap (λ it. goes_on (cond it [] [ first ] ++ code_from now rest)) is ∙ more is
+    by (inr isnt) _ = ap (λ it. goes_on (cond it [] [ first ] ++ code_from now rest)) isnt ∙ last_byte place first rest hidden fits isnt
 
-still_whole : (after : Text) → goes_on after ≡ false → goes_on (code_from false after) ≡ false
-still_whole [] _ = refl
-still_whole (first ∷ rest) isnt = by (hides false first rest) refl
-  where
-    by : (is : Bool) → hides false first rest ≡ is → goes_on (code_from false (first ∷ rest)) ≡ false
-    by true is = ap (λ it. goes_on (cond it [] [ first ] ++ code_from it rest)) is ∙ comment_ends rest
-    by false is = ap (λ it. goes_on (cond it [] [ first ] ++ code_from it rest)) is ∙ isnt
+still_whole : (place : Place) (after : Text) → goes_on after ≡ false → goes_on (code_from place after) ≡ false
+still_whole _ [] _ = refl
+still_whole place (first ∷ rest) isnt = elim (split (is_comment (next place first rest))) [
+  | inl is ↦
+    ap (λ it. goes_on (cond it [] [ first ] ++ code_from (next place first rest) rest)) is
+      ∙ comment_ends (next place first rest) rest is (fits_next place first rest)
+  | inr shown ↦ ap (λ it. goes_on (cond it [] [ first ] ++ code_from (next place first rest) rest)) shown ∙ isnt
+]
 
--- What the text has on a line, its code has too.
-stays : (text before on said after : Text) → SaysOn text before on said after
-    → (kept : Text) × (code text ≡ kept ++ (said ++ code_from false after)) × (ends_word false kept ≡ ends_word false on)
-stays text before on said after (is, starts_line, plain) =
-    let line : code_from false ((on ++ said) ++ after) ≡ on ++ (said ++ code_from false after) =
-      plain_stays (on ++ said) after plain ∙ append_assoc on said (code_from false after) in
-    elim starts_line [
-      | inl none ↦
-        (on, ap code is ∙ ap (λ it. code_from false (it ++ ((on ++ said) ++ after))) none ∙ line, refl)
-      | inr (lines, ends) ↦
-        let rest = (on ++ said) ++ after in
-        let (kept, out) = line_ends false lines rest in
-        ((kept ++ [ 10 ]) ++ on,
-          ap code is ∙ ap (λ it. code_from false (it ++ rest)) ends ∙ ap (code_from false) (append_assoc lines [ 10 ] rest) ∙ out
-            ∙ ap (λ it. (kept ++ [ 10 ]) ++ it) line ∙ sym (append_assoc (kept ++ [ 10 ]) on (said ++ code_from false after)),
-          line_then false kept on)
-    ]
-  where
-    line_then : (inside : Bool) (kept on : Text) → ends_word inside ((kept ++ [ 10 ]) ++ on) ≡ ends_word false on
-    line_then _ [] _ = refl
-    line_then _ (first ∷ rest) on = line_then (is_letter first) rest on
+-- What the text has outside of comments, its code has too.
+stays : (text before said after : Text) → SaysAt text before said after
+    → (left : Text) × (place : Place) × (code text ≡ left ++ (said ++ code_from place after)) × (ends_word false left ≡ ends_word false before)
+stays text before said after (is, outside, shown) =
+    let place = place_after Plain before (said ++ after) in
+    (kept Plain before (said ++ after), place_after place said after,
+      ap code is ∙ in_parts Plain before (said ++ after)
+        ∙ ap (λ it. kept Plain before (said ++ after) ++ it)
+            (in_parts place said after ∙ ap (λ it. it ++ code_from (place_after place said after) after) (all_kept place said after shown)),
+      ends_same false false Plain before (said ++ after) (inr refl) outside)
+
+-- ---- What the lexer makes of a string and of a comment
+
+abbrev pub NoneOf : ℕ → Text → Type 0
+NoneOf _ [] = ⊤
+NoneOf byte (first ∷ rest) = (eqb first byte ≡ false) × NoneOf byte rest
+
+in_string : (body rest : Text) → NoneOf 34 body → NoneOf 92 body → code_from (Quoted 34) (body ++ (34 ∷ rest)) ≡ body ++ (34 ∷ code rest)
+in_string [] _ _ _ = refl
+in_string (first ∷ body) rest (no_quote, quotes) (no_escape, escapes) =
+    let stays_in : next (Quoted 34) first (body ++ (34 ∷ rest)) ≡ Quoted 34 =
+      ap (λ it. cond it (Escaped 34) (cond (eqb first 34) Plain (Quoted 34))) no_escape ∙ ap (λ it. cond it Plain (Quoted 34)) no_quote in
+    ap (λ it. cond (is_comment it) [] [ first ] ++ code_from it (body ++ (34 ∷ rest))) stays_in
+      ∙ ap (λ it. first ∷ it) (in_string body rest quotes escapes)
+
+-- A string hides nothing that comes after it, whatever it has: `"https://.."` starts no comment.
+pub string_hides_nothing : (body rest : Text) → NoneOf 34 body → NoneOf 92 body → code (34 ∷ (body ++ (34 ∷ rest))) ≡ 34 ∷ (body ++ (34 ∷ code rest))
+string_hides_nothing body rest quotes escapes = ap (λ it. 34 ∷ it) (in_string body rest quotes escapes)
+
+in_line : (body rest : Text) → NoneOf 10 body → code_from Line (body ++ (10 ∷ rest)) ≡ 10 ∷ code rest
+in_line [] _ _ = refl
+in_line (first ∷ body) rest (isnt, more) =
+    let stays_in : next Line first (body ++ (10 ∷ rest)) ≡ Line = ap (λ it. cond it Plain Line) isnt in
+    ap (λ it. cond (is_comment it) [] [ first ] ++ code_from it (body ++ (10 ∷ rest))) stays_in ∙ in_line body rest more
+
+-- A line comment hides all up to the end of its line, and nothing after that.
+pub line_is_cut : (body rest : Text) → NoneOf 10 body → code (47 ∷ (47 ∷ (body ++ (10 ∷ rest)))) ≡ 10 ∷ code rest
+line_is_cut = in_line
 
 -- ---- What is named
 
@@ -181,28 +303,29 @@ declared gap name after some none is whole =
       (both (ap goes_on next ∙ goes) (ap (λ it. has_word it name) next ∙ whole_word name after whole))
 
 pub module_named : (text path : Text) → SaysModule text (module_of path) → mentions (code text) path ≡ true
-module_named text path (before, on, gap, after, says, alone, some, none, is, whole) =
-    let name = module_of path in let rest = code_from false after in
-    let (kept, out, ends) = stays text before on (MOD ++ (gap ++ name)) after says in
+module_named text path (before, gap, after, says, alone, some, none, is, whole) =
+    let name = module_of path in
+    let (left, place, out, ends) = stays text before (MOD ++ (gap ++ name)) after says in
+    let rest = code_from place after in
     let shape : (MOD ++ (gap ++ name)) ++ rest ≡ MOD ++ (gap ++ (name ++ rest)) =
       append_assoc MOD (gap ++ name) rest ∙ ap (λ it. MOD ++ it) (append_assoc gap name rest) in
-    let here : mentions_here (ends_word false kept) (MOD ++ (gap ++ (name ++ rest))) path ≡ true =
+    let here : mentions_here (ends_word false left) (MOD ++ (gap ++ (name ++ rest))) path ≡ true =
       ap (λ it. starts (MOD ++ (gap ++ (name ++ rest))) (name_of path) || it)
-          (both (ap not (ends ∙ alone)) (declared gap name rest some none is (still_whole after whole)))
+          (both (ap not (ends ∙ alone)) (declared gap name rest some none is (still_whole place after whole)))
         ∙ or-true (starts (MOD ++ (gap ++ (name ++ rest))) (name_of path)) in
-    ap (λ it. mentions it path) (out ∙ ap (λ it. kept ++ it) shape)
-      ∙ from_there false kept 109 (111 ∷ 100 ∷ (gap ++ (name ++ rest))) path here
+    ap (λ it. mentions it path) (out ∙ ap (λ it. left ++ it) shape)
+      ∙ from_there false left 109 (111 ∷ 100 ∷ (gap ++ (name ++ rest))) path here
 
 pub file_named : (text path : Text) → SaysFile text (name_of path) → mentions (code text) path ≡ true
-file_named text path (before, on, after, says, some) =
-    let (kept, out, _) = stays text before on (name_of path) after says in
-    ap (λ it. mentions it path) out ∙ by kept (name_of path) (code_from false after) refl some
+file_named text path (before, after, says, some) =
+    let (left, place, out, _) = stays text before (name_of path) after says in
+    ap (λ it. mentions it path) out ∙ by left (name_of path) (code_from place after) refl some
   where
-    by : (kept file rest : Text) → file ≡ name_of path → file ≢ [] → mentions (kept ++ (file ++ rest)) path ≡ true
+    by : (left file rest : Text) → file ≡ name_of path → file ≢ [] → mentions (left ++ (file ++ rest)) path ≡ true
     by _ [] _ _ never = absurd (never refl)
-    by kept (first ∷ more) rest is _ =
-        let inside = ends_word false kept in let whole = first ∷ (more ++ rest) in
-        from_there false kept first (more ++ rest) path
+    by left (first ∷ more) rest is _ =
+        let inside = ends_word false left in let whole = first ∷ (more ++ rest) in
+        from_there false left first (more ++ rest) path
           (ap (λ it. it || (not inside && declares whole (module_of path)))
             (ap (starts whole) (sym is) ∙ starts_itself (first ∷ more) rest))
 

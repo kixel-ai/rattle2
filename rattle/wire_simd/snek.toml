@@ -1,7 +1,8 @@
-deps = ["kuic_base", "record"]
+deps = ["kuic_varint", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 targets = ["host", "asan", "wasm32", "armv7", "simd"]
 # Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
 # picks one as it runs.

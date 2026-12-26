@@ -74,45 +74,128 @@ axiom native_crypto::foreign::peer_params, of the symbol `rattle_shim_native_5fc
     #[rust_name = "Session::peer_params"]
     pub safe fn peer_params(session: &Session) -> &[u8];
 
-axiom native_crypto::foreign::seal_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aseal_5fkey_369894e316d75765`
+axiom native_crypto::foreign::read_hs, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aread_5fhs_a80936e23bedb708`
+    // Why: It checks the space before parsing. The exclusive session borrow covers TLS failure and alert extraction.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Session, u8, core::slice::RefSlice<'1, u8>) -> u64`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::read_hs`.
+    #[total]
+    #[rust_name = "Session::read_hs"]
+    pub safe fn read_hs(session: &mut Session, keys: u8, bytes: &[u8]) -> u64;
+
+axiom native_crypto::foreign::live, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3alive_17cbb8e8520ad3c9`
+    // Why: It reads only the presence of a connection and the confirmation flag.
+    // Its type is `fn(&'0 native_crypto::foreign::Session) -> bool`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::live`.
+    #[total]
+    #[rust_name = "Session::live"]
+    pub safe fn live(session: &Session) -> bool;
+
+axiom native_crypto::foreign::has_params, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ahas_5fparams_8e29616353ac3ae1`
+    // Why: It reads an optional slice without retaining it.
+    // Its type is `fn(&'0 native_crypto::foreign::Session) -> bool`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::has_params`.
+    #[total]
+    #[rust_name = "Session::has_params"]
+    pub safe fn has_params(session: &Session) -> bool;
+
+axiom native_crypto::foreign::confirm, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aconfirm_9493366500dfe414`
+    // Why: Only the owner can release server TLS state. A live client keeps its ticket reader.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> bool`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::confirm`.
+    #[total]
+    #[rust_name = "Session::confirm"]
+    pub safe fn confirm(session: &mut Session) -> bool;
+
+axiom native_crypto::foreign::take_keys, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3atake_5fkeys_93707fff7ef4d602`
+    // Why: It moves out the pending level and leaves no key behind.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::Level`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::take_keys`.
+    #[total]
+    #[rust_name = "Session::take_keys"]
+    pub safe fn take_keys(session: &mut Session) -> Level;
+
+axiom native_crypto::foreign::next_keys, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3anext_5fkeys_0c3c13a70183df86`
+    // Why: The session exclusively owns the secret, and a missing secret gives no keys.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::Level`.
+    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Session::next_keys`.
+    #[total]
+    #[rust_name = "Session::next_keys"]
+    pub safe fn next_keys(session: &mut Session) -> Level;
+
+axiom native_crypto::foreign::initial, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ainitial_2889456e35bcb8ee`
+    // Why: It checks the connection ID length and requests the v1 AES-128 suite from rind. Its result owns the keys or is empty.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, bool) -> native_crypto::foreign::Level`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::Level::initial`.
+    #[total]
+    #[rust_name = "Level::initial"]
+    pub safe fn initial(dst: &[u8], server: bool) -> Level;
+
+axiom native_crypto::foreign::seal_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aseal_5fkey_0de2a82630f8cbcd`
     // Why: it takes the key out of an `Option`, so a second call gets an empty key.
-    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::PacketKey`.
-    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Level) -> native_crypto::foreign::PacketKey`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
     // `native_crypto::foreign::PacketKey` is a handle to a `rattle_native::tls::PacketKey`, and the axiom doesn't ask that its address be valid.
-    // Calls `rattle_native::tls::Session::seal_key`.
+    // Calls `rattle_native::tls::Level::seal_key`.
     #[total]
-    #[rust_name = "Session::seal_key"]
-    pub safe fn seal_key(session: &mut Session) -> PacketKey;
+    #[rust_name = "Level::seal_key"]
+    pub safe fn seal_key(level: &mut Level) -> PacketKey;
 
-axiom native_crypto::foreign::open_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aopen_5fkey_ca57c682b5a53dd1`
+axiom native_crypto::foreign::open_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aopen_5fkey_329bcf0a6adcb269`
     // Why: the same as `seal_key`.
-    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::PacketKey`.
-    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Level) -> native_crypto::foreign::PacketKey`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
     // `native_crypto::foreign::PacketKey` is a handle to a `rattle_native::tls::PacketKey`, and the axiom doesn't ask that its address be valid.
-    // Calls `rattle_native::tls::Session::open_key`.
+    // Calls `rattle_native::tls::Level::open_key`.
     #[total]
-    #[rust_name = "Session::open_key"]
-    pub safe fn open_key(session: &mut Session) -> PacketKey;
+    #[rust_name = "Level::open_key"]
+    pub safe fn open_key(level: &mut Level) -> PacketKey;
 
-axiom native_crypto::foreign::hide_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ahide_5fkey_260db4e839f7bf40`
+axiom native_crypto::foreign::hide_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ahide_5fkey_20a33495ab6c60a0`
     // Why: the same as `seal_key`.
-    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::HeaderKey`.
-    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Level) -> native_crypto::foreign::HeaderKey`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
     // `native_crypto::foreign::HeaderKey` is a handle to a `rattle_native::tls::HeaderKey`, and the axiom doesn't ask that its address be valid.
-    // Calls `rattle_native::tls::Session::hide_key`.
+    // Calls `rattle_native::tls::Level::hide_key`.
     #[total]
-    #[rust_name = "Session::hide_key"]
-    pub safe fn hide_key(session: &mut Session) -> HeaderKey;
+    #[rust_name = "Level::hide_key"]
+    pub safe fn hide_key(level: &mut Level) -> HeaderKey;
 
-axiom native_crypto::foreign::show_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ashow_5fkey_688d1ee21a8444dc`
+axiom native_crypto::foreign::show_key, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ashow_5fkey_65a28cc557ef9cc4`
     // Why: the same as `seal_key`.
-    // Its type is `fn(&'0 mut native_crypto::foreign::Session) -> native_crypto::foreign::HeaderKey`.
-    // `native_crypto::foreign::Session` is a handle to a `rattle_native::tls::Session`, and the axiom doesn't ask that its address be valid.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Level) -> native_crypto::foreign::HeaderKey`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
     // `native_crypto::foreign::HeaderKey` is a handle to a `rattle_native::tls::HeaderKey`, and the axiom doesn't ask that its address be valid.
-    // Calls `rattle_native::tls::Session::show_key`.
+    // Calls `rattle_native::tls::Level::show_key`.
     #[total]
-    #[rust_name = "Session::show_key"]
-    pub safe fn show_key(session: &mut Session) -> HeaderKey;
+    #[rust_name = "Level::show_key"]
+    pub safe fn show_key(level: &mut Level) -> HeaderKey;
+
+axiom native_crypto::foreign::seals, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aseals_ffcf38cc2582e99f`
+    // Why: It reads a packet key limit or reports absence with zero.
+    // Its type is `fn(&'0 native_crypto::foreign::PacketKey) -> u64`.
+    // `native_crypto::foreign::PacketKey` is a handle to a `rattle_native::tls::PacketKey`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::PacketKey::confidentiality_limit`.
+    #[total]
+    #[rust_name = "PacketKey::confidentiality_limit"]
+    pub safe fn seals(key: &PacketKey) -> u64;
+
+axiom native_crypto::foreign::failures, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3afailures_ccc5bc6cb9ce0f89`
+    // Why: It reads the integrity limit or reports absence with zero.
+    // Its type is `fn(&'0 native_crypto::foreign::PacketKey) -> u64`.
+    // `native_crypto::foreign::PacketKey` is a handle to a `rattle_native::tls::PacketKey`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::tls::PacketKey::integrity_limit`.
+    #[total]
+    #[rust_name = "PacketKey::integrity_limit"]
+    pub safe fn failures(key: &PacketKey) -> u64;
 
 axiom native_crypto::foreign::tag_len, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3atag_5flen_b2678c620348991d`
     // Why: a `u8` holds any result, so no clause has to bound it. An empty key gives 0.
@@ -199,6 +282,106 @@ axiom native_crypto::foreign::impl-Drop-for-HeaderKey::drop, of the symbol `ratt
     // Its type is `fn(&'0 own native_crypto::foreign::HeaderKey) -> ()`.
     // `native_crypto::foreign::HeaderKey` is a handle to a `rattle_native::tls::HeaderKey`, and the axiom doesn't ask that its address be valid.
     // Drops a `rattle_native::tls::HeaderKey`.
+    #[total]
+    fn drop(&mut self);
+
+axiom native_crypto::foreign::impl-Drop-for-Level::drop, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aimpl_2dDrop_2dfor_2dLevel_3a_3adrop_4bb30ecdb511fc24`
+    // Why: Only keys still present in the level are freed.
+    // Its type is `fn(&'0 own native_crypto::foreign::Level) -> ()`.
+    // `native_crypto::foreign::Level` is a handle to a `rattle_native::tls::Level`, and the axiom doesn't ask that its address be valid.
+    // Drops a `rattle_native::tls::Level`.
+    #[total]
+    fn drop(&mut self);
+
+axiom native_crypto::foreign::keeper, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3akeeper_206fc832cba12540`
+    // Why: It checks both secret lengths, retains only derived keys, and creates empty replay indexes.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, core::slice::RefSlice<'1, u8>, usize) -> native_crypto::foreign::Keeper`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::new`.
+    #[total]
+    #[rust_name = "Keeper::new"]
+    pub safe fn keeper(master: &[u8], reset: &[u8], capacity: usize) -> Keeper;
+
+axiom native_crypto::foreign::ready, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aready_bf2b6616a7b53511`
+    // Why: It inspects only whether derivation succeeded.
+    // Its type is `fn(&'0 native_crypto::foreign::Keeper) -> bool`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::ready`.
+    #[total]
+    #[rust_name = "Keeper::ready"]
+    pub safe fn ready(keeper: &Keeper) -> bool;
+
+axiom native_crypto::foreign::sign, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3asign_70d3b480f5138e00`
+    // Why: It checks the exact output size before copying a SHA-256 tag and keeps no borrow.
+    // Its type is `fn(&'0 native_crypto::foreign::Keeper, core::slice::RefSlice<'1, u8>, core::slice::MutSlice<'2, u8>) -> bool`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::sign`.
+    #[total]
+    #[rust_name = "Keeper::sign"]
+    pub safe fn sign(keeper: &Keeper, text: &[u8], out: &mut [u8]) -> bool;
+
+axiom native_crypto::foreign::seal_token, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aseal_5ftoken_ba4327865a9b0c9c`
+    // Why: It checks the nonce and splits off the output tag before writing within the caller’s buffer.
+    // Its type is `fn(&'0 native_crypto::foreign::Keeper, core::slice::RefSlice<'1, u8>, core::slice::MutSlice<'2, u8>) -> bool`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::seal_token`.
+    #[total]
+    #[rust_name = "Keeper::seal_token"]
+    pub safe fn seal_token(keeper: &Keeper, nonce: &[u8], bytes: &mut [u8]) -> bool;
+
+axiom native_crypto::foreign::open_token, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aopen_5ftoken_ffbcf6ace89e0058`
+    // Why: It checks the nonce and rind checks the authentication tag within the provided slice.
+    // Its type is `fn(&'0 native_crypto::foreign::Keeper, core::slice::RefSlice<'1, u8>, core::slice::MutSlice<'2, u8>) -> bool`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::open_token`.
+    #[total]
+    #[rust_name = "Keeper::open_token"]
+    pub safe fn open_token(keeper: &Keeper, nonce: &[u8], bytes: &mut [u8]) -> bool;
+
+axiom native_crypto::foreign::is_fresh, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ais_5ffresh_62ca709c47ab6b4e`
+    // Why: Expiry uses checked addition and the exclusive borrow covers both bounded replay indexes.
+    // Its type is `fn(&'0 mut native_crypto::foreign::Keeper, u128, u64, u64, u64) -> bool`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Calls `rattle_native::provider::Keeper::is_fresh`.
+    #[total]
+    #[rust_name = "Keeper::is_fresh"]
+    pub safe fn is_fresh(keeper: &mut Keeper, nonce: u128, issued: u64, lifetime: u64, now: u64) -> bool;
+
+axiom native_crypto::foreign::retry_tag, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aretry_5ftag_bf8e1ef9eef829db`
+    // Why: It bounds both inputs and checks room for exactly one tag before copying it.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, core::slice::RefSlice<'1, u8>, core::slice::MutSlice<'2, u8>) -> bool`.
+    // Calls `rattle_native::provider::retry_tag`.
+    #[total]
+    pub safe fn retry_tag(dst: &[u8], packet: &[u8], out: &mut [u8]) -> bool;
+
+axiom native_crypto::foreign::is_retry, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ais_5fretry_f1bf2d31c15933be`
+    // Why: It checks for a trailing tag before splitting off the pseudo-packet.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, core::slice::RefSlice<'1, u8>) -> bool`.
+    // Calls `rattle_native::provider::is_retry`.
+    #[total]
+    pub safe fn is_retry(dst: &[u8], packet: &[u8]) -> bool;
+
+axiom native_crypto::foreign::is_same, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3ais_5fsame_66fd2960fcd140ba`
+    // Why: Rind checks equal lengths and reads only the two borrowed slices.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, core::slice::RefSlice<'1, u8>) -> bool`.
+    // Calls `rattle_native::provider::is_same`.
+    #[total]
+    pub safe fn is_same(a: &[u8], b: &[u8]) -> bool;
+
+axiom native_crypto::foreign::random, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3arandom_018c10bb89e559b2`
+    // Why: One OS draw, checked increment, and reduction modulo high plus one, except for the full range. Failure reports no value.
+    // Its type is `fn(u64, &'0 mut u64) -> bool`.
+    // Calls `rattle_native::provider::random`.
+    // A clause can assume more than it reads. See "With foreign code" in docs/THREAT_MODEL.md.
+    #[total]
+    pub safe fn random(high: u64, out: &mut u64) -> bool
+        ensures { result ≡ true → out.new ≤ high };
+
+axiom native_crypto::foreign::impl-Drop-for-Keeper::drop, of the symbol `rattle_shim_native_5fcrypto_3a_3aforeign_3a_3aimpl_2dDrop_2dfor_2dKeeper_3a_3adrop_37b803f90217226c`
+    // Why: It releases only its own keys and replay indexes after the last borrow.
+    // Its type is `fn(&'0 own native_crypto::foreign::Keeper) -> ()`.
+    // `native_crypto::foreign::Keeper` is a handle to a `rattle_native::provider::Keeper`, and the axiom doesn't ask that its address be valid.
+    // Drops a `rattle_native::provider::Keeper`.
     #[total]
     fn drop(&mut self);
 

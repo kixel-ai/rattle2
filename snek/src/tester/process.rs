@@ -1,29 +1,23 @@
 //! What `snek test` starts, all of which ends with it.
 
+use super::environment::{limited, number};
+use crate::unix::{Signal, kill_process_group};
 use anyhow::{Context, Result, anyhow, ensure};
-use rustix::process::{Pid, Resource, Rlimit, Signal, kill_process_group, setrlimit};
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-/// What a test program may use, in seconds of CPU. With a mistake in `mir2rs` a loop may never end, and all of them together would
-/// keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
-const MOST_CPU: u32 = 200;
-
-/// The variables that a process gets.
-pub type Environment = BTreeMap<OsString, OsString>;
+#[cfg(test)]
+pub use super::environment::without_cargos;
+pub use super::environment::{Environment, command, of_signal, which};
 
 /// How a process ended.
 pub struct Done {
-    /// Its status, or the negative number of the signal that ended it.
     pub status: i32,
-    /// What it printed, or only its stdout if both were kept apart.
     pub output: String,
     pub errors: String,
 }
@@ -32,88 +26,18 @@ pub struct Done {
 pub struct Processes {
     pub environment: Environment,
     running: Mutex<Running>,
-    /// Whenever one ended.
     ended: Condvar,
 }
 
 #[derive(Default)]
 struct Running {
-    /// Each with the signal that ends it.
     groups: BTreeMap<i32, Signal>,
     is_stopping: bool,
 }
 
-/// This process's own variables, without what `cargo run` adds for the program that it runs, which would tell another Cargo and
-/// the tests that they are part of `snek`, and without what has tests take few inputs, which only a target says.
-pub fn inherited() -> Environment {
-    let is_ours = |name: &OsStr| {
-        let name = name.to_string_lossy();
-        matches!(
-            &*name,
-            "CARGO"
-                | "CARGO_MANIFEST_DIR"
-                | "CARGO_MANIFEST_PATH"
-                | "CARGO_PRIMARY_PACKAGE"
-                | "RUST_RECURSION_COUNT"
-                | "SNEK_SMOKE"
-        ) || name.starts_with("CARGO_PKG_")
-            || name.starts_with("CARGO_BIN_")
-    };
-    let mut found: Environment = std::env::vars_os().filter(|it| !is_ours(&it.0)).collect();
-    let built = std::env::current_exe().ok();
-    let built = built.as_deref().and_then(Path::parent);
-    for name in LIBRARIES {
-        if let Some(folders) = found.remove(OsStr::new(name))
-            && let Some(own) = without_cargos(&folders, built)
-        {
-            found.insert(name.into(), own);
-        }
-    }
-    // On a Mac, AddressSanitizer looks for leaks only when asked to.
-    let mut options = OsString::from("detect_leaks=1");
-    if let Some(own) = found.get(OsStr::new("ASAN_OPTIONS")) {
-        options.push(":");
-        options.push(own);
-    }
-    found.insert("ASAN_OPTIONS".into(), options);
-    found
-}
-
-/// Where programs look for libraries first.
-pub const LIBRARIES: [&str; 2] = ["LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"];
-
-/// These folders without those that Cargo adds, which are its own for what it built and rustc's, or nothing if no other is left.
-pub fn without_cargos(folders: &OsStr, built: Option<&Path>) -> Option<OsString> {
-    let is_cargos = |it: &PathBuf| {
-        built.is_some_and(|built| it.starts_with(built))
-            || (it.ends_with("lib") && it.to_string_lossy().contains("/lib/rustlib/"))
-    };
-    let own: Vec<_> = std::env::split_paths(folders)
-        .filter(|it| !it.as_os_str().is_empty() && !is_cargos(it))
-        .collect();
-    // They came from such a list, so they fit into one.
-    let own = std::env::join_paths(own).ok()?;
-    (!own.is_empty()).then_some(own)
-}
-
-/// The program of this name in that PATH.
-pub fn which(environment: &Environment, name: &str) -> Option<PathBuf> {
-    let folders = environment.get(OsStr::new("PATH"))?;
-    let mut programs = std::env::split_paths(folders).map(|it| it.join(name));
-    programs.find(|it| {
-        use std::os::unix::fs::PermissionsExt;
-        it.metadata()
-            .is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0)
-    })
-}
-
 /// Some tests abort on purpose, and QEMU would leave a core file of that.
 pub fn leave_no_cores() -> Result<()> {
-    let none = Rlimit {
-        current: Some(0),
-        maximum: Some(0),
-    };
-    setrlimit(Resource::Core, none).context("can't turn off core files")
+    crate::unix::leave_no_cores().context("can't turn off core files")
 }
 
 impl Processes {
@@ -161,10 +85,8 @@ impl Processes {
         let mut running = self.running();
         running.is_stopping = true;
         for (group, signal) in &running.groups {
-            if let Some(group) = Pid::from_raw(*group) {
-                // One that already ended is no error.
-                let _ = kill_process_group(group, *signal);
-            }
+            // One that already ended is no error.
+            let _ = kill_process_group(*group, *signal);
         }
         while !running.groups.is_empty() {
             running = self
@@ -231,17 +153,21 @@ impl Processes {
     }
 
     /// A command with our variables and these.
-    pub fn command(&self, program: impl AsRef<OsStr>, more: &BTreeMap<String, String>) -> Command {
+    pub fn command(
+        &self,
+        program: impl AsRef<std::ffi::OsStr>,
+        more: &BTreeMap<String, String>,
+    ) -> Command {
         command(&self.environment, program.as_ref(), more)
     }
 
     /// The command that runs this program with a limit on the CPU time of each of its processes.
-    pub fn limited(&self, program: impl AsRef<OsStr>, more: &BTreeMap<String, String>) -> Command {
-        let mut command = self.command("sh", more);
-        // Only the soft limit, as the hard one sends SIGKILL, which is also what a host without memory does.
-        let script = format!("ulimit -S -t {MOST_CPU} && exec \"$@\"");
-        command.args(["-c", &script, "sh"]).arg(program);
-        command
+    pub fn limited(
+        &self,
+        program: impl AsRef<std::ffi::OsStr>,
+        more: &BTreeMap<String, String>,
+    ) -> Command {
+        limited(&self.environment, program, more)
     }
 
     /// What a command prints, or an error with what it says.
@@ -251,42 +177,6 @@ impl Processes {
         ensure!(done.status == 0, "{shown}: {}", done.errors.trim());
         Ok(done.output)
     }
-}
-
-/// A command with only these variables.
-pub fn command(
-    environment: &Environment,
-    name: &OsStr,
-    more: &BTreeMap<String, String>,
-) -> Command {
-    // By the PATH that it gets, and not that of this process, which `Command` would take.
-    let found = name
-        .to_str()
-        .filter(|it| !it.contains('/'))
-        .and_then(|it| which(environment, it));
-    let mut command = Command::new(found.as_deref().map_or(name, Path::as_os_str));
-    command.env_clear().envs(environment).envs(more);
-    command
-}
-
-fn number(status: ExitStatus) -> i32 {
-    let signal = || status.signal().unwrap_or(1).saturating_neg();
-    status.code().unwrap_or_else(signal)
-}
-
-/// What a signal that ended a test says, as Cargo does.
-pub fn of_signal(status: i32) -> String {
-    let status = ExitStatus::from_raw(status.saturating_neg());
-    let mut text = format!(
-        "\n{}\n",
-        status.to_string().replace(" (", ", ").replace(')', "")
-    );
-    if status.signal() == Some(Signal::XCPU.as_raw()) {
-        text.push_str(&format!(
-            "It used {MOST_CPU} seconds of CPU, so one of its loops may never end\n"
-        ));
-    }
-    text
 }
 
 /// Does this for each of these, as many at once as there are lanes, and gives what came of each in the same order.

@@ -1,6 +1,6 @@
 deps = [
   "kio",
-  "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "kuic_probe",
@@ -91,5 +91,5 @@ pairs = [["packets[*/port]", "packets[*/kuic]"]]
 [oracle]
 harness = "parity/kuic_streams"
 checkout = "moq.quic-streams"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 1000000

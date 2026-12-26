@@ -1,19 +1,13 @@
 //! Runs what `mir2wasmgc` writes, in each engine.
 #![allow(dead_code, reason = "no test uses all of it")]
 
-#[path = "../../../mir2js/tests/run/oracle.rs"]
+pub mod engines;
 pub mod oracle;
 
+pub use engines::Engine;
+use engines::at_once;
 use mir2wasmgc::Options;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-/// How each engine runs a script's `main`: V8, JavaScriptCore, and V8 with a page around it.
-pub const ENGINES: [[&str; 2]; 3] = [
-    ["node", "run.mjs"],
-    ["bun", "run.mjs"],
-    ["node", "browser.mjs"],
-];
 
 /// Both kinds of a module, and each with the destructors left out that only free memory.
 pub const KINDS: [Options; 4] = [
@@ -58,26 +52,19 @@ pub fn source(name: &str) -> PathBuf {
     here().join("../rattle").join(name)
 }
 
+/// Only local runs can opt out of Bun and Chromium.
+pub fn engines() -> &'static [Engine] {
+    match std::env::var_os("MIR2WASMGC_FAST") {
+        None => &Engine::ALL,
+        Some(it) if it == "1" => &[Engine::Node],
+        Some(it) => panic!("MIR2WASMGC_FAST can only be `1`, not {it:?}"),
+    }
+}
+
 /// What a script's `main` gives for this in each engine, all at once.
 #[track_caller]
 pub fn everywhere(script: &str, given: &str) -> Vec<serde_json::Value> {
-    let tests = here().join("tests");
-    let run = |[engine, runner]: [&str; 2]| {
-        let mut command = Command::new(engine);
-        let files = [tests.join(runner), tests.join(script)];
-        serde_json::from_str(&succeeds(command.args(files).arg(given))).expect("JSON")
-    };
-    std::thread::scope(|scope| {
-        let all = ENGINES.map(|it| scope.spawn(move || run(it)));
-        all.map(|it| it.join().expect("it runs")).into()
-    })
-}
-
-#[track_caller]
-pub fn succeeds(command: &mut Command) -> String {
-    let output = command.output().expect("it starts");
-    let [printed, errors] =
-        [output.stdout, output.stderr].map(|it| String::from_utf8_lossy(&it).into_owned());
-    assert!(output.status.success(), "{command:?}: {printed}{errors}");
-    printed
+    let script = &here().join("tests").join(script);
+    let run = |engine: Engine| move || engine.main(script, &[given.to_string()]);
+    at_once(engines().iter().copied().map(run).collect())
 }

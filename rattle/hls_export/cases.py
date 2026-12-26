@@ -1,6 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just record hls_export` wrote with the real crates' answers, each as hexadecimal."""
+"""Prints two inputs that moq-hls answers too, and which `generated/hls_export/tests/moq.rs` needs."""
 
-import pathlib
-
-lines = pathlib.Path(__file__).with_name("moq.txt").read_text().splitlines()
-print(*dict.fromkeys(line.split()[1] for line in lines), sep="\n")
+print("low_latency_cases efc511ef0779d61101004e000031169800000202ee004e00000016601300000301004e000000a1000f22fb004e0000008800112258004e00000016900000030816d5f90000010b8d517fc5 keep")
+print("replace_cases efff30ff309eb09e1c080000f600000000f600001100f600000000f6000000160c0000000500f600004100f600007100f600000000f6000000f032ea28 keep")

@@ -189,10 +189,12 @@ impl Code {
 
     /// The places from which this function is called.
     fn callers(&self, function: &str) -> Vec<&[Frame]> {
-        let is_there = |it: &&(u64, u64)| {
-            let called = self.at(it.1).last();
-            called.is_some_and(|it| it.function == function)
+        let is_in = |at: u64| {
+            let own = self.at(at).last();
+            own.is_some_and(|it| it.function == function)
         };
+        // One from inside is a jump past a part of it.
+        let is_there = |it: &&(u64, u64)| is_in(it.1) && !is_in(it.0);
         let all = self.calls.iter().filter(is_there);
         all.map(|it| self.at(it.0)).collect()
     }
@@ -591,10 +593,11 @@ fn spike(root: &Path, folder: &Path, options: &Options) -> Result<Code> {
     let library = Library {
         name: "spike",
         root,
-        modules: vec![own.translate(&exports, options)?],
+        modules: vec![own.module(&exports, options)?],
         sources: Vec::new(),
         exports: exports.iter().map(|it| mir2llvm::symbol(it)).collect(),
         host: BTreeSet::new(),
+        may_take: BTreeSet::new(),
         level: 0,
         limit: LIMIT,
     };

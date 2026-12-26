@@ -11,7 +11,6 @@ use crate::sent::note_stamp;
 use crate::streams::{Toy, meta};
 use kio::clock::Instant;
 use kongest::{Delivery, Init, Sent};
-use kuic_base::varint::VarInt;
 use kuic_fields::ConnectionId;
 use kuic_frame::StreamMeta;
 use kuic_numbers::PacketNumberFilter;
@@ -24,6 +23,7 @@ use kuic_sent::SentPacket;
 use kuic_spaces::{LostPacket, Spaces};
 use kuic_spaces::numbers::Probe;
 use kuic_timing::PathTimer;
+use kuic_varint::varint::VarInt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 

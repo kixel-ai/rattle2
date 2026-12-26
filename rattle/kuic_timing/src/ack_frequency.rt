@@ -3,10 +3,10 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use kuic_base::varint::VarInt;
 use kuic_fields::PathId;
 use kuic_frame::AckFrequency;
 use kuic_settings::transport;
+use kuic_varint::varint::VarInt;
 
 /// The most packets to ask for in each ACK, as QUICHE and mvfst have it. More save little, and make bursts of what we send.
 const MAX_THRESHOLD: u64 = 10;
@@ -148,6 +148,14 @@ impl AckFrequencyState {
     pub fn latest(&self) -> Option<Request> {
         match &self.latest {
             Some(latest) => Some(latest.request),
+            None => None,
+        }
+    }
+
+    /// The number of the last frame that was sent.
+    pub fn sequence(&self) -> Option<u64> {
+        match &self.latest {
+            Some(latest) => Some(latest.sequence.into_inner()),
             None => None,
         }
     }

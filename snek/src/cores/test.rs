@@ -49,7 +49,7 @@ fn interpret(count: usize, function: &str) -> [(bool, String); 2] {
         (done.status.success(), said)
     });
     // All of them came back. The last byte is ours, so this never waits.
-    let mut file = cores.0;
+    let mut file = cores.pipe;
     file.write_all(b"!").unwrap();
     let mut left = vec![0; count + 2];
     let size = file.read(&mut left).unwrap();

@@ -1,0 +1,116 @@
+// Written by `snek ffi`. Do not edit.
+
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::mem::MaybeUninit;
+
+/// C has no number of 128 bits.
+#[repr(C)]
+#[derive(Clone, Copy, Drop)]
+pub struct snek_u128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+#[inline]
+pub fn lower_u128(it: u128) -> snek_u128 {
+    snek_u128 { lo: (it & 0xffff_ffff_ffff_ffff) as u64, hi: (it >> 64) as u64 }
+}
+
+#[inline]
+pub fn lift_u128(it: snek_u128) -> u128 {
+    (it.hi as u128) << 64 | it.lo as u128
+}
+
+#[inline]
+pub fn lower_i128(it: i128) -> snek_u128 {
+    lower_u128(it.cast_unsigned())
+}
+
+#[inline]
+pub fn lift_i128(it: snek_u128) -> i128 {
+    lift_u128(it).cast_signed()
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum lent_option_Mark {
+    None,
+    Some(lent::Mark),
+}
+
+#[inline]
+pub fn lower_lent_option_Mark(it: Option<lent::Mark>) -> lent_option_Mark {
+    match it { None => lent_option_Mark::None, Some(it) => lent_option_Mark::Some(it) }
+}
+
+#[inline]
+pub fn lift_lent_option_Mark(it: lent_option_Mark) -> Option<lent::Mark> {
+    match it { lent_option_Mark::None => None, lent_option_Mark::Some(it) => Some(it) }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct lent_Mark_given {
+    pub value: MaybeUninit<lent::Mark>,
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct lent_Scale {
+    pub count: u32,
+    pub factor: std::num::MaybeNan<f32>,
+}
+
+#[inline]
+pub fn lower_lent_Scale(it: lent::Scale) -> lent_Scale {
+    let lent::Scale { count: f_count, factor: f_factor } = it;
+    lent_Scale { count: f_count, factor: f_factor }
+}
+
+#[inline]
+pub fn lift_lent_Scale(it: lent_Scale) -> lent::Scale {
+    lent::Scale { count: it.count, factor: it.factor }
+}
+
+pub struct lent_Page {
+    pub handle: Handle<lent::Page>,
+}
+
+pub struct lent_Page_ref {
+    pub lent: Near<lent::Page>,
+}
+
+pub struct lent_Tally {
+    pub handle: Handle<Exclusive<lent::Tally>>,
+}
+
+pub struct lent_Tally_ref {
+    pub lent: Near<Exclusive<lent::Tally>>,
+}
+
+pub struct lent_Bytes {
+    pub handle: Handle<std::vec::Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct lent_Bytes_ref {
+    pub lent: Borrow<u8>,
+}
+
+#[derive(Drop)]
+pub struct lent_Bytes_mut {
+    pub lent: Loan,
+}
+
+pub struct lent_Vec_Mark {
+    pub handle: Handle<std::vec::Vec<lent::Mark>>,
+}
+
+#[derive(Drop)]
+pub struct lent_Vec_Mark_ref {
+    pub lent: Borrow<lent::Mark>,
+}
+

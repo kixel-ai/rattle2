@@ -1,0 +1,271 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f518_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.__repr__", "Setup.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f519_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9] = arguments(python, "Setup.from_fields", &["probe", "path", "role", "cost", "hop", "node", "token", "ietf", "track_resync", "implementation"], given, names)?;
+    let a0 = take_ProbeLevel(python, o0, "Setup.from_fields() argument 'probe'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_Role(python, o2, "Setup.from_fields() argument 'role'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_u64(python, o3, "Setup.from_fields() argument 'cost'")?) };
+    let a4 = if is_none(o4) { None } else { Some(take_u64(python, o4, "Setup.from_fields() argument 'hop'")?) };
+    let a5 = if is_none(o5) { None } else { Some(take_NodeName(python, o5, "Setup.from_fields() argument 'node'")?) };
+    let a7 = take_bool(python, o7, "Setup.from_fields() argument 'ietf'")?;
+    let a8 = take_bool(python, o8, "Setup.from_fields() argument 'track_resync'")?;
+    let a1 = match if is_none(o1) { Ok(None) } else { match taken_String(python, o1, "Setup.from_fields", "Setup.from_fields() argument 'path'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a6 = match if is_none(o6) { Ok(None) } else { match taken_Bytes(python, o6, "Setup.from_fields", "Setup.from_fields() argument 'token'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a1 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let a9 = match if is_none(o9) { Ok(None) } else { match taken_String(python, o9, "Setup.from_fields", "Setup.from_fields() argument 'implementation'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a6 { None => {}, Some(it) => { it.undo(); } }
+            match a1 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a1 = match a1 { None => None, Some(it) => Some(it.into_value()) };
+        let a6 = match a6 { None => None, Some(it) => Some(it.into_value()) };
+        let a9 = match a9 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::messages::Setup { probe: a0, path: a1, role: a2, cost: a3, hop: a4, node: a5, token: a6, ietf: a7, track_resync: a8, implementation: a9 };
+        given
+    };
+    give_Setup(python, given)
+}
+
+pub fn f520_get_probe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_probe", "Setup.get_probe() argument 'self'")?;
+    let given = {
+        let given = own.get().probe.clone();
+        own.end();
+        given
+    };
+    give_ProbeLevel(python, given)
+}
+
+pub fn f521_get_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_path", "Setup.get_path() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match &it.path { None => None, Some(it) => Some(it.as_str()) } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f522_get_role(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_role", "Setup.get_role() argument 'self'")?;
+    let given = {
+        let given = own.get().role.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Role(python, it) }
+}
+
+pub fn f523_get_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_cost", "Setup.get_cost() argument 'self'")?;
+    let given = {
+        let given = own.get().cost.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f524_get_hop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_hop", "Setup.get_hop() argument 'self'")?;
+    let given = {
+        let given = own.get().hop.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f525_get_node(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_node", "Setup.get_node() argument 'self'")?;
+    let given = {
+        let given = own.get().node.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) }
+}
+
+pub fn f526_get_token(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_token", "Setup.get_token() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.token { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f527_get_ietf(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_ietf", "Setup.get_ietf() argument 'self'")?;
+    let given = {
+        let given = own.get().ietf.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f528_get_track_resync(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_track_resync", "Setup.get_track_resync() argument 'self'")?;
+    let given = {
+        let given = own.get().track_resync.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f529_get_implementation(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.get_implementation", "Setup.get_implementation() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match &it.implementation { None => None, Some(it) => Some(it.as_str()) } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f530_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Setup(python, this, "Setup.into_fields", "Setup.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::Setup { probe: f0, path: f1, role: f2, cost: f3, hop: f4, node: f5, token: f6, ietf: f7, track_resync: f8, implementation: f9 } = own; (f0, f1, f2, f3, f4, f5, f6, f7, f8, f9,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5, r6, r7, r8, r9,) = given;
+    { let it = tuple(python, 10)?; let it = put(python, it, 0, give_ProbeLevel(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_Role(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 4, match r4 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 5, match r5 { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) })?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) })?; let it = put(python, it, 7, give_bool(python, r7))?; let it = put(python, it, 8, give_bool(python, r8))?; let it = put(python, it, 9, match r9 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; Ok(it) }
+}
+
+pub fn f531_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Setup(python, this, "Setup.clone", "Setup.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Setup(python, given)
+}
+
+pub fn f532_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Setup(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Setup(python, this, "Setup.__eq__", "Setup.__eq__() argument 'self'")?;
+    let a0 = match read_Setup(python, o0, "Setup.__eq__", "Setup.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f533_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_Setup(python, this, "Setup.__hash__", "Setup.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f533_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f533_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Setup(python, this, "Setup.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Setup.free", status)),
+    }
+    give_unit(python, ())
+}
+

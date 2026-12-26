@@ -51,13 +51,23 @@ pub enum Runner {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Root {
+    /// The folder with the crates.
+    #[serde(default = "crates_dir")]
+    pub crates_dir: String,
+    /// The folders in that with proofs that `snek` leaves to something else.
+    #[serde(default)]
+    pub skipped: BTreeSet<String>,
     /// Where a crate's Rust is tested, unless its own file says.
+    #[serde(default = "host_only")]
     pub targets: Vec<Runner>,
-    /// The repository on GitHub whose releases have the standard library and the MIR.
+    /// The repository on GitHub that owns these crates.
     pub repository: String,
+    /// Public HTTPS base for MIR, line maps and the pinned standard library.
+    pub mir_url: Option<String>,
     /// What proves all crates.
     pub rattle: Rattle,
     /// What the ports are from, by name.
+    #[serde(default)]
     pub upstream: BTreeMap<String, Upstream>,
     /// The crates of other repositories that ours use, by name.
     #[serde(default)]
@@ -116,7 +126,7 @@ impl External {
 pub struct Outside {
     /// Where it is from.
     pub from: External,
-    /// The names of the crates that it uses, which are all of other repositories too.
+    /// The names of the crates that it uses: of other repositories too, or ones that `snek` can bring, which it shares with ours.
     pub deps: Vec<String>,
     /// The hash of each file that decides its proof, by Git's name for that, such as `COMMIT:rattle/a/src/lib.rt`.
     pub files: BTreeMap<String, Digest>,
@@ -125,6 +135,15 @@ pub struct Outside {
 /// What stands for the folder in rattle/ of a crate of another repository.
 pub fn outside_folder(name: &str) -> String {
     format!("external/{name}")
+}
+
+/// The folder with the crates of a repository that says no other.
+pub fn crates_dir() -> String {
+    "rattle".to_owned()
+}
+
+fn host_only() -> Vec<Runner> {
+    [Runner::Host].into()
 }
 
 /// The pinned Rattle.
@@ -143,6 +162,8 @@ pub struct Rattle {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stdlib {
+    /// The repository on GitHub with that release, if it isn't the one that has the MIR.
+    pub repository: Option<String>,
     /// The release that has it.
     pub release: String,
     /// The hash of the bundle.
@@ -167,16 +188,24 @@ pub struct Entry {
     /// that those use.
     #[serde(default)]
     pub deps: Vec<String>,
+    /// Crates used only when this crate is the root program. They are not part of its library.
+    #[serde(default, rename = "program-deps")]
+    pub program_deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
     pub c: Option<C>,
-    /// What TypeScript is made of its MIR, if any is.
+    /// Exports and replay data for a WebAssembly GC test crate.
     pub js: Option<Js>,
+    /// What `snek ffi` leaves out of its bindings, if they lack any export.
+    pub ffi: Option<Ffi>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
     pub oracle: Option<Oracle>,
+    /// Whether the repository has no such crate, and `snek` brings it.
+    #[serde(skip)]
+    pub is_brought: bool,
 }
 
 /// What a crate is a port of, and what compares the two.
@@ -254,6 +283,9 @@ pub struct Rs {
     pub avx2: bool,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Vec<Runner>>,
+    /// Whether this crate's tests also run on 32-bit targets.
+    #[serde(default)]
+    pub test_32bit: bool,
     /// The packages by hand around it, and where each is tested.
     #[serde(default)]
     pub wrappers: BTreeMap<String, Vec<Runner>>,
@@ -281,6 +313,12 @@ pub struct C {
     /// The types of ours that are one address, which C has as that.
     #[serde(default)]
     pub pointers: BTreeSet<String>,
+    /// The types of ours that C keeps as the struct of a borrow.
+    #[serde(default)]
+    pub borrows: BTreeSet<String>,
+    /// The types of ours that C copies as numbers, and never looks into, each with an array of such numbers.
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
     pub sources: Vec<String>,
@@ -288,6 +326,13 @@ pub struct C {
     /// lacks any other name is refused.
     #[serde(default)]
     pub host: BTreeSet<String>,
+    /// The tables of an extension of CPython's, whose functions are among the exports. `snek c --python ABI` makes it, and finds by
+    /// itself what is CPython's.
+    #[cfg(feature = "llvm")]
+    pub python: Option<mir2llvm::python::Extension>,
+    /// Keep accepting the same manifest when the LLVM backend is not built.
+    #[cfg(not(feature = "llvm"))]
+    pub python: Option<toml::Value>,
     /// The functions that Rattle's interpreter runs, for the tests to compare.
     #[serde(default)]
     pub interpreted: Vec<String>,
@@ -369,54 +414,36 @@ pub struct Ported<'a> {
     pub blob: &'a str,
 }
 
-/// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`
-/// library reads this too.
+/// The bindings of a program, which have the exports of its `[rs]`. The `snek-ffi` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Ffi {
+    /// The exports that `snek-ffi` has no binding for, in any language. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
+    /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
+    #[serde(default)]
+    pub refused_by_c: Vec<String>,
+    /// Those that Python doesn't get either, as it has no value for one of their arguments.
+    #[serde(default)]
+    pub refused_by_python: Vec<String>,
+    /// The number `T` for each type that borrows a `&[T]` in a private field, and has a public `from_parts` and `into_parts` of that.
+    #[serde(default)]
+    pub parts: BTreeMap<String, String>,
+    /// Whether some export may panic. If not, the proof of the C functions shows that none does.
+    #[serde(default)]
+    pub may_panic: bool,
+}
+
+/// A program kept only for WebAssembly GC tests.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Js {
-    /// The exports that `mir2js` has no translation for. Its tests say why.
-    #[serde(default)]
-    pub refused: Vec<String>,
     /// The functions that JavaScript can call, each with its name there.
     #[serde(default)]
     pub exports: BTreeMap<String, String>,
-    /// Those of a `Vec`, which JavaScript can call for each of some elements.
-    #[serde(default)]
-    pub vec: JsVec,
     /// The function that calls each export and prints a line for each call.
     pub calls: Option<String>,
-}
-
-/// The generic functions of a `Vec` that JavaScript can call, and the elements that each is translated for.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct JsVec {
-    /// The functions for any element. A package has these for the elements that are its own types.
-    #[serde(default)]
-    pub any: Vec<String>,
-    /// Those for elements that are `Copy`.
-    #[serde(default)]
-    pub copy: Vec<String>,
-    /// Those for elements that aren't, which a crate's own types have too.
-    #[serde(default)]
-    pub other: Vec<String>,
-    /// The elements that are `Copy`.
-    #[serde(default)]
-    pub copied: Vec<String>,
-    /// The other elements.
-    #[serde(default)]
-    pub moved: Vec<String>,
-}
-
-impl Js {
-    /// The functions whose MIR is printed for it alone.
-    pub fn functions(&self) -> Vec<String> {
-        let JsVec {
-            any, copy, other, ..
-        } = &self.vec;
-        let vec = any.iter().chain(copy).chain(other);
-        self.exports.keys().chain(vec).cloned().collect()
-    }
 }
 
 /// All of them, checked.
@@ -463,10 +490,12 @@ pub enum Error {
     ForeignRs(String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
-    /// Nothing says what JavaScript can call of this crate, or two tables do.
+    /// A web test crate needs exports of its own and no other target.
     BadJs(String),
     /// The root's `[external]` has a crate of this name, about which it says this.
     BadExternal(String, String),
+    /// A crate of another repository uses this one from there, and ours use the one that `snek` brings.
+    Brought(String, External),
     /// A crate of this name is in both of these places.
     Clash(String, [String; 2]),
     /// No crate has this name. Those that there are come with it.
@@ -475,6 +504,8 @@ pub enum Error {
     BadOracle(String, String),
     /// No upstream has a pin of this name. Those that there are come with it.
     NoPin(String, Vec<String>),
+    /// A program-only dependency was already declared.
+    Duplicate(String, String),
 }
 
 impl fmt::Display for Error {
@@ -487,28 +518,33 @@ impl fmt::Display for Error {
             Error::Twice { program, name } => {
                 write!(f, "two crates that `{program}` needs are named `{name}`")
             }
-            Error::Same(name, [a, b]) => write!(f, "rattle/{a} and rattle/{b} are both `{name}`"),
+            Error::Same(name, [a, b]) => write!(f, "`{a}` and `{b}` are both `{name}`"),
             Error::NoDep(it, dep) => {
-                write!(
-                    f,
-                    "rattle/{it} uses `{dep}`, and rattle/{dep}/snek.toml isn't there"
-                )
+                write!(f, "`{it}` uses `{dep}`, which has no snek.toml")
             }
+            Error::Duplicate(it, dep) => write!(f, "`{it}` repeats `{dep}` in program-deps"),
             Error::Cycle(it) => write!(f, "these crates use each other: {}", it.join(", ")),
             Error::NoStandIn(it, name) => {
                 write!(
                     f,
-                    "rattle/{it} has a stand-in for `{name}`, which it doesn't use"
+                    "`{it}` has a stand-in for `{name}`, which it doesn't use"
                 )
             }
             Error::BadPath(it, path) => {
                 write!(
                     f,
-                    "rattle/{it} names `{path}`, which isn't a plain path to something below"
+                    "`{it}` names `{path}`, which isn't a plain path to something below"
                 )
             }
-            Error::BadOracle(it, why) => write!(f, "the [oracle] of rattle/{it} {why}"),
+            Error::BadOracle(it, why) => write!(f, "the [oracle] of `{it}` {why}"),
             Error::BadExternal(it, why) => write!(f, "[external.{it}] {why}"),
+            Error::Brought(name, from) => {
+                let External { git, rev, path } = from;
+                write!(
+                    f,
+                    "a crate that you pin uses the `{name}` of its own repository, so yours can't use the one of snek too. Pin the same in the snek.toml at the root:\n[external.{name}]\ngit = {git:?}\nrev = {rev:?}\npath = {path:?}"
+                )
+            }
             Error::Clash(name, [a, b]) => {
                 write!(
                     f,
@@ -518,18 +554,18 @@ impl fmt::Display for Error {
             Error::ForeignRs(it) => {
                 write!(
                     f,
-                    "rattle/{it} has both [rs] and [foreign], and mir2rs translates no foreign call"
+                    "`{it}` has both [rs] and [foreign], and mir2rs translates no foreign call"
                 )
             }
             Error::OtherThanC(it, other) => {
                 write!(
                     f,
-                    "rattle/{it} has both [c] and [{other}], and a program is for only one of them"
+                    "`{it}` has both [c] and [{other}], and a program is for only one of them"
                 )
             }
             Error::BadJs(it) => write!(
                 f,
-                "rattle/{it} needs its exports either in [rs] or in [js], and `calls` where they are"
+                "`{it}` needs exports in [js] and no [rs], [c] or [foreign]"
             ),
             Error::Unknown(it, known) => {
                 write!(
@@ -657,10 +693,19 @@ impl Oracle {
 impl Root {
     fn check(&self) -> Result<(), Error> {
         check_word(&self.repository)?;
+        check_path("the root", &self.crates_dir)?;
+        check_word(&self.crates_dir)?;
+        check_word(self.stdlib_repository())?;
         check_word(&self.rattle.stdlib.release)?;
         check_commit(&self.rattle.commit)?;
         let pins = self.upstream.values().flat_map(|it| it.pins.values());
         pins.map(String::as_str).try_for_each(check_commit)
+    }
+
+    /// The repository on GitHub whose release has the pinned standard library.
+    pub fn stdlib_repository(&self) -> &str {
+        let own = self.rattle.stdlib.repository.as_ref();
+        own.unwrap_or(&self.repository)
     }
 
     /// The commit of a pin such as `moq.wire`.
@@ -686,7 +731,7 @@ impl Manifest {
     pub fn new(root: Root, mut entries: Vec<(String, Entry)>) -> Result<Self, Error> {
         root.check()?;
         for (_, entry) in &mut entries {
-            for dep in &mut entry.deps {
+            for dep in entry.deps.iter_mut().chain(entry.program_deps.iter_mut()) {
                 if root.external.contains_key(dep) {
                     *dep = outside_folder(dep);
                 }
@@ -701,6 +746,12 @@ impl Manifest {
                 .as_ref()
                 .map(|it| it.package.as_deref().unwrap_or(name));
             package.map_or(Ok(()), check_name)?;
+            let mut seen = BTreeSet::new();
+            for dep in &entry.program_deps {
+                if entry.deps.contains(dep) || !seen.insert(dep) {
+                    return Err(Error::Duplicate(folder.clone(), dep.clone()));
+                }
+            }
             let same = |name: &str, before: &String| {
                 Error::Same(name.to_owned(), [before.clone(), folder.clone()])
             };
@@ -748,14 +799,13 @@ impl Manifest {
                 let mut sources = c.sources.iter();
                 sources.try_for_each(|it| check_path(folder, it))?;
             }
-            if let Some(js) = &entry.js {
-                let has_own = !js.functions().is_empty();
-                if has_own == entry.rs.is_some()
-                    || has_own && (entry.c.is_some() || entry.foreign.is_some())
-                    || !has_own && js.calls.is_some()
-                {
-                    return Err(Error::BadJs(folder.clone()));
-                }
+            if let Some(js) = &entry.js
+                && (js.exports.is_empty()
+                    || entry.rs.is_some()
+                    || entry.c.is_some()
+                    || entry.foreign.is_some())
+            {
+                return Err(Error::BadJs(folder.clone()));
             }
             if let Some(oracle) = &entry.oracle {
                 oracle.check(folder, &manifest.root)?;
@@ -775,7 +825,7 @@ impl Manifest {
     /// Checks what each crate uses.
     fn check_uses(&self) -> Result<(), Error> {
         for (folder, entry) in &self.crates {
-            let chain = self.walk(folder, true)?;
+            let chain = self.walk(folder, true, &entry.program_deps)?;
             // It may be one that a crate uses of which nothing is known yet.
             if !self.is_resolved && chain.iter().any(|it| self.outside.contains_key(it)) {
                 continue;
@@ -791,14 +841,23 @@ impl Manifest {
 
     /// Takes these crates of other repositories, by name, in place of those before.
     fn add(&mut self, outside: BTreeMap<String, Outside>) -> Result<(), Error> {
+        let names: BTreeSet<_> = outside.keys().cloned().collect();
         for (name, it) in outside {
             it.from.check(&name)?;
             if let Some(ours) = self.crates().find(|it| name_of(it) == name) {
-                let places = [format!("rattle/{ours}"), it.from.place()];
+                if self.is_brought(ours) {
+                    return Err(Error::Brought(name, it.from));
+                }
+                let places = [self.path(ours), it.from.place()];
                 return Err(Error::Clash(name, places));
             }
             let entry = Entry {
-                deps: it.deps.iter().map(|it| outside_folder(it)).collect(),
+                deps: (it.deps.iter())
+                    .map(|it| match names.contains(it) {
+                        true => outside_folder(it),
+                        false => it.clone(),
+                    })
+                    .collect(),
                 ..Entry::default()
             };
             let folder = outside_folder(&name);
@@ -809,8 +868,19 @@ impl Manifest {
     }
 
     /// Takes what the commits have of the crates of other repositories, by name: those of the root's `[external]`, and all that
-    /// they use.
-    pub fn resolve(mut self, outside: BTreeMap<String, Outside>) -> Result<Self, Error> {
+    /// they use. `brought` has those that `snek` brings for them, by their folders.
+    pub fn resolve(
+        mut self,
+        outside: BTreeMap<String, Outside>,
+        brought: Vec<(String, Entry)>,
+    ) -> Result<Self, Error> {
+        for (folder, entry) in brought {
+            if let Some(ours) = self.crates().find(|it| name_of(it) == name_of(&folder)) {
+                let places = [ours.to_owned(), folder.clone()];
+                return Err(Error::Same(name_of(&folder).to_owned(), places));
+            }
+            self.crates.insert(folder, entry);
+        }
         self.add(outside)?;
         self.is_resolved = true;
         self.check_uses()?;
@@ -827,6 +897,11 @@ impl Manifest {
         self.outside.get(folder)
     }
 
+    /// The path in the repository of this folder's crate.
+    pub fn path(&self, folder: &str) -> String {
+        [self.root.crates_dir.as_str(), folder].join("/")
+    }
+
     /// The root's file.
     pub fn root(&self) -> &Root {
         &self.root
@@ -835,10 +910,12 @@ impl Manifest {
     /// The folder and those that it uses, each after those that it uses itself.
     ///
     /// Without `is_deep`, it has what our own crates name of other repositories, and not what those use.
-    fn walk(&self, folder: &str, is_deep: bool) -> Result<Vec<String>, Error> {
+    /// Only the root can take extra dependencies for its program.
+    fn walk(&self, folder: &str, is_deep: bool, extra: &[String]) -> Result<Vec<String>, Error> {
         fn visit(
             all: &Manifest,
             is_deep: bool,
+            extra: &[String],
             folder: &str,
             open: &mut Vec<String>,
             found: &mut Vec<String>,
@@ -854,18 +931,18 @@ impl Manifest {
             }
             let entry = all.crates.get(folder);
             let entry = entry.filter(|_| is_deep || !all.outside.contains_key(folder));
-            for dep in entry.into_iter().flat_map(|it| &it.deps) {
+            for dep in entry.into_iter().flat_map(|it| &it.deps).chain(extra) {
                 if !all.crates.contains_key(dep) {
                     return Err(Error::NoDep(folder.to_owned(), dep.clone()));
                 }
-                visit(all, is_deep, dep, open, found)?;
+                visit(all, is_deep, &[], dep, open, found)?;
             }
             open.pop();
             found.push(folder.to_owned());
             Ok(())
         }
         let mut found = Vec::new();
-        visit(self, is_deep, folder, &mut Vec::new(), &mut found)?;
+        visit(self, is_deep, extra, folder, &mut Vec::new(), &mut found)?;
         Ok(found)
     }
 
@@ -877,12 +954,10 @@ impl Manifest {
         })
     }
 
-    /// The programs whose MIR we keep, by the names that a user has for them, with their folders: those, and the ones that only
-    /// a library of LLVM or TypeScript is made of.
+    /// The programs whose MIR we keep for Rust, LLVM or WebAssembly GC, by name and folder.
     pub fn kept(&self) -> impl Iterator<Item = (&str, &str)> {
         let others = self.crates.iter();
-        let others =
-            others.filter(|(_, it)| it.rs.is_none() && (it.c.is_some() || it.js.is_some()));
+        let others = others.filter(|(_, it)| it.c.is_some() || it.js.is_some());
         self.programs()
             .chain(others.map(|(folder, _)| (name_of(folder), folder.as_str())))
     }
@@ -890,9 +965,13 @@ impl Manifest {
     /// The files in rattle/ with what the originals of this crate and of those below it answer.
     pub fn answers(&self, folder: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
-        for it in self.walk(folder, true)? {
+        let extra = self
+            .crates
+            .get(folder)
+            .map_or(&[][..], |it| &it.program_deps);
+        for it in self.walk(folder, true, extra)? {
             let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
-            found.extend(answers.map(|answers| format!("rattle/{it}/{answers}")));
+            found.extend(answers.map(|answers| format!("{}/{answers}", self.path(&it))));
         }
         Ok(found)
     }
@@ -925,15 +1004,33 @@ impl Manifest {
 
     /// The folders that this folder's crate is proved with, its own last, if it has a `snek.toml`.
     pub fn chain(&self, folder: &str) -> Option<Vec<String>> {
-        self.crates.get(folder)?;
-        // `new` walked each of them.
-        self.walk(folder, true).ok()
+        let entry = self.crates.get(folder)?;
+        self.walk(folder, true, &entry.program_deps).ok()
     }
 
     /// The same without what only crates of other repositories use, which is the same whether those are here or not.
     pub fn declared(&self, folder: &str) -> Option<Vec<String>> {
+        let entry = self.crates.get(folder)?;
+        self.walk(folder, false, &entry.program_deps).ok()
+    }
+
+    /// What the manifest declares when this crate is used as a library, for the MIR source hash.
+    pub fn library_declared(&self, folder: &str) -> Option<Vec<String>> {
         self.crates.get(folder)?;
-        self.walk(folder, false).ok()
+        self.walk(folder, false, &[]).ok()
+    }
+
+    /// The chain of a crate as a library, excluding its program-only dependencies.
+    pub fn library_chain(&self, folder: &str) -> Option<Vec<String>> {
+        self.crates.get(folder)?;
+        self.walk(folder, true, &[]).ok()
+    }
+
+    /// The names a dependency or a library's tests can use.
+    pub fn library_below(&self, folder: &str) -> Option<Vec<String>> {
+        let mut chain = self.library_chain(folder)?;
+        chain.pop();
+        Some(chain.iter().map(|it| name_of(it).to_owned()).collect())
     }
 
     /// The names of the crates that this folder's crate can use.
@@ -947,7 +1044,7 @@ impl Manifest {
     /// sees just those that it names and that those use, so that an edit to another makes no proof of it stale. A list of folders
     /// can lack one of them, or have a crate with no `snek.toml`: then it sees all before it, as the last one always does.
     pub fn seen(&self, folder: Option<&str>, before: Vec<String>) -> Vec<String> {
-        let used = folder.and_then(|it| self.below(it));
+        let used = folder.and_then(|it| self.library_below(it));
         let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
         used.unwrap_or(before)
     }
@@ -965,7 +1062,7 @@ impl Manifest {
         let Some(rs) = self.rs(folder) else {
             let js = self.js(folder)?;
             return Some(Wanted {
-                exports: js.functions(),
+                exports: js.exports.keys().cloned().collect(),
                 calls: js.calls.clone(),
                 ..Wanted::default()
             });
@@ -988,12 +1085,19 @@ impl Manifest {
         self.crates.get(folder)?.rs.as_ref()
     }
 
+    /// Whether this crate's tests run on 32-bit targets.
+    pub fn test_32bit(&self, folder: &str) -> bool {
+        self.crates
+            .get(folder)
+            .is_some_and(|entry| entry.rs.as_ref().is_some_and(|rs| rs.test_32bit))
+    }
+
     /// The library that C calls of this folder's crate, if there is one.
     pub fn c(&self, folder: &str) -> Option<&C> {
         self.crates.get(folder)?.c.as_ref()
     }
 
-    /// The TypeScript of this folder's crate, if any is made of it.
+    /// The exports of a program kept only for WebAssembly GC tests.
     pub fn js(&self, folder: &str) -> Option<&Js> {
         self.crates.get(folder)?.js.as_ref()
     }
@@ -1043,7 +1147,7 @@ impl Manifest {
                 };
                 match &found {
                     Some((other, before)) if *before != new => {
-                        let why = format!("wants other sources for {harness} than rattle/{other}");
+                        let why = format!("wants other sources for {harness} than `{other}`");
                         return Err(Error::BadOracle(folder.clone(), why));
                     }
                     _ => found = Some((folder, new)),
@@ -1072,6 +1176,16 @@ impl Manifest {
             }
         }
         Ok(files)
+    }
+
+    /// What each crate's `snek.toml` says, by its folder.
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &Entry)> {
+        self.crates.iter()
+    }
+
+    /// Whether only `snek` has the crate in this folder.
+    pub fn is_brought(&self, folder: &str) -> bool {
+        self.crates.get(folder).is_some_and(|it| it.is_brought)
     }
 
     /// The folders of all crates in rattle/.

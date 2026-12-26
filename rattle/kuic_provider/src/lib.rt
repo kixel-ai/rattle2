@@ -3,6 +3,11 @@
 //!
 //! What a proof learns here is only as true as that Rust. The bodies here only run in Rattle's interpreter, where nobody has a session.
 //! What they give is no secret of a proof's: whatever depends on a key is a function in [`specs`] that stays shut.
+//!
+//! Those functions don't change with time, while an entry does once it [`end`]s. So a clause that names one is only true as the Rust aborts when it
+//! is asked of a number that ended: no answer after `end` contradicts one from before. For the rest of what isn't there, it answers as if nobody
+//! had it. A connection and an endpoint never ask after [`end`], which only the destructor of what owns the number calls. Whoever gives an
+//! endpoint's numbers to its `issue` has to do so while the endpoint lives.
 
 #![never_panics]
 #![total]
@@ -11,7 +16,8 @@
 /// seal and fail to open.
 pub type Level = [u64; 6];
 
-/// The entry ends, and its number is never used again.
+/// The entry ends, and its number is never used again. The Rust aborts in [`is_retry`], [`open`], [`seal_token`], [`open_token`], [`sign`] and
+/// [`random`] if it is.
 pub fn end(it: u64) {}
 
 // ---- TLS
@@ -46,10 +52,16 @@ pub fn params(tls: u64) -> Option<Vec<u8>> {
     None
 }
 
-/// Whether the last 16 bytes of a Retry are its tag.
+/// Whether the last 16 bytes of a Retry are its tag. What a session does in between doesn't change that: the Rust fixes how it checks as the
+/// session is added.
 pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool
     ensures { result ≡ specs.is_right tls dst_cid.now packet.now }
 {
+    false
+}
+
+/// Whether its keys take the path into the nonce, so that several paths may share them (RFC 10069, section 2.4).
+pub fn multipath(tls: u64) -> bool {
     false
 }
 
@@ -104,4 +116,43 @@ pub fn random(source: u64, high: u64) -> u64
 /// A token that validates a client's address in a later connection. An address has 4 or 16 bytes.
 pub fn token(source: u64, ip: &[u8], port: u16) -> Option<Vec<u8>> {
     None
+}
+
+// ---- What an endpoint keeps: the keys of strangers' first packets, those of its tokens, and which of them were used
+
+/// A server's Initial keys, by the ID that the client's first packet went to. None if the provider can't make them, or no key for tokens.
+pub fn server_keys(keeper: u64, dst_cid: &[u8]) -> Option<Level> {
+    None
+}
+
+/// The tag of a Retry, of the ID that the client's first Initial went to and all before the tag.
+pub fn retry_tag(keeper: u64, dst_cid: &[u8], packet: &[u8]) -> [u8; 16] {
+    [0; 16]
+}
+
+/// Seals what a token says, with the key that HKDF makes of the nonce.
+pub fn seal_token(keeper: u64, nonce: &[u8], it: Vec<u8>) -> Vec<u8>
+    ensures { result ≡ specs.sealed keeper nonce.now it }
+{
+    it
+}
+
+/// Opens it again. None, if this key didn't seal it.
+pub fn open_token(keeper: u64, nonce: &[u8], it: Vec<u8>) -> Option<Vec<u8>>
+    ensures own { (plain : List ℕ) → result ≡ Some plain → it ≡ specs.sealed keeper nonce.now plain }
+    ensures opens { (plain : List ℕ) → it ≡ specs.sealed keeper nonce.now plain → result ≡ Some plain }
+{
+    Some(it)
+}
+
+/// Signs with HMAC-SHA-256.
+pub fn sign(keeper: u64, data: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.signature keeper data.now }
+{
+    [0; 32]
+}
+
+/// Notes a token of a NEW_TOKEN frame, by its nonce. False, if it may have been used before. Times are nanoseconds since 1970.
+pub fn is_fresh(keeper: u64, nonce: u128, issued: u64, lifetime: u64) -> bool {
+    false
 }

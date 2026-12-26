@@ -7,22 +7,22 @@
 | `flate` and `zlib-rs` read what the other writes, and refuse the same frames but for one kind | **Tested**, [in detail](#deflate) |
 <!-- /proven -->
 
-[`flate`](.) is the codec of `moq-net`'s compressed groups: one raw DEFLATE stream (RFC 1951) for a group, with a sync flush after each frame, whose last four bytes aren't sent (RFC 7692, 7.2.1). `moq-net` has `zlib-rs` for it, behind `flate2`. Rattle's own `examples/zlib` compresses a whole input at once, so we added what keeps a window from one frame to the next, a block writer that ends in a flush, and an encoder and a decoder around them. [`rattle/zlib`](../zlib/NOTICE) has the crates of that example that we use, with [our changes](../zlib/changes.patch), most of them for the constant tables of the fixed codes.
+[`flate`](.) is the codec of `moq-net`'s compressed groups: one raw DEFLATE stream (RFC 1951) for a group, with a sync flush after each frame, whose last four bytes aren't sent (RFC 7692, 7.2.1). `moq-net` has `zlib-rs` for it, behind `flate2`. Rattle's own `examples/zlib` compresses a whole input at once, so we added what keeps a window from one frame to the next, a block writer that ends in a flush, and an encoder and a decoder around them. `rattle/zlib` has the crates of that example that we use, with our changes, most of them for the constant tables of the fixed codes.
 
 | Claim | How we know |
 |---|---|
-| All frames of a group that our encoder writes, our decoder gives back as they were, however many, and whatever they hold | **Proven** by Rattle, about its MIR ([`round_trip`](src/trip.rt)), for `usize` of 32 and 64 bits |
+| All frames of a group that our encoder writes, our decoder gives back as they were, however many, and whatever they hold | **Proven** by Rattle, about its MIR (`round_trip`), for `usize` of 32 and 64 bits |
 | Neither panics, overflows, or reads out of bounds, whatever the bytes, and both always end | **Proven** |
-| A frame that the decoder takes has the size that it declared, and is what [the specification](flate_flush/specs/Flush.antt) says its bits mean after the frames before it. One that it calls malformed has no meaning there | **Proven** ([`Answers`](flate_inflate/specs/Lib.antt)), over that example's specification of a block |
+| A frame that the decoder takes has the size that it declared, and is what the specification says its bits mean after the frames before it. One that it calls malformed has no meaning there | **Proven** (`Answers`), over that example's specification of a block |
 | What the encoder sends is within `moq-net`'s own `flate::bound` | **Proven** |
 | Between frames, the encoder keeps at most 64 KiB of what the group had, and the decoder 65,858 bytes | **Proven** |
-| A frame makes tables only if one of its blocks has codes of its own | **Proven** ([`Flow::blocks`](flate_inflate/src/flow.rt)): what the decoder has for them is as before otherwise |
-| The constant tables of the fixed codes read those codes | **Proven** of [what the compiler made](../zlib/inflate/src/fixed.rt), [by looking at each entry](../zlib/inflate/proofs/Fixed.antt) |
-| While it reads a frame, the decoder's window and segments have room for at most 98,625 bytes and twice what the frame gave so far, whatever size it declared | **Proven** ([`Flow`](flate_inflate/src/flow.rt)), in every state between two calls. Rattle's `Vec` promises only at least the room that was asked for, so of the window this is its length |
-| With all that comes on top, `rattle-model` allocates for a frame at most its length, three times what it gives, and 192 KiB | **Tested** with [an allocator that counts](../../model/tests/flate_memory.rs). On top are a copy of what was sent, a block's own tables, and what is copied from while a window or a segment grows |
+| A frame makes tables only if one of its blocks has codes of its own | **Proven** (`Flow::blocks`): what the decoder has for them is as before otherwise |
+| The constant tables of the fixed codes read those codes | **Proven** of what the compiler made, by looking at each entry |
+| While it reads a frame, the decoder's window and segments have room for at most 98,625 bytes and twice what the frame gave so far, whatever size it declared | **Proven** (`Flow`), in every state between two calls. Rattle's `Vec` promises only at least the room that was asked for, so of the window this is its length |
+| With all that comes on top, `rattle-model` allocates for a frame at most its length, three times what it gives, and 192 KiB | **Tested** with an allocator that counts. On top are a copy of what was sent, a block's own tables, and what is copied from while a window or a segment grows |
 | That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
 
-`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on [279 cases](cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Miri runs the short cases.
+`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on 279 cases that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release and AddressSanitizer ([only built](../../docs/testing.md#which-tests-run-on-32-bits) for wasm32 and armv7). Miri runs the short cases.
 
 ## Where it differs from zlib-rs
 

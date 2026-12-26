@@ -1,0 +1,75 @@
+//! The names by which a datagram finds its connection. Each starts with what it is, so none is taken for another.
+
+use kuic_connection::types::{Address, Ip};
+use kuic_fields::ConnectionId;
+
+/// Where in a list of names each is. An ID has its sequence number, which is below 2^62. What is below [`FIRST`] goes with its path, and what
+/// led to path 0 in the handshake with its connection.
+pub const RESET: u64 = 1 << 62;
+pub const FIRST: u64 = RESET + 1;
+pub const PEER: u64 = RESET + 2;
+
+/// An ID of ours.
+pub fn own(id: &ConnectionId) -> Vec<u8> {
+    let mut out = [0].to_vec();
+    out.extend_from_slice(id.as_slice());
+    out
+}
+
+/// Where a client's first packets went, which it chose.
+pub fn first(id: &ConnectionId) -> Vec<u8> {
+    let mut out = [1].to_vec();
+    out.extend_from_slice(id.as_slice());
+    out
+}
+
+pub fn put_ip(out: &mut Vec<u8>, ip: Ip) {
+    match ip {
+        Ip::V4(bytes) => {
+            out.push(4);
+            out.extend_from_slice(&bytes);
+        }
+        Ip::V6(bytes) => {
+            out.push(6);
+            out.extend_from_slice(&bytes);
+        }
+    }
+}
+
+fn put(out: &mut Vec<u8>, at: Address) {
+    put_ip(out, at.ip);
+    out.extend_from_slice(&at.port.to_be_bytes());
+    out.extend_from_slice(&at.scope.to_be_bytes());
+}
+
+fn pair(kind: u8, remote: Address, local: Option<Ip>) -> Vec<u8> {
+    let mut out = [kind].to_vec();
+    put(&mut out, remote);
+    if let Some(ip) = local {
+        put_ip(&mut out, ip);
+    }
+    out
+}
+
+/// A client whose packets have no ID, by both addresses.
+pub fn client(remote: Address, local: Option<Ip>) -> Vec<u8> {
+    pair(2, remote, local)
+}
+
+/// The same before it was accepted.
+pub fn attempt(remote: Address, local: Option<Ip>) -> Vec<u8> {
+    pair(3, remote, local)
+}
+
+/// A server that we dialed without an ID of ours. Nobody knows yet which address of ours it will send to.
+pub fn server(remote: Address) -> Vec<u8> {
+    pair(4, remote, None)
+}
+
+/// What ends a connection to this address.
+pub fn reset(remote: Address, token: &[u8]) -> Vec<u8> {
+    let mut out = [5].to_vec();
+    out.extend_from_slice(token);
+    put(&mut out, remote);
+    out
+}

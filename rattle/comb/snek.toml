@@ -16,6 +16,3 @@ interpreted = ["comb::cases::comb_cases"]
 
 # It prints a line for each call in `mir/calls.txt`.
 calls = "comb::recorded"
-
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
-[js]

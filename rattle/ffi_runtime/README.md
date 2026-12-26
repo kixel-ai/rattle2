@@ -8,7 +8,7 @@
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [in detail](#who-may-use-a-handle) |
 <!-- /proven -->
 
-[`ffi_runtime`](.) has the rules of [`snek-std`](../../snek-std), the runtime of [`snek ffi`](../../docs/snek-ffi.md#other-languages-without-rust2), as Rattle: who may use a value that C has a handle of, how long a borrow of it stands, and when it is dropped. **No binding uses it yet.** [`ffi_cases`](../ffi_cases) is a small library over it, which [a C program](../ffi_cases/test.c) uses.
+[`ffi_runtime`](.) has the rules of `snek-std`, the runtime of [`snek ffi`](../../docs/snek-ffi.md#other-languages-without-rust2), as Rattle: who may use a value that C has a handle of, how long a borrow of it stands, and when it is dropped. **No binding uses it yet.** [`ffi_cases`](../ffi_cases) is a small library over it, which a C program uses.
 
 ```toml
 # rattle/ffi_cases/snek.toml
@@ -21,13 +21,13 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 
 - **`handles`** lets a `Box`, a `&`, a `&mut` and a `&mut MaybeUninit` of a type cross, each as an address.
 - **`pointers`** lets the type itself cross as the address in it. C passes the same for a `&` of it, which the callee writes to its own stack. An `Option` of it is null for C if there is none, and so is a `Result` whose error has no bytes. Both need an address inside that Rattle knows is never null, so not a raw pointer. `mir2llvm` refuses a type that isn't a struct with one address in it, and any slice or array of a type of either list, as C couldn't index it.
-- **A handle is one allocation**: a value and all that says who may use it are in [one block](src/block.rt), which never moves. Whatever keeps the value after C freed the handle, such as a reader, is one more owner of the block. Owners are counted under the lock of the node, up to 2⁶⁴ − 1, after which the block is never freed.
+- **A handle is one allocation**: a value and all that says who may use it are in one block, which never moves. Whatever keeps the value after C freed the handle, such as a reader, is one more owner of the block. Owners are counted under the lock of the node, up to 2⁶⁴ − 1, after which the block is never freed.
 
 - **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
-- **Each answer is that of [a small machine](specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
-- **[Laws](src/laws.rt), [claims](../ffi_cases/src/claims.rt) and [walks](../ffi_cases/src/walks.rt) say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of three walks answers.
-- **A call with a `&mut` may lend** a `&mut` or a `&` of a part of the value, until the next use of the value itself. Then the value is back as C left it. Until that, the block has [a loan](src/loan.rt) in the value's place, so no code of ours can touch the value.
-- **A value that isn't `Sync`** has one use at a time, in an [`Exclusive`](src/exclusive.rt), and Rattle's compiler refuses code that shares it. It can lend a part that is `Sync` to any thread. A call that only needs a `&` of it has it alone all the same, so that ends what the value lent.
+- **Each answer is that of a small machine**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
+- **Laws, claims and walks say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of three walks answers.
+- **A call with a `&mut` may lend** a `&mut` or a `&` of a part of the value, until the next use of the value itself. Then the value is back as C left it. Until that, the block has a loan in the value's place, so no code of ours can touch the value.
+- **A value that isn't `Sync`** has one use at a time, in an `Exclusive`, and Rattle's compiler refuses code that shares it. It can lend a part that is `Sync` to any thread. A call that only needs a `&` of it has it alone all the same, so that ends what the value lent.
 
 | | How we know |
 |---|---|
@@ -36,7 +36,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 | A call that needs two values takes both, or gives back the one that it got | **Proven** |
 | A use that nothing stands in the way of isn't refused, and any other is told why. If one of the walks' calls answers something else, something else happened to the value too | **Proven**. That nothing else did is only **tested** |
 | Who may use a `&mut` that C keeps, and until when | **Proven** |
-| Its address leads to memory of the value, which nobody else reads, writes, moves or frees until C gives the hold back | **Proven**, up to the slice whose address [`hold_bytes`](../ffi_cases/src/bytes.rt) gives. That C stays within it, and writes only then, is its promise |
+| Its address leads to memory of the value, which nobody else reads, writes, moves or frees until C gives the hold back | **Proven**, up to the slice whose address `hold_bytes` gives. That C stays within it, and writes only then, is its promise |
 | What the value is after C wrote there | **Not proven**: a contract only says that it is a value of its type |
 | A handle is one allocation | **Tested** by counting them, with AddressSanitizer |
 | A value is dropped once, and a refused call keeps what it was to take | Checked by the linear types of Rattle's compiler, and **tested** |
@@ -47,7 +47,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 **The claims and walks are what sees a mistake that the code and its specification share.** We planted 20 of those by hand, and 29 in one of the two, before a handle was one block. The proofs refused all but two, and 9 of them only by the claims and walks. No proof sees a `free` that leaks, which AddressSanitizer does, or a shared use that ends borrows for no reason, which the C program does. Nothing was planted in what is new since.
 
 - **The epoch has 64 bits and stops at the last one.** What is lent then is over from the start, so none ever stands again by chance.
-- **Orders of atomics:** no proof here names one. Only the thread with the lock touches the state, and the lock is Rattle's `KeyedMutex`. The [`loom` models](../../snek-std/tests/models) are about code that this doesn't have: a count without a lock, and a table of readers.
+- **Orders of atomics:** no proof here names one. Only the thread with the lock touches the state, and the lock is Rattle's `KeyedMutex`. The `loom` models are about code that this doesn't have: a count without a lock, and a table of readers.
 
 Instructions of the same call from C, as callgrind counts them on x86-64:
 
@@ -73,4 +73,4 @@ And the CPU time of one when threads do nothing else to one handle, as the media
 
 **So threads that share one handle pay for the lock.** `snek-std` keeps readers apart in a table, and this has none until a crate has a handle that so many threads read at once.
 
-**What a binding still lacks** is the glue itself, [the C functions](../../quest/m13/ffi-glue-c.md).
+**What a binding still lacks** is the glue itself, the C functions.

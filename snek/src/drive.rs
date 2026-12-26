@@ -148,7 +148,7 @@ fn try_execute(
     folders: &BTreeMap<String, String>,
 ) -> Result<(u8, Outputs, String)> {
     // Only a trial has AnTT's cache of an earlier one, and nothing that it makes is kept for anything else.
-    let folder = folders.get(&step.crate_name).filter(|it| Repo::is_ours(it));
+    let folder = folders.get(&step.crate_name).filter(|it| repo.is_ours(it));
     let kept_at = folder
         .filter(|_| step.kind == Kind::Trial)
         .map(|it| repo.trial_cache(it, resolved.toolchain));

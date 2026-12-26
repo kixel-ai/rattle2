@@ -96,6 +96,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
 | Whether a crate declares functions without a body, and which files only its program has, it reads from their bytes. It misses no `extern`, not even one for Rattle's own functions, and marks no file that is outside of `src/` or that the library names | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-standing-in-rattle) |
 | The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing` and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
+| `snek` alone proves a crate in [another repository](#in-another-repository), where none of our scripts are, and an edit of a script that is bundled in it reaches the keys of the proof | **Tested** on x86-64 Linux. The crate there is **proven** by Rattle, about its MIR |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -5356,6 +5357,32 @@ The interpreter costs the most, so each function that it runs is a step of its o
 **With `--rust`, it only strips the crate, and keeps the rest in Rattle's dialect of Rust.** That is [the way to start a port](rattle/GUIDE.md#port-in-the-dialect-of-rust-first): most files are proven memory-safe as they are, and may still panic. [moq-net's priority queue](#priority-queue) started that way, and now never panics. [`thiserror`](rattle/thiserror/src/lib.rt) takes the attributes of the crate of that name, and [its tests](rattle/thiserror/src/test.rt) are what that shows.
 
 `just migrate` is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
+
+### In another repository
+
+`snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root:
+
+```toml
+repository = "moq-dev/kodecs" # whose releases have the MIR of its programs
+# crates_dir = "rattle"       # the folder with the crates, each with a snek.toml of its own
+# skipped = ["old"]           # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
+```
+
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from our releases, and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for the C functions of `snek ffi`, and `snek-std` and `snek-python` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for C refuse one of the others that isn't.
+- **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/rattle2#llvm` has them.
+- **`snek ffi CRATE --lang python`** also writes the Cargo package with the crate's Rust where no `generated/CRATE` has it, as here. `cargo build` in `.tmp/ffi/CRATE/python` makes the extension.
+- **`mir/cases.txt`** has the inputs that the interpreter runs, with a line `FUNCTION INPUT` for each. `snek record` picks them only in this repository, so write them by hand: `snek prove --write` adds the answers.
+- **Git should ignore `.tmp/`**, where `snek` writes.
+- **`rattle/** -text` in `.gitattributes`** keeps Git for Windows from changing line endings, as `snek` hashes the files as they are. Without it, `fetch` there takes all MIR for that of other sources.
+
+| Where | How to get it | What it does |
+| --- | --- | --- |
+| x86-64 Linux with Nix | `packages.x86_64-linux.snek` of this flake, which has the /usr that Rattle runs on and `bubblewrap` | All |
+| Other hosts with Nix | the same package for them | `fetch`, `rs`, `ffi`, `drift` and `status`. It refuses `prove` and `check` |
+| Without Nix | `snek-PLATFORM.tar.gz` of a [release](https://github.com/kixel-ai/rattle2/releases) `snek-v*`, for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin` and `x86_64-windows` | The same. On x86-64 Linux it also proves if there is Nix to build that /usr, or if `SNEK_RATTLE_ROOT` says where Nix's store has it |
+
+What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any.
 
 ### Why we don't fork Rattle
 

@@ -19,7 +19,7 @@ fix:
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
 [group('core')]
 toolchain:
-    rattle/toolchain.sh
+    rattle/snek.sh toolchain
 
 # Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]
@@ -92,6 +92,12 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test an executable of `snek` in a repository with none of our scripts, as others use it: this checkout's, or `nix build .#snek`'s.
+[group('test')]
+test-standalone snek="":
+    {{ if snek == "" { "cargo build -q -p snek" } else { "" } }}
+    quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { quote(snek) } }}
+
 # Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
 [group('test')]
 test-external: toolchain
@@ -105,7 +111,7 @@ test-migrate: toolchain
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 [group('spikes')]
 bootstrap:
-    quest gate --timeout 12h rattle/toolchain.sh --build
+    quest gate --timeout 12h rattle/bootstrap.sh
 
 # Prove the programs we translate with the pinned Rattle, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and each program that uses one and has the MIR of other sources. `--upload` then uploads that MIR.
 [group('core')]

@@ -68,7 +68,7 @@ pub fn committed(folder: &Path) -> Result<Digest> {
     let names: Vec<_> = names.into_iter().collect();
     ensure!(
         text == expected,
-        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 Linux, `just mir` writes them again, and deletes any that is no longer made",
+        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 Linux, `snek prove --write` writes them again, and deletes any that is no longer made",
         folder.display(),
         names.join(", ")
     );
@@ -110,18 +110,18 @@ impl Kind {
         }
     }
 
-    /// The recipe of the `justfile` that makes it.
-    fn recipe(self) -> &'static str {
-        match self {
-            Kind::Mir => "mir",
-            Kind::Lines => "lines",
-        }
-    }
-
     /// What we call it.
     pub fn shown(self) -> &'static str {
         match self {
             Kind::Mir => "MIR",
+            Kind::Lines => "lines",
+        }
+    }
+
+    /// The command that makes it.
+    fn maker(self) -> &'static str {
+        match self {
+            Kind::Mir => "prove --write",
             Kind::Lines => "lines",
         }
     }
@@ -407,11 +407,11 @@ impl Releases<'_> {
         if !lacking.is_empty() {
             let names = lacking.join(" ");
             bail!(
-                "{}no release of {} has the {} of {names}. On x86-64 Linux, `just {} {names}` makes that, and `just upload {names}` uploads it",
+                "{}no release of {} has the {} of {names}. On x86-64 Linux, `snek {} {names}` makes that, and `snek upload {names}` uploads it",
                 errors.concat(),
                 self.repository,
                 mirs.kind.shown(),
-                mirs.kind.recipe(),
+                mirs.kind.maker(),
             );
         }
         Ok(missing.into_keys().collect())
@@ -430,7 +430,7 @@ impl Releases<'_> {
         let lacking = lacking(wanted, |it| there.contains(&kind.asset(it)));
         ensure!(
             lacking.is_empty(),
-            "no release of {} has the {} of {names}, which other hosts need; `just upload {names}` uploads it",
+            "no release of {} has the {} of {names}, which other hosts need; `snek upload {names}` uploads it",
             self.repository,
             kind.shown(),
             names = lacking.join(" ")
@@ -454,7 +454,7 @@ impl Releases<'_> {
                 return Ok(Vec::new());
             }
             if there.is_none() {
-                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content before compression. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
+                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content before compression. `snek fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
                 let words = [
                     "release",
                     "create",

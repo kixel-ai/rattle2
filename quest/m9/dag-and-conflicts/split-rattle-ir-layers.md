@@ -4,7 +4,7 @@
 
 Eliminate `rattle-ir`'s 76-crate / 18-gate rebuild fan-out by splitting [`rattle-ir`](/rattle-ir) into three cycle-free workspace crates — `rattle-ir` (core MIR package, syntax, types, layout, arms, join, marks, and surface/written helpers), `rattle-typed` (`typed/*` pointer/flow analysis used only by `mir2js` and `mir2wasmgc`), and `rattle-lower` (`mono/*`, `export`, `binding`, and `lines` used by `mir2llvm`, `mir2js`, `snek-ffi`, and `snek`, with zero dependency on `rattle-typed`) — and scoping [`quest.toml`](/quest.toml) paths per crate so edits to web typed-memory analysis or lowering/ABI stop recompiling `mir2rs` (`-O3`) and all 57 `generated/*` build scripts.
 
-Non-goals: changing any lowered IR, `ExportSchema`, `MonoProgram`, or `typed` semantics; migrating `mir2rs` onto `rattle-lower` (owned by [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)); or altering `rattle-ir/fixtures` (owned by [`fixtures-drop-syn`](/quest/m9/dep-trim/fixtures-drop-syn.md)).
+Non-goals: changing any lowered IR, `ExportSchema`, `MonoProgram`, or `typed` semantics; migrating `mir2rs` onto `rattle-lower` (owned by [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)); or altering `rattle-ir/fixtures` (owned by `fixtures-drop-syn`).
 
 ## Plan
 

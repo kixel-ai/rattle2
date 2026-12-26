@@ -163,7 +163,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = "cargo test -p mir2rs -p rattle-ir -p record -p snek"
+run = "cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p record -p snek"
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]

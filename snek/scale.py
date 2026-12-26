@@ -64,6 +64,8 @@ def main():
             (root / folder).mkdir()
         shared = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         (root / "cache/rattle2").symlink_to(shared / "rattle2")
+        (root / "cache/snek").mkdir()
+        (root / "cache/snek/runners").symlink_to(shared / "snek/runners")
         (root / "bin/bwrap").write_text(BWRAP)
         (root / "bin/bwrap").chmod(0o755)
         environment = os.environ | {

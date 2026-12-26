@@ -123,7 +123,7 @@ pub(crate) fn install(pins: &Pins) -> Result<()> {
         toolchain::fetch(&own)?;
     }
     let exe = std::env::current_exe()?;
-    let run = |name: &std::ffi::OsStr, words: &[&str]| {
+    let command = |name: &std::ffi::OsStr| {
         let mut command = Command::new(name);
         // A hook may have inherited the caller's repository.
         for (name, _) in std::env::vars_os() {
@@ -131,18 +131,25 @@ pub(crate) fn install(pins: &Pins) -> Result<()> {
                 command.env_remove(name);
             }
         }
-        output(
-            command
-                .current_dir(root)
-                .args(words)
-                .env_remove("CARGO_MANIFEST_DIR")
-                .env("SNEK_BIN", &exe)
-                .env("SNEK_RUNNER", "rust"),
-        )
+        command
+            .current_dir(root)
+            .env_remove("CARGO_MANIFEST_DIR")
+            .env("SNEK_BIN", &exe)
+            .env("SNEK_RUNNER", "rust");
+        command
     };
-    run("git".as_ref(), &["init", "-q"])?;
-    run(exe.as_os_str(), &["prove", "snek_runner"])
-        .context("couldn't prove the bundled snek_runner")?;
+    output(command("git".as_ref()).args(["init", "-q"]))?;
+    let proof = command(exe.as_os_str())
+        .args(["prove", "snek_runner"])
+        .output()
+        .context("couldn't start the Rust bootstrap")?;
+    // The goals are on stdout. The private checkout and its logs go away when this returns.
+    ensure!(
+        proof.status.success(),
+        "couldn't prove the bundled snek_runner. Set SNEK_RUNNER=rust to skip the bootstrap while editing it.\n{}{}",
+        String::from_utf8_lossy(&proof.stderr),
+        String::from_utf8_lossy(&proof.stdout)
+    );
 
     let program = root.join(".tmp/proofs/snek_runner");
     let hints = states(pins)?;

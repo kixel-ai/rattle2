@@ -172,7 +172,7 @@ fn pins(live: &[Lease]) -> Result<BTreeSet<Digest>> {
 }
 
 /// The files of a folder that are named by a hash. Others aren't ours to delete.
-fn files(folder: &Path, suffix: &str) -> Result<Vec<(Digest, fs::Metadata)>> {
+pub(super) fn files(folder: &Path, suffix: &str) -> Result<Vec<(Digest, fs::Metadata)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;

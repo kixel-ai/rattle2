@@ -10,9 +10,13 @@
 //!   with no alias in it.
 //! - `targets` has what the `targets` attribute of each crate names.
 //!
+//! - `metadata` may be left out, and is the one place whose keys this doesn't know and ignores. It is only for diagnostics, such as
+//!   where an item is in the source. Nothing that a proof or a safe caller relies on may be there, since an older reader misses it:
+//!   any change to `program`, `interface` or `targets` needs another [`SCHEMA_VERSION`].
+//!
 //! `mirtext program` writes one that only has the `program` and its version.
 //!
-//! No field has a default. A function whose body has a construct that [`crate::syntax`] lacks is refused only if a translation
+//! No other field has a default. A function whose body has a construct that [`crate::syntax`] lacks is refused only if a translation
 //! reaches it, and anything else that isn't as this says fails here.
 
 mod decode;
@@ -22,6 +26,7 @@ pub(crate) mod wire;
 use crate::interface::Interface;
 use crate::syntax::Program;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, String>;
@@ -81,7 +86,12 @@ struct Whole<'a> {
     program: Vec<wire::Item<'a>>,
     interface: Interface,
     targets: BTreeMap<String, Vec<String>>,
+    #[serde(default, rename = "metadata")]
+    _metadata: Metadata,
 }
+
+/// What only helps a reader of diagnostics, by names that this needn't know. No safety may rest on it.
+type Metadata = BTreeMap<String, IgnoredAny>;
 
 /// This leaves the other parts of a package unread.
 #[derive(Deserialize)]

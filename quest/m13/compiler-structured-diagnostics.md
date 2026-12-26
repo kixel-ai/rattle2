@@ -4,7 +4,7 @@
 
 Once `mir2rs` migrates onto `rattle-ir`'s shared middle-end, replace `rattle_ir::types::Result<T> = Result<T, String>` with a structured `rattle_ir::Diagnostic` type and `Diagnostics` multi-error sink across `rattle-ir` and all MIR backends so lowering, type, vector, intrinsic, and ABI failures report function path, MIR statement index (plus `.rt` `file:line` where a crate has `lines.sha256` / `Lines`), concrete expected vs actual types (never leaked Rust `Debug` representations), and every error in a crate in one run.
 
-Non-goals: generating `lines.sha256` for crates that lack it, changing Rattle's own proof diagnostics (owned by [`snek-proof-and-ledger-diagnostics.md`](/quest/m9/velocity/snek-proof-and-ledger-diagnostics.md)), changing `mir2llvm-tv`'s SMT verdict format (owned by [`mir2llvm-tv-diagnostics.md`](/quest/m12/mir2llvm-tv-diagnostics.md)), or rewriting `mir2rs`'s monomorphizer (owned by [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)).
+Non-goals: generating `lines.sha256` for crates that lack it, changing Rattle's own proof diagnostics (owned by [`snek-proof-and-ledger-diagnostics.md`](/quest/m9/velocity/snek-proof-and-ledger-diagnostics.md)), changing `mir2llvm-tv`'s SMT verdict format, or rewriting `mir2rs`'s monomorphizer (owned by [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)).
 
 ## Plan
 

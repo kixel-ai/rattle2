@@ -551,7 +551,7 @@ pub fn shipped(
     };
     let mut modules = vec![
         library::module(&own, &foreign.binding, options)?,
-        super::translate(include_str!("../wide.mir"), &request, options)?,
+        super::module(include_str!("../wide.mir"), &request, options)?,
     ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
@@ -562,7 +562,7 @@ pub fn shipped(
             ..Request::default()
         };
         let text = include_str!("../local.mir");
-        modules.push(super::translate(text, &request, options)?);
+        modules.push(super::module(text, &request, options)?);
         exports.insert("local_next".into());
     }
     let library = Library {

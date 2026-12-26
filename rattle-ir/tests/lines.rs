@@ -145,7 +145,7 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
     );
     refused("is damaged");
     std::fs::remove_file(folder.join(format!("{hash}.lines"))).expect("it is ours");
-    refused("just fetch");
+    refused("snek fetch");
 
     for (from, to) in [("9 -*2", "9 x"), ("6 self", "x self"), ("fn slab", "slab")] {
         assert!(text.contains(from), "{from}");

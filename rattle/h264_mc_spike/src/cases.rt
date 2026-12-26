@@ -1,7 +1,7 @@
 //! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/h264_mc_spike` compile this same
 //! file as Rust, against the translation, so it has to mean the same in both languages.
 
-use crate::{Block, Write, chroma, luma, scalar_chroma, scalar_luma};
+use crate::{Block, Write, chroma, chroma_pair, luma, scalar_chroma, scalar_luma};
 
 #[derive(Clone, Copy)]
 struct Hash(u64);
@@ -48,5 +48,11 @@ pub fn motion_cases(bytes: &[u8]) -> u64 {
     let mut d = dst.to_vec();
     let wrote = scalar_chroma(&mut d, src, block, across, down, write);
     hash.all(wrote, &d);
+    // The other plane is the same samples, from another place.
+    let (mut cb, mut cr) = (dst.to_vec(), dst.to_vec());
+    let other = if src.is_empty() { src } else { &src[1..] };
+    let wrote = chroma_pair(&mut cb, &mut cr, src, other, block, across, down, write);
+    hash.all(wrote, &cb);
+    hash.all(wrote, &cr);
     hash.0
 }

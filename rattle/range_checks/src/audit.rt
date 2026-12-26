@@ -53,6 +53,11 @@ struct Stop {
     was_finished: bool,
 }
 
+/// The most patient one says for how long it waited, and none waits still.
+fn is_most_patient(ranges: &[Asked], max_age: Duration) -> bool {
+    ranges.iter().all(|it| it.max_age().is_some()) && ranges.iter().map(|it| it.max_age()).max() == Some(Some(max_age))
+}
+
 /// All that a peer asked for, all that the publisher did, and all that the peer was told. Each number that a call fails with is
 /// a rule that was broken.
 #[derive(Clone, Drop)]
@@ -67,6 +72,8 @@ pub struct Audit {
     /// Those that a GROUP_END covers.
     covered: BTreeSet<u64>,
     named: BTreeSet<u64>,
+    /// Those of them that were said never to come.
+    passed_over: BTreeSet<u64>,
     /// Those whose streams were cut, so that a name has to follow.
     owed: BTreeSet<u64>,
     now: u64,
@@ -96,6 +103,7 @@ impl Audit {
             open: BTreeMap::new(),
             covered: BTreeSet::new(),
             named: BTreeSet::new(),
+            passed_over: BTreeSet::new(),
             owed: BTreeSet::new(),
             now: 0,
             next: 0,
@@ -297,6 +305,11 @@ impl Audit {
         }
     }
 
+    /// Whether this key is in the time of a group that ended after it, so that none starts there.
+    fn is_inside(&self, key: u64) -> bool {
+        self.owner(key) != key
+    }
+
     /// How far the newest frame is past what a group can still give, if a later group has a frame.
     fn behind(&self, key: u64) -> Option<u64> {
         let has_time = |it: &Shown| !it.is_lost && it.frames > 0;
@@ -326,7 +339,7 @@ impl Audit {
 
     /// Whether none comes at this key any more.
     fn is_gone(&self, key: u64) -> bool {
-        self.skipped.contains(&key) || self.shown.contains_key(&key) && !self.is_here(key)
+        self.skipped.contains(&key) || self.is_inside(key) || self.shown.contains_key(&key) && !self.is_here(key)
     }
 
     // ---- What the peer hears on the subscription's stream
@@ -392,14 +405,15 @@ impl Audit {
                 if start < low && !self.is_lossy || start >= end {
                     return Err(7);
                 }
-                // An empty track starts with whatever comes first.
-                if start >= self.next && !(self.next == 0 && start == 0) {
+                // An empty track starts with whatever comes first, and a range in the time of the newest group behind that.
+                let is_behind = low < start && self.is_inside(low) && (low..start).all(|key| self.is_gone(key));
+                if start >= self.next && !(self.next == 0 && start == 0) && !is_behind {
                     return Err(8);
                 }
                 start
             }
             None => {
-                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key) || self.owner(key) != key);
+                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key));
                 if !is_settled && low < end {
                     return Err(9);
                 }
@@ -411,8 +425,13 @@ impl Audit {
         if has_other && !self.is_lossy {
             return Err(10);
         }
+        let from = match it.low() {
+            Some(low) if low < end && self.is_inside(low) => Some(low),
+            _ => msg.start,
+        };
         if let Some(it) = self.asked.get_mut(id) {
             it.answer = Some(msg.start);
+            it.from = from;
         }
         self.has_started = true;
         self.restop();
@@ -464,6 +483,9 @@ impl Audit {
             if !self.named.insert(key) || !is_skip && self.covered.contains(&key) {
                 return Err(32);
             }
+            if is_skip {
+                self.passed_over.insert(key);
+            }
             if self.sent.contains_key(&key) {
                 if !self.owed.remove(&key) {
                     return Err(33);
@@ -476,18 +498,20 @@ impl Audit {
                 continue;
             }
             let owner = if owner >= groups.start { owner } else { key };
-            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key) || it.covers(owner)).cloned().collect();
+            // The reason is then the group's, so the ranges that have it judge that, and not others that only have some of its time.
+            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(owner)).cloned().collect();
             if theirs.is_empty() {
                 return Err(34);
             }
             let is_kept = !self.late.contains(&key);
             let is_right = match why {
-                Why::Skip => self.skipped.contains(&key),
+                Why::Skip => self.skipped.contains(&key) || self.is_inside(key),
                 Why::Drop => self.is_lossy || !is_kept || !self.is_here(key) && (self.shown.contains_key(&key) || owner != key || self.is_over && !self.skipped.contains(&key)),
                 Why::Old(max_age) => {
-                    // The most patient one says for how long it waited, and none waits still.
-                    let most = theirs.iter().map(|it| it.max_age()).max();
-                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key))) && theirs.iter().all(|it| it.max_age().is_some()) && most == Some(Some(max_age))
+                    // A publisher that forgot the group before a range's START may not know that the range has these keys.
+                    let sure: Vec<Asked> = theirs.iter().filter(|it| matches!(it.answer.flatten(), Some(start) if start <= owner)).cloned().collect();
+                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key)))
+                        && (is_most_patient(theirs.as_slice(), max_age) || self.is_lossy && is_most_patient(sure.as_slice(), max_age))
                 }
             };
             if !is_right {
@@ -633,8 +657,8 @@ impl Audit {
             _ => return Err(62),
         }
         'keys: for key in key.saturating_add(1)..end.min(self.next.saturating_add(1000)) {
-            // One that was lost before may be in there.
-            let is_named = self.named.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
+            // One that was lost before may be in there, and so may those that another range heard of before this group was wanted.
+            let is_named = self.named.contains(&key) && !self.passed_over.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
             if self.is_here(key) || is_named || !self.covered.insert(key) {
                 return Err(63);
             }
@@ -713,7 +737,8 @@ impl Audit {
                 return Err(82);
             }
         }
-        'gone: for key in 0..self.next {
+        let reach = self.shown.values().filter_map(|it| if it.is_lost { None } else { it.end }).max().unwrap_or(0);
+        'gone: for key in 0..self.next.max(reach) {
             let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
             if !is_told && self.is_gone(key) && !self.is_undecided(key) && self.asked.iter().any(|it| it.covers(key)) {
                 return Err(86);
@@ -745,7 +770,8 @@ impl Audit {
                 None if self.next == 0 => return Err(83),
                 _ => 0,
             };
-            if (low..it.end().min(self.next)).any(|key| self.is_here(key)) {
+            let is_inside = matches!(it.low(), Some(low) if low < it.end() && self.is_inside(low));
+            if is_inside || (low..it.end().min(self.next)).any(|key| self.is_here(key)) {
                 return Err(84);
             }
         }
@@ -768,8 +794,9 @@ impl Audit {
                 continue;
             }
             let Some(answer) = it.answer else { return Err(92) };
-            let Some(start) = answer else { continue };
-            'keys: for key in start..it.end().min(self.next) {
+            // A publisher that forgot the group before it can't tell that it is in there.
+            let Some(from) = (if self.is_lossy { answer } else { it.from }) else { continue };
+            'keys: for key in from..it.end().min(self.next) {
                 if !self.sent.contains_key(&key) && !self.covered.contains(&key) && !self.named.contains(&key) {
                     return Err(93);
                 }

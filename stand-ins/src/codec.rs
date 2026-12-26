@@ -16,11 +16,16 @@ pub fn mask(key: [u8; 4], bytes: &mut [u8]) {
 
 /// Writes two digits for each byte, and gives how many. If they don't fit it writes nothing, and gives how many do.
 pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize> {
-    let digits: String = bytes.iter().map(|it| format!("{it:02x}")).collect();
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let room = out.len() / 2;
-    let place = out.get_mut(..digits.len()).ok_or(room)?;
-    place.copy_from_slice(digits.as_bytes());
-    Ok(digits.len())
+    if bytes.len() > room {
+        return Err(room);
+    }
+    for (it, [high, low]) in bytes.iter().zip(out.as_chunks_mut().0) {
+        *high = DIGITS[usize::from(it >> 4)];
+        *low = DIGITS[usize::from(it & 15)];
+    }
+    Ok(bytes.len() * 2)
 }
 
 /// Where the byte is first.

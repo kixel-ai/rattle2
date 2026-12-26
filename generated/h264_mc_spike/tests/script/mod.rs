@@ -5,6 +5,8 @@ use h264_mc_spike::{Block, Write};
 /// How far apart the rows of the source start: a picture of 16 by 16, and 32 more samples on each side.
 pub const STRIDE: usize = 80;
 
+type Kernel = fn(&mut [u8], &[u8], Block, u8, u8, Write) -> bool;
+
 pub struct Case {
     pub is_chroma: bool,
     /// The block's place in the picture.
@@ -71,7 +73,12 @@ impl Case {
         (self.y + 32) * STRIDE + self.x + 32
     }
 
-    /// What ours writes, with vectors and without.
+    /// The source of the second plane of chroma, which has each sample one to the right.
+    pub fn other(&self) -> &[u8] {
+        &self.src[1..]
+    }
+
+    /// What ours writes, with vectors and without. For chroma, that is both planes, one by one and at once.
     pub fn ours(&self) -> Vec<u8> {
         let block = Block {
             dst_stride: self.dst_stride,
@@ -84,29 +91,40 @@ impl Case {
             width: self.width,
             height: self.height,
         };
-        let kernels = if self.is_chroma {
-            [h264_mc_spike::chroma, h264_mc_spike::scalar_chroma]
-        } else {
-            [h264_mc_spike::luma, h264_mc_spike::scalar_luma]
-        };
-        let [ours, scalar] = kernels.map(|kernel| {
-            let mut dst = self.dst.clone();
-            let write = if self.average {
+        let write = || {
+            if self.average {
                 Write::Average
             } else {
                 Write::Put
-            };
-            assert!(kernel(
-                &mut dst,
-                &self.src,
-                block,
-                self.across,
-                self.down,
-                write
-            ));
-            dst
-        });
-        assert_eq!(ours, scalar);
-        ours
+            }
+        };
+        let (across, down) = (self.across, self.down);
+        let by = |kernels: [Kernel; 2], src: &[u8]| {
+            let [ours, scalar] = kernels.map(|kernel| {
+                let mut dst = self.dst.clone();
+                assert!(kernel(&mut dst, src, block, across, down, write()));
+                dst
+            });
+            assert_eq!(ours, scalar);
+            ours
+        };
+        if !self.is_chroma {
+            return by([h264_mc_spike::luma, h264_mc_spike::scalar_luma], &self.src);
+        }
+        let kernels: [Kernel; 2] = [h264_mc_spike::chroma, h264_mc_spike::scalar_chroma];
+        let planes = [&self.src[..], self.other()].map(|src| by(kernels, src));
+        let (mut cb, mut cr) = (self.dst.clone(), self.dst.clone());
+        assert!(h264_mc_spike::chroma_pair(
+            &mut cb,
+            &mut cr,
+            &self.src,
+            self.other(),
+            block,
+            across,
+            down,
+            write()
+        ));
+        assert_eq!([&cb, &cr], [&planes[0], &planes[1]]);
+        planes.concat()
     }
 }

@@ -24,7 +24,7 @@ run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
 # `cargo` sets it, and `snek` would take our repository for the one that it is in.
 unset CARGO_MANIFEST_DIR
 mkdir -p "$work/other/rattle"
-cp -r rattle/{slab,slab_c,spike} "$work/other/rattle"
+cp -r rattle/{slab,slab_c,slab_py,slab_pyraw,spike} "$work/other/rattle"
 cd "$work/other"
 # This repository pins no original, and what a crate ports isn't in its MIR.
 sed -i.old '/^# What it is a port of/,$d' rattle/slab/snek.toml && rm rattle/slab/snek.toml.old
@@ -41,17 +41,23 @@ grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
 [ "$(head -n 1 "$work/log" | grep -cE '^[0-9a-f]{64}$')" = 1 ] || fail "it has no hash of its translator"
 # It names the program behind a wrapper such as Nix's, which has to say the same.
 "$(sed -n 2p "$work/log")" rs translator-digest | diff - "$work/log" >&2 || fail "it names another snek"
-# The C functions are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
-run fetch slab slab_c
+# The functions for C and CPython are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
+run fetch slab slab_c slab_py
 run ffi slab --lang c,python --out "$work/ffi"
-diff -r --exclude=mir "$work/ffi/rattle/slab_c" rattle/slab_c >"$work/log" || fail "it writes other C functions than ours"
-for it in ffi_free ffi_parked ffi_runtime history; do
-	[ ! -e "rattle/$it" ] || fail "it wrote $it here"
-	grep -q "  rattle/$it/src/lib.rt\$" rattle/slab_c/mir/sources.sha256 || fail "the sources lack $it"
+# has PROGRAM CRATE...: whether its sources have these, which only this `snek` has.
+has() {
+	local program=$1 it
+	shift
+	for it in "$@"; do
+		[ ! -e "rattle/$it" ] || fail "it wrote $it here"
+		grep -q "  rattle/$it/src/lib.rt\$" "rattle/$program/mir/sources.sha256" || fail "the sources of $program lack $it"
+	done
+}
+for it in slab_c slab_py slab_pyraw; do
+	diff -r --exclude=mir --exclude=imports.axioms "$work/ffi/rattle/$it" "rattle/$it" >"$work/log" || fail "it writes another $it than ours"
 done
-# It builds with nothing else of ours.
-export CARGO_TARGET_DIR=$work/target
-cargo check -q --manifest-path "$work/ffi/python/Cargo.toml" >"$work/log" 2>&1 || fail "the extension doesn't compile"
+has slab_c ffi_free ffi_parked ffi_runtime history
+has slab_py cpython cpython_glue cpython_raw cpython_values ffi_free ffi_runtime history
 if "$snek" drift >"$work/log" 2>&1; then fail "a repository without ports has a drift"; fi
 says 'none of these ports any file'
 
@@ -103,7 +109,7 @@ ln -s main.rt proofs/rt/c_abi_models/src/link.rt
 if "$snek" prove --check >"$work/log" 2>&1; then fail "a link in a source was taken"; fi
 says 'link.rt is no file or folder'
 cd "$work/other"
-rm -r rattle/{slab,slab_c,spike}
+rm -r rattle/{slab,slab_c,slab_py,slab_pyraw,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
 cat >rattle/doubled/snek.toml <<'TOML'

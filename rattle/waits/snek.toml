@@ -1,6 +1,6 @@
 # What safe Rust can call. Only `snek-ffi/python/test.py` does, through Python.
 [rs]
-targets = ["host"]
+targets = []
 exports = [
   "waits::gate::live",
   "waits::gate::ticket",

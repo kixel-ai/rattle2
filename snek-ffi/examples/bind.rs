@@ -1,14 +1,28 @@
-//! `bind FOLDER LANGUAGE OUT`: writes the binding of a library as `snek ffi` does. FOLDER is a crate's own in `rattle/`, of which `boundary` is without what the language refuses. Go's package goes to `go/NAME` in OUT.
+//! `bind FOLDER LANGUAGE OUT`: writes the binding of a library as `snek ffi` does. FOLDER is a crate's own in `rattle/`, of which
+//! `boundary` is without what the language refuses, or that of a C library written by hand, whose `Api` is in its `api.json`. Go's package goes to `go/NAME` in OUT.
 
 #[path = "../replay/by_language.rs"]
 mod by_language;
 
-use snek_ffi::{Caller, go, read};
+use snek_ffi::{Caller, Library, go, read};
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
 type Error = Box<dyn std::error::Error>;
+
+fn library(folder: &Path) -> Result<Library, Error> {
+    if folder.starts_with("rattle") {
+        return Ok(read(folder, Caller::C)?);
+    }
+    let name = folder.file_name().and_then(|it| it.to_str());
+    Ok(Library {
+        may_panic: false,
+        name: name.ok_or("a folder has a name")?.into(),
+        api: serde_json::from_str(&fs::read_to_string(folder.join("api.json"))?)?,
+        sources: Default::default(),
+    })
+}
 
 fn write() -> Result<(), Error> {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -16,7 +30,7 @@ fn write() -> Result<(), Error> {
         return Err("bind FOLDER LANGUAGE OUT".into());
     };
     let folder = Path::new(folder);
-    let library = read(folder, Caller::C)?;
+    let library = library(folder)?;
     let left_out = match folder.ends_with("boundary") {
         true => by_language::refused_by(language),
         false => &[],

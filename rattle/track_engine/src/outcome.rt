@@ -62,7 +62,8 @@ impl Engine {
         self.tracks.get(track)?.holes.next(key)
     }
 
-    /// How often it changed which keys have no group for good, or a group came after a later one.
+    /// How often it changed which keys have no group for good, a group ended behind more keys than its own, or one came after a
+    /// later one.
     #[inline]
     #[total]
     pub fn changes(&self, track: Id) -> u64 {

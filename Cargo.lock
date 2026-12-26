@@ -1221,7 +1221,6 @@ name = "rattle-fixtures"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
- "syn 3.0.10",
 ]
 
 [[package]]

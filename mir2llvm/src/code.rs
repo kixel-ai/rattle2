@@ -3,7 +3,7 @@
 //!
 //! LLVM has one operator for a number and for a vector, so a [`Scalar`] here may be either.
 
-use crate::debug::Node;
+use crate::debug::{Node, Scope};
 use crate::{Facts, Options};
 use rattle_ir::mono::TypeTable;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
@@ -171,12 +171,18 @@ impl Scalar {
 /// A function's instructions so far.
 pub struct Code<'o> {
     pub options: &'o Options,
+    /// Each `alloca`. They go first in the entry block, so that LLVM makes room for each only once.
+    allocas: String,
     pub text: String,
     next: usize,
     /// The label of the block that the next instruction goes to.
     pub block: String,
-    /// Where the next instruction is written, if someone asked for that.
+    /// The function for debuggers, if someone asked for that.
+    pub scope: Option<Scope<'o>>,
+    /// Where the next instruction is written. There is one for each if there is a scope.
     pub place: Option<Node>,
+    /// Whether LLVM may call a function of [`WIDE`](crate::WIDE) for an instruction.
+    pub needs_wide: bool,
 }
 
 fn no_rule<T>(what: &str, op: impl std::fmt::Debug, scalar: Scalar) -> Result<T> {
@@ -187,14 +193,29 @@ fn no_rule<T>(what: &str, op: impl std::fmt::Debug, scalar: Scalar) -> Result<T>
 }
 
 impl<'o> Code<'o> {
-    pub fn new(options: &'o Options) -> Self {
+    /// What has no place of its own gets that of the scope, which is in no line.
+    pub fn new(options: &'o Options, scope: Option<Scope<'o>>) -> Self {
         Code {
             options,
+            allocas: String::new(),
             text: String::new(),
             next: 0,
             block: "entry".into(),
-            place: None,
+            scope,
+            place: scope.map(|it| it.nowhere),
+            needs_wide: false,
         }
+    }
+
+    /// The function's whole definition, after its head and up to its last brace.
+    pub fn body(&self) -> String {
+        let debug = self.scope.map(|it| format!("!dbg !{} ", it.node));
+        format!(
+            "{}{{\nentry:\n{}{}}}\n",
+            debug.unwrap_or_default(),
+            self.allocas,
+            self.text
+        )
     }
 
     fn ends_line(&mut self) {
@@ -216,6 +237,18 @@ impl<'o> Code<'o> {
     pub fn line(&mut self, text: Arguments) {
         let _ = write!(self.text, "  {text}");
         self.ends_line();
+    }
+
+    /// What only debuggers read, which is written nowhere.
+    pub fn record(&mut self, text: Arguments) {
+        let _ = writeln!(self.text, "  {text}");
+    }
+
+    /// New memory of the function's own, whose address this gives. It is a part of the function's head, so it is written nowhere.
+    pub fn alloca(&mut self, what: &str, align: u64) -> String {
+        let number = self.number();
+        let _ = writeln!(self.allocas, "  %v{number} = alloca {what}, align {align}");
+        format!("%v{number}")
     }
 
     /// An instruction with a result, whose name this gives.
@@ -427,6 +460,7 @@ impl<'o> Code<'o> {
     /// `exact`: a strict division may have a remainder.
     fn division(&mut self, is_rem: bool, mode: Mode, scalar: Scalar, a: &str, b: &str) -> String {
         let ty = scalar.text();
+        self.calls_wide(scalar);
         self.assume(
             self.facts().values,
             scalar,
@@ -810,6 +844,11 @@ impl<'o> Code<'o> {
         }
     }
 
+    /// Notes that LLVM has no instruction for a division, or a cast from or to a float, of this type if it has 128 bits.
+    fn calls_wide(&mut self, scalar: Scalar) {
+        self.needs_wide |= matches!(scalar.kind, Kind::Int { bits: 128, .. });
+    }
+
     pub fn cast(&mut self, kind: Cast, from: Scalar, to: Scalar, a: &str) -> Result<String> {
         let (own, ty) = (from.text(), to.text());
         let wrong = || {
@@ -830,6 +869,7 @@ impl<'o> Code<'o> {
             (Cast::Truncating, Kind::Int { .. }, Kind::Int { .. }) => self.resize(from, to, a),
             // What is left without the fraction has to fit, and LLVM's give poison just where it doesn't.
             (Cast::Exact | Cast::Truncating, Kind::Float(_), Kind::Int { is_signed, .. }) => {
+                self.calls_wide(to);
                 let name = if is_signed { "fptosi" } else { "fptoui" };
                 self.value(format_args!("{name} {own} {a} to {ty}"))
             }
@@ -838,6 +878,7 @@ impl<'o> Code<'o> {
             }
             // LLVM's stop at the ends of the range too, and give 0 for a NaN.
             (Cast::Saturating, Kind::Float(_), Kind::Int { is_signed, .. }) => {
+                self.calls_wide(to);
                 let name = if is_signed { "fptosi" } else { "fptoui" };
                 self.value(format_args!(
                     "call {ty} @llvm.{name}.sat.{}.{}({own} {a})",
@@ -847,6 +888,7 @@ impl<'o> Code<'o> {
             }
             // To the nearest, and to an even one if two are.
             (Cast::Exact | Cast::Rounding, Kind::Int { is_signed, .. }, Kind::Float(_)) => {
+                self.calls_wide(from);
                 let name = if is_signed { "sitofp" } else { "uitofp" };
                 self.value(format_args!("{name} {own} {a} to {ty}"))
             }

@@ -85,8 +85,10 @@ pub(crate) fn place(engine: &Engine, track: Id, scale: Option<Timescale>, span: 
         From::Live(min) => engine.joins_at(track, ticks(Some(min))),
     };
     let Some(from) = from else { return if is_over { Start::Nowhere } else { Start::Wait } };
+    // No group starts before the end of the one that has this time, so the range starts there, also if nothing came yet after it.
+    let is_inside = engine.span_over(track, from).is_some();
     // Most of those that wait are ahead of the track.
-    if from >= next && !is_over && from < span.end() && engine.hole(track, from).is_none() {
+    if from >= next && !is_over && !is_inside && from < span.end() && engine.hole(track, from).is_none() {
         return Start::Wait;
     }
     let at = skip(engine, track, from, span.end());
@@ -96,6 +98,8 @@ pub(crate) fn place(engine: &Engine, track: Id, scale: Option<Timescale>, span: 
         Start::At(at)
     } else if is_over {
         Start::Nowhere
+    } else if is_inside {
+        Start::At(at)
     } else {
         Start::Wait
     }

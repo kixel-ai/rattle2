@@ -1,6 +1,7 @@
 //! What Rust gives, by `mir2rs`, for random inputs of functions in MIR of our own. `mir2wasmgc`'s tests have it too.
 
-use super::{succeeds, write};
+use super::engines::succeeds;
+use super::write;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;

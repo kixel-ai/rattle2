@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
@@ -472,5 +473,63 @@ for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm
 	# shellcheck disable=SC2086 # They are words.
 	if "$snek" $words >"$work/log" 2>&1; then fail "snek $words passed"; fi
 done
+
+# The C functions of a crate are proven too, whichever of the runtime's types they use: Rattle asks for a proof of those, and refuses
+# one of any other.
+cp -r "$here"/rattle/{ffi_runtime,history} rattle/
+goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/proofs/Invariants.antt" 2>/dev/null | paste -sd' '; }
+exported() {
+	mkdir -p "rattle/$1"/{src,proofs}
+	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
+	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
+	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
+}
+exported ffi_plain '"ffi_plain::double"' <<'RATTLE'
+pub fn double(x: u32) -> u64 { x as u64 * 2 }
+RATTLE
+exported ffi_handle '"ffi_handle::impl-Counter::new", "ffi_handle::impl-Counter::set"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+impl Counter {
+    pub fn new(count: u32) -> Counter { Counter { count } }
+    pub fn set(&mut self, count: u32) { self.count = count; }
+}
+RATTLE
+exported ffi_part '"ffi_part::impl-Pair::new", "ffi_part::impl-Pair::first"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+#[derive(Drop)]
+pub struct Pair { one: Counter }
+impl Pair {
+    pub fn new(count: u32) -> Pair { Pair { one: Counter { count } } }
+    pub fn first(&mut self) -> &Counter { &self.one }
+}
+RATTLE
+exported ffi_text '"ffi_text::size"' <<'RATTLE'
+pub fn size(text: &str) -> usize { text.len() }
+RATTLE
+exported ffi_bytes '"ffi_bytes::size"' <<'RATTLE'
+pub fn size(bytes: &[u8]) -> usize { bytes.len() }
+RATTLE
+crates=(ffi_plain ffi_handle ffi_part ffi_text ffi_bytes)
+"$snek" prove --write "${crates[@]}" >"$work/log" 2>&1 || fail "the crates to write C functions for"
+for crate in "${crates[@]}"; do
+	"$snek" ffi "$crate" --lang c >"$work/log" 2>&1 || fail "the C functions of $crate"
+done
+# What an earlier run wrote for more functions goes, unless it is someone's own.
+stale=rattle/ffi_plain_c/proofs/Invariants.antt
+echo '-- By hand.' >"$stale"
+if "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1; then fail "a proof by hand was taken for ours"; fi
+[ -e "$stale" ] || fail "a proof by hand was deleted"
+cp rattle/ffi_bytes_c/proofs/Invariants.antt "$stale"
+"$snek" ffi ffi_plain --lang c >"$work/log" 2>&1 || fail "the C functions of ffi_plain again"
+[ ! -e rattle/ffi_plain_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for plain values"
+[ ! -e rattle/ffi_handle_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for a handle alone"
+[ "$(goals ffi_part)" = cross-Packed ] || fail "ffi_part has the proofs of $(goals ffi_part)"
+[ "$(goals ffi_text)" = 'cross-Single object-Shared' ] || fail "ffi_text has the proofs of $(goals ffi_text)"
+[ "$(goals ffi_bytes)" = 'cross-Packed cross-Single object-Shared' ] || fail "ffi_bytes has the proofs of $(goals ffi_bytes)"
+"$snek" prove "${crates[@]/%/_c}" >"$work/log" 2>&1 || fail "the C functions"
+for crate in "${crates[@]}"; do says "rattle/${crate}_c: proven"; done
 
 echo "snek passes"

@@ -1,0 +1,114 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f74_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f75_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_TrackInfo(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.__eq__() argument 'self'")?;
+    let a0 = take_wire_TrackInfo(python, o0, "wire_TrackInfo.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f76_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f76_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f76_hash_of(python, this))
+}
+
+pub fn f77_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4] = arguments(python, "wire_TrackInfo.from_fields", &["refresh", "priority", "max_age", "timescale", "compression"], given, names)?;
+    let a0 = take_wire_Refresh(python, o0, "wire_TrackInfo.from_fields() argument 'refresh'")?;
+    let a1 = take_i8(python, o1, "wire_TrackInfo.from_fields() argument 'priority'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "wire_TrackInfo.from_fields() argument 'max_age'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_u64(python, o3, "wire_TrackInfo.from_fields() argument 'timescale'")?) };
+    let a4 = take_wire_Compression(python, o4, "wire_TrackInfo.from_fields() argument 'compression'")?;
+    let given = {
+        let given = moq_wire::messages::TrackInfo { refresh: a0, priority: a1, max_age: a2, timescale: a3, compression: a4 };
+        given
+    };
+    give_wire_TrackInfo(python, given)
+}
+
+pub fn f78_get_refresh(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.get_refresh() argument 'self'")?;
+    let given = {
+        let given = own.refresh.clone();
+        given
+    };
+    give_wire_Refresh(python, given)
+}
+
+pub fn f79_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f80_get_max_age(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.get_max_age() argument 'self'")?;
+    let given = {
+        let given = own.max_age.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f81_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.get_timescale() argument 'self'")?;
+    let given = {
+        let given = own.timescale.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f82_get_compression(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_TrackInfo(python, this, "wire_TrackInfo.get_compression() argument 'self'")?;
+    let given = {
+        let given = own.compression.clone();
+        given
+    };
+    give_wire_Compression(python, given)
+}
+

@@ -1,0 +1,19 @@
+// Written by `snek ffi`. Do not edit.
+
+//! The classes of the process, once an import made them.
+
+use cpython_glue::Cell;
+
+pub static Exporter_: Cell = Cell::new();
+pub static GroupId: Cell = Cell::new();
+pub static TrackId: Cell = Cell::new();
+pub static Frame: Cell = Cell::new();
+pub static CacheRef: Cell = Cell::new();
+pub static Cache: Cell = Cell::new();
+pub static SliceRefRef: Cell = Cell::new();
+pub static SliceRef: Cell = Cell::new();
+pub static StreamSlabRef: Cell = Cell::new();
+pub static StreamSlab: Cell = Cell::new();
+pub static BytesRef: Cell = Cell::new();
+pub static Bytes: Cell = Cell::new();
+pub static BytesMut: Cell = Cell::new();

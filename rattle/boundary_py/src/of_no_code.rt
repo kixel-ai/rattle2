@@ -1,0 +1,89 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f59_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_NoCode(python, this, "NoCode.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f60_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_NoCode(python, this, "NoCode.which() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::values::NoCode::Length { .. } => 0, boundary::values::NoCode::Order { .. } => 1, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::NoCode_Kind_members, given)
+}
+
+pub fn f61_new_length(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "NoCode.new_length", &["value"], given, names)?;
+    let a0 = take_usize(python, o0, "NoCode.new_length() argument 'value'")?;
+    let given = {
+        let given = boundary::values::NoCode::Length { 0: a0 };
+        given
+    };
+    give_NoCode(python, given)
+}
+
+pub fn f62_get_length(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_NoCode(python, this, "NoCode.get_length() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::values::NoCode::Length { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_usize(python, it) }
+}
+
+pub fn f63_new_order(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "NoCode.new_order", &["low", "high"], given, names)?;
+    let a0 = take_u8(python, o0, "NoCode.new_order() argument 'low'")?;
+    let a1 = take_u8(python, o1, "NoCode.new_order() argument 'high'")?;
+    let given = {
+        let given = boundary::values::NoCode::Order { low: a0, high: a1 };
+        given
+    };
+    give_NoCode(python, given)
+}
+
+pub fn f64_get_order_low(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_NoCode(python, this, "NoCode.get_order_low() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::values::NoCode::Order { low: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f65_get_order_high(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_NoCode(python, this, "NoCode.get_order_high() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::values::NoCode::Order { high: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn incomparable_NoCode(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_NoCode(other), operation)
+}
+

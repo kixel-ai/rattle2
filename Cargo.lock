@@ -756,6 +756,7 @@ dependencies = [
  "rattle-fixtures",
  "rattle-ir",
  "rattle-lower",
+ "serde",
  "serde_json",
  "tempfile",
  "toml",
@@ -1273,6 +1274,7 @@ dependencies = [
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
+ "pyo3-ffi",
  "rand",
  "rand_pcg",
  "record",
@@ -1641,6 +1643,7 @@ dependencies = [
 name = "snek-ffi"
 version = "0.0.0"
 dependencies = [
+ "mir2llvm",
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
@@ -1649,18 +1652,6 @@ dependencies = [
  "serde_json",
  "toml",
 ]
-
-[[package]]
-name = "snek-python"
-version = "0.0.0"
-dependencies = [
- "pyo3-ffi",
- "snek-std",
-]
-
-[[package]]
-name = "snek-std"
-version = "0.0.0"
 
 [[package]]
 name = "snek_ledger"
@@ -1932,10 +1923,6 @@ dependencies = [
  "mir2rs",
  "record",
 ]
-
-[[package]]
-name = "waits"
-version = "0.0.0"
 
 [[package]]
 name = "wasi"

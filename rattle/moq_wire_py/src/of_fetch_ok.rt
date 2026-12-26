@@ -1,0 +1,152 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f852_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.__repr__", "FetchOk.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f853_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "FetchOk.from_fields", &["end_of_track", "end_location", "largest", "properties"], given, names)?;
+    let a0 = take_bool(python, o0, "FetchOk.from_fields() argument 'end_of_track'")?;
+    let a1 = take_Location(python, o1, "FetchOk.from_fields() argument 'end_location'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_Location(python, o2, "FetchOk.from_fields() argument 'largest'")?) };
+    let a3 = taken_DraftProperties(python, o3, "FetchOk.from_fields", "FetchOk.from_fields() argument 'properties'")?;
+    let given = {
+        let a3 = a3.into_value();
+        let given = moq_wire::drafts::FetchOk { end_of_track: a0, end_location: a1, largest: a2, properties: a3 };
+        given
+    };
+    give_FetchOk(python, given)
+}
+
+pub fn f854_get_end_of_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.get_end_of_track", "FetchOk.get_end_of_track() argument 'self'")?;
+    let given = {
+        let given = own.get().end_of_track.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f855_get_end_location(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.get_end_location", "FetchOk.get_end_location() argument 'self'")?;
+    let given = {
+        let given = own.get().end_location.clone();
+        own.end();
+        given
+    };
+    give_Location(python, given)
+}
+
+pub fn f856_get_largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.get_largest", "FetchOk.get_largest() argument 'self'")?;
+    let given = {
+        let given = own.get().largest.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }
+}
+
+pub fn f857_get_properties(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.get_properties", "FetchOk.get_properties() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.properties));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "FetchOk.get_properties", Status::Outlived));
+    };
+    give_DraftPropertiesRef(python, given, keeper(python, this))
+}
+
+pub fn f858_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchOk(python, this, "FetchOk.into_fields", "FetchOk.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::FetchOk { end_of_track: f0, end_location: f1, largest: f2, properties: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, give_bool(python, r0))?; let it = put(python, it, 1, give_Location(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) })?; let it = put(python, it, 3, give_DraftProperties(python, r3))?; Ok(it) }
+}
+
+pub fn f859_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchOk(python, this, "FetchOk.clone", "FetchOk.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_FetchOk(python, given)
+}
+
+pub fn f860_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_FetchOk(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_FetchOk(python, this, "FetchOk.__eq__", "FetchOk.__eq__() argument 'self'")?;
+    let a0 = match read_FetchOk(python, o0, "FetchOk.__eq__", "FetchOk.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f861_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_FetchOk(python, this, "FetchOk.__hash__", "FetchOk.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f861_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f861_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_FetchOk(python, this, "FetchOk.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "FetchOk.free", status)),
+    }
+    give_unit(python, ())
+}
+

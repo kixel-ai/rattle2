@@ -1,0 +1,306 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f9_advance(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.advance", &["tick"], given, names)?;
+    let a0 = take_u64(python, o0, "Cache.advance() argument 'tick'")?;
+    let own = taken_Cache(python, this, "Cache.advance", "Cache.advance() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = slab::cache::Cache::advance(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f10_allocated(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Cache(python, this, "Cache.allocated", "Cache.allocated() argument 'self'")?;
+    let given = {
+        let given = slab::cache::Cache::allocated(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f11_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Cache.append", &["id", "bytes"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.append() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.append", "Cache.append() argument 'self'")?;
+    let a1 = match read_Bytes(python, o1, "Cache.append", "Cache.append() argument 'bytes'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::append(own.get_mut(), a0, a1.get());
+        call::put_back(own);
+        a1.end();
+        given
+    });
+    give_u32(python, given)
+}
+
+pub fn f12_begin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.begin", &["track"], given, names)?;
+    let a0 = take_TrackId(python, o0, "Cache.begin() argument 'track'")?;
+    let own = taken_Cache(python, this, "Cache.begin", "Cache.begin() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::begin(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupId(python, it) }
+}
+
+pub fn f13_chunk(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Cache.chunk", &["id", "index"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.chunk() argument 'id'")?;
+    let a1 = take_u32(python, o1, "Cache.chunk() argument 'index'")?;
+    let own = read_Cache(python, this, "Cache.chunk", "Cache.chunk() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match slab::cache::Cache::chunk(it, a0, a1) {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f14_close(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.close", &["track"], given, names)?;
+    let a0 = take_TrackId(python, o0, "Cache.close() argument 'track'")?;
+    let own = taken_Cache(python, this, "Cache.close", "Cache.close() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::close(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f15_contains(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.contains", &["id"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.contains() argument 'id'")?;
+    let own = read_Cache(python, this, "Cache.contains", "Cache.contains() argument 'self'")?;
+    let given = {
+        let given = slab::cache::Cache::contains(own.get(), a0);
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f16_expire(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Cache.expire", &["since", "scan"], given, names)?;
+    let a0 = take_u64(python, o0, "Cache.expire() argument 'since'")?;
+    let a1 = take_u32(python, o1, "Cache.expire() argument 'scan'")?;
+    let own = taken_Cache(python, this, "Cache.expire", "Cache.expire() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::expire(own.get_mut(), a0, a1);
+        call::put_back(own);
+        given
+    });
+    give_u32(python, given)
+}
+
+pub fn f17_finish(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.finish", &["id"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.finish() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.finish", "Cache.finish() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::finish(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_bool(python, given)
+}
+
+pub fn f18_frame(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Cache.frame", &["id", "index"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.frame() argument 'id'")?;
+    let a1 = take_u32(python, o1, "Cache.frame() argument 'index'")?;
+    let own = read_Cache(python, this, "Cache.frame", "Cache.frame() argument 'self'")?;
+    let given = {
+        let given = slab::cache::Cache::frame(own.get(), a0, a1);
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Frame(python, it) }
+}
+
+pub fn f19_kept(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Cache(python, this, "Cache.kept", "Cache.kept() argument 'self'")?;
+    let given = {
+        let given = slab::cache::Cache::kept(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f20_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Cache.new", &["slab_size", "slabs", "capacity"], given, names)?;
+    let a0 = take_u32(python, o0, "Cache.new() argument 'slab_size'")?;
+    let a1 = take_u32(python, o1, "Cache.new() argument 'slabs'")?;
+    let a2 = take_u64(python, o2, "Cache.new() argument 'capacity'")?;
+    let given = {
+        let given = slab::cache::Cache::new(a0, a1, a2);
+        given
+    };
+    give_Cache(python, given)
+}
+
+pub fn f21_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Cache(python, this, "Cache.open", "Cache.open() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::open(own.get_mut());
+        call::put_back(own);
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackId(python, it) }
+}
+
+pub fn f22_pin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.pin", &["id"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.pin() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.pin", "Cache.pin() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = slab::cache::Cache::pin(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f23_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Cache.push", &["id", "bytes"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.push() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.push", "Cache.push() argument 'self'")?;
+    let a1 = match read_Bytes(python, o1, "Cache.push", "Cache.push() argument 'bytes'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::push(own.get_mut(), a0, a1.get());
+        call::put_back(own);
+        a1.end();
+        given
+    });
+    give_bool(python, given)
+}
+
+pub fn f24_resize(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.resize", &["capacity"], given, names)?;
+    let a0 = take_u64(python, o0, "Cache.resize() argument 'capacity'")?;
+    let own = taken_Cache(python, this, "Cache.resize", "Cache.resize() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::resize(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f25_touch(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.touch", &["id"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.touch() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.touch", "Cache.touch() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = slab::cache::Cache::touch(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f26_trim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Cache(python, this, "Cache.trim", "Cache.trim() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::cache::Cache::trim(own.get_mut());
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f27_unpin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Cache.unpin", &["id"], given, names)?;
+    let a0 = take_GroupId(python, o0, "Cache.unpin() argument 'id'")?;
+    let own = taken_Cache(python, this, "Cache.unpin", "Cache.unpin() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = slab::cache::Cache::unpin(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f28_used(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Cache(python, this, "Cache.used", "Cache.used() argument 'self'")?;
+    let given = {
+        let given = slab::cache::Cache::used(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Cache(python, this, "Cache.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Cache.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_CacheRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Cache(other), operation)
+}
+

@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget, ◌≡◌, false
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.waits.crate.given use gate-impl-Shared-pass-given
+
+-- The guard at each turn is one that owes nothing, so that the wait may have it.
+abbrev pub gate-impl-Shared-pass {𝓁} : gate-impl-Shared-pass-given {𝓁, _}
+gate-impl-Shared-pass = record { loop-state = λ known. known.state.debt.is_owed ≡ false }

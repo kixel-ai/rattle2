@@ -1,0 +1,94 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f136_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Fill(python, this, "Fill.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f137_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Fill(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_Fill(python, this, "Fill.__eq__() argument 'self'")?;
+    let a0 = take_Fill(python, o0, "Fill.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f138_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_Fill(python, this, "Fill.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f138_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f138_hash_of(python, this))
+}
+
+pub fn f139_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Fill.from_fields", &["group_order", "filter", "range_filters"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_GroupOrder(python, o0, "Fill.from_fields() argument 'group_order'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_Filter(python, o1, "Fill.from_fields() argument 'filter'")?) };
+    let a2 = take_bool(python, o2, "Fill.from_fields() argument 'range_filters'")?;
+    let given = {
+        let given = moq_ietf::Fill { group_order: a0, filter: a1, range_filters: a2 };
+        given
+    };
+    give_Fill(python, given)
+}
+
+pub fn f140_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Fill(python, this, "Fill.get_group_order() argument 'self'")?;
+    let given = {
+        let given = own.group_order.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) }
+}
+
+pub fn f141_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Fill(python, this, "Fill.get_filter() argument 'self'")?;
+    let given = {
+        let given = own.filter.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Filter(python, it) }
+}
+
+pub fn f142_get_range_filters(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Fill(python, this, "Fill.get_range_filters() argument 'self'")?;
+    let given = {
+        let given = own.range_filters.clone();
+        given
+    };
+    give_bool(python, given)
+}
+

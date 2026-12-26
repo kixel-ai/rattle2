@@ -556,6 +556,11 @@ static void passes(void) {
 	(void)journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
 	CHECK(why == MOVED);
 	aborts(bytes_missing), aborts(journal_missing);
+	// None from here is none again, whatever the stack had where its length goes.
+	const Lent none = journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
+	CHECK(!none.ptr && none.len == 0 && !none.node && none.epoch == 0);
+	why = 0;
+	CHECK(bytes_total(none, &why) == 0 && why == MOVED);
 
 	why = 0;
 	Room room = journal_room(journal, &why);

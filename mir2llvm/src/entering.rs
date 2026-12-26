@@ -28,6 +28,23 @@ pub(crate) fn is_borrow_missing(code: &mut Code, borrow: &str) -> String {
     code.value(format_args!("and i1 {is_missing}, {has_no_node}"))
 }
 
+/// Gives C's struct of a borrow that is none no length and no epoch, once ours wrote it. Ours leaves both without a value, so C could
+/// get what the stack had there, and `is_borrow_missing` would stop it if C passed that back.
+pub(crate) fn clears_none(code: &mut Code, borrow: &str) {
+    let address = code.value(format_args!("load ptr, ptr {borrow}, align 8"));
+    let node = value::at(code, borrow, 16);
+    let node = code.value(format_args!("load ptr, ptr {node}, align 8"));
+    let has_no_address = code.value(format_args!("icmp eq ptr {address}, null"));
+    let has_no_node = code.value(format_args!("icmp eq ptr {node}, null"));
+    let is_none = code.value(format_args!("and i1 {has_no_address}, {has_no_node}"));
+    for offset in [8, 24] {
+        let at = value::at(code, borrow, offset);
+        let own = code.value(format_args!("load i64, ptr {at}, align 8"));
+        let own = code.value(format_args!("select i1 {is_none}, i64 0, i64 {own}"));
+        code.line(format_args!("store i64 {own}, ptr {at}, align 8"));
+    }
+}
+
 /// Aborts if the condition holds.
 pub(crate) fn aborts_if(code: &mut Code, condition: &str) {
     let id = code.number();

@@ -6,7 +6,7 @@
 use crate::abi::{self, Convention, Part, Value, Way};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
-use crate::entering::{aborts_if, is_borrow_missing, is_missing};
+use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
 use rattle_ir::binding::{CALLED, numbers};
@@ -271,6 +271,16 @@ impl<'t> Emitter<'t> {
         }
         self.check_pointer(ty, path)?;
         Ok(Some(if is_maybe { Lent::Maybe } else { Lent::Pointer }))
+    }
+
+    /// Whether C has this value as its struct of a borrow, also as the only field of a `repr(transparent)` one.
+    fn is_borrow(&mut self, ty: Id) -> Result<bool> {
+        let is_listed = |it: &Self, ty| matches!(it.types.get(ty), Type::Named(path, _) if it.is_borrow_path(path));
+        if is_listed(self, ty) {
+            return Ok(true);
+        }
+        let within = self.within(ty)?;
+        Ok(is_listed(self, within))
     }
 
     fn is_borrow_path(&self, path: &str) -> bool {
@@ -593,6 +603,10 @@ impl<'t> Emitter<'t> {
                     (NON_NULL, _) => return Ok(()),
                     (MAYBE_UNINIT | SLOT, [it]) => it,
                     (SLICE | MUT_SLICE, [it]) => {
+                        // Nothing looks for null in memory of C's.
+                        if !std::ptr::eq(ty, written) {
+                            return Err("a slice is a parameter there, as an address and a length, and nothing leads to one".into());
+                        }
                         is_indexed = true;
                         it
                     }
@@ -802,9 +816,7 @@ impl<'t> Emitter<'t> {
         // Whether C gave a length for elements at null, for each slice and borrow.
         let mut missing: Vec<String> = Vec::new();
         for it in &boundary.parameters {
-            let within = self.within(it.ty)?;
-            let is_borrow =
-                matches!(self.types.get(within), Type::Named(path, _) if self.is_borrow_path(path));
+            let is_borrow = self.is_borrow(it.ty)?;
             let form = self.form(it.ty)?;
             let first = arguments.len();
             let mut taken = Vec::new();
@@ -889,6 +901,9 @@ impl<'t> Emitter<'t> {
             Way::Address(_) => {
                 if !signature.is_result_in_memory {
                     value::put(&mut code, &form, &registers, &returned);
+                }
+                if self.is_borrow(result)? {
+                    clears_none(&mut code, &returned);
                 }
                 code.line(format_args!("ret void"));
             }

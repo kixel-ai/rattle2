@@ -903,6 +903,15 @@ fn no_elements_are_at_null() {
 /// Nothing looks for null in a struct, so a slice is no field there, and no element.
 #[test]
 fn a_slice_is_only_a_parameter() {
+    let slice = "type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    for (ty, written) in [
+        ("non_null", "&&[u8]"),
+        ("non_null", "&[&[u8]; 2]"),
+        ("u8 term t2 = core::slice::RefSlice<t1>", "&[&[u8]]"),
+    ] {
+        let error = to_c(ty, &format!("\"{written}\""), slice, "").expect_err(written);
+        assert!(error.contains("nothing leads to one"), "{written}: {error}");
+    }
     for (path, written) in [("RefSlice", "&[u8]"), ("MutSlice", "&mut [u8]")] {
         let slice = format!("type core::slice::{path}<t0> {{ variant(non_null, usize) }}");
         let within = format!("term t0 = u8 term t1 = core::slice::{path}<t0>");

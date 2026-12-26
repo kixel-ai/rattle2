@@ -1131,6 +1131,7 @@ mod arch {
 /// The register at this byte of a vector. Zeros follow a vector that ends within it.
 #[inline(always)]
 fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
+    const { assert!(R::BYTES <= 32) };
     let from = (&raw const *vector).cast::<u8>();
     let size = size_of::<[T; N]>();
     // SAFETY: each reads only bytes of the vector, all of which a number has, or of `part`, which is as large as the
@@ -1148,6 +1149,7 @@ fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
 /// Writes the register at this byte of a vector, but for what is past its end. The byte has to be one of the vector's.
 #[inline(always)]
 unsafe fn store<R: Register, V>(value: R, vector: &mut MaybeUninit<V>, at: usize) {
+    const { assert!(R::BYTES <= 32) };
     let (to, size) = (vector.as_mut_ptr().cast::<u8>(), size_of::<V>());
     // SAFETY: each writes only bytes of the vector, or of `part`, which is as large as the largest register.
     unsafe {
@@ -1377,7 +1379,11 @@ pub fn cast<S: Set, T: Lane, U: Lane, const N: usize>(
             found
         }
     };
-    found.expect("every register can cast integers")
+    // Every register can cast integers. Lanes here would split the vectors too.
+    match found {
+        Some(it) => it,
+        None => std::process::abort(),
+    }
 }
 
 const fn is_float(kind: Kind) -> bool {
@@ -1442,6 +1448,8 @@ fn narrowed<R: Register, T: Lane, const N: usize>(
     first: usize,
     size: usize,
 ) -> Option<R> {
+    // Only narrow registers cast.
+    const { assert!(R::BYTES == 16) };
     let zero: R = load(&[0u8; 16], 0);
     let (mut parts, mut count) = ([zero; 8], size_of::<T>() / size);
     for (i, part) in parts.iter_mut().enumerate().take(count) {
@@ -1605,6 +1613,7 @@ fn halved<R: Register, const LEFT: usize>(op: Op, kind: Kind, all: R) -> Option<
 /// The register's bytes from this one on, and then those before it.
 #[inline(always)]
 fn moved_down<R: Register, const FROM: usize>(all: R) -> R {
+    const { assert!(R::BYTES == 16) };
     let mut bytes = [0u8; 16];
     // SAFETY: the arrays are as large as the registers.
     unsafe {
@@ -1679,8 +1688,8 @@ pub fn kept<S: Set, T: Lane, const N: usize>(_: S, lanes: [T; N]) -> [T; N] {
     } {
         return lanes;
     }
-    in_registers!(S, size_of::<[T; N]>(), kept_in::<T, N>(&lanes))
-        .expect("every register can be kept")
+    // Every register can be kept, and the lanes are the same if not.
+    in_registers!(S, size_of::<[T; N]>(), kept_in::<T, N>(&lanes)).unwrap_or(lanes)
 }
 
 #[inline(always)]
@@ -1720,8 +1729,9 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
     // NEON needs seven instructions for it. In a general register, a multiplication moves the top bits of eight bytes
     // next to each other.
     if cfg!(target_arch = "aarch64") && R::EXISTS && size_of::<T>() == 1 && N <= 8 {
+        const { assert!(!cfg!(target_arch = "aarch64") || R::BYTES == 16) };
         let mut bytes = [0; 16];
-        // SAFETY: it is as large as this register, which is the only one here.
+        // SAFETY: it is as large as this register.
         unsafe { load::<R, T, N>(lanes, 0).store(bytes.as_mut_ptr()) };
         let half = u128::from_le_bytes(bytes) as u64;
         return Some((half & 0x8080_8080_8080_8080).wrapping_mul(0x0002_0408_1020_4081) >> 56);

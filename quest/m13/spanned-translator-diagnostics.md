@@ -37,7 +37,3 @@ Implementation:
 ## Required
 
 - [Replace string errors with structured compiler diagnostics and multi-error sinks](/quest/m13/compiler-structured-diagnostics.md) - introduces `rattle_ir::diagnostic::Diagnostic` and `Location` (and already requires `mir2rs-on-rattle-ir.md`)
-
-## Related
-
-- [Close mir2rs, rattle/mirtext, and rattle-ir soundness and parity gaps](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md) - earlier `mirtext` extraction fixes

@@ -3209,7 +3209,7 @@ The driver measures the bandwidth, and sends the padding that a peer asks for to
 The same path in the IETF's `moq-transport`, draft 23, the newest that `moq-net` speaks: SETUP, SUBSCRIBE and its answer, groups with their objects, updates, an unsubscribe and PUBLISH_DONE, from both sides. It is a spike, for [the plan](rattle/PORTING.md#6-session-drivers).
 
 - [`ietf_tracks`](rattle/ietf_tracks) publishes a track to a peer or takes one from it, knows the tracks by their aliases, and has the messages. It runs on the engine and on `session_parts` and `session_tracks`, as `lite` does.
-- [`moq_ietf_session`](rattle/moq_ietf_session) gives each stream its role, in the same [`session_streams`](rattle/session_streams).
+- [`ietf_setup`](rattle/ietf_setup) and [`ietf_requests`](rattle/ietf_requests) provide bounded IETF SETUP options and request-ID admission. [`moq_ietf_session`](rattle/moq_ietf_session) gives each stream its role, in the same [`session_streams`](rattle/session_streams).
 
 A group can overtake the SUBSCRIBE_OK that names its track. Its stream then waits, with nothing read after the header, so its bytes stay with the transport. At most 16 do, so that strays never take most of the 64 streams that groups may have. They wait for a second, as in `moq-net`, and only while a SUBSCRIBE has no answer. One more is stopped.
 

@@ -7,7 +7,7 @@ ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
 use crate::stream::{Role, Stream};
-use ietf_requests::{Ids, Updates};
+use ietf_requests::Ids;
 use ietf_tracks::alias::Aliases;
 use ietf_tracks::publish::Publication;
 use ietf_tracks::subscribe::{Start, Subscription, Wish};
@@ -85,8 +85,10 @@ pub struct Session {
     /// We opened the connection, so our requests have even numbers, and the peer's odd ones.
     pub(crate) is_client: bool,
     pub(crate) requests: Ids,
-    /// Bounded request updates awaiting their answers.
-    pub(crate) updates: Updates,
+    /// Peer request IDs currently represented by a stream. This rejects reuse while bounding storage by stream capacity.
+    pub(crate) peer_requests: BTreeMap<u64, Id>,
+    /// The peer sent GOAWAY and will accept no new requests.
+    pub(crate) peer_goaway: bool,
     /// Our subscriptions by their requests' numbers.
     subscriptions: BTreeMap<u64, Id>,
     pub(crate) aliases: Aliases,
@@ -118,7 +120,8 @@ impl Session {
             offers: Vec::new(),
             is_client,
             requests: Ids::new(is_client),
-            updates: Updates::new(),
+            peer_requests: BTreeMap::new(),
+            peer_goaway: false,
             subscriptions: BTreeMap::new(),
             aliases: Aliases::new(strays),
             alias: 0,
@@ -236,7 +239,7 @@ impl Session {
     /// can't be sent.
     pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, start: Start, wish: Wish, track: Id) -> Option<Id> {
         let broadcast = Path::new(broadcast).ok()?;
-        if self.is_closed || self.streams.room(false, true) == 0 {
+        if self.is_closed || self.peer_goaway || self.streams.room(false, true) == 0 {
             return None;
         }
         let is_empty = match (start, wish.end) {
@@ -355,7 +358,8 @@ impl Session {
             offers: _,
             is_client: _,
             requests: _,
-            updates: _,
+            peer_requests: _,
+            peer_goaway: _,
             subscriptions: _,
             aliases: _,
             alias: _,
@@ -399,6 +403,16 @@ impl Session {
 
     /// Forgets a stream that is over.
     fn forget(&mut self, engine: &mut Engine, id: Id) {
+        let mut request = None;
+        'requests: for (number, stream) in self.peer_requests.iter() {
+            if *stream == id {
+                request = Some(*number);
+                break 'requests;
+            }
+        }
+        if let Some(number) = request {
+            self.peer_requests.remove(&number);
+        }
         let Some(stream) = self.streams.take(id) else { return };
         self.timers.clear(Alarm::Stream(id));
         self.aliases.leave(id);

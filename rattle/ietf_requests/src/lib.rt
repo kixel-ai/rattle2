@@ -4,4 +4,4 @@
 
 pub mod request;
 
-pub use request::{Ids, Updates, UPDATES_MAX, REQUESTS_END, is_peer};
+pub use request::{Ids, REQUESTS_END, is_peer};

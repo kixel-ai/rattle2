@@ -9,4 +9,4 @@ mod hear;
 pub mod session;
 mod stream;
 
-pub use cases::{pair_cases, peer_cases};
+pub use cases::{pair_cases, peer_cases, request_cases};

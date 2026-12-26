@@ -3,11 +3,10 @@
 use moq_coding::coding::Encoder;
 use moq_coding::{Version, ietf};
 use moq_framing::handshake::Setup;
-use ietf_requests::UPDATES_MAX;
 use moq_ietf::{Parameters, option};
 
 /// The largest number of request updates advertised by this driver.
-pub const MAX_REQUEST_UPDATES: u64 = UPDATES_MAX;
+pub const MAX_REQUEST_UPDATES: u64 = 16;
 
 /// Builds the parameters carried by our SETUP. `None` means the bounded encoder
 /// could not represent the options, so the session must fail before opening IO.
@@ -22,20 +21,14 @@ pub fn options() -> Option<Vec<u8>> {
     }
 }
 
-/// Encodes one complete SETUP message into a fresh bounded buffer.
-pub fn message() -> Option<Vec<u8>> {
-    let parameters = options()?;
-    let mut writer = Encoder::new(Vec::new(), Version::Ietf(ietf::Version::Draft23).form());
-    if (Setup { parameters: parameters.as_slice() }).encode(&mut writer, Version::Ietf(ietf::Version::Draft23)).is_ok() {
-        Some(writer.finish())
+/// Checks the route options in a peer SETUP and reports the protocol error precisely.
+pub fn route(is_client: bool, has_path: bool, has_authority: bool) -> Result<(), moq_coding::SessionError> {
+    if is_client && has_path {
+        Err(moq_ietf::error::session::INVALID_PATH)
+    } else if is_client && has_authority {
+        Err(moq_ietf::error::session::INVALID_AUTHORITY)
     } else {
-        None
+        Ok(())
     }
-}
-
-/// Whether a peer's setup may carry URL routing parameters for this role.
-/// Clients must not receive a server-style path or authority declaration.
-pub fn allows_route(is_client: bool, has_path: bool, has_authority: bool) -> bool {
-    !is_client || !(has_path || has_authority)
 }
 

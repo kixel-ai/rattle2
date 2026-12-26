@@ -135,6 +135,11 @@ impl Subscription {
         false
     }
 
+    /// Whether a changed wish is waiting for a REQUEST_UPDATE.
+    pub fn needs_update(&self) -> bool {
+        self.wish != self.told && self.outcome.is_none() && self.done.is_none() && self.request.is_ready() && self.from.is_some()
+    }
+
     /// The publisher serves it.
     pub fn accept(&mut self, engine: &mut Engine, msg: &SubscribeOk) {
         self.alias = Some(msg.track_alias);

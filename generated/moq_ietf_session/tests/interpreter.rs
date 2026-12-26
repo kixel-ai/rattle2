@@ -2,7 +2,7 @@
 
 const CASES: &str = include_str!("../../../rattle/moq_ietf_session/mir/cases.txt");
 
-record::agree! { CASES, moq_ietf_session: pair_cases peer_cases }
+record::agree! { CASES, moq_ietf_session: pair_cases peer_cases request_cases }
 
 /// Few in a build without optimizations, for which `snek test` sets the variable.
 const COUNT: u32 = if option_env!("SNEK_SMOKE").is_some() {
@@ -49,4 +49,10 @@ fn any_peer_is_survived() {
         let hash = moq_ietf_session::peer_cases(script);
         assert!(hash >= 100, "{hash} from {script:?}");
     });
+}
+
+#[test]
+fn request_limits_are_preserved() {
+    assert_eq!(moq_ietf_session::request_cases(&[0]), 100);
+    assert_eq!(moq_ietf_session::request_cases(&[1]), 100);
 }

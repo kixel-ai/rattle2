@@ -1,10 +1,9 @@
 //! The request namespace is split by parity and bounded below 2^62.
 
+ghost { use Rattle.ietf_requests.types as types };
+
 /// The first request number outside the protocol's request namespace.
 pub const REQUESTS_END: u64 = 1 << 62;
-
-/// Maximum number of request updates advertised by this implementation.
-pub const UPDATES_MAX: u64 = 16;
 
 /// Whether `request` belongs to the peer of a session opened by `is_client`.
 pub fn is_peer(request: u64, is_client: bool) -> bool {
@@ -30,12 +29,19 @@ impl Ids {
     }
 
     /// The next ID, if the namespace still has room.
-    pub fn peek(&self) -> Option<u64> {
+    pub fn peek(&self) -> Option<u64>
+        ensures { (result ≡ None → types.request-REQUESTS_END ≤ self.now.next) × ((id : _) → result ≡ Some id → (id ≡ self.now.next) × (id < types.request-REQUESTS_END)) }
+    {
         if self.next < REQUESTS_END { Some(self.next) } else { None }
     }
 
     /// Consumes the ID returned by `peek`. Returns false at the limit.
-    pub fn advance(&mut self) -> bool {
+    pub fn advance(&mut self) -> bool
+        ensures {
+            (result ≡ true → (self.old.next < types.request-REQUESTS_END) × (self.new.next ≤ types.request-REQUESTS_END) × (self.new.next > self.old.next)) ×
+            (result ≡ false → types.request-REQUESTS_END ≤ self.new.next)
+        }
+    {
         if self.next >= REQUESTS_END {
             return false;
         }
@@ -45,46 +51,8 @@ impl Ids {
     }
 
     /// The endpoint's parity, retained with the allocator for proof and callers.
-    pub fn is_client(&self) -> bool {
-        self.is_client
-    }
-
     /// Whether a request can be issued by this endpoint.
     pub fn owns(&self, request: u64) -> bool {
         request < REQUESTS_END && ((request % 2 == 0) == self.is_client)
-    }
-}
-
-/// A bounded count of request updates awaiting their answer.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Updates {
-    pending: u64,
-}
-
-impl Updates {
-    pub fn new() -> Updates {
-        Updates { pending: 0 }
-    }
-
-    pub fn reserve(&mut self) -> bool {
-        if self.pending >= UPDATES_MAX {
-            false
-        } else {
-            self.pending += 1;
-            true
-        }
-    }
-
-    pub fn answer(&mut self) -> bool {
-        if self.pending == 0 {
-            false
-        } else {
-            self.pending -= 1;
-            true
-        }
-    }
-
-    pub fn pending(&self) -> u64 {
-        self.pending
     }
 }

@@ -53,12 +53,14 @@ exports = [
   "session_edge::impl-Stream::serial",
   "moq_ietf_session::cases::pair_cases",
   "moq_ietf_session::cases::peer_cases",
+  "moq_ietf_session::cases::request_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = [
   "moq_ietf_session::cases::pair_cases",
   "moq_ietf_session::cases::peer_cases",
+  "moq_ietf_session::cases::request_cases",
 ]
 
 # What `snek rs bench` compares it with.

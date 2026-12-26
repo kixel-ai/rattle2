@@ -25,6 +25,7 @@ mod lookup;
 mod measure;
 mod mir;
 mod misses;
+mod native_runner;
 mod older;
 mod oracle;
 mod repo;
@@ -590,8 +591,10 @@ impl Host {
         let (mut plan, mut wanted) = (Plan::new(), Vec::new());
         let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
         let mut known = self.crates().read_all(&chains, reader)?;
+        let mut native_crates = Vec::new();
         for chain in &chains {
             let crates = self.crates().read(chain, &mut known, reader)?;
+            native_crates.extend(crates.iter().cloned());
             let Some(last) = crates.last() else { continue };
             folders.extend(
                 crates
@@ -612,6 +615,7 @@ impl Host {
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
+        native_runner::validate(&self.repo.root, &native_crates, "status")?;
         let toolchain = self.toolchain.clone();
         let mut session = Session::new(&plan, toolchain, Policy::OnlyLook, drive::JOBS);
         drive::run(
@@ -655,6 +659,7 @@ impl Host {
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
         let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
+        let mut native_crates = Vec::new();
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
@@ -689,6 +694,7 @@ impl Host {
                 _ => None,
             };
             let crates = self.read(chain, &mut known)?;
+            native_crates.extend(crates.iter().cloned());
             for it in &crates {
                 let before = folders.insert(it.name().to_owned(), it.folder.clone());
                 ensure!(
@@ -713,6 +719,15 @@ impl Host {
             };
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
         }
+        native_runner::validate(
+            &self.repo.root,
+            &native_crates,
+            if matches!(mode, Mode::Trial { .. }) {
+                "check"
+            } else {
+                "prove"
+            },
+        )?;
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         let mut older = Older::default();
         for export in plan.exports() {

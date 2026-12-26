@@ -1,0 +1,170 @@
+//! The native trust-boundary check for `snek`.
+//!
+//! The Rust front end supplies a complete candidate file manifest on stdin. This
+//! program re-enumerates the checkout, reads every file itself, computes the
+//! hashes and the two source classifications, and refuses any difference. The
+//! protocol is deliberately boring so it can be produced by an untrusted
+//! planner without giving that planner authority over a verdict.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use snek_standing::foreign::declares_foreign;
+use snek_standing::modules::{Read, of_program};
+use sha256::sha256;
+use std::fs::{self, File};
+use std::io::{self, Read as IoRead};
+use std::path::Path;
+use std::process::ExitCode;
+
+struct Expected {
+    crate_name: String,
+    path: String,
+    digest: [u8; 32],
+    foreign: bool,
+    program: bool,
+}
+
+struct Actual {
+    path: String,
+    digest: [u8; 32],
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    let mut args = std::env::args();
+    args.next();
+    let Some(root) = args.next() else {
+        eprintln!("usage: snek-runner ROOT [prove|check|status|explain]");
+        return ExitCode::from(2);
+    };
+    let action = args.next().unwrap_or_else(|| String::from("validate"));
+    if !matches!(action.as_str(), "prove" | "check" | "status" | "explain" | "validate") {
+        eprintln!("snek-runner: unsupported action {action}");
+        return ExitCode::from(2);
+    }
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() {
+        eprintln!("snek-runner: can't read the candidate manifest");
+        return ExitCode::from(2);
+    }
+    match validate(&root, &input) {
+        Ok(count) => {
+            println!("ok {action} {count}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("snek-runner: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[unconfined]
+fn validate(root: &str, input: &[u8]) -> Result<usize, String> {
+    let text = String::from_utf8(input.to_vec()).map_err(|_| String::from("manifest is not UTF-8"))?;
+    let mut lines = text.lines();
+    let Some(header) = lines.next() else { return Err(String::from("manifest is empty")) };
+    if header != "snek-runner-v1" { return Err(String::from("unknown manifest version")); }
+    let mut expected = Vec::new();
+    for line in lines {
+        let Some(rest) = line.strip_prefix("file\t") else {
+            return Err(String::from("manifest has a non-file record"));
+        };
+        let fields: Vec<&str> = rest.split('\t').collect();
+        if fields.len() != 5 { return Err(String::from("file record has the wrong number of fields")); }
+        expected.push(Expected {
+            crate_name: fields[0].to_owned(),
+            path: fields[1].to_owned(),
+            digest: parse_digest(fields[2])?,
+            foreign: flag(fields[3])?,
+            program: flag(fields[4])?,
+        });
+    }
+    if expected.is_empty() { return Err(String::from("manifest names no files")); }
+
+    let mut crates = Vec::new();
+    for item in &expected {
+        if !crates.iter().any(|it| it == &item.crate_name) { crates.push(item.crate_name.clone()); }
+    }
+    let mut checked = 0;
+    for crate_name in crates {
+        let folder = Path::new(root).join(&crate_name);
+        let actual = enumerate(&folder, &crate_name)?;
+        let sources: Vec<(String, Vec<u8>)> = actual.iter().filter(|it| it.path.starts_with("src/")).map(|it| {
+            let bytes = read(&folder.join(&it.path))?;
+            Ok::<_, String>((it.path.clone(), bytes))
+        }).collect::<Result<_, _>>()?;
+        let reads: Vec<Read<'_>> = sources.iter().map(|it| Read { path: it.0.as_bytes(), text: &it.1 }).collect();
+        let marks = of_program(&reads);
+        let foreign = sources.iter().any(|it| declares_foreign(&it.1));
+        if expected.iter().filter(|it| it.crate_name == crate_name).count() != actual.len() {
+            return Err(format!("{crate_name}: file list is incomplete or has extra files"));
+        }
+        for file in actual {
+            let Some(want) = expected.iter().find(|it| it.crate_name == crate_name && it.path == file.path) else {
+                return Err(format!("{crate_name}: omitted or unknown file {}", file.path));
+            };
+            let index = reads.iter().position(|it| it.path == file.path.as_bytes());
+            let is_program = index.and_then(|it| marks.get(it)).copied().unwrap_or(false);
+            if want.digest != file.digest { return Err(format!("{crate_name}/{}: hash mismatch", file.path)); }
+            if want.foreign != foreign { return Err(format!("{crate_name}: foreign declaration mismatch")); }
+            if want.program != is_program { return Err(format!("{crate_name}/{}: is_of_program mismatch", file.path)); }
+            checked += 1;
+        }
+    }
+    Ok(checked)
+}
+
+fn enumerate(folder: &Path, crate_name: &str) -> Result<Vec<Actual>, String> {
+    let mut out = Vec::new();
+    for part in ["src", "specs", "lemmas", "proofs"] {
+        let path = folder.join(part);
+        if path.as_path().is_dir() { walk(&path, folder, crate_name, &mut out)?; }
+    }
+    Ok(out)
+}
+
+fn walk(path: &Path, folder: &Path, crate_name: &str, out: &mut Vec<Actual>) -> Result<(), String> {
+    let entries = fs::read_dir(path).map_err(|error| format!("can't enumerate {crate_name}: {error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("can't enumerate {crate_name}: {error}"))?;
+        let kind = entry.file_type().map_err(|error| format!("can't inspect {crate_name}: {error}"))?;
+        let child = entry.path();
+        if kind.is_dir() {
+            walk(&child, folder, crate_name, out)?;
+        } else if kind.is_file() {
+            let relative = child.as_path().strip_prefix(folder).map_err(|_| format!("{crate_name}: bad path"))?;
+            let relative = relative.to_str().ok_or_else(|| format!("{crate_name}: non-UTF-8 path"))?;
+            let digest = sha256(read(&child)?);
+            out.push(Actual { path: relative.to_owned(), digest });
+        } else {
+            return Err(format!("{crate_name}: unsupported non-file entry {child:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let mut file = File::open(path).map_err(|error| format!("can't read {}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|error| format!("can't read {}: {error}", path.display()))?;
+    Ok(bytes)
+}
+
+fn flag(value: &str) -> Result<bool, String> {
+    match value { "0" => Ok(false), "1" => Ok(true), _ => Err(String::from("flag is not 0 or 1")) }
+}
+
+fn parse_digest(value: &str) -> Result<[u8; 32], String> {
+    if value.len() != 64 { return Err(String::from("digest is not SHA-256")); }
+    let mut out = [0; 32];
+    for (at, pair) in value.as_bytes().chunks(2).enumerate() {
+        out[at] = (hex(pair[0])? << 4) | hex(pair[1])?;
+    }
+    Ok(out)
+}
+
+fn hex(value: u8) -> Result<u8, String> {
+    match value { b'0'..=b'9' => Ok(value - b'0'), b'a'..=b'f' => Ok(value - b'a' + 10), b'A'..=b'F' => Ok(value - b'A' + 10), _ => Err(String::from("digest is not hexadecimal")) }
+}

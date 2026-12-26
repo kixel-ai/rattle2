@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # example.sh NAME OUT
 #
-# Builds an example of `snek-ffi` to the new file OUT. Cargo has one path for it, so only one run does this at a time.
+# Writes an example of `snek-ffi` to OUT: a copy of what SNEK_FFI_REPLAY or SNEK_FFI_BIND names, or else what Cargo builds. Cargo has
+# one path for it, so only one run builds at a time.
 set -euo pipefail
 
 name=$1 out=$(realpath "$2")

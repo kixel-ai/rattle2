@@ -499,7 +499,6 @@ paths = [
 after = ["snek", "mir"]
 run = '''
 set -euo pipefail
-export CARGO_TARGET_DIR="$PWD/.tmp/targets/emit"
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 git grep --untracked -lz '^\[rs\]' -- 'rattle/**/snek.toml' |
   xargs -0 -r -P "$(nproc)" -n 1 bash -c '

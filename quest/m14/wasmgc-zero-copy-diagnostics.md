@@ -25,7 +25,6 @@ Implementation:
 
 ## Required
 
-- [Straight to WebAssembly GC](/README.md#straight-to-webassembly-gc) - the completed web report whose typed `snek js` wrapper `RegionPool` and default export filtering extend
 
 ## Related
 

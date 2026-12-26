@@ -4,7 +4,7 @@
 
 Once `mir2rs` migrates onto `rattle-ir`'s shared middle-end, eliminate raw AST pointer-address maps, untyped operand bags, `Debug`-coupled hashing, stringly cache keys, and parallel exposure sets across `rattle-ir`, and centralize shared stdlib path constants in `rattle-ir::known`.
 
-Non-goals: rewriting `rattle/mirtext/src/print.rt`'s wire format (would churn every uploaded `.rpkg.zst` bundle against pinned Rattle), removing `rattle-ir::typed::facts::ADDRESS` (used by `mir2wasmgc` as a dead-code-eliminated placeholder for `addr` -> `with_addr` pointer arithmetic), or replacing `Result<T, String>` with `Diagnostic` (owned by [`compiler-structured-diagnostics.md`](/quest/m13/compiler-structured-diagnostics.md)).
+Non-goals: rewriting `rattle/mirtext/src/print.rt`'s wire format (would churn every uploaded `.rpkg.zst` bundle against pinned Rattle), removing `rattle_typed::facts::ADDRESS` (used by `mir2wasmgc` as a dead-code-eliminated placeholder for `addr` -> `with_addr` pointer arithmetic), or replacing `Result<T, String>` with `Diagnostic` (owned by [`compiler-structured-diagnostics.md`](/quest/m13/compiler-structured-diagnostics.md)).
 
 ## Plan
 
@@ -15,7 +15,7 @@ Decided 2026-12-25:
 
 Implementation:
 
-- **Dense typed node IDs & `O(1)` `MonoProgram` lookups ([`rattle-ir/src/syntax.rs`](/rattle-ir/src/syntax.rs), [`rattle-ir/src/mono.rs`](/rattle-ir/src/mono.rs), [`rattle-ir/src/marks.rs`](/rattle-ir/src/marks.rs), [`rattle-ir/src/typed/flow.rs`](/rattle-ir/src/typed/flow.rs)):**
+- **Dense typed node IDs & `O(1)` `MonoProgram` lookups ([`rattle-ir/src/syntax.rs`](/rattle-ir/src/syntax.rs), [`rattle-lower/src/mono.rs`](/rattle-lower/src/mono.rs), [`rattle-ir/src/marks.rs`](/rattle-ir/src/marks.rs), [`rattle-typed/src/flow.rs`](/rattle-typed/src/flow.rs)):**
   - Introduce branded newtype IDs (`LocalId`, `TermId`, `ExitDepth`, `StmtId`, `OperandId`, `CalleeId`, `OpenedId`) assigned deterministically during parse/decode so `Program` and `MonoProgram` are relocatable and clonable.
   - Key `Scope::{calls, constants, opened}`, `Flow::{reads, writes}`, and `marks::numbers()` by those dense IDs (or indexed `Vec`s) instead of `*const Callee` / `*const Statement` / `*const Opened` / `*const Operand`, and update their thin backend callers in `mir2rs`, `mir2llvm`, and `mir2wasmgc`.
   - Preserve `O(1)` lookup maps for `MonoProgram::static_id` and `thread_local_id` instead of linear `.iter().position()` scans.
@@ -24,10 +24,10 @@ Implementation:
   - Restrict `Vector::EachLane` and `Vector::AllOnesIf` to a `LaneOp` enum instead of arbitrary `Rvalue` (eliminating `format!("{rvalue:?}")` rejection hacks in [`mir2llvm/src/body.rs`](/mir2llvm/src/body.rs)).
   - Split integer arithmetic `Mode` (`Strict`/`Wrapping`/`Saturating`) from float `FloatMode` (`Strict`/`AnyNan`) so cross-domain combinations are unrepresentable.
 - **Eliminate `Debug`-coupled hashing, stringly keys, and parallel sets:**
-  - [`rattle-ir/src/typed/instead.rs`](/rattle-ir/src/typed/instead.rs): hash a canonical structural representation of MIR functions/definitions (ignoring internal Rust field names and node IDs) instead of `format!("{item:?}")`, refreshing `KNOWN` hashes once and documenting the canonical hash contract.
-  - [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs) & [`rattle-ir/src/export.rs`](/rattle-ir/src/export.rs): derive `Eq, Hash` on `Surface` and key `ExportSchema::known` by `(Surface, Id)` instead of `(format!("{surface:?}"), id)`.
-  - [`rattle-ir/src/typed/vars.rs`](/rattle-ir/src/typed/vars.rs): replace `Vars::key()`'s formatted `String` with a structural `GraphKey` (`Eq, Hash`) consumed by `mir2wasmgc`.
-  - [`rattle-ir/src/binding.rs`](/rattle-ir/src/binding.rs): replace the three parallel `BTreeSet<String>`s (`opaque`, `handles`, `pointers`) with `BTreeMap<String, Exposure>` so conflicting exposures are unrepresentable by construction.
+  - [`rattle-typed/src/instead.rs`](/rattle-typed/src/instead.rs): hash a canonical structural representation of MIR functions/definitions (ignoring internal Rust field names and node IDs) instead of `format!("{item:?}")`, refreshing `KNOWN` hashes once and documenting the canonical hash contract.
+  - [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs) & [`rattle-lower/src/export.rs`](/rattle-lower/src/export.rs): derive `Eq, Hash` on `Surface` and key `ExportSchema::known` by `(Surface, Id)` instead of `(format!("{surface:?}"), id)`.
+  - [`rattle-typed/src/vars.rs`](/rattle-typed/src/vars.rs): replace `Vars::key()`'s formatted `String` with a structural `GraphKey` (`Eq, Hash`) consumed by `mir2wasmgc`.
+  - [`rattle-lower/src/binding.rs`](/rattle-lower/src/binding.rs): replace the three parallel `BTreeSet<String>`s (`opaque`, `handles`, `pointers`) with `BTreeMap<String, Exposure>` so conflicting exposures are unrepresentable by construction.
 - **Centralize stdlib path constants (`rattle-ir/src/known.rs`):**
   - Consolidate shared Rattle stdlib path constants (`Vec`, `String`, `Option`, `Result`, `Box`, slices, `RefDyn`/`MutDyn`, `Global`, `ArcInner`, `UnsafeCell`, `PhantomData`, `os::thread_local::REGISTERED`, `LIBRARY`) into `rattle-ir::known` (re-exporting existing `interface` constants as needed) and replace duplicated raw string literals across `rattle-ir`, `mir2rs`, `mir2llvm`, and `mir2wasmgc` (adding a unit test in `snek` asserting `snek::manifest::LIBRARY` matches `rattle_ir::known::LIBRARY` so `#![no_std]` `snek/src/lib.rs` stays independent of `std` `rattle-ir`).
 - **Proven vs tested & verification:**

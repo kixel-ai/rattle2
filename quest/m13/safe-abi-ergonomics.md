@@ -14,7 +14,7 @@ Decided 2026-12-25:
 
 Implementation:
 
-- **Zero-copy surface types in [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs), [`rattle-ir/src/export.rs`](/rattle-ir/src/export.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) / [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs):**
+- **Zero-copy surface types in [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs), [`rattle-lower/src/export.rs`](/rattle-lower/src/export.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) / [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs):**
   - **`&[T; N]` and `&mut [T; N]`**: Accept references to fixed-size arrays when `T` satisfies `check_element` (`is_exact` and `Copy` for crate types), lowering directly via pointer cast (`core::ptr::from_ref`/`from_mut`) with compile-time layout assertions (`check_layout`) and zero runtime length checks—eliminating witness wrappers like `comb`'s `Window<'a>` and `&[i16]` degradation in `h264_transform`.
   - **`&T` and `&mut T` to primitive scalars**: Accept references to integer, `bool`, `f32`/`f64`, and `MaybeNan<f32/f64>` scalars (enforcing `check_layout::<u128>(16, 16)` for 128-bit scalars), lowering directly to MIR `non_null` pointers—eliminating wrapper types like `h264_cabac_spike`'s `Context` around `u8`.
   - **`core::num::NonZero<T>` and `core::ops::Range<T>`**: Recognize `core::num::NonZero<T>` (for integer scalars, verifying exact MIR niche/layout) and `core::ops::Range<T>` (for scalars, converting two fields without allocation)—eliminating manual `(start, end)` parameter splits like `opus_range`'s adapter.

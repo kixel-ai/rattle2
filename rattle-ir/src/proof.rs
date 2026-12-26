@@ -40,7 +40,7 @@ fn committed(folder: &Path) -> Result<String> {
     Ok(hash.to_owned())
 }
 
-pub(crate) fn is_hash(text: &str) -> bool {
+pub fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
 }
 

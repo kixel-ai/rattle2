@@ -3,8 +3,8 @@
 use super::EffectFlags;
 use crate::export::ExportSchema;
 use crate::mono::{Request, RuntimeHook, lower};
-use crate::parse;
-use crate::types::Types;
+use rattle_ir::parse;
+use rattle_ir::types::Types;
 
 const NONE: EffectFlags = EffectFlags::NONE;
 const ALL: EffectFlags = EffectFlags::ALL;

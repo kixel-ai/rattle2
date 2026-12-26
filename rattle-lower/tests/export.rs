@@ -1,17 +1,17 @@
 //! What the export schema says of a crate's public functions, and which of them a caller that proves nothing can have.
 
-use rattle_ir::binding::Binding;
-use rattle_ir::export::{
-    Crossing, ExportId, ExportSchema, ExportedType, ExportedTypeId, Exposure, Module, Structure,
-};
 use rattle_ir::interface::Interface;
-use rattle_ir::mono::{LoweredUnit, Request, lower};
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Int;
 use rattle_ir::types::{Type, Types};
+use rattle_lower::binding::Binding;
+use rattle_lower::export::{
+    Crossing, ExportId, ExportSchema, ExportedType, ExportedTypeId, Exposure, Module, Structure,
+};
+use rattle_lower::mono::{LoweredUnit, Request, lower};
 use std::collections::BTreeSet;
 use std::path::Path;
 

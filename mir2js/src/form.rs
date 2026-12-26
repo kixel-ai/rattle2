@@ -5,10 +5,10 @@
 //! that never moves, and a store changes just what the MIR's store changes.
 
 use rattle_ir::layout::Width;
-use rattle_ir::mono::{COUNTED, INNER, LoweredUnit};
 use rattle_ir::syntax::{Format, Int};
-use rattle_ir::typed::vars;
 use rattle_ir::types::{Id, Result, Type};
+use rattle_lower::mono::{COUNTED, INNER, LoweredUnit};
+use rattle_typed::vars;
 use std::collections::HashMap;
 use std::rc::Rc;
 

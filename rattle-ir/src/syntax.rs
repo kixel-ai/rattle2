@@ -443,3 +443,99 @@ pub struct Program {
     pub statics: BTreeMap<String, Static>,
     pub thread_locals: BTreeMap<String, ThreadLocal>,
 }
+
+/// The operands that a statement reads itself, and not those of the statements inside of it.
+pub fn operands(statement: &Statement) -> Vec<&Operand> {
+    let mut read = Vec::new();
+    match statement {
+        Statement::Assign(_, rvalue) => in_rvalue(rvalue, &mut read),
+        Statement::Store(place, operand) => {
+            in_place(place, &mut read);
+            read.push(operand);
+        }
+        Statement::Bulk(_, _, operands) => read.extend(operands),
+        Statement::Vector(_, vector) => in_vector(vector, &mut read),
+        Statement::Call(_, callee, operands) => {
+            in_callee(callee, &mut read);
+            read.extend(operands);
+        }
+        Statement::Cond(it, ..) | Statement::Switch(it, ..) | Statement::Return(it) => {
+            read.push(it);
+        }
+        Statement::WithWitness(opened) => read.push(&opened.table),
+        Statement::ReadConstant(_, witness, ..) => in_generic(witness, &mut read),
+        | Statement::Storage(..)
+        | Statement::Block(_)
+        | Statement::Loop(_)
+        | Statement::Exit(_)
+        | Statement::Abort
+        | Statement::Unreachable => {}
+    }
+    read
+}
+
+pub fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
+    read.push(&place.pointer);
+    for projection in &place.projections {
+        if let Projection::Further(it) | Projection::Element(it) = projection {
+            read.push(it);
+        }
+    }
+}
+
+pub fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
+    match callee {
+        Callee::Function(_, arguments) => arguments.iter().for_each(|it| in_generic(it, read)),
+        Callee::Method(witness, _, _, arguments) => {
+            in_generic(witness, read);
+            arguments.iter().for_each(|it| in_generic(it, read));
+        }
+        Callee::Indirect(it) => read.push(it),
+    }
+}
+
+fn in_generic<'a>(generic: &'a Generic, read: &mut Vec<&'a Operand>) {
+    match generic {
+        Generic::Known(_) => {}
+        Generic::Table(it) | Generic::TablePart(it, _) => read.push(it),
+    }
+}
+
+/// The operands of an operator on vectors.
+pub fn in_vector<'a>(vector: &'a Vector, read: &mut Vec<&'a Operand>) {
+    match vector {
+        Vector::EachLane(it) | Vector::AllOnesIf(it) => in_rvalue(it, read),
+        Vector::FromArray(it) | Vector::ToArray(it) | Vector::ToBitmask(it) => read.push(it),
+        Vector::Select(_, mask, a, b) => read.extend([mask, a, b]),
+        Vector::Fold(_, a, b) | Vector::Shuffle(a, b, _) | Vector::Swizzle(a, b) => {
+            read.extend([a, b]);
+        }
+    }
+}
+
+pub fn in_rvalue<'a>(rvalue: &'a Rvalue, read: &mut Vec<&'a Operand>) {
+    match rvalue {
+        Rvalue::Operand(it)
+        | Rvalue::Unary(_, _, it)
+        | Rvalue::Cast(_, _, _, it)
+        | Rvalue::ChooseBits(_, it)
+        | Rvalue::Extract(it, ..)
+        | Rvalue::VariantOf(it) => read.push(it),
+        Rvalue::Binary(_, _, a, b) => read.extend([a, b]),
+        Rvalue::MulAdd(_, it) => read.extend(it),
+        Rvalue::Construct(_, _, it) | Rvalue::Intrinsic(_, _, it) => read.extend(it),
+        Rvalue::Load(it) | Rvalue::AddressOf(it) | Rvalue::VariantAt(it) => in_place(it, read),
+        Rvalue::FunctionPointer(it) => in_callee(it, read),
+        Rvalue::SizeOf(_)
+        | Rvalue::AlignOf(_)
+        Rvalue::SizeFrom(it) | Rvalue::AlignFrom(it) => in_generic(it, read),
+        Rvalue::IsSame(left, right) => {
+            in_generic(left, read);
+            in_generic(right, read);
+        }
+        Rvalue::ConstValue(_)
+        | Rvalue::TablePointer(_)
+        | Rvalue::StaticPointer(_)
+        | Rvalue::ThreadLocalPointer(_) => {}
+    }
+}

@@ -10,6 +10,8 @@ doctest = false
 
 [dependencies]
 rattle-ir = { workspace = true }
+rattle-lower = { workspace = true }
+rattle-typed = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 

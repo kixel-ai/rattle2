@@ -6,9 +6,9 @@
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
 use crate::shell::Piece;
-use rattle_ir::export::{ExportedField, ExportedTypeId, Structure};
 use rattle_ir::syntax::Format;
 use rattle_ir::types::Result;
+use rattle_lower::export::{ExportedField, ExportedTypeId, Structure};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 

@@ -131,6 +131,8 @@ fn set<U: Drop + 'static, R: Drop>(at: &mut State<U, R>, state: State<U, R>) {
 impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Sharing<'a, U, R> {
     pub fn end(self) {
         let Sharing { of, parts } = self;
+        // Before the count: whoever then takes the value and ends it leaves no use of the lender behind.
+        parts.end();
         let mut state = of.state.lock();
         match &mut *state {
             State::Here(_, users) => *users = users.saturating_sub(1),
@@ -138,7 +140,6 @@ impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Sharing<'a, U,
             State::Moved => {}
         }
         state.unlock();
-        parts.end();
     }
 
     /// Lends items that `body` finds in the value, for as long as what lent it stays as it is.

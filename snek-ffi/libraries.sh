@@ -44,14 +44,16 @@ go() {
 	cp snek-ffi/go/{go.mod,replay_test.go} ffi/library_test.go "$out/go/"
 	go_agrees ffi
 }
-# It is refused before anything is written.
+# A library of several crates gets one Python package with a module for each
+# crate.  Keep this smoke test here because it exercises the same package
+# layout as the C/C++/Go library checks.
 python() {
-	local said
-	if said=$("$snek" ffi ffi --lang c,python --out "$out/python" 2>&1) || [ -e "$out/python" ] ||
-		! grep -q "no Python yet for a library" <<<"$said"; then
-		echo "Python isn't refused: $said" >&2
-		return 1
-	fi
+	"$snek" ffi ffi --lang python --out "$out/python"
+	local package="$out/python/python/rattle2_moq"
+	for module in moq_wire slab moq_auth moq_mux_core; do
+		test -f "$package/$module/__init__.py"
+		test -f "$package/$module/__init__.pyi"
+	done
 }
 
 all=()

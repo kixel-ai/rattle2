@@ -9,25 +9,23 @@ use anyhow::{Context, Result, ensure};
 use snek::Digest;
 use snek::session::Outputs;
 use std::fs::{self, File};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 #[cfg(test)]
 mod test;
 
-/// Runs the script for this program, and returns the image and what the script printed. Any error is of the link, and says
-/// nothing about the program's proof.
-pub fn link(
+/// Puts what Rattle wrote where the script expects it, and returns where each input is.
+pub fn bring(
     program: &str,
-    script: &str,
     inputs: &Outputs,
     repo: &Repo,
     store: &Store,
-) -> Result<(Digest, String)> {
+) -> Result<Vec<(PathBuf, Digest)>> {
     let written = repo.root.join(format!(".tmp/proofs/{program}.foreign"));
     let mut files = Vec::new();
     for (path, digest) in inputs {
         let file = match path.strip_prefix("/proofs/") {
-            // What Rattle wrote, which the script expects there.
             Some(name) => {
                 let to = written.join(name);
                 let from = store.file(*digest)?;
@@ -38,6 +36,19 @@ pub fn link(
         };
         files.push((file, *digest));
     }
+    Ok(files)
+}
+
+/// Runs the script for this program, and returns the image and what the script printed. Any error is of the link, and says
+/// nothing about the program's proof.
+pub fn link(
+    program: &str,
+    script: &str,
+    inputs: &Outputs,
+    repo: &Repo,
+    store: &Store,
+) -> Result<(Digest, String)> {
+    let files = bring(program, inputs, repo, store)?;
     let image = store.temporary()?;
     let done = Command::new("bash")
         .arg(repo.root.join(script))

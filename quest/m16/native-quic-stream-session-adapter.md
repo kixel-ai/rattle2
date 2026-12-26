@@ -11,9 +11,12 @@ Provide the native relay with an owned QUIC connection and a stock MoQ stream/se
 - Negotiate the stock MoQ protocol versions and setup path used by `moq-net`/`moq-lite`, including the versioned ALPN and the no-ALPN MoQ Lite negotiation. Refuse versions and stream types the adapter does not implement, naming the construct in the error or close reason.
 - Differentially test the adapter against `kuic_connection`, `moq_session`, and the stock `moq` client. Cover fragmented headers and messages, concurrent streams, datagrams, FIN/reset races, flow-control exhaustion, malformed varints, and connection teardown. Check every translated Rattle function against its interpreter and separate MIR proof claims from foreign networking and stock-client tests.
 
+## Required
+
+- [/quest/m16/native-kuic-provider-bridge](/quest/m16/native-kuic-provider-bridge.md) - native connection ownership needs the real provider operations
+
 ## Related
 
-- [`native_kuic_provider`](/rattle/native_kuic_provider) - adapt the QUIC cores to its checked outcomes when linking them natively. The deterministic interpreter contracts cannot describe the foreign keys.
 - [/rattle/native_relay](/rattle/native_relay) - current private length/kind framing and shard logic
 - [/rattle/kuic_endpoint](/rattle/kuic_endpoint) - endpoint admission and datagram ownership
 - [/rattle/kuic_connection](/rattle/kuic_connection) - sans-IO QUIC connection state machine

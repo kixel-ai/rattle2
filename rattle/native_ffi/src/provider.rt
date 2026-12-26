@@ -29,48 +29,74 @@ fn tokens(keeper: &mut Keeper, client: &Session) -> Option<()> {
     Some(())
 }
 
-fn round_trip(mut send: Keys, receive: Keys) -> Option<()>
+fn round_trip(mut send: Keys, receive: Keys, expected: u64) -> Option<()>
     requires { send.seal.sent ≡ [] }
+    requires { expected < 2 ^ 62 }
 {
     let mut bytes = Vec::new();
-    if !seal(&mut bytes, &mut send, 0, b"authenticated") { return None; }
-    let (number, plain) = open(&mut bytes, &receive, 0)?;
-    if number == 0 && plain == b"authenticated" { Some(()) } else { None }
+    if !seal(&mut bytes, &mut send, expected, b"authenticated") { return None; }
+    let (number, plain) = open(&mut bytes, &receive, expected)?;
+    if number == expected && plain == b"authenticated" { Some(()) } else { None }
 }
 
-fn pass(from: &mut Session, to: &mut Session, level: &mut u8, data: &mut Option<Keys>) -> Option<()> {
+/// The packet helper uses a short test header for all levels. Exercise both
+/// directions with the keys from write before rotating either packet key.
+#[derive(Drop)]
+struct Side {
+    level: u8,
+    handshake: Option<(Keys, Vec<u8>)>,
+    data: Option<(Keys, Vec<u8>)>,
+}
+
+fn exchange(a: (Keys, Vec<u8>), b: (Keys, Vec<u8>)) -> Option<(Keys, Keys)> {
+    let (client, mut to_server) = a;
+    let (server, mut to_client) = b;
+    let (0, first) = open(&mut to_server, &server, 0)? else { return None };
+    let (0, second) = open(&mut to_client, &client, 0)? else { return None };
+    if first != b"flight" || second != b"flight" { return None; }
+    Some((client, server))
+}
+
+fn pass(from: &mut Session, to: &mut Session, sent: &mut Side) -> Option<()> {
     'levels: for _ in 0..4u32 {
         let flight = from.write()?;
         if !flight.bytes.is_empty() {
-            to.read(*level, &flight.bytes).ok()?;
+            to.read(sent.level, &flight.bytes).ok()?;
         }
         if flight.level == 0 { return Some(()); }
-        *level = flight.level;
-        if *level == 2 { *data = flight.keys; }
+        let mut keys = flight.keys?;
+        let mut bytes = Vec::new();
+        if !seal(&mut bytes, &mut keys, 0, b"flight") { return None; }
+        sent.level = flight.level;
+        match sent.level {
+            1 => sent.handshake = Some((keys, bytes)),
+            2 => sent.data = Some((keys, bytes)),
+            _ => return None,
+        }
     }
     None
 }
 
 fn run(keeper: &mut Keeper, client: &mut Session, server: &mut Session) -> Option<()> {
     tokens(keeper, client)?;
-    round_trip(client.initial_keys(b"original")?, keeper.server_keys(b"original")?)?;
-    let (mut a, mut b) = (0, 0);
-    let (mut send, mut receive) = (None, None);
+    round_trip(client.initial_keys(b"original")?, keeper.server_keys(b"original")?, 0)?;
+    let mut a = Side { level: 0, handshake: None, data: None };
+    let mut b = Side { level: 0, handshake: None, data: None };
     'rounds: for _ in 0..3u32 {
-        pass(client, server, &mut a, &mut send)?;
-        pass(server, client, &mut b, &mut receive)?;
+        pass(client, server, &mut a)?;
+        pass(server, client, &mut b)?;
     }
     if client.is_handshaking() || server.is_handshaking() || client.params()? != b"server" || server.params()? != b"client" {
         return None;
     }
     if !client.confirmed() || !server.confirmed() { return None; }
+    let _retired = exchange(a.handshake?, b.handshake?)?;
+    let (mut client_keys, mut server_keys) = exchange(a.data?, b.data?)?;
     let c = client.next_keys()?;
     let s = server.next_keys()?;
-    let mut client_keys = send?;
-    let mut server_keys = receive?;
     client_keys.seal = c.seal;
     server_keys.open = s.open;
-    round_trip(client_keys, server_keys)
+    round_trip(client_keys, server_keys, 1)
 }
 
 pub fn check(identity: &Identity) -> bool {

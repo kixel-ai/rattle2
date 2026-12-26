@@ -131,7 +131,9 @@ impl Session {
         }
     }
 
-    pub fn write(&mut self) -> Option<Flight> {
+    pub fn write(&mut self) -> Option<Flight>
+        ensures { (flight : _) (keys : _) → result ≡ Some flight → flight.keys ≡ Some keys → keys.seal.sent ≡ [] }
+    {
         if !foreign::live(&self.tls) { return None; }
         let level = foreign::write(&mut self.tls);
         let bytes = foreign::flight(&self.tls).to_vec();

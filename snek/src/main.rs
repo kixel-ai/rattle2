@@ -22,6 +22,7 @@ mod elsewhere;
 mod external;
 mod ffi;
 mod image;
+mod js;
 mod lines;
 mod lookup;
 mod measure;
@@ -321,6 +322,8 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
+    /// Compile proven crates into one WebAssembly GC package. The translation and glue are only tested.
+    Js(js::Task),
     /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
     ///
     /// They are tested, and no proof covers them.
@@ -1831,6 +1834,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
+        Task::Js(task) => js::run(task).map(|()| ExitCode::SUCCESS),
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }

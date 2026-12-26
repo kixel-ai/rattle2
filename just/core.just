@@ -71,6 +71,11 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
+# Compile one or more proven crates to one WasmGC package in .tmp/js, or --out FOLDER.
+[group('core')]
+js +arguments:
+    quest gate rattle/snek.sh js {{ arguments }}
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 [group('core')]
 rs program:

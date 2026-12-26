@@ -7,6 +7,7 @@ use std::{
     collections::BTreeMap,
     convert::Infallible,
     net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6},
+    num::NonZeroU8,
     sync::{Mutex, OnceLock},
     time::Duration,
 };
@@ -118,7 +119,7 @@ impl crypto::ServerConfig for ToyServer {
     }
 
     fn multipath(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -135,7 +136,7 @@ impl crypto::ClientConfig for ToyClient {
     }
 
     fn multipath(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -296,6 +297,7 @@ pub fn settings(ids: Ids) -> Settings {
     let (resolved, _) = it.resolve().unwrap();
     Settings {
         ids,
+        max_paths: None,
         id_lifetime: None,
         max_udp_payload: it.max_udp_payload_size,
         grease: it.grease_quic_bit,
@@ -332,8 +334,9 @@ pub fn server_settings() -> ServerSettings {
     }
 }
 
-fn server(from: &ServerSettings) -> server::Config {
+fn server(from: &ServerSettings, max_paths: Option<u8>) -> server::Config {
     let mut it = server_config();
+    it.transport.max_paths = max_paths.and_then(NonZeroU8::new);
     it.token_key = Some(Arc::new(TokenKey));
     it.migration = from.may_move;
     it.preferred_address_v4 = from
@@ -399,6 +402,7 @@ struct Trying {
 
 pub struct Endpoint {
     it: super::Endpoint,
+    max_paths: Option<u8>,
     /// `kuic` uses its numbers again, and the port doesn't.
     next: u64,
     tries: BTreeMap<u64, Trying>,
@@ -416,7 +420,7 @@ impl Endpoint {
     pub fn insecure(from: &Settings, seed: u64) -> Result<Self, Refused> {
         let (ids, lifetime) = (from.ids, from.id_lifetime.map(Duration::from_nanos));
         let config = Config {
-            server: from.server.as_ref().map(server),
+            server: from.server.as_ref().map(|it| server(it, from.max_paths)),
             cid_generator: Some(Arc::new(move || generator(ids, lifetime))),
             max_udp_payload_size: from.max_udp_payload,
             grease_quic_bit: from.grease,
@@ -430,11 +434,18 @@ impl Endpoint {
         let mut it = match super::Endpoint::new(config, true) {
             Ok(it) => it,
             Err(ConfigError::MaxUdpPayloadSize) => return Err(Refused::MaxUdpPayload),
+            Err(ConfigError::Multipath) => return Err(Refused::MaxPaths),
             Err(error) => panic!("no such setting: {error}"),
         };
         it.config.reset_key = Arc::new(Sign);
+        // `kuic` refuses none at all by its type. Paths without IDs it refuses here for a server, and for a client once it dials.
+        let has_ids = it.local_cid_generator.cid_len() > 0;
+        if from.max_paths == Some(0) || from.max_paths.is_some() && !has_ids {
+            return Err(Refused::MaxPaths);
+        }
         Ok(Self {
             it,
+            max_paths: from.max_paths,
             next: 0,
             tries: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -449,10 +460,12 @@ impl Endpoint {
     pub fn sizes(&self) -> Sizes {
         let (connections, attempts) = (self.it.connections.len(), self.it.incoming_buffers.len());
         assert_eq!((connections, attempts), (self.live.len(), self.tries.len()));
+        let paths = self.it.other_paths.values().map(|it| it.len()).sum();
         Sizes {
             connections,
             attempts,
-            owners: connections + attempts,
+            paths,
+            owners: connections + attempts + paths,
             names: 0,
             buffered: self.it.all_incoming_buffers_total_bytes,
         }
@@ -489,9 +502,16 @@ impl Endpoint {
                 }
                 Taken::Nothing
             }
-            Some(DatagramEvent::ConnectionEvent(ch, _)) => {
+            Some(DatagramEvent::ConnectionEvent(ch, event)) => {
                 let live = self.live.iter().find(|it| *it.1 == ch);
-                Taken::Connection(*live.expect("a connection that is there").0)
+                let path = match event.0 {
+                    ConnectionEventInner::Datagram(_) => PathId::ZERO,
+                    ConnectionEventInner::Other(it) => match *it {
+                        OtherEvent::PathDatagram(it) => it.path,
+                        _ => unreachable!(),
+                    },
+                };
+                Taken::Connection(*live.expect("a connection that is there").0, path.0)
             }
             Some(DatagramEvent::NewConnection(incoming)) => {
                 let id = self.begin();
@@ -626,9 +646,18 @@ impl Endpoint {
                 reset_token: it.stateless_reset_token[..].try_into().unwrap(),
             }),
         };
+        let max_paths = params.initial_max_path_id.map(|it| it.0 as u8 + 1);
         let trying = self.tries.get_mut(&id).unwrap();
         trying.state = State::Accepted(accepting);
-        Ok((Begun { id, start, says }, trying.first.clone()))
+        Ok((
+            Begun {
+                id,
+                max_paths,
+                start,
+                says,
+            },
+            trying.first.clone(),
+        ))
     }
 
     /// As [`Accepting::accept`], but for the first datagram, which the script doesn't give to anyone.
@@ -769,6 +798,8 @@ impl Endpoint {
         let was_scarce = self.it.cids_exhausted();
         let initial = Arc::new(Mutex::new(ConnectionId::new(&[])));
         let mut config = client::Config::from_crypto(Arc::new(ToyClient));
+        config.transport.max_paths = self.max_paths.and_then(NonZeroU8::new);
+        let max_paths = config.transport.max_paths.map(NonZeroU8::get);
         let chosen = initial.clone();
         config.initial_dst_cid_provider = Arc::new(move || {
             let mut bytes = [0; 20];
@@ -830,10 +861,26 @@ impl Endpoint {
             reset_token: None,
             prefers: None,
         };
-        Ok(Begun { id, start, says })
+        Ok(Begun {
+            id,
+            max_paths,
+            start,
+            says,
+        })
     }
 
-    pub fn new_ids(&mut self, id: u64, count: u32) -> Vec<Id> {
+    /// Has `kuic` do its part of an event. The port numbers each path beside path 0 as it does connections, once it keeps something of it.
+    fn tell(&mut self, ch: ConnectionHandle, event: EndpointEventInner) -> Option<ConnectionEvent> {
+        let count = |it: &super::Endpoint| it.other_paths.get(&ch).map_or(0, |it| it.len());
+        let before = count(&self.it);
+        let answer = self.it.handle_event(ch, EndpointEvent(event));
+        if count(&self.it) > before {
+            self.begin();
+        }
+        answer
+    }
+
+    pub fn new_ids(&mut self, id: u64, path: u32, count: u32) -> Vec<Id> {
         let Some(&ch) = self.live.get(&id) else {
             return Vec::new();
         };
@@ -841,37 +888,57 @@ impl Endpoint {
         if self.it.local_cid_generator.cid_len() == 0 {
             return Vec::new();
         }
-        let event = EndpointEventInner::NeedIdentifiers(PathId::ZERO, instant(0), count.into());
-        let event = self.it.handle_event(ch, EndpointEvent(event)).unwrap();
+        let event = EndpointEventInner::NeedIdentifiers(PathId(path), instant(0), count.into());
+        let event = self.tell(ch, event).unwrap();
         let ConnectionEventInner::Other(other) = event.0 else {
             unreachable!()
         };
-        let OtherEvent::NewIdentifiers(PathId::ZERO, ids, _, _) = *other else {
+        let OtherEvent::NewIdentifiers(of, ids, _, _) = *other else {
             unreachable!()
         };
-        let id = |it: IssuedCid| Id {
-            number: it.sequence,
-            id: it.id.to_vec(),
-            reset_token: it.reset_token[..].try_into().unwrap(),
+        assert_eq!(of, PathId(path));
+        let id = |it: IssuedCid| {
+            assert_eq!(it.path, PathId(path));
+            Id {
+                number: it.sequence,
+                id: it.id.to_vec(),
+                reset_token: it.reset_token[..].try_into().unwrap(),
+            }
         };
         ids.into_iter().map(id).collect()
     }
 
-    pub fn retire(&mut self, id: u64, number: u64) -> bool {
+    pub fn retire(&mut self, id: u64, path: u32, number: u64) -> bool {
         let Some(&ch) = self.live.get(&id) else {
             return false;
         };
-        let held = self.it.connections[ch].zero.loc_cids.get(&number);
+        let path = PathId(path);
+        let held = self.it.held_path_meta(ch, path);
+        let held = held.and_then(|it| it.loc_cids.get(&number));
         let is_there = held.is_some_and(|it| !it.is_empty());
-        let event = EndpointEventInner::RetireConnectionId(PathId::ZERO, instant(0), number, false);
-        assert!(self.it.handle_event(ch, EndpointEvent(event)).is_none());
+        let event = EndpointEventInner::RetireConnectionId(path, instant(0), number, false);
+        assert!(self.tell(ch, event).is_none());
         is_there
     }
 
-    pub fn set_reset_token(&mut self, id: u64, remote: Address, token: [u8; 16]) {
+    pub fn set_reset_token(&mut self, id: u64, path: u32, remote: Address, token: [u8; 16]) {
         if let Some(&ch) = self.live.get(&id) {
-            let event = EndpointEventInner::ResetToken(PathId::ZERO, socket(remote), token.into());
-            assert!(self.it.handle_event(ch, EndpointEvent(event)).is_none());
+            let event = EndpointEventInner::ResetToken(PathId(path), socket(remote), token.into());
+            assert!(self.tell(ch, event).is_none());
+        }
+    }
+
+    pub fn forget_reset_token(&mut self, id: u64, path: u32) {
+        if let Some(&ch) = self.live.get(&id) {
+            let event = EndpointEventInner::ForgetResetToken(PathId(path));
+            assert!(self.tell(ch, event).is_none());
+        }
+    }
+
+    pub fn end_path(&mut self, id: u64, path: u32) {
+        if let Some(&ch) = self.live.get(&id) {
+            let event = EndpointEventInner::RetirePath(PathId(path));
+            assert!(self.tell(ch, event).is_none());
         }
     }
 

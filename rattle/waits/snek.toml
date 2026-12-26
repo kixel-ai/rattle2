@@ -18,4 +18,9 @@ exports = [
   "waits::gate::impl-Phase::of",
   "waits::gate::impl-Phase::or",
   "waits::gate::impl-Ticket::number",
+  "waits::lists::below",
+  "waits::lists::exporter",
+  "waits::lists::is_level",
+  "waits::lists::impl-Exporter-a::left",
+  "waits::lists::impl-Exporter-a::next",
 ]

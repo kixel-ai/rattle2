@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f92_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_Reader(python, this, "Reader.next", "Reader.next() argument 'self'")?;
+    let own = taken_Reader(python, this, "Reader.next", "Reader.next() argument 'self'")?;
     let given = {
         let mut given = None;
             let some = &mut given;
@@ -46,14 +46,14 @@ pub fn f93_rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let given = {
         let kown = join_Reader(own.parts.rest.clone(), own.parts.items.get());
         let (own, lent) = own.lend(move |rest, it| boundary::owned::Reader::rest(&join_Reader(rest, it)));
-        own.put_back();
+        own.end();
         lent
     };
     give_BytesRef(python, given, keeper(python, this))
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match own_Reader(python, this, "Reader.free() argument 'self'")?.begin() {
+    match own_Reader(python, this, "Reader.free() argument 'self'")?.take() {
         Ok(it) => it.finish(),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Reader.free", status)),

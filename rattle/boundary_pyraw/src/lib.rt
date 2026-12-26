@@ -29,7 +29,7 @@ pub enum Slip_rest {
 
 /// The variant says which class it is of.
 pub enum Value {
-    Exporter(Exporter),
+    Exporter_(Exporter),
     Column(boundary::Column),
     Acked(boundary::crossing::Acked),
     Address(boundary::owned::Address),

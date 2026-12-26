@@ -6,7 +6,7 @@ use crate::classes;
 use cpython_values::error::unexpected;
 use cpython_values::number::*;
 use cpython_glue::Cell;
-use cpython_glue::kept::{Keeping, Kept, Parts};
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
 use cpython_glue::protocols::{chosen, member};
 use cpython_glue::view::Exporter;
@@ -21,15 +21,18 @@ use waits_pyraw::*;
 /// What nothing has an instance for any more.
 pub fn end(python: Python<'_>, it: Value) {
     match it {
-        Value::Exporter(it) => it.end(python),
+        Value::Exporter_(it) => it.end(python),
         Value::Ticket(_) => {}
         Value::Count(it) => cpython::detached(python, move || ffi_free::free_alone(it)),
         Value::Gate(it) => cpython::detached(python, move || ffi_free::free(it)),
         Value::GateRef(it) => it.end(python),
         Value::Guest(it) => cpython::detached(python, move || ffi_free::free(it)),
         Value::GuestRef(it) => it.end(python),
-        Value::String(it) => ffi_free::free(it),
-        Value::StringRef(it) => it.end(python),
+        Value::Exporter(it) => it.end(python),
+        Value::Vec_usize(it) => ffi_free::free(it),
+        Value::Vec_usizeRef(it) => it.end(python),
+        Value::Vec_isize(it) => ffi_free::free(it),
+        Value::Vec_isizeRef(it) => it.end(python),
     }
 }
 
@@ -58,7 +61,9 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
     match value(object) {
         Some(Value::GateRef(it)) => again(python, it.lender()),
         Some(Value::GuestRef(it)) => again(python, it.lender()),
-        Some(Value::StringRef(it)) => again(python, it.lender()),
+        Some(Value::Exporter(it)) => again(python, it.lender()),
+        Some(Value::Vec_usizeRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_isizeRef(it)) => again(python, it.lender()),
         _ => Some(Py_NewRef(python, object)),
     }
 }
@@ -66,14 +71,14 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
 /// Whether this shows memory of ours to which nobody can write through it.
 pub fn is_frozen(object: &Object) -> bool {
     match value(object) {
-        Some(Value::Exporter(it)) => it.is_frozen(),
+        Some(Value::Exporter_(it)) => it.is_frozen(),
         _ => false,
     }
 }
 
 /// A `memoryview` of what this shows.
 pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
-    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter(it))?)
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
 }
 
 pub fn give_Phase(python: Python<'_>, value: waits::gate::Phase) -> Result<Owned, Raised> {
@@ -199,39 +204,115 @@ pub fn give_GuestRef(python: Python<'_>, borrow: Packed<waits::gate::Guest>, len
     made(python, &classes::GuestRef, Value::GuestRef(Lent::new(borrow, lender)))
 }
 
-pub fn own_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::string::String>, Raised> {
+pub fn is_Exporter(object: &Object) -> bool {
     match value(object) {
-        Some(Value::String(it)) => Ok(it),
-        _ => Err(unexpected(python, at, "String", object)),
-    }
-}
-
-pub fn taken_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::string::String>, Raised> {
-    take(python, what, own_String(python, object, at)?)
-}
-
-pub fn give_String(python: Python<'_>, value: std::string::String) -> Result<Owned, Raised> {
-    made(python, &classes::String, Value::String(call::handle(value)))
-}
-
-pub fn is_String(object: &Object) -> bool {
-    match value(object) {
-        Some(Value::String(..)) => true,
-        Some(Value::StringRef(..)) => true,
+        Some(Value::Exporter(..)) => true,
         _ => false,
     }
 }
 
-pub fn read_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Str, Raised> {
+/// The value of its parts.
+pub fn join_Exporter<'a>(rest: Exporter_rest, items: &'a [usize]) -> waits::lists::Exporter<'a> {
+    match rest {
+        Exporter_rest { r#type: f_type } => waits::lists::Exporter { r#type: f_type, items: items },
+    }
+}
+
+/// The parts of a value.
+pub fn split_Exporter<'a>(value: waits::lists::Exporter<'a>) -> (Exporter_rest, &'a [usize]) {
+    match value {
+        waits::lists::Exporter { r#type: f_type, items: items } => (Exporter_rest { r#type: f_type }, items),
+    }
+}
+
+pub fn own_Exporter<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Kept<usize, Exporter_rest>, Raised> {
+    match value(object) {
+        Some(Value::Exporter(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Exporter", object)),
+    }
+}
+
+pub fn read_Exporter<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, usize, Exporter_rest>, Raised> {
+    checked(python, what, own_Exporter(python, object, at)?.share())
+}
+
+pub fn taken_Exporter<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, usize, Exporter_rest>, Raised> {
+    checked(python, what, own_Exporter(python, object, at)?.take())
+}
+
+pub fn give_Exporter(python: Python<'_>, parts: Parts<usize, Exporter_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Exporter, Value::Exporter(Kept::new(parts, lender)))
+}
+
+pub fn own_Vec_usize<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<usize>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_usize(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_usize", object)),
+    }
+}
+
+pub fn taken_Vec_usize<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<usize>>, Raised> {
+    take(python, what, own_Vec_usize(python, object, at)?)
+}
+
+pub fn give_Vec_usize(python: Python<'_>, value: std::vec::Vec<usize>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_usize, Value::Vec_usize(call::handle(value)))
+}
+
+pub fn is_Vec_usize(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_usize(..)) => true,
+        Some(Value::Vec_usizeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_usize(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<usize>, Raised> {
     let begun = match value(object) {
-        Some(Value::String(it)) => Str::whole(it),
-        Some(Value::StringRef(it)) => Str::part(it),
-        _ => return Err(unexpected(python, at, "String or StringRef", object)),
+        Some(Value::Vec_usize(it)) => Slice::whole(it),
+        Some(Value::Vec_usizeRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_usize or Vec_usizeRef", object)),
     };
     checked(python, what, begun)
 }
 
-pub fn give_StringRef(python: Python<'_>, borrow: Text, lender: Option<Owned>) -> Result<Owned, Raised> {
-    made(python, &classes::StringRef, Value::StringRef(Lent::new(borrow, lender)))
+pub fn give_Vec_usizeRef(python: Python<'_>, borrow: Borrow<usize>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_usizeRef, Value::Vec_usizeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_isize<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<isize>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_isize(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_isize", object)),
+    }
+}
+
+pub fn taken_Vec_isize<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<isize>>, Raised> {
+    take(python, what, own_Vec_isize(python, object, at)?)
+}
+
+pub fn give_Vec_isize(python: Python<'_>, value: std::vec::Vec<isize>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_isize, Value::Vec_isize(call::handle(value)))
+}
+
+pub fn is_Vec_isize(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_isize(..)) => true,
+        Some(Value::Vec_isizeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_isize(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<isize>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_isize(it)) => Slice::whole(it),
+        Some(Value::Vec_isizeRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_isize or Vec_isizeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_isizeRef(python: Python<'_>, borrow: Borrow<isize>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_isizeRef, Value::Vec_isizeRef(Lent::new(borrow, lender)))
 }
 

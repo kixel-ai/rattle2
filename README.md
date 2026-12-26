@@ -2600,7 +2600,7 @@ The first is the median of five rounds. The others are of nine earlier ones on t
 
 ### Python
 
-`--lang python` writes a CPython extension as Rattle, whose functions CPython calls with no C ABI of ours between, and the package around it with its types. One build works on every CPython from 3.11 on, and another, by `--python abi3t`, from 3.15 on also without a GIL.
+`--lang python` writes a CPython extension as Rattle, whose functions CPython calls with no C ABI of ours between, and the package around it with its types. One build works on every CPython from 3.11 on, and another, by `--python abi3t`, from 3.15 on also without a GIL. **Not on Windows yet:** `snek c` refuses that, as it can't say there which file has CPython's functions.
 
 ```bash
 rattle/snek.sh ffi slab --lang python --out FOLDER # the package, and the extension as Rattle in rattle/slab_py and rattle/slab_pyraw
@@ -2621,9 +2621,10 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle |
-| A function that CPython calls uses the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_py), if [these 64 contracts](rattle/slab_py/imports.axioms) hold. No contract says what a function gives back |
-| Who may use a value, and how long a borrow stands, also one that a `Reader` keeps | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
-| CPython keeps those 64: 40 are of functions of its stable ABI, and 24 of small ones that [`mir2llvm` writes](mir2llvm/src/python.rs) for what a macro or a table of CPython's has | Assumed, from its documentation. [Calls of each shape](rattle/cpython_cases) are **tested**, and `clang` compares each signature with `Python.h` |
+| A function that CPython calls uses the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_py), if [these 66 contracts](rattle/slab_py/imports.axioms) hold. No contract says what a function gives back |
+| Who may use a value, and how long a borrow stands | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
+| A value that keeps a borrow, as `boundary`'s `Reader` does, reads what was lent, and nothing changes that until it goes | It has a use of the lender for as long as it lives, of which that is **proven**. That [the glue](rattle/cpython_glue/src/kept.rt) gives each clone and each call a use of its own, and refuses a call that changes the value while others read it, is only **tested**, also with eight threads |
+| CPython keeps those 66: 40 are of functions of its stable ABI, and 26 of small ones that [`mir2llvm` writes](mir2llvm/src/python.rs) for what a macro or a table of CPython's has | Assumed, from its documentation. [Calls of each shape](rattle/cpython_cases) are **tested**, and `clang` compares each signature with `Python.h` |
 | No reference to an object is lost or given back twice | **Checked by Rattle's compiler**, as [such a reference is linear](#cpythons-rules-as-types). No theorem states it. No function that `snek ffi` writes has an `unsafe`, which [a test](snek-ffi/tests/committed.rs) looks for |
 | Each function of `moq_wire`, `slab`, `boundary` and [`rattle2-moq`](#a-library-of-several-crates) does what Rattle's interpreter does, but for the [eight of `boundary`](rattle/boundary/snek.toml) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the extension, and finds what leaks but on 3.11, which leaks by itself. It fails if nothing calls a function |
 | A string, a list, a message and bytes go from one call into another with no copy, and no call allocates without saying so | **Tested** [there](snek-ffi/python/test.py), by [counting](snek-ffi/python/allocations.c) each allocation |
@@ -2640,7 +2641,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 - **Losing the last reference drops a value**, and so does `free`, which raises `BorrowError` while something borrows it.
 - **A library of several crates** is one package with a module for each, as `rattle2_moq.wire`, which has the names of its own crate. What they share, such as `Bytes` and `BorrowError`, is one type.
 - **`BorrowError` doesn't say who** has the value, only how to end that.
-- **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart.
+- **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart. A value that keeps a borrow has to keep one slice of numbers, and a call may only return it by itself, not in an `Option`, a `Result` or a tuple. If its fields are private, its crate needs a `from_parts` and an `into_parts`, named by `parts` in its `snek.toml`.
 
 **A call takes 1.2 to 1.5 times as long as when this extension was Rust**, and copies as much. `just snek-ffi-python-measure` makes the same calls through this and through rust2's Python, in turn and in one process. Each starts from Python's `bytes`, `str` and `int` and looks at all that it gets:
 
@@ -4395,7 +4396,7 @@ opaque = ["cpython_raw::ModuleDef", "cpython_raw::Object", "cpython_raw::ThreadS
 host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_RestoreThread", "PyEval_SaveThread", "PyModuleDef_Init", "Py_DecRef"]
 ```
 
-`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls.
+`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls. An extension that `snek ffi` writes lists all that any has, so only a missing one is refused there.
 
 | | How we know |
 |---|---|
@@ -4416,7 +4417,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_Rest
 
 ### Who may use a handle
 
-[`ffi_runtime`](rattle/ffi_runtime) is the runtime of what [`snek ffi`](#other-languages-without-rust2) writes: who may use a value that C or Python has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](rattle/ffi_cases) is a small library over it by hand, which [a C program](rattle/ffi_cases/test.c) uses, with the claims about it. Python's functions are over the same runtime, and may also keep a value that borrows from another, as `boundary`'s `Reader` does.
+[`ffi_runtime`](rattle/ffi_runtime) is the runtime of what [`snek ffi`](#other-languages-without-rust2) writes: who may use a value that C or Python has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](rattle/ffi_cases) is a small library over it by hand, which [a C program](rattle/ffi_cases/test.c) uses, with the claims about it. Python's functions are over the same runtime.
 
 ```toml
 # rattle/ffi_cases/snek.toml

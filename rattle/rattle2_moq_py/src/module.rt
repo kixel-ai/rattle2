@@ -21,7 +21,7 @@ pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
 
 pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
     match value(this) {
-        Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
     }
 }

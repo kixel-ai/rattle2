@@ -4,6 +4,7 @@
 mod kit;
 
 use mir2llvm::library::check_axioms;
+use mir2llvm::python::Abi;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::parse::parse;
@@ -920,6 +921,34 @@ fn no_elements_are_at_null() {
         // Only the address of a slice needs one, as a borrow at null is none.
         let has_other = body.contains("inttoptr (i64 4 to ptr)");
         assert_eq!(has_other, written.contains('['), "{written}: {body}");
+    }
+}
+
+/// CPython would only miss a wrong name as it loads the library.
+#[test]
+fn an_import_that_no_host_has_is_refused() {
+    let folder = folder("cpython_models");
+    let mut foreign = kit::foreign(&folder).expect("its `[c]`");
+    let tables = foreign.python.take().expect("its `[c.python]`");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    for (symbol, is_there) in [("PyErr_Clear", true), ("PyErr_Claer", false)] {
+        let path = "cpython_raw::PyErr_Clear".to_string();
+        foreign.binding.imports.insert(path, symbol.into());
+        let exports: Vec<String> = foreign.binding.exports.keys().cloned().collect();
+        let request = Request {
+            exports: &exports,
+            binding: Some(&foreign.binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let mut module =
+            mir2llvm::translate(&program, &request, &Options::default()).expect("a module");
+        let binding = &foreign.binding;
+        let added = tables.add(&mut module, binding, &interface, &foreign.host, Abi::Abi3);
+        match added {
+            Ok(_) => assert!(is_there, "{symbol}"),
+            Err(error) => assert!(!is_there && error.contains(symbol), "{symbol}: {error}"),
+        }
     }
 }
 

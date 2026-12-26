@@ -22,7 +22,7 @@ pub fn f96_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let given = cpython::detached(python, move || {
         let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
         let given = call::debug(&kown);
-        own.put_back();
+        own.end();
         given
     });
     str(python, &given)
@@ -33,7 +33,7 @@ pub fn f97_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let given = {
         let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
         let given = match &kown { parcel::Slip::Blank => 0, parcel::Slip::Written { .. } => 1, };
-        own.put_back();
+        own.end();
         given
     };
     cpython_glue::protocols::member(python, &classes::Slip_Kind_members, given)
@@ -60,8 +60,9 @@ pub fn f99_new_written(python: Python<'_>, _this: &Object, given: &[&Object], na
                 *some = Some(rest);
                 items
             });
+        let made = kept::parts(lent, rest);
         a0.end();
-        kept::parts(lent, rest)
+        made
     };
     let given = checked(python, "Slip.new_written", given)?;
     give_Slip(python, given, keeper(python, o0))
@@ -80,7 +81,7 @@ pub fn f100_get_written_to(python: Python<'_>, this: &Object) -> Result<Owned, R
                 it
             }
         });
-        own.put_back();
+        own.end();
         (is_some, lent)
     };
     let (is_some, given) = given;
@@ -95,7 +96,7 @@ pub fn f101_get_written_stamp(python: Python<'_>, this: &Object) -> Result<Owned
     let given = {
         let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
         let given = match &kown { parcel::Slip::Written { stamp: it, .. } => Some(it.clone()), _ => None };
-        own.put_back();
+        own.end();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Stamp(python, it) }
@@ -112,15 +113,16 @@ pub fn f102_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
                 *some = Some(rest);
                 items
             });
-        own.put_back();
-        kept::parts(lent, rest)
+        let made = kept::parts(lent, rest);
+        own.end();
+        made
     });
     let given = checked(python, "Slip.clone", given)?;
     give_Slip(python, given, keeper(python, this))
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match own_Slip(python, this, "Slip.free() argument 'self'")?.begin() {
+    match own_Slip(python, this, "Slip.free() argument 'self'")?.take() {
         Ok(it) => it.finish(),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Slip.free", status)),

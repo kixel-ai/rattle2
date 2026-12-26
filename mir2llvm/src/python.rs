@@ -382,15 +382,25 @@ pub struct Entry {
 }
 
 impl Extension {
-    /// Adds the tables to a translated module, and all that it imports as `mir2llvm_py_NAME`.
+    /// Adds the tables to a translated module, and all that it imports as `mir2llvm_py_NAME`. `host` names what else it imports.
     pub fn add(
         &self,
         module: &mut Module,
         binding: &Binding,
         interface: &Interface,
+        host: &BTreeSet<String>,
         abi: Abi,
     ) -> Result<Entry> {
         binding.check(Some(interface))?;
+        // Nothing finds a wrong name later, as the linker leaves each to CPython, which only sees it as it loads the library.
+        let mut imports = binding.imports.iter();
+        if let Some((path, it)) =
+            imports.find(|it| !it.1.starts_with(PREFIX) && !host.contains(it.1))
+        {
+            return Err(format!(
+                "nothing has {it}, which {path} is: `host` doesn't say that CPython does"
+            ));
+        }
         let name = &self.name;
         if !is_name(name) {
             return Err(format!("invalid CPython module name {name:?}"));
@@ -833,7 +843,7 @@ none:
 ];
 
 /// The numbers that a buffer can have, and the size of each.
-const NUMBERS: [(&str, u64); 10] = [
+const NUMBERS: [(&str, u64); 12] = [
     ("u8", 1),
     ("u16", 2),
     ("u32", 4),
@@ -842,6 +852,8 @@ const NUMBERS: [(&str, u64); 10] = [
     ("i16", 2),
     ("i32", 4),
     ("i64", 8),
+    ("usize", 8),
+    ("isize", 8),
     ("f32", 4),
     ("f64", 8),
 ];

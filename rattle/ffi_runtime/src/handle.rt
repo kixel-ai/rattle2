@@ -11,13 +11,10 @@ use crate::lend::Use;
 use crate::life::{Idle, Piece};
 use crate::node::{Free, Node, full, pooled};
 use crate::object::{Inner, Object, Place, Says, Shared, emptied, relink};
-use crate::part::Part;
 use history::Seen;
 use std::algebra::Half;
 use std::boxed::Box;
-use std::marker::Unconditional;
 use std::slot::{Slot, empty_array};
-use std::sync::Arc;
 
 /// It is linear, so C frees it once. Whatever C does with it meanwhile is a use of `object`.
 pub struct Handle<T> {
@@ -33,14 +30,6 @@ pub struct Keep<T> {
     piece: Piece,
     of: Shared<T>,
     ghost fits: { IsHandle shelf piece × (of.of.lend.node.now ≡ names_of shelf.value) },
-}
-
-/// A projected slice and the use that keeps it live. Each clone owns the same use.
-/// Only the last one to end can give the lender back.
-pub struct Retained<T, U: 'static> {
-    keep: Arc<Keep<T>>,
-    part: Part<U>,
-    ghost fits: { part.atom ≡ keep.of.of.piece.atom },
 }
 
 /// What becomes of a block whose last owner gives it up.
@@ -337,54 +326,5 @@ impl<T> Keep<T> {
             last(gate, shelf, piece, then)
         });
         (finish(out), seen)
-    }
-}
-
-impl<T: Sync + 'static> Keep<T> {
-    /// Retains a part of this value together with its lender.
-    #[inline]
-    #[partial]
-    pub fn retain<U: Sync + 'static, F: FnOnce(&T) -> &[U] + Unconditional>(self, part: F) -> Retained<T, U>
-        ensures same { result.keep ≡ self }
-        ensures part { F-FnOnce.post part (record { now = self.of.lent.value }) (record { now = result.part.value }) }
-    {
-        let Keep { shelf, piece, of } = self;
-        let (of, crate::refs::Ref { lend: _, part }) = of.lend(part);
-        Retained { keep: Arc::new(Keep { shelf, piece, of }), part }
-    }
-}
-
-impl<T, U: 'static> Retained<T, U> {
-    #[inline]
-    #[total]
-    pub fn get(&self) -> &[U]
-        ensures { result.now ≡ self.now.part.value }
-    {
-        self.keep.as_ref().of.read(self.part)
-    }
-
-    #[inline]
-    #[partial]
-    pub fn again(&self) -> Self
-        ensures { result ≡ self.now }
-    {
-        Retained { keep: self.keep.clone(), part: self.part }
-    }
-
-    /// Only the last clone gives up the shared use. If a different use is
-    /// still active, the caller must arrange to free the busy handle.
-    #[inline]
-    #[partial]
-    pub fn end(self, since: Seen) -> (Option<End<T>>, Seen)
-        ensures {
-            ((result.0 ≡ None) × (result.1 ≡ since))
-            ⊎ specs.handles.EndsAfter (names_of self.keep.shelf.value) since specs.gate.leaves result.0 result.1
-        }
-    {
-        let Retained { keep, part: _ } = self;
-        match Arc::into_inner(keep) {
-            Some(keep) => keep.end(since),
-            None => (None, since),
-        }
     }
 }

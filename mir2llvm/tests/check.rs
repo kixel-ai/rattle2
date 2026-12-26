@@ -622,16 +622,19 @@ fn library(
     let options = &variant.options;
     let (mut module, interface, foreign) = bound(own, options, changes)?;
     let mut exports: BTreeSet<_> = foreign.binding.exports.values().cloned().collect();
-    let mut may_take = BTreeSet::new();
+    let (mut host, mut may_take) = (foreign.host.clone(), BTreeSet::new());
     if let Some(tables) = &foreign.python {
-        let entry = tables.add(&mut module, &foreign.binding, &interface, Abi::Abi3)?;
+        let entry = tables.add(
+            &mut module,
+            &foreign.binding,
+            &interface,
+            &foreign.host,
+            Abi::Abi3,
+        )?;
         exports.insert(entry.export);
+        // Whether each is called is what `header` checks.
         may_take = entry.host;
-        // Of these, the crate lists what the host has.
-        if !foreign.host.is_empty() {
-            let all: BTreeSet<_> = foreign.binding.imports.values().collect();
-            may_take.retain(|it| !all.contains(it));
-        }
+        host.clear();
     }
     let library = Library {
         name,
@@ -639,7 +642,7 @@ fn library(
         modules: vec![module],
         sources: foreign.sources.clone(),
         exports,
-        host: foreign.host.clone(),
+        host,
         may_take,
         level: variant.level,
         limit: tools::LIMIT,

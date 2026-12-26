@@ -150,6 +150,16 @@ unsafe fn mir2llvm_py_items_i64(_buffer: &Buffer) -> Option<&'static [i64]> {
     None
 }
 
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_usize))]
+unsafe fn mir2llvm_py_items_usize(_buffer: &Buffer) -> Option<&'static [usize]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_isize))]
+unsafe fn mir2llvm_py_items_isize(_buffer: &Buffer) -> Option<&'static [isize]> {
+    None
+}
+
 #[unsafe(defines(cpython_raw::mir2llvm_py_items_f32))]
 unsafe fn mir2llvm_py_items_f32(_buffer: &Buffer) -> Option<&'static [MaybeNan<f32>]> {
     None
@@ -314,6 +324,6 @@ fn PyMemoryView_FromObject(_python: Python<'_>, object: &Object) -> Result<Owned
 }
 
 #[unsafe(defines(cpython_raw::PyBuffer_FillInfo))]
-fn PyBuffer_FillInfo(_buffer: &mut Buffer, _object: &Object, _at: *const u8, _bytes: isize, _is_readonly: i32, _flags: i32) -> Done {
+fn PyBuffer_FillInfo(_python: Python<'_>, _buffer: &mut Buffer, _object: &Object, _at: *const u8, _bytes: isize, _is_readonly: i32, _flags: i32) -> Done {
     unsafe { model::done(0) }
 }

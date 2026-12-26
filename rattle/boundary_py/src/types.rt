@@ -6,7 +6,7 @@ use crate::classes;
 use cpython_values::error::unexpected;
 use cpython_values::number::*;
 use cpython_glue::Cell;
-use cpython_glue::kept::{Keeping, Kept, Parts};
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
 use cpython_glue::protocols::{chosen, member};
 use cpython_glue::view::Exporter;
@@ -21,7 +21,7 @@ use boundary_pyraw::*;
 /// What nothing has an instance for any more.
 pub fn end(python: Python<'_>, it: Value) {
     match it {
-        Value::Exporter(it) => it.end(python),
+        Value::Exporter_(it) => it.end(python),
         Value::Column(_) => {}
         Value::Acked(_) => {}
         Value::Address(_) => {}
@@ -131,14 +131,14 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
 /// Whether this shows memory of ours to which nobody can write through it.
 pub fn is_frozen(object: &Object) -> bool {
     match value(object) {
-        Some(Value::Exporter(it)) => it.is_frozen(),
+        Some(Value::Exporter_(it)) => it.is_frozen(),
         _ => false,
     }
 }
 
 /// A `memoryview` of what this shows.
 pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
-    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter(it))?)
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
 }
 
 pub fn give_Refused(python: Python<'_>, value: boundary::crossing::Refused) -> Result<Owned, Raised> {
@@ -537,8 +537,12 @@ pub fn own_Reader<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Resul
     }
 }
 
-pub fn read_Reader<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Reader_rest>, Raised> {
-    checked(python, what, own_Reader(python, object, at)?.begin())
+pub fn read_Reader<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, u8, Reader_rest>, Raised> {
+    checked(python, what, own_Reader(python, object, at)?.share())
+}
+
+pub fn taken_Reader<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Reader_rest>, Raised> {
+    checked(python, what, own_Reader(python, object, at)?.take())
 }
 
 pub fn give_Reader(python: Python<'_>, parts: Parts<u8, Reader_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {
@@ -647,8 +651,12 @@ pub fn own_Slip<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<
     }
 }
 
-pub fn read_Slip<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Slip_rest>, Raised> {
-    checked(python, what, own_Slip(python, object, at)?.begin())
+pub fn read_Slip<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, u8, Slip_rest>, Raised> {
+    checked(python, what, own_Slip(python, object, at)?.share())
+}
+
+pub fn taken_Slip<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Slip_rest>, Raised> {
+    checked(python, what, own_Slip(python, object, at)?.take())
 }
 
 pub fn give_Slip(python: Python<'_>, parts: Parts<u8, Slip_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {

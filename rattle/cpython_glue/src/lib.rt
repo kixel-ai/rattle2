@@ -2,7 +2,7 @@
 //! which Python reads what stays Rattle's. `snek ffi CRATE --lang python` writes the rest, which has the types of the crate.
 //!
 //! An instance has one value of the extension's own type, and that says which class it is of. So no code here trusts a pointer for its
-//! type, and there is no `unsafe` but where a buffer of Python's own becomes a slice, in `view`.
+//! type, and there is no `unsafe` but where the memory of a buffer or of a text of Python's own becomes a slice, in `view`.
 
 #![targets("x86_64-linux")]
 

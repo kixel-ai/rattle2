@@ -15,17 +15,26 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::handle::Handle;
 use std::slot::Slot;
 
+/// All of a `Exporter` but what it borrows.
+#[derive(Clone, Drop)]
+pub struct Exporter_rest {
+    pub r#type: u8,
+}
+
 /// The variant says which class it is of.
 pub enum Value {
-    Exporter(Exporter),
+    Exporter_(Exporter),
     Ticket(waits::gate::Ticket),
     Count(Handle<Exclusive<waits::gate::Count>>),
     Gate(Handle<waits::gate::Gate>),
     GateRef(Lent<Packed<waits::gate::Gate>>),
     Guest(Handle<waits::gate::Guest>),
     GuestRef(Lent<Packed<waits::gate::Guest>>),
-    String(Handle<std::string::String>),
-    StringRef(Lent<Text>),
+    Exporter(Kept<usize, Exporter_rest>),
+    Vec_usize(Handle<std::vec::Vec<usize>>),
+    Vec_usizeRef(Lent<Borrow<usize>>),
+    Vec_isize(Handle<std::vec::Vec<isize>>),
+    Vec_isizeRef(Lent<Borrow<isize>>),
 }
 
 unsafe extern "Rattle" {

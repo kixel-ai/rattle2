@@ -6,7 +6,7 @@ use crate::classes;
 use cpython_values::error::unexpected;
 use cpython_values::number::*;
 use cpython_glue::Cell;
-use cpython_glue::kept::{Keeping, Kept, Parts};
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
 use cpython_glue::protocols::{chosen, member};
 use cpython_glue::view::Exporter;
@@ -21,7 +21,7 @@ use moq_wire_pyraw::*;
 /// What nothing has an instance for any more.
 pub fn end(python: Python<'_>, it: Value) {
     match it {
-        Value::Exporter(it) => it.end(python),
+        Value::Exporter_(it) => it.end(python),
         Value::Group(_) => {}
         Value::Probe(_) => {}
         Value::SessionInfo(_) => {}
@@ -290,14 +290,14 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
 /// Whether this shows memory of ours to which nobody can write through it.
 pub fn is_frozen(object: &Object) -> bool {
     match value(object) {
-        Some(Value::Exporter(it)) => it.is_frozen(),
+        Some(Value::Exporter_(it)) => it.is_frozen(),
         _ => false,
     }
 }
 
 /// A `memoryview` of what this shows.
 pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
-    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter(it))?)
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
 }
 
 pub fn give_Version(python: Python<'_>, value: moq_lite::Version) -> Result<Owned, Raised> {

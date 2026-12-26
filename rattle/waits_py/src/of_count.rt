@@ -17,7 +17,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f7_after(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f6_after(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     let [o0] = arguments(python, "Count.after", &["gate"], given, names)?;
     let own = taken_Count(python, this, "Count.after", "Count.after() argument 'self'")?;
     let a0 = match read_Gate(python, o0, "Count.after", "Count.after() argument 'gate'") {
@@ -37,7 +37,7 @@ pub fn f7_after(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     give_u64(python, given)
 }
 
-pub fn f8_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f7_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     let given = cpython::detached(python, move || {
         let given = waits::gate::Count::new();
         given

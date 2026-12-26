@@ -293,6 +293,14 @@ unsafe extern "Rattle" {
         requires { ⊤ };
 
     #[never_panics]
+    pub fn mir2llvm_py_items_usize(buffer: &Buffer) -> Option<&'static [usize]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_isize(buffer: &Buffer) -> Option<&'static [isize]>
+        requires { ⊤ };
+
+    #[never_panics]
     pub fn mir2llvm_py_items_f32(buffer: &Buffer) -> Option<&'static [MaybeNan<f32>]>
         requires { ⊤ };
 
@@ -398,6 +406,7 @@ unsafe extern "Rattle" {
     /// Fills in all but what only an exporter of other items than bytes says.
     #[never_panics]
     pub safe fn PyBuffer_FillInfo(
+        python: Python<'_>,
         buffer: &mut Buffer,
         object: &Object,
         at: *const u8,

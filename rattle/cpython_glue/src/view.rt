@@ -8,7 +8,8 @@ use cpython_raw::{
     Buffer, Known, Object, Owned, PyBuffer_FillInfo, PyBuffer_IsContiguous, PyBuffer_Release, PyObject_GetAttr, PyObject_GetBuffer,
     PyMemoryView_FromObject, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_format, mir2llvm_py_is_bytes, mir2llvm_py_is_view, mir2llvm_py_items_f32,
     mir2llvm_py_items_f64, mir2llvm_py_items_i8, mir2llvm_py_items_i16, mir2llvm_py_items_i32, mir2llvm_py_items_i64,
-    mir2llvm_py_items_u8, mir2llvm_py_items_u16, mir2llvm_py_items_u32, mir2llvm_py_items_u64,
+    mir2llvm_py_items_isize, mir2llvm_py_items_u8, mir2llvm_py_items_u16, mir2llvm_py_items_u32, mir2llvm_py_items_u64,
+    mir2llvm_py_items_usize,
     mir2llvm_py_text,
 };
 use ffi_runtime::call::Text;
@@ -101,9 +102,9 @@ impl Exporter {
     }
 
     /// Fills in a buffer for a consumer, which then has a reference to `object`, the instance with this. It gives CPython's own number.
-    pub fn fill(&self, _python: Python<'_>, object: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    pub fn fill(&self, python: Python<'_>, object: &Object, out: &mut Buffer, flags: i32) -> i32 {
         let is_readonly = if self.is_mut { 0 } else { 1 };
-        if let Err(raised) = PyBuffer_FillInfo(out, object, self.at, self.bytes, is_readonly, flags).finish() {
+        if let Err(raised) = PyBuffer_FillInfo(python, out, object, self.at, self.bytes, is_readonly, flags).finish() {
             return raised.leave();
         }
         out.size = self.size;
@@ -226,10 +227,12 @@ views! {
     u16, view_u16, mir2llvm_py_items_u16, 72, "H";
     u32, view_u32, mir2llvm_py_items_u32, 73, "I";
     u64, view_u64, mir2llvm_py_items_u64, 81, "Q";
+    usize, view_usize, mir2llvm_py_items_usize, 81, "Q";
     i8, view_i8, mir2llvm_py_items_i8, 98, "b";
     i16, view_i16, mir2llvm_py_items_i16, 104, "h";
     i32, view_i32, mir2llvm_py_items_i32, 105, "i";
     i64, view_i64, mir2llvm_py_items_i64, 113, "q";
+    isize, view_isize, mir2llvm_py_items_isize, 113, "q";
     MaybeNan<f32>, view_f32, mir2llvm_py_items_f32, 102, "f";
     MaybeNan<f64>, view_f64, mir2llvm_py_items_f64, 100, "d";
 }

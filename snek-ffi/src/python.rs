@@ -55,17 +55,15 @@ pub fn files(library: &Library) -> Result<Files> {
         rest.split(['(', ':']).next()
     });
     let names: Vec<&str> = names.collect();
-    for module in modules(&api) {
+    let all_modules = modules(&api);
+    for &module in &all_modules {
         let own = format!("{module}_");
         // The library's own `Bytes` and the like are of each module, unless that has another of the name.
         let mut all: BTreeMap<&str, &str> = BTreeMap::new();
-        let (theirs, shared): (Vec<&str>, Vec<&str>) =
-            names.iter().partition(|it| it.starts_with(&own));
-        let is_other = |it: &str| {
-            modules(&api)
-                .iter()
-                .any(|m| it.starts_with(&format!("{m}_")))
-        };
+        let (theirs, shared): (Vec<&str>, Vec<&str>) = names
+            .iter()
+            .partition(|it| module_of(&all_modules, it) == Some(module));
+        let is_other = |it: &str| module_of(&all_modules, it).is_some();
         all.extend(
             shared
                 .iter()
@@ -84,6 +82,15 @@ pub fn files(library: &Library) -> Result<Files> {
         files.push((format!("{name}/{module}/__init__.pyi"), text));
     }
     Ok(files)
+}
+
+/// The module that a native name starts with: the longest, as `moq` and `moq_mux` may both be there.
+fn module_of<'a>(all: &BTreeSet<&'a str>, name: &str) -> Option<&'a str> {
+    let is_of = |it: &&&str| {
+        name.strip_prefix(**it)
+            .is_some_and(|rest| rest.starts_with('_'))
+    };
+    all.iter().filter(is_of).max_by_key(|it| it.len()).copied()
 }
 
 /// The modules of a library of several crates, by the names that its `library.toml` gives them.

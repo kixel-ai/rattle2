@@ -515,6 +515,57 @@ def test_waits():
     assert waits.live() == 0
 
 
+def test_shares():
+    """Any number of calls may read a value that keeps a borrow, also at once. One that changes or frees it has it alone."""
+    numbers = memoryview(struct.pack("3N", 5, 6, 7)).cast("Q")
+    own = waits.Vec_usize.view(numbers).clone()
+    one, other = waits.exporter(own, 1), waits.exporter(waits.Vec_usize.view(numbers), 2)
+    assert waits.is_level(one, one) and waits.is_level(one, other)
+    assert one.next() == 5 and not waits.is_level(one, other)
+    gate = waits.Gate.new()
+
+    def run(n):
+        if n < THREADS - 1:
+            assert one.left(gate) == 2
+            return
+        while gate.waiting() < THREADS - 1:
+            pass
+        assert one.get_type() == 1 and one.get_items().read().tolist() == [6, 7]
+        refuses(HELD, one.next, one.free, own.free, library=waits)
+        gate.open()
+
+    together(THREADS, run)
+    assert [one.next(), one.next(), one.next()] == [6, 7, None]
+    one.free()
+    refuses(MOVED, one.next, library=waits)
+    own.free()
+    assert waits.below(3).read().tolist() == [0, -1, -2]
+
+
+def test_steps():
+    """While threads step through a value that keeps a borrow, nothing changes what lent it, and no step is lost."""
+    rounds = 200
+    journal = journal_of(*(n % 251 for n in range(rounds)))
+    reader, seen = journal.reader(), []
+
+    def run(n):
+        if n % 2:
+            for _ in range(rounds):
+                refuses(HELD, lambda: journal.push(1))
+            return
+        while True:
+            try:
+                step = reader.next()
+            except boundary.BorrowError:
+                continue
+            if step is None:
+                break
+            seen.append(step)
+
+    together(THREADS, run)
+    assert sorted(seen) == sorted(n % 251 for n in range(rounds))
+
+
 def test_not_sync():
     """A value that isn't `Sync` has one user at a time, though its method only reads it. The gate has many."""
     gate, count, refused = waits.Gate.new(), waits.Count.new(), []

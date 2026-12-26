@@ -42,7 +42,6 @@ borrows = [
 "ffi_cases::journal::push" = "journal_push"
 "ffi_cases::journal::pushed" = "journal_pushed"
 "ffi_cases::journal::reader" = "journal_reader"
-"ffi_cases::journal::reader_clone" = "reader_clone"
 "ffi_cases::journal::reader_free" = "reader_free"
 "ffi_cases::journal::reader_next" = "reader_next"
 "ffi_cases::journal::reader_rest" = "reader_rest"

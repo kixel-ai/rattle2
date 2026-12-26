@@ -17,7 +17,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f14_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f13_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = taken_Guest(python, this, "Guest.leave", "Guest.leave() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let own = own.into_value();
@@ -27,7 +27,7 @@ pub fn f14_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f15_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f14_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = taken_Guest(python, this, "Guest.visit", "Guest.visit() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
@@ -38,7 +38,7 @@ pub fn f15_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f16_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f15_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Guest(python, this, "Guest.visits", "Guest.visits() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Guest::visits(own.get());

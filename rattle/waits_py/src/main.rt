@@ -9,11 +9,13 @@ pub mod functions;
 mod models;
 pub mod module;
 pub mod of_count;
+pub mod of_exporter;
 pub mod of_gate;
 pub mod of_guest;
 pub mod of_phase;
-pub mod of_string;
 pub mod of_ticket;
+pub mod of_vec_isize;
+pub mod of_vec_usize;
 pub mod types;
 
 fn main() {}

@@ -21,7 +21,7 @@ use std::boxed::Box;
 pub unsafe fn lent_contract() -> u64
     requires { ⊤ }
 {
-    0x9c0a5ad5d7aaf8a3
+    0x43942f37b4656d02
 }
 
 pub unsafe fn lent_status_message(status: i32) -> *const u8

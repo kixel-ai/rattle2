@@ -17,7 +17,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f9_guest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f8_guest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Gate(python, this, "Gate.guest", "Gate.guest() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Gate::guest(own.get());
@@ -27,7 +27,7 @@ pub fn f9_guest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_Guest(python, given)
 }
 
-pub fn f10_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f9_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     let given = cpython::detached(python, move || {
         let given = waits::gate::Gate::new();
         given
@@ -35,7 +35,7 @@ pub fn f10_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     give_Gate(python, given)
 }
 
-pub fn f11_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f10_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Gate(python, this, "Gate.open", "Gate.open() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Gate::open(own.get());
@@ -45,7 +45,7 @@ pub fn f11_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_unit(python, given)
 }
 
-pub fn f12_pass(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f11_pass(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Gate(python, this, "Gate.pass_", "Gate.pass_() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Gate::pass(own.get());
@@ -55,7 +55,7 @@ pub fn f12_pass(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_unit(python, given)
 }
 
-pub fn f13_waiting(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f12_waiting(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Gate(python, this, "Gate.waiting", "Gate.waiting() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Gate::waiting(own.get());

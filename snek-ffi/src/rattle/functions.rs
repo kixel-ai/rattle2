@@ -56,6 +56,18 @@ pub(super) fn lend(
     is_text: bool,
     is_mut: bool,
 ) -> Result<String> {
+    lend_for(args, passes, at, body, (is_text, is_mut), "")
+}
+
+/// The same with a line `then` between, while what lent it is still in use.
+pub(super) fn lend_for(
+    args: &[(Arg, Type)],
+    passes: &[Pass],
+    at: usize,
+    body: &str,
+    (is_text, is_mut): (bool, bool),
+    then: &str,
+) -> Result<String> {
     let name = match args[at].0 {
         Arg::Param(n) => format!("a{n}"),
         _ => "own".into(),
@@ -90,6 +102,7 @@ pub(super) fn lend(
             Some(at)
         }
     };
+    out += then;
     ends(&mut out, passes, without);
     Ok(out)
 }

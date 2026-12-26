@@ -21,7 +21,7 @@ pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
 
 pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
     match value(this) {
-        Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
     }
 }
@@ -38,8 +38,12 @@ fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     add(python, module, &classes::Gate, "Gate", 5, Some(&classes::GateRef), size)?;
     add(python, module, &classes::GuestRef, "GuestRef", 6, None, size)?;
     add(python, module, &classes::Guest, "Guest", 7, Some(&classes::GuestRef), size)?;
-    add(python, module, &classes::StringRef, "StringRef", 8, None, size)?;
-    add(python, module, &classes::String, "String", 9, Some(&classes::StringRef), size)?;
+    add(python, module, &classes::ExporterRef, "ExporterRef", 8, None, size)?;
+    add(python, module, &classes::Exporter, "Exporter", 9, Some(&classes::ExporterRef), size)?;
+    add(python, module, &classes::Vec_usizeRef, "Vec_usizeRef", 10, None, size)?;
+    add(python, module, &classes::Vec_usize, "Vec_usize", 11, Some(&classes::Vec_usizeRef), size)?;
+    add(python, module, &classes::Vec_isizeRef, "Vec_isizeRef", 12, None, size)?;
+    add(python, module, &classes::Vec_isize, "Vec_isize", 13, Some(&classes::Vec_isizeRef), size)?;
     Ok(())
 }
 

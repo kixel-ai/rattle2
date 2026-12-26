@@ -1,10 +1,10 @@
-//! Bytes that C adds to, and a reader that borrows them. Cloned readers share one retained use of their journal.
+//! Bytes that C adds to, and a reader that borrows them. Each handle is one address, which is its only allocation.
 
 use crate::bytes::{BytesMut, BytesRef, total};
 use crate::claims::take_both;
 use crate::code;
 use ffi_runtime::gate::unseen;
-use ffi_runtime::handle::{End, Handle, Retained};
+use ffi_runtime::handle::{End, Handle, Keep};
 use std::mem::MaybeUninit;
 
 pub struct Journal {
@@ -13,7 +13,7 @@ pub struct Journal {
 
 /// It has a journal, and reads on from here.
 struct Reading {
-    keep: Retained<Vec<u8>, u8>,
+    keep: Keep<Vec<u8>>,
     next: usize,
 }
 
@@ -190,29 +190,7 @@ pub unsafe fn reader(journal: &Journal, status: &mut u32) -> Option<Reader>
             None
         }
         Ok(keep) => {
-            let keep = keep.retain(all);
             let (handle, _) = Handle::new(Reading { keep, next: 0 });
-            Some(Reader { handle })
-        }
-    }
-}
-
-/// A second cursor at the same position. Its use of the journal lasts until
-/// both readers have been freed, even if the journal goes first.
-pub unsafe fn reader_clone(reader: &Reader, status: &mut u32) -> Option<Reader>
-    requires { ⊤ }
-{
-    let (shared, seen) = reader.handle.object().share(unseen());
-    match shared {
-        Err(why) => {
-            *status = code(why);
-            None
-        }
-        Ok(shared) => {
-            let reading = shared.get();
-            let copy = Reading { keep: reading.keep.again(), next: reading.next };
-            shared.end(seen);
-            let (handle, _) = Handle::new(copy);
             Some(Reader { handle })
         }
     }

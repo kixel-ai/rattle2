@@ -23,6 +23,49 @@ opaque = [
   "cpython_raw::Object",
   "cpython_raw::ThreadState",
 ]
+# What only CPython has.
+host = [
+  "PyBuffer_FillInfo",
+  "PyBuffer_IsContiguous",
+  "PyBuffer_Release",
+  "PyBytes_FromStringAndSize",
+  "PyDict_New",
+  "PyErr_Clear",
+  "PyErr_Occurred",
+  "PyErr_SetObject",
+  "PyEval_RestoreThread",
+  "PyEval_SaveThread",
+  "PyFloat_AsDouble",
+  "PyFloat_FromDouble",
+  "PyImport_Import",
+  "PyIndex_Check",
+  "PyLong_AsLongLongAndOverflow",
+  "PyLong_AsUnsignedLongLong",
+  "PyLong_FromLongLong",
+  "PyLong_FromUnsignedLongLong",
+  "PyMemoryView_FromObject",
+  "PyModuleDef_Init",
+  "PyNumber_And",
+  "PyNumber_Index",
+  "PyNumber_Lshift",
+  "PyNumber_Or",
+  "PyNumber_Rshift",
+  "PyObject_Call",
+  "PyObject_CallObject",
+  "PyObject_GetAttr",
+  "PyObject_GetBuffer",
+  "PyObject_SetAttr",
+  "PyObject_SetItem",
+  "PyTuple_GetItem",
+  "PyTuple_New",
+  "PyTuple_SetItem",
+  "PyTuple_Size",
+  "PyType_GetFlags",
+  "PyType_GetName",
+  "PyUnicode_FromStringAndSize",
+  "Py_DecRef",
+  "Py_NewRef",
+]
 
 [c.python]
 name = "_native"
@@ -6737,10 +6780,12 @@ docs = "unit_type($self, /, header)\n--\n\nThe type in a unit's first byte.\n\nM
 "cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
 "cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
 "cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_isize" = "mir2llvm_py_items_isize"
 "cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
 "cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
 "cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
 "cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_items_usize" = "mir2llvm_py_items_usize"
 "cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
 "cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
 "cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"

@@ -31,6 +31,21 @@ fn two_items_of_one_name_are_refused() {
     }
 }
 
+/// `moq` has no part of `moq_mux`, and what no module's name starts is of each.
+#[test]
+fn a_name_is_of_the_longest_module() {
+    let all = ["moq", "moq_mux"].into_iter().collect();
+    for (name, module) in [
+        ("moq_mux_Frame", Some("moq_mux")),
+        ("moq_Frame", Some("moq")),
+        ("moq_muxer", Some("moq")),
+        ("moqFrame", None),
+        ("Bytes", None),
+    ] {
+        assert_eq!(super::module_of(&all, name), module, "{name}");
+    }
+}
+
 /// Letting go of the GIL costs more than freeing a small message does. A value of a type that hides its fields may wait for another
 /// thread as it drops, and so may one that has such a value.
 #[test]

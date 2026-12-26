@@ -12,7 +12,6 @@ opaque = [
 pointers = [
   "lent_raw::types::lent_Bytes",
   "lent_raw::types::lent_Page",
-  "lent_raw::types::lent_String",
   "lent_raw::types::lent_Tally",
   "lent_raw::types::lent_Vec_Mark",
 ]
@@ -20,7 +19,6 @@ borrows = [
   "lent_raw::types::lent_Bytes_mut",
   "lent_raw::types::lent_Bytes_ref",
   "lent_raw::types::lent_Page_ref",
-  "lent_raw::types::lent_String_ref",
   "lent_raw::types::lent_Tally_ref",
   "lent_raw::types::lent_Vec_Mark_ref",
 ]
@@ -54,12 +52,6 @@ borrows = [
 "lent_c::of_page::lent_Page_new" = "lent_Page_new"
 "lent_c::of_page::lent_Page_push" = "lent_Page_push"
 "lent_c::of_scale::lent_Scale_count" = "lent_Scale_count"
-"lent_c::of_string::lent_String_as_ref" = "lent_String_as_ref"
-"lent_c::of_string::lent_String_clone" = "lent_String_clone"
-"lent_c::of_string::lent_String_eq" = "lent_String_eq"
-"lent_c::of_string::lent_String_free" = "lent_String_free"
-"lent_c::of_string::lent_String_hash" = "lent_String_hash"
-"lent_c::of_string::lent_String_view" = "lent_String_view"
 "lent_c::of_tally::lent_Tally_add" = "lent_Tally_add"
 "lent_c::of_tally::lent_Tally_free" = "lent_Tally_free"
 "lent_c::of_tally::lent_Tally_new" = "lent_Tally_new"

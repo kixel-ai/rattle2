@@ -4,6 +4,7 @@ axiom cpython_raw::PyBuffer_FillInfo, of the symbol `PyBuffer_FillInfo`
     // Why: it fills in the buffer with a reference to the object, and gives 0. For a consumer that wants to write to what is read only it gives -1 with a `BufferError`.
     #[never_panics]
     pub safe fn PyBuffer_FillInfo(
+        python: Python<'_>,
         buffer: &mut Buffer,
         object: &Object,
         at: *const u8,
@@ -286,6 +287,12 @@ axiom cpython_raw::mir2llvm_py_items_i8, of the symbol `mir2llvm_py_items_i8`
     pub fn mir2llvm_py_items_i8(buffer: &Buffer) -> Option<&'static [i8]>
         requires { ⊤ };
 
+axiom cpython_raw::mir2llvm_py_items_isize, of the symbol `mir2llvm_py_items_isize`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_isize(buffer: &Buffer) -> Option<&'static [isize]>
+        requires { ⊤ };
+
 axiom cpython_raw::mir2llvm_py_items_u16, of the symbol `mir2llvm_py_items_u16`
     // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
     #[never_panics]
@@ -308,6 +315,12 @@ axiom cpython_raw::mir2llvm_py_items_u8, of the symbol `mir2llvm_py_items_u8`
     // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
     #[never_panics]
     pub fn mir2llvm_py_items_u8(buffer: &Buffer) -> Option<&'static [u8]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_usize, of the symbol `mir2llvm_py_items_usize`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_usize(buffer: &Buffer) -> Option<&'static [usize]>
         requires { ⊤ };
 
 axiom cpython_raw::mir2llvm_py_known, of the symbol `mir2llvm_py_known`

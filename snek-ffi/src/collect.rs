@@ -15,12 +15,22 @@ use rattle_lower::export::ExportSchema;
 use rattle_lower::mono::effects::EffectFlags;
 use rattle_lower::mono::{Request, lower};
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, String>;
 
 /// What safe Rust can call of a proven crate, or of a library of several.
 pub fn collect(source: &mir2rs::Library) -> Result<(Api, Sources)> {
-    let made = source.api()?;
+    let mut made = source.api()?;
+    for it in &mut made.types {
+        // Rust's type may have more, as `mir2rs` derives them where it can.
+        let shape = source.interface.types.get(&it.path);
+        let has = |name: &str| shape.is_some_and(|it| it.implements.iter().any(|own| own == name));
+        if let Kind::Value(value) = Rc::make_mut(&mut it.kind) {
+            value.traits.clone &= has("Clone");
+            value.traits.debug &= has("Debug");
+        }
+    }
     let mut api = convert(&source.name, &made, &effects(source, &made))?;
     api.crates.clone_from(&source.crates);
     let sources = sources(&source.name, &made);
@@ -266,7 +276,7 @@ impl<'a> Collector<'a> {
                     .and_then(|ty| self.check_part(&ty, !it.lifetimes.is_empty()).map(|()| ty))
                     .map_err(|error| format!("its field `{}`: {error}", part.name))?;
                 fields.push(Field {
-                    name: part.name.clone(),
+                    name: plain(&part.name),
                     docs: text(&part.docs),
                     ty,
                 });
@@ -279,7 +289,7 @@ impl<'a> Collector<'a> {
                 ));
             }
             variants.push(Variant {
-                name: name.clone(),
+                name: plain(name),
                 docs: it.variant_docs.get(n).map_or(String::new(), |it| text(it)),
                 discriminant,
                 fields,
@@ -1353,3 +1363,8 @@ fn lifetimes_of(surface: &Surface) -> Vec<Option<String>> {
 
 #[cfg(test)]
 mod test;
+
+/// A name without the `r#` that a keyword has in Rattle. Each generator has its own keywords.
+fn plain(name: &str) -> String {
+    name.strip_prefix("r#").unwrap_or(name).into()
+}

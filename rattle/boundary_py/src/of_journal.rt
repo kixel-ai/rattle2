@@ -98,8 +98,9 @@ pub fn f72_reader(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
                 *some = Some(rest);
                 items
             });
+        let made = kept::parts(lent, rest);
         own.end();
-        kept::parts(lent, rest)
+        made
     };
     let given = checked(python, "Journal.reader", given)?;
     give_Reader(python, given, keeper(python, this))

@@ -5,7 +5,7 @@
 //! Each function first makes Rattle's values of Python's numbers, then begins a use of all that it borrows and reserves all that it
 //! takes. If one of these is refused it gives back the ones before it, raises, and does nothing else. No body has `unsafe`.
 
-use super::functions::{ends, inside, lend};
+use super::functions::{ends, inside, lend_for};
 use super::*;
 use crate::ir::Api;
 use crate::python::{Python, member, parameter};
@@ -49,7 +49,7 @@ use crate::classes;
 use cpython_values::error::unexpected;
 use cpython_values::number::*;
 use cpython_glue::Cell;
-use cpython_glue::kept::{Keeping, Kept, Parts};
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
 use cpython_glue::protocols::{chosen, member};
 use cpython_glue::view::Exporter;
@@ -382,7 +382,7 @@ impl<'a> Glue<'a> {
             }
             let plain: Vec<String> = rest
                 .iter()
-                .map(|it| format!("{0}: f_{0}", it.name))
+                .map(|it| format!("{}: f_{}", ident(&it.name), it.name))
                 .collect();
             let mut whole = plain.clone();
             whole.extend(lent.map(|it| format!("{}: items", ident(&it.name))));
@@ -435,8 +435,10 @@ impl<'a> Glue<'a> {
              /// The parts of a value.\npub fn split_{name}<'a>(value: {path}<'a>) -> ({name}_rest, &'a [{item}]) {{\n    match value {{\n{split}    }}\n}}\n\n\
              pub fn own_{name}<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Kept<{item}, {name}_rest>, Raised> {{\n    \
              match value(object) {{\n        Some(Value::{name}(it)) => Ok(it),\n        _ => Err(unexpected(python, at, \"{name}\", object)),\n    }}\n}}\n\n\
-             pub fn read_{name}<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, {item}, {name}_rest>, Raised> {{\n    \
-             checked(python, what, own_{name}(python, object, at)?.begin())\n}}\n\n\
+             pub fn read_{name}<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, {item}, {name}_rest>, Raised> {{\n    \
+             checked(python, what, own_{name}(python, object, at)?.share())\n}}\n\n\
+             pub fn taken_{name}<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, {item}, {name}_rest>, Raised> {{\n    \
+             checked(python, what, own_{name}(python, object, at)?.take())\n}}\n\n\
              pub fn give_{name}(python: Python<'_>, parts: Parts<{item}, {name}_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {{\n    \
              made(python, &classes::{name}, Value::{name}(Kept::new(parts, lender)))\n}}\n\n"
         );
@@ -658,14 +660,17 @@ impl<'a> Glue<'a> {
         let (object, class) = (&api.objects[*i], self.class(&Type::Object(*i)));
         let is_slice = matches!(of, Type::Slice(_));
         if object.lifetimes > 0 {
-            let begin = format!("read_{class}(python, {o}, {what}, {at})");
             let join = format!("join_{class}({name}.parts.rest.clone(), {name}.parts.items.get())");
-            let (word, value, end) = match access {
-                None => ("", format!("k{name}"), "finish"),
-                Some(_) => ("&", format!("k{name}"), "put_back"),
+            // One that only reads shares it, and any other has it alone.
+            let (how, word, undo, end) = match access {
+                None => ("taken", "", "put_back", "finish"),
+                Some(Mutability::Mut) => ("taken", "&", "put_back", "put_back"),
+                Some(Mutability::Not) => ("read", "&", "end", "end"),
             };
+            let begin = format!("{how}_{class}(python, {o}, {what}, {at})");
+            let value = format!("k{name}");
             let pass = Pass {
-                undo: Some(format!("{name}.put_back();")),
+                undo: Some(format!("{name}.{undo}();")),
                 ready: Some(format!("let {value} = {join};")),
                 end: Some(format!("{name}.{end}();")),
                 lender: match access {
@@ -973,8 +978,9 @@ impl<'a> Glue<'a> {
                     let inner = inside(&mut body, passes, at)?;
                     let call = self.writer.value(function, owner, &inner)?;
                     body += "    let mut rest = None;\n    let some = &mut rest;\n";
-                    body += &lend(args, passes, at, &split(&call), false, false)?;
-                    body += "    kept::parts(lent, rest)\n";
+                    let then = "    let made = kept::parts(lent, rest);\n";
+                    body += &lend_for(args, passes, at, &split(&call), (false, false), then)?;
+                    body += "    made\n";
                 }
             }
             let give = format!(
@@ -1165,7 +1171,7 @@ impl<'a> Glue<'a> {
             "free" if object.lifetimes > 0 => one(
                 how,
                 format!(
-                    "    match own_{class}(python, this, {})?.begin() {{\n        Ok(it) => it.finish(),\n        Err(Status::Moved) => {{}}\n        \
+                    "    match own_{class}(python, this, {})?.take() {{\n        Ok(it) => it.finish(),\n        Err(Status::Moved) => {{}}\n        \
                      Err(status) => return Err(refused(python, \"{class}.free\", status)),\n    }}\n    give_unit(python, ())\n",
                     at("free", "self")
                 ),
@@ -1322,7 +1328,7 @@ use std::slot::Slot;
 
 {}/// The variant says which class it is of.
 pub enum Value {{
-    Exporter(Exporter),
+    {EXPORTER}(Exporter),
 {}}}
 
 unsafe extern "Rattle" {{
@@ -1342,7 +1348,7 @@ unsafe extern "Rattle" {{
 /// What nothing has an instance for any more.
 pub fn end(python: Python<'_>, it: Value) {{
     match it {{
-        Value::Exporter(it) => it.end(python),
+        Value::{EXPORTER}(it) => it.end(python),
 {}    }}
 }}
 
@@ -1376,14 +1382,14 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {{
 /// Whether this shows memory of ours to which nobody can write through it.
 pub fn is_frozen(object: &Object) -> bool {{
     match value(object) {{
-        Some(Value::Exporter(it)) => it.is_frozen(),
+        Some(Value::{EXPORTER}(it)) => it.is_frozen(),
         _ => false,
     }}
 }}
 
 /// A `memoryview` of what this shows.
 pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {{
-    cpython_glue::view::memory(python, made(python, &classes::{EXPORTER}, Value::Exporter(it))?)
+    cpython_glue::view::memory(python, made(python, &classes::{EXPORTER}, Value::{EXPORTER}(it))?)
 }}
 
 {}"#,
@@ -1412,7 +1418,7 @@ pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
 
 pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {{
     match value(this) {{
-        Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
+        Some(Value::{EXPORTER}(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
     }}
 }}
@@ -1444,9 +1450,15 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
         let below = deps_of(&deps);
         deps.extend(["cpython", "cpython_values", "ffi_free", &raw]);
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n",
             deps_of(&deps)
         );
+        let imports = models::imports(&raw);
+        manifest += "# What only CPython has.\nhost = [\n";
+        for (_, symbol) in imports.iter().filter(|it| !it.1.starts_with("mir2llvm_")) {
+            let _ = writeln!(manifest, "  \"{symbol}\",");
+        }
+        manifest += "]\n\n";
         manifest += &tables(extension);
         manifest += "\n[c.exports]\n\"cpython::init\" = \"cpython_init\"\n";
         self.exports.sort();
@@ -1455,7 +1467,6 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
             let _ = writeln!(manifest, "\"{name}::{path}\" = \"{symbol}\"");
         }
         manifest += "\n[c.imports]\n";
-        let imports = models::imports(&raw);
         for (path, symbol) in &imports {
             let _ = writeln!(manifest, "\"{path}\" = \"{symbol}\"");
         }

@@ -9,6 +9,84 @@ use run::engines::at_once;
 use run::oracle::{CALLS_OF_MEMORY, Case, IN_MEMORY, MEMORY, answers, caller, operators};
 use serde_json::json;
 
+#[test]
+fn supported_scalar_transmutes() {
+    for (a, b) in [
+        ("f32", "maybe_nan_f32"),
+        ("usize", "u64"),
+        ("isize", "i64"),
+        ("u128", "i128"),
+        ("simd [usize; 4]", "simd [u64; 4]"),
+    ] {
+        let mir = format!(
+            "fn f(_0: t0) -> t0 {{
+                 term t0 = {a} term t1 = {b}
+                 let _1: t1 let _2: t0
+                 _1 = intrinsic transmute<t0, t1>(_0)
+                 _2 = intrinsic transmute<t1, t0>(_1)
+                 return _2
+             }}"
+        );
+        translate(&mir, &["f"], KINDS[0]).unwrap_or_else(|error| panic!("{a} and {b}: {error}"));
+    }
+}
+
+#[test]
+fn transmute_preserves_bytes() {
+    let mir = r#"
+        type A::Pair { variant(u32, u32) }
+        type A::Other { variant(unit, u32, u32) }
+        type A::First { term t0 = A::Pair variant() variant(t0) tag u8 }
+        type A::Second { term t0 = A::Other variant() variant(t0) tag u8 }
+        type A::Wrapper { term t0 = A::First variant(unit, t0) }
+        fn nested(_0: u32, _1: u32) -> u32 {
+            term t0 = A::Pair term t1 = A::Other
+            term t2 = A::First term t3 = A::Second term t4 = A::Wrapper
+            term t5 = [t4; 2] term t6 = [t3; 2] term t7 = maybe_uninit t5
+            let _2: t0 let _3: t2 let _4: t4 let _5: t5 let _6: t7
+            let _7: t6 let _8: t3 let _9: t1 let _10: u32
+            _2 = construct t0.0(_0, _1)
+            _3 = construct t2.1(_2)
+            _4 = intrinsic transmute<t2, t4>(_3)
+            _5 = intrinsic repeat<t5>(_4)
+            _6 = intrinsic transmute<t5, t7>(_5)
+            _7 = intrinsic transmute<t7, t6>(_6)
+            _8 = extract _7.0.1
+            _9 = extract _8.1.0
+            _10 = extract _9.0.2
+            return _10
+        }
+        type A::Tag { variant() variant() discriminants [7, 42] tag u8 }
+        fn bytes(_0: u32) -> u32 {
+            term t0 = [u8; 4] term t1 = A::Tag
+            let _1: t0 let _2: u32 let _3: t1 let _4: u8 let _5: u32
+            let _6: non_null let _7: raw_pointer let _8: non_null
+            _1 = intrinsic transmute<u32, t0>(_0)
+            _2 = intrinsic transmute<t0, u32>(_1)
+            _3 = construct t1.1()
+            _4 = intrinsic transmute<t1, u8>(_3)
+            _5 = cast u8 -> u32 _4
+            _2 = bit_xor u32 _2, _5
+            with_storage _6: u32 {
+                _7 = intrinsic transmute<non_null, raw_pointer>(_6)
+                _8 = intrinsic transmute<raw_pointer, non_null>(_7)
+                store *(_6: u32) = _2
+                _2 = load *(_8: u32)
+                return _2
+            }
+        }
+    "#;
+    let calls = r#"
+        for _ in 0..COUNT {
+            let (a, b): (u32, u32) = (random.give(), random.give());
+            println!("nested {} {} {}", a.shown(), b.shown(), mir::nested(a, b).shown());
+            println!("bytes {} {}", a.shown(), mir::bytes(a).shown());
+        }
+    "#;
+    let entries = ["nested", "bytes"];
+    compare(mir, &entries, calls, &entries);
+}
+
 fn translate(mir: &str, entries: &[&str], options: Options) -> Result<Vec<u8>, String> {
     mir2wasmgc::translate(&parse(mir)?, entries, options)
 }

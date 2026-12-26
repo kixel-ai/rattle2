@@ -417,12 +417,13 @@ impl<'a> Abi<'a> {
 }
 
 /// What each library has of its own.
-const RUNTIME: [&str; 6] = [
+const RUNTIME: [&str; 7] = [
     "contract",
     "status_message",
     "status_holder",
     "must_use",
     "hold",
+    "hold_room",
     "release",
 ];
 

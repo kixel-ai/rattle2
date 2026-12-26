@@ -158,10 +158,7 @@ fn compare(plan: &Plan, session: &Session<'_>, world: &World, aims: &[Aim], seen
     }
     assert!(heard == 0 || answers.byte() == 0);
     for aim in aims {
-        let standing = settle(session, aim).unwrap_or(Standing::Failed {
-            steps: Vec::new(),
-            blocked: Vec::new(),
-        });
+        let standing = settle(session, aim).unwrap_or_else(|_| Standing::rejected());
         assert!(
             answers.agrees(&standing, names_file(aim)),
             "{standing:?} {aim:?}"

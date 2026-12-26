@@ -11,17 +11,11 @@ use alloc::string::ToString;
 const PROVE: Mode = Mode::Prove { executable: None };
 
 fn settled(session: &Session<'_>, aim: &Aim) -> Standing {
-    super::settle(session, aim).unwrap_or(Standing::Failed {
-        steps: Vec::new(),
-        blocked: Vec::new(),
-    })
+    super::settle(session, aim).unwrap_or_else(|_| Standing::rejected())
 }
 
 fn known(session: &Session<'_>, aim: &Aim, record: Option<&Record>) -> Standing {
-    super::standing(session, aim, record).unwrap_or(Standing::Failed {
-        steps: Vec::new(),
-        blocked: Vec::new(),
-    })
+    super::standing(session, aim, record).unwrap_or_else(|_| Standing::rejected())
 }
 
 #[test]
@@ -30,55 +24,27 @@ fn proof_flag_lists_match_the_rattle_ledger() {
         env!("CARGO_MANIFEST_DIR"),
         "/../rattle/snek_ledger/src/command.rt"
     ));
-    let mut found = BTreeSet::new();
-    for line in COMMAND.lines() {
-        let Some((name, rest)) = line
-            .strip_prefix("pub const AN_")
-            .and_then(|it| it.split_once(':'))
-        else {
-            continue;
-        };
-        let Some(bytes) = rest
-            .split_once("*b\"")
-            .and_then(|(_, it)| it.split_once('"'))
-        else {
-            continue;
-        };
-        found.insert((name.to_owned(), bytes.0.to_owned()));
-    }
-    let expected = |names: &[&str]| -> BTreeSet<_> {
-        found
-            .iter()
-            .filter(|(name, _)| names.contains(&name.as_str()))
-            .map(|(_, value)| value.clone())
+    // The words that each of its functions knows, by the constants that it compares with.
+    let known = |function: &str| -> BTreeSet<&str> {
+        let (_, body) = COMMAND.split_once(&format!("fn {function}(")).unwrap();
+        let (body, _) = body.split_once("\n}").unwrap();
+        let names = body.split("word == ").skip(1);
+        names
+            .map(|it| {
+                let (name, _) = it.split_once('.').unwrap();
+                let (_, value) = COMMAND.split_once(&format!("const {name}: ")).unwrap();
+                value.split('"').nth(1).unwrap()
+            })
             .collect()
     };
-    let options: BTreeSet<_> = OPTIONS.iter().map(|it| (*it).to_owned()).collect();
-    let assuming: BTreeSet<_> = ASSUMING.iter().map(|it| (*it).to_owned()).collect();
-    let names = [
-        "OUTPUT",
-        "CHECKED_LOGIC",
-        "LOGIC_HASHES",
-        "LOGIC",
-        "INTERFACE",
-        "CODEGEN_INTERFACE",
-        "CODEGEN_OUTPUT",
-        "EXPORT_OUTPUT",
-        "CONTRACTS",
-        "ANTT",
-        "SPEC",
-        "BODIES",
-        "THREADS",
-        "CRATE_NAME",
-        "LIBRARY_CRATES",
-        "TESTS",
-        "UNTRACKED",
-        "MIR",
-        "O3",
-        "WHOLE_PROGRAM",
-    ];
-    assert_eq!(options, expected(&names));
-    assert_eq!(assuming, expected(&["IMAGE", "FOREIGN_STACK", "AXIOM"]));
+    let options = &known("names_files") | &known("is_setting");
+    assert_eq!(options, BTreeSet::from(OPTIONS));
+    assert_eq!(known("is_assuming"), BTreeSet::from(ASSUMING));
+    // Each option that it names is in one of those.
+    assert_eq!(
+        COMMAND.matches("pub const AN_").count(),
+        OPTIONS.len() + ASSUMING.len()
+    );
 }
 
 #[test]
@@ -120,6 +86,24 @@ fn malformed_claims_name_their_ledger_rejection() {
         super::settle(&unknown_session, aim),
         Err(LedgerRejection::UnknownOption { flag, .. }) if flag == "--not-a-proof-option"
     ));
+
+    let mut other_step = whole.step(theorem).unwrap().clone();
+    other_step.command[1] = "trial".to_owned();
+    let other_plan = whole.replaced(theorem, other_step);
+    let other_session = world.run(&other_plan, Policy::Reuse, 3, &mut Random(1));
+    assert!(matches!(
+        super::settle(&other_session, aim),
+        Err(LedgerRejection::NotAProof { command, .. }) if command == "/stdlib/rattle trial"
+    ));
+
+    let mut stranger = aim.clone();
+    stranger.needs.push(StepId(usize::MAX));
+    // It never ran, which `rests_on_proofs` refuses by itself too.
+    assert!(!super::settle(&session, &stranger).unwrap().is_good());
+    assert_eq!(
+        rests_on_proofs(&session, &stranger),
+        Err(LedgerRejection::UnknownStep { id: usize::MAX })
+    );
 
     let bodies = aim
         .needs
@@ -440,12 +424,12 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
         for (_, step) in plan(crates, mode).steps() {
             let takes_axioms = step.command.iter().any(|it| it == "--axiom");
             assert_eq!(
-                is_proof(step, true),
+                check_proof(step, true).is_ok(),
                 step.kind.proof().is_some(),
                 "{step:?}"
             );
             assert_eq!(
-                is_proof(step, false),
+                check_proof(step, false).is_ok(),
                 step.kind.proof().is_some() && !takes_axioms,
                 "{step:?}"
             );
@@ -456,7 +440,7 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
                     kind,
                     ..step.clone()
                 };
-                assert!(!is_proof(&named, true));
+                assert!(check_proof(&named, true).is_err());
             }
             if step.kind == Kind::Theorem {
                 theorem = Some(step.clone());
@@ -474,11 +458,11 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
     ] {
         let mut other = theorem.clone();
         other.command.push(word.to_owned());
-        assert!(!is_proof(&other, true), "{word}");
+        assert!(check_proof(&other, true).is_err(), "{word}");
     }
     let mut other = theorem.clone();
     other.command[0] = "bash".to_owned();
-    assert!(!is_proof(&other, true));
+    assert!(check_proof(&other, true).is_err());
 }
 
 #[test]

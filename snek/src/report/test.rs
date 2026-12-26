@@ -1,11 +1,12 @@
 use super::*;
 use snek::goals;
 
-fn outcome(printed: &str, is_narrow: bool) -> Outcome {
+fn outcome(crate_name: &str, printed: &str, is_narrow: bool) -> Outcome {
     let report = goals::parse(printed);
     assert!(report.unparsed.is_empty());
     let failure = Failure {
-        step: "it.trial".to_owned(),
+        step: format!("{crate_name}.trial"),
+        crate_name: crate_name.to_owned(),
         broken: None,
         report,
         log: ".tmp/snek/log/it.trial.txt".to_owned(),
@@ -26,8 +27,8 @@ fn outcome(printed: &str, is_narrow: bool) -> Outcome {
     }
 }
 
-fn text(printed: &str, is_narrow: bool) -> String {
-    outcome(printed, is_narrow).text(&BTreeMap::new())
+fn text(crate_name: &str, printed: &str, is_narrow: bool) -> String {
+    outcome(crate_name, printed, is_narrow).text(&BTreeMap::new())
 }
 
 const CLOSURE: &str = include_str!("../../tests/refused/closure.txt");
@@ -35,7 +36,7 @@ const TRACK_PARTS: &str = include_str!("../../tests/refused/track_parts.txt");
 
 #[test]
 fn a_goal_has_its_facts_and_how_to_answer_it() {
-    let text = text(CLOSURE, true);
+    let text = text("closure", CLOSURE, true);
     let expected = "  goal loop-i-init, line 3 : ";
     let (before, after) = text.split_once(expected).unwrap();
     assert!(before.contains("\n    known.args : { n : ℕ; }\n"), "{text}");
@@ -53,6 +54,7 @@ fn a_goal_has_its_facts_and_how_to_answer_it() {
         for line in [
             format!("from Rattle.closure.crate.needs use g-{goal}-goal\n"),
             format!("pub g-{goal} {{𝓁}} : g-{goal}-goal {{𝓁}}\n"),
+            format!("g-{goal} known = grind_qf\n"),
         ] {
             assert_eq!(text.matches(&line).count(), 1, "{line}{text}");
         }
@@ -66,7 +68,10 @@ fn a_goal_has_its_facts_and_how_to_answer_it() {
 
 #[test]
 fn a_whole_crate_shows_only_its_first_goals_in_full() {
-    let (broad, narrow) = (text(TRACK_PARTS, false), text(TRACK_PARTS, true));
+    let (broad, narrow) = (
+        text("track_parts", TRACK_PARTS, false),
+        text("track_parts", TRACK_PARTS, true),
+    );
     let goals = goals::parse(TRACK_PARTS).problems;
     let goals = goals.iter().flat_map(|it| &it.goals);
     // Each goal is named in both.
@@ -88,31 +93,77 @@ fn a_whole_crate_shows_only_its_first_goals_in_full() {
     assert!(facts(&broad).iter().all(|it| *it < 300));
     assert!(facts(&narrow).iter().any(|it| *it > 300));
     assert!(!broad.contains("known.this-call") && narrow.contains("known.this-call"));
-    assert!(
-        broad.contains("open goals hidden by BROAD output:"),
-        "{broad}"
-    );
-    assert!(broad.contains("run: just check it --only"), "{broad}");
+    // It says how to see the others, whose functions are those that the narrow run is about.
+    let (_, hint) = broad.split_once("track_parts has goals without").unwrap();
+    let counts = hint.lines().skip(1).map_while(|it| it.strip_prefix("  "));
+    let counts: Vec<_> = counts.map(|it| it.split_once(": ").unwrap()).collect();
+    let total: usize = counts.iter().map(|it| it.1.parse::<usize>().unwrap()).sum();
+    assert!(counts.len() > 1);
+    assert_eq!(total, count - BROAD.goals);
+    let names: Vec<_> = counts.iter().map(|it| it.0).collect();
+    let command = format!("just check track_parts --only {}\n", names.join(","));
+    assert!(broad.contains(&command), "{broad}");
+    assert!(!narrow.contains("just check"));
 }
 
 #[test]
-fn an_empty_step_failure_names_its_status_and_command() {
-    let mut outcome = outcome("", true);
-    outcome.failures[0].report.unparsed.push(
-        "it.trial exited with status 17; sandbox command: /stdlib/rattle trial --output /proofs/out"
-            .to_owned(),
+fn a_fact_by_hand_keeps_only_what_rattle_says_of_it() {
+    let text = text(
+        "lock_free",
+        include_str!("../../tests/refused/by_hand.txt"),
+        true,
     );
-    let text = outcome.text(&BTreeMap::new());
-    assert!(text.contains("status 17"), "{text}");
-    assert!(
-        text.contains("sandbox command: /stdlib/rattle trial"),
-        "{text}"
+    let name = "exchange-impl-Exchange-Block-into_inner";
+    assert!(text.contains(&format!("pub {name}-from_raw_parts-requires {{𝓁}} : ")));
+    assert!(!text.contains(&format!(
+        "from Rattle.lock_free.crate.needs use {name}-take-self-goal"
+    )));
+    assert!(!text.contains(&format!("pub {name}-{name}")), "{text}");
+}
+
+#[test]
+fn an_advice_in_another_form_is_left_as_it_is() {
+    let printed = CLOSURE.replace("pub g-loop-i-init {𝓁}", "pub g-loop-i-init {𝓁 𝓂}");
+    let text = text("closure", &printed, true);
+    assert!(text.contains("pub g-loop-i-init {𝓁 𝓂}"));
+    assert!(!text.contains("g-returns-goal"), "{text}");
+}
+
+#[test]
+fn a_failure_without_an_error_names_its_status_and_command() {
+    let command = ["/stdlib/rattle", "trial", "it's", ""].map(ToOwned::to_owned);
+    assert_eq!(
+        ended("it.trial", 17, &command),
+        "it.trial exited with status 17, from this command in the sandbox: /stdlib/rattle trial 'it'\\''s' ''"
     );
+}
+
+#[test]
+fn a_rejected_claim_says_why_in_a_run_and_in_the_ledger() {
+    let why = LedgerRejection::EmptyNeeds {
+        folder: "rattle/it".to_owned(),
+    };
+    let line = || Line::new("rattle/it".to_owned(), Some(Target::Mir), Err(why.clone()));
+    let mut run = outcome("it", "", true);
+    run.crates.push(line());
+    let none = BTreeMap::new();
+    for text in [run.text(&none), ledger(&[line()], &none)] {
+        assert!(
+            text.contains("REJECTED") && text.contains(&why.to_string()),
+            "{text}"
+        );
+    }
+    let json = serde_json::to_value(line()).unwrap();
+    assert_eq!(json["rejection"], why.to_string());
 }
 
 #[test]
 fn a_goal_by_hand_loses_no_facts() {
-    let text = text(include_str!("../../tests/refused/by_hand.txt"), true);
+    let text = text(
+        "lock_free",
+        include_str!("../../tests/refused/by_hand.txt"),
+        true,
+    );
     let (_, after) = text.split_once("  goal from_raw_parts-requires").unwrap();
     assert!(!after.contains("no longer known"), "{after}");
 }
@@ -126,12 +177,12 @@ fn a_cut_falls_between_letters() {
 
 #[test]
 fn what_someone_may_have_meant_is_below_a_miss() {
-    let mut it = outcome("error: no function's name starts with `f`\n\n", true);
+    let mut it = outcome("it", "error: no function's name starts with `f`\n\n", true);
     it.failures[0].report.problems[0]
         .details
         .push("this crate has `g-f`".to_owned());
     // Another crate may lack it too, and have something else.
-    let mut other = outcome("error: no function's name starts with `f`\n\n", true);
+    let mut other = outcome("it", "error: no function's name starts with `f`\n\n", true);
     other.failures[0].report.problems[0]
         .details
         .push("rattle/other has `h-f`".to_owned());

@@ -116,7 +116,9 @@ pub fn run(
                 Event::Found(id, found) => session.found(id, found),
                 Event::Ended(id, ended, text, status) => {
                     printed.texts.insert(id, text);
-                    printed.statuses.insert(id, status);
+                    if matches!(ended, Ended::Refused) {
+                        printed.statuses.insert(id, status);
+                    }
                     session.ended(id, ended);
                 }
             }

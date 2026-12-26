@@ -11,6 +11,7 @@ mod scratch;
 mod test;
 
 use crate::repo::Repo;
+use crate::store::Limits;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use attempt::{Tester, Tried};
 use checkout::{Checkout, Written};
@@ -287,7 +288,7 @@ fn gate(
 }
 
 /// Runs the tests that these words ask for. `caches` is the folder with all caches of this user.
-pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
+pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     if !words.cargo.is_empty() {
         return run_cargo(words);
     }
@@ -316,7 +317,7 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
     let tester = Tester {
         checkout: &checkout,
         processes: &processes,
-        folder: &scratch.folder,
+        scratch: &scratch,
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
         lanes: cpus.div_euclid(8).max(2),
     };
@@ -358,10 +359,9 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
     let mut written = BTreeMap::new();
     for is_for_size in [false, true] {
         if jobs.iter().any(|it| it.0.is_for_size() == is_for_size) {
-            let into = tester.folder.join(format!("written-{is_for_size}"));
             written.insert(
                 is_for_size,
-                checkout.translate(&into, is_for_size, translators)?,
+                checkout.translate(is_for_size, translators, &packages, limits)?,
             );
         }
     }

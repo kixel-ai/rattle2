@@ -1,0 +1,161 @@
+//! What every step's sandbox shows, in the words for `bwrap` and in the key, as `Sealed` in `snek/src/sandbox.rs` has them. So both
+//! have the same entries in the cache.
+
+use crate::disk::hash;
+use crate::wire::Reader;
+use sha256::sha256;
+use snek_key::parts::frame;
+use snek_key::request::Digest;
+
+/// What starts in each sandbox.
+const SCRIPT: &str = include_str!("step.sh");
+/// Where a step that asks for it sees the pinned Rattle's repository.
+const CHECKOUT: &str = "/rattle";
+/// Where a trial sees what an earlier one kept.
+const KEPT: &str = "/kept.tar";
+
+/// Where this host has what the sandboxes show. `snek` says so, and this hashes what no pin covers.
+pub struct Host {
+    pub bwrap: String,
+    root: String,
+    glibc: String,
+    libraries: String,
+    passwd: String,
+    hosts: String,
+    /// The proven standard library, whose folder is named after its pinned hash.
+    pub stdlib: String,
+    pub stdlib_hash: String,
+    checkout: String,
+    pub commit: String,
+}
+
+impl Host {
+    pub fn read(from: &mut Reader) -> Result<Host, String> {
+        let it = Host {
+            bwrap: from.text()?,
+            root: from.text()?,
+            glibc: from.text()?,
+            libraries: from.text()?,
+            passwd: from.text()?,
+            hosts: from.text()?,
+            stdlib: from.text()?,
+            stdlib_hash: from.text()?,
+            checkout: from.text()?,
+            commit: from.text()?,
+        };
+        if !it.stdlib.ends_with(&format!("/stdlib-{}", it.stdlib_hash)) {
+            return Err(format!("{} isn't the library with the hash {}", it.stdlib, it.stdlib_hash));
+        }
+        if !it.checkout.ends_with(&format!("/{}/src", it.commit)) {
+            return Err(format!("{} isn't the checkout of {}", it.checkout, it.commit));
+        }
+        for path in [&it.root, &it.glibc] {
+            if !path.starts_with("/nix/store/") {
+                return Err(format!("{path} isn't in Nix's store, so its name doesn't say what is in it"));
+            }
+        }
+        Ok(it)
+    }
+}
+
+/// Each word for `bwrap` comes with what the key has in its place, so nothing can be shown to a step that its key leaves out.
+pub struct Sealed {
+    pub words: Vec<Vec<u8>>,
+    keyed: Vec<Vec<u8>>,
+    checkout: String,
+}
+
+impl Sealed {
+    /// No network, an empty home and an empty /proofs. The output of a step has to leave through a pipe.
+    pub fn new(host: &Host) -> Result<Sealed, String> {
+        let mut it = Sealed { words: Vec::new(), keyed: Vec::new(), checkout: host.checkout.clone() };
+        let (root, glibc) = (&host.root, &host.glibc);
+        for space in ["user", "ipc", "pid", "uts", "cgroup-try", "net"] {
+            it.say(&[&format!("--unshare-{space}")]);
+        }
+        it.say(&["--new-session", "--clearenv", "--chdir", "/"]);
+        for (name, value) in [
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/build"),
+            ("USER", "build"),
+            ("LANG", "C.UTF-8"),
+            ("TERM", "dumb"),
+            ("RATTLE_COMMIT", ""),
+        ] {
+            it.say(&["--setenv", name, value]);
+        }
+        it.say(&["--ro-bind", "/nix/store", "/nix/store"]);
+        it.say(&["--tmpfs", &format!("{glibc}/etc")]);
+        it.show(&host.libraries, &format!("{glibc}/etc/ld.so.cache"))?;
+        it.say(&["--ro-bind", &format!("{root}/usr"), "/usr"]);
+        for folder in ["bin", "lib", "lib64"] {
+            it.say(&["--symlink", &format!("usr/{folder}"), &format!("/{folder}")]);
+        }
+        it.show(&host.passwd, "/etc/passwd")?;
+        it.show(&host.hosts, "/etc/hosts")?;
+        it.say(&["--proc", "/proc", "--dev", "/dev"]);
+        for folder in ["/tmp", "/home/build", "/proofs"] {
+            it.say(&["--tmpfs", folder]);
+        }
+        it.bind(&host.stdlib, host.stdlib_hash.as_bytes(), "/stdlib");
+        Ok(it)
+    }
+
+    fn say(&mut self, words: &[&str]) {
+        for it in words {
+            self.words.push(it.as_bytes().to_vec());
+            self.keyed.push(it.as_bytes().to_vec());
+        }
+    }
+
+    fn bind(&mut self, from: &str, keyed: &[u8], to: &str) {
+        self.say(&["--ro-bind"]);
+        self.words.push(from.as_bytes().to_vec());
+        self.keyed.push(keyed.to_vec());
+        self.say(&[to]);
+    }
+
+    fn show(&mut self, file: &str, to: &str) -> Result<(), String> {
+        let digest = hash(file)?;
+        self.bind(file, &digest, to);
+        Ok(())
+    }
+
+    /// What decides how a step runs, besides the step.
+    pub fn digest(&self) -> Digest {
+        let mut parts = self.keyed.clone();
+        for it in [CHECKOUT, KEPT].into_iter().chain(runner()) {
+            parts.push(it.as_bytes().to_vec());
+        }
+        sha256(frame(&parts))
+    }
+
+    /// All words that start a step whose files are at these places of this host.
+    pub fn start(&self, bwrap: &str, has_checkout: bool, files: &[(String, Vec<u8>)], before: &Option<String>) -> Vec<Vec<u8>> {
+        let mut words = vec![bwrap.as_bytes().to_vec(), b"--die-with-parent".to_vec()];
+        words.extend(self.words.iter().cloned());
+        let mut bind = |from: &str, to: &[u8]| {
+            words.push(b"--ro-bind".to_vec());
+            words.push(from.as_bytes().to_vec());
+            words.push(to.to_vec());
+        };
+        if has_checkout {
+            bind(&self.checkout, CHECKOUT.as_bytes());
+        }
+        for (from, to) in files {
+            bind(from, to);
+        }
+        if let Some(from) = before {
+            bind(from, KEPT.as_bytes());
+        }
+        for it in runner() {
+            words.push(it.as_bytes().to_vec());
+        }
+        words
+    }
+}
+
+/// What starts in each sandbox, before the step's own words.
+fn runner() -> [&'static str; 5] {
+    ["--", "bash", "-c", SCRIPT, "snek"]
+}

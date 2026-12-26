@@ -25,6 +25,10 @@ Decided 2026-12-25: ✅ catch up drifted `[oracle]` `moq` and `kodecs` ports fir
 
 - [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md) - resolves remaining `moq` upstream drift so all `[oracle]` `moq` ports share one commit SHA before workspace collapse
 
+## Related
+
+- [kio: drop nix dependency (50k LOC + libc double-compile) and trim rand default features](https://github.com/moq-dev/moq/issues/14037) - upstream org fix removing `nix 0.32.0` and the duplicate 135k-LOC `libc` build once a new `kio` release lands
+
 ## Hosts
 
 - linux - re-proving any updated `kodecs` ports requires x86-64 Linux

@@ -1,0 +1,220 @@
+//! Runs a plan that `snek` made, and says what holds then: the part of `snek` that a wrong `proven` could come from.
+//!
+//! `snek` in Rust reads the `snek.toml`s and plans the steps, and nothing here believes that plan. This reads the crates from the disk
+//! itself, hashes them, starts each step in its sandbox, reads and writes the receipts of steps in the cache, and settles each claim
+//! with `snek_standing`, whose theorem says that `proven` needs all steps of a proof of just those crates.
+//!
+//! `snek` starts it, and speaks to it through its standard streams, as `snek/src/runner.rs` has it. It exits
+//! with 0 once it has settled all, or with 2 if the plan claims what its steps can't show, or if anything else is wrong.
+//!
+//! The kernel crates are proven to do what they say. Of what is here, it is only proven that it is safe, given the two axioms about
+//! `process.c`, and tests compare it with the Rust.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod ask;
+mod disk;
+mod drive;
+mod entry;
+mod foreign;
+mod job;
+mod process;
+mod seal;
+mod wire;
+
+use crate::ask::{Action, Ask, Disk, ask, is_open, is_script_of, read_foreign, record, say_all, settle_all};
+use crate::disk::Place;
+use crate::drive::{Event, Extra, Run, listen};
+use crate::job::Shared;
+use crate::seal::{Host, Sealed};
+use crate::wire::{Reader, Writer, receive};
+use snek_key::request::Digest;
+use snek_ledger::ledger::{Input, Source, Step, Toolchain};
+use snek_plan::crates::Crate;
+use snek_schedule::schedule::{Kind, Policy, Schedule};
+use snek_standing::records::Called;
+use std::collections::HashSet;
+use std::io;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+const VERDICTS: u8 = 6;
+const TOOLCHAIN: u8 = 7;
+const RECORDS: u8 = 8;
+/// How many threads read crates.
+const READERS: usize = 8;
+
+fn main() -> ExitCode {
+    match settle() {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::from(2),
+        Err(error) => {
+            eprintln!("error: snek_runner: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Does all that it is asked, and returns whether the plan was wrong.
+fn settle() -> Result<bool, String> {
+    // First what is known before there is a plan, as the compiler takes the longest to hash.
+    let mut first = receive(&mut io::stdin())?;
+    let host = Host::read(&mut first)?;
+    let compiler = format!("{}/rattle", host.stdlib);
+    let compiler = thread::spawn(move || disk::hash(&compiler));
+    let sealed = Sealed::new(&host)?;
+    let logic = disk::logic(&host.stdlib)?;
+
+    let mut from = receive(&mut io::stdin())?;
+    let word = from.text()?;
+    let Some(action) = Action::of(&word) else { return Err(format!("{word} is nothing that snek does")) };
+    let policy = match from.byte()? {
+        0 => Policy::Reuse,
+        1 => Policy::Afresh,
+        2 => Policy::OnlyLook,
+        it => return Err(format!("{it} is no policy")),
+    };
+    // A status runs nothing, whatever the plan says.
+    let policy = if action == Action::Status { Policy::OnlyLook } else { policy };
+    let expected = from.digest()?;
+    let budget = from.number()?;
+    let (root, scratch, steps, cores) = (from.text()?, from.text()?, from.text()?, from.text()?);
+    let mut extras = Vec::new();
+    let mut called = Vec::new();
+    let mut kinds = Vec::new();
+    let plan = from.list(|it| {
+        let (step, kind, extra, is_trial) = step(it)?;
+        called.push(Called { name: extra.name.as_bytes().to_vec(), is_trial });
+        extras.push(extra);
+        kinds.push(kind);
+        Ok(step)
+    })?;
+    let places = from.list(|it| Ok(Place { folder: it.text()?, below: it.words()? }))?;
+    let asks: Vec<Ask> = from.list(ask)?;
+    if !from.is_empty() {
+        return Err(String::from("snek says more than this knows"));
+    }
+
+    // All that the claims are about is read before any step runs, as `snek` did before it planned.
+    let (places, crates) = read_all(places)?;
+    let disk = Disk { root: root.clone(), places, crates, logic };
+    let foreign = read_foreign(&disk, &asks)?;
+    // A script runs outside of the sandbox, so the plan's word isn't enough for one.
+    for (step, extra) in plan.iter().zip(&extras) {
+        if let Some(program) = &extra.links {
+            if !step.command.iter().all(|it| is_script_of(&disk, &asks, program, it)) {
+                return Err(format!("{} runs a script that nobody asked for", extra.name));
+            }
+        }
+    }
+    let sandbox = sealed.digest();
+    let mut out = Writer::new(TOOLCHAIN);
+    out.digest(&sandbox);
+    out.send()?;
+    // Looking for receipts can start with what the compiler should be. Nothing runs, and nothing is said of a claim, before this
+    // knows that it is that.
+    let toolchain =
+        Toolchain { compiler: expected, stdlib: host.stdlib_hash.clone().into_bytes(), checkout: host.commit.clone().into_bytes(), sandbox };
+    let Some(mut schedule) = Schedule::new(toolchain, plan, kinds, policy, budget) else {
+        return Err(String::from("a step reads from one after it"));
+    };
+    let shared = Shared { scratch, checked: Mutex::new(HashSet::new()), cores: drive::cores(&cores)? };
+    let run = Run { extras, sealed, bwrap: host.bwrap.clone(), root, steps, shared: Arc::new(shared) };
+    let (sender, events) = listen();
+    let mut compiler = Compiler { expected, hash: Some(compiler) };
+    drive::run(&mut schedule, &run, &mut compiler, &sender, &events)?;
+    compiler.confirm()?;
+
+    let standings = settle_all(action, &schedule, &disk, &asks, &foreign)?;
+    // Most need no record, and those take a while to read.
+    let mut records = Vec::new();
+    if action == Action::Status {
+        let mut out = Writer::new(RECORDS);
+        let open: Vec<bool> = standings.iter().map(is_open).collect();
+        out.number(open.len());
+        for it in open {
+            out.flag(it);
+        }
+        out.send()?;
+        let mut from = match events.recv() {
+            Ok(Event::Told(it)) => it,
+            Ok(Event::Gone(why)) => return Err(why),
+            _ => return Err(String::from("a step is over that never ran")),
+        };
+        records = from.list(|it| it.maybe(record))?;
+    }
+    let mut out = Writer::new(VERDICTS);
+    let is_wrong = say_all(action, &schedule, &called, &asks, standings, &records, &mut out);
+    out.send()?;
+    Ok(is_wrong)
+}
+
+/// The compiler, while a thread hashes it.
+pub struct Compiler {
+    expected: Digest,
+    hash: Option<JoinHandle<Result<Digest, String>>>,
+}
+
+impl Compiler {
+    /// Waits until it is hashed, and refuses any but the one that the keys are made with.
+    pub fn confirm(&mut self) -> Result<(), String> {
+        let Some(it) = self.hash.take() else { return Ok(()) };
+        let Ok(it) = it.join() else { return Err(String::from("the thread that hashes the compiler panicked")) };
+        if it? == self.expected { Ok(()) } else { Err(String::from("the compiler isn't the pinned one")) }
+    }
+}
+
+/// A step, what the schedule and what else has to know of it, and whether it is a trial.
+fn step(from: &mut Reader) -> Result<(Step, Kind, Extra, bool), String> {
+    let name = from.text()?;
+    let about = from.number()?;
+    let command = from.words()?;
+    let inputs = from.list(|it| {
+        let path = it.bytes()?;
+        let source = if it.flag()? { Source::Step(it.number()?) } else { Source::File(it.digest()?) };
+        Ok(Input { path, source })
+    })?;
+    let outputs = from.words()?;
+    let has_checkout = from.flag()?;
+    let kept = from.maybe(|it| it.bytes())?;
+    let is_foreign = from.flag()?;
+    let is_trial = from.flag()?;
+    let kind = Kind { rank: from.number()?, weight: from.number()?, is_reusable: from.flag()? };
+    let lends_cores = from.flag()?;
+    let links = from.maybe(|it| it.text())?;
+    // No step of a proof has just one word, so what a script of ours made is never taken for what a sandbox did.
+    if links.is_some() && (!is_foreign || command.len() != 1) {
+        return Err(format!("{name} runs outside of the sandbox, and isn't the link of foreign code"));
+    }
+    let step = Step { about, command, inputs, outputs, has_checkout, is_kept: kept.is_some(), is_foreign };
+    Ok((step, kind, Extra { name, kept, lends_cores, links }, is_trial))
+}
+
+/// Reads all crates, on some threads.
+fn read_all(places: Vec<Place>) -> Result<(Vec<Place>, Vec<Crate>), String> {
+    let count = places.len();
+    let places = Arc::new(places);
+    let mut readers: Vec<JoinHandle<Result<Vec<(usize, Crate)>, String>>> = Vec::new();
+    for reader in 0..READERS {
+        let places = places.clone();
+        readers.push(thread::spawn(move || {
+            let mut read = Vec::new();
+            for at in (reader..places.len()).step_by(READERS) {
+                read.push((at, disk::read(&places[at])?));
+            }
+            Ok(read)
+        }));
+    }
+    let mut crates: Vec<Option<Crate>> = Vec::new();
+    crates.resize_with(count, || None);
+    for it in readers {
+        let Ok(read) = it.join() else { return Err(String::from("a thread that reads crates panicked")) };
+        for (at, one) in read? {
+            crates[at] = Some(one);
+        }
+    }
+    let crates: Vec<Crate> = crates.into_iter().flatten().collect();
+    let Ok(places) = Arc::try_unwrap(places) else { return Err(String::from("a thread still reads crates")) };
+    Ok((places, crates))
+}

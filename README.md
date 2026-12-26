@@ -95,7 +95,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_schedule`](#the-schedule-in-rattle) starts each step of a plan at most once, and only after all steps below it passed or were found in the cache. It always ends, and then has said of each step above a failed one that it is blocked, and never started it | **Proven** by Rattle, about its MIR, for any plan that it takes and any answers, [as below](#the-schedule-in-rattle) |
 | [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
 | Whether a crate declares functions without a body, and which files only its program has, it reads from their bytes. It misses no `extern`, not even one for Rattle's own functions, and marks no file that is outside of `src/` or that the library names | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-standing-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing` and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
+| Where `SNEK_RUNNER` names [`snek_runner`](#the-runner-in-rattle), that decides with those crates, about the files that it reads and the steps that it starts itself. It says what the Rust `snek` does of every crate here, and calls no plan that lies `proven` | **Tested**, [as below](#the-runner-in-rattle). That it is safe is proven, given two axioms about its C |
+| The ledger gives the same answers as the Rust `snek`, which decides by default, and so do `snek_plan` for the plans that `snek` makes, `snek_standing` and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
 | `snek` alone proves a crate in [another repository](#in-another-repository), where none of our scripts are, and an edit of a script that is bundled in it reaches the keys of the proof | **Tested** on x86-64 Linux. The crate there is **proven** by Rattle, about its MIR |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
@@ -5113,7 +5114,8 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 - **Ruled out, and tested**: a copy with another byte, or one that was cut off, by a crash for example, is never used. It is made again, or its step runs again if the compressed file is damaged too. A copy that someone deletes or replaces after a run's check changes nothing for that run, whose link is to the file that it checked.
 - **Trusted**: that nobody writes into that file itself after the check. It is read-only, and no sandbox can write to it, but you can, and so can all that runs as you. That was so before too, but now all runs that go on share the file.
 
-**`snek prove --check` of everything takes the last pass of the same files.** It keeps what a run said that passed in `~/.cache/snek/checked`, for a day, by the hash of all that decides it: the running `snek`, the toolchain and the sandbox, each file in `rattle/`, and what foreign code is built from. It reads all of those again each time, and never takes another host's pass. `--recheck` or `RATTLE2_NO_CACHE=1` checks each file in the cache again, as any edit does. A pass that is taken leaves `.tmp/proofs` as it was. Wall time, as the median of three runs in turn on a busy host with 32 threads, before and after:
+**`snek prove --check` of everything takes the last pass of the same files.** It keeps what a run said that passed in `~/.cache/snek/checked`, for a day, by the hash of all that decides it: the running `snek`, the toolchain and the sandbox, each file in `rattle/`, and what foreign code is built from. It reads all of those again each time, and never takes another host's pass. `--recheck` or `RATTLE2_NO_CACHE=1` checks each file in the cache again, as any edit does. A pass that is taken leaves `.tmp/proofs` as it was. When `SNEK_RUNNER` is set, `--check` runs the native decider every time instead of taking this Rust-only pass. Wall time, as the median of three runs in turn on a busy host with 32 threads, before and after:
+
 
 | | Before | After |
 |---|---|---|
@@ -5151,7 +5153,7 @@ These are single runs. The MIR had the same bytes each time.
 
 ### The ledger in Rattle
 
-[`snek_ledger`](rattle/snek_ledger) is the part of `snek` that says `proven`, in Rattle, and [`snek_key`](rattle/snek_key) makes the keys under which results are kept. **The Rust `snek` still decides everything.** The native one [takes over](quest/m12/snek-native-rattle.md) what a verdict rests on.
+[`snek_ledger`](rattle/snek_ledger) is the part of `snek` that says `proven`, in Rattle, and [`snek_key`](rattle/snek_key) makes the keys under which results are kept. **The Rust `snek` decides by default,** and [`snek_runner`](#the-runner-in-rattle), a program with all six, where `SNEK_RUNNER` names it.
 
 **Six crates are all of that kernel:** `snek_key`, `snek_ledger`, [`snek_plan`](#the-plan-in-rattle), [`snek_schedule`](#the-schedule-in-rattle), [`snek_builds`](rattle/snek_builds), which has the commands of the steps that prove nothing, and [`snek_standing`](#the-standing-in-rattle), which uses the other five. What reads each `snek.toml`, makes the plan and shows open goals stays in Rust, and needn't be trusted for `proven` or `conditional`: a wrong plan shows nothing. So a new key in `snek.toml` changes no proof.
 
@@ -5182,7 +5184,7 @@ These are single runs. The MIR had the same bytes each time.
 
 ### The standing in Rattle
 
-[`snek_standing`](rattle/snek_standing) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust [`ledger`](snek/src/ledger.rs) and [`explain`](snek/src/explain.rs) still decide.**
+[`snek_standing`](rattle/snek_standing) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust [`ledger`](snek/src/ledger.rs) and [`explain`](snek/src/explain.rs) decide by default.**
 
 **`conditional`** needs a plan that is a whole proof, as [`proven` does](#the-plan-in-rattle), of the crates and in the role that were asked for: a library, a program with foreign code of its own, or one that is added to an image. A plan that isn't is `Wrong`, which is never `unknown` or `stale`. For any plan and any history of runs:
 
@@ -5227,9 +5229,50 @@ A source is named if [the text says so outside of comments](rattle/snek_standing
 
 **What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It also compares what both say of the sources of every crate here, of 10,000 made-up crates, of `extern` before each byte, and of each start of up to five of the bytes that quotes and comments are made of. [Another](parity/tests/standing/liars.rs) has a planner that lies: it omits a file, says that only the program has it, swaps a hash, hides an `extern` from a library's claim, or puts a trial in place of a proof. Every step then passes, and the Rattle refuses each such plan. The first found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
 
+### The runner in Rattle
+
+[`snek_runner`](rattle/snek_runner) is an x86-64 program of [the six crates](#the-ledger-in-rattle), which decides in the place of the Rust. It is off by default. To use it:
+
+```sh
+just prove snek_runner
+cp .tmp/proofs/snek_runner ~/snek_runner
+SNEK_RUNNER=~/snek_runner just prove snek_plan
+```
+
+The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files of the cache and prints. It gives its plan to the runner, which believes none of it. The runner reads and hashes the crates, finds in their bytes which declare foreign code, checks each input of a step before the step reads it, starts each sandbox, hashes what comes out, writes and reads the receipts, and settles each claim. If the plan claims what its steps can't show, both exit with 2. The Rust still makes up its own mind, and `snek` stops if the two differ.
+
+**What is proven** is all that [the plan's check](#the-plan-in-rattle), [the schedule](#the-schedule-in-rattle) and [the standing](#the-standing-in-rattle) say of their arguments, and that the runner's own code has no undefined behavior. Its verdict is `conditional` on [two axioms](rattle/snek_runner/snek_runner.verdict.axioms) about [its C](rattle/snek_runner/process.c), which starts a process and waits for it.
+
+**What is only tested** is all that lies between those crates and the machine: that the runner hands them the files as they are and says what they answer, its sandbox, its receipts and that C.
+
+| [`test_runner.sh`](rattle/test_runner.sh) | Has |
+|---|---|
+| [A planner that lies](snek/src/runner/test.rs) about crates that Rattle proves | It omits a file, says that only the program has it, swaps a hash, hides an `extern`, passes a trial off as a proof, or plans before an edit. The runner says `Wrong` each time, or that the step failed. A script to run outside of the sandbox that nobody asked for ends it before any step |
+| `snek status --json` of every crate here | The same bytes from both |
+| [The C](rattle/snek_runner/process_test.c) | Each part of both axioms that one process can try, with AddressSanitizer |
+
+`just test-runner` also runs all of [`test.sh`](rattle/test.sh) and [`test_external.sh`](rattle/test_external.sh) with it.
+
+| It trusts | For |
+|---|---|
+| Whoever asks | Which crates a claim is about, where they are, what each uses, and the `[foreign]` of a program. It takes these from the Rust, which reads them in each `snek.toml` |
+| The Rust `snek` | That it prints what the runner said, and [adds the condition of `[c.imports]`](#the-standing-in-rattle) |
+| The host | `bwrap`, `git`, what is in `/nix/store`, and the unpacked standard library, whose folder has its hash as its name. It does hash the compiler |
+| The cache | That a receipt there is of a step that ran. A hash finds damage, not a lie |
+
+**It is off by default because small runs are slower,** all with nothing to prove again. The native runner also reruns unchanged `--check` commands so it can verify the compiler and settle the plan:
+
+| | Rust | `snek_runner` |
+|---|---|---|
+| `prove`, 1,863 steps | 2.0 to 2.2 s | 2.1 s |
+| `prove snek_plan`, 19 steps | 0.13 s | 0.27 s |
+| `status` | 0.21 s | 0.36 s |
+
+Most of that is the SHA-256 of Rattle's compiler, 112 MB, which takes 0.2 s in Rattle. The Rust uses the CPU's instructions for it, which Rattle's library doesn't offer. [What is left](quest/m12/snek-native-rattle.md) is to make it the default.
+
 ### The schedule in Rattle
 
-[`snek_schedule`](rattle/snek_schedule) says which step to look up in the cache or to run next, takes what came of it, and tells the ledger. It starts nothing itself. **The Rust [`Session`](snek/src/session.rs) still decides.**
+[`snek_schedule`](rattle/snek_schedule) says which step to look up in the cache or to run next, takes what came of it, and tells the ledger. It starts nothing itself. **The Rust [`Session`](snek/src/session.rs) decides by default.**
 
 **What is proven** is about any plan that it takes, and any order in which steps end. [Its theorems](rattle/snek_schedule/lemmas/Runs.antt) are about [a run](rattle/snek_schedule/specs/Story.antt): the orders that it gave and the answers that it took. A crate has several steps, and all of this holds of each.
 

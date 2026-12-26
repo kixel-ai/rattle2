@@ -119,6 +119,32 @@ pub fn output(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(done.stdout)?)
 }
 
+fn toml_basic_string(value: &str) -> String {
+    let mut escaped = String::from('"');
+    for character in value.chars() {
+        match character {
+            '\u{08}' => escaped.push_str("\\b"),
+            '\t' => escaped.push_str("\\t"),
+            '\n' => escaped.push_str("\\n"),
+            '\u{0C}' => escaped.push_str("\\f"),
+            '\r' => escaped.push_str("\\r"),
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            character if character.is_control() => {
+                let code = u32::from(character);
+                if code <= 0xFFFF {
+                    escaped.push_str(&format!("\\u{code:04X}"));
+                } else {
+                    escaped.push_str(&format!("\\U{code:08X}"));
+                }
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped.push('"');
+    escaped
+}
+
 impl Repo {
     /// The repository that `cargo run` is from, or that this folder is in.
     pub fn find() -> Result<Self> {
@@ -478,7 +504,21 @@ impl Tree {
             && let Some(skipped) =
                 read_toml::<toml::Table>(&repo.root.join("snek.toml"))?.get("skipped")
         {
-            let text = format!("skipped = {skipped}\n{}", fs::read_to_string(&file)?);
+            let skipped = skipped
+                .as_array()
+                .context("the root skipped setting isn't an array")?
+                .iter()
+                .map(|it| {
+                    it.as_str()
+                        .map(toml_basic_string)
+                        .context("the root skipped setting contains a non-string")
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let text = format!(
+                "skipped = [{}]\n{}",
+                skipped.join(", "),
+                fs::read_to_string(&file)?
+            );
             fs::write(&file, text)?;
         }
         Ok(Tree { commit, folder })

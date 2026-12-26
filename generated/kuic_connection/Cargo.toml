@@ -16,7 +16,7 @@ mir2rs = { workspace = true }
 
 # WASI has no threads for it, and in QEMU the search takes long and finds nothing else.
 [target.'cfg(target_pointer_width = "64")'.dev-dependencies]
-klaw = "0.7"
+klaw = { workspace = true }
 
 # A real TLS, as `native` has it. `rind` doesn't compile for Miri.
 [target.'cfg(all(target_pointer_width = "64", not(miri)))'.dev-dependencies]

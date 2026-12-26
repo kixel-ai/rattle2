@@ -5,12 +5,11 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-bytes = "1"
+bytes = { workspace = true }
 slab = { path = "../generated/slab" }
 
 [dev-dependencies]
-swole = "=0.2.0"
-
+swole = { workspace = true }
 [[bench]]
 name = "slab"
 harness = false

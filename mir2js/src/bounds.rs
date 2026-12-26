@@ -21,7 +21,6 @@
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
-use rattle_ir::syntax::in_vector;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Id, Result, Type, lookup};
 use rattle_lower::mono::{ConstantTarget, FuncKind, MonoFuncId, Scope};

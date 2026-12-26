@@ -6,6 +6,11 @@
 //! - [`instead`] has MIR in place of what mixes types in one block of memory.
 //! - [`fold`] finds the functions that do the same.
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
 pub mod facts;
 pub mod flow;
 pub mod fold;

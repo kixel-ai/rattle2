@@ -4,7 +4,7 @@ mod Read ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_fields.crate.needs as needs
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own, splits
 from native.List use drop_left, length, length-append, length-take, take, take-append-drop, take_left
 from std.List use append_assoc, ◌++◌, ◌∷◌

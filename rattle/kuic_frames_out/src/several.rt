@@ -2,13 +2,13 @@
 
 use kio::clock::Instant;
 use kuic_ack::EcnCounts;
-use kuic_base::varint::VarInt;
 use kuic_fields::{PathId, PathStatus};
 use kuic_frame::PathAbandon;
 use kuic_frame::control::{write_max_path_id, write_path_cids_blocked, write_path_status, write_paths_blocked};
 use kuic_numbers::PendingAcks;
 use kuic_resend::{PathFrames, Retransmits};
 use kuic_timing::stats::{FrameStats, PathFrameStats};
+use kuic_varint::varint::VarInt;
 use std::net::SocketAddr;
 
 use crate::acks::{Room, Subject, fits, write_acks};

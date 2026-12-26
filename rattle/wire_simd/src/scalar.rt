@@ -1,9 +1,9 @@
 //! The loops one element at a time. Those of `vectors.rt` do the same where no whole vector is left.
 
 use crate::Read;
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
 use core::slice::copy_chunk_at;
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 
 /// Reads one varint, and gives where the next one starts.
 #[inline]

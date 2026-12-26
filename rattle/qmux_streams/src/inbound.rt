@@ -1,8 +1,8 @@
 //! The streams that the peer sends on, and what gives way once the window is stuck.
 
 use crate::owed::Owed;
-use kuic_base::varint::VarInt;
 use kuic_frame::TransportError;
+use kuic_varint::varint::VarInt;
 use qmux_half::{Asked, Finish, Inbox, Reader, Reads, Receiving};
 use qmux_order::{Holder, Holds, Wait, Waits};
 use std::collections::BTreeSet;

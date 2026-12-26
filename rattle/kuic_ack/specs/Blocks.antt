@@ -1,7 +1,7 @@
 -- The ranges of an ACK, each the first and the last packet, the newest range first.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.kuic_base.specs.Sets use Intervals
-from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint, varint
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some

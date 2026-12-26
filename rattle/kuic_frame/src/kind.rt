@@ -1,7 +1,7 @@
 //! The types of frames, and their names.
 
-use kuic_base::varint::VarInt;
 use kuic_fields::Field;
+use kuic_varint::varint::VarInt;
 use std::fmt;
 
 /// The number that a frame starts with.
@@ -107,6 +107,6 @@ pub fn put<'a, T: Field<'a>>(out: &mut Vec<u8>, ty: u64, body: &T)
     ensures { out.new ≡ out.old ++ (specs.varint ty ++ T-Field.wire body.now) }
     ensures fits { T-Field.Fits body.now }
 {
-    kuic_base::coding::write_var(out, ty);
+    kuic_varint::coding::write_var(out, ty);
     body.write(out);
 }

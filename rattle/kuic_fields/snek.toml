@@ -1,4 +1,4 @@
-deps = ["kuic_base"]
+deps = ["kuic_varint"]
 
 # What it is a port of.
 [oracle.files."moq.quic-wire"]

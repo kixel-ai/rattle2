@@ -1,9 +1,9 @@
 //! The session ends all its streams together, so that the peer reads what was written before it sees any of them reset.
 
 use crate::state::StreamsState;
-use kuic_base::varint::VarInt;
 use kuic_fields::StreamId;
 use kuic_resend::Retransmits;
+use kuic_varint::varint::VarInt;
 use qmux_half::Fail;
 use qmux_order::Wake;
 use std::collections::BTreeSet;

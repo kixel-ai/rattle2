@@ -1,8 +1,8 @@
 //! When packets arrived (draft-ietf-quic-receive-ts).
 
-use kuic_base::coding::{Reader, get_var, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::Error;
+use kuic_varint::coding::{Reader, get_var, write_var};
+use kuic_varint::varint::VarInt;
 
 /// The Receive Timestamps field of an ACK.
 #[derive(Copy, Clone)]

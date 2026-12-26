@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::{Controller, Init};
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_core::Core;
 use kuic_fields::{ConnectionId, PathId, Side};
@@ -28,6 +27,7 @@ use kuic_timing::ack_frequency::Limits;
 use kuic_timing::state::Handshake;
 use kuic_timing::stats::{FrameStats, UdpStats};
 use kuic_timing::{AckFrequencyState, TimerTable};
+use kuic_varint::varint::VarInt;
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;

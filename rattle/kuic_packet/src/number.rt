@@ -1,6 +1,6 @@
 //! Packet numbers, of which a packet has just the last bytes.
 
-use kuic_base::coding::{Reader, UnexpectedEnd};
+use kuic_varint::coding::{Reader, UnexpectedEnd};
 
 /// How far a number may be past the last that the peer acknowledged before the connection is closed. A peer that acknowledges
 /// nothing would push it past what can be written. Half of that leaves room for the close.

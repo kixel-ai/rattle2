@@ -2,6 +2,7 @@ deps = [
   "kio",
   "kongest",
   "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "kuic_frames_out",

@@ -14,12 +14,13 @@ use alloc::{format, vec};
 mod test;
 
 /// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `marks` and `rattle-fixtures` have none.
-pub const TOOLS: [&str; 16] = [
+pub const TOOLS: [&str; 17] = [
     "marks",
     "mir2js",
     "mir2llvm",
     "mir2llvm-tv",
     "mir2rs",
+    "mir2rs-rt",
     "mir2wasmgc",
     "parity",
     "rattle-fixtures",
@@ -198,6 +199,14 @@ impl Target {
         format!(
             "{name:?} {tool:?} {arguments:?} {triple:?} {environment:?} {emulator:?} {cpu:?} {select:?} {has_docs} {runtime:?} {is_only_built}"
         )
+    }
+
+    /// The Cargo target directory. The two QEMU SIMD checks share one compilation.
+    pub fn cargo_dir_name(&self) -> &'static str {
+        match self.name {
+            "no-avx2" | "no-fma" => "no-avx2-fma",
+            name => name,
+        }
     }
 
     /// Whether `mir2rs` writes for size there, as its build does for this level.

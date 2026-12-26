@@ -842,6 +842,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2rs-rt"
+version = "0.0.0"
+
+[[package]]
 name = "mir2wasmgc"
 version = "0.0.0"
 dependencies = [

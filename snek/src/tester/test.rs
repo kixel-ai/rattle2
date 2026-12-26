@@ -550,3 +550,38 @@ fn what_it_started_ends_with_it() {
     assert_eq!(ended().unwrap().code(), Some(143));
     wait(&|| rustix::process::test_kill_process(started).is_err());
 }
+
+#[test]
+fn profile_keys_only_include_relevant_packages() {
+    let (folder, root) = checkout();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("debug"),
+    };
+    let original = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.other]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_eq!(keys.of("app"), original, "an unrelated package profile");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.low]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), original, "a dependency package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap() + "\n[profile.dev]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a global profile");
+}

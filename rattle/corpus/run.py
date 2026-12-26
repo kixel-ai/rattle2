@@ -49,7 +49,7 @@ def outcome(program):
         done = step("mir2rs", ["/mir2rs/snek", "rs", "emit", "--entries", f"{program['crate']}::main"], input=mir)
         (folder / "mir.rs").write_bytes(done.stdout)
         for file in ("rt.rs", "simd.rs"):
-            (folder / file).write_bytes(Path("/mir2rs/src", file).read_bytes())
+            (folder / file).write_bytes(Path("/mir2rs-rt/src", file).read_bytes())
         (folder / "main.rs").write_text(MAIN)
         step("rustc", [*RUSTC, "-o", folder / "program", folder / "main.rs"], env=os.environ | {"RUSTC_BOOTSTRAP": "1"})
         (folder / "empty").mkdir()

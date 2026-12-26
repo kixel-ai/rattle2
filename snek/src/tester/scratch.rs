@@ -10,6 +10,7 @@ use std::process::Command;
 
 pub struct Scratch {
     pub folder: PathBuf,
+    root: PathBuf,
     /// Its lock says that it is ours until we end.
     _lock: File,
     /// What holds the jobs of all our Cargos.
@@ -47,9 +48,38 @@ impl Scratch {
         jobs.write_all(&vec![b'+'; cpus])?;
         Ok(Scratch {
             folder,
+            root: root.to_owned(),
             _lock: lock,
             _jobs: jobs,
         })
+    }
+
+    /// Opens the persistent Cargo target directory for this target. A concurrent process gets an
+    /// ephemeral directory so it cannot observe another process's partial artifacts.
+    pub fn target(&self, name: &str) -> Result<CargoDir> {
+        let parent = self.root.join(".tmp/targets/crates");
+        fs::create_dir_all(&parent)?;
+        let folder = parent.join(name);
+        fs::create_dir_all(&folder)?;
+        let lock_path = parent.join(format!("{name}.lock"));
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(lock_path)?;
+        if lock.try_lock().is_ok() {
+            Ok(CargoDir {
+                folder,
+                _lock: Some(lock),
+            })
+        } else {
+            let folder = tempfile::tempdir_in(&self.folder)?.keep();
+            Ok(CargoDir {
+                folder,
+                _lock: None,
+            })
+        }
     }
 
     /// Has whatever gets these variables use it.
@@ -61,6 +91,11 @@ impl Scratch {
         // mbx would stop looking for a crate in its cache that keeps changing.
         environment.insert("MBX_LEARNED_INCREMENTAL".into(), "false".into());
     }
+}
+
+pub struct CargoDir {
+    pub folder: PathBuf,
+    _lock: Option<File>,
 }
 
 impl Drop for Scratch {

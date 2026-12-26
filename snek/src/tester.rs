@@ -314,7 +314,7 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
     let tester = Tester {
         checkout: &checkout,
         processes: &processes,
-        folder: &scratch.folder,
+        scratch: &scratch,
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
         lanes: cpus.div_euclid(8).max(2),
     };
@@ -356,10 +356,9 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
     let mut written = BTreeMap::new();
     for is_for_size in [false, true] {
         if jobs.iter().any(|it| it.0.is_for_size() == is_for_size) {
-            let into = tester.folder.join(format!("written-{is_for_size}"));
             written.insert(
                 is_for_size,
-                checkout.translate(&into, is_for_size, translators)?,
+                checkout.translate(is_for_size, translators, &packages)?,
             );
         }
     }

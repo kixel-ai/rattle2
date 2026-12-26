@@ -6,6 +6,7 @@ members = [
   "kuic_buffer",
   "mir2js",
   "mir2llvm",
+  "mir2rs-rt",
   "mir2llvm-tv",
   "mir2rs",
   "mir2wasmgc",

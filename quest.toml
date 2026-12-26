@@ -133,6 +133,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",
@@ -159,7 +160,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` has those of `parity`.
-run = "cargo test -p mir2rs -p rattle-ir -p record -p snek"
+run = "cargo test -p mir2rs -p mir2rs-rt -p rattle-ir -p record -p snek"
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
@@ -182,6 +183,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/src/**",
@@ -225,6 +227,7 @@ paths = [
   "mir2llvm/src/**",
   "mir2llvm/tests/**",
   "mir2rs/src/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
@@ -324,6 +327,7 @@ paths = [
   "flake.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/api.json",
   "rattle/**/snek.toml",
@@ -349,6 +353,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/**/src/lib.rt",
@@ -382,6 +387,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/**/src/lib.rt",
@@ -411,6 +417,7 @@ paths = [
   "Cargo.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
@@ -446,6 +453,7 @@ paths = [
   "generated/lib.rs",
   "mir2js/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
@@ -483,6 +491,7 @@ paths = [
   "generated/*/Cargo.toml",
   "mir2js/tests/run/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "mir2wasmgc/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
@@ -532,6 +541,7 @@ paths = [
   "json/**",
   "kuic_buffer/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "model/**",
   "mux/**",
   "priority/**",
@@ -572,6 +582,7 @@ paths = [
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
@@ -606,6 +617,7 @@ paths = [
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "rattle-ir/**",

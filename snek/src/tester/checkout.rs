@@ -7,7 +7,7 @@ use snek::Digest;
 use snek::manifest::Manifest;
 use snek::testing::cargo::{Built, lists_of, read_in};
 use snek::testing::verdict::has_example;
-use snek::testing::workspace::{self, Workspace};
+use snek::testing::workspace::Workspace;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -72,7 +72,7 @@ impl Checkout {
         };
         for file in checkout.workspace.files() {
             // What the Rust comes from. The MIR itself isn't here, but its hash is.
-            let folders = ["mir2rs/", "rattle-ir/", "snek/"];
+            let folders = ["mir2rs/", "mir2rs-rt/", "rattle-ir/", "snek/"];
             let is_source = folders.iter().any(|it| file.starts_with(it))
                 || file.contains("/mir/")
                 || file.ends_with("snek.toml");
@@ -115,29 +115,50 @@ impl Checkout {
         Ok(digest)
     }
 
-    /// The files that the runtime's own tests are about, once it is sure that they are about no others.
-    pub fn runtime(&self) -> Result<Vec<&str>> {
-        for file in self.workspace.translator() {
-            workspace::check_runtime(file, &fs::read_to_string(self.root.join(file))?)?;
-        }
-        Ok(self.workspace.runtime().collect())
+    /// The files that the runtime's own tests are about.
+    pub fn runtime(&self) -> Vec<&str> {
+        self.workspace.runtime().collect()
     }
 
-    /// Has the `mir2rs` in this program write these crates' Rust into a folder for each.
-    pub fn translate(&self, into: &Path, is_for_size: bool, lanes: usize) -> Result<Written> {
-        let crates: Vec<_> = self.workspace.generated().collect();
+    /// Gets the Rust digest for generated crates reachable from the requested packages.
+    pub fn translate(
+        &self,
+        is_for_size: bool,
+        lanes: usize,
+        packages: &BTreeSet<String>,
+    ) -> Result<Written> {
+        let crates: BTreeSet<String> = if packages.is_empty() {
+            self.workspace.generated().map(str::to_owned).collect()
+        } else {
+            let mut found = BTreeSet::new();
+            for package in packages {
+                found.extend(
+                    self.workspace
+                        .closure(package)?
+                        .own
+                        .into_iter()
+                        .filter(|it| self.workspace.is_generated(it)),
+                );
+            }
+            found
+        };
+        let crates: Vec<_> = crates.into_iter().collect();
         let all = each(&crates, lanes, |it| {
-            let folder = into.join(it);
-            fs::create_dir_all(&folder)?;
             let program = self.root.join("rattle").join(self.manifest.folder(it)?);
-            crate::rs::write(&program, &folder, is_for_size)?;
-            read_written(&folder)
+            crate::rs::cached_files(&program, it, is_for_size).map(|mut files| {
+                files.sort_by(|left, right| left.0.cmp(&right.0));
+                let documented = files.iter().any(|(_, text)| has_example(text));
+                let parts = files
+                    .iter()
+                    .flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]);
+                (Digest::of_parts(parts), documented)
+            })
         })?;
         let mut written = Written::default();
         for (name, (digest, is_documented)) in crates.into_iter().zip(all) {
-            written.digests.insert(name.to_owned(), digest);
+            written.digests.insert(name.clone(), digest);
             if is_documented {
-                written.documented.insert(name.to_owned());
+                written.documented.insert(name);
             }
         }
         Ok(written)

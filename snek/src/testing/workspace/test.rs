@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 31] = [
+const FILES: [&str; 34] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -45,11 +45,14 @@ const FILES: [&str; 31] = [
     "generated/low/tests/interpreter.rs",
     "generated/low/tests/said/mod.rs",
     "generated/sorted.rs",
+    "mir2rs-rt/Cargo.toml",
+    "mir2rs-rt/src/lib.rs",
+    "mir2rs-rt/src/rt.rs",
+    "mir2rs-rt/src/test.rs",
+    "mir2rs-rt/Cargo.toml",
     "mir2rs/Cargo.toml",
     "mir2rs/src/config.rs",
     "mir2rs/src/lib.rs",
-    "mir2rs/src/rt.rs",
-    "mir2rs/src/test.rs",
     "rattle-ir/src/proof.rs",
     "rattle/deep/low/answers.txt",
     "rattle/deep/low/mir/calls.txt",
@@ -157,35 +160,13 @@ fn the_runtime_is_tested_by_itself() {
     let workspace = workspace();
     let runtime: Vec<_> = workspace.runtime().collect();
     let expected = [
-        "mir2rs/src/rt.rs",
-        "mir2rs/src/test.rs",
-        "mir2rs/Cargo.toml",
+        "mir2rs-rt/src/lib.rs",
+        "mir2rs-rt/src/rt.rs",
+        "mir2rs-rt/src/test.rs",
+        "mir2rs-rt/Cargo.toml",
         "mir2rs/src/lib.rs",
     ];
     assert_eq!(runtime, expected);
-    for (file, text, is_good) in [
-        ("mir2rs/src/emit.rs", "crate::parse::parse()", true),
-        ("mir2rs/src/emit.rs", "#[test]\nfn f() {}", false),
-        ("mir2rs/src/rt.rs", "#[test]\nuse crate::{simd};", false),
-        (
-            "mir2rs/src/test.rs",
-            "use crate::rt::*; use crate::simd;",
-            true,
-        ),
-        (
-            "mir2rs/src/test.rs",
-            "mycrate::emit(); // of this crate::",
-            true,
-        ),
-        (
-            "mir2rs/src/test/rt.rs",
-            "crate::rt::f(crate::emit::g)",
-            false,
-        ),
-        ("mir2rs/src/simd.rs", "crate::rtx::f()", false),
-    ] {
-        assert_eq!(check_runtime(file, text).is_ok(), is_good, "{file}: {text}");
-    }
 }
 
 #[test]

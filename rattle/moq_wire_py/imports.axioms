@@ -1,16 +1,5 @@
 the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
 
-axiom moq_wire_pyraw::store, of the symbol `mir2llvm_py_store`
-    // Why: CPython makes an instance with room for so many bytes, as `mir2llvm_py_class` asked for, and the value moves there before anyone else has the instance. Without memory for one an exception is set, and the value stays.
-    #[never_panics]
-    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
-        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
-
-axiom moq_wire_pyraw::value, of the symbol `mir2llvm_py_value`
-    // Why: the class of each instance that `store` made, and of no other object, has the `dealloc` of this extension, by which `mir2llvm` tells it. The value is there from then until that runs, and nobody else writes to it.
-    #[never_panics]
-    pub safe fn value(object: &Object) -> Option<&Value>;
-
 axiom cpython_raw::PyBuffer_FillInfo, of the symbol `PyBuffer_FillInfo`
     // Why: it fills in the buffer with a reference to the object, and gives 0. For a consumer that wants to write to what is read only it gives -1 with a `BufferError`.
     #[never_panics]
@@ -357,3 +346,14 @@ axiom cpython_raw::mir2llvm_py_type, of the symbol `mir2llvm_py_type`
     // Why: each object has a reference to its class, which nobody changes for one that `cpython` asks about.
     #[never_panics]
     pub safe fn mir2llvm_py_type(object: &Object) -> &Object;
+
+axiom moq_wire_pyraw::store, of the symbol `mir2llvm_py_store`
+    // Why: CPython makes an instance with room for so many bytes, as `mir2llvm_py_class` asked for, and the value moves there before anyone else has the instance. Without memory for one an exception is set, and the value stays.
+    #[never_panics]
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+
+axiom moq_wire_pyraw::value, of the symbol `mir2llvm_py_value`
+    // Why: the class of each instance that `store` made, and of no other object, has the `dealloc` of this extension, by which `mir2llvm` tells it. The value is there from then until that runs, and nobody else writes to it.
+    #[never_panics]
+    pub safe fn value(object: &Object) -> Option<&Value>;

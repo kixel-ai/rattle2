@@ -1,0 +1,83 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f57_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_Probe(python, this, "rattle2_moq_wire_Probe.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f58_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_wire_Probe(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_rattle2_moq_wire_Probe(python, this, "rattle2_moq_wire_Probe.__eq__() argument 'self'")?;
+    let a0 = take_rattle2_moq_wire_Probe(python, o0, "rattle2_moq_wire_Probe.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f59_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_rattle2_moq_wire_Probe(python, this, "rattle2_moq_wire_Probe.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f59_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f59_hash_of(python, this))
+}
+
+pub fn f60_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "rattle2_moq_wire_Probe.from_fields", &["bitrate", "rtt"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "rattle2_moq_wire_Probe.from_fields() argument 'bitrate'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "rattle2_moq_wire_Probe.from_fields() argument 'rtt'")?) };
+    let given = {
+        let given = moq_lite::Probe { bitrate: a0, rtt: a1 };
+        given
+    };
+    give_rattle2_moq_wire_Probe(python, given)
+}
+
+pub fn f61_get_bitrate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_Probe(python, this, "rattle2_moq_wire_Probe.get_bitrate() argument 'self'")?;
+    let given = {
+        let given = own.bitrate.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f62_get_rtt(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_Probe(python, this, "rattle2_moq_wire_Probe.get_rtt() argument 'self'")?;
+    let given = {
+        let given = own.rtt.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

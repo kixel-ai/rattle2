@@ -1,0 +1,126 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f818_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.__repr__", "rattle2_moq_wire_Interest.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f819_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "rattle2_moq_wire_Interest.from_fields", &["prefix", "hidden"], given, names)?;
+    let a1 = take_bool(python, o1, "rattle2_moq_wire_Interest.from_fields() argument 'hidden'")?;
+    let a0 = taken_rattle2_moq_String(python, o0, "rattle2_moq_wire_Interest.from_fields", "rattle2_moq_wire_Interest.from_fields() argument 'prefix'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Interest { prefix: a0, hidden: a1 };
+        given
+    };
+    give_rattle2_moq_wire_Interest(python, given)
+}
+
+pub fn f820_get_prefix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.get_prefix", "rattle2_moq_wire_Interest.get_prefix() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.prefix.as_str());
+        own.end();
+        lent
+    };
+    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f821_get_hidden(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.get_hidden", "rattle2_moq_wire_Interest.get_hidden() argument 'self'")?;
+    let given = {
+        let given = own.get().hidden.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f822_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.into_fields", "rattle2_moq_wire_Interest.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::Interest { prefix: f0, hidden: f1 } = own; (f0, f1,) };
+        given
+    };
+    let (r0, r1,) = given;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_rattle2_moq_String(python, r0))?; let it = put(python, it, 1, give_bool(python, r1))?; Ok(it) }
+}
+
+pub fn f823_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.clone", "rattle2_moq_wire_Interest.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_rattle2_moq_wire_Interest(python, given)
+}
+
+pub fn f824_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_wire_Interest(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.__eq__", "rattle2_moq_wire_Interest.__eq__() argument 'self'")?;
+    let a0 = match read_rattle2_moq_wire_Interest(python, o0, "rattle2_moq_wire_Interest.__eq__", "rattle2_moq_wire_Interest.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f825_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.__hash__", "rattle2_moq_wire_Interest.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f825_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f825_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_rattle2_moq_wire_Interest(python, this, "rattle2_moq_wire_Interest.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "rattle2_moq_wire_Interest.free", status)),
+    }
+    give_unit(python, ())
+}
+

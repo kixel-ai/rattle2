@@ -75,7 +75,7 @@ def test_spike():
     assert cases
 
     def sum(data):
-        return spike.sum_of(spike.Summable.try_from_bytes(bytes_of(data, spike)))
+        return spike.checked_sum(spike.Bytes.view(data))
 
     for case, answer in cases:
         assert sum(bytes.fromhex(case)) == int(answer), case

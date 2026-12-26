@@ -66,7 +66,7 @@ pub fn f10_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f11_get_bitrate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Probe(python, this, "Probe.get_bitrate() argument 'self'")?;
     let given = {
-        let given = &own.bitrate.clone();
+        let given = own.bitrate.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -75,7 +75,7 @@ pub fn f11_get_bitrate(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f12_get_rtt(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Probe(python, this, "Probe.get_rtt() argument 'self'")?;
     let given = {
-        let given = &own.rtt.clone();
+        let given = own.rtt.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

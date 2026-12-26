@@ -68,7 +68,7 @@ pub fn f83_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f84_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Range(python, this, "Range.get_start() argument 'self'")?;
     let given = {
-        let given = &own.start.clone();
+        let given = own.start.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Anchor(python, it) }
@@ -77,7 +77,7 @@ pub fn f84_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 pub fn f85_get_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Range(python, this, "Range.get_end() argument 'self'")?;
     let given = {
-        let given = &own.end.clone();
+        let given = own.end.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Anchor(python, it) }
@@ -86,7 +86,7 @@ pub fn f85_get_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 pub fn f86_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Range(python, this, "Range.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)
@@ -95,7 +95,7 @@ pub fn f86_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f87_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Range(python, this, "Range.get_order() argument 'self'")?;
     let given = {
-        let given = &own.order.clone();
+        let given = own.order.clone();
         given
     };
     give_Order(python, given)

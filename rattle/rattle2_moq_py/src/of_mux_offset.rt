@@ -1,0 +1,69 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f26_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_mux_Offset.new", &["micros"], given, names)?;
+    let a0 = take_i64(python, o0, "rattle2_moq_mux_Offset.new() argument 'micros'")?;
+    let given = {
+        let given = moq_mux_core::time::Offset::new(a0);
+        given
+    };
+    give_rattle2_moq_mux_Offset(python, given)
+}
+
+pub fn f27_shift(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_mux_Offset.shift", &["at"], given, names)?;
+    let own = take_rattle2_moq_mux_Offset(python, this, "rattle2_moq_mux_Offset.shift() argument 'self'")?;
+    let a0 = take_rattle2_moq_mux_Timestamp(python, o0, "rattle2_moq_mux_Offset.shift() argument 'at'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_mux_core::time::Offset::shift(own, a0);
+        given
+    });
+    match given {
+        Ok(it) => give_rattle2_moq_mux_Timestamp(python, it),
+        Err(it) => Err(fail(python, classes::rattle2_moq_mux_ShiftErrorException.get(python)?, give_rattle2_moq_mux_ShiftError(python, it))),
+    }
+}
+
+pub fn f28_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_mux_Offset(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_rattle2_moq_mux_Offset(python, this, "rattle2_moq_mux_Offset.__eq__() argument 'self'")?;
+    let a0 = take_rattle2_moq_mux_Offset(python, o0, "rattle2_moq_mux_Offset.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f29_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_rattle2_moq_mux_Offset(python, this, "rattle2_moq_mux_Offset.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f29_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f29_hash_of(python, this))
+}
+

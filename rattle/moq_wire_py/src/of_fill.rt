@@ -67,7 +67,7 @@ pub fn f139_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f140_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Fill(python, this, "Fill.get_group_order() argument 'self'")?;
     let given = {
-        let given = &own.group_order.clone();
+        let given = own.group_order.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) }
@@ -76,7 +76,7 @@ pub fn f140_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, 
 pub fn f141_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Fill(python, this, "Fill.get_filter() argument 'self'")?;
     let given = {
-        let given = &own.filter.clone();
+        let given = own.filter.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Filter(python, it) }
@@ -85,7 +85,7 @@ pub fn f141_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f142_get_range_filters(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Fill(python, this, "Fill.get_range_filters() argument 'self'")?;
     let given = {
-        let given = &own.range_filters.clone();
+        let given = own.range_filters.clone();
         given
     };
     give_bool(python, given)

@@ -65,7 +65,7 @@ pub fn f36_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f37_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_DatagramsUpdate(python, this, "DatagramsUpdate.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)

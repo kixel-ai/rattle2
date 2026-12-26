@@ -68,7 +68,7 @@ pub fn f91_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f92_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeOk(python, this, "SubscribeOk.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)
@@ -77,7 +77,7 @@ pub fn f92_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f93_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeOk(python, this, "SubscribeOk.get_max_delay() argument 'self'")?;
     let given = {
-        let given = &own.max_delay.clone();
+        let given = own.max_delay.clone();
         given
     };
     give_u64(python, given)
@@ -86,7 +86,7 @@ pub fn f93_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 pub fn f94_get_start_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeOk(python, this, "SubscribeOk.get_start_group() argument 'self'")?;
     let given = {
-        let given = &own.start_group.clone();
+        let given = own.start_group.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -95,7 +95,7 @@ pub fn f94_get_start_group(python: Python<'_>, this: &Object) -> Result<Owned, R
 pub fn f95_get_end_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeOk(python, this, "SubscribeOk.get_end_group() argument 'self'")?;
     let given = {
-        let given = &own.end_group.clone();
+        let given = own.end_group.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

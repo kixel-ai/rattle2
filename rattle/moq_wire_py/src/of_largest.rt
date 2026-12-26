@@ -66,7 +66,7 @@ pub fn f187_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f188_get_position(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Largest(python, this, "Largest.get_position() argument 'self'")?;
     let given = {
-        let given = &own.position.clone();
+        let given = own.position.clone();
         given
     };
     give_Position(python, given)
@@ -75,7 +75,7 @@ pub fn f188_get_position(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 pub fn f189_get_ended(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Largest(python, this, "Largest.get_ended() argument 'self'")?;
     let given = {
-        let given = &own.ended.clone();
+        let given = own.ended.clone();
         given
     };
     give_bool(python, given)

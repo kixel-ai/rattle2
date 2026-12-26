@@ -1,0 +1,18 @@
+// Written by `snek ffi`. Do not edit.
+
+//! The classes of the process, once an import made them.
+
+use cpython_glue::Cell;
+
+pub static Exporter_: Cell = Cell::new();
+pub static Phase: Cell = Cell::new();
+pub static Phase_members: [Cell; 2] = [Cell::new(), Cell::new()];
+pub static Ticket: Cell = Cell::new();
+pub static CountRef: Cell = Cell::new();
+pub static Count: Cell = Cell::new();
+pub static GateRef: Cell = Cell::new();
+pub static Gate: Cell = Cell::new();
+pub static GuestRef: Cell = Cell::new();
+pub static Guest: Cell = Cell::new();
+pub static StringRef: Cell = Cell::new();
+pub static String: Cell = Cell::new();

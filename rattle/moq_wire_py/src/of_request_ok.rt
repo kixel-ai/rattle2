@@ -66,7 +66,7 @@ pub fn f47_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f48_get_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_RequestOk(python, this, "RequestOk.get_active() argument 'self'")?;
     let given = {
-        let given = &own.active.clone();
+        let given = own.active.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -75,7 +75,7 @@ pub fn f48_get_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f49_get_largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_RequestOk(python, this, "RequestOk.get_largest() argument 'self'")?;
     let given = {
-        let given = &own.largest.clone();
+        let given = own.largest.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }

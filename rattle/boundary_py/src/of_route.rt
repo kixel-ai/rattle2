@@ -1,0 +1,123 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f74_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Route(python, this, "Route.__repr__", "Route.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f75_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Route.from_fields", &["port", "others", "sample"], given, names)?;
+    let a0 = take_tuple_3(python, o0, "Route.from_fields() argument 'port'")?;
+    let a2 = take_Sample(python, o2, "Route.from_fields() argument 'sample'")?;
+    let a1 = match if is_none(o1) { Ok(None) } else { match taken_Vec_tuple_u16_bool(python, o1, "Route.from_fields", "Route.from_fields() argument 'others'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a1 = match a1 { None => None, Some(it) => Some(it.into_value()) };
+        let given = boundary::aliases::Route { port: a0, others: a1, sample: a2 };
+        given
+    };
+    give_Route(python, given)
+}
+
+pub fn f76_get_port(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Route(python, this, "Route.get_port", "Route.get_port() argument 'self'")?;
+    let given = {
+        let given = own.get().port.clone();
+        own.end();
+        given
+    };
+    give_tuple_3(python, given)
+}
+
+pub fn f77_get_others(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Route(python, this, "Route.get_others", "Route.get_others() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.others { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_tuple_u16_boolRef(python, given, keeper(python, this))
+}
+
+pub fn f78_get_sample(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Route(python, this, "Route.get_sample", "Route.get_sample() argument 'self'")?;
+    let given = {
+        let given = own.get().sample.clone();
+        own.end();
+        given
+    };
+    give_Sample(python, given)
+}
+
+pub fn f79_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Route(python, this, "Route.into_fields", "Route.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let boundary::aliases::Route { port: f0, others: f1, sample: f2 } = own; (f0, f1, f2,) };
+        given
+    };
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_tuple_3(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_Vec_tuple_u16_bool(python, it) })?; let it = put(python, it, 2, give_Sample(python, r2))?; Ok(it) }
+}
+
+pub fn f80_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Route(python, this, "Route.clone", "Route.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Route(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Route(python, this, "Route.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Route.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_RouteRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Route(other), operation)
+}
+

@@ -75,8 +75,7 @@ pub fn joined(first: Option<Journal>, second: Option<&Journal>) -> Journal {
 /// Borrows a journal.
 #[derive(Drop)]
 pub struct Reader<'a> {
-    /// What it hasn't read yet.
-    pub rest: &'a [u8],
+    rest: &'a [u8],
 }
 
 impl<'a> Reader<'a> {
@@ -84,6 +83,15 @@ impl<'a> Reader<'a> {
         let (first, rest) = self.rest.split_first()?;
         self.rest = rest;
         Some(*first)
+    }
+
+    /// One of what it hasn't read yet. With this and the next, another crate keeps a reader beside the owner of what it borrows.
+    pub fn from_parts(rest: &'a [u8]) -> Reader<'a> {
+        Reader { rest }
+    }
+
+    pub fn into_parts(self) -> &'a [u8] {
+        self.rest
     }
 
     /// It outlives the reader.

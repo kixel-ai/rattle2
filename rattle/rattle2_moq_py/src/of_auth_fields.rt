@@ -1,0 +1,238 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f443_read(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.read", "rattle2_moq_auth_Fields.read() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let own = own.into_value();
+        let given = moq_auth::decide::Fields::read(own);
+        given
+    });
+    match given {
+        Ok(it) => give_rattle2_moq_auth_Permissions(python, it),
+        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+    }
+}
+
+pub fn f444_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.__repr__", "rattle2_moq_auth_Fields.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f445_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "rattle2_moq_auth_Fields.from_fields", &["put", "get", "publish", "subscribe"], given, names)?;
+    let a0 = match if is_none(o0) { Ok(None) } else { match taken_rattle2_moq_Vec_String(python, o0, "rattle2_moq_auth_Fields.from_fields", "rattle2_moq_auth_Fields.from_fields() argument 'put'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a1 = match if is_none(o1) { Ok(None) } else { match taken_rattle2_moq_Vec_String(python, o1, "rattle2_moq_auth_Fields.from_fields", "rattle2_moq_auth_Fields.from_fields() argument 'get'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a0 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let a2 = match if is_none(o2) { Ok(None) } else { match taken_rattle2_moq_Vec_String(python, o2, "rattle2_moq_auth_Fields.from_fields", "rattle2_moq_auth_Fields.from_fields() argument 'publish'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a1 { None => {}, Some(it) => { it.undo(); } }
+            match a0 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let a3 = match if is_none(o3) { Ok(None) } else { match taken_rattle2_moq_Vec_String(python, o3, "rattle2_moq_auth_Fields.from_fields", "rattle2_moq_auth_Fields.from_fields() argument 'subscribe'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a2 { None => {}, Some(it) => { it.undo(); } }
+            match a1 { None => {}, Some(it) => { it.undo(); } }
+            match a0 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+        let a1 = match a1 { None => None, Some(it) => Some(it.into_value()) };
+        let a2 = match a2 { None => None, Some(it) => Some(it.into_value()) };
+        let a3 = match a3 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_auth::decide::Fields { put: a0, get: a1, publish: a2, subscribe: a3 };
+        given
+    };
+    give_rattle2_moq_auth_Fields(python, given)
+}
+
+pub fn f446_get_put(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.get_put", "rattle2_moq_auth_Fields.get_put() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.put { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f447_get_get(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.get_get", "rattle2_moq_auth_Fields.get_get() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.get { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f448_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.get_publish", "rattle2_moq_auth_Fields.get_publish() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.publish { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f449_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.get_subscribe", "rattle2_moq_auth_Fields.get_subscribe() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.subscribe { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f450_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.into_fields", "rattle2_moq_auth_Fields.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_auth::decide::Fields { put: f0, get: f1, publish: f2, subscribe: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, match r0 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Vec_String(python, it) })?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Vec_String(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Vec_String(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Vec_String(python, it) })?; Ok(it) }
+}
+
+pub fn f451_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.clone", "rattle2_moq_auth_Fields.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_rattle2_moq_auth_Fields(python, given)
+}
+
+pub fn f452_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_auth_Fields(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.__eq__", "rattle2_moq_auth_Fields.__eq__() argument 'self'")?;
+    let a0 = match read_rattle2_moq_auth_Fields(python, o0, "rattle2_moq_auth_Fields.__eq__", "rattle2_moq_auth_Fields.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f453_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.__hash__", "rattle2_moq_auth_Fields.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f453_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f453_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_rattle2_moq_auth_Fields(python, this, "rattle2_moq_auth_Fields.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "rattle2_moq_auth_Fields.free", status)),
+    }
+    give_unit(python, ())
+}
+

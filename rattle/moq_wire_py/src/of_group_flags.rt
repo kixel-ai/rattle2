@@ -70,7 +70,7 @@ pub fn f146_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f147_get_has_extensions(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_has_extensions() argument 'self'")?;
     let given = {
-        let given = &own.has_extensions.clone();
+        let given = own.has_extensions.clone();
         given
     };
     give_bool(python, given)
@@ -79,7 +79,7 @@ pub fn f147_get_has_extensions(python: Python<'_>, this: &Object) -> Result<Owne
 pub fn f148_get_has_subgroup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_has_subgroup() argument 'self'")?;
     let given = {
-        let given = &own.has_subgroup.clone();
+        let given = own.has_subgroup.clone();
         given
     };
     give_bool(python, given)
@@ -88,7 +88,7 @@ pub fn f148_get_has_subgroup(python: Python<'_>, this: &Object) -> Result<Owned,
 pub fn f149_get_has_subgroup_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_has_subgroup_object() argument 'self'")?;
     let given = {
-        let given = &own.has_subgroup_object.clone();
+        let given = own.has_subgroup_object.clone();
         given
     };
     give_bool(python, given)
@@ -97,7 +97,7 @@ pub fn f149_get_has_subgroup_object(python: Python<'_>, this: &Object) -> Result
 pub fn f150_get_has_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_has_end() argument 'self'")?;
     let given = {
-        let given = &own.has_end.clone();
+        let given = own.has_end.clone();
         given
     };
     give_bool(python, given)
@@ -106,7 +106,7 @@ pub fn f150_get_has_end(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f151_get_has_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_has_priority() argument 'self'")?;
     let given = {
-        let given = &own.has_priority.clone();
+        let given = own.has_priority.clone();
         given
     };
     give_bool(python, given)
@@ -115,7 +115,7 @@ pub fn f151_get_has_priority(python: Python<'_>, this: &Object) -> Result<Owned,
 pub fn f152_get_first_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupFlags(python, this, "GroupFlags.get_first_object() argument 'self'")?;
     let given = {
-        let given = &own.first_object.clone();
+        let given = own.first_object.clone();
         given
     };
     give_bool(python, given)

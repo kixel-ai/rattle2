@@ -782,6 +782,8 @@ impl Writer<'_> {
         let api = self.abi.api;
         let all = pass.join(", ");
         let first = pass.first().map_or("", String::as_str);
+        // Whose field it is: a `&` before it would be the field's.
+        let owner_place = first.strip_prefix('&').unwrap_or(first);
         let form = match owner {
             Some(Type::Object(i)) => Some(api.objects[*i].form.clone()),
             Some(Type::Record(i)) => Some(Form::Struct(api.records[*i].fields.clone())),
@@ -889,11 +891,11 @@ impl Writer<'_> {
             Access::Get(variant, n) => match form {
                 Some(Form::Struct(fields)) => self.lend(
                     &fields[*n].ty,
-                    &format!("{first}.{}", ident(&fields[*n].name)),
+                    &format!("{owner_place}.{}", ident(&fields[*n].name)),
                     false,
                 ),
-                Some(Form::Tuple(all)) => self.lend(&all[*n], &format!("{first}.{n}"), false),
-                Some(Form::Array(_, it)) => self.lend(it, &format!("{first}[{n}]"), false),
+                Some(Form::Tuple(all)) => self.lend(&all[*n], &format!("{owner_place}.{n}"), false),
+                Some(Form::Array(_, it)) => self.lend(it, &format!("{owner_place}[{n}]"), false),
                 Some(Form::Enum(all)) => {
                     let it = variant_of(all, variant).ok_or("no such variant")?;
                     let field = &it.fields[*n];
@@ -947,7 +949,7 @@ impl Writer<'_> {
             Access::Clone => match form {
                 Some(Form::String) => format!("std::string::String::from({first})"),
                 Some(Form::List(_)) => format!("{first}.to_vec()"),
-                _ => format!("{first}.clone()"),
+                _ => format!("{owner_place}.clone()"),
             },
             Access::Eq => format!("{first} == {}", pass[1]),
             // A list is no type by itself there.

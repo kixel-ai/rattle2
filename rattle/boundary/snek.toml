@@ -167,6 +167,8 @@ refused-by-c = [
   "boundary::parcels::slip",
   "boundary::parcels::slip_number",
 ]
+# A `Reader` has a private field, so Python's glue makes one again with its `from_parts` and `into_parts`, which are of a slice of these.
+parts = { "boundary::owned::Reader" = "u8" }
 # Nor does Python: five take a callback, two change a plain value in place, which none of Python's can, and one has a `Result` in an
 # `Option`.
 refused-by-python = [

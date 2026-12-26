@@ -66,7 +66,7 @@ pub fn f175_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f176_get_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Position(python, this, "Position.get_group() argument 'self'")?;
     let given = {
-        let given = &own.group.clone();
+        let given = own.group.clone();
         given
     };
     give_u64(python, given)
@@ -75,7 +75,7 @@ pub fn f176_get_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f177_get_frame(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Position(python, this, "Position.get_frame() argument 'self'")?;
     let given = {
-        let given = &own.frame.clone();
+        let given = own.frame.clone();
         given
     };
     give_u64(python, given)

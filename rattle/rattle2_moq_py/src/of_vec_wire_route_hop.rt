@@ -1,0 +1,139 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f938_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_Vec_wire_RouteHop.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "rattle2_moq_Vec_wire_RouteHop.new() argument 'room'")?;
+    let given = {
+        let given = std::vec::Vec::with_capacity(a0);
+        given
+    };
+    give_rattle2_moq_Vec_wire_RouteHop(python, given)
+}
+
+pub fn f939_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_Vec_wire_RouteHop.push", &["item"], given, names)?;
+    let a0 = take_rattle2_moq_wire_RouteHop(python, o0, "rattle2_moq_Vec_wire_RouteHop.push() argument 'item'")?;
+    let own = taken_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.push", "rattle2_moq_Vec_wire_RouteHop.push() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().push(a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f940_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.pop", "rattle2_moq_Vec_wire_RouteHop.pop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().pop();
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_RouteHop(python, it) }
+}
+
+pub fn f941_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_Vec_wire_RouteHop.get", &["index"], given, names)?;
+    let own = read_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.get", "rattle2_moq_Vec_wire_RouteHop.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "rattle2_moq_Vec_wire_RouteHop.get() argument 'index'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let given = match own.get().get(a0) { None => None, Some(it) => Some(it.clone()) };
+        own.end();
+        given
+    };
+    match given {
+        None => Err(outside(python, "argument")),
+        Some(it) => give_rattle2_moq_wire_RouteHop(python, it),
+    }
+}
+
+pub fn f942_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.clone", "rattle2_moq_Vec_wire_RouteHop.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().to_vec();
+        own.end();
+        given
+    });
+    give_rattle2_moq_Vec_wire_RouteHop(python, given)
+}
+
+pub fn f943_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_Vec_wire_RouteHop(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.__eq__", "rattle2_moq_Vec_wire_RouteHop.__eq__() argument 'self'")?;
+    let a0 = match read_rattle2_moq_Vec_wire_RouteHop(python, o0, "rattle2_moq_Vec_wire_RouteHop.__eq__", "rattle2_moq_Vec_wire_RouteHop.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f944_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.__hash__", "rattle2_moq_Vec_wire_RouteHop.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f944_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f944_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "rattle2_moq_Vec_wire_RouteHop.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_rattle2_moq_Vec_wire_RouteHop(python, this, "rattle2_moq_Vec_wire_RouteHop.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+

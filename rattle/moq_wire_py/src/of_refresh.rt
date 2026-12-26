@@ -66,7 +66,7 @@ pub fn f127_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f128_get_ratio(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Refresh(python, this, "Refresh.get_ratio() argument 'self'")?;
     let given = {
-        let given = &own.ratio.clone();
+        let given = own.ratio.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u32(python, it) }
@@ -75,7 +75,7 @@ pub fn f128_get_ratio(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f129_get_interval(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Refresh(python, this, "Refresh.get_interval() argument 'self'")?;
     let given = {
-        let given = &own.interval.clone();
+        let given = own.interval.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

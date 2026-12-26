@@ -67,7 +67,7 @@ pub fn f3_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], nam
 pub fn f4_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Group(python, this, "Group.get_subscribe() argument 'self'")?;
     let given = {
-        let given = &own.subscribe.clone();
+        let given = own.subscribe.clone();
         given
     };
     give_u64(python, given)
@@ -76,7 +76,7 @@ pub fn f4_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f5_get_key(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Group(python, this, "Group.get_key() argument 'self'")?;
     let given = {
-        let given = &own.key.clone();
+        let given = own.key.clone();
         given
     };
     give_u64(python, given)
@@ -85,7 +85,7 @@ pub fn f5_get_key(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 pub fn f6_get_frame_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Group(python, this, "Group.get_frame_start() argument 'self'")?;
     let given = {
-        let given = &own.frame_start.clone();
+        let given = own.frame_start.clone();
         given
     };
     give_u64(python, given)

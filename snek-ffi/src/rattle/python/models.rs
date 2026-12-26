@@ -18,7 +18,11 @@ pub fn imports(raw: &str) -> Vec<(String, String)> {
 }
 
 pub fn axioms(raw: &str) -> String {
-    AXIOMS.replace(RAW, raw)
+    let text = AXIOMS.replace(RAW, raw);
+    let mut all: Vec<&str> = text.split("\n\naxiom ").map(str::trim_end).collect();
+    // Rattle sorts them by their names, which start with a crate's.
+    all[1..].sort_by_key(|it| it.split(',').next());
+    all.join("\n\naxiom ") + "\n"
 }
 
 pub fn rattle(raw: &str) -> String {

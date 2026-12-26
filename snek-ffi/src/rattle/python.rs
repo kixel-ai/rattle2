@@ -367,7 +367,7 @@ impl<'a> Glue<'a> {
                 .iter()
                 .map(|it| (format!("::{}", ident(&it.name)), &it.fields[..]))
                 .collect(),
-            _ => return Err("only a struct or an enum keeps a borrow".into()),
+            _ => Vec::new(),
         };
         let is_enum = matches!(object.form, Form::Enum(_));
         let (mut text, mut join, mut split) = (String::new(), String::new(), String::new());
@@ -410,6 +410,16 @@ impl<'a> Glue<'a> {
                 "        {path}{variant}{all} => ({name}_rest{variant}{rest}, {none}),"
             );
         }
+        if variants.is_empty() {
+            let _ = writeln!(
+                join,
+                "        {name}_rest {{}} => {path}::from_parts(items),"
+            );
+            let _ = writeln!(
+                split,
+                "        whole => ({name}_rest {{}}, {path}::into_parts(whole)),"
+            );
+        }
         let kind = if is_enum { "enum" } else { "struct" };
         let text = text.replace("    ,\n", "");
         let _ = write!(
@@ -437,18 +447,22 @@ impl<'a> Glue<'a> {
     fn parted(&self, i: usize) -> Result<Parted> {
         let object = &self.api().objects[i];
         let path = object.path.join("::");
+        if object.lifetimes != 1 {
+            return Err(format!("{path} keeps borrows of more than one lifetime"));
+        }
         let variants: Vec<&[Field]> = match &object.form {
             Form::Struct(all) => vec![all],
             Form::Enum(all) => all.iter().map(|it| &it.fields[..]).collect(),
             _ => {
-                return Err(format!(
-                    "{path} keeps a borrow in a field that isn't public, so nothing outside of its crate makes one again"
-                ));
+                let parts = &self.writer.sources.parts;
+                let item = parts.get(&self.writer.source(&Type::Object(i))?);
+                let item = item.cloned().ok_or(format!(
+                    "{path} keeps a borrow in a field that isn't public, so nothing outside of its crate makes one again: give it a \
+                     `from_parts` and an `into_parts`, and name it in `parts` of its `snek.toml`"
+                ))?;
+                return Ok(Parted { item });
             }
         };
-        if object.lifetimes != 1 {
-            return Err(format!("{path} keeps borrows of more than one lifetime"));
-        }
         let mut item: Option<String> = None;
         for fields in variants {
             let lent: Vec<&Field> = fields.iter().filter(|it| !it.ty.is_plain()).collect();

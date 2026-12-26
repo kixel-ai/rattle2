@@ -69,7 +69,7 @@ pub fn f27_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f28_get_refresh(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_TrackInfo(python, this, "TrackInfo.get_refresh() argument 'self'")?;
     let given = {
-        let given = &own.refresh.clone();
+        let given = own.refresh.clone();
         given
     };
     give_Refresh(python, given)
@@ -78,7 +78,7 @@ pub fn f28_get_refresh(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f29_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_TrackInfo(python, this, "TrackInfo.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)
@@ -87,7 +87,7 @@ pub fn f29_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f30_get_max_age(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_TrackInfo(python, this, "TrackInfo.get_max_age() argument 'self'")?;
     let given = {
-        let given = &own.max_age.clone();
+        let given = own.max_age.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -96,7 +96,7 @@ pub fn f30_get_max_age(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f31_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_TrackInfo(python, this, "TrackInfo.get_timescale() argument 'self'")?;
     let given = {
-        let given = &own.timescale.clone();
+        let given = own.timescale.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -105,7 +105,7 @@ pub fn f31_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 pub fn f32_get_compression(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_TrackInfo(python, this, "TrackInfo.get_compression() argument 'self'")?;
     let given = {
-        let given = &own.compression.clone();
+        let given = own.compression.clone();
         given
     };
     give_Compression(python, given)

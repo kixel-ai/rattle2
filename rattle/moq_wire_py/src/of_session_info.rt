@@ -65,7 +65,7 @@ pub fn f16_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f17_get_bitrate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SessionInfo(python, this, "SessionInfo.get_bitrate() argument 'self'")?;
     let given = {
-        let given = &own.bitrate.clone();
+        let given = own.bitrate.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

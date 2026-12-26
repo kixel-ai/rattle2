@@ -1,0 +1,93 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f15_moved(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Sample.moved", &["by"], given, names)?;
+    let own = take_Sample(python, this, "Sample.moved() argument 'self'")?;
+    let a0 = take_u64(python, o0, "Sample.moved() argument 'by'")?;
+    let given = {
+        let given = boundary::values::Sample::moved(&own, a0);
+        given
+    };
+    give_Sample(python, given)
+}
+
+pub fn f16_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Sample.new", &["at", "level"], given, names)?;
+    let a0 = take_u64(python, o0, "Sample.new() argument 'at'")?;
+    let a1 = take_i16(python, o1, "Sample.new() argument 'level'")?;
+    let given = {
+        let given = boundary::values::Sample::new(a0, a1);
+        given
+    };
+    give_Sample(python, given)
+}
+
+pub fn f17_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Sample(python, this, "Sample.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f18_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Sample.from_fields", &["is_last", "at", "level"], given, names)?;
+    let a0 = take_bool(python, o0, "Sample.from_fields() argument 'is_last'")?;
+    let a1 = take_u64(python, o1, "Sample.from_fields() argument 'at'")?;
+    let a2 = take_i16(python, o2, "Sample.from_fields() argument 'level'")?;
+    let given = {
+        let given = boundary::values::Sample { is_last: a0, at: a1, level: a2 };
+        given
+    };
+    give_Sample(python, given)
+}
+
+pub fn f19_get_is_last(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Sample(python, this, "Sample.get_is_last() argument 'self'")?;
+    let given = {
+        let given = own.is_last.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f20_get_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Sample(python, this, "Sample.get_at() argument 'self'")?;
+    let given = {
+        let given = own.at.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f21_get_level(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Sample(python, this, "Sample.get_level() argument 'self'")?;
+    let given = {
+        let given = own.level.clone();
+        given
+    };
+    give_i16(python, given)
+}
+
+pub fn incomparable_Sample(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Sample(other), operation)
+}
+

@@ -66,7 +66,7 @@ pub fn f169_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f170_get_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_EndLocation(python, this, "EndLocation.get_group() argument 'self'")?;
     let given = {
-        let given = &own.group.clone();
+        let given = own.group.clone();
         given
     };
     give_u64(python, given)
@@ -75,7 +75,7 @@ pub fn f170_get_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f171_get_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_EndLocation(python, this, "EndLocation.get_object() argument 'self'")?;
     let given = {
-        let given = &own.object.clone();
+        let given = own.object.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

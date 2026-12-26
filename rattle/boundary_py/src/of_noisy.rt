@@ -1,0 +1,52 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f131_amount(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Noisy(python, this, "Noisy.amount", "Noisy.amount() argument 'self'")?;
+    let given = {
+        let given = boundary::values::Noisy::amount(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f132_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Noisy.new", &["amount"], given, names)?;
+    let a0 = take_u64(python, o0, "Noisy.new() argument 'amount'")?;
+    let given = {
+        let given = boundary::values::Noisy::new(a0);
+        given
+    };
+    give_Noisy(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Noisy(python, this, "Noisy.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Noisy.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_NoisyRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Noisy(other), operation)
+}
+

@@ -1,0 +1,5 @@
+//! The same as a library for other crates of Rattle.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod gate;

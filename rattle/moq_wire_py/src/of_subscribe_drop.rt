@@ -65,7 +65,7 @@ pub fn f111_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f112_get_groups(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeDrop(python, this, "SubscribeDrop.get_groups() argument 'self'")?;
     let given = {
-        let given = &own.groups.clone();
+        let given = own.groups.clone();
         given
     };
     give_Groups(python, given)

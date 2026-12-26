@@ -69,7 +69,7 @@ pub fn f53_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f54_get_forward(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_PublishOk(python, this, "PublishOk.get_forward() argument 'self'")?;
     let given = {
-        let given = &own.forward.clone();
+        let given = own.forward.clone();
         given
     };
     give_bool(python, given)
@@ -78,7 +78,7 @@ pub fn f54_get_forward(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f55_get_subscriber_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_PublishOk(python, this, "PublishOk.get_subscriber_priority() argument 'self'")?;
     let given = {
-        let given = &own.subscriber_priority.clone();
+        let given = own.subscriber_priority.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
@@ -87,7 +87,7 @@ pub fn f55_get_subscriber_priority(python: Python<'_>, this: &Object) -> Result<
 pub fn f56_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_PublishOk(python, this, "PublishOk.get_group_order() argument 'self'")?;
     let given = {
-        let given = &own.group_order.clone();
+        let given = own.group_order.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) }
@@ -96,7 +96,7 @@ pub fn f56_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, R
 pub fn f57_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_PublishOk(python, this, "PublishOk.get_filter() argument 'self'")?;
     let given = {
-        let given = &own.filter.clone();
+        let given = own.filter.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Filter(python, it) }
@@ -105,7 +105,7 @@ pub fn f57_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f58_get_new_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_PublishOk(python, this, "PublishOk.get_new_group() argument 'self'")?;
     let given = {
-        let given = &own.new_group.clone();
+        let given = own.new_group.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

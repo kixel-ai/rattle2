@@ -1,0 +1,134 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f96_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Slip(python, this, "Slip.__repr__", "Slip.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
+        let given = call::debug(&kown);
+        own.put_back();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f97_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Slip(python, this, "Slip.which", "Slip.which() argument 'self'")?;
+    let given = {
+        let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
+        let given = match &kown { parcel::Slip::Blank => 0, parcel::Slip::Written { .. } => 1, };
+        own.put_back();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Slip_Kind_members, given)
+}
+
+pub fn f98_new_blank(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let (rest, items) = split_Slip(parcel::Slip::Blank);
+            kept::parts(Borrow::View(Some(items)), Some(rest))
+    };
+    let given = checked(python, "Slip.new_blank", given)?;
+    give_Slip(python, given, None)
+}
+
+pub fn f99_new_written(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Slip.new_written", &["to", "stamp"], given, names)?;
+    let a1 = take_Stamp(python, o1, "Slip.new_written() argument 'stamp'")?;
+    let a0 = read_Bytes(python, o0, "Slip.new_written", "Slip.new_written() argument 'to'")?;
+    let given = {
+        let mut rest = None;
+        let some = &mut rest;
+        let (a0, lent) = a0.lend(move |it| {
+                let (rest, items) = split_Slip(parcel::Slip::Written { to: it, stamp: a1 });
+                *some = Some(rest);
+                items
+            });
+        a0.end();
+        kept::parts(lent, rest)
+    };
+    let given = checked(python, "Slip.new_written", given)?;
+    give_Slip(python, given, keeper(python, o0))
+}
+
+pub fn f100_get_written_to(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Slip(python, this, "Slip.get_written_to", "Slip.get_written_to() argument 'self'")?;
+    let given = {
+        let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |rest, it| match match &join_Slip(rest, it) { parcel::Slip::Written { to: it, .. } => Some(*it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.put_back();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f101_get_written_stamp(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Slip(python, this, "Slip.get_written_stamp", "Slip.get_written_stamp() argument 'self'")?;
+    let given = {
+        let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
+        let given = match &kown { parcel::Slip::Written { stamp: it, .. } => Some(it.clone()), _ => None };
+        own.put_back();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Stamp(python, it) }
+}
+
+pub fn f102_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Slip(python, this, "Slip.clone", "Slip.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
+        let mut rest = None;
+        let some = &mut rest;
+        let (own, lent) = own.lend(move |rest, it| {
+                let (rest, items) = split_Slip(join_Slip(rest, it).clone());
+                *some = Some(rest);
+                items
+            });
+        own.put_back();
+        kept::parts(lent, rest)
+    });
+    let given = checked(python, "Slip.clone", given)?;
+    give_Slip(python, given, keeper(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match own_Slip(python, this, "Slip.free() argument 'self'")?.begin() {
+        Ok(it) => it.finish(),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Slip.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_SlipRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Slip(other), operation)
+}
+

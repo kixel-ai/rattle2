@@ -67,7 +67,7 @@ pub fn f99_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f100_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeStart(python, this, "SubscribeStart.get_id() argument 'self'")?;
     let given = {
-        let given = &own.id.clone();
+        let given = own.id.clone();
         given
     };
     give_u64(python, given)
@@ -76,7 +76,7 @@ pub fn f100_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 pub fn f101_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeStart(python, this, "SubscribeStart.get_start() argument 'self'")?;
     let given = {
-        let given = &own.start.clone();
+        let given = own.start.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
@@ -85,7 +85,7 @@ pub fn f101_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f102_get_largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_SubscribeStart(python, this, "SubscribeStart.get_largest() argument 'self'")?;
     let given = {
-        let given = &own.largest.clone();
+        let given = own.largest.clone();
         given
     };
     give_Edge(python, given)

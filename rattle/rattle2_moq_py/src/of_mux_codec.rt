@@ -1,0 +1,60 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f217_delimiter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_mux_Codec(python, this, "rattle2_moq_mux_Codec.delimiter() argument 'self'")?;
+    let given = {
+        let given = moq_mux_core::annexb::Codec::delimiter(own);
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f218_is_slice(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_mux_Codec.is_slice", &["unit_type"], given, names)?;
+    let own = take_rattle2_moq_mux_Codec(python, this, "rattle2_moq_mux_Codec.is_slice() argument 'self'")?;
+    let a0 = take_u8(python, o0, "rattle2_moq_mux_Codec.is_slice() argument 'unit_type'")?;
+    let given = {
+        let given = moq_mux_core::annexb::Codec::is_slice(own, a0);
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f219_of_parameter_set(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_mux_Codec.of_parameter_set", &["header"], given, names)?;
+    let a0 = take_u8(python, o0, "rattle2_moq_mux_Codec.of_parameter_set() argument 'header'")?;
+    let given = {
+        let given = moq_mux_core::annexb::Codec::of_parameter_set(a0);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_mux_Codec(python, it) }
+}
+
+pub fn f220_unit_type(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "rattle2_moq_mux_Codec.unit_type", &["header"], given, names)?;
+    let own = take_rattle2_moq_mux_Codec(python, this, "rattle2_moq_mux_Codec.unit_type() argument 'self'")?;
+    let a0 = take_u8(python, o0, "rattle2_moq_mux_Codec.unit_type() argument 'header'")?;
+    let given = {
+        let given = moq_mux_core::annexb::Codec::unit_type(own, a0);
+        given
+    };
+    give_u8(python, given)
+}
+

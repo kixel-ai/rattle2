@@ -66,7 +66,7 @@ pub fn f21_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f22_get_origin(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_AnnounceOk(python, this, "AnnounceOk.get_origin() argument 'self'")?;
     let given = {
-        let given = &own.origin.clone();
+        let given = own.origin.clone();
         given
     };
     give_u64(python, given)
@@ -75,7 +75,7 @@ pub fn f22_get_origin(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 pub fn f23_get_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_AnnounceOk(python, this, "AnnounceOk.get_active() argument 'self'")?;
     let given = {
-        let given = &own.active.clone();
+        let given = own.active.clone();
         given
     };
     give_u64(python, given)

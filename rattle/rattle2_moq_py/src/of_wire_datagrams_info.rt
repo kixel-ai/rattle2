@@ -1,0 +1,83 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f88_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_DatagramsInfo(python, this, "rattle2_moq_wire_DatagramsInfo.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f89_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_rattle2_moq_wire_DatagramsInfo(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_rattle2_moq_wire_DatagramsInfo(python, this, "rattle2_moq_wire_DatagramsInfo.__eq__() argument 'self'")?;
+    let a0 = take_rattle2_moq_wire_DatagramsInfo(python, o0, "rattle2_moq_wire_DatagramsInfo.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f90_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_rattle2_moq_wire_DatagramsInfo(python, this, "rattle2_moq_wire_DatagramsInfo.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f90_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f90_hash_of(python, this))
+}
+
+pub fn f91_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "rattle2_moq_wire_DatagramsInfo.from_fields", &["priority", "timescale"], given, names)?;
+    let a0 = take_i8(python, o0, "rattle2_moq_wire_DatagramsInfo.from_fields() argument 'priority'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "rattle2_moq_wire_DatagramsInfo.from_fields() argument 'timescale'")?) };
+    let given = {
+        let given = moq_wire::messages::DatagramsInfo { priority: a0, timescale: a1 };
+        given
+    };
+    give_rattle2_moq_wire_DatagramsInfo(python, given)
+}
+
+pub fn f92_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_DatagramsInfo(python, this, "rattle2_moq_wire_DatagramsInfo.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f93_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_rattle2_moq_wire_DatagramsInfo(python, this, "rattle2_moq_wire_DatagramsInfo.get_timescale() argument 'self'")?;
+    let given = {
+        let given = own.timescale.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

@@ -1,0 +1,164 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f35_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.size() argument 'self'")?;
+    let given = {
+        let given = boundary::crossing::Signal::size(&own);
+        given
+    };
+    give_usize(python, given)
+}
+
+pub fn f36_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.which() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Idle => 0, boundary::crossing::Signal::Level { .. } => 1, boundary::crossing::Signal::Span { .. } => 2, boundary::crossing::Signal::At { .. } => 3, boundary::crossing::Signal::Near { .. } => 4, boundary::crossing::Signal::Wide { .. } => 5, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Signal_Kind_members, given)
+}
+
+pub fn f37_new_idle(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = boundary::crossing::Signal::Idle;
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f38_new_level(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Signal.new_level", &["value"], given, names)?;
+    let a0 = take_u32(python, o0, "Signal.new_level() argument 'value'")?;
+    let given = {
+        let given = boundary::crossing::Signal::Level { 0: a0 };
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f39_get_level(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_level() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Level { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u32(python, it) }
+}
+
+pub fn f40_new_span(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Signal.new_span", &["start", "len"], given, names)?;
+    let a0 = take_u64(python, o0, "Signal.new_span() argument 'start'")?;
+    let a1 = take_u16(python, o1, "Signal.new_span() argument 'len'")?;
+    let given = {
+        let given = boundary::crossing::Signal::Span { start: a0, len: a1 };
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f41_get_span_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_span_start() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Span { start: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f42_get_span_len(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_span_len() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Span { len: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u16(python, it) }
+}
+
+pub fn f43_new_at(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Signal.new_at", &["value"], given, names)?;
+    let a0 = take_Column(python, o0, "Signal.new_at() argument 'value'")?;
+    let given = {
+        let given = boundary::crossing::Signal::At { 0: a0 };
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f44_get_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_at() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::At { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Column(python, it) }
+}
+
+pub fn f45_new_near(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Signal.new_near", &["value0", "value1"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_Column(python, o0, "Signal.new_near() argument 'value0'")?) };
+    let a1 = take_bool(python, o1, "Signal.new_near() argument 'value1'")?;
+    let given = {
+        let given = boundary::crossing::Signal::Near { 0: a0, 1: a1 };
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f46_get_near_0(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_near_0() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Near { 0: it, .. } => it.clone(), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Column(python, it) }
+}
+
+pub fn f47_get_near_1(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_near_1() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Near { 1: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_bool(python, it) }
+}
+
+pub fn f48_new_wide(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Signal.new_wide", &["value"], given, names)?;
+    let a0 = take_u128(python, o0, "Signal.new_wide() argument 'value'")?;
+    let given = {
+        let given = boundary::crossing::Signal::Wide { 0: a0 };
+        given
+    };
+    give_Signal(python, given)
+}
+
+pub fn f49_get_wide(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Signal(python, this, "Signal.get_wide() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Signal::Wide { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u128(python, it) }
+}
+
+pub fn incomparable_Signal(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Signal(other), operation)
+}
+

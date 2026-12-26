@@ -1,0 +1,230 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What CPython calls as it loads the module, and as an instance goes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::classes;
+use crate::types::end;
+use cpython::error::unexpected;
+use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
+use cpython_raw::{Buffer, Object, Python, Raised};
+use rattle2_moq_pyraw::{Value, value};
+use std::slot::Slot;
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &classes::Exporter_, 0, None, size)?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Version, &classes::rattle2_moq_wire_Version_members, "rattle2_moq", "rattle2_moq_wire_Version", "A lite protocol version.", &[("LITE01", 0), ("LITE02", 1), ("LITE03", 2), ("LITE04", 3), ("LITE05", 4), ("LITE06", 5), ("LITE07", 6), ("KIXEL", 7)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Kind, &classes::rattle2_moq_wire_Kind_members, "rattle2_moq", "rattle2_moq_wire_Kind", "Which message to read. The stream it comes on says so, and not its bytes.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_EncodeError, &classes::rattle2_moq_wire_EncodeError_members, "rattle2_moq", "rattle2_moq_wire_EncodeError", "An error that occurs during encoding.", &[("BOUNDS_EXCEEDED", 0), ("TOO_LARGE", 1), ("SHORT", 2), ("INVALID_STATE", 3), ("TOO_MANY", 4), ("VERSION", 5), ("UNSUPPORTED", 6)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_auth_Due, &classes::rattle2_moq_auth_Due_members, "rattle2_moq", "rattle2_moq_auth_Due", "What a lease has to do now.", &[("REVALIDATE", 0), ("EXPIRED", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_auth_Reason, &classes::rattle2_moq_auth_Reason_members, "rattle2_moq", "rattle2_moq_auth_Reason", "Why the server refused.", &[("FORBIDDEN", 0), ("EXPIRED", 1), ("MALFORMED", 2), ("LIMIT", 3), ("REFUSED", 4)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_auth_Link, &classes::rattle2_moq_auth_Link_members, "rattle2_moq", "rattle2_moq_auth_Link", "Which kind of relay a link is to.", &[("PEER", 0), ("UPSTREAM", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_NalError, &classes::rattle2_moq_mux_NalError_members, "rattle2_moq", "rattle2_moq_mux_NalError", "Why Annex B or length-prefixed units can't be read.", &[("MISSING_START_CODE", 0), ("INVALID_START_CODE", 1), ("INVALID_LENGTH_SIZE", 2), ("TRUNCATED", 3), ("TOO_LARGE", 4)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_Codec, &classes::rattle2_moq_mux_Codec_members, "rattle2_moq", "rattle2_moq_mux_Codec", "Whose units these are.", &[("H264", 0), ("H265", 1)], &[("delimiter", 0), ("is_slice", 1), ("of_parameter_set", 2), ("unit_type", 3)])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_ObuError, &classes::rattle2_moq_mux_ObuError_members, "rattle2_moq", "rattle2_moq_mux_ObuError", "Why units can't be read.", &[("SIZE_TOO_LARGE", 0), ("HEADER", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_ShiftError, &classes::rattle2_moq_mux_ShiftError_members, "rattle2_moq", "rattle2_moq_mux_ShiftError", "Why a timestamp can't be shifted.", &[("UNMAPPABLE", 0), ("OVERFLOW", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_DurationError, &classes::rattle2_moq_mux_DurationError_members, "rattle2_moq", "rattle2_moq_mux_DurationError", "Why a time has no exact `trun` duration.", &[("TOO_SMALL", 0), ("INEXACT", 1), ("TOO_LARGE", 2)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_mux_FragmentError, &classes::rattle2_moq_mux_FragmentError_members, "rattle2_moq", "rattle2_moq_mux_FragmentError", "Why a fragment can't be read.", &[("MALFORMED", 0), ("BOX_TOO_LARGE", 1), ("TOO_MANY_SAMPLES", 2), ("NO_MOOF", 3), ("NO_MDAT", 4), ("NO_TRAF", 5), ("NO_TFDT", 6), ("NO_SAMPLES", 7), ("BASE_DATA_OFFSET", 8), ("DATA_OFFSET", 9), ("EMPTY_SAMPLE", 10), ("SAMPLE_OUT_OF_BOUNDS", 11), ("NO_DURATION", 12), ("TIME_OVERFLOW", 13)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_ControlType, &classes::rattle2_moq_wire_ControlType_members, "rattle2_moq", "rattle2_moq_wire_ControlType", "What a bidirectional stream is for.", &[("SESSION", 0), ("ANNOUNCE", 1), ("SUBSCRIBE", 2), ("FETCH", 3), ("PROBE", 4), ("GOAWAY", 5), ("TRACK", 6), ("AUTH", 7), ("TRACKS", 8), ("DATAGRAMS", 9)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_DataType, &classes::rattle2_moq_wire_DataType_members, "rattle2_moq", "rattle2_moq_wire_DataType", "What a unidirectional stream is for.", &[("GROUP", 0), ("SETUP", 1), ("ANNOUNCE", 2)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_auth_Code, &classes::rattle2_moq_auth_Code_members, "rattle2_moq", "rattle2_moq_auth_Code", "Which rule refused.", &[("USELESS_TOKEN", 0), ("USELESS_SCOPE", 1), ("INVALID_ROOT", 2), ("ROOT_MISMATCH", 3), ("NO_ACCESS", 4), ("SCOPE_EXCEEDED", 5), ("INVALID_PREFIX", 6), ("USELESS_GRANT", 7), ("UNBOUNDED_REVALIDATE", 8), ("SHORT_REVALIDATE", 9), ("GRANT_EXPIRED", 10), ("INVALID_GRANT", 11), ("INVALID_LABEL", 12), ("INVALID_TIER", 13), ("INVALID_METADATA", 14), ("INVALID_DETAIL", 15), ("INVALID_TOKEN_ID", 16), ("INVALID_LINK", 17), ("INVALID_RATE", 18), ("CONFLICT", 19), ("TOO_MANY_PREFIXES", 20)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_ProbeLevel, &classes::rattle2_moq_wire_ProbeLevel_members, "rattle2_moq", "rattle2_moq_wire_ProbeLevel", "The probe capability an endpoint advertises in SETUP.\n\nMonotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so\na peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).", &[("NONE", 0), ("REPORT", 1), ("INCREASE", 2)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Role, &classes::rattle2_moq_wire_Role_members, "rattle2_moq", "rattle2_moq_wire_Role", "The single direction a client intends to use the session for.\n\nA client advertises this in its SETUP so the server can reject a token that lacks the matching scope during the handshake,\ninstead of accepting a connection that then silently carries no media (a subscribe-only token used to publish, or vice\nversa). It only ever narrows what the server grants, so it is not a security boundary: the server still enforces the token's\nscope regardless.\n\nA session is bidirectional by default, which the wire says by omitting the parameter. `Option<Role>` mirrors that: `None` is\nthe default, and it's also what a client that predates the parameter decodes to.", &[("PUBLISHER", 0), ("SUBSCRIBER", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Order, &classes::rattle2_moq_wire_Order_members, "rattle2_moq", "rattle2_moq_wire_Order", "In which order groups are delivered.", &[("ASCENDING", 0), ("DESCENDING", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Compression, &classes::rattle2_moq_wire_Compression_members, "rattle2_moq", "rattle2_moq_wire_Compression", "How a track's frames are compressed, with the values TRACK_INFO's `Compression` field carries.", &[("NONE", 0), ("DEFLATE", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Draft, &classes::rattle2_moq_wire_Draft_members, "rattle2_moq", "rattle2_moq_wire_Draft", "A draft of moq-transport.", &[("DRAFT18", 0), ("DRAFT20", 1), ("DRAFT22", 2), ("DRAFT23", 3)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_TrackKind, &classes::rattle2_moq_wire_TrackKind_members, "rattle2_moq", "rattle2_moq_wire_TrackKind", "What a listed track sends.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Message_Kind, &classes::rattle2_moq_wire_Message_Kind_members, "rattle2_moq", "rattle2_moq_wire_Message_Kind", "Which variant a `Message` is.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Announce_Kind, &classes::rattle2_moq_wire_Announce_Kind_members, "rattle2_moq", "rattle2_moq_wire_Announce_Kind", "Which variant a `Announce` is.", &[("ACTIVE", 0), ("ENDED", 1), ("ENDED_ID", 2), ("UPDATE", 3), ("START", 4), ("CHANGE", 5), ("END", 6), ("SKIPPED", 7), ("SYNCED", 8), ("REQUEST", 9), ("OK", 10), ("ROUTE", 11), ("ROUTE_END", 12), ("DEAD", 13), ("DRAIN", 14), ("FLOOR", 15)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_SubscribeResponse_Kind, &classes::rattle2_moq_wire_SubscribeResponse_Kind_members, "rattle2_moq", "rattle2_moq_wire_SubscribeResponse_Kind", "Which variant a `SubscribeResponse` is.", &[("OK", 0), ("START", 1), ("END", 2), ("DROP", 3), ("SKIP", 4), ("OLD", 5), ("PATH", 6)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_TracksEvent_Kind, &classes::rattle2_moq_wire_TracksEvent_Kind_members, "rattle2_moq", "rattle2_moq_wire_TracksEvent_Kind", "Which variant a `TracksEvent` is.", &[("ADDED", 0), ("REMOVED", 1), ("FINISHED", 2), ("SYNCED", 3), ("INCOMPLETE", 4)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_AuthReply_Kind, &classes::rattle2_moq_wire_AuthReply_Kind_members, "rattle2_moq", "rattle2_moq_wire_AuthReply_Kind", "Which variant a `AuthReply` is.", &[("OK", 0), ("ERROR", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_DatagramsResponse_Kind, &classes::rattle2_moq_wire_DatagramsResponse_Kind_members, "rattle2_moq", "rattle2_moq_wire_DatagramsResponse_Kind", "Which variant a `DatagramsResponse` is.", &[("INFO", 0), ("PATH", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_RangeEdit_Kind, &classes::rattle2_moq_wire_RangeEdit_Kind_members, "rattle2_moq", "rattle2_moq_wire_RangeEdit_Kind", "Which variant a `RangeEdit` is.", &[("REPLACE", 0), ("EDIT", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Value_Kind, &classes::rattle2_moq_wire_Value_Kind_members, "rattle2_moq", "rattle2_moq_wire_Value_Kind", "Which variant a `Value` is.", &[("INT", 0), ("BYTES", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_ReadError_Kind, &classes::rattle2_moq_wire_ReadError_Kind_members, "rattle2_moq", "rattle2_moq_wire_ReadError_Kind", "Which variant a `ReadError` is.", &[("SHORT", 0), ("VERSION", 1), ("TOO_LARGE", 2), ("INVALID", 3)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Listed_Kind, &classes::rattle2_moq_wire_Listed_Kind_members, "rattle2_moq", "rattle2_moq_wire_Listed_Kind", "Which variant a `Listed` is.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Anchor_Kind, &classes::rattle2_moq_wire_Anchor_Kind_members, "rattle2_moq", "rattle2_moq_wire_Anchor_Kind", "Which variant a `Anchor` is.", &[("ABSOLUTE", 0), ("TIME", 1), ("LIVE", 2), ("JOINED", 3)], &[])?;
+    enumeration(python, module, &classes::rattle2_moq_wire_Edge_Kind, &classes::rattle2_moq_wire_Edge_Kind_members, "rattle2_moq", "rattle2_moq_wire_Edge_Kind", "Which variant a `Edge` is.", &[("UNKNOWN", 0), ("EMPTY", 1), ("LARGEST", 2)], &[])?;
+    add(python, module, &classes::rattle2_moq_slab_GroupId, "rattle2_moq_slab_GroupId", 1, None, size)?;
+    add(python, module, &classes::rattle2_moq_slab_TrackId, "rattle2_moq_slab_TrackId", 2, None, size)?;
+    add(python, module, &classes::rattle2_moq_slab_Frame, "rattle2_moq_slab_Frame", 3, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Timestamp, "rattle2_moq_mux_Timestamp", 4, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Defaults, "rattle2_moq_mux_Defaults", 5, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Track, "rattle2_moq_mux_Track", 6, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Timescale, "rattle2_moq_mux_Timescale", 7, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Offset, "rattle2_moq_mux_Offset", 8, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Frame, "rattle2_moq_mux_Frame", 9, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Sei, "rattle2_moq_mux_Sei", 10, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Range, "rattle2_moq_mux_Range", 11, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Group, "rattle2_moq_wire_Group", 12, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Probe, "rattle2_moq_wire_Probe", 13, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SessionInfo, "rattle2_moq_wire_SessionInfo", 14, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_AnnounceOk, "rattle2_moq_wire_AnnounceOk", 15, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_TrackInfo, "rattle2_moq_wire_TrackInfo", 16, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramsUpdate, "rattle2_moq_wire_DatagramsUpdate", 17, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramsInfo, "rattle2_moq_wire_DatagramsInfo", 18, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_NodeName, "rattle2_moq_wire_NodeName", 19, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_RouteHop, "rattle2_moq_wire_RouteHop", 20, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Range, "rattle2_moq_wire_Range", 21, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeOk, "rattle2_moq_wire_SubscribeOk", 22, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeStart, "rattle2_moq_wire_SubscribeStart", 23, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeEnd, "rattle2_moq_wire_SubscribeEnd", 24, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeDrop, "rattle2_moq_wire_SubscribeDrop", 25, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeSkip, "rattle2_moq_wire_SubscribeSkip", 26, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeOld, "rattle2_moq_wire_SubscribeOld", 27, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Refresh, "rattle2_moq_wire_Refresh", 28, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Retune, "rattle2_moq_wire_Retune", 29, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Groups, "rattle2_moq_wire_Groups", 30, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Position, "rattle2_moq_wire_Position", 31, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Policy, "rattle2_moq_wire_Policy", 32, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Largest, "rattle2_moq_wire_Largest", 33, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_ReadError, "rattle2_moq_wire_ReadError", 34, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Listed, "rattle2_moq_wire_Listed", 35, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Anchor, "rattle2_moq_wire_Anchor", 36, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Edge, "rattle2_moq_wire_Edge", 37, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_ReadRef, "rattle2_moq_wire_ReadRef", 38, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Read, "rattle2_moq_wire_Read", 39, Some(&classes::rattle2_moq_wire_ReadRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_MessageRef, "rattle2_moq_wire_MessageRef", 40, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Message, "rattle2_moq_wire_Message", 41, Some(&classes::rattle2_moq_wire_MessageRef), size)?;
+    add(python, module, &classes::rattle2_moq_slab_CacheRef, "rattle2_moq_slab_CacheRef", 42, None, size)?;
+    add(python, module, &classes::rattle2_moq_slab_Cache, "rattle2_moq_slab_Cache", 43, Some(&classes::rattle2_moq_slab_CacheRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_RefusedRef, "rattle2_moq_auth_RefusedRef", 44, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Refused, "rattle2_moq_auth_Refused", 45, Some(&classes::rattle2_moq_auth_RefusedRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_ClaimsRef, "rattle2_moq_auth_ClaimsRef", 46, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Claims, "rattle2_moq_auth_Claims", 47, Some(&classes::rattle2_moq_auth_ClaimsRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_PermissionsRef, "rattle2_moq_auth_PermissionsRef", 48, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Permissions, "rattle2_moq_auth_Permissions", 49, Some(&classes::rattle2_moq_auth_PermissionsRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_FieldsRef, "rattle2_moq_auth_FieldsRef", 50, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Fields, "rattle2_moq_auth_Fields", 51, Some(&classes::rattle2_moq_auth_FieldsRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_GrantRef, "rattle2_moq_auth_GrantRef", 52, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Grant, "rattle2_moq_auth_Grant", 53, Some(&classes::rattle2_moq_auth_GrantRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_LeaseRef, "rattle2_moq_auth_LeaseRef", 54, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Lease, "rattle2_moq_auth_Lease", 55, Some(&classes::rattle2_moq_auth_LeaseRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_ClosedRef, "rattle2_moq_auth_ClosedRef", 56, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Closed, "rattle2_moq_auth_Closed", 57, Some(&classes::rattle2_moq_auth_ClosedRef), size)?;
+    add(python, module, &classes::rattle2_moq_auth_ScopeRef, "rattle2_moq_auth_ScopeRef", 58, None, size)?;
+    add(python, module, &classes::rattle2_moq_auth_Scope, "rattle2_moq_auth_Scope", 59, Some(&classes::rattle2_moq_auth_ScopeRef), size)?;
+    add(python, module, &classes::rattle2_moq_mux_SplitterRef, "rattle2_moq_mux_SplitterRef", 60, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Splitter, "rattle2_moq_mux_Splitter", 61, Some(&classes::rattle2_moq_mux_SplitterRef), size)?;
+    add(python, module, &classes::rattle2_moq_mux_TemporalUnitRef, "rattle2_moq_mux_TemporalUnitRef", 62, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_TemporalUnit, "rattle2_moq_mux_TemporalUnit", 63, Some(&classes::rattle2_moq_mux_TemporalUnitRef), size)?;
+    add(python, module, &classes::rattle2_moq_mux_UnitsRef, "rattle2_moq_mux_UnitsRef", 64, None, size)?;
+    add(python, module, &classes::rattle2_moq_mux_Units, "rattle2_moq_mux_Units", 65, Some(&classes::rattle2_moq_mux_UnitsRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramRef, "rattle2_moq_wire_DatagramRef", 66, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Datagram, "rattle2_moq_wire_Datagram", 67, Some(&classes::rattle2_moq_wire_DatagramRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthErrorRef, "rattle2_moq_wire_AuthErrorRef", 68, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthError, "rattle2_moq_wire_AuthError", 69, Some(&classes::rattle2_moq_wire_AuthErrorRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_ClientRef, "rattle2_moq_wire_ClientRef", 70, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Client, "rattle2_moq_wire_Client", 71, Some(&classes::rattle2_moq_wire_ClientRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_ServerRef, "rattle2_moq_wire_ServerRef", 72, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Server, "rattle2_moq_wire_Server", 73, Some(&classes::rattle2_moq_wire_ServerRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_SetupRef, "rattle2_moq_wire_SetupRef", 74, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Setup, "rattle2_moq_wire_Setup", 75, Some(&classes::rattle2_moq_wire_SetupRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_AnnounceRequestRef, "rattle2_moq_wire_AnnounceRequestRef", 76, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_AnnounceRequest, "rattle2_moq_wire_AnnounceRequest", 77, Some(&classes::rattle2_moq_wire_AnnounceRequestRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_AnnounceRef, "rattle2_moq_wire_AnnounceRef", 78, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Announce, "rattle2_moq_wire_Announce", 79, Some(&classes::rattle2_moq_wire_AnnounceRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeRef, "rattle2_moq_wire_SubscribeRef", 80, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Subscribe, "rattle2_moq_wire_Subscribe", 81, Some(&classes::rattle2_moq_wire_SubscribeRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeUpdateRef, "rattle2_moq_wire_SubscribeUpdateRef", 82, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeUpdate, "rattle2_moq_wire_SubscribeUpdate", 83, Some(&classes::rattle2_moq_wire_SubscribeUpdateRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeResponseRef, "rattle2_moq_wire_SubscribeResponseRef", 84, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_SubscribeResponse, "rattle2_moq_wire_SubscribeResponse", 85, Some(&classes::rattle2_moq_wire_SubscribeResponseRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_FetchRef, "rattle2_moq_wire_FetchRef", 86, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Fetch, "rattle2_moq_wire_Fetch", 87, Some(&classes::rattle2_moq_wire_FetchRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_TrackRef, "rattle2_moq_wire_TrackRef", 88, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Track, "rattle2_moq_wire_Track", 89, Some(&classes::rattle2_moq_wire_TrackRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_TrackPropertiesRef, "rattle2_moq_wire_TrackPropertiesRef", 90, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_TrackProperties, "rattle2_moq_wire_TrackProperties", 91, Some(&classes::rattle2_moq_wire_TrackPropertiesRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_TracksRef, "rattle2_moq_wire_TracksRef", 92, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Tracks, "rattle2_moq_wire_Tracks", 93, Some(&classes::rattle2_moq_wire_TracksRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_TracksEventRef, "rattle2_moq_wire_TracksEventRef", 94, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_TracksEvent, "rattle2_moq_wire_TracksEvent", 95, Some(&classes::rattle2_moq_wire_TracksEventRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramsRef, "rattle2_moq_wire_DatagramsRef", 96, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Datagrams, "rattle2_moq_wire_Datagrams", 97, Some(&classes::rattle2_moq_wire_DatagramsRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthReplyRef, "rattle2_moq_wire_AuthReplyRef", 98, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthReply, "rattle2_moq_wire_AuthReply", 99, Some(&classes::rattle2_moq_wire_AuthReplyRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramsResponseRef, "rattle2_moq_wire_DatagramsResponseRef", 100, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_DatagramsResponse, "rattle2_moq_wire_DatagramsResponse", 101, Some(&classes::rattle2_moq_wire_DatagramsResponseRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_PathRefRef, "rattle2_moq_wire_PathRefRef", 102, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_PathRef, "rattle2_moq_wire_PathRef", 103, Some(&classes::rattle2_moq_wire_PathRefRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_IdentityRef, "rattle2_moq_wire_IdentityRef", 104, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Identity, "rattle2_moq_wire_Identity", 105, Some(&classes::rattle2_moq_wire_IdentityRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_ClaimRef, "rattle2_moq_wire_ClaimRef", 106, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Claim, "rattle2_moq_wire_Claim", 107, Some(&classes::rattle2_moq_wire_ClaimRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_InterestRef, "rattle2_moq_wire_InterestRef", 108, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Interest, "rattle2_moq_wire_Interest", 109, Some(&classes::rattle2_moq_wire_InterestRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_OfferRef, "rattle2_moq_wire_OfferRef", 110, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Offer, "rattle2_moq_wire_Offer", 111, Some(&classes::rattle2_moq_wire_OfferRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_RangeEditRef, "rattle2_moq_wire_RangeEditRef", 112, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_RangeEdit, "rattle2_moq_wire_RangeEdit", 113, Some(&classes::rattle2_moq_wire_RangeEditRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_PropertyRef, "rattle2_moq_wire_PropertyRef", 114, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Property, "rattle2_moq_wire_Property", 115, Some(&classes::rattle2_moq_wire_PropertyRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthOkRef, "rattle2_moq_wire_AuthOkRef", 116, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_AuthOk, "rattle2_moq_wire_AuthOk", 117, Some(&classes::rattle2_moq_wire_AuthOkRef), size)?;
+    add(python, module, &classes::rattle2_moq_wire_ValueRef, "rattle2_moq_wire_ValueRef", 118, None, size)?;
+    add(python, module, &classes::rattle2_moq_wire_Value, "rattle2_moq_wire_Value", 119, Some(&classes::rattle2_moq_wire_ValueRef), size)?;
+    add(python, module, &classes::rattle2_moq_StringRef, "rattle2_moq_StringRef", 120, None, size)?;
+    add(python, module, &classes::rattle2_moq_String, "rattle2_moq_String", 121, Some(&classes::rattle2_moq_StringRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_StringRef, "rattle2_moq_Vec_StringRef", 122, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_String, "rattle2_moq_Vec_String", 123, Some(&classes::rattle2_moq_Vec_StringRef), size)?;
+    add(python, module, &classes::rattle2_moq_BytesRef, "rattle2_moq_BytesRef", 124, None, size)?;
+    add(python, module, &classes::rattle2_moq_Bytes, "rattle2_moq_Bytes", 125, Some(&classes::rattle2_moq_BytesRef), size)?;
+    add(python, module, &classes::rattle2_moq_BytesMut, "rattle2_moq_BytesMut", 126, None, size)?;
+    add(python, module, &classes::rattle2_moq_Tuple_String_StringRef, "rattle2_moq_Tuple_String_StringRef", 127, None, size)?;
+    add(python, module, &classes::rattle2_moq_Tuple_String_String, "rattle2_moq_Tuple_String_String", 128, Some(&classes::rattle2_moq_Tuple_String_StringRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_Tuple_String_StringRef, "rattle2_moq_Vec_Tuple_String_StringRef", 129, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_Tuple_String_String, "rattle2_moq_Vec_Tuple_String_String", 130, Some(&classes::rattle2_moq_Vec_Tuple_String_StringRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_RangeRef, "rattle2_moq_Vec_mux_RangeRef", 131, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_Range, "rattle2_moq_Vec_mux_Range", 132, Some(&classes::rattle2_moq_Vec_mux_RangeRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_u64Ref, "rattle2_moq_Vec_u64Ref", 133, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_u64, "rattle2_moq_Vec_u64", 134, Some(&classes::rattle2_moq_Vec_u64Ref), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_InterestRef, "rattle2_moq_Vec_wire_InterestRef", 135, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_Interest, "rattle2_moq_Vec_wire_Interest", 136, Some(&classes::rattle2_moq_Vec_wire_InterestRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_RangeRef, "rattle2_moq_Vec_wire_RangeRef", 137, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_Range, "rattle2_moq_Vec_wire_Range", 138, Some(&classes::rattle2_moq_Vec_wire_RangeRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_PropertyRef, "rattle2_moq_Vec_wire_PropertyRef", 139, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_Property, "rattle2_moq_Vec_wire_Property", 140, Some(&classes::rattle2_moq_Vec_wire_PropertyRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_RouteHopRef, "rattle2_moq_Vec_wire_RouteHopRef", 141, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_RouteHop, "rattle2_moq_Vec_wire_RouteHop", 142, Some(&classes::rattle2_moq_Vec_wire_RouteHopRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_RetuneRef, "rattle2_moq_Vec_wire_RetuneRef", 143, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_wire_Retune, "rattle2_moq_Vec_wire_Retune", 144, Some(&classes::rattle2_moq_Vec_wire_RetuneRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_FrameRef, "rattle2_moq_Vec_mux_FrameRef", 145, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_Frame, "rattle2_moq_Vec_mux_Frame", 146, Some(&classes::rattle2_moq_Vec_mux_FrameRef), size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_SeiRef, "rattle2_moq_Vec_mux_SeiRef", 147, None, size)?;
+    add(python, module, &classes::rattle2_moq_Vec_mux_Sei, "rattle2_moq_Vec_mux_Sei", 148, Some(&classes::rattle2_moq_Vec_mux_SeiRef), size)?;
+    exception(python, module, &classes::rattle2_moq_mux_DurationErrorException, "rattle2_moq_mux_DurationErrorException", 2, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_mux_ShiftErrorException, "rattle2_moq_mux_ShiftErrorException", 3, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_auth_RefusedException, "rattle2_moq_auth_RefusedException", 4, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_mux_ObuErrorException, "rattle2_moq_mux_ObuErrorException", 5, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_wire_ReadErrorException, "rattle2_moq_wire_ReadErrorException", 6, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_wire_EncodeErrorException, "rattle2_moq_wire_EncodeErrorException", 7, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_mux_NalErrorException, "rattle2_moq_mux_NalErrorException", 8, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::rattle2_moq_mux_FragmentErrorException, "rattle2_moq_mux_FragmentErrorException", 9, RUST_ERROR.get(python)?)?;
+    Ok(())
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}

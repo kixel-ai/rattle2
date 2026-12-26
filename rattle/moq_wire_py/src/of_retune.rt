@@ -67,7 +67,7 @@ pub fn f156_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f157_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Retune(python, this, "Retune.get_id() argument 'self'")?;
     let given = {
-        let given = &own.id.clone();
+        let given = own.id.clone();
         given
     };
     give_u64(python, given)
@@ -76,7 +76,7 @@ pub fn f157_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 pub fn f158_get_policy(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Retune(python, this, "Retune.get_policy() argument 'self'")?;
     let given = {
-        let given = &own.policy.clone();
+        let given = own.policy.clone();
         given
     };
     give_Policy(python, given)
@@ -85,7 +85,7 @@ pub fn f158_get_policy(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 pub fn f159_get_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Retune(python, this, "Retune.get_max() argument 'self'")?;
     let given = {
-        let given = &own.max.clone();
+        let given = own.max.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

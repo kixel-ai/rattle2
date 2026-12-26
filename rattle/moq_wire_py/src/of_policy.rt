@@ -66,7 +66,7 @@ pub fn f181_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
 pub fn f182_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Policy(python, this, "Policy.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)
@@ -75,7 +75,7 @@ pub fn f182_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 pub fn f183_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_Policy(python, this, "Policy.get_order() argument 'self'")?;
     let given = {
-        let given = &own.order.clone();
+        let given = own.order.clone();
         given
     };
     give_Order(python, given)

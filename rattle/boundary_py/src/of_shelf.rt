@@ -1,0 +1,78 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f103_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Shelf.from_fields", &["journal", "column"], given, names)?;
+    let a1 = take_Column(python, o1, "Shelf.from_fields() argument 'column'")?;
+    let a0 = taken_Journal(python, o0, "Shelf.from_fields", "Shelf.from_fields() argument 'journal'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = boundary::values::Shelf { journal: a0, column: a1 };
+        given
+    };
+    give_Shelf(python, given)
+}
+
+pub fn f104_get_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Shelf(python, this, "Shelf.get_journal", "Shelf.get_journal() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.journal));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "Shelf.get_journal", Status::Outlived));
+    };
+    give_JournalRef(python, given, keeper(python, this))
+}
+
+pub fn f105_get_column(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Shelf(python, this, "Shelf.get_column", "Shelf.get_column() argument 'self'")?;
+    let given = {
+        let given = own.get().column.clone();
+        own.end();
+        given
+    };
+    give_Column(python, given)
+}
+
+pub fn f106_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Shelf(python, this, "Shelf.into_fields", "Shelf.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let boundary::values::Shelf { journal: f0, column: f1 } = own; (f0, f1,) };
+        given
+    };
+    let (r0, r1,) = given;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_Journal(python, r0))?; let it = put(python, it, 1, give_Column(python, r1))?; Ok(it) }
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Shelf(python, this, "Shelf.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Shelf.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_ShelfRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Shelf(other), operation)
+}
+

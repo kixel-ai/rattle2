@@ -1,0 +1,45 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f0_into_u32(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Column(python, this, "Column.into_u32() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = <u32 as From<boundary::Column>>::from(own);
+        given
+    });
+    give_u32(python, given)
+}
+
+pub fn f1_try_from_u32(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Column.try_from_u32", &["value"], given, names)?;
+    let a0 = take_u32(python, o0, "Column.try_from_u32() argument 'value'")?;
+    let given = cpython::detached(python, move || {
+        let given = <boundary::Column as TryFrom<u32>>::try_from(a0);
+        given
+    });
+    match given {
+        Ok(it) => give_Column(python, it),
+        Err(it) => Err(fail(python, cpython_glue::module::RUST_ERROR.get(python)?, give_unit(python, it))),
+    }
+}
+
+pub fn incomparable_Column(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Column(other), operation)
+}
+

@@ -1,0 +1,3208 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What makes a value of an object, and an object of a value.
+
+use crate::classes;
+use cpython::error::unexpected;
+use cpython::number::*;
+use cpython_glue::Cell;
+use cpython_glue::kept::{Keeping, Kept, Parts};
+use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
+use cpython_glue::protocols::{chosen, member};
+use cpython_glue::view::Exporter;
+use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised};
+use ffi_runtime::call::{self, Taken, Text};
+use ffi_runtime::cross::{Borrow, Loan, Nearby, Packed, Writing};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+use rattle2_moq_pyraw::*;
+
+/// What nothing has an instance for any more.
+pub fn end(python: Python<'_>, it: Value) {
+    match it {
+        Value::Exporter(it) => it.end(python),
+        Value::rattle2_moq_slab_GroupId(_) => {}
+        Value::rattle2_moq_slab_TrackId(_) => {}
+        Value::rattle2_moq_slab_Frame(_) => {}
+        Value::rattle2_moq_mux_Timestamp(_) => {}
+        Value::rattle2_moq_mux_Defaults(_) => {}
+        Value::rattle2_moq_mux_Track(_) => {}
+        Value::rattle2_moq_mux_Timescale(_) => {}
+        Value::rattle2_moq_mux_Offset(_) => {}
+        Value::rattle2_moq_mux_Frame(_) => {}
+        Value::rattle2_moq_mux_Sei(_) => {}
+        Value::rattle2_moq_mux_Range(_) => {}
+        Value::rattle2_moq_wire_Group(_) => {}
+        Value::rattle2_moq_wire_Probe(_) => {}
+        Value::rattle2_moq_wire_SessionInfo(_) => {}
+        Value::rattle2_moq_wire_AnnounceOk(_) => {}
+        Value::rattle2_moq_wire_TrackInfo(_) => {}
+        Value::rattle2_moq_wire_DatagramsUpdate(_) => {}
+        Value::rattle2_moq_wire_DatagramsInfo(_) => {}
+        Value::rattle2_moq_wire_NodeName(_) => {}
+        Value::rattle2_moq_wire_RouteHop(_) => {}
+        Value::rattle2_moq_wire_Range(_) => {}
+        Value::rattle2_moq_wire_SubscribeOk(_) => {}
+        Value::rattle2_moq_wire_SubscribeStart(_) => {}
+        Value::rattle2_moq_wire_SubscribeEnd(_) => {}
+        Value::rattle2_moq_wire_SubscribeDrop(_) => {}
+        Value::rattle2_moq_wire_SubscribeSkip(_) => {}
+        Value::rattle2_moq_wire_SubscribeOld(_) => {}
+        Value::rattle2_moq_wire_Refresh(_) => {}
+        Value::rattle2_moq_wire_Retune(_) => {}
+        Value::rattle2_moq_wire_Groups(_) => {}
+        Value::rattle2_moq_wire_Position(_) => {}
+        Value::rattle2_moq_wire_Policy(_) => {}
+        Value::rattle2_moq_wire_Largest(_) => {}
+        Value::rattle2_moq_wire_ReadError(_) => {}
+        Value::rattle2_moq_wire_Listed(_) => {}
+        Value::rattle2_moq_wire_Anchor(_) => {}
+        Value::rattle2_moq_wire_Edge(_) => {}
+        Value::rattle2_moq_wire_Read(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_ReadRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Message(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_MessageRef(it) => it.end(python),
+        Value::rattle2_moq_slab_Cache(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::rattle2_moq_slab_CacheRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Refused(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_RefusedRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Claims(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_ClaimsRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Permissions(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_PermissionsRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Fields(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_FieldsRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Grant(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_GrantRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Lease(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::rattle2_moq_auth_LeaseRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Closed(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_ClosedRef(it) => it.end(python),
+        Value::rattle2_moq_auth_Scope(it) => ffi_free::free(it),
+        Value::rattle2_moq_auth_ScopeRef(it) => it.end(python),
+        Value::rattle2_moq_mux_Splitter(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::rattle2_moq_mux_SplitterRef(it) => it.end(python),
+        Value::rattle2_moq_mux_TemporalUnit(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::rattle2_moq_mux_TemporalUnitRef(it) => it.end(python),
+        Value::rattle2_moq_mux_Units(it) => ffi_free::free(it),
+        Value::rattle2_moq_mux_UnitsRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Datagram(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_DatagramRef(it) => it.end(python),
+        Value::rattle2_moq_wire_AuthError(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_AuthErrorRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Client(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_ClientRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Server(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_ServerRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Setup(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_SetupRef(it) => it.end(python),
+        Value::rattle2_moq_wire_AnnounceRequest(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_AnnounceRequestRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Announce(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_AnnounceRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Subscribe(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_SubscribeRef(it) => it.end(python),
+        Value::rattle2_moq_wire_SubscribeUpdate(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_SubscribeUpdateRef(it) => it.end(python),
+        Value::rattle2_moq_wire_SubscribeResponse(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_SubscribeResponseRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Fetch(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_FetchRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Track(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_TrackRef(it) => it.end(python),
+        Value::rattle2_moq_wire_TrackProperties(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_TrackPropertiesRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Tracks(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_TracksRef(it) => it.end(python),
+        Value::rattle2_moq_wire_TracksEvent(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_TracksEventRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Datagrams(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_DatagramsRef(it) => it.end(python),
+        Value::rattle2_moq_wire_AuthReply(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_AuthReplyRef(it) => it.end(python),
+        Value::rattle2_moq_wire_DatagramsResponse(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_DatagramsResponseRef(it) => it.end(python),
+        Value::rattle2_moq_wire_PathRef(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_PathRefRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Identity(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_IdentityRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Claim(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_ClaimRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Interest(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_InterestRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Offer(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_OfferRef(it) => it.end(python),
+        Value::rattle2_moq_wire_RangeEdit(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_RangeEditRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Property(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_PropertyRef(it) => it.end(python),
+        Value::rattle2_moq_wire_AuthOk(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_AuthOkRef(it) => it.end(python),
+        Value::rattle2_moq_wire_Value(it) => ffi_free::free(it),
+        Value::rattle2_moq_wire_ValueRef(it) => it.end(python),
+        Value::rattle2_moq_String(it) => ffi_free::free(it),
+        Value::rattle2_moq_StringRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_String(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_StringRef(it) => it.end(python),
+        Value::rattle2_moq_Bytes(it) => ffi_free::free(it),
+        Value::rattle2_moq_BytesRef(it) => it.end(python),
+        Value::rattle2_moq_BytesMut(it) => it.end(python),
+        Value::rattle2_moq_Tuple_String_String(it) => ffi_free::free(it),
+        Value::rattle2_moq_Tuple_String_StringRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_Tuple_String_String(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_Tuple_String_StringRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_mux_Range(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_mux_RangeRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_u64(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_u64Ref(it) => it.end(python),
+        Value::rattle2_moq_Vec_wire_Interest(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_wire_InterestRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_wire_Range(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_wire_RangeRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_wire_Property(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_wire_PropertyRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_wire_RouteHop(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_wire_RouteHopRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_wire_Retune(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_wire_RetuneRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_mux_Frame(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_mux_FrameRef(it) => it.end(python),
+        Value::rattle2_moq_Vec_mux_Sei(it) => ffi_free::free(it),
+        Value::rattle2_moq_Vec_mux_SeiRef(it) => it.end(python),
+    }
+}
+
+/// A new instance.
+pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
+    let class = match class.get(python) {
+        Ok(it) => it,
+        Err(raised) => {
+            end(python, it);
+            return Err(raised);
+        }
+    };
+    let [mut slot] = std::slot::empty_array();
+    slot.put(it);
+    match store(python, class, &mut slot, size_of::<Value>()) {
+        Ok(object) => Ok(object),
+        Err(raised) => {
+            end(python, slot.take());
+            Err(raised)
+        }
+    }
+}
+
+/// What has to stay for a borrow of this instance: of one that borrows itself, what lent it.
+pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_ReadRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_MessageRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_slab_CacheRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_RefusedRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_ClaimsRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_PermissionsRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_FieldsRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_GrantRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_LeaseRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_ClosedRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_auth_ScopeRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_mux_SplitterRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_mux_TemporalUnitRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_mux_UnitsRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_DatagramRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_AuthErrorRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_ClientRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_ServerRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_SetupRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_AnnounceRequestRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_AnnounceRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_SubscribeRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_SubscribeUpdateRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_SubscribeResponseRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_FetchRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_TrackRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_TrackPropertiesRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_TracksRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_TracksEventRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_DatagramsRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_AuthReplyRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_DatagramsResponseRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_PathRefRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_IdentityRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_ClaimRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_InterestRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_OfferRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_RangeEditRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_PropertyRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_AuthOkRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_wire_ValueRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_StringRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_StringRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_BytesRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_BytesMut(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Tuple_String_StringRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_Tuple_String_StringRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_mux_RangeRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_u64Ref(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_wire_InterestRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_wire_RangeRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_wire_PropertyRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_wire_RouteHopRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_wire_RetuneRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_mux_FrameRef(it)) => again(python, it.lender()),
+        Some(Value::rattle2_moq_Vec_mux_SeiRef(it)) => again(python, it.lender()),
+        _ => Some(Py_NewRef(python, object)),
+    }
+}
+
+/// Whether this shows memory of ours to which nobody can write through it.
+pub fn is_frozen(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Exporter(it)) => it.is_frozen(),
+        _ => false,
+    }
+}
+
+/// A `memoryview` of what this shows.
+pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter(it))?)
+}
+
+pub fn give_rattle2_moq_wire_Version(python: Python<'_>, value: moq_lite::Version) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Version_members, match value { moq_lite::Version::Lite01 => 0, moq_lite::Version::Lite02 => 1, moq_lite::Version::Lite03 => 2, moq_lite::Version::Lite04 => 3, moq_lite::Version::Lite05 => 4, moq_lite::Version::Lite06 => 5, moq_lite::Version::Lite07 => 6, moq_lite::Version::Kixel => 7, })
+}
+
+pub fn take_rattle2_moq_wire_Version(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Version, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Version, "rattle2_moq_wire_Version", at)? {
+        0 => Ok(moq_lite::Version::Lite01), 1 => Ok(moq_lite::Version::Lite02), 2 => Ok(moq_lite::Version::Lite03), 3 => Ok(moq_lite::Version::Lite04), 4 => Ok(moq_lite::Version::Lite05), 5 => Ok(moq_lite::Version::Lite06), 6 => Ok(moq_lite::Version::Lite07), 7 => Ok(moq_lite::Version::Kixel), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Version", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_Kind(python: Python<'_>, value: moq_wire::messages::Kind) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Kind_members, match value { moq_wire::messages::Kind::Group => 0, moq_wire::messages::Kind::Probe => 1, moq_wire::messages::Kind::Datagram => 2, moq_wire::messages::Kind::AuthError => 3, moq_wire::messages::Kind::Control => 4, moq_wire::messages::Kind::Data => 5, moq_wire::messages::Kind::Client => 6, moq_wire::messages::Kind::Server => 7, moq_wire::messages::Kind::Setup => 8, moq_wire::messages::Kind::SessionInfo => 9, moq_wire::messages::Kind::AnnounceRequest => 10, moq_wire::messages::Kind::AnnounceInit => 11, moq_wire::messages::Kind::AnnounceOk => 12, moq_wire::messages::Kind::Announce => 13, moq_wire::messages::Kind::Subscribe => 14, moq_wire::messages::Kind::SubscribeUpdate => 15, moq_wire::messages::Kind::SubscribeResponse => 16, moq_wire::messages::Kind::Fetch => 17, moq_wire::messages::Kind::Track => 18, moq_wire::messages::Kind::TrackInfo => 19, moq_wire::messages::Kind::TrackProperties => 20, moq_wire::messages::Kind::Tracks => 21, moq_wire::messages::Kind::TracksEvent => 22, moq_wire::messages::Kind::Datagrams => 23, moq_wire::messages::Kind::DatagramsUpdate => 24, moq_wire::messages::Kind::DatagramsInfo => 25, moq_wire::messages::Kind::Goaway => 26, moq_wire::messages::Kind::Auth => 27, moq_wire::messages::Kind::AuthReply => 28, moq_wire::messages::Kind::DatagramsResponse => 29, })
+}
+
+pub fn take_rattle2_moq_wire_Kind(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Kind, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Kind, "rattle2_moq_wire_Kind", at)? {
+        0 => Ok(moq_wire::messages::Kind::Group), 1 => Ok(moq_wire::messages::Kind::Probe), 2 => Ok(moq_wire::messages::Kind::Datagram), 3 => Ok(moq_wire::messages::Kind::AuthError), 4 => Ok(moq_wire::messages::Kind::Control), 5 => Ok(moq_wire::messages::Kind::Data), 6 => Ok(moq_wire::messages::Kind::Client), 7 => Ok(moq_wire::messages::Kind::Server), 8 => Ok(moq_wire::messages::Kind::Setup), 9 => Ok(moq_wire::messages::Kind::SessionInfo), 10 => Ok(moq_wire::messages::Kind::AnnounceRequest), 11 => Ok(moq_wire::messages::Kind::AnnounceInit), 12 => Ok(moq_wire::messages::Kind::AnnounceOk), 13 => Ok(moq_wire::messages::Kind::Announce), 14 => Ok(moq_wire::messages::Kind::Subscribe), 15 => Ok(moq_wire::messages::Kind::SubscribeUpdate), 16 => Ok(moq_wire::messages::Kind::SubscribeResponse), 17 => Ok(moq_wire::messages::Kind::Fetch), 18 => Ok(moq_wire::messages::Kind::Track), 19 => Ok(moq_wire::messages::Kind::TrackInfo), 20 => Ok(moq_wire::messages::Kind::TrackProperties), 21 => Ok(moq_wire::messages::Kind::Tracks), 22 => Ok(moq_wire::messages::Kind::TracksEvent), 23 => Ok(moq_wire::messages::Kind::Datagrams), 24 => Ok(moq_wire::messages::Kind::DatagramsUpdate), 25 => Ok(moq_wire::messages::Kind::DatagramsInfo), 26 => Ok(moq_wire::messages::Kind::Goaway), 27 => Ok(moq_wire::messages::Kind::Auth), 28 => Ok(moq_wire::messages::Kind::AuthReply), 29 => Ok(moq_wire::messages::Kind::DatagramsResponse), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Kind", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_EncodeError(python: Python<'_>, value: moq_coding::coding::EncodeError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_EncodeError_members, match value { moq_coding::coding::EncodeError::BoundsExceeded => 0, moq_coding::coding::EncodeError::TooLarge => 1, moq_coding::coding::EncodeError::Short => 2, moq_coding::coding::EncodeError::InvalidState => 3, moq_coding::coding::EncodeError::TooMany => 4, moq_coding::coding::EncodeError::Version => 5, moq_coding::coding::EncodeError::Unsupported => 6, })
+}
+
+pub fn take_rattle2_moq_wire_EncodeError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_coding::coding::EncodeError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_EncodeError, "rattle2_moq_wire_EncodeError", at)? {
+        0 => Ok(moq_coding::coding::EncodeError::BoundsExceeded), 1 => Ok(moq_coding::coding::EncodeError::TooLarge), 2 => Ok(moq_coding::coding::EncodeError::Short), 3 => Ok(moq_coding::coding::EncodeError::InvalidState), 4 => Ok(moq_coding::coding::EncodeError::TooMany), 5 => Ok(moq_coding::coding::EncodeError::Version), 6 => Ok(moq_coding::coding::EncodeError::Unsupported), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_EncodeError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_auth_Due(python: Python<'_>, value: moq_auth::lease::Due) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_auth_Due_members, match value { moq_auth::lease::Due::Revalidate => 0, moq_auth::lease::Due::Expired => 1, })
+}
+
+pub fn take_rattle2_moq_auth_Due(python: Python<'_>, object: &Object, at: &str) -> Result<moq_auth::lease::Due, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_auth_Due, "rattle2_moq_auth_Due", at)? {
+        0 => Ok(moq_auth::lease::Due::Revalidate), 1 => Ok(moq_auth::lease::Due::Expired), 
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Due", object)),
+    }
+}
+
+pub fn give_rattle2_moq_auth_Reason(python: Python<'_>, value: moq_auth::refusal::Reason) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_auth_Reason_members, match value { moq_auth::refusal::Reason::Forbidden => 0, moq_auth::refusal::Reason::Expired => 1, moq_auth::refusal::Reason::Malformed => 2, moq_auth::refusal::Reason::Limit => 3, moq_auth::refusal::Reason::Refused => 4, })
+}
+
+pub fn take_rattle2_moq_auth_Reason(python: Python<'_>, object: &Object, at: &str) -> Result<moq_auth::refusal::Reason, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_auth_Reason, "rattle2_moq_auth_Reason", at)? {
+        0 => Ok(moq_auth::refusal::Reason::Forbidden), 1 => Ok(moq_auth::refusal::Reason::Expired), 2 => Ok(moq_auth::refusal::Reason::Malformed), 3 => Ok(moq_auth::refusal::Reason::Limit), 4 => Ok(moq_auth::refusal::Reason::Refused), 
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Reason", object)),
+    }
+}
+
+pub fn give_rattle2_moq_auth_Link(python: Python<'_>, value: moq_auth::grant::Link) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_auth_Link_members, match value { moq_auth::grant::Link::Peer => 0, moq_auth::grant::Link::Upstream => 1, })
+}
+
+pub fn take_rattle2_moq_auth_Link(python: Python<'_>, object: &Object, at: &str) -> Result<moq_auth::grant::Link, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_auth_Link, "rattle2_moq_auth_Link", at)? {
+        0 => Ok(moq_auth::grant::Link::Peer), 1 => Ok(moq_auth::grant::Link::Upstream), 
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Link", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_NalError(python: Python<'_>, value: moq_mux_core::annexb::NalError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_NalError_members, match value { moq_mux_core::annexb::NalError::MissingStartCode => 0, moq_mux_core::annexb::NalError::InvalidStartCode => 1, moq_mux_core::annexb::NalError::InvalidLengthSize => 2, moq_mux_core::annexb::NalError::Truncated => 3, moq_mux_core::annexb::NalError::TooLarge => 4, })
+}
+
+pub fn take_rattle2_moq_mux_NalError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::annexb::NalError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_NalError, "rattle2_moq_mux_NalError", at)? {
+        0 => Ok(moq_mux_core::annexb::NalError::MissingStartCode), 1 => Ok(moq_mux_core::annexb::NalError::InvalidStartCode), 2 => Ok(moq_mux_core::annexb::NalError::InvalidLengthSize), 3 => Ok(moq_mux_core::annexb::NalError::Truncated), 4 => Ok(moq_mux_core::annexb::NalError::TooLarge), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_NalError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_Codec(python: Python<'_>, value: moq_mux_core::annexb::Codec) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_Codec_members, match value { moq_mux_core::annexb::Codec::H264 => 0, moq_mux_core::annexb::Codec::H265 => 1, })
+}
+
+pub fn take_rattle2_moq_mux_Codec(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::annexb::Codec, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_Codec, "rattle2_moq_mux_Codec", at)? {
+        0 => Ok(moq_mux_core::annexb::Codec::H264), 1 => Ok(moq_mux_core::annexb::Codec::H265), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Codec", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_ObuError(python: Python<'_>, value: moq_mux_core::av1::ObuError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_ObuError_members, match value { moq_mux_core::av1::ObuError::SizeTooLarge => 0, moq_mux_core::av1::ObuError::Header => 1, })
+}
+
+pub fn take_rattle2_moq_mux_ObuError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::av1::ObuError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_ObuError, "rattle2_moq_mux_ObuError", at)? {
+        0 => Ok(moq_mux_core::av1::ObuError::SizeTooLarge), 1 => Ok(moq_mux_core::av1::ObuError::Header), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_ObuError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_ShiftError(python: Python<'_>, value: moq_mux_core::time::ShiftError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_ShiftError_members, match value { moq_mux_core::time::ShiftError::Unmappable => 0, moq_mux_core::time::ShiftError::Overflow => 1, })
+}
+
+pub fn take_rattle2_moq_mux_ShiftError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::time::ShiftError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_ShiftError, "rattle2_moq_mux_ShiftError", at)? {
+        0 => Ok(moq_mux_core::time::ShiftError::Unmappable), 1 => Ok(moq_mux_core::time::ShiftError::Overflow), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_ShiftError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_DurationError(python: Python<'_>, value: moq_mux_core::time::DurationError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_DurationError_members, match value { moq_mux_core::time::DurationError::TooSmall => 0, moq_mux_core::time::DurationError::Inexact => 1, moq_mux_core::time::DurationError::TooLarge => 2, })
+}
+
+pub fn take_rattle2_moq_mux_DurationError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::time::DurationError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_DurationError, "rattle2_moq_mux_DurationError", at)? {
+        0 => Ok(moq_mux_core::time::DurationError::TooSmall), 1 => Ok(moq_mux_core::time::DurationError::Inexact), 2 => Ok(moq_mux_core::time::DurationError::TooLarge), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_DurationError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_mux_FragmentError(python: Python<'_>, value: moq_mux_core::fmp4::FragmentError) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_mux_FragmentError_members, match value { moq_mux_core::fmp4::FragmentError::Malformed => 0, moq_mux_core::fmp4::FragmentError::BoxTooLarge => 1, moq_mux_core::fmp4::FragmentError::TooManySamples => 2, moq_mux_core::fmp4::FragmentError::NoMoof => 3, moq_mux_core::fmp4::FragmentError::NoMdat => 4, moq_mux_core::fmp4::FragmentError::NoTraf => 5, moq_mux_core::fmp4::FragmentError::NoTfdt => 6, moq_mux_core::fmp4::FragmentError::NoSamples => 7, moq_mux_core::fmp4::FragmentError::BaseDataOffset => 8, moq_mux_core::fmp4::FragmentError::DataOffset => 9, moq_mux_core::fmp4::FragmentError::EmptySample => 10, moq_mux_core::fmp4::FragmentError::SampleOutOfBounds => 11, moq_mux_core::fmp4::FragmentError::NoDuration => 12, moq_mux_core::fmp4::FragmentError::TimeOverflow => 13, })
+}
+
+pub fn take_rattle2_moq_mux_FragmentError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::fmp4::FragmentError, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_mux_FragmentError, "rattle2_moq_mux_FragmentError", at)? {
+        0 => Ok(moq_mux_core::fmp4::FragmentError::Malformed), 1 => Ok(moq_mux_core::fmp4::FragmentError::BoxTooLarge), 2 => Ok(moq_mux_core::fmp4::FragmentError::TooManySamples), 3 => Ok(moq_mux_core::fmp4::FragmentError::NoMoof), 4 => Ok(moq_mux_core::fmp4::FragmentError::NoMdat), 5 => Ok(moq_mux_core::fmp4::FragmentError::NoTraf), 6 => Ok(moq_mux_core::fmp4::FragmentError::NoTfdt), 7 => Ok(moq_mux_core::fmp4::FragmentError::NoSamples), 8 => Ok(moq_mux_core::fmp4::FragmentError::BaseDataOffset), 9 => Ok(moq_mux_core::fmp4::FragmentError::DataOffset), 10 => Ok(moq_mux_core::fmp4::FragmentError::EmptySample), 11 => Ok(moq_mux_core::fmp4::FragmentError::SampleOutOfBounds), 12 => Ok(moq_mux_core::fmp4::FragmentError::NoDuration), 13 => Ok(moq_mux_core::fmp4::FragmentError::TimeOverflow), 
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_FragmentError", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_ControlType(python: Python<'_>, value: moq_lite::ControlType) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_ControlType_members, match value { moq_lite::ControlType::Session => 0, moq_lite::ControlType::Announce => 1, moq_lite::ControlType::Subscribe => 2, moq_lite::ControlType::Fetch => 3, moq_lite::ControlType::Probe => 4, moq_lite::ControlType::Goaway => 5, moq_lite::ControlType::Track => 6, moq_lite::ControlType::Auth => 7, moq_lite::ControlType::Tracks => 8, moq_lite::ControlType::Datagrams => 9, })
+}
+
+pub fn take_rattle2_moq_wire_ControlType(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::ControlType, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_ControlType, "rattle2_moq_wire_ControlType", at)? {
+        0 => Ok(moq_lite::ControlType::Session), 1 => Ok(moq_lite::ControlType::Announce), 2 => Ok(moq_lite::ControlType::Subscribe), 3 => Ok(moq_lite::ControlType::Fetch), 4 => Ok(moq_lite::ControlType::Probe), 5 => Ok(moq_lite::ControlType::Goaway), 6 => Ok(moq_lite::ControlType::Track), 7 => Ok(moq_lite::ControlType::Auth), 8 => Ok(moq_lite::ControlType::Tracks), 9 => Ok(moq_lite::ControlType::Datagrams), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_ControlType", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_DataType(python: Python<'_>, value: moq_lite::DataType) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_DataType_members, match value { moq_lite::DataType::Group => 0, moq_lite::DataType::Setup => 1, moq_lite::DataType::Announce => 2, })
+}
+
+pub fn take_rattle2_moq_wire_DataType(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::DataType, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_DataType, "rattle2_moq_wire_DataType", at)? {
+        0 => Ok(moq_lite::DataType::Group), 1 => Ok(moq_lite::DataType::Setup), 2 => Ok(moq_lite::DataType::Announce), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_DataType", object)),
+    }
+}
+
+pub fn give_rattle2_moq_auth_Code(python: Python<'_>, value: moq_auth::decide::Code) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_auth_Code_members, match value { moq_auth::decide::Code::UselessToken => 0, moq_auth::decide::Code::UselessScope => 1, moq_auth::decide::Code::InvalidRoot => 2, moq_auth::decide::Code::RootMismatch => 3, moq_auth::decide::Code::NoAccess => 4, moq_auth::decide::Code::ScopeExceeded => 5, moq_auth::decide::Code::InvalidPrefix => 6, moq_auth::decide::Code::UselessGrant => 7, moq_auth::decide::Code::UnboundedRevalidate => 8, moq_auth::decide::Code::ShortRevalidate => 9, moq_auth::decide::Code::GrantExpired => 10, moq_auth::decide::Code::InvalidGrant => 11, moq_auth::decide::Code::InvalidLabel => 12, moq_auth::decide::Code::InvalidTier => 13, moq_auth::decide::Code::InvalidMetadata => 14, moq_auth::decide::Code::InvalidDetail => 15, moq_auth::decide::Code::InvalidTokenId => 16, moq_auth::decide::Code::InvalidLink => 17, moq_auth::decide::Code::InvalidRate => 18, moq_auth::decide::Code::Conflict => 19, moq_auth::decide::Code::TooManyPrefixes => 20, })
+}
+
+pub fn take_rattle2_moq_auth_Code(python: Python<'_>, object: &Object, at: &str) -> Result<moq_auth::decide::Code, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_auth_Code, "rattle2_moq_auth_Code", at)? {
+        0 => Ok(moq_auth::decide::Code::UselessToken), 1 => Ok(moq_auth::decide::Code::UselessScope), 2 => Ok(moq_auth::decide::Code::InvalidRoot), 3 => Ok(moq_auth::decide::Code::RootMismatch), 4 => Ok(moq_auth::decide::Code::NoAccess), 5 => Ok(moq_auth::decide::Code::ScopeExceeded), 6 => Ok(moq_auth::decide::Code::InvalidPrefix), 7 => Ok(moq_auth::decide::Code::UselessGrant), 8 => Ok(moq_auth::decide::Code::UnboundedRevalidate), 9 => Ok(moq_auth::decide::Code::ShortRevalidate), 10 => Ok(moq_auth::decide::Code::GrantExpired), 11 => Ok(moq_auth::decide::Code::InvalidGrant), 12 => Ok(moq_auth::decide::Code::InvalidLabel), 13 => Ok(moq_auth::decide::Code::InvalidTier), 14 => Ok(moq_auth::decide::Code::InvalidMetadata), 15 => Ok(moq_auth::decide::Code::InvalidDetail), 16 => Ok(moq_auth::decide::Code::InvalidTokenId), 17 => Ok(moq_auth::decide::Code::InvalidLink), 18 => Ok(moq_auth::decide::Code::InvalidRate), 19 => Ok(moq_auth::decide::Code::Conflict), 20 => Ok(moq_auth::decide::Code::TooManyPrefixes), 
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Code", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_ProbeLevel(python: Python<'_>, value: moq_lite::ProbeLevel) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_ProbeLevel_members, match value { moq_lite::ProbeLevel::None => 0, moq_lite::ProbeLevel::Report => 1, moq_lite::ProbeLevel::Increase => 2, })
+}
+
+pub fn take_rattle2_moq_wire_ProbeLevel(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::ProbeLevel, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_ProbeLevel, "rattle2_moq_wire_ProbeLevel", at)? {
+        0 => Ok(moq_lite::ProbeLevel::None), 1 => Ok(moq_lite::ProbeLevel::Report), 2 => Ok(moq_lite::ProbeLevel::Increase), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_ProbeLevel", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_Role(python: Python<'_>, value: moq_lite::Role) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Role_members, match value { moq_lite::Role::Publisher => 0, moq_lite::Role::Subscriber => 1, })
+}
+
+pub fn take_rattle2_moq_wire_Role(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Role, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Role, "rattle2_moq_wire_Role", at)? {
+        0 => Ok(moq_lite::Role::Publisher), 1 => Ok(moq_lite::Role::Subscriber), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Role", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_Order(python: Python<'_>, value: moq_coding::Order) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Order_members, match value { moq_coding::Order::Ascending => 0, moq_coding::Order::Descending => 1, })
+}
+
+pub fn take_rattle2_moq_wire_Order(python: Python<'_>, object: &Object, at: &str) -> Result<moq_coding::Order, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Order, "rattle2_moq_wire_Order", at)? {
+        0 => Ok(moq_coding::Order::Ascending), 1 => Ok(moq_coding::Order::Descending), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Order", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_Compression(python: Python<'_>, value: moq_lite::Compression) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Compression_members, match value { moq_lite::Compression::None => 0, moq_lite::Compression::Deflate => 1, })
+}
+
+pub fn take_rattle2_moq_wire_Compression(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Compression, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Compression, "rattle2_moq_wire_Compression", at)? {
+        0 => Ok(moq_lite::Compression::None), 1 => Ok(moq_lite::Compression::Deflate), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Compression", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_Draft(python: Python<'_>, value: moq_wire::drafts::Draft) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_Draft_members, match value { moq_wire::drafts::Draft::Draft18 => 0, moq_wire::drafts::Draft::Draft20 => 1, moq_wire::drafts::Draft::Draft22 => 2, moq_wire::drafts::Draft::Draft23 => 3, })
+}
+
+pub fn take_rattle2_moq_wire_Draft(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::drafts::Draft, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_Draft, "rattle2_moq_wire_Draft", at)? {
+        0 => Ok(moq_wire::drafts::Draft::Draft18), 1 => Ok(moq_wire::drafts::Draft::Draft20), 2 => Ok(moq_wire::drafts::Draft::Draft22), 3 => Ok(moq_wire::drafts::Draft::Draft23), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Draft", object)),
+    }
+}
+
+pub fn give_rattle2_moq_wire_TrackKind(python: Python<'_>, value: moq_wire::messages::TrackKind) -> Result<Owned, Raised> {
+    member(python, &classes::rattle2_moq_wire_TrackKind_members, match value { moq_wire::messages::TrackKind::Groups => 0, moq_wire::messages::TrackKind::Datagrams => 1, })
+}
+
+pub fn take_rattle2_moq_wire_TrackKind(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::TrackKind, Raised> {
+    match chosen(python, object, &classes::rattle2_moq_wire_TrackKind, "rattle2_moq_wire_TrackKind", at)? {
+        0 => Ok(moq_wire::messages::TrackKind::Groups), 1 => Ok(moq_wire::messages::TrackKind::Datagrams), 
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_TrackKind", object)),
+    }
+}
+
+pub fn is_rattle2_moq_slab_GroupId(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_GroupId(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_slab_GroupId(python: Python<'_>, value: slab::arena::GroupId) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_slab_GroupId, Value::rattle2_moq_slab_GroupId(value))
+}
+
+pub fn take_rattle2_moq_slab_GroupId(python: Python<'_>, object: &Object, at: &str) -> Result<slab::arena::GroupId, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_GroupId(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_slab_GroupId", object)),
+    }
+}
+
+pub fn is_rattle2_moq_slab_TrackId(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_TrackId(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_slab_TrackId(python: Python<'_>, value: slab::cache::TrackId) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_slab_TrackId, Value::rattle2_moq_slab_TrackId(value))
+}
+
+pub fn take_rattle2_moq_slab_TrackId(python: Python<'_>, object: &Object, at: &str) -> Result<slab::cache::TrackId, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_TrackId(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_slab_TrackId", object)),
+    }
+}
+
+pub fn is_rattle2_moq_slab_Frame(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_Frame(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_slab_Frame(python: Python<'_>, value: slab::cache::Frame) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_slab_Frame, Value::rattle2_moq_slab_Frame(value))
+}
+
+pub fn take_rattle2_moq_slab_Frame(python: Python<'_>, object: &Object, at: &str) -> Result<slab::cache::Frame, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_Frame(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_slab_Frame", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Timestamp(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Timestamp(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Timestamp(python: Python<'_>, value: moq_mux_core::time::Timestamp) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Timestamp, Value::rattle2_moq_mux_Timestamp(value))
+}
+
+pub fn take_rattle2_moq_mux_Timestamp(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::time::Timestamp, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Timestamp(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Timestamp", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Defaults(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Defaults(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Defaults(python: Python<'_>, value: moq_mux_core::fmp4::Defaults) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Defaults, Value::rattle2_moq_mux_Defaults(value))
+}
+
+pub fn take_rattle2_moq_mux_Defaults(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::fmp4::Defaults, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Defaults(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Defaults", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Track(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Track(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Track(python: Python<'_>, value: moq_mux_core::fmp4::Track) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Track, Value::rattle2_moq_mux_Track(value))
+}
+
+pub fn take_rattle2_moq_mux_Track(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::fmp4::Track, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Track(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Track", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Timescale(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Timescale(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Timescale(python: Python<'_>, value: moq_mux_core::time::Timescale) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Timescale, Value::rattle2_moq_mux_Timescale(value))
+}
+
+pub fn take_rattle2_moq_mux_Timescale(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::time::Timescale, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Timescale(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Timescale", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Offset(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Offset(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Offset(python: Python<'_>, value: moq_mux_core::time::Offset) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Offset, Value::rattle2_moq_mux_Offset(value))
+}
+
+pub fn take_rattle2_moq_mux_Offset(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::time::Offset, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Offset(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Offset", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Frame(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Frame(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Frame(python: Python<'_>, value: moq_mux_core::whole::Frame) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Frame, Value::rattle2_moq_mux_Frame(value))
+}
+
+pub fn take_rattle2_moq_mux_Frame(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::whole::Frame, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Frame(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Frame", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Sei(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Sei(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Sei(python: Python<'_>, value: moq_mux_core::whole::Sei) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Sei, Value::rattle2_moq_mux_Sei(value))
+}
+
+pub fn take_rattle2_moq_mux_Sei(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::whole::Sei, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Sei(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Sei", object)),
+    }
+}
+
+pub fn is_rattle2_moq_mux_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Range(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_mux_Range(python: Python<'_>, value: moq_mux_core::whole::Range) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Range, Value::rattle2_moq_mux_Range(value))
+}
+
+pub fn take_rattle2_moq_mux_Range(python: Python<'_>, object: &Object, at: &str) -> Result<moq_mux_core::whole::Range, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Range(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Range", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Group(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Group(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Group(python: Python<'_>, value: moq_lite::Group) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Group, Value::rattle2_moq_wire_Group(value))
+}
+
+pub fn take_rattle2_moq_wire_Group(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Group, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Group(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Group", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Probe(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Probe(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Probe(python: Python<'_>, value: moq_lite::Probe) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Probe, Value::rattle2_moq_wire_Probe(value))
+}
+
+pub fn take_rattle2_moq_wire_Probe(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Probe, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Probe(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Probe", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SessionInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SessionInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SessionInfo(python: Python<'_>, value: moq_lite::SessionInfo) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SessionInfo, Value::rattle2_moq_wire_SessionInfo(value))
+}
+
+pub fn take_rattle2_moq_wire_SessionInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SessionInfo, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SessionInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SessionInfo", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_AnnounceOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AnnounceOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_AnnounceOk(python: Python<'_>, value: moq_wire::messages::AnnounceOk) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AnnounceOk, Value::rattle2_moq_wire_AnnounceOk(value))
+}
+
+pub fn take_rattle2_moq_wire_AnnounceOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::AnnounceOk, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AnnounceOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_AnnounceOk", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_TrackInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TrackInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_TrackInfo(python: Python<'_>, value: moq_wire::messages::TrackInfo) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TrackInfo, Value::rattle2_moq_wire_TrackInfo(value))
+}
+
+pub fn take_rattle2_moq_wire_TrackInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::TrackInfo, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TrackInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_TrackInfo", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_DatagramsUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsUpdate(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_DatagramsUpdate(python: Python<'_>, value: moq_lite::DatagramsUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramsUpdate, Value::rattle2_moq_wire_DatagramsUpdate(value))
+}
+
+pub fn take_rattle2_moq_wire_DatagramsUpdate(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::DatagramsUpdate, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsUpdate(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_DatagramsUpdate", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_DatagramsInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_DatagramsInfo(python: Python<'_>, value: moq_wire::messages::DatagramsInfo) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramsInfo, Value::rattle2_moq_wire_DatagramsInfo(value))
+}
+
+pub fn take_rattle2_moq_wire_DatagramsInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::DatagramsInfo, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_DatagramsInfo", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_NodeName(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_NodeName(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_NodeName(python: Python<'_>, value: moq_wire::messages::NodeName) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_NodeName, Value::rattle2_moq_wire_NodeName(value))
+}
+
+pub fn take_rattle2_moq_wire_NodeName(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::NodeName, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_NodeName(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_NodeName", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_RouteHop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_RouteHop(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_RouteHop(python: Python<'_>, value: moq_wire::messages::RouteHop) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_RouteHop, Value::rattle2_moq_wire_RouteHop(value))
+}
+
+pub fn take_rattle2_moq_wire_RouteHop(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::RouteHop, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_RouteHop(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_RouteHop", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Range(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Range(python: Python<'_>, value: moq_wire::messages::Range) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Range, Value::rattle2_moq_wire_Range(value))
+}
+
+pub fn take_rattle2_moq_wire_Range(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Range, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Range(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Range", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeOk(python: Python<'_>, value: moq_wire::messages::SubscribeOk) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeOk, Value::rattle2_moq_wire_SubscribeOk(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::SubscribeOk, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeOk", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeStart(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeStart(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeStart(python: Python<'_>, value: moq_lite::SubscribeStart) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeStart, Value::rattle2_moq_wire_SubscribeStart(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeStart(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeStart, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeStart(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeStart", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeEnd(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeEnd(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeEnd(python: Python<'_>, value: moq_lite::SubscribeEnd) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeEnd, Value::rattle2_moq_wire_SubscribeEnd(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeEnd(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeEnd, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeEnd(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeEnd", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeDrop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeDrop(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeDrop(python: Python<'_>, value: moq_lite::SubscribeDrop) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeDrop, Value::rattle2_moq_wire_SubscribeDrop(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeDrop(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeDrop, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeDrop(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeDrop", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeSkip(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeSkip(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeSkip(python: Python<'_>, value: moq_lite::SubscribeSkip) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeSkip, Value::rattle2_moq_wire_SubscribeSkip(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeSkip(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeSkip, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeSkip(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeSkip", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_SubscribeOld(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeOld(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_SubscribeOld(python: Python<'_>, value: moq_wire::messages::SubscribeOld) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeOld, Value::rattle2_moq_wire_SubscribeOld(value))
+}
+
+pub fn take_rattle2_moq_wire_SubscribeOld(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::SubscribeOld, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeOld(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeOld", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Refresh(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Refresh(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Refresh(python: Python<'_>, value: moq_wire::messages::Refresh) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Refresh, Value::rattle2_moq_wire_Refresh(value))
+}
+
+pub fn take_rattle2_moq_wire_Refresh(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Refresh, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Refresh(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Refresh", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Retune(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Retune(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Retune(python: Python<'_>, value: moq_wire::messages::Retune) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Retune, Value::rattle2_moq_wire_Retune(value))
+}
+
+pub fn take_rattle2_moq_wire_Retune(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Retune, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Retune(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Retune", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Groups(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Groups(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Groups(python: Python<'_>, value: moq_lite::Groups) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Groups, Value::rattle2_moq_wire_Groups(value))
+}
+
+pub fn take_rattle2_moq_wire_Groups(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Groups, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Groups(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Groups", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Position(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Position(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Position(python: Python<'_>, value: moq_lite::Position) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Position, Value::rattle2_moq_wire_Position(value))
+}
+
+pub fn take_rattle2_moq_wire_Position(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Position, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Position(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Position", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Policy(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Policy(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Policy(python: Python<'_>, value: moq_lite::Policy) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Policy, Value::rattle2_moq_wire_Policy(value))
+}
+
+pub fn take_rattle2_moq_wire_Policy(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Policy, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Policy(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Policy", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Largest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Largest(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Largest(python: Python<'_>, value: moq_lite::Largest) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Largest, Value::rattle2_moq_wire_Largest(value))
+}
+
+pub fn take_rattle2_moq_wire_Largest(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Largest, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Largest(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Largest", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_ReadError(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_ReadError(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_ReadError(python: Python<'_>, value: moq_wire::messages::ReadError) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ReadError, Value::rattle2_moq_wire_ReadError(value))
+}
+
+pub fn take_rattle2_moq_wire_ReadError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::ReadError, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_ReadError(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_ReadError", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Listed(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Listed(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Listed(python: Python<'_>, value: moq_wire::messages::Listed) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Listed, Value::rattle2_moq_wire_Listed(value))
+}
+
+pub fn take_rattle2_moq_wire_Listed(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Listed, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Listed(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Listed", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Anchor(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Anchor(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Anchor(python: Python<'_>, value: moq_wire::messages::Anchor) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Anchor, Value::rattle2_moq_wire_Anchor(value))
+}
+
+pub fn take_rattle2_moq_wire_Anchor(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Anchor, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Anchor(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Anchor", object)),
+    }
+}
+
+pub fn is_rattle2_moq_wire_Edge(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Edge(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_rattle2_moq_wire_Edge(python: Python<'_>, value: moq_lite::Edge) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Edge, Value::rattle2_moq_wire_Edge(value))
+}
+
+pub fn take_rattle2_moq_wire_Edge(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Edge, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Edge(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Edge", object)),
+    }
+}
+
+pub fn own_rattle2_moq_wire_Read<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Read>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Read(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Read", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Read<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Read>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Read(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Read(python: Python<'_>, value: moq_wire::messages::Read) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Read, Value::rattle2_moq_wire_Read(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Read(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Read(..)) => true,
+        Some(Value::rattle2_moq_wire_ReadRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Read(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Read>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Read(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_ReadRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Read or rattle2_moq_wire_ReadRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_ReadRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Read>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ReadRef, Value::rattle2_moq_wire_ReadRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Message<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Message>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Message(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Message", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Message<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Message>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Message(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Message(python: Python<'_>, value: moq_wire::messages::Message) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Message, Value::rattle2_moq_wire_Message(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Message(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Message(..)) => true,
+        Some(Value::rattle2_moq_wire_MessageRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Message(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Message>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Message(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_MessageRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Message or rattle2_moq_wire_MessageRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_MessageRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Message>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_MessageRef, Value::rattle2_moq_wire_MessageRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_slab_Cache<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<slab::cache::Cache>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_Cache(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_slab_Cache", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_slab_Cache<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, slab::cache::Cache>, Raised> {
+    take(python, what, own_rattle2_moq_slab_Cache(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_slab_Cache(python: Python<'_>, value: slab::cache::Cache) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_slab_Cache, Value::rattle2_moq_slab_Cache(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_slab_Cache(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_slab_Cache(..)) => true,
+        Some(Value::rattle2_moq_slab_CacheRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_slab_Cache(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<slab::cache::Cache>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_slab_Cache(it)) => call::share(it),
+        Some(Value::rattle2_moq_slab_CacheRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_slab_Cache or rattle2_moq_slab_CacheRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_slab_CacheRef(python: Python<'_>, borrow: Packed<slab::cache::Cache>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_slab_CacheRef, Value::rattle2_moq_slab_CacheRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Refused<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Refused>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Refused(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Refused", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Refused<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Refused>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Refused(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Refused(python: Python<'_>, value: moq_auth::decide::Refused) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Refused, Value::rattle2_moq_auth_Refused(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Refused(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Refused(..)) => true,
+        Some(Value::rattle2_moq_auth_RefusedRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Refused(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Refused>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Refused(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_RefusedRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Refused or rattle2_moq_auth_RefusedRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_RefusedRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Refused>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_RefusedRef, Value::rattle2_moq_auth_RefusedRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Claims<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Claims>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Claims(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Claims", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Claims<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Claims>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Claims(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Claims(python: Python<'_>, value: moq_auth::decide::Claims) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Claims, Value::rattle2_moq_auth_Claims(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Claims(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Claims(..)) => true,
+        Some(Value::rattle2_moq_auth_ClaimsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Claims(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Claims>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Claims(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_ClaimsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Claims or rattle2_moq_auth_ClaimsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_ClaimsRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Claims>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_ClaimsRef, Value::rattle2_moq_auth_ClaimsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Permissions<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Permissions>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Permissions(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Permissions", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Permissions<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Permissions>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Permissions(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Permissions(python: Python<'_>, value: moq_auth::decide::Permissions) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Permissions, Value::rattle2_moq_auth_Permissions(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Permissions(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Permissions(..)) => true,
+        Some(Value::rattle2_moq_auth_PermissionsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Permissions(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Permissions>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Permissions(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_PermissionsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Permissions or rattle2_moq_auth_PermissionsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_PermissionsRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Permissions>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_PermissionsRef, Value::rattle2_moq_auth_PermissionsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Fields<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Fields>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Fields(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Fields", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Fields<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Fields>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Fields(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Fields(python: Python<'_>, value: moq_auth::decide::Fields) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Fields, Value::rattle2_moq_auth_Fields(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Fields(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Fields(..)) => true,
+        Some(Value::rattle2_moq_auth_FieldsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Fields(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Fields>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Fields(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_FieldsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Fields or rattle2_moq_auth_FieldsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_FieldsRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Fields>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_FieldsRef, Value::rattle2_moq_auth_FieldsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Grant<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Grant>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Grant(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Grant", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Grant<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Grant>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Grant(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Grant(python: Python<'_>, value: moq_auth::decide::Grant) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Grant, Value::rattle2_moq_auth_Grant(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Grant(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Grant(..)) => true,
+        Some(Value::rattle2_moq_auth_GrantRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Grant(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Grant>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Grant(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_GrantRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Grant or rattle2_moq_auth_GrantRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_GrantRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Grant>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_GrantRef, Value::rattle2_moq_auth_GrantRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Lease<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Lease>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Lease(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Lease", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Lease<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Lease>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Lease(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Lease(python: Python<'_>, value: moq_auth::decide::Lease) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Lease, Value::rattle2_moq_auth_Lease(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Lease(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Lease(..)) => true,
+        Some(Value::rattle2_moq_auth_LeaseRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Lease(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Lease>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Lease(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_LeaseRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Lease or rattle2_moq_auth_LeaseRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_LeaseRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Lease>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_LeaseRef, Value::rattle2_moq_auth_LeaseRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Closed<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Closed>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Closed(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Closed", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Closed<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Closed>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Closed(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Closed(python: Python<'_>, value: moq_auth::decide::Closed) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Closed, Value::rattle2_moq_auth_Closed(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Closed(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Closed(..)) => true,
+        Some(Value::rattle2_moq_auth_ClosedRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Closed(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Closed>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Closed(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_ClosedRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Closed or rattle2_moq_auth_ClosedRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_ClosedRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Closed>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_ClosedRef, Value::rattle2_moq_auth_ClosedRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_auth_Scope<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_auth::decide::Scope>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Scope(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_auth_Scope", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_auth_Scope<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_auth::decide::Scope>, Raised> {
+    take(python, what, own_rattle2_moq_auth_Scope(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_auth_Scope(python: Python<'_>, value: moq_auth::decide::Scope) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_Scope, Value::rattle2_moq_auth_Scope(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_auth_Scope(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_auth_Scope(..)) => true,
+        Some(Value::rattle2_moq_auth_ScopeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_auth_Scope(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_auth::decide::Scope>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_auth_Scope(it)) => call::share(it),
+        Some(Value::rattle2_moq_auth_ScopeRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_auth_Scope or rattle2_moq_auth_ScopeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_auth_ScopeRef(python: Python<'_>, borrow: Packed<moq_auth::decide::Scope>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_auth_ScopeRef, Value::rattle2_moq_auth_ScopeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_mux_Splitter<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_mux_core::av1::Splitter>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Splitter(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Splitter", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_mux_Splitter<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_mux_core::av1::Splitter>, Raised> {
+    take(python, what, own_rattle2_moq_mux_Splitter(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_mux_Splitter(python: Python<'_>, value: moq_mux_core::av1::Splitter) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Splitter, Value::rattle2_moq_mux_Splitter(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_mux_Splitter(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Splitter(..)) => true,
+        Some(Value::rattle2_moq_mux_SplitterRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_mux_Splitter(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_mux_core::av1::Splitter>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_mux_Splitter(it)) => call::share(it),
+        Some(Value::rattle2_moq_mux_SplitterRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_mux_Splitter or rattle2_moq_mux_SplitterRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_mux_SplitterRef(python: Python<'_>, borrow: Packed<moq_mux_core::av1::Splitter>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_SplitterRef, Value::rattle2_moq_mux_SplitterRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_mux_TemporalUnit<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_mux_core::av1::TemporalUnit>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_TemporalUnit(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_TemporalUnit", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_mux_TemporalUnit<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_mux_core::av1::TemporalUnit>, Raised> {
+    take(python, what, own_rattle2_moq_mux_TemporalUnit(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_mux_TemporalUnit(python: Python<'_>, value: moq_mux_core::av1::TemporalUnit) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_TemporalUnit, Value::rattle2_moq_mux_TemporalUnit(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_mux_TemporalUnit(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_TemporalUnit(..)) => true,
+        Some(Value::rattle2_moq_mux_TemporalUnitRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_mux_TemporalUnit(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_mux_core::av1::TemporalUnit>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_mux_TemporalUnit(it)) => call::share(it),
+        Some(Value::rattle2_moq_mux_TemporalUnitRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_mux_TemporalUnit or rattle2_moq_mux_TemporalUnitRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_mux_TemporalUnitRef(python: Python<'_>, borrow: Packed<moq_mux_core::av1::TemporalUnit>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_TemporalUnitRef, Value::rattle2_moq_mux_TemporalUnitRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_mux_Units<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_mux_core::whole::Units>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Units(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_mux_Units", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_mux_Units<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_mux_core::whole::Units>, Raised> {
+    take(python, what, own_rattle2_moq_mux_Units(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_mux_Units(python: Python<'_>, value: moq_mux_core::whole::Units) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_Units, Value::rattle2_moq_mux_Units(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_mux_Units(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_mux_Units(..)) => true,
+        Some(Value::rattle2_moq_mux_UnitsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_mux_Units(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_mux_core::whole::Units>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_mux_Units(it)) => call::share(it),
+        Some(Value::rattle2_moq_mux_UnitsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_mux_Units or rattle2_moq_mux_UnitsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_mux_UnitsRef(python: Python<'_>, borrow: Packed<moq_mux_core::whole::Units>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_mux_UnitsRef, Value::rattle2_moq_mux_UnitsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Datagram<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Datagram>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Datagram(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Datagram", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Datagram<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Datagram>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Datagram(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Datagram(python: Python<'_>, value: moq_wire::messages::Datagram) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Datagram, Value::rattle2_moq_wire_Datagram(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Datagram(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Datagram(..)) => true,
+        Some(Value::rattle2_moq_wire_DatagramRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Datagram(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Datagram>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Datagram(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_DatagramRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Datagram or rattle2_moq_wire_DatagramRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_DatagramRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Datagram>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramRef, Value::rattle2_moq_wire_DatagramRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_AuthError<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthError>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthError(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_AuthError", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_AuthError<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthError>, Raised> {
+    take(python, what, own_rattle2_moq_wire_AuthError(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_AuthError(python: Python<'_>, value: moq_wire::messages::AuthError) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthError, Value::rattle2_moq_wire_AuthError(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_AuthError(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthError(..)) => true,
+        Some(Value::rattle2_moq_wire_AuthErrorRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_AuthError(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthError>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_AuthError(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_AuthErrorRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_AuthError or rattle2_moq_wire_AuthErrorRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_AuthErrorRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthError>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthErrorRef, Value::rattle2_moq_wire_AuthErrorRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Client<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Client>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Client(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Client", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Client<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Client>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Client(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Client(python: Python<'_>, value: moq_wire::messages::Client) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Client, Value::rattle2_moq_wire_Client(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Client(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Client(..)) => true,
+        Some(Value::rattle2_moq_wire_ClientRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Client(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Client>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Client(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_ClientRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Client or rattle2_moq_wire_ClientRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_ClientRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Client>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ClientRef, Value::rattle2_moq_wire_ClientRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Server<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Server>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Server(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Server", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Server<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Server>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Server(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Server(python: Python<'_>, value: moq_wire::messages::Server) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Server, Value::rattle2_moq_wire_Server(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Server(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Server(..)) => true,
+        Some(Value::rattle2_moq_wire_ServerRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Server(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Server>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Server(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_ServerRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Server or rattle2_moq_wire_ServerRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_ServerRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Server>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ServerRef, Value::rattle2_moq_wire_ServerRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Setup<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Setup>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Setup(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Setup", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Setup<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Setup>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Setup(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Setup(python: Python<'_>, value: moq_wire::messages::Setup) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Setup, Value::rattle2_moq_wire_Setup(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Setup(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Setup(..)) => true,
+        Some(Value::rattle2_moq_wire_SetupRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Setup(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Setup>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Setup(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_SetupRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Setup or rattle2_moq_wire_SetupRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_SetupRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Setup>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SetupRef, Value::rattle2_moq_wire_SetupRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_AnnounceRequest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AnnounceRequest>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AnnounceRequest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_AnnounceRequest", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_AnnounceRequest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AnnounceRequest>, Raised> {
+    take(python, what, own_rattle2_moq_wire_AnnounceRequest(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_AnnounceRequest(python: Python<'_>, value: moq_wire::messages::AnnounceRequest) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AnnounceRequest, Value::rattle2_moq_wire_AnnounceRequest(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_AnnounceRequest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AnnounceRequest(..)) => true,
+        Some(Value::rattle2_moq_wire_AnnounceRequestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_AnnounceRequest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AnnounceRequest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_AnnounceRequest(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_AnnounceRequestRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_AnnounceRequest or rattle2_moq_wire_AnnounceRequestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_AnnounceRequestRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AnnounceRequest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AnnounceRequestRef, Value::rattle2_moq_wire_AnnounceRequestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Announce<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Announce>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Announce(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Announce", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Announce<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Announce>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Announce(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Announce(python: Python<'_>, value: moq_wire::messages::Announce) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Announce, Value::rattle2_moq_wire_Announce(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Announce(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Announce(..)) => true,
+        Some(Value::rattle2_moq_wire_AnnounceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Announce(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Announce>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Announce(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_AnnounceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Announce or rattle2_moq_wire_AnnounceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_AnnounceRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Announce>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AnnounceRef, Value::rattle2_moq_wire_AnnounceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Subscribe<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Subscribe>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Subscribe(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Subscribe", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Subscribe<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Subscribe>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Subscribe(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Subscribe(python: Python<'_>, value: moq_wire::messages::Subscribe) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Subscribe, Value::rattle2_moq_wire_Subscribe(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Subscribe(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Subscribe(..)) => true,
+        Some(Value::rattle2_moq_wire_SubscribeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Subscribe(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Subscribe>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Subscribe(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_SubscribeRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Subscribe or rattle2_moq_wire_SubscribeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_SubscribeRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Subscribe>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeRef, Value::rattle2_moq_wire_SubscribeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_SubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::SubscribeUpdate>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeUpdate(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeUpdate", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_SubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::SubscribeUpdate>, Raised> {
+    take(python, what, own_rattle2_moq_wire_SubscribeUpdate(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_SubscribeUpdate(python: Python<'_>, value: moq_wire::messages::SubscribeUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeUpdate, Value::rattle2_moq_wire_SubscribeUpdate(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_SubscribeUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeUpdate(..)) => true,
+        Some(Value::rattle2_moq_wire_SubscribeUpdateRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_SubscribeUpdate(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::SubscribeUpdate>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeUpdate(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_SubscribeUpdateRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_SubscribeUpdate or rattle2_moq_wire_SubscribeUpdateRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_SubscribeUpdateRef(python: Python<'_>, borrow: Packed<moq_wire::messages::SubscribeUpdate>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeUpdateRef, Value::rattle2_moq_wire_SubscribeUpdateRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_SubscribeResponse<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::SubscribeResponse>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeResponse(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_SubscribeResponse", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_SubscribeResponse<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::SubscribeResponse>, Raised> {
+    take(python, what, own_rattle2_moq_wire_SubscribeResponse(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_SubscribeResponse(python: Python<'_>, value: moq_wire::messages::SubscribeResponse) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeResponse, Value::rattle2_moq_wire_SubscribeResponse(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_SubscribeResponse(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeResponse(..)) => true,
+        Some(Value::rattle2_moq_wire_SubscribeResponseRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_SubscribeResponse(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::SubscribeResponse>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_SubscribeResponse(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_SubscribeResponseRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_SubscribeResponse or rattle2_moq_wire_SubscribeResponseRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_SubscribeResponseRef(python: Python<'_>, borrow: Packed<moq_wire::messages::SubscribeResponse>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_SubscribeResponseRef, Value::rattle2_moq_wire_SubscribeResponseRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Fetch<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Fetch>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Fetch(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Fetch", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Fetch<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Fetch>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Fetch(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Fetch(python: Python<'_>, value: moq_wire::messages::Fetch) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Fetch, Value::rattle2_moq_wire_Fetch(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Fetch(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Fetch(..)) => true,
+        Some(Value::rattle2_moq_wire_FetchRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Fetch(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Fetch>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Fetch(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_FetchRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Fetch or rattle2_moq_wire_FetchRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_FetchRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Fetch>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_FetchRef, Value::rattle2_moq_wire_FetchRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Track<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Track>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Track(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Track", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Track<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Track>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Track(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Track(python: Python<'_>, value: moq_wire::messages::Track) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Track, Value::rattle2_moq_wire_Track(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Track(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Track(..)) => true,
+        Some(Value::rattle2_moq_wire_TrackRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Track(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Track>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Track(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_TrackRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Track or rattle2_moq_wire_TrackRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_TrackRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Track>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TrackRef, Value::rattle2_moq_wire_TrackRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_TrackProperties<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::TrackProperties>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TrackProperties(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_TrackProperties", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_TrackProperties<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::TrackProperties>, Raised> {
+    take(python, what, own_rattle2_moq_wire_TrackProperties(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_TrackProperties(python: Python<'_>, value: moq_wire::messages::TrackProperties) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TrackProperties, Value::rattle2_moq_wire_TrackProperties(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_TrackProperties(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TrackProperties(..)) => true,
+        Some(Value::rattle2_moq_wire_TrackPropertiesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_TrackProperties(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::TrackProperties>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_TrackProperties(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_TrackPropertiesRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_TrackProperties or rattle2_moq_wire_TrackPropertiesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_TrackPropertiesRef(python: Python<'_>, borrow: Packed<moq_wire::messages::TrackProperties>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TrackPropertiesRef, Value::rattle2_moq_wire_TrackPropertiesRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Tracks<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Tracks>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Tracks(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Tracks", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Tracks<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Tracks>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Tracks(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Tracks(python: Python<'_>, value: moq_wire::messages::Tracks) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Tracks, Value::rattle2_moq_wire_Tracks(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Tracks(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Tracks(..)) => true,
+        Some(Value::rattle2_moq_wire_TracksRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Tracks(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Tracks>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Tracks(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_TracksRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Tracks or rattle2_moq_wire_TracksRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_TracksRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Tracks>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TracksRef, Value::rattle2_moq_wire_TracksRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_TracksEvent<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::TracksEvent>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TracksEvent(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_TracksEvent", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_TracksEvent<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::TracksEvent>, Raised> {
+    take(python, what, own_rattle2_moq_wire_TracksEvent(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_TracksEvent(python: Python<'_>, value: moq_wire::messages::TracksEvent) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TracksEvent, Value::rattle2_moq_wire_TracksEvent(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_TracksEvent(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_TracksEvent(..)) => true,
+        Some(Value::rattle2_moq_wire_TracksEventRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_TracksEvent(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::TracksEvent>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_TracksEvent(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_TracksEventRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_TracksEvent or rattle2_moq_wire_TracksEventRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_TracksEventRef(python: Python<'_>, borrow: Packed<moq_wire::messages::TracksEvent>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_TracksEventRef, Value::rattle2_moq_wire_TracksEventRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Datagrams<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Datagrams>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Datagrams(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Datagrams", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Datagrams<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Datagrams>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Datagrams(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Datagrams(python: Python<'_>, value: moq_wire::messages::Datagrams) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Datagrams, Value::rattle2_moq_wire_Datagrams(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Datagrams(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Datagrams(..)) => true,
+        Some(Value::rattle2_moq_wire_DatagramsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Datagrams(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Datagrams>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Datagrams(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_DatagramsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Datagrams or rattle2_moq_wire_DatagramsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_DatagramsRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Datagrams>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramsRef, Value::rattle2_moq_wire_DatagramsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_AuthReply<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthReply>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthReply(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_AuthReply", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_AuthReply<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthReply>, Raised> {
+    take(python, what, own_rattle2_moq_wire_AuthReply(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_AuthReply(python: Python<'_>, value: moq_wire::messages::AuthReply) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthReply, Value::rattle2_moq_wire_AuthReply(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_AuthReply(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthReply(..)) => true,
+        Some(Value::rattle2_moq_wire_AuthReplyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_AuthReply(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthReply>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_AuthReply(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_AuthReplyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_AuthReply or rattle2_moq_wire_AuthReplyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_AuthReplyRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthReply>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthReplyRef, Value::rattle2_moq_wire_AuthReplyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_DatagramsResponse<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::DatagramsResponse>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsResponse(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_DatagramsResponse", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_DatagramsResponse<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::DatagramsResponse>, Raised> {
+    take(python, what, own_rattle2_moq_wire_DatagramsResponse(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_DatagramsResponse(python: Python<'_>, value: moq_wire::messages::DatagramsResponse) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramsResponse, Value::rattle2_moq_wire_DatagramsResponse(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_DatagramsResponse(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsResponse(..)) => true,
+        Some(Value::rattle2_moq_wire_DatagramsResponseRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_DatagramsResponse(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::DatagramsResponse>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_DatagramsResponse(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_DatagramsResponseRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_DatagramsResponse or rattle2_moq_wire_DatagramsResponseRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_DatagramsResponseRef(python: Python<'_>, borrow: Packed<moq_wire::messages::DatagramsResponse>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_DatagramsResponseRef, Value::rattle2_moq_wire_DatagramsResponseRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_PathRef<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::PathRef>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_PathRef(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_PathRef", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_PathRef<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::PathRef>, Raised> {
+    take(python, what, own_rattle2_moq_wire_PathRef(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_PathRef(python: Python<'_>, value: moq_wire::messages::PathRef) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_PathRef, Value::rattle2_moq_wire_PathRef(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_PathRef(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_PathRef(..)) => true,
+        Some(Value::rattle2_moq_wire_PathRefRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_PathRef(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::PathRef>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_PathRef(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_PathRefRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_PathRef or rattle2_moq_wire_PathRefRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_PathRefRef(python: Python<'_>, borrow: Packed<moq_wire::messages::PathRef>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_PathRefRef, Value::rattle2_moq_wire_PathRefRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Identity<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Identity>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Identity(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Identity", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Identity<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Identity>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Identity(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Identity(python: Python<'_>, value: moq_wire::messages::Identity) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Identity, Value::rattle2_moq_wire_Identity(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Identity(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Identity(..)) => true,
+        Some(Value::rattle2_moq_wire_IdentityRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Identity(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Identity>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Identity(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_IdentityRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Identity or rattle2_moq_wire_IdentityRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_IdentityRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Identity>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_IdentityRef, Value::rattle2_moq_wire_IdentityRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Claim<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Claim>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Claim(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Claim", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Claim<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Claim>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Claim(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Claim(python: Python<'_>, value: moq_wire::messages::Claim) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Claim, Value::rattle2_moq_wire_Claim(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Claim(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Claim(..)) => true,
+        Some(Value::rattle2_moq_wire_ClaimRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Claim(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Claim>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Claim(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_ClaimRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Claim or rattle2_moq_wire_ClaimRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_ClaimRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Claim>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ClaimRef, Value::rattle2_moq_wire_ClaimRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Interest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Interest>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Interest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Interest", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Interest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Interest>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Interest(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Interest(python: Python<'_>, value: moq_wire::messages::Interest) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Interest, Value::rattle2_moq_wire_Interest(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Interest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Interest(..)) => true,
+        Some(Value::rattle2_moq_wire_InterestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Interest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Interest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Interest(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_InterestRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Interest or rattle2_moq_wire_InterestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_InterestRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Interest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_InterestRef, Value::rattle2_moq_wire_InterestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Offer<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Offer>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Offer(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Offer", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Offer<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Offer>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Offer(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Offer(python: Python<'_>, value: moq_wire::messages::Offer) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Offer, Value::rattle2_moq_wire_Offer(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Offer(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Offer(..)) => true,
+        Some(Value::rattle2_moq_wire_OfferRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Offer(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Offer>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Offer(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_OfferRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Offer or rattle2_moq_wire_OfferRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_OfferRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Offer>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_OfferRef, Value::rattle2_moq_wire_OfferRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_RangeEdit<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::RangeEdit>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_RangeEdit(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_RangeEdit", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_RangeEdit<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::RangeEdit>, Raised> {
+    take(python, what, own_rattle2_moq_wire_RangeEdit(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_RangeEdit(python: Python<'_>, value: moq_wire::messages::RangeEdit) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_RangeEdit, Value::rattle2_moq_wire_RangeEdit(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_RangeEdit(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_RangeEdit(..)) => true,
+        Some(Value::rattle2_moq_wire_RangeEditRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_RangeEdit(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::RangeEdit>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_RangeEdit(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_RangeEditRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_RangeEdit or rattle2_moq_wire_RangeEditRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_RangeEditRef(python: Python<'_>, borrow: Packed<moq_wire::messages::RangeEdit>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_RangeEditRef, Value::rattle2_moq_wire_RangeEditRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Property<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_coding::object::Property>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Property(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Property", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Property<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_coding::object::Property>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Property(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Property(python: Python<'_>, value: moq_coding::object::Property) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Property, Value::rattle2_moq_wire_Property(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Property(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Property(..)) => true,
+        Some(Value::rattle2_moq_wire_PropertyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Property(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_coding::object::Property>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Property(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_PropertyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Property or rattle2_moq_wire_PropertyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_PropertyRef(python: Python<'_>, borrow: Packed<moq_coding::object::Property>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_PropertyRef, Value::rattle2_moq_wire_PropertyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_AuthOk<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthOk>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthOk(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_AuthOk", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_AuthOk<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthOk>, Raised> {
+    take(python, what, own_rattle2_moq_wire_AuthOk(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_AuthOk(python: Python<'_>, value: moq_wire::messages::AuthOk) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthOk, Value::rattle2_moq_wire_AuthOk(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_AuthOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_AuthOk(..)) => true,
+        Some(Value::rattle2_moq_wire_AuthOkRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_AuthOk(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthOk>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_AuthOk(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_AuthOkRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_AuthOk or rattle2_moq_wire_AuthOkRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_AuthOkRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthOk>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_AuthOkRef, Value::rattle2_moq_wire_AuthOkRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_wire_Value<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_coding::object::Value>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Value(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_wire_Value", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_wire_Value<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_coding::object::Value>, Raised> {
+    take(python, what, own_rattle2_moq_wire_Value(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_wire_Value(python: Python<'_>, value: moq_coding::object::Value) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_Value, Value::rattle2_moq_wire_Value(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_wire_Value(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_wire_Value(..)) => true,
+        Some(Value::rattle2_moq_wire_ValueRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_wire_Value(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_coding::object::Value>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_wire_Value(it)) => call::share(it),
+        Some(Value::rattle2_moq_wire_ValueRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_wire_Value or rattle2_moq_wire_ValueRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_wire_ValueRef(python: Python<'_>, borrow: Packed<moq_coding::object::Value>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_wire_ValueRef, Value::rattle2_moq_wire_ValueRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::string::String>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_String", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::string::String>, Raised> {
+    take(python, what, own_rattle2_moq_String(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_String(python: Python<'_>, value: std::string::String) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_String, Value::rattle2_moq_String(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_String(..)) => true,
+        Some(Value::rattle2_moq_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Str, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_String(it)) => Str::whole(it),
+        Some(Value::rattle2_moq_StringRef(it)) => Str::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_String or rattle2_moq_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_StringRef(python: Python<'_>, borrow: Text, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_StringRef, Value::rattle2_moq_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<std::string::String>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_String", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<std::string::String>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_String(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_String(python: Python<'_>, value: std::vec::Vec<std::string::String>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_String, Value::rattle2_moq_Vec_String(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_String(..)) => true,
+        Some(Value::rattle2_moq_Vec_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<std::string::String>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_String(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_StringRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_String or rattle2_moq_Vec_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_StringRef(python: Python<'_>, borrow: Borrow<std::string::String>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_StringRef, Value::rattle2_moq_Vec_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Bytes<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u8>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Bytes(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Bytes", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Bytes<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u8>>, Raised> {
+    take(python, what, own_rattle2_moq_Bytes(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Bytes(python: Python<'_>, value: std::vec::Vec<u8>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Bytes, Value::rattle2_moq_Bytes(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Bytes(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Bytes(..)) => true,
+        Some(Value::rattle2_moq_BytesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u8>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Bytes(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_BytesRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Bytes or rattle2_moq_BytesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_BytesRef(python: Python<'_>, borrow: Borrow<u8>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_BytesRef, Value::rattle2_moq_BytesRef(Lent::new(borrow, lender)))
+}
+
+pub fn is_rattle2_moq_BytesMut(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_BytesMut(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn write_rattle2_moq_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Writing, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_BytesMut(it)) => checked(python, what, it.begin()),
+        _ => Err(unexpected(python, at, "rattle2_moq_BytesMut", object)),
+    }
+}
+
+pub fn give_rattle2_moq_BytesMut(python: Python<'_>, borrow: Loan, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_BytesMut, Value::rattle2_moq_BytesMut(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Tuple_String_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<(std::string::String, std::string::String, )>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Tuple_String_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Tuple_String_String", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Tuple_String_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, (std::string::String, std::string::String, )>, Raised> {
+    take(python, what, own_rattle2_moq_Tuple_String_String(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Tuple_String_String(python: Python<'_>, value: (std::string::String, std::string::String, )) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Tuple_String_String, Value::rattle2_moq_Tuple_String_String(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Tuple_String_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Tuple_String_String(..)) => true,
+        Some(Value::rattle2_moq_Tuple_String_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Tuple_String_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<(std::string::String, std::string::String, )>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Tuple_String_String(it)) => call::share(it),
+        Some(Value::rattle2_moq_Tuple_String_StringRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Tuple_String_String or rattle2_moq_Tuple_String_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Tuple_String_StringRef(python: Python<'_>, borrow: Packed<(std::string::String, std::string::String, )>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Tuple_String_StringRef, Value::rattle2_moq_Tuple_String_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_Tuple_String_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<(std::string::String, std::string::String, )>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_Tuple_String_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_Tuple_String_String", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_Tuple_String_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<(std::string::String, std::string::String, )>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_Tuple_String_String(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_Tuple_String_String(python: Python<'_>, value: std::vec::Vec<(std::string::String, std::string::String, )>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_Tuple_String_String, Value::rattle2_moq_Vec_Tuple_String_String(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_Tuple_String_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_Tuple_String_String(..)) => true,
+        Some(Value::rattle2_moq_Vec_Tuple_String_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_Tuple_String_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<(std::string::String, std::string::String, )>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_Tuple_String_String(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_Tuple_String_StringRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_Tuple_String_String or rattle2_moq_Vec_Tuple_String_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_Tuple_String_StringRef(python: Python<'_>, borrow: Borrow<(std::string::String, std::string::String, )>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_Tuple_String_StringRef, Value::rattle2_moq_Vec_Tuple_String_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_mux_Range<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_mux_core::whole::Range>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Range(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_mux_Range", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_mux_Range<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_mux_core::whole::Range>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_mux_Range(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_mux_Range(python: Python<'_>, value: std::vec::Vec<moq_mux_core::whole::Range>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_Range, Value::rattle2_moq_Vec_mux_Range(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_mux_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Range(..)) => true,
+        Some(Value::rattle2_moq_Vec_mux_RangeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_mux_Range(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_mux_core::whole::Range>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Range(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_mux_RangeRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_mux_Range or rattle2_moq_Vec_mux_RangeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_mux_RangeRef(python: Python<'_>, borrow: Borrow<moq_mux_core::whole::Range>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_RangeRef, Value::rattle2_moq_Vec_mux_RangeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_u64<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u64>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_u64(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_u64", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_u64<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u64>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_u64(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_u64(python: Python<'_>, value: std::vec::Vec<u64>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_u64, Value::rattle2_moq_Vec_u64(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_u64(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_u64(..)) => true,
+        Some(Value::rattle2_moq_Vec_u64Ref(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_u64(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u64>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_u64(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_u64Ref(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_u64 or rattle2_moq_Vec_u64Ref", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_u64Ref(python: Python<'_>, borrow: Borrow<u64>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_u64Ref, Value::rattle2_moq_Vec_u64Ref(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_wire_Interest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Interest>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Interest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_wire_Interest", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_wire_Interest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Interest>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_wire_Interest(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_wire_Interest(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Interest>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_Interest, Value::rattle2_moq_Vec_wire_Interest(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_wire_Interest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Interest(..)) => true,
+        Some(Value::rattle2_moq_Vec_wire_InterestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_wire_Interest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Interest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Interest(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_wire_InterestRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_wire_Interest or rattle2_moq_Vec_wire_InterestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_wire_InterestRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Interest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_InterestRef, Value::rattle2_moq_Vec_wire_InterestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_wire_Range<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Range>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Range(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_wire_Range", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_wire_Range<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Range>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_wire_Range(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_wire_Range(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Range>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_Range, Value::rattle2_moq_Vec_wire_Range(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_wire_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Range(..)) => true,
+        Some(Value::rattle2_moq_Vec_wire_RangeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_wire_Range(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Range>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Range(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_wire_RangeRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_wire_Range or rattle2_moq_Vec_wire_RangeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_wire_RangeRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Range>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_RangeRef, Value::rattle2_moq_Vec_wire_RangeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_wire_Property<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_coding::object::Property>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Property(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_wire_Property", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_wire_Property<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_coding::object::Property>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_wire_Property(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_wire_Property(python: Python<'_>, value: std::vec::Vec<moq_coding::object::Property>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_Property, Value::rattle2_moq_Vec_wire_Property(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_wire_Property(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Property(..)) => true,
+        Some(Value::rattle2_moq_Vec_wire_PropertyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_wire_Property(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_coding::object::Property>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Property(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_wire_PropertyRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_wire_Property or rattle2_moq_Vec_wire_PropertyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_wire_PropertyRef(python: Python<'_>, borrow: Borrow<moq_coding::object::Property>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_PropertyRef, Value::rattle2_moq_Vec_wire_PropertyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_wire_RouteHop<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::RouteHop>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_RouteHop(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_wire_RouteHop", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_wire_RouteHop<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::RouteHop>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_wire_RouteHop(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_wire_RouteHop(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::RouteHop>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_RouteHop, Value::rattle2_moq_Vec_wire_RouteHop(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_wire_RouteHop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_RouteHop(..)) => true,
+        Some(Value::rattle2_moq_Vec_wire_RouteHopRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_wire_RouteHop(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::RouteHop>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_RouteHop(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_wire_RouteHopRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_wire_RouteHop or rattle2_moq_Vec_wire_RouteHopRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_wire_RouteHopRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::RouteHop>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_RouteHopRef, Value::rattle2_moq_Vec_wire_RouteHopRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_wire_Retune<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Retune>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Retune(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_wire_Retune", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_wire_Retune<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Retune>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_wire_Retune(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_wire_Retune(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Retune>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_Retune, Value::rattle2_moq_Vec_wire_Retune(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_wire_Retune(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Retune(..)) => true,
+        Some(Value::rattle2_moq_Vec_wire_RetuneRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_wire_Retune(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Retune>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_wire_Retune(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_wire_RetuneRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_wire_Retune or rattle2_moq_Vec_wire_RetuneRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_wire_RetuneRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Retune>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_wire_RetuneRef, Value::rattle2_moq_Vec_wire_RetuneRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_mux_Frame<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_mux_core::whole::Frame>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Frame(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_mux_Frame", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_mux_Frame<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_mux_core::whole::Frame>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_mux_Frame(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_mux_Frame(python: Python<'_>, value: std::vec::Vec<moq_mux_core::whole::Frame>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_Frame, Value::rattle2_moq_Vec_mux_Frame(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_mux_Frame(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Frame(..)) => true,
+        Some(Value::rattle2_moq_Vec_mux_FrameRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_mux_Frame(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_mux_core::whole::Frame>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Frame(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_mux_FrameRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_mux_Frame or rattle2_moq_Vec_mux_FrameRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_mux_FrameRef(python: Python<'_>, borrow: Borrow<moq_mux_core::whole::Frame>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_FrameRef, Value::rattle2_moq_Vec_mux_FrameRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_rattle2_moq_Vec_mux_Sei<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_mux_core::whole::Sei>>, Raised> {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Sei(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "rattle2_moq_Vec_mux_Sei", object)),
+    }
+}
+
+pub fn taken_rattle2_moq_Vec_mux_Sei<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_mux_core::whole::Sei>>, Raised> {
+    take(python, what, own_rattle2_moq_Vec_mux_Sei(python, object, at)?)
+}
+
+pub fn give_rattle2_moq_Vec_mux_Sei(python: Python<'_>, value: std::vec::Vec<moq_mux_core::whole::Sei>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_Sei, Value::rattle2_moq_Vec_mux_Sei(call::handle(value)))
+}
+
+pub fn is_rattle2_moq_Vec_mux_Sei(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Sei(..)) => true,
+        Some(Value::rattle2_moq_Vec_mux_SeiRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_rattle2_moq_Vec_mux_Sei(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_mux_core::whole::Sei>, Raised> {
+    let begun = match value(object) {
+        Some(Value::rattle2_moq_Vec_mux_Sei(it)) => Slice::whole(it),
+        Some(Value::rattle2_moq_Vec_mux_SeiRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "rattle2_moq_Vec_mux_Sei or rattle2_moq_Vec_mux_SeiRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_rattle2_moq_Vec_mux_SeiRef(python: Python<'_>, borrow: Borrow<moq_mux_core::whole::Sei>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::rattle2_moq_Vec_mux_SeiRef, Value::rattle2_moq_Vec_mux_SeiRef(Lent::new(borrow, lender)))
+}
+
+pub fn take_tuple_0(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, bool, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u64(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_bool(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_0(python: Python<'_>, value: (u64, bool, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, f0))?; let it = put(python, it, 1, give_bool(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_1(python: Python<'_>, object: &Object, at: &str) -> Result<(moq_wire::messages::RouteHop, moq_wire::messages::NodeName, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_rattle2_moq_wire_RouteHop(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_rattle2_moq_wire_NodeName(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_1(python: Python<'_>, value: (moq_wire::messages::RouteHop, moq_wire::messages::NodeName, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_rattle2_moq_wire_RouteHop(python, f0))?; let it = put(python, it, 1, give_rattle2_moq_wire_NodeName(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_2(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, u64, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u64(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u64(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_2(python: Python<'_>, value: (u64, u64, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, f0))?; let it = put(python, it, 1, give_u64(python, f1))?; Ok(it) }
+}
+

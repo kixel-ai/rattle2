@@ -1,0 +1,333 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "cpython",
+  "cpython_glue",
+  "cpython_raw",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "waits",
+  "waits_pyraw",
+]
+
+[c]
+handles = ["waits_pyraw::Value"]
+opaque = [
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
+
+[c.python]
+name = "_native"
+docs = "The extension of waits, whose functions its package has."
+execute = "waits_py::module::execute"
+end = "waits_py::module::dropped"
+buffer = "waits_py::module::buffer"
+
+[[c.python.exceptions]]
+name = "waits.BorrowError"
+docs = "Rust's borrow checker would refuse this call, which did nothing."
+
+[[c.python.exceptions]]
+name = "waits.RustError"
+docs = "A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."
+
+[[c.python.classes]]
+name = "waits.Exporter"
+docs = "What a memoryview reads."
+has_buffer = true
+
+[[c.python.classes]]
+name = "waits.Ticket"
+docs = "A number that only its crate reads, of 128 bits."
+compare = "waits_py::of_ticket::incomparable_Ticket"
+
+[[c.python.classes.methods]]
+name = "number"
+passes = "alone"
+path = "waits_py::of_ticket::f0_number"
+docs = "number($self, /)\n--\n\nMoves self into the call, with no copy."
+
+[[c.python.classes]]
+name = "waits.CountRef"
+docs = "`&Count`: a borrow of a `Count`, or one itself."
+is_base = true
+compare = "waits_py::of_count::incomparable_CountRef"
+
+[[c.python.classes.methods]]
+name = "after"
+passes = "fast"
+path = "waits_py::of_count::f7_after"
+docs = "after($self, /, gate)\n--\n\nCounts one more once the gate is open, and returns how many there were.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "waits.Count"
+docs = "A count that one call at a time may use, as it isn't `Sync`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "waits_py::of_count::f8_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "waits_py::of_count::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "waits.GateRef"
+docs = "`&Gate`: a borrow of a `Gate`, or one itself."
+is_base = true
+compare = "waits_py::of_gate::incomparable_GateRef"
+
+[[c.python.classes.methods]]
+name = "guest"
+passes = "alone"
+path = "waits_py::of_gate::f9_guest"
+docs = "guest($self, /)\n--\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "open"
+passes = "alone"
+path = "waits_py::of_gate::f11_open"
+docs = "open($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "pass_"
+passes = "alone"
+path = "waits_py::of_gate::f12_pass"
+docs = "pass_($self, /)\n--\n\nWaits until the gate is open.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "waiting"
+passes = "alone"
+path = "waits_py::of_gate::f13_waiting"
+docs = "waiting($self, /)\n--\n\nHow many threads wait for the gate now, in a call or a drop.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "waits.Gate"
+docs = "It opens once, and stays open.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "waits_py::of_gate::f10_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "waits_py::of_gate::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "waits.GuestRef"
+docs = "`&Guest`: a borrow of a `Guest`, or one itself."
+is_base = true
+compare = "waits_py::of_guest::incomparable_GuestRef"
+
+[[c.python.classes.methods]]
+name = "visits"
+passes = "alone"
+path = "waits_py::of_guest::f16_visits"
+docs = "visits($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "waits.Guest"
+docs = "It leaves only through an open gate: its drop waits for that.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "leave"
+passes = "alone"
+path = "waits_py::of_guest::f14_leave"
+docs = "leave($self, /)\n--\n\nTakes the guest, and returns how often it came.\n\nMoves self into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "visit"
+passes = "alone"
+path = "waits_py::of_guest::f15_visit"
+docs = "visit($self, /)\n--\n\nCounts one more, and returns how many there were.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "waits_py::of_guest::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "waits.StringRef"
+docs = "`&String`: a borrow of a `String`, or one itself."
+is_base = true
+compare = "waits_py::of_string::f18_eq"
+hash = "waits_py::of_string::f19_hash"
+len = "waits_py::of_string::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "waits_py::of_string::f17_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "copy"
+passes = "alone"
+path = "waits_py::of_string::copy"
+docs = "copy($self, /)\n--\n\nPython's own text: a copy, with an allocation."
+
+[[c.python.classes]]
+name = "waits.String"
+docs = "Text: a `String`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "waits_py::of_string::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "waits_py::of_string::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own text, with no copy. CPython makes UTF-8 of a text that isn't ASCII once, and keeps it."
+is_static = true
+
+[[c.python.functions]]
+name = "live"
+passes = "alone"
+path = "waits_py::functions::f20_live"
+docs = "live()\n--\n\nHow many guests haven't left. Each leaves once.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "ticket"
+passes = "fast"
+path = "waits_py::functions::f21_ticket"
+docs = "ticket(number)\n--\n\nThe ticket of this number.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.attached]]
+name = "is_open"
+passes = "alone"
+path = "waits_py::of_phase::f1_is_open"
+docs = "is_open($self, /)\n--\n\nMoves self into the call, with no copy."
+
+[[c.python.attached]]
+name = "of"
+passes = "fast"
+path = "waits_py::of_phase::f2_of"
+docs = "of(gate)\n--\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.attached]]
+name = "or_"
+passes = "fast"
+path = "waits_py::of_phase::f3_or"
+docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
+
+[c.exports]
+"cpython::init" = "cpython_init"
+"waits_py::functions::f20_live" = "waits_py_functions_f20_live"
+"waits_py::functions::f21_ticket" = "waits_py_functions_f21_ticket"
+"waits_py::module::buffer" = "waits_py_module_buffer"
+"waits_py::module::dropped" = "waits_py_module_dropped"
+"waits_py::module::execute" = "waits_py_module_execute"
+"waits_py::of_count::f7_after" = "waits_py_of_count_f7_after"
+"waits_py::of_count::f8_new" = "waits_py_of_count_f8_new"
+"waits_py::of_count::free" = "waits_py_of_count_free"
+"waits_py::of_count::incomparable_CountRef" = "waits_py_of_count_incomparable_CountRef"
+"waits_py::of_gate::f10_new" = "waits_py_of_gate_f10_new"
+"waits_py::of_gate::f11_open" = "waits_py_of_gate_f11_open"
+"waits_py::of_gate::f12_pass" = "waits_py_of_gate_f12_pass"
+"waits_py::of_gate::f13_waiting" = "waits_py_of_gate_f13_waiting"
+"waits_py::of_gate::f9_guest" = "waits_py_of_gate_f9_guest"
+"waits_py::of_gate::free" = "waits_py_of_gate_free"
+"waits_py::of_gate::incomparable_GateRef" = "waits_py_of_gate_incomparable_GateRef"
+"waits_py::of_guest::f14_leave" = "waits_py_of_guest_f14_leave"
+"waits_py::of_guest::f15_visit" = "waits_py_of_guest_f15_visit"
+"waits_py::of_guest::f16_visits" = "waits_py_of_guest_f16_visits"
+"waits_py::of_guest::free" = "waits_py_of_guest_free"
+"waits_py::of_guest::incomparable_GuestRef" = "waits_py_of_guest_incomparable_GuestRef"
+"waits_py::of_phase::f1_is_open" = "waits_py_of_phase_f1_is_open"
+"waits_py::of_phase::f2_of" = "waits_py_of_phase_f2_of"
+"waits_py::of_phase::f3_or" = "waits_py_of_phase_f3_or"
+"waits_py::of_string::copy" = "waits_py_of_string_copy"
+"waits_py::of_string::f17_clone" = "waits_py_of_string_f17_clone"
+"waits_py::of_string::f18_eq" = "waits_py_of_string_f18_eq"
+"waits_py::of_string::f19_hash" = "waits_py_of_string_f19_hash"
+"waits_py::of_string::free" = "waits_py_of_string_free"
+"waits_py::of_string::len" = "waits_py_of_string_len"
+"waits_py::of_string::view" = "waits_py_of_string_view"
+"waits_py::of_ticket::f0_number" = "waits_py_of_ticket_f0_number"
+"waits_py::of_ticket::incomparable_Ticket" = "waits_py_of_ticket_incomparable_Ticket"
+
+[c.imports]
+"waits_pyraw::store" = "mir2llvm_py_store"
+"waits_pyraw::value" = "mir2llvm_py_value"
+"cpython_raw::PyBuffer_FillInfo" = "PyBuffer_FillInfo"
+"cpython_raw::PyBuffer_IsContiguous" = "PyBuffer_IsContiguous"
+"cpython_raw::PyBuffer_Release" = "PyBuffer_Release"
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyBytes_Size" = "PyBytes_Size"
+"cpython_raw::PyDict_New" = "PyDict_New"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyErr_Occurred" = "PyErr_Occurred"
+"cpython_raw::PyErr_SetObject" = "PyErr_SetObject"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyFloat_AsDouble" = "PyFloat_AsDouble"
+"cpython_raw::PyFloat_FromDouble" = "PyFloat_FromDouble"
+"cpython_raw::PyImport_Import" = "PyImport_Import"
+"cpython_raw::PyIndex_Check" = "PyIndex_Check"
+"cpython_raw::PyLong_AsLongLongAndOverflow" = "PyLong_AsLongLongAndOverflow"
+"cpython_raw::PyLong_AsUnsignedLongLong" = "PyLong_AsUnsignedLongLong"
+"cpython_raw::PyLong_FromLongLong" = "PyLong_FromLongLong"
+"cpython_raw::PyLong_FromUnsignedLongLong" = "PyLong_FromUnsignedLongLong"
+"cpython_raw::PyMemoryView_FromObject" = "PyMemoryView_FromObject"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
+"cpython_raw::PyNumber_And" = "PyNumber_And"
+"cpython_raw::PyNumber_Index" = "PyNumber_Index"
+"cpython_raw::PyNumber_Lshift" = "PyNumber_Lshift"
+"cpython_raw::PyNumber_Or" = "PyNumber_Or"
+"cpython_raw::PyNumber_Rshift" = "PyNumber_Rshift"
+"cpython_raw::PyObject_Call" = "PyObject_Call"
+"cpython_raw::PyObject_CallObject" = "PyObject_CallObject"
+"cpython_raw::PyObject_GetAttr" = "PyObject_GetAttr"
+"cpython_raw::PyObject_GetBuffer" = "PyObject_GetBuffer"
+"cpython_raw::PyObject_GetItem" = "PyObject_GetItem"
+"cpython_raw::PyObject_SetAttr" = "PyObject_SetAttr"
+"cpython_raw::PyObject_SetItem" = "PyObject_SetItem"
+"cpython_raw::PyTuple_GetItem" = "PyTuple_GetItem"
+"cpython_raw::PyTuple_New" = "PyTuple_New"
+"cpython_raw::PyTuple_SetItem" = "PyTuple_SetItem"
+"cpython_raw::PyTuple_Size" = "PyTuple_Size"
+"cpython_raw::PyType_GetFlags" = "PyType_GetFlags"
+"cpython_raw::PyType_GetName" = "PyType_GetName"
+"cpython_raw::PyType_IsSubtype" = "PyType_IsSubtype"
+"cpython_raw::PyUnicode_FromStringAndSize" = "PyUnicode_FromStringAndSize"
+"cpython_raw::Py_DecRef" = "Py_DecRef"
+"cpython_raw::Py_NewRef" = "Py_NewRef"
+"cpython_raw::mir2llvm_py_class" = "mir2llvm_py_class"
+"cpython_raw::mir2llvm_py_exception" = "mir2llvm_py_exception"
+"cpython_raw::mir2llvm_py_format" = "mir2llvm_py_format"
+"cpython_raw::mir2llvm_py_is" = "mir2llvm_py_is"
+"cpython_raw::mir2llvm_py_is_bytes" = "mir2llvm_py_is_bytes"
+"cpython_raw::mir2llvm_py_is_float" = "mir2llvm_py_is_float"
+"cpython_raw::mir2llvm_py_is_main" = "mir2llvm_py_is_main"
+"cpython_raw::mir2llvm_py_is_view" = "mir2llvm_py_is_view"
+"cpython_raw::mir2llvm_py_items_f32" = "mir2llvm_py_items_f32"
+"cpython_raw::mir2llvm_py_items_f64" = "mir2llvm_py_items_f64"
+"cpython_raw::mir2llvm_py_items_i16" = "mir2llvm_py_items_i16"
+"cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
+"cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
+"cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
+"cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
+"cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
+"cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
+"cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
+"cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
+"cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"

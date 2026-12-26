@@ -66,7 +66,7 @@ pub fn f41_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f42_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_DatagramsInfo(python, this, "DatagramsInfo.get_priority() argument 'self'")?;
     let given = {
-        let given = &own.priority.clone();
+        let given = own.priority.clone();
         given
     };
     give_i8(python, given)
@@ -75,7 +75,7 @@ pub fn f42_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f43_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_DatagramsInfo(python, this, "DatagramsInfo.get_timescale() argument 'self'")?;
     let given = {
-        let given = &own.timescale.clone();
+        let given = own.timescale.clone();
         given
     };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }

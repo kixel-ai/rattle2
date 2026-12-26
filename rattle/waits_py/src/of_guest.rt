@@ -1,0 +1,63 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f14_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Guest(python, this, "Guest.leave", "Guest.leave() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let own = own.into_value();
+        let given = waits::gate::Guest::leave(own);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f15_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Guest(python, this, "Guest.visit", "Guest.visit() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = waits::gate::Guest::visit(own.get_mut());
+        call::put_back(own);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f16_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Guest(python, this, "Guest.visits", "Guest.visits() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::Guest::visits(own.get());
+        own.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Guest(python, this, "Guest.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Guest.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_GuestRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Guest(other), operation)
+}
+

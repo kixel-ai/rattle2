@@ -1,0 +1,163 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f81_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Event(python, this, "Event.which", "Event.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { boundary::crossing::Event::Closed => 0, boundary::crossing::Event::Data { .. } => 1, boundary::crossing::Event::Noted { .. } => 2, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Event_Kind_members, given)
+}
+
+pub fn f82_new_closed(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = boundary::crossing::Event::Closed;
+        given
+    };
+    give_Event(python, given)
+}
+
+pub fn f83_new_data(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Event.new_data", &["value"], given, names)?;
+    let a0 = taken_Bytes(python, o0, "Event.new_data", "Event.new_data() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = boundary::crossing::Event::Data { 0: a0 };
+        given
+    };
+    give_Event(python, given)
+}
+
+pub fn f84_get_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Event(python, this, "Event.get_data", "Event.get_data() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { boundary::crossing::Event::Data { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f85_into_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Event(python, this, "Event.into_data", "Event.into_data() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { boundary::crossing::Event::Data { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { boundary::crossing::Event::Data { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
+}
+
+pub fn f86_new_noted(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Event.new_noted", &["journal", "signal"], given, names)?;
+    let a1 = take_Signal(python, o1, "Event.new_noted() argument 'signal'")?;
+    let a0 = taken_Journal(python, o0, "Event.new_noted", "Event.new_noted() argument 'journal'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = boundary::crossing::Event::Noted { journal: a0, signal: a1 };
+        given
+    };
+    give_Event(python, given)
+}
+
+pub fn f87_get_noted_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Event(python, this, "Event.get_noted_journal", "Event.get_noted_journal() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { boundary::crossing::Event::Noted { journal: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Event.get_noted_journal", Status::Outlived));
+    };
+    give_JournalRef(python, given, keeper(python, this))
+}
+
+pub fn f88_get_noted_signal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Event(python, this, "Event.get_noted_signal", "Event.get_noted_signal() argument 'self'")?;
+    let given = {
+        let given = match own.get() { boundary::crossing::Event::Noted { signal: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Signal(python, it) }
+}
+
+pub fn f89_into_noted(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Event(python, this, "Event.into_noted", "Event.into_noted() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { boundary::crossing::Event::Noted { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { boundary::crossing::Event::Noted { journal: f0, signal: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_Journal(python, r0))?; let it = put(python, it, 1, give_Signal(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Event(python, this, "Event.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Event.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_EventRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Event(other), operation)
+}
+

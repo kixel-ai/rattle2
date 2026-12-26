@@ -1,0 +1,70 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f26_low(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Wide(python, this, "Wide.low() argument 'self'")?;
+    let given = {
+        let given = boundary::values::Wide::low(&own);
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f27_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Wide(python, this, "Wide.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f28_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Wide.from_fields", &["small", "number"], given, names)?;
+    let a0 = take_u8(python, o0, "Wide.from_fields() argument 'small'")?;
+    let a1 = take_u128(python, o1, "Wide.from_fields() argument 'number'")?;
+    let given = {
+        let given = boundary::values::Wide { small: a0, number: a1 };
+        given
+    };
+    give_Wide(python, given)
+}
+
+pub fn f29_get_small(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Wide(python, this, "Wide.get_small() argument 'self'")?;
+    let given = {
+        let given = own.small.clone();
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f30_get_number(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Wide(python, this, "Wide.get_number() argument 'self'")?;
+    let given = {
+        let given = own.number.clone();
+        given
+    };
+    give_u128(python, given)
+}
+
+pub fn incomparable_Wide(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Wide(other), operation)
+}
+

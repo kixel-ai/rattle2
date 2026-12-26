@@ -7,6 +7,7 @@ use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{header, rattle};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;
@@ -45,6 +46,8 @@ struct Ffi {
     refused_by_c: Vec<String>,
     #[serde(default)]
     refused_by_python: Vec<String>,
+    #[serde(default)]
+    parts: BTreeMap<String, String>,
     #[serde(default)]
     may_panic: bool,
 }
@@ -91,13 +94,21 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             });
             found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
-        let (mut api, sources) = collect(&source)?;
+        let (mut api, mut sources) = collect(&source)?;
+        let all = manifest(folder)?;
+        for path in all.parts.keys() {
+            // C gets none of them.
+            if caller == Caller::Python && !sources.types.values().any(|it| it == path) {
+                return Err(format!("`parts` has {path}, which no export has"));
+            }
+        }
+        sources.parts = all.parts;
         api.of_rattle();
         Ok(Library {
             name: source.name.clone(),
             api,
             sources,
-            may_panic: manifest(folder)?.may_panic,
+            may_panic: all.may_panic,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))

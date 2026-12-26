@@ -66,7 +66,7 @@ pub fn f71_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f72_get_relay(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_NodeName(python, this, "NodeName.get_relay() argument 'self'")?;
     let given = {
-        let given = &own.relay.clone();
+        let given = own.relay.clone();
         given
     };
     give_u64(python, given)
@@ -75,7 +75,7 @@ pub fn f72_get_relay(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 pub fn f73_get_marked(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_NodeName(python, this, "NodeName.get_marked() argument 'self'")?;
     let given = {
-        let given = &own.marked.clone();
+        let given = own.marked.clone();
         given
     };
     give_bool(python, given)

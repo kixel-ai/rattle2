@@ -69,7 +69,7 @@ pub fn f62_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
 pub fn f63_get_track_alias(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupHeader(python, this, "GroupHeader.get_track_alias() argument 'self'")?;
     let given = {
-        let given = &own.track_alias.clone();
+        let given = own.track_alias.clone();
         given
     };
     give_u64(python, given)
@@ -78,7 +78,7 @@ pub fn f63_get_track_alias(python: Python<'_>, this: &Object) -> Result<Owned, R
 pub fn f64_get_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupHeader(python, this, "GroupHeader.get_group_id() argument 'self'")?;
     let given = {
-        let given = &own.group_id.clone();
+        let given = own.group_id.clone();
         given
     };
     give_u64(python, given)
@@ -87,7 +87,7 @@ pub fn f64_get_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 pub fn f65_get_sub_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupHeader(python, this, "GroupHeader.get_sub_group_id() argument 'self'")?;
     let given = {
-        let given = &own.sub_group_id.clone();
+        let given = own.sub_group_id.clone();
         given
     };
     give_u64(python, given)
@@ -96,7 +96,7 @@ pub fn f65_get_sub_group_id(python: Python<'_>, this: &Object) -> Result<Owned, 
 pub fn f66_get_publisher_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupHeader(python, this, "GroupHeader.get_publisher_priority() argument 'self'")?;
     let given = {
-        let given = &own.publisher_priority.clone();
+        let given = own.publisher_priority.clone();
         given
     };
     give_u8(python, given)
@@ -105,7 +105,7 @@ pub fn f66_get_publisher_priority(python: Python<'_>, this: &Object) -> Result<O
 pub fn f67_get_flags(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = take_GroupHeader(python, this, "GroupHeader.get_flags() argument 'self'")?;
     let given = {
-        let given = &own.flags.clone();
+        let given = own.flags.clone();
         given
     };
     give_GroupFlags(python, given)

@@ -1,0 +1,67 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f92_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Reader(python, this, "Reader.next", "Reader.next() argument 'self'")?;
+    let given = {
+        let mut given = None;
+            let some = &mut given;
+            let changed = own.change(move |rest, items, after| {
+                let mut it = join_Reader(rest, items);
+                *some = Some(boundary::owned::Reader::next(&mut it));
+                let (rest, items) = split_Reader(it);
+                *after = Some(rest);
+                items
+            });
+        match changed {
+                Err(status) => Err(status),
+                Ok(it) => {
+                    it.put_back();
+                    match given { None => Err(Status::Outlived), Some(it) => Ok(it) }
+                }
+            }
+    };
+    let given = checked(python, "Reader.next", given)?;
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f93_rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Reader(python, this, "Reader.rest", "Reader.rest() argument 'self'")?;
+    let given = {
+        let kown = join_Reader(own.parts.rest.clone(), own.parts.items.get());
+        let (own, lent) = own.lend(move |rest, it| boundary::owned::Reader::rest(&join_Reader(rest, it)));
+        own.put_back();
+        lent
+    };
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match own_Reader(python, this, "Reader.free() argument 'self'")?.begin() {
+        Ok(it) => it.finish(),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Reader.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_ReaderRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Reader(other), operation)
+}
+

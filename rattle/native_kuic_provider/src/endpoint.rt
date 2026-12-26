@@ -1,0 +1,92 @@
+//! One linear keeper per endpoint. The router borrows it, including for
+//! replay checks. A connection receives sealed tickets, never a keeper ID.
+
+use crate::Keeper;
+use kio::clock::Wall;
+use kuic_endpoint::endpoint::{Router, router};
+use kuic_endpoint::packets;
+use kuic_endpoint::provider::Provider;
+use kuic_endpoint::types::{Server, Settings};
+use kuic_fields::{ConnectionId, ResetToken};
+use kuic_frame::Close;
+use kuic_packet::PartialDecode;
+use kuic_tokens::{IncomingToken, InvalidRetryToken, Payload};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+pub struct Endpoint {
+    pub router: Router,
+    pub keeper: Keeper,
+}
+
+fn start(keeper: &Keeper, settings: Settings) -> Option<Router> {
+    let seeds = [keeper.random(u64::MAX)?, keeper.random(u64::MAX)?, keeper.random(u64::MAX)?, keeper.random(u64::MAX)?];
+    router(settings, seeds).ok()
+}
+
+impl Endpoint {
+    pub fn new(keeper: Keeper, settings: Settings) -> Option<Endpoint> {
+        match start(&keeper, settings) {
+            Some(router) => Some(Endpoint { router, keeper }),
+            None => { keeper.end(); None }
+        }
+    }
+
+    pub fn end(self) {
+        let Endpoint { keeper, .. } = self;
+        keeper.end();
+    }
+}
+
+impl Provider for Keeper {
+    fn draw(&mut self, high: u64) -> Option<u64> {
+        self.random(high)
+    }
+
+    fn authentic(&self, dst: &ConnectionId, decode: PartialDecode, packet: &mut [u8]) -> bool {
+        let Some(keys) = self.server_keys(dst.as_slice()) else { return false };
+        packets::authentic(decode, packet, &keys.show, &keys.open)
+    }
+
+    fn check(&mut self, config: &Server, dst: ConnectionId, token: &[u8], remote: SocketAddr, now: Wall)
+        -> Result<IncomingToken, InvalidRetryToken>
+    {
+        let Some(it) = self.open_token(&mut token.to_vec()) else {
+            return Ok(IncomingToken::unvalidated(dst));
+        };
+        match it.payload {
+            Payload::Retry { ip, port, orig_dst_cid, issued } => {
+                if SocketAddr::new(ip, port) != remote || !issued.lasts(Duration::from_nanos(config.retry_lifetime), now) {
+                    return Err(InvalidRetryToken);
+                }
+                Ok(IncomingToken { retry_src_cid: Some(dst), orig_dst_cid, validated: true })
+            }
+            Payload::Validation { ip, issued } => {
+                let validated = ip == remote.ip()
+                    && issued.lasts(Duration::from_nanos(config.token_lifetime), now)
+                    && self.is_fresh(it.nonce, issued.to_wall().to_nanos(), config.token_lifetime, now.to_nanos());
+                Ok(IncomingToken { retry_src_cid: None, orig_dst_cid: dst, validated })
+            }
+        }
+    }
+
+    fn seal(&mut self, payload: Payload) -> Option<Vec<u8>> {
+        self.seal_token(payload)
+    }
+
+    fn tag(&self, dst: &ConnectionId, packet: &[u8]) -> Option<[u8; 16]> {
+        self.retry_tag(dst.as_slice(), packet)
+    }
+
+    fn reset(&self, id: &ConnectionId) -> Option<ResetToken> {
+        let tag = self.sign(id.as_slice())?;
+        let mut token = [0; 16];
+        token.copy_from_slice(&tag[..16]);
+        Some(ResetToken(token))
+    }
+
+    fn close(&self, out: &mut Vec<u8>, initial: &ConnectionId, to: ConnectionId, from: ConnectionId, close: &Close<'_>) {
+        let Some(mut keys) = self.server_keys(initial.as_slice()) else { return out.clear() };
+        packets::close(out, &keys.hide, &mut keys.seal, to, from, close);
+    }
+}

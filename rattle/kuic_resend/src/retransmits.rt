@@ -43,8 +43,8 @@ pub struct Retransmits {
     pub(crate) retire_cids: Vec<(PathId, u64)>,
     pub ack_frequency: bool,
     pub handshake_done: bool,
-    /// For each NEW_TOKEN, the peer's address, as a token is of no use on another path. A lost one is replaced by a new one.
-    pub new_tokens: Vec<SocketAddr>,
+    /// Each NEW_TOKEN keeps its peer address and index in the batch, including on retransmission.
+    pub new_tokens: Vec<(SocketAddr, usize)>,
     ghost ordered: { specs.Ordered crypto },
 }
 

@@ -133,10 +133,10 @@ abbrev pub Stays : {O : Type 0} → (old new : Phases O) → Type 0
 Stays old new = (new.bit ≡ old.bit) × (new.level ≡ old.level) × (new.answered ≡ old.answered)
 
 -- After a packet, the key phase is another only if the peer's next key opened that packet.
-abbrev pub Follows : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (old new : Phases O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
+abbrev pub Follows : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (old new : Phases O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
 Follows opens old new path header_len packet (Ok it) =
     ((it.is_update ≡ false) × Stays old new)
-    ⊎ ((it.is_update ≡ true) × Advanced old new × (opens old.next path it.number header_len packet ≡ Some it.payload_len))
+    ⊎ ((it.is_update ≡ true) × Advanced old new × (opens old.next path it.number header_len packet (Some it.payload_len)))
 Follows opens old new path header_len packet (Err _) = new ≡ old
 
 -- ---- All keys
@@ -170,7 +170,7 @@ AnswersOn path number old new = elim new.answered [
 abbrev pub Answers : {O : Type 0} → (old new : Keys O) (path number : ℕ) → Type 0
 Answers old new path number = OnData (AnswersOn path number) old.one_rtt new.one_rtt
 
-abbrev pub OpensWith : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (old new : Keys O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
+abbrev pub OpensWith : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (old new : Keys O) (path header_len : ℕ) (packet : List ℕ) → Result Opened Refused → Type 0
 OpensWith opens old new path header_len packet result =
     SameHandshake old new
     × ((new.one_rtt ≡ old.one_rtt) ⊎ OnData (λ a b. Follows opens a b path header_len packet result) old.one_rtt new.one_rtt)
@@ -230,22 +230,22 @@ Of keys SpaceId.Handshake phase key = OfLevel keys.handshake key
 Of keys SpaceId.Data phase key = OfData keys.one_rtt phase key
 
 -- What a key makes of a packet: how many bytes there are, or none if it isn't of that key.
-abbrev pub Tries : (O : Type 0) → Type 0
-Tries O = O → Option ℕ
+abbrev pub Tries : (O : Type 0) → Type 1
+Tries O = O → Option ℕ → Type 0
 
-abbrev pub tries : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path number header_len : ℕ) (packet : List ℕ) → Tries O
+abbrev pub tries : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (path number header_len : ℕ) (packet : List ℕ) → Tries O
 tries opens path number header_len packet key = opens key path number header_len packet
 
 -- The key that has to open a packet doesn't. One that isn't of the key phase of now may be of the one before, if that is kept, and which
 -- of the two is up to its number. So all that is said there is that one of them doesn't.
 abbrev pub FailsPhase : {O : Type 0} → Tries O → Phases O → (phase : Bool) → Type 0
 FailsPhase try it phase =
-    ((phase ≡ it.bit) × (try it.level.opener ≡ None))
+    ((phase ≡ it.bit) × (try it.level.opener None))
     ⊎ ((phase ≡ not it.bit)
-      × elim it.kept [ Some before ↦ (try before.opener ≡ None) ⊎ (try it.next ≡ None) | None ↦ try it.next ≡ None ])
+      × elim it.kept [ Some before ↦ (try before.opener None) ⊎ (try it.next None) | None ↦ try it.next None ])
 
 abbrev pub FailsLevel : {O : Type 0} → Tries O → Option (Level O) → Type 0
-FailsLevel try (Some it) = try it.opener ≡ None
+FailsLevel try (Some it) = try it.opener None
 FailsLevel try None = ⊥
 
 abbrev pub FailsData : {O : Type 0} → Tries O → Option (Phases O) → (phase : Bool) → Type 0
@@ -259,10 +259,10 @@ Fails try keys SpaceId.Data phase = FailsData try keys.one_rtt phase
 
 -- One of these keys opens it, and to this many bytes.
 abbrev pub Opens : {O : Type 0} → Tries O → (Has : O → Type 0) → (len : ℕ) → Type 0
-Opens try Has len = (key : _) × Has key × (try key ≡ Some len)
+Opens try Has len = (key : _) × Has key × (try key (Some len))
 
 abbrev pub IsOpened : {O : Type 0} → Tries O → (Has : O → Type 0) → Type 0
-IsOpened try Has = (key : _) × Has key × (try key ≢ None)
+IsOpened try Has = (key : _) × Has key × ((len : ℕ) × try key (Some len))
 
 -- What is said of a packet is true: it's of the peer if it's read, or if it ends the connection by what it says, and only another counts
 -- as forged.
@@ -290,7 +290,7 @@ Untried keys header IsForged (Err Refused.Unprotected) = number_of header ≡ No
 Untried keys header IsForged (Err Refused.Exhausted) = keys.failures ≤ keys.most_failures → IsForged
 Untried keys header IsForged _ = Unit {0}
 
-abbrev pub Tells : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (keys : Keys O) → Header → (path : ℕ) (highest : Option ℕ) (header_len : ℕ)
+abbrev pub Tells : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (keys : Keys O) → Header → (path : ℕ) (highest : Option ℕ) (header_len : ℕ)
     (packet : List ℕ) → Result Opened Refused → Type 0
 Tells opens keys header path highest header_len packet result =
     (number : ℕ) × Numbers header highest number
@@ -299,7 +299,7 @@ Tells opens keys header path highest header_len packet result =
     × Untried keys header (Fails (tries opens path number header_len packet) keys (space_of header) (phase_of header)) result
 
 -- Whether a packet may be the first of a path: one of the 1-RTT keys opens it, with the number that its header stands for.
-abbrev pub Admits : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (keys : Keys O) → Header → (path : ℕ) (header_len : ℕ) (packet : List ℕ) → Type 0
+abbrev pub Admits : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (keys : Keys O) → Header → (path : ℕ) (header_len : ℕ) (packet : List ℕ) → Type 0
 Admits opens keys header path header_len packet =
     (number : ℕ) × Numbers header None number × IsOpened (tries opens path number header_len packet) (OfData keys.one_rtt (phase_of header))
 

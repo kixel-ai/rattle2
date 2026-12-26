@@ -36,8 +36,8 @@ pub struct LevelKeys<H, S, O> {
 
 /// The TLS session, which has the keys of each next key phase.
 pub trait NextKeys<S: PacketKey, O> {
-    fn next_keys(&mut self) -> PacketKeys<S, O>
-        ensures { S-PacketKey.sent result.seal ≡ [] };
+    fn next_keys(&mut self) -> Option<PacketKeys<S, O>>
+        ensures { (keys : _) → result ≡ Some keys → S-PacketKey.sent keys.seal ≡ [] };
 }
 
 /// Packet keys that sealed nothing yet.

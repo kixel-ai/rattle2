@@ -69,7 +69,7 @@ pub fn write<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Ses
     'levels: loop {
         let space = *highest;
         let mut bytes = Vec::new();
-        let keys = session.write(&mut bytes);
+        let keys = session.write(&mut bytes)?;
         if !bytes.is_empty() {
             if let (SpaceId::Initial, Some(hello)) = (space, hello.take()) {
                 if hello.is_none() {
@@ -87,7 +87,9 @@ pub fn write<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Ses
                 return Err(TransportError::new(Code::INTERNAL_ERROR, "TLS gave keys of a level after the last"));
             }
         };
-        ring.install(next, keys, session);
+        if !ring.install(next, keys, session) {
+            return Err(TransportError::new(Code::INTERNAL_ERROR, "TLS has no next packet keys"));
+        }
         *highest = next;
     }
 }

@@ -321,6 +321,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         (&mut self.parts.streams, &mut self.parts.packets.data.pending)
     }
 
+    /// A checked random source can report failure at the end of a step.
+    pub fn random(&self) -> &R {
+        &self.random
+    }
+
     pub fn session(&self) -> &N {
         &self.session
     }
@@ -385,8 +390,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let remote = self.core.route().path.data.remote;
-        'tokens: for _ in 0..self.names.tokens {
-            self.parts.packets.data.pending.new_tokens.push(remote);
+        'tokens: for index in 0..self.names.tokens {
+            self.parts.packets.data.pending.new_tokens.push((remote, index));
         }
     }
 

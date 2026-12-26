@@ -17,16 +17,6 @@ pub enum Tls {
     Foreign { session: Handle, side: Side },
 }
 
-impl Tls {
-    /// Whether several paths may share its keys. Ask only if there may be some.
-    pub fn multipath(&self) -> bool {
-        match self {
-            Tls::Toy(_) => true,
-            Tls::Foreign { session, .. } => kuic_provider::multipath(session.id()),
-        }
-    }
-}
-
 fn toy_keys(both: (u64, u64), toy: &Toy) -> PacketKeys<Seal, Opener>
     ensures { result.seal.sent ≡ [] }
 {
@@ -62,22 +52,30 @@ fn level(space: SpaceId) -> u8 {
 }
 
 impl NextKeys<Seal, Opener> for Tls {
-    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
-        match self {
+    fn next_keys(&mut self) -> Option<PacketKeys<Seal, Opener>> {
+        Some(match self {
             Tls::Toy(toy) => toy_keys(toy.next(), toy),
             Tls::Foreign { session, .. } => foreign_keys(kuic_provider::next_keys(session.id())),
-        }
+        })
     }
 }
 
 impl Session<Mask, Seal, Opener> for Tls {
-    ghost is_right = { λ tls dst_cid packet. specs.is_right tls dst_cid packet };
+    ghost is_right = { λ tls dst_cid packet answer. answer ≡ specs.is_right tls dst_cid packet };
 
-    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> LevelKeys<Mask, Seal, Opener> {
+    /// Whether several paths may share its keys. Ask only if there may be some.
+    fn multipath(&self) -> bool {
         match self {
+            Tls::Toy(_) => true,
+            Tls::Foreign { session, .. } => kuic_provider::multipath(session.id()),
+        }
+    }
+
+    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> Option<LevelKeys<Mask, Seal, Opener>> {
+        Some(match self {
             Tls::Toy(toy) => toy_level(toy.initial(dst_cid.as_slice()), toy),
             Tls::Foreign { session, .. } => foreign_level(kuic_provider::initial_keys(session.id(), dst_cid.as_slice(), side == Side::Server)),
-        }
+        })
     }
 
     fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError> {
@@ -99,19 +97,19 @@ impl Session<Mask, Seal, Opener> for Tls {
         }
     }
 
-    fn write(&mut self, out: &mut Vec<u8>) -> Option<LevelKeys<Mask, Seal, Opener>> {
-        match self {
+    fn write(&mut self, out: &mut Vec<u8>) -> Result<Option<LevelKeys<Mask, Seal, Opener>>, TransportError> {
+        Ok(match self {
             Tls::Toy(toy) => {
                 let (bytes, keys) = toy.write();
                 out.extend_from_slice(&bytes);
-                Some(toy_level(keys?, toy))
+                match keys { Some(it) => Some(toy_level(it, toy)), None => None }
             }
             Tls::Foreign { session, .. } => {
                 let (bytes, keys) = kuic_provider::write(session.id());
                 out.extend_from_slice(&bytes);
-                Some(foreign_level(keys?))
+                match keys { Some(it) => Some(foreign_level(it)), None => None }
             }
-        }
+        })
     }
 
     fn is_handshaking(&self) -> bool {

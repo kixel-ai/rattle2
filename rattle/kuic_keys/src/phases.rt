@@ -200,30 +200,32 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
     }
 
     /// The next key phase starts. Its key sealed nothing yet. `end` is the packet of the peer that started it, or none if we did.
-    fn advance<N: NextKeys<S, O>>(&mut self, end: Option<EndPacket>, session: &mut N)
-        ensures { specs.Advanced self.old self.new }
-        ensures kept { self.new.kept ≡ Some (specs.kept self.old.level.opener end (specs.some end)) }
+    fn advance<N: NextKeys<S, O>>(&mut self, end: Option<EndPacket>, session: &mut N) -> bool
+        ensures { result ≡ true → specs.Advanced self.old self.new }
+        ensures same { result ≡ false → self.new ≡ self.old }
+        ensures kept { result ≡ true → self.new.kept ≡ Some (specs.kept self.old.level.opener end (specs.some end)) }
     {
-        let next = std::mem::replace(&mut self.next, Pair::new(session.next_keys()));
+        let Some(keys) = session.next_keys() else { return false };
+        let next = std::mem::replace(&mut self.next, Pair::new(keys));
         self.firsts.clear();
         self.answered = None;
         let open = self.level.update(next);
         self.prev = Some(Prev { open, end, update_unacked: end.is_some() });
         self.phase = !self.phase;
         self.update_at = MARGIN;
+        true
     }
 
     /// Starts the next key phase, if we may.
     pub fn update<N: NextKeys<S, O>>(&mut self, session: &mut N) -> bool
-        ensures { result ≡ specs.may_update self.old }
+        ensures { result ≡ true → specs.may_update self.old ≡ true }
         ensures updated { result ≡ true → specs.Advanced self.old self.new }
         ensures same { result ≡ false → self.new ≡ self.old }
     {
         if !self.may_update() {
             return false;
         }
-        self.advance(None, session);
-        true
+        self.advance(None, session)
     }
 
     /// Opens a packet in place, and follows the peer into the next key phase if this is the first packet of that.
@@ -265,7 +267,7 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
             if is_early || is_old {
                 return Err(Refused::KeyUpdate);
             }
-            self.advance(Some(end), session);
+            if !self.advance(Some(end), session) { return Err(Refused::KeyUpdate); }
         } else if is_current {
             if let Some(prev) = &mut self.prev {
                 if prev.end.is_none() {
@@ -302,9 +304,9 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
         ensures inside { elim result [ Some it ↦ header_len + it.1 ≤ length packet.new | None ↦ ⊤ ] }
         ensures opened {
             elim result [
-                Some (true, len) ↦ O-OpenKey.opens self.now.next arrival.now.path.field-0 number header_len packet.old ≡ Some len
+                Some (true, len) ↦ O-OpenKey.opens self.now.next arrival.now.path.field-0 number header_len packet.old (Some len)
                 | Some (false, len) ↦
-                  elim self.now.kept [ Some it ↦ O-OpenKey.opens it.opener arrival.now.path.field-0 number header_len packet.old ≡ Some len | None ↦ ⊥ ]
+                  elim self.now.kept [ Some it ↦ O-OpenKey.opens it.opener arrival.now.path.field-0 number header_len packet.old (Some len) | None ↦ ⊥ ]
                 | None ↦ specs.FailsPhase (specs.tries O-OpenKey.opens arrival.now.path.field-0 number header_len packet.old) self.now (not self.now.bit)
             ]
         }

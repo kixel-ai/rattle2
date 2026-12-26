@@ -1,35 +1,91 @@
-//! Who is behind each number that a name leads to: an attempt, or a connection that began.
+//! Who is behind each number that a name leads to: an attempt, a connection that began, or another path of one.
 //!
-//! Every number that [`Routes`] knows is one or the other, and there is none else. So its tables are bounded by the limit of the attempts, and
-//! by how many connections the caller let in.
+//! Every number that [`Routes`] knows is one of these, and there is none else. So its tables are bounded by the limit of the attempts, and
+//! by how many connections the caller let in, each with [`MAX_PATHS`] at most.
+//!
+//! A connection's own number is that of its path 0. Each other path is an owner of its own, so that it has as many names as path 0, and a
+//! name leads to its path at once.
 
 use crate::attempts::{Attempts, Charged, Limits};
 use crate::routes::Routes;
 use moq_dial::names::Seeds;
 use std::collections::HashMap;
 
+/// The most paths that a connection has beside path 0, which is what its `max_paths` allows once path 0 is gone.
+pub const MAX_PATHS: usize = 255;
+
 /// How many entries each table has.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Sizes {
     pub attempts: usize,
     pub connections: usize,
-    /// Both.
+    /// Those of connections beside path 0.
+    pub paths: usize,
+    /// All three.
     pub owners: usize,
     pub names: usize,
+}
+
+/// A path of a connection beside path 0, and its number as an owner.
+#[derive(Copy, Clone)]
+pub(crate) struct Opened {
+    pub path: u32,
+    pub owner: u64,
+}
+
+#[derive(Drop)]
+pub(crate) struct Linked {
+    pub kept: u64,
+    pub paths: Vec<Opened>,
+}
+
+/// Whose path an owner is.
+#[derive(Copy, Clone)]
+pub(crate) struct Side {
+    pub id: u64,
+    pub path: u32,
+    pub kept: u64,
+}
+
+/// The owner that a path is.
+fn side_in(paths: &[Opened], path: u32) -> Option<u64>
+    ensures { result ≡ specs.side_in path paths.now }
+{
+    for it in paths {
+        if it.path == path {
+            return Some(it.owner);
+        }
+    }
+    None
+}
+
+/// Takes an owner off a list.
+fn unlink(paths: &mut Vec<Opened>, owner: u64)
+    ensures { paths.new ≡ specs.unlinked owner paths.old }
+{
+    let mut left = Vec::new();
+    for &it in paths.as_slice() {
+        if it.owner != owner {
+            left.push(it);
+        }
+    }
+    *paths = left;
 }
 
 #[derive(Drop)]
 pub struct Members<T> {
     routes: Routes,
     attempts: Attempts<T>,
-    /// What the caller keeps of each connection. The keys are ours, so they need no seed.
-    connections: HashMap<u64, u64>,
-    ghost valid: { specs.Split routes.owners attempts.attempts connections },
+    /// What the caller keeps of each connection, and its other paths. The keys are ours, so they need no seed.
+    connections: HashMap<u64, Linked>,
+    /// All other paths, by their numbers as owners.
+    paths: HashMap<u64, Side>,
+    ghost valid: { specs.Split routes.owners attempts.attempts connections paths },
 }
 
 impl<T: Drop> Members<T> {
     pub fn new(seeds: Seeds, limits: Limits) -> Members<T> {
-        Members { routes: Routes::new(seeds), attempts: Attempts::new(limits), connections: HashMap::new() }
+        Members { routes: Routes::new(seeds), attempts: Attempts::new(limits), connections: HashMap::new(), paths: HashMap::new() }
     }
 
     /// Starts an attempt. None if there are too many, or all numbers were used.
@@ -45,7 +101,7 @@ impl<T: Drop> Members<T> {
     /// Starts a connection, with what the caller keeps of it. None once all numbers were used.
     pub fn connect(&mut self, kept: u64) -> Option<u64> {
         let id = self.routes.begin()?;
-        self.connections.insert(id, kept);
+        self.connections.insert(id, Linked { kept, paths: Vec::new() });
         Some(id)
     }
 
@@ -54,7 +110,7 @@ impl<T: Drop> Members<T> {
         ensures { self.new.routes ≡ self.old.routes }
     {
         let items = self.attempts.take(id)?;
-        self.connections.insert(id, kept);
+        self.connections.insert(id, Linked { kept, paths: Vec::new() });
         Some(items)
     }
 
@@ -69,10 +125,13 @@ impl<T: Drop> Members<T> {
         true
     }
 
-    /// Ends a connection, to which nothing leads from now on. False if there is none.
+    /// Ends a connection with all its paths, to none of which anything leads from now on. False if there is none.
     pub fn end(&mut self, id: u64) -> bool
-        ensures gone { result ≡ true → (name : _) → specs.at self.new.routes.names name ≢ Some id }
+        ensures gone { result ≡ true → (path : ℕ) → specs.Reaches self.new.routes.names self.new.paths id path → ⊥ }
     {
+        'sides: while let Some(owner) = self.any_side(id) {
+            self.forget(id, owner);
+        }
         if self.connections.remove(&id).is_none() {
             return false;
         }
@@ -80,31 +139,111 @@ impl<T: Drop> Members<T> {
         true
     }
 
-    /// What the caller keeps of a connection. None if there is none.
-    pub fn kept(&self, id: u64) -> Option<u64> {
-        match self.connections.get(&id) {
-            Some(it) => Some(*it),
+    // ---- Paths
+
+    /// Which connection an owner is, and which path of it. An attempt is its own path 0 too.
+    pub fn whose(&self, owner: u64) -> (u64, u32)
+        ensures { result ≡ specs.whose self.now.paths owner }
+    {
+        match self.paths.get(&owner) {
+            Some(it) => (it.id, it.path),
+            None => (owner, 0),
+        }
+    }
+
+    /// The owner that a path of a connection is. None if there is no such connection, or nothing was kept of the path yet.
+    pub fn owner(&self, id: u64, path: u32) -> Option<u64>
+        ensures { result ≡ specs.owner_at self.now.connections id path }
+    {
+        let it = self.connections.get(&id)?;
+        if path == 0 { Some(id) } else { side_in(&it.paths, path) }
+    }
+
+    /// The same, but adds a path that isn't there. None if there is no such connection, or it has [`MAX_PATHS`].
+    pub fn open(&mut self, id: u64, path: u32) -> Option<u64> {
+        if let Some(owner) = self.owner(id, path) {
+            return Some(owner);
+        }
+        let Some(it) = self.connections.get(&id) else { return None };
+        if it.paths.len() >= MAX_PATHS {
+            return None;
+        }
+        let owner = self.routes.begin()?;
+        let Some(it) = self.connections.get_mut(&id) else { unreachable!() };
+        it.paths.push(Opened { path, owner });
+        self.paths.insert(owner, Side { id, path, kept: 0 });
+        Some(owner)
+    }
+
+    /// Ends a path beside path 0, to which nothing leads from now on.
+    pub fn close(&mut self, id: u64, path: u32)
+        ensures gone { path ≢ 0 → specs.Reaches self.new.routes.names self.new.paths id path → ⊥ }
+    {
+        'sides: while let Some(owner) = self.side(id, path) {
+            self.forget(id, owner);
+        }
+    }
+
+    fn side(&self, id: u64, path: u32) -> Option<u64>
+        ensures { result ≡ specs.side_in path (specs.linked (specs.owner_of self.now.connections id)) }
+    {
+        side_in(&self.connections.get(&id)?.paths, path)
+    }
+
+    /// Any of its other paths.
+    fn any_side(&self, id: u64) -> Option<u64>
+        ensures { result ≡ specs.first_side (specs.linked (specs.owner_of self.now.connections id)) }
+    {
+        match self.connections.get(&id)?.paths.first() {
+            Some(it) => Some(it.owner),
             None => None,
         }
     }
 
-    /// Keeps something else of a connection. Nothing happens if there is none.
-    pub fn keep(&mut self, id: u64, kept: u64)
+    /// Ends an owner that is a path of this connection.
+    fn forget(&mut self, id: u64, owner: u64)
+        ensures {
+            specs.linked (specs.owner_of self.new.connections id) ≡ specs.unlinked owner (specs.linked (specs.owner_of self.old.connections id))
+        }
+    {
+        if let Some(it) = self.connections.get_mut(&id) {
+            unlink(&mut it.paths, owner);
+        }
+        if self.paths.remove(&owner).is_some() {
+            self.routes.end(owner);
+        }
+    }
+
+    /// What the caller keeps of a connection's path 0, or of another path. None if the owner is neither.
+    pub fn kept(&self, owner: u64) -> Option<u64> {
+        if let Some(it) = self.connections.get(&owner) {
+            return Some(it.kept);
+        }
+        match self.paths.get(&owner) {
+            Some(it) => Some(it.kept),
+            None => None,
+        }
+    }
+
+    /// Keeps something else of it. Nothing happens if there is none.
+    pub fn keep(&mut self, owner: u64, kept: u64)
         ensures { self.new.routes ≡ self.old.routes }
     {
-        if self.connections.contains_key(&id) {
-            self.connections.insert(id, kept);
+        if let Some(it) = self.connections.get_mut(&owner) {
+            it.kept = kept;
+        } else if let Some(it) = self.paths.get_mut(&owner) {
+            it.kept = kept;
         }
     }
 
     /// How many there are of each, which is all.
     pub fn sizes(&self) -> Sizes
         ensures attempts { result.attempts ≤ self.now.attempts.limits.attempts }
-        ensures owners { result.owners ≡ result.attempts + result.connections }
+        ensures owners { result.owners ≡ result.attempts + result.connections + result.paths }
         ensures names { result.names ≤ 32 * result.owners }
     {
         let routes = self.routes.sizes();
-        Sizes { attempts: self.attempts.len(), connections: self.connections.len(), owners: routes.owners, names: routes.names }
+        Sizes { attempts: self.attempts.len(), connections: self.connections.len(), paths: self.paths.len(), owners: routes.owners, names: routes.names }
     }
 
     // ---- What `Attempts` has
@@ -152,12 +291,31 @@ impl<T: Drop> Members<T> {
         self.routes.lead(id, role, name)
     }
 
-    pub fn count(&self, id: u64, end: u64) -> usize {
-        self.routes.count(id, end)
+    /// How many names an owner has in the roles before this one.
+    pub fn count(&self, owner: u64, end: u64) -> usize {
+        self.routes.count(owner, end)
+    }
+
+    /// The same of a connection with all its paths, or of an attempt.
+    pub fn count_all(&self, id: u64, end: u64) -> usize {
+        let mut count = self.routes.count(id, end);
+        if let Some(it) = self.connections.get(&id) {
+            for side in &it.paths {
+                count = count.saturating_add(self.routes.count(side.owner, end));
+            }
+        }
+        count
     }
 
     pub fn has_name(&self, id: u64, role: u64) -> bool {
         self.routes.name(id, role).is_some()
+    }
+
+    /// Makes all names lead nowhere that an owner has in the roles before this one.
+    pub fn clear(&mut self, owner: u64, end: u64)
+        ensures gone { (role : ℕ) → role < end → specs.first_in role (specs.held_by self.new.routes.owners owner) ≡ None }
+    {
+        self.routes.clear(owner, end);
     }
 
     /// Makes the name lead nowhere that an owner has in this role. False if it has none.

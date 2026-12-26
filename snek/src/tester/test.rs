@@ -414,6 +414,16 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
+        if name == "tools" {
+            // Keep every Rattle file embedded by a crate in this task in its cache key.
+            for path in [
+                "rattle/interpret.sh",
+                "rattle/snek_ledger/src/command.rt",
+                "rattle/snek_runner/src/step.sh",
+            ] {
+                assert!(has(path), "{name} lacks {path}");
+            }
+        }
         // What is bundled in `snek` is part of it.
         if has("snek/**") || has("snek/src/**") {
             let is_named = |file: &str| {

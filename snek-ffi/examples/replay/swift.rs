@@ -201,6 +201,9 @@ impl Language for Swift<'_> {
     fn lend_mut(&self, _: usize, h: &str) -> String {
         format!("(try! {h}.asMut())")
     }
+    fn wrapped(&self, _: &Type, it: String) -> String {
+        format!(".some({it})")
+    }
     fn give(&self, h: &str) -> String {
         if h.starts_with("kept") {
             format!("{}.take()!", h.trim_end_matches('!'))

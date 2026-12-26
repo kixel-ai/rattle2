@@ -61,6 +61,11 @@
         in
         {
           packages = {
+            # `snek` for any repository, which on x86-64 Linux comes with the /usr that Rattle runs on.
+            snek = pkgs.callPackage ./snek/package.nix {
+              version = self.shortRev or self.dirtyShortRev or "unknown";
+              rattle-root = if system == "x86_64-linux" then self.packages.${system}.rattle-root else null;
+            };
             # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
             # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
             pythons = pkgs.linkFarm "pythons" {
@@ -74,7 +79,7 @@
             # The /usr that Rattle's sandboxes show, as Rattle expects an ordinary Linux. The key of each proof has its path, so it
             # has only what steps run, and nothing whose own build takes `curl`, `git` or Cargo: an update of those would make
             # every proof stale. That rules out `buildFHSEnv`, whose builder is in Rust, and which adds `shadow`, and the
-            # full `util-linux`.
+            # full `util-linux`. `snek` has this flake in it, to have Nix build that.
             rattle-root =
               let
                 usr = pkgs.buildEnv {

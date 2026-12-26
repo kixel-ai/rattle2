@@ -27,7 +27,7 @@ fn compare(mir: &str, entries: &[&str], calls: &str, own: &[&str]) {
     let kinds = KINDS.into_iter().enumerate();
     let modules = at_once(kinds.map(|it| move || write(it)).collect());
     let given = json!({ "modules": modules, "answers": answers }).to_string();
-    for (engine, seen) in run::Engine::ALL
+    for (engine, seen) in run::engines()
         .iter()
         .zip(run::everywhere("compare.mjs", &given))
     {

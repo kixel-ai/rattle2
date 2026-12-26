@@ -52,7 +52,7 @@ fn agrees_with_the_interpreter(name: &str) {
         "calls": lines("calls.txt"), "cases": rows.lines().filter(is_ours).count(),
         "uncalled": [], "wrong": 0, "first": [],
     });
-    for (engine, seen) in run::Engine::ALL
+    for (engine, seen) in run::engines()
         .iter()
         .zip(run::everywhere("replay.mjs", &json!(given).to_string()))
     {

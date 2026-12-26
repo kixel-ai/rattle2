@@ -4,6 +4,7 @@ Loads the library that `mir2llvm` made of `cpython_bytes` into this CPython, mak
 its models, and compares the answers. Then it counts references and objects, which no recorded call has."""
 
 import ctypes
+import importlib.machinery
 import importlib.util
 import json
 import sys
@@ -39,7 +40,9 @@ with open(sys.argv[2], encoding="utf-8") as lines:
     for line in lines:
         it = json.loads(line)
         if it["call"] == "init":
-            spec = importlib.util.spec_from_file_location("cpython_bytes", sys.argv[1])
+            # macOS produces a .dylib, whose suffix doesn't select the CPython extension loader.
+            loader = importlib.machinery.ExtensionFileLoader("cpython_bytes", sys.argv[1])
+            spec = importlib.util.spec_from_loader(loader.name, loader)
             extension = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(extension)
             assert (extension is not None) == it["result"]

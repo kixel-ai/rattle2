@@ -72,7 +72,7 @@ impl World {
         ] {
             write(&root.join(path), text.as_bytes()).unwrap();
         }
-        Repo { root }
+        Repo::at(root).unwrap()
     }
 
     fn config(&self) -> Vec<String> {
@@ -335,6 +335,21 @@ fn crates_of_one_name_and_cycles_are_refused() {
     let said = world.refused(&repo);
     assert!(said.starts_with("rattle/bits and "), "{said}");
     fs::remove_dir_all(repo.root.join("rattle/bits")).unwrap();
+    // Nor can the one that `snek` brings be beside that of another repository, which says what to pin instead.
+    let files = [
+        ("rattle/bits/snek.toml", "deps = [\"record\"]"),
+        ("rattle/record/snek.toml", ""),
+    ];
+    let records = world.commit("codecs", &files);
+    let rbsp = external("rbsp", CODECS, &records);
+    let repo = world.ours(&rbsp);
+    let uses = "deps = [\"rbsp\", \"record\"]\n[rs]\nexports = [\"p::f\"]";
+    write(&repo.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    let said = world.refused(&repo);
+    let (_, pin) = said.split_once("at the root:\n").expect("a pin");
+    let pinned = world.ours(&(rbsp + pin));
+    write(&pinned.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    world.resolve(&pinned).unwrap();
 
     let cycle = world.commit("codecs", &[("rattle/bits/snek.toml", "deps = [\"rbsp\"]")]);
     let said = world.refused(&world.ours(&external("rbsp", CODECS, &cycle)));
@@ -347,6 +362,57 @@ fn crates_of_one_name_and_cycles_are_refused() {
     let both = world.commit("codecs", &files);
     let said = world.refused(&world.ours(&external("rbsp", CODECS, &both)));
     assert!(said.contains("`base` is both"), "{said}");
+}
+
+/// So that no repository has to copy `record`, or to pin ours for it.
+#[test]
+fn a_crate_elsewhere_can_use_what_snek_brings() {
+    let world = World::new();
+    let files = [
+        ("snek.toml", ""),
+        ("rattle/rbsp/snek.toml", "deps = [\"record\"]"),
+        ("rattle/rbsp/src/lib.rt", "// rbsp"),
+    ];
+    let codecs = world.commit("codecs", &files);
+    let repo = world.ours(&external("rbsp", CODECS, &codecs));
+    let sources = |manifest: &Manifest| repo.sources().unwrap().of(manifest, "p").unwrap();
+    let stale =
+        |manifest: &Manifest| is_stale(&repo, manifest, &mut repo.sources().unwrap(), "p").unwrap();
+    let file = repo.folder("p/mir").join(SOURCES_FILE);
+    let check = |line: &str| {
+        let (whole, _) = world.resolve(&repo).unwrap();
+        assert_eq!(whole.chain("p").unwrap(), ["record", "external/rbsp", "p"]);
+        let text = sources(&whole);
+        assert!(text.contains(line), "{text}");
+        write(&file, text.as_bytes()).unwrap();
+        // Also on a host that gets nothing of that repository.
+        assert!(!stale(&whole) && !stale(&repo.manifest().unwrap()));
+        // Of another `record`, or of a part of it.
+        let at = text.find("  rattle/record/").unwrap();
+        let other = format!("{}0{}", &text[..at - 1], &text[at..]);
+        let other = if other == text {
+            format!("{}1{}", &text[..at - 1], &text[at..])
+        } else {
+            other
+        };
+        let start = text[..at].rfind('\n').unwrap() + 1;
+        let end = at + text[at..].find('\n').unwrap() + 1;
+        let part = format!("{}{}", &text[..start], &text[end..]);
+        for old in [other, part] {
+            write(&file, old.as_bytes()).unwrap();
+            assert!(stale(&whole) && stale(&repo.manifest().unwrap()));
+        }
+    };
+    check("  rattle/record/src/calls.rt\n");
+
+    // Ours goes first, for both.
+    write(&repo.folder("record/snek.toml"), b"").unwrap();
+    write(&repo.folder("record/src/lib.rt"), b"// ours").unwrap();
+    write(&repo.folder("record/src/more.rt"), b"").unwrap();
+    check(&format!(
+        "{}  rattle/record/src/lib.rt\n",
+        Digest::of(b"// ours")
+    ));
 }
 
 /// Hosts that prove nothing look only at the commits, and get no repository.

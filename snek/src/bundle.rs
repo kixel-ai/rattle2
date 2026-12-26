@@ -100,7 +100,12 @@ pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
     // One that is added may use another.
     let mut users = entries.clone();
     while let Some((folder, user)) = users.pop() {
-        for dep in user.deps.iter().filter(|it| CRATES.contains(&it.as_str())) {
+        for dep in user
+            .deps
+            .iter()
+            .chain(&user.program_deps)
+            .filter(|it| CRATES.contains(&it.as_str()))
+        {
             let found = entries.iter().find(|it| it.0 == *dep);
             let is_other =
                 found.is_some_and(|it| !it.1.is_brought) || root.external.contains_key(dep);

@@ -1,6 +1,5 @@
 deps = [
   "kio",
-  "kuic_ack",
   "kuic_base",
   "kuic_varint",
   "kuic_fields",
@@ -8,7 +7,6 @@ deps = [
   "kuic_packet",
   "kongest",
   "kuic_numbers",
-  "kuic_probe",
   "kuic_resend",
   "kuic_send",
   "kuic_sent",

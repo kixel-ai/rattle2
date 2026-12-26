@@ -21,7 +21,6 @@ deps = [
   "kuic_sent",
   "kuic_settings",
   "kuic_spaces",
-  "kuic_stream_state",
   "kuic_timing",
 ]
 

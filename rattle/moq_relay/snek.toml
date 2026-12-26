@@ -1,13 +1,4 @@
-deps = [
-  "kio",
-  "kuic_fields",
-  "kuic_tokens",
-  "moq_data",
-  "moq_dial",
-  "moq_drain",
-  "moq_handoff",
-  "moq_rotate",
-]
+deps = ["kio", "moq_dial", "moq_drain", "moq_handoff", "moq_rotate"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

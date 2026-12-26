@@ -3954,7 +3954,7 @@ The [shared generator](snek-ffi/src/typescript.rs) writes the declarations and t
 | `moq_json` | 15,788 |
 | `moq_msf` | 33,041 |
 
-`just gc-bench` checks the recorded cases against Rattle's interpreter before timing every fifth case of each function. Each cell below sums those functions’ least times of seven samples in milliseconds for one run on ARM64 Linux with Binaryen 133. The order is Node (V8), Bun (JavaScriptCore), Chromium (V8).
+`just gc-bench` checks the recorded cases against Rattle's interpreter before timing every fifth case of each function. Each cell below sums those functions’ median times in milliseconds for one run on ARM64 Linux with Binaryen 133. The order is Node (V8), Bun (JavaScriptCore), Chromium (V8).
 
 | crate | WasmGC V1 `-O3` | `snek rs` wasm32 `-O3` | Ready to replace `moq/js`? |
 |---|---:|---:|---|

@@ -23,10 +23,6 @@ Implementation:
 - **Verification (proven vs tested):**
   - **Proven:** `#![never_panics]` / `#![total]` and `Encoder` contracts in `rattle/kodecs_rtmp_wire` at 64-bit Rattle MIR via `just mir --upload kodecs_rtmp_wire`. **Tested only:** `mir2rs` translation, deterministic serializer cases, and `just parity kodecs_rtmp_wire` against `moq-dev/kodecs`.
 
-## Waiting
-
-- moq-dev/kodecs: land `kodecs-rtmp`'s chunk timestamp conformance fix (planned in [moq-dev/kodecs#584](https://github.com/moq-dev/kodecs/pull/584) as `quest/m1/rtmp-chunk-timestamp-conformance.md`) first so `kodecs.parsers` and `parity/kodecs` update in lockstep with `rattle/kodecs_rtmp_wire`; check commits on `kodecs-rtmp/src/chunk_io/serializer.rs` in `moq-dev/kodecs`.
-
 ## Closes
 
 - [#381](https://github.com/kixel-ai/rattle2/issues/381)

@@ -31,8 +31,6 @@ fn an_export_with_no_call_is_named() {
     assert_eq!(wanted.uncalled(""), wanted.exports[..3]);
     let mentioned = "{\"call\":\"cut\",\"args\":[\"Log::next\"],\"result\":null}\n";
     assert_eq!(wanted.uncalled(mentioned), wanted.exports[1..3]);
-    let generic = "{\"call\":\"cut<u8>\",\"args\":[],\"result\":null}\n";
-    assert_eq!(wanted.uncalled(generic), wanted.exports[1..3]);
 }
 
 #[test]

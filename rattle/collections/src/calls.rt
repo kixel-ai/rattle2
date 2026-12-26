@@ -1,4 +1,4 @@
-//! The calls in `mir/calls.txt`, which the tests of `mir2js` make again.
+//! The calls that the interpreter records in `mir/calls.txt`.
 
 use crate::maps::{Names, Numbers, Pairs};
 use crate::shared::{owners, swapped};

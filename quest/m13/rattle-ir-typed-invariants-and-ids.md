@@ -9,7 +9,7 @@ Non-goals: rewriting `rattle/mirtext/src/print.rt`'s wire format (would churn ev
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Gate this `rattle-ir` IR/AST refactor on [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md) so it honors the `m9/graduate` `mir2rs` freeze and never updates `mir2rs`'s doomed monomorphizer twice (while the three live `rattle-ir` bugs `parse::vector`, `flow::operands`, and `types::in_rattle` land immediately in [`mir2rs-mirtext-and-rattle-ir-soundness.md`](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md)) (rejected: churning `mir2rs` callers mid-graduation).
+- ✅ Gate this `rattle-ir` IR/AST refactor on [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md) so it honors the `m9/graduate` `mir2rs` freeze and never updates `mir2rs`'s doomed monomorphizer twice (while the three live `rattle-ir` bugs `parse::vector`, `flow::operands`, and `types::in_rattle` landed in [PR #373](https://github.com/kixel-ai/rattle2/pull/373)) (rejected: churning `mir2rs` callers mid-graduation).
 - ✅ Replace all `*const` AST maps (`Scope`, `Flow`, `marks`) with dense typed node IDs (`StmtId`, `OperandId`, `CalleeId`, `OpenedId`) plus branded `LocalId`/`TermId`/`ExitDepth`, make `Intrinsic`/`Bulk`/`Vector::EachLane`/`Mode` structurally typed in `syntax.rs`, and switch `typed/instead.rs` from `format!("{item:?}")` hashing to canonical structural hashing (rejected: keeping pointer-identity keys, untyped operand bags, or `Debug`-coupled hashes; changing `.rpkg.zst` wire format in `print.rt`).
 - ✅ Keep `facts::ADDRESS` intact as a dead-code-eliminated placeholder (rejected: eagerly refusing `Intrinsic::Addr` during emission, which breaks valid `addr` -> `with_addr` MIR).
 
@@ -41,7 +41,6 @@ Implementation:
 
 ## Related
 
-- [Close mir2rs, rattle/mirtext, and rattle-ir soundness and parity gaps](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md) - fixes the three live `rattle-ir` bugs immediately without waiting on `m9/graduate`
 - [Replace string errors with structured compiler diagnostics and multi-error sinks](/quest/m13/compiler-structured-diagnostics.md) - complementary `m13` `rattle-ir` compiler-infrastructure upgrade
 
 ## Hosts

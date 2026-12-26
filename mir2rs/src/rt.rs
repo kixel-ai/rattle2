@@ -207,6 +207,23 @@ macro_rules! exact {
 }
 pub(crate) use exact;
 
+/// Casts a float to an integer that has to hold what is left without the fraction, as in [`must`]. A build that trusts that has
+/// only the instruction.
+macro_rules! float_to_int {
+    ($value:expr, $from:ident, $to:ident) => {{
+        let value: $from = $value;
+        if cfg!(any(debug_assertions, not(target_pointer_width = "64"))) {
+            // Half of the first number past the end is a power of two, so it is exact as a float. Twice that is too, or infinite.
+            let half = ($to::MAX / 2 + 1) as $from;
+            let whole = value.trunc();
+            // No NaN is in any range.
+            $crate::rt::must(whole >= $to::MIN as $from && whole < half * 2.0);
+        }
+        value.to_int_unchecked::<$to>()
+    }};
+}
+pub(crate) use float_to_int;
+
 /// Casts an integer, and stops at the ends of the other type's range.
 macro_rules! saturate {
     ($value:expr, $from:ident, $to:ident) => {{

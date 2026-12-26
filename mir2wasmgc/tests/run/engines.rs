@@ -1,4 +1,4 @@
-//! Runs a script's `main` in each engine, for the tests of `mir2js` and of `mir2wasmgc`.
+//! Runs a script in Node, Bun and headless Chromium.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -29,7 +29,7 @@ impl Engine {
             Engine::Bun => ["bun", "run"],
             Engine::Chromium => return Browser::shared().main(script, arguments),
         };
-        let runner = super::here().join("../mir2js/tests/run/run.mjs");
+        let runner = super::here().join("tests/run/run.mjs");
         let mut it = Command::new(command[0]);
         it.arg(command[1]).arg(runner).arg(script).args(arguments);
         serde_json::from_str(&succeeds(&mut it)).expect("JSON")
@@ -125,7 +125,7 @@ impl Browser {
         BROWSER.get_or_init(|| {
             let mut child = Command::new("node")
                 .arg("--disable-warning=ExperimentalWarning")
-                .arg(super::here().join("../mir2js/tests/run/browser.mjs"))
+                .arg(super::here().join("tests/run/browser.mjs"))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()

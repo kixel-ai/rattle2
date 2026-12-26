@@ -670,8 +670,8 @@ after = ["mir"]
 # Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2wasmgc"
-cargo test -p mir2wasmgc --no-run
-(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 cargo test --no-fail-fast -p mir2wasmgc
+env -u MIR2WASMGC_FAST cargo test -p mir2wasmgc --no-run
+(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 env -u MIR2WASMGC_FAST cargo test --no-fail-fast -p mir2wasmgc
 """
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.

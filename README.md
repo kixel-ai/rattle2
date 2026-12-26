@@ -46,7 +46,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's loss recovery](#quic-recovery): a packet number is accepted at most once, those sent only grow, and the bytes in flight are the sum over the packets that are tracked | **Proven** by Rattle, about its MIR |
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [What a QUIC path sends](#quic-sending) fits the MTU, goes in flight beyond the congestion window only by a name that says why, and is at most 3 times what came from an address that isn't validated | **Proven** by Rattle, about its MIR, for each call. [A script](#quic-sending) reads the datagrams, but nothing compares them with `kuic` yet |
-| [A QUIC connection](#quic-connection) on one path, from the handshake to its close, never panics whatever comes, stays closed once it is, sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. Two of them finish a handshake and deliver their streams over a bad network in [a script](#quic-connection), but nothing compares them with `kuic` yet |
+| [A QUIC connection](#quic-connection) on one path or several, from the handshake to its close, never panics whatever comes, stays closed once it is, and on each path sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. That it does what `kuic` does is **tested**, [as below](#a-connection-for-rust) |
 | [A QUIC endpoint](#an-endpoint-for-rust) gives a datagram to at most one connection, and none that ended, and strangers can't fill its tables | **Proven** by Rattle, about its MIR, [as below](#an-endpoint-for-rust). That it does what moq's own `kuic` and `kuic-sock` do is **tested** |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
@@ -1131,7 +1131,7 @@ Without losses, nearly all of the difference is the stream frames of a packet. `
 
 ## QUIC sending
 
-Two crates make the datagrams of one path, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+Two crates make the datagrams of a path, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
 
 | Crate | Holds | Ports |
 |---|---|---|
@@ -1167,11 +1167,11 @@ if let Some(it) = sent.transmit {
 - What went to the address before counts, and its PATH_CHALLENGE waits until the limit has room for it.
 - An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK. One with handshake data that waits to go again gets none.
 - **A close needs a seal too.** `kuic` seals the closes of a 1-RTT key past the limit of its cipher.
-- `qlog`, several paths and the counters that nothing reads yet aren't ported.
+- `qlog` and the counters that nothing reads yet aren't ported.
 
 ## QUIC receiving
 
-[`kuic_packets_in`](rattle/kuic_packets_in) takes a datagram of one path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
+[`kuic_packets_in`](rattle/kuic_packets_in) takes a datagram of a path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
 
 ```rust
 let (mut datagram, credit) = Datagram::new(&mut bytes);
@@ -1228,27 +1228,28 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 - **A client neither keeps nor answers a packet without keys** that comes from another address than its server's.
 - A CE mark has a packet acknowledged at once only if that asks for an ACK, or two ends would answer each other's ACKs.
 - The number of a server's first packet is taken like all others, so a copy of it isn't read again.
-- `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
+- `qlog` and 0-RTT aren't ported. 0-RTT packets are skipped.
 
 ## QUIC connection
 
-Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for [several paths](quest/m10/kuic-connection.md), and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+Six crates are a connection, from its first datagram to its end, on one path or [several](#several-paths). They port the rest of `connection/mod.rs`, `route.rs` and `multipath.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
 
 | Crate | Holds |
 |---|---|
 | [`kuic_life`](rattle/kuic_life) | When a connection ends, why, and how often it says so |
 | [`kuic_handshake`](rattle/kuic_handshake) | What it asks of TLS, the peer's transport parameters, and the packets that no key protects |
 | [`kuic_route`](rattle/kuic_route) | A path with its connection IDs: how its address is validated, and how it moves |
-| [`kuic_core`](rattle/kuic_core) | The path, the keys and the life together, with what always holds of them |
+| [`kuic_core`](rattle/kuic_core) | The paths, the keys and the life together, with what always holds of them |
+| [`kuic_multipath`](rattle/kuic_multipath) | What only several paths need: how one opens, has the data, and ends |
 | [`kuic_conn`](rattle/kuic_conn) | The connection, with its streams, settings and events |
 
 It does no IO. Its caller gives it datagrams and the time, and asks what to send and when to call again:
 
 ```rust
 let mut it = Connection::new(start, config, session, random, tokens, controllers);
-it.on_datagram(&mut bytes, arrived);
+it.on_datagram(path, &mut bytes, arrived);
 while let Some(sent) = it.transmit(now, 10, &mut out) {
-    socket.send(sent.remote, &out, sent.segment);
+    socket(sent.socket).send(sent.transmit.remote, &out, sent.transmit.segment);
 }
 if is_due(it.next_timeout(), now) {
     it.on_timeout(now);
@@ -1259,10 +1260,10 @@ while let Some(event) = it.next_event() { act(event) }
 | | |
 |---|---|
 | **No panic, overflow or index out of bounds** (`#![never_panics]`) on any datagram, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any TLS session, cipher, congestion controller, and source of tokens and random numbers that do so | **Proven** |
-| **A closed connection stays closed,** for the first reason. No call forgets a number of the peer's that came, so with [`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt) it acts on no packet twice ([`Lasts`](rattle/kuic_core/specs/Calls.antt)) | **Proven** for each call |
-| **Between any two calls** ([`Core`](rattle/kuic_core/src/core.rt)), the timer of loss detection is as RFC 9002 has it, no key sealed a number that the path is still to send, and none of those is in flight | **Proven** as invariants |
-| **All that the path ever sent has a history** ([`history`](rattle/kuic_core/lemmas/Once.antt)): no number was sent twice, and each packet left flight once or is still in it | **Proven** |
-| **Only a packet with a new number, that a key opened, puts off the end of an idle connection,** or makes a closed one answer. The one Retry that a client takes also puts it off ([`Heard`](rattle/kuic_conn/specs/Steps.antt)) | **Proven** for each datagram |
+| **A closed connection stays closed,** for the first reason. No call forgets a number of the peer's that came on any path, also once the path is gone, so with [`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt) it acts on no packet twice ([`Lasts`](rattle/kuic_core/specs/Calls.antt)) | **Proven** for each call |
+| **Between any two calls** ([`Core`](rattle/kuic_core/src/core.rt)), of each path: its timer of loss detection is set whenever a packet may need a probe, no key sealed a number that it is still to send, and none of those is in flight. No two paths have the same number, and no key sealed anything for one that is still to be opened | **Proven** as invariants |
+| **All that a path ever sent has a history** ([`history`](rattle/kuic_core/lemmas/Once.antt)): no number was sent twice, and each packet left flight once or is still in it | **Proven** |
+| **Only a packet with a number that is new on its path, that a key opened, puts off the end of an idle connection,** or makes a closed one answer. The one Retry that a client takes also puts it off ([`Heard`](rattle/kuic_conn/specs/Steps.antt)) | **Proven** for each datagram |
 | **Packets that no key protects** can end the handshake of a client that heard nothing of its server yet, with a Version Negotiation, or start it again, with a Retry. After that they change nothing ([`plain`](rattle/kuic_conn/src/shake.rt), [`Refuses` and `Retries`](rattle/kuic_handshake/specs/Plain.antt)) | **Proven**, up to who sent them, which nobody can tell |
 | **What may end it:** a packet that a key opened ends it only by a fault, or by the peer's own close, and one that is dropped never does ([`Ends`](rattle/kuic_conn/specs/Steps.antt)) | **Proven** |
 | **`next_timeout` is the first of all deadlines,** and `on_timeout` leaves none of the connection's own end due. That the streams name their deadline right isn't stated | **Proven** |
@@ -1280,7 +1281,16 @@ while let Some(event) = it.next_event() { act(event) }
 - **Closing** (section 10.2)**:** it answers only packets that a key opened, and starts to drain by the peer's close or its stateless reset. Either way it's over after three probe timeouts at most, and that deadline never moves. The peer's idle timeout doesn't shorten it. If the caller says that nothing reaches the peer, a handshake is over at once, and a connection goes on.
 - **At the integrity limit of its keys** it closes with AEAD_LIMIT_REACHED (RFC 9001, section 6.6).
 
-Several paths, 0-RTT and `qlog` aren't ported.
+0-RTT and `qlog` aren't ported.
+
+### Several paths
+
+If both ends allow it with `max_paths`, a client opens more paths ([RFC 10069](https://www.rfc-editor.org/rfc/rfc10069)), each with IDs, packet numbers, a controller and timers of its own. One path at a time has the connection's data: the best that answers, is validated, and that neither end calls a backup. The others show that they are alive. A path that goes silent hands on what it has in flight, and one that stays so for the idle timeout is abandoned, unless none can take over.
+
+- **[`Core`](rattle/kuic_core/src/core.rt) has one path in use,** and the others in a list. So all that is said of a path above is said once, of the one in use, and holds of the others as they were left. A connection with one path has an empty list, and nothing of [`kuic_multipath`](rattle/kuic_multipath) runs.
+- **A path that the peer opens** is only there once a key opened its first packet. That is tried on a copy, so a forged one leaves no state and takes no random number.
+- **A path's number is spent once** ([`Ledger`](rattle/kuic_core/src/ledger.rt)), so the nonces of a path that is gone never come again. **Proven.**
+- **Which path has the data, and that another takes over,** is **tested** alone, [as below](#a-connection-for-rust), and no contract says it.
 
 ### A connection for Rust
 
@@ -1291,8 +1301,9 @@ let mut it = Connection::new(start, &config, session, random, tokens)?;
 it.receive(&mut bytes, arrived);
 while let Some(event) = it.next_event() { act(event) }      // Give it IDs, route to them, keep a token.
 while let Some(wake) = it.next_wake() { call_again(wake) }  // What "waits" gave nothing before.
+while let Some(change) = it.next_change() { note(change) }  // With several paths, which one came or went.
 while let Some(sent) = it.transmit(now, 10, &mut out) {
-    socket.send(sent.remote, &out, sent.segment);
+    socket(sent.socket).send(sent.remote, &out, sent.segment);
 }
 if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
 ```
@@ -1300,14 +1311,15 @@ if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
 - **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted, and a number that names no key opens and seals nothing. The connection ends each entry once it needs it no more.
 - **[`kuic_crypto`](rattle/kuic_crypto)** has those as the types that the crates above are generic over, beside [toys](rattle/kuic_crypto/src/toy.rt) that hide nothing. Only `Connection::insecure` takes the toys.
 - **The controller** is one of BBR3, KBR and CUBIC, each [`kongest`'s](#inside-moq), or a fixed window for tests.
-- `time_threshold` and the number of paths can't be set, and an endpoint knows by itself when its TLS has the handshake's data.
+- **`max_paths`** allows several paths, if the peer does too. Then each datagram comes with the path that its ID was given for, and leaves by the socket that `open_path` named. A TLS session has to say that its keys take the path into the nonce (`Session::multipath`), or it is refused, as packets of two paths have the same numbers. With None there is only path 0.
+- `time_threshold` can't be set, and an endpoint knows by itself when its TLS has the handshake's data.
 
 | | |
 |---|---|
 | **No panic, overflow or index out of bounds,** whatever Rust calls and a peer sends, and each call ends | **Proven,** as for [the connection](#quic-connection), up to `mir2rs` and the table |
 | The Rust answers as Rattle's interpreter and as `kuic` itself | **Tested** on [recorded scripts](rattle/kuic_connection/mir/cases.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
-| **It is in lockstep with `kuic`:** the same datagrams, timers, events, wakes, errors and counters, byte for byte | **Tested** by `just parity kuic_connection` on random scripts of two endpoints. Half of them go over the scripts' own network, and half over [`kuic`'s simulator](parity/kuic_connection/kuic/links.rs), with a queue, CE marks, losses, copies, jitter and MTUs. About 7 in 100 stop early, [as below](#how-the-two-are-compared) |
-| **The handshake ends and every byte arrives,** in both directions, and both close | **Tested** by [`klaw`](generated/kuic_connection/tests/endpoints/model.rs) on each of 405,058 schedules in which the network loses, repeats or delays up to 3 of the first 20 datagrams. It finds the planted mistake that what a timeout sends is lost |
+| **It is in lockstep with `kuic`:** the same datagrams, timers, events, wakes, errors and counters, byte for byte | **Tested** by `just parity kuic_connection` on random scripts of two endpoints. Half of them go over the scripts' own network, and half over [`kuic`'s simulator](parity/kuic_connection/kuic/links.rs), with a queue, CE marks, losses, copies, jitter and MTUs. In half of them the ends allow several paths, which open, move, become a backup, fail and are abandoned, each on a link of its own. About 8 in 100 stop early, [as below](#how-the-two-are-compared) |
+| **The handshake ends and every byte arrives,** in both directions, and both close | **Tested** by [`klaw`](generated/kuic_connection/tests/endpoints/model.rs) on each of 405,058 schedules in which the network loses, repeats or delays up to 3 of the first 20 datagrams, and on each of 214,280 in which one of two paths dies as well, with up to 2 of the first 32 datagrams harmed beside. It finds the planted mistake that what a timeout sends is lost, in both |
 | It works with TLS 1.3 by `rustls`: a handshake, 300 kB each way over three key phases, a close, and a certificate that nobody trusts. No key is left in the table | **Tested** [once](generated/kuic_connection/tests/endpoints/tls.rs), on 64-bit hosts |
 
 **The model found [a deadlock of `kuic`](https://github.com/moq-dev/moq/issues/13902),** which the port had too, and which no lockstep can see. If a ServerHello was lost and Handshake packets, which the client can't read without it, fill the window, it was never sent again. In ours a probe of the handshake has room for it.
@@ -1324,6 +1336,9 @@ It has no benchmark yet, so we don't know how fast it is beside `kuic`.
 - **A stateless reset has it drain** (RFC 9000, section 10.3.1), and a close in a Handshake packet is answered even if our side of the handshake ended.
 - **A server ignores a Retry,** where `kuic` closed. One that a client drops doesn't put off the handshake's timeout, and one that it takes counts as no ACK of what went before.
 - **We start a key phase only as RFC 9001, section 6.1, allows,** also if the application asks.
+- **An ACK on any path lets the keys change,** if the packet is of this phase.
+- **Nobody is woken for nothing:** not who waits for the end as the connection comes to allow several paths, and nobody by a HANDSHAKE_DONE that comes again.
+- **The marks of an ACK count before its path takes the data back,** so we ask for no other ACKs by a window that is about to shrink.
 - **The timer of loss detection** runs for what a server sent in 1-RTT as soon as the handshake ends. A datagram from another address doesn't touch it, and what validates an address sets it at once.
 
 ### How the two are compared
@@ -1388,7 +1403,7 @@ while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 - **No ID of ours is one that another client's first packets go to.** `kuic` may give out such an ID if its IDs are short, since after a Retry a client's packets go to an ID that it made up, and those would then reach the wrong connection. The comparison patches it.
 - **A queue refuses an item that costs nothing,** since it could hold any number of them. `kuic-sock` takes it.
 
-It has one path, as the connection does, no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
+A connection has one path here, and is refused if its `max_paths` allows several, [until the endpoint has them too](quest/m10/kuic-endpoint-multipath.md). There is no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
 
 ## QMux
 

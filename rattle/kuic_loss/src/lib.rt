@@ -15,4 +15,5 @@ pub mod timeout;
 pub use ack::{Heard, Received, check_ack_frequency, on_ack};
 pub use detect::Shared;
 pub use timeout::{discard, end_handshake, on_sent, on_timeout};
-pub use timer::{Context, arm, probe_timeout};
+pub use timeout::Expiry;
+pub use timer::{Context, Role, arm, probe_timeout};

@@ -25,10 +25,6 @@ Decided 2026-12-25: ✅ keep `#![never_panics]`/`#![total]` on `rattle/kuic_prov
   - **Tested only:** `stand-ins/src/{provider.rs,codec.rs}` parity tests (including missing/ended ID behavior, panicking callback abort test via subprocess, and zero-allocation `write_hex` oversized-input test).
   - Run `just ci` on x86-64 Linux.
 
-## Related
-
-- [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - calls `kuic_provider`
-
 ## Hosts
 
 - linux - `rattle/kuic_provider` proofs run on x86-64 Linux

@@ -3,10 +3,10 @@
 use crate::cause::Cause;
 use crate::connection::{Connection, Peer};
 use kio::clock::Instant;
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::{Code, FrameType, Stream, TransportError, kind};
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 use qmux_order::Wake;
 use qmux_streams::{Limits, MAX_STREAMS};
 use qmux_wire::{Frame, MAX_FRAME_SIZE, Params, Version, agree, encoding_error, negotiate_idle, next_frame, params};

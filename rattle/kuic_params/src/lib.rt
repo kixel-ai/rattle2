@@ -15,8 +15,8 @@ pub use params::{Reserved, TransportParameters};
 pub use slot::COUNT;
 pub use value::{AddressDiscovery, PreferredAddress};
 
-use kuic_base::coding::UnexpectedEnd;
 use kuic_frame::{Code, TransportError};
+use kuic_varint::coding::UnexpectedEnd;
 
 /// Why parameters can't be read.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]

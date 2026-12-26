@@ -24,8 +24,9 @@ impl SliceRef {
         self.len
     }
 
+    /// Which slab it is a part of.
     #[total]
-    pub(crate) fn slab(&self) -> u32 {
+    pub fn slab(&self) -> u32 {
         self.slab
     }
 
@@ -215,13 +216,15 @@ impl StreamSlab {
         self.in_use
     }
 
+    /// How many slabs there are, with readers or not.
     #[total]
-    pub(crate) fn slabs(&self) -> usize {
+    pub fn slabs(&self) -> usize {
         self.slabs.len()
     }
 
+    /// How many slabs may have readers from now on. Those that do stay.
     #[total]
-    pub(crate) fn set_limit(&mut self, limit: u32)
+    pub fn set_limit(&mut self, limit: u32)
         ensures { self.new.slabs ≡ self.old.slabs }
     {
         self.limit = limit;

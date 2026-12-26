@@ -1,5 +1,5 @@
 //! What the port's slabs take for the bytes of a stream, so that `kuic` counts them too. It follows the offsets alone, and is
-//! written apart from `rattle/slab`, whose own count it checks.
+//! written apart from `rattle/slab_store`, whose own count it checks.
 
 use std::collections::VecDeque;
 

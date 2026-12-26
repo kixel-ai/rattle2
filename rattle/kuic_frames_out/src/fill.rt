@@ -5,7 +5,6 @@ use kongest::Controller;
 use kuic_fields::PathId;
 use kuic_frame::StreamMeta;
 use kuic_frame::kind;
-use kuic_base::coding::write_var;
 use kuic_numbers::Arrivals;
 use kuic_packet::SpaceId;
 use kuic_paths::Path;
@@ -17,6 +16,7 @@ use kuic_stream_state::StreamsState;
 use kuic_timing::ack_frequency::{Limits, Request};
 use kuic_timing::AckFrequencyState;
 use kuic_timing::stats::FrameStats;
+use kuic_varint::coding::write_var;
 use std::net::IpAddr;
 use std::time::Duration;
 

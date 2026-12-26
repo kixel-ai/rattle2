@@ -1,6 +1,7 @@
 deps = [
   "kio",
   "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "kuic_resend",

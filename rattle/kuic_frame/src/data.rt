@@ -2,9 +2,9 @@
 
 use crate::kind::{self, put};
 use kuic_ack::timestamps::size;
-use kuic_base::coding::{Reader, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Error, Field, StreamId, take_rest};
+use kuic_varint::coding::{Reader, write_var};
+use kuic_varint::varint::VarInt;
 
 /// Bytes of a stream.
 #[derive(Copy, Clone)]

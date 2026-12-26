@@ -5,9 +5,9 @@
 
 use crate::arriving::Arriving;
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_frame::TransportError;
 use kuic_settings::{Bucket, Rate};
+use kuic_varint::varint::VarInt;
 use qmux_half::{Arrival, Inbox, Incoming, Inlet};
 
 #[derive(Drop)]

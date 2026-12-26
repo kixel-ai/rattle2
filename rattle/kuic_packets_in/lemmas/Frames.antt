@@ -1,6 +1,6 @@
 -- Table 3 of RFC 9000 as the frames have it.
 from Prim.Native.Nat use ℕ
-from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint, varint
 from Rattle.kuic_frame.specs use Reads
 from Rattle.kuic_frame.types use Application, Connection, frame-Frame as Frame
 from Rattle.kuic_packets_in.specs.Frames use in_handshake, says

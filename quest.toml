@@ -684,6 +684,8 @@ paths = [
   "rattle/boundary/snek.toml",
   "rattle/h264_mc_spike/mir/**",
   "rattle/h264_mc_spike/snek.toml",
+  "rattle/kuic_base/mir/**",
+  "rattle/kuic_base/snek.toml",
   "rattle/collections/mir/**",
   "rattle/collections/snek.toml",
   "rattle/comb/mir/**",

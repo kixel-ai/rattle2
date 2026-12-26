@@ -5,7 +5,6 @@
 
 use crate::node::{SERVER, reset};
 use crate::toys::{Mask, Opener, Seal, check, tag};
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, PathId, ResetToken, Side};
 use kuic_frame::{Code, TransportError};
 use kuic_handshake::Session;
@@ -13,6 +12,7 @@ use kuic_keys::{LevelKeys, Limits, NextKeys, PacketKeys};
 use kuic_packet::{Sent, SpaceId};
 use kuic_params::{AddressDiscovery, Order, TransportParameters};
 use kuic_settings::Config;
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
 
 /// How many bytes each message has: a client's first, a server's two, and a client's last.

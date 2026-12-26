@@ -1,0 +1,6 @@
+deps = []
+
+# What it is a port of.
+[oracle.files."moq.quic-base"]
+"rs/kuic/src/coding.rs" = "a08ff6f3a916a2328e761407a54c56a399057415"
+"rs/kuic/src/varint.rs" = "d169ee2b2673416956e6c42e38d022835f732ca1"

@@ -10,7 +10,7 @@ from Rattle.kuic_ack.specs.Lemmas.Blocks use
 from Rattle.kuic_fields.specs.Lemmas.Lists use split_is
 from Rattle.kuic_base.specs.Lemmas.Ranges use all_split, all_weaken
 from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
-from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint, varint
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, length-append, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌

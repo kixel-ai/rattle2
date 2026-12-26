@@ -1,9 +1,9 @@
 -- How many slabs have readers, after one of them changed. No goal is cited here.
 
 from Prim.Native.Nat use suc, zero
-from Rattle.slab.crate.proofs.Lending use Changed
-from Rattle.slab.specs use Accounts, in_use, readers_of
-from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.slab_store.specs.Lemmas.Lending use Changed
+from Rattle.slab_store.specs use Accounts, in_use, readers_of
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, eqb, length, refl, ℕ, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
 from native.List use get_elem?, length-append, length-set, set

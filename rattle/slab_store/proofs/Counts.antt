@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Counts ⦃this_target : ThisTarget⦄ where
 
-from Rattle.slab.crate.needs use
+from Rattle.slab_store.crate.needs use
     store-impl-StreamSlab-extend-invariant_of-self-then-published-len-goal,
     store-impl-StreamSlab-extend-invariant_of-self-2-goal,
     store-impl-StreamSlab-slice-invariant_of-self-then-readers-eq0-goal,
@@ -22,10 +22,10 @@ from Rattle.slab.crate.needs use
     store-impl-StreamSlab-empty-invariant_of-self-else-zeros-goal,
     store-impl-StreamSlab-empty-invariant_of-self-2-goal,
     store-impl-StreamSlab-vacant-invariant_of-self-2-goal
-from Rattle.slab.crate.proofs.Lending use indexed, lent
-from Rattle.slab.crate.proofs.Readers use Counted, as_many, counted_one, not_all, one, one_more, recounted
-from Rattle.slab.specs use in_use
-from Rattle.slab.types use store-Slab
+from Rattle.slab_store.specs.Lemmas.Lending use indexed, lent
+from Rattle.slab_store.crate.proofs.Readers use Counted, as_many, counted_one, not_all, one, one_more, recounted
+from Rattle.slab_store.specs use in_use
+from Rattle.slab_store.types use store-Slab
 from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, refl, ℕ, [], ◌∷◌, ◌-◌, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌
 from std.Path use ap, subst, sym, ◌∙◌
 

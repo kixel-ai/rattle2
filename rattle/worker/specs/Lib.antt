@@ -1,8 +1,8 @@
 pub mod Allows
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, eqb, length, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
-from Rattle.slab.specs use Accounts, Unmoved, content
-from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.slab_store.specs use Accounts, Unmoved, content
+from Rattle.slab_store.types use store-Slab, store-SliceRef, store-StreamSlab
 from Rattle.worker.types use Empty, Heap, Slab, shelf-Block, shelf-Cell, shelf-Place, shelf-Shelf
 from native.List use get_elem?
 

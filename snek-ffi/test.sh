@@ -4,7 +4,7 @@
 # Calls every C function that `snek ffi` writes for `boundary`, `lent`, `moq_wire` and `slab` from C, and every C++ one from C++. It
 # makes each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it runs with
 # AddressSanitizer, but for Go on a Mac. `go` makes the same calls of three of them with the package that `snek ffi --lang go`
-# writes, and also calls `cut`, which is written by hand. It also checks that they call every function.
+# writes. Swift replays moq_wire and slab, and tests handle lifetimes under both sanitizers. Go also calls `cut`, which is written by hand. It also checks that they call every function.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -37,6 +37,8 @@ go() {
 }
 
 jobs=()
+snek-ffi/swift/test.sh "$out" "$snek" "$writer" &
+jobs+=($!)
 all=(go)
 for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
 for it in "${all[@]}"; do

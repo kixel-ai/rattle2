@@ -5,7 +5,7 @@
 //!
 //! - [`collect`] fills an [`ir::Api`] from a crate's package, with the [effects](rattle_ir::mono::effects) of its functions.
 //! - [`abi`] decides each C name and signature, which [`header`] and [`mod@rattle`] then write. [`cpp`] writes C++
-//!   over that, and [`go`] Go.
+//!   over that, [`go`] Go and [`swift`] Swift.
 //! - [`python`] writes an extension that calls the crate's Rust as [`call`] says, with no C between.
 
 #![cfg_attr(
@@ -25,6 +25,7 @@ pub mod name;
 mod package;
 pub mod python;
 pub mod rattle;
+pub mod swift;
 
 pub use mir2rs::MANIFEST;
 pub use package::{Caller, Files, Library, crossing, files, read, read_with, refused};

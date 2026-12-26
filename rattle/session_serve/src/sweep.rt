@@ -181,6 +181,7 @@ impl Publication {
         let Some((from, last)) = self.stale else { return Ok(true) };
         let stale = self.ranges.stale(from, last);
         let mut left = Some(from);
+        let mut has_more = false;
         'runs: while let Some(at) = left {
             if at > last {
                 break;
@@ -208,12 +209,19 @@ impl Publication {
                 _ => to,
             };
             left = to.checked_add(1);
+            // Some of that may have a name, and more behind it none.
+            if let Some((_, named)) = self.account.missing(first, to) {
+                if named < to {
+                    self.holes = hull(self.holes, named + 1, to);
+                    has_more = true;
+                }
+            }
             self.name(first, to, self.why_late(engine, limit))?;
             self.look_behind(engine, to);
         }
         self.stale = None;
         // Naming those may have been all that some gaps waited for.
-        Ok(!self.has_waiting || self.holes.is_none())
+        Ok(!has_more && (!self.has_waiting || self.holes.is_none()))
     }
 
     /// Names a group that is here, with all of its time.

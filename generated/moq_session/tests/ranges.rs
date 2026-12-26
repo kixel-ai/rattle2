@@ -1055,3 +1055,15 @@ fn an_evicted_group_gets_too_old_as_well() {
     ];
     assert_ne!(time_cases(&script), 0);
 }
+
+/// One range heard of a key in the time of a group before another one got that group, which was too old by then. The keys on both
+/// sides of that one have to have a name as well.
+#[test]
+fn a_late_group_is_named_around_what_has_a_name() {
+    for script in [
+        &[0, 28, 22, 31, 231, 0, 8, 0, 17][..],
+        &[18, 22, 46, 255, 212, 0, 174],
+    ] {
+        assert_ne!(time_cases(script), 0, "{script:?}");
+    }
+}

@@ -14,12 +14,12 @@ cut_Bytes_ref cut_after(cut_Bytes_ref bytes, size_t count, snek_status *status) 
 	return bytes;
 }
 
-uintptr_t cut_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status) {
-	(void)node, (void)epoch, (void)is_mut, (void)status;
+void cut_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, cut_hold_room *held) {
+	(void)node, (void)epoch, (void)is_mut, (void)status, (void)held;
 	abort();
 }
 
-void cut_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held) {
+void cut_release(const void *node, uint64_t epoch, bool is_mut, cut_hold_room *held) {
 	(void)node, (void)epoch, (void)is_mut, (void)held;
 	abort();
 }

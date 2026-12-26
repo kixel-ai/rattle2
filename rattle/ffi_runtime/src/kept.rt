@@ -26,8 +26,8 @@ unsafe impl<T: Sync> Sync for Kept<T> {}
 pub struct Lent<U>(pub(crate) *mut U);
 
 unsafe impl<U> Owns for Lent<U> {
-    ghost Value = { specs.kept.Term U };
-    ghost decode = { λ ends model. specs.kept.read (U-decode ends) model };
+    ghost Value = { specs.kept.Stays U };
+    ghost decode = { λ ends model. specs.kept.stays (U-decode ends) model };
     ghost agrees = { true };
     ghost definition = { specs.kept.lent_definition Self-mir U-name };
 }
@@ -52,7 +52,7 @@ impl<T> Kept<T> {
     #[total]
     pub fn new(spot: Spot<T>, idle: &Idle) -> (Kept<T>, Lent<T>)
         ensures keeps { result.0 ≡ record { atom = idle.now; at = spot.at; value = spot.value } }
-        ensures lends { result.1 ≡ record { atom = idle.now; value = spot.value } }
+        ensures lends { result.1 ≡ record { atom = idle.now; at = spot.at; value = spot.value } }
     {
         let Spot(place) = spot;
         (Kept(place), Lent(place))

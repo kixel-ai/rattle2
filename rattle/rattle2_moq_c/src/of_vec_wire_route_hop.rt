@@ -25,15 +25,13 @@ pub unsafe fn rattle2_moq_Vec_wire_RouteHop_as_ref(c_self: Option<&rattle2_moq_V
     panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
 {
     let Some(c_self) = c_self else { missing() };
-    let own = match call::share(&c_self.handle) {
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_wire_RouteHop_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(|it| it.as_slice());
-    own.end();
     rattle2_moq_Vec_wire_RouteHop_ref { lent }
 }
 

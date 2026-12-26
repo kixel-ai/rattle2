@@ -407,7 +407,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           rewriting 0 refl (sym z.1)
           assigning refl
           addressing_part refl refl z.0.1
-          have [ "part" ] [ "part" ] (along (λ atom. shared T (lasting atom) (right_of m) p) (sym facts.1.0.lower))
+          let value = right_of (right_of m)
+          have [ "part" ] [ "part" ] (second _ ⨾ along (λ atom. shared T (lasting atom) value p) (sym facts.1.0.lower))
           let bounds =
               all_met_above G B.wanted.is_total (f.at_generics S.declarations x).constraints
                 (to_height B ϝ 1 ⊑_refl) met
@@ -423,13 +424,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                     F-FnOnce-unconditional = x.F-FnOnce-unconditional;
                   })
                   (has (calls_partially private_contracts.part-pick-contract) refl) is_partial (tt, bounds))
-                (passing_in (lasting ν) [ right_of m, left_of (right_of (right_of a.models)) ]
+                (passing_in (lasting ν) [ value, left_of (right_of (right_of a.models)) ]
                   [ ptr p, first_value (other_values (other_values a.values)) ])
                 [ "part", "f", "clauses" ] "result" refl
                 (⊑_meet {α = lasting ν} (⊑_child ⊑_static) (⊑_trans ⊑_parent during))
                 (passed_on B t _ suits) (may_call_at B ϝ B.witnesses.level 1)
                 (assoc' _ _ _
-                  ⨾ mono (mono (ref_in (lasting ν) T (right_of m) (ptr p)) itself)
+                  ⨾ mono (mono (ref_in (lasting ν) T value (ptr p)) itself)
                       (observed_mono λ _ it. (tt, it.1, it.2, tt)))
           y ← obtain "result" itself
           have [ "result" ] [ "result", "says" ] (mono (ref_slice_out d (lasting ν) V y picked) itself)

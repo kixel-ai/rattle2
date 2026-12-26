@@ -19,11 +19,15 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [the guide](/rattle/GUIDE.md#native-builds).
   - State clearly what is proven (MIR + syscall allowlist modulo foreign axioms) and what is only tested (foreign `rustls`/`rind`/UDP axioms, interop, performance).
 
+
+Decided 2026-12-26 (maintainer, /quest-run): ✅ split the missing native QUIC prerequisites into [/quest/m16/native-kuic-provider-bridge](/quest/m16/native-kuic-provider-bridge.md) and [/quest/m16/native-quic-stream-session-adapter](/quest/m16/native-quic-stream-session-adapter.md) before attempting this XL assembly. The provider bridge owns Initial HKDF, Retry/token Keeper behavior, provider entry lifetimes, and native QUIC crypto/session ownership. The stream-session adapter owns real QUIC stream/datagram ownership and stock MoQ session negotiation. Rejected: starting the relay with zero Initial keys or stand-in `Session`/`Keeper` behavior, and reusing `native_relay`'s private length/kind framing as stock QUIC wire format.
+
 Parked: parked/m16/native-quic-relay @ c59ce96b3ce60f5f635f40bfd8fe12b70a335352 (https://github.com/kixel-ai/rattle2/pull/429)
 
-## Waiting
+## Required
 
-- Maintainer: Blocked: the claimed Goal cannot be implemented safely from the current APIs. I verified that kuic_endpoint's Rattle MIR hard-wires kuic_provider stand-ins, whose real generated provider returns zero Initial keys and no rustls-backed Session/Keeper. native_ffi/native_crypto exposes only rustls/rind TLS sessions, packet/header keys, and batched UDP, with no audited kuic_provider adapter for Initial HKDF, Retry/token keeper, provider entry lifetimes, or native QUIC connection ownership. The existing native_relay shard also uses its own length/kind framing, so it cannot accept stock MoQ QUIC streams without a separate stream/session adapter. I ran just check native_relay, just mir --upload native_relay, and quest gate just ci successfully. Remaining work is an audited native kuic_provider bridge plus QUIC stream adapter, then stock-client interop and instruction/frame measurements. Recommendation: split those prerequisites into a follow-up quest before attempting this XL assembly.
+- [/quest/m16/native-kuic-provider-bridge](/quest/m16/native-kuic-provider-bridge.md)
+- [/quest/m16/native-quic-stream-session-adapter](/quest/m16/native-quic-stream-session-adapter.md)
 
 ## Related
 

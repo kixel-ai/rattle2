@@ -14,6 +14,7 @@ void *calloc(size_t count, size_t size);
 void *realloc(void *block, size_t size);
 void free(void *block);
 void *memcpy(void *restrict to, const void *restrict from, size_t size);
+int memcmp(const void *first, const void *second, size_t size);
 void *memset(void *block, int byte, size_t size);
 _Noreturn void abort(void);
 
@@ -27,7 +28,10 @@ int posix_memalign(void **block, size_t align, size_t size);
 // What `malloc` aligns to on each target here.
 #define MALLOC_ALIGN 16
 
-static bool is_plain(size_t size, size_t align) { return align <= MALLOC_ALIGN && align <= size; }
+// Whether `malloc` aligns such a block. Some allocators align one only as far as its size is a multiple of, so 24 bytes only to 8.
+static bool is_plain(size_t size, size_t align) {
+  return align <= MALLOC_ALIGN && size != 0 && (size & (align - 1)) == 0;
+}
 
 // Apart from the rest, which so needs no stack.
 __attribute__((noinline, cold)) static void *allocate_aligned(size_t size, size_t align, bool is_zeroed) {
@@ -52,6 +56,11 @@ static void *allocate(size_t size, size_t align, bool is_zeroed) {
 void *mir2llvm_allocate(uint64_t size, uint64_t align) { return allocate(size, align, false); }
 void *mir2llvm_allocate_zeroed(uint64_t size, uint64_t align) { return allocate(size, align, true); }
 
+// Null is fine for no bytes, which C's own `memcmp` doesn't allow.
+int mir2llvm_compare_bytes(const void *first, const void *second, size_t size) {
+  return size == 0 ? 0 : memcmp(first, second, size);
+}
+
 void mir2llvm_deallocate(void *block, uint64_t size, uint64_t align) {
 #ifdef _WIN32
   if (!is_plain(size, align)) {
@@ -65,7 +74,8 @@ void mir2llvm_deallocate(void *block, uint64_t size, uint64_t align) {
 
 // If this gives null the old block is as it was. A block of size 0 is only an address with the alignment, for both sizes here.
 void *mir2llvm_reallocate(void *block, uint64_t size, uint64_t new_size, uint64_t align) {
-  if (size != 0 && new_size <= INT64_MAX && is_plain(size, align) && is_plain(new_size, align)) return realloc(block, new_size);
+  bool fits = new_size <= (uint64_t)INT64_MAX - (align - 1);
+  if (fits && is_plain(size, align) && is_plain(new_size, align)) return realloc(block, new_size);
   void *new_block = new_size == 0 ? (void *)(uintptr_t)align : allocate(new_size, align, false);
   if (new_block == NULL) return NULL;
   if (size != 0 && new_size != 0) memcpy(new_block, block, size < new_size ? size : new_size);

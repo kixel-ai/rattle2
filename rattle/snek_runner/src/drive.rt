@@ -3,6 +3,7 @@
 //! `snek` in Rust keeps the files of the cache. It is asked for them by hash, and whatever it gives is hashed here before a step reads
 //! it. The receipts, which say what a run with some key wrote, are read and written here alone.
 
+use crate::Compiler;
 use crate::entry;
 use crate::entry::hex;
 use crate::job::{Done, How, Job, Shared};
@@ -80,7 +81,13 @@ pub fn listen() -> (Sender<Event>, Receiver<Event>) {
 }
 
 /// Runs all that the schedule wants.
-pub fn run(schedule: &mut Schedule, run: &Run, sender: &Sender<Event>, events: &Receiver<Event>) -> Result<(), String> {
+pub fn run(
+    schedule: &mut Schedule,
+    run: &Run,
+    compiler: &mut Compiler,
+    sender: &Sender<Event>,
+    events: &Receiver<Event>,
+) -> Result<(), String> {
     let mut ended: HashMap<usize, (u8, Vec<Entry>, Vec<u8>)> = HashMap::new();
     let mut busy = 0_usize;
     loop {
@@ -94,6 +101,7 @@ pub fn run(schedule: &mut Schedule, run: &Run, sender: &Sender<Event>, events: &
                     out.send()?;
                 }
                 Order::Run(id) => {
+                    compiler.confirm()?;
                     let mut out = Writer::new(WANT);
                     out.number(id);
                     let digests: Vec<Digest> = inputs(schedule, id)?.into_iter().map(|it| it.digest).collect();

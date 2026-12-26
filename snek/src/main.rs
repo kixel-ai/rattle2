@@ -51,7 +51,7 @@ use older::Older;
 use rattle_ir::pkg::{self, Package};
 use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
-use runner::{Action, Asks, Runner, Verdicts};
+use runner::{Action, Asks, Program, Runner, Verdicts};
 use sandbox::Sandbox;
 use seen::Seen;
 use serde::Serialize;
@@ -400,6 +400,8 @@ struct Host {
     /// The hashes of this checkout's files, for looks.
     seen: Seen,
     sandbox: Sandbox,
+    /// What decides instead of this, if it is there.
+    runner: Option<Program>,
     toolchain: Toolchain,
     logic: Logic,
     tools: Tools,
@@ -431,10 +433,13 @@ impl Host {
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
+        let runner = Program::open(&repo, &store, &sandbox)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
-        let compiler = match policy {
-            Policy::OnlyLook => repo::looked(&compiler, &seen)?,
-            _ => hash(&compiler)?,
+        let compiler = match (&runner, policy) {
+            // It hashes that itself, and refuses to do anything if this isn't what it gets.
+            (Some(_), _) => pins.compiler,
+            (None, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
+            (None, _) => hash(&compiler)?,
         };
         ensure!(
             compiler == pins.compiler,
@@ -459,6 +464,7 @@ impl Host {
             store,
             seen,
             sandbox,
+            runner,
             toolchain,
         })
     }
@@ -661,12 +667,12 @@ impl Host {
         record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
         let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
-        let Some(program) = runner::find()? else {
+        let Some(program) = &self.runner else {
             let printed = drive::run(&mut session, repo, store, sandbox, folders);
             return Ok((session, printed, None));
         };
         let runner = Runner {
-            program: &program,
+            program,
             action,
             repo,
             store,

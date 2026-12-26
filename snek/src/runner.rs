@@ -254,7 +254,7 @@ impl Asks {
 }
 
 /// Where the runner's program is, if `SNEK_RUNNER` names it. Without it, `snek` decides by itself, as on every other kind of host.
-pub fn find() -> Result<Option<PathBuf>> {
+fn find() -> Result<Option<PathBuf>> {
     let Some(it) = std::env::var_os("SNEK_RUNNER").filter(|it| !it.is_empty()) else {
         return Ok(None);
     };
@@ -264,7 +264,75 @@ pub fn find() -> Result<Option<PathBuf>> {
         "SNEK_RUNNER names {}, which isn't there. `snek prove snek_runner` writes it to .tmp/proofs/snek_runner",
         path.display()
     );
-    Ok(Some(std::fs::canonicalize(path)?))
+    Ok(Some(path))
+}
+
+/// A process of the runner, which only has to be told what to do.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        // One that is over already stays so.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The runner's program, as it was when this run started.
+pub struct Program {
+    path: PathBuf,
+    root: PathBuf,
+    host: Message,
+    /// One that hashes the compiler, which takes the longest, while `snek` plans.
+    first: Mutex<Option<Started>>,
+}
+
+impl Program {
+    /// Finds and starts it, if there is one.
+    pub fn open(repo: &Repo, store: &Store, sandbox: &Sandbox) -> Result<Option<Self>> {
+        let Some(found) = find()? else {
+            return Ok(None);
+        };
+        // `snek prove snek_runner` replaces its own program.
+        let path = store.scratch().join("runner");
+        std::fs::copy(&found, &path)
+            .with_context(|| format!("can't copy {}", found.display()))?;
+        let mut host = Message::default();
+        let places = sandbox.places().iter();
+        places.for_each(|it| host.text(it.as_encoded_bytes()));
+        let it = Program {
+            path,
+            root: repo.root.clone(),
+            host,
+            first: Mutex::default(),
+        };
+        let first = it.start()?;
+        it.first
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(first);
+        Ok(Some(it))
+    }
+
+    fn start(&self) -> Result<Started> {
+        let child = Command::new(&self.path)
+            .current_dir(&self.root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn();
+        let mut child = Started(child.with_context(|| format!("can't start {}", self.path.display()))?);
+        write(child.0.stdin.as_mut().context("no stdin")?, &self.host)?;
+        Ok(child)
+    }
+
+    fn take(&self) -> Result<Started> {
+        let first = self
+            .first
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        first.map_or_else(|| self.start(), Ok)
+    }
 }
 
 /// What the runner said of a claim.
@@ -357,7 +425,7 @@ impl Verdicts {
 
 /// All that a run needs beside its plan.
 pub struct Runner<'a> {
-    pub program: &'a Path,
+    pub program: &'a Program,
     pub action: Action,
     pub repo: &'a Repo,
     pub store: &'a Store,
@@ -368,11 +436,14 @@ pub struct Runner<'a> {
 
 type Sender<'a> = &'a Mutex<ChildStdin>;
 
-fn send(to: Sender<'_>, message: &Message) -> Result<()> {
+fn write(to: &mut ChildStdin, message: &Message) -> Result<()> {
     let mut whole = u32::try_from(message.0.len())?.to_le_bytes().to_vec();
     whole.extend(&message.0);
-    let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
     to.write_all(&whole).context("the runner is gone")
+}
+
+fn send(to: Sender<'_>, message: &Message) -> Result<()> {
+    write(&mut to.lock().unwrap_or_else(PoisonError::into_inner), message)
 }
 
 /// The runner's next message with its tag, or an error once it is gone.
@@ -403,20 +474,10 @@ impl Runner<'_> {
         asks: &Asks,
         mut record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Printed, Verdicts)> {
-        let mut child = Command::new(self.program)
-            .arg(self.action.word())
-            .current_dir(&self.repo.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .with_context(|| format!("can't start {}", self.program.display()))?;
-        let done = self.talk(&mut child, session, toolchain, asks, &mut record);
-        if done.is_err() {
-            // It may wait for an answer, or have failed for a reason of its own, which it has printed by then.
-            let _ = child.kill();
-        }
-        let status = child.wait()?;
-        let (told, verdicts) = done?;
+        let mut child = self.program.take()?;
+        // An error drops the child, which may wait for an answer. What it failed for itself, it has printed by then.
+        let (told, verdicts) = self.talk(&mut child.0, session, toolchain, asks, &mut record)?;
+        let status = child.0.wait()?;
         // A wrong plan ends it with 2, and `agree` says which claim that is about.
         ensure!(
             status.success() || verdicts.0.contains(&Verdict::Wrong),
@@ -436,11 +497,7 @@ impl Runner<'_> {
         let plan = session.plan();
         let to = Mutex::new(child.stdin.take().context("no stdin")?);
         let mut from = child.stdout.take().context("no stdout")?;
-        let mut host = Message::default();
-        let places = self.sandbox.places().iter();
-        places.for_each(|it| host.text(it.as_encoded_bytes()));
-        send(&to, &host)?;
-        send(&to, &self.request(session, asks)?)?;
+        send(&to, &self.request(session, toolchain, asks)?)?;
 
         let steps: Vec<_> = plan.steps().collect();
         let trust = match session.policy() {
@@ -481,8 +538,8 @@ impl Runner<'_> {
                 match tag {
                     TOOLCHAIN => {
                         ensure!(
-                            (it.digest()?, it.digest()?) == (toolchain.compiler, toolchain.sandbox),
-                            "the runner has another toolchain than snek"
+                            it.digest()? == toolchain.sandbox,
+                            "the runner has another sandbox than snek"
                         );
                     }
                     LOOK => {
@@ -644,14 +701,21 @@ impl Runner<'_> {
     }
 
     /// The plan, what each step has to be known of besides, and what is asked of it.
-    fn request(&self, session: &Session<'_>, asks: &Asks) -> Result<Message> {
+    fn request(
+        &self,
+        session: &Session<'_>,
+        toolchain: &Toolchain,
+        asks: &Asks,
+    ) -> Result<Message> {
         let plan = session.plan();
         let mut out = Message::default();
+        out.text(self.action.word());
         out.0.push(match session.policy() {
             Policy::Reuse => 0,
             Policy::Afresh => 1,
             Policy::OnlyLook => 2,
         });
+        out.digest(toolchain.compiler);
         out.number(drive::BUDGET);
         out.path(&self.repo.root);
         out.path(self.store.scratch());

@@ -6,14 +6,10 @@ Port `moq-transport`'s namespace announcement/subscription state machines (`PUBL
 
 ## Plan
 
-- Build on `setup-and-requests` with dedicated crates (`ietf_namespaces`, `ietf_publish`) reusing `kixel_route`/`origin_*` prefix rules where applicable.
+- Build on `ietf_setup` and `ietf_requests` with dedicated crates (`ietf_namespaces`, `ietf_publish`) reusing `kixel_route`/`origin_*` prefix rules where applicable.
 - Prove `#![never_panics]`, `#![total]`, bounded pending namespace/publish entries per peer, no duplicate active namespace claims, and `progress` contracts ensuring drained control output leaves no queued state behind.
 - Verify with two-endpoint `klaw` schedules and bidirectional interop against `moq-net`'s IETF driver (debug, release, ASan, Miri).
 - **Trust base:** Rattle proves 64-bit MIR only; `mir2rs` and interop tests are tested only. Run `just mir --upload` and `just ci`.
-
-## Required
-
-- [Port IETF moq-transport setup, requests, and updates](/quest/m11/moq-ietf-session/setup-and-requests.md) - provides the IETF request-ID table and control-stream lifecycle
 
 ## Hosts
 

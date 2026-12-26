@@ -20,6 +20,7 @@ impl End<()> for Endpoint {
             Event::Unsubscribed(it) => Happened::Unsubscribed(it),
             Event::Refused(it, code) => Happened::Refused(it, code),
             Event::Close(code) => Happened::Close(code),
+            Event::GoAway => Happened::Busy,
             Event::Busy => Happened::Busy,
             Event::Idle => Happened::Idle,
         }

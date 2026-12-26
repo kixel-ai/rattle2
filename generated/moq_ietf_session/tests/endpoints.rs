@@ -51,6 +51,7 @@ fn say(event: &Event) -> String {
         Event::Unsubscribed(it) => format!("unsubscribed {}", it.serial()),
         Event::Refused(it, code) => format!("refused {} {code:#x}", it.serial()),
         Event::Close(code) => format!("close {code:#x}"),
+        Event::GoAway => "goaway".into(),
         Event::Busy | Event::Idle => unreachable!("nobody is told of these"),
     }
 }
@@ -259,7 +260,10 @@ impl Alone {
 
     /// Opens a stream with these bytes, and says how many of them it took.
     fn open(&mut self, is_bidi: bool, bytes: &[u8]) -> (Stream, usize) {
-        let stream = self.end.accept(is_bidi).expect("it has room");
+        let stream = self
+            .end
+            .accept(is_bidi)
+            .unwrap_or_else(|| panic!("it has room: {:?}", self.log));
         let taken = self.end.recv(stream, bytes);
         self.turn();
         (stream, taken)
@@ -608,6 +612,23 @@ fn a_connection_has_rules() {
     }
 }
 
+#[test]
+fn a_goaway_is_visible_and_stops_new_requests() {
+    let mut it = Alone::new(endpoint(true));
+    let uri = b"https://b/x";
+    let mut goaway = vec![0xaf, 0, 0, 0x10, (uri.len() + 3) as u8, uri.len() as u8];
+    goaway.extend_from_slice(uri);
+    goaway.extend_from_slice(&[0x81, 0xf4]);
+    it.open(false, &goaway);
+    assert_eq!(it.end.goaway(), Some(("https://b/x", 500)));
+    assert!(it.has("goaway"), "{:?}", it.log);
+    assert!(
+        it.end
+            .subscribe("a", "v", Start::Oldest, None, 0, it.track)
+            .is_none()
+    );
+}
+
 /// The groups that a publisher sent, by the bytes of its streams.
 fn sent(it: &Alone) -> Vec<u8> {
     let groups = it.said.values().filter(|it| matches!(it[0], 0x10 | 0x50));
@@ -691,6 +712,55 @@ fn a_publisher_hears_updates() {
     it.turn();
     assert_eq!(sent(&it), [0, 2, 1]);
     assert_eq!(it.closed(), None);
+}
+
+/// Peer request IDs belong to streams, so a reordered pair is valid while a live duplicate is not.
+#[test]
+fn peer_request_ids_are_stream_owned() {
+    let mut it = Alone::new(Endpoint::with_limits(
+        1 << 16,
+        64,
+        256,
+        false,
+        Limits {
+            streams: 256,
+            groups: 1,
+        },
+    ));
+    assert!(it.end.publish("a", "v", it.track));
+    let first = it.open(true, &asks(2, &[0])).0;
+    let second = it.open(true, &asks(0, &[0])).0;
+    assert_eq!(it.closed(), None, "out-of-order IDs are admitted");
+    assert!(it.said.contains_key(&first.serial()));
+    assert!(it.said.contains_key(&second.serial()));
+
+    let mut duplicate = Alone::new(Endpoint::with_limits(
+        1 << 16,
+        64,
+        256,
+        false,
+        Limits {
+            streams: 256,
+            groups: 1,
+        },
+    ));
+    assert!(duplicate.end.publish("a", "v", duplicate.track));
+    duplicate.open(true, &asks(0, &[0]));
+    duplicate.open(true, &asks(0, &[0]));
+    assert_eq!(
+        duplicate.closed(),
+        Some("0x4"),
+        "a live ID cannot be rebound"
+    );
+}
+
+/// REQUEST_UPDATE must retain the ID of the request stream it updates.
+#[test]
+fn peer_request_updates_keep_their_id() {
+    let mut it = Alone::publisher(1);
+    let stream = it.open(true, &asks(0, &[0])).0;
+    it.tell(stream, &changes(3, &[1, 0x11, 1]));
+    assert_eq!(it.closed(), Some("0x4"));
 }
 
 /// A track may leave out any number of groups, and a subscriber may pause as often as it likes.

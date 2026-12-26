@@ -451,47 +451,50 @@ impl Session {
         let mut r = Decoder::new(after(&stream.inbox, start), VERSION.form());
         let read: Result<GoAway<'_>, DecodeError> = decode(&mut r, VERSION);
         let count = r.position();
-        if let Err(error) = read {
-            return wrong(error);
-        }
+        let (uri, timeout) = match read {
+            Ok(it) => (String::from(it.new_session_uri), it.timeout),
+            Err(error) => return wrong(error),
+        };
         stream.inbox.skip(start.saturating_add(count));
         self.peer_goaway = true;
+        self.peer_goaway_uri = uri;
+        self.peer_goaway_timeout = timeout;
+        self.tell_goaway = true;
         Ok(Heard::More)
     }
 
-    /// Claims a peer request ID for this stream, rejecting reuse while it is active.
+    /// Claims a peer request ID for this stream, rejecting reuse while either stream is active.
     fn claim_peer(&mut self, request: u64, id: Id) -> Result<(), SessionError> {
         if !is_peer(request, self.is_client) {
             return Err(code::INVALID_REQUEST_ID);
         }
-        if self.peer_requests.contains_key(&request) {
-            return Err(code::INVALID_REQUEST_ID);
+        for (_, owned) in self.peer_requests.iter() {
+            if *owned == request {
+                return Err(code::INVALID_REQUEST_ID);
+            }
         }
-        self.peer_requests.insert(request, id);
+        self.peer_requests.insert(id.serial(), request);
         Ok(())
     }
 
-    /// Claims a fresh request ID for a REQUEST_UPDATE. One ID per stream is retained so peer tracking stays bounded.
+    /// Claims the next request ID for this stream. IDs may be interleaved across streams, but
+    /// each stream's request sequence is strictly increasing and no live stream shares an ID.
     fn claim_update(&mut self, request: u64, id: Id) -> Result<(), SessionError> {
         if !is_peer(request, self.is_client) {
             return Err(code::INVALID_REQUEST_ID);
         }
-        if let Some(other) = self.peer_requests.get(&request) {
-            if *other != id {
+        let Some(previous) = self.peer_requests.get(&id.serial()).copied() else {
+            return Err(code::INVALID_REQUEST_ID);
+        };
+        if request <= previous {
+            return Err(code::INVALID_REQUEST_ID);
+        }
+        for (stream, owned) in self.peer_requests.iter() {
+            if *stream != id.serial() && *owned == request {
                 return Err(code::INVALID_REQUEST_ID);
             }
         }
-        let mut old = None;
-        'requests: for (number, stream) in self.peer_requests.iter() {
-            if *stream == id {
-                old = Some(*number);
-                break 'requests;
-            }
-        }
-        if let Some(number) = old {
-            self.peer_requests.remove(&number);
-        }
-        self.peer_requests.insert(request, id);
+        self.peer_requests.insert(id.serial(), request);
         Ok(())
     }
 

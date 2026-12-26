@@ -6,7 +6,7 @@ mod common;
 mod driver;
 
 mod port {
-    pub use moq_ietf_session::{Endpoint, Event, Reader, Step, Stream, Track};
+    pub use moq_ietf_session::{Endpoint, Event, Limits, Reader, Step, Stream, Track};
     pub const VERSION: &str = "moq-transport-23";
     /// It shows that only for tracks with timestamps, which ours lack.
     pub const SAYS_END: bool = false;
@@ -22,6 +22,7 @@ use driver::Outcome;
 use moq_ietf_session::Start;
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError};
+use port::{Endpoint, Event, Limits};
 
 impl driver::Feeds for port::Endpoint {}
 
@@ -170,6 +171,67 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let outcome = until(&mut driver, |it| it.outcome.take()).await;
         assert_eq!((outcome, driver.closed), (Outcome::Unsubscribed, None));
     });
+}
+
+#[test]
+fn goaway_is_visible_over_the_wire() {
+    run(async {
+        let (session, mut driver) = connect(None, false, 256).await;
+        session
+            .goaway(
+                moq_net::goaway::Goaway::redirect("https://next.example/x")
+                    .with_timeout(Some(std::time::Duration::from_millis(500))),
+            )
+            .unwrap();
+        let event = until(&mut driver, |it| it.events.pop_front()).await;
+        assert!(matches!(event, Event::GoAway));
+        assert_eq!(
+            driver.endpoint.goaway(),
+            Some(("https://next.example/x", 500))
+        );
+        let track = driver.endpoint.open_track().unwrap();
+        assert!(
+            driver
+                .endpoint
+                .subscribe("a/b", "video", Start::Oldest, None, 0, track)
+                .is_none()
+        );
+    });
+}
+
+#[test]
+fn bounded_stream_and_request_ids_interoperate_both_ways() {
+    for is_client in [true, false] {
+        run(async {
+            let (origin, _route, track) = published();
+            write_small(&track, 0);
+            let endpoint = Endpoint::with_limits(
+                1 << 16,
+                256,
+                16,
+                is_client,
+                Limits {
+                    streams: 12,
+                    groups: 1,
+                },
+            );
+            let theirs = common::Theirs {
+                publish: Some(&origin),
+                ..common::Theirs::default()
+            };
+            let (_session, mut driver) = link(theirs, is_client, 256, endpoint).await;
+            let sink = driver.endpoint.open_track().unwrap();
+            let stream = driver
+                .endpoint
+                .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+                .unwrap();
+            assert!(driver.endpoint.update(stream, 1, Some(1)));
+            assert!(driver.endpoint.update(stream, 2, Some(2)));
+            assert!(driver.endpoint.update(stream, 3, Some(3)));
+            driver.run();
+            assert_eq!(driver.closed, None);
+        });
+    }
 }
 
 #[test]

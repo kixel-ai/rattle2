@@ -33,6 +33,7 @@ exports = [
   "moq_ietf_session::edge::impl-Endpoint::finish_track",
   "moq_ietf_session::edge::impl-Endpoint::held",
   "moq_ietf_session::edge::impl-Endpoint::is_quiet",
+  "moq_ietf_session::edge::impl-Endpoint::goaway",
   "moq_ietf_session::edge::impl-Endpoint::new",
   "moq_ietf_session::edge::impl-Endpoint::next",
   "moq_ietf_session::edge::impl-Endpoint::open_reader",

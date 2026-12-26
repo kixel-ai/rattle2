@@ -57,6 +57,8 @@ pub enum Action {
     Done(Id, Outcome),
     /// Close the connection.
     Close(u32),
+    /// Tell the application that the peer asked this session to drain.
+    GoAway,
 }
 
 /// What `next` found.
@@ -85,10 +87,15 @@ pub struct Session {
     /// We opened the connection, so our requests have even numbers, and the peer's odd ones.
     pub(crate) is_client: bool,
     pub(crate) requests: Ids,
-    /// Peer request IDs currently represented by a stream. This rejects reuse while bounding storage by stream capacity.
-    pub(crate) peer_requests: BTreeMap<u64, Id>,
+    /// The request ID owned by each peer request stream. The table is bounded by stream capacity.
+    pub(crate) peer_requests: BTreeMap<u64, u64>,
     /// The peer sent GOAWAY and will accept no new requests.
     pub(crate) peer_goaway: bool,
+    /// The redirect URI and timeout from the peer's GOAWAY.
+    pub(crate) peer_goaway_uri: String,
+    pub(crate) peer_goaway_timeout: u64,
+    /// Whether the application has been told about the peer's GOAWAY.
+    pub(crate) tell_goaway: bool,
     /// Our subscriptions by their requests' numbers.
     subscriptions: BTreeMap<u64, Id>,
     pub(crate) aliases: Aliases,
@@ -122,6 +129,9 @@ impl Session {
             requests: Ids::new(is_client),
             peer_requests: BTreeMap::new(),
             peer_goaway: false,
+            peer_goaway_uri: String::new(),
+            peer_goaway_timeout: 0,
+            tell_goaway: false,
             subscriptions: BTreeMap::new(),
             aliases: Aliases::new(strays),
             alias: 0,
@@ -317,6 +327,10 @@ impl Session {
             self.is_closed = true;
             return Next::Do(Action::Close(to_session_code(&error)));
         }
+        if self.tell_goaway {
+            self.tell_goaway = false;
+            return Next::Do(Action::GoAway);
+        }
         match self.streams.next() {
             Due::Tell(id, told) => Next::Do(match told {
                 Told::Open(Opened { is_bidi, priority, order: _ }) => Action::Open { stream: id, is_bidi, priority },
@@ -360,6 +374,9 @@ impl Session {
             requests: _,
             peer_requests: _,
             peer_goaway: _,
+            peer_goaway_uri: _,
+            peer_goaway_timeout: _,
+            tell_goaway: _,
             subscriptions: _,
             aliases: _,
             alias: _,
@@ -403,16 +420,7 @@ impl Session {
 
     /// Forgets a stream that is over.
     fn forget(&mut self, engine: &mut Engine, id: Id) {
-        let mut request = None;
-        'requests: for (number, stream) in self.peer_requests.iter() {
-            if *stream == id {
-                request = Some(*number);
-                break 'requests;
-            }
-        }
-        if let Some(number) = request {
-            self.peer_requests.remove(&number);
-        }
+        self.peer_requests.remove(&id.serial());
         let Some(stream) = self.streams.take(id) else { return };
         self.timers.clear(Alarm::Stream(id));
         self.aliases.leave(id);
@@ -448,6 +456,15 @@ impl Session {
         match &mut self.streams.get_mut(id)?.role {
             Role::Subscription(it) => Some(it),
             _ => None,
+        }
+    }
+
+    /// The peer's last GOAWAY, if one was received.
+    pub fn goaway(&self) -> Option<(&str, u64)> {
+        if self.peer_goaway {
+            Some((self.peer_goaway_uri.as_str(), self.peer_goaway_timeout))
+        } else {
+            None
         }
     }
 

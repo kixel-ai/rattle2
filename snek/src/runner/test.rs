@@ -118,7 +118,7 @@ fn an_honest_plan_is_believed() {
         .drive(session, Action::Status, &asks, &folders, |_| Ok(None));
     let (session, _, verdicts) = done.expect("an answer");
     for (at, aim) in plan.aims().iter().enumerate() {
-        let standing = snek::ledger::standing(&session, aim, None);
+        let standing = snek::ledger::standing(&session, aim, None).expect("a standing");
         assert!(standing.is_good());
         let verdicts = verdicts.as_ref().expect(NEEDS);
         verdicts.agree(&plan, at, &standing).expect("the same");

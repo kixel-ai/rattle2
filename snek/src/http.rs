@@ -1,0 +1,138 @@
+//! Public artifact reads and create-only R2 writes. curl handles TLS, redirects on reads, and SigV4 on writes.
+
+use crate::store::hash;
+use anyhow::{Context, Result, bail, ensure};
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const ENDPOINT: &str = "SNEK_R2_ENDPOINT";
+const BUCKET: &str = "SNEK_R2_BUCKET";
+const ACCESS: &str = "SNEK_R2_ACCESS_KEY_ID";
+const SECRET: &str = "SNEK_R2_SECRET_ACCESS_KEY";
+
+/// No userinfo, queries, fragments, globbing or escapes. The object name is always appended as a path segment.
+pub fn base(url: &str) -> Result<&str> {
+    let url = url.trim_end_matches('/');
+    let plain =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~' | ':' | '/');
+    let valid = url.strip_prefix("https://").is_some_and(|rest| {
+        rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.chars().all(plain)
+    });
+    ensure!(valid, "expected a plain HTTPS base URL");
+    Ok(url)
+}
+
+fn curl() -> Command {
+    let mut cmd = Command::new("curl");
+    // Ignore .curlrc, including any credentials, redirects or tracing it might enable.
+    let protocols = if cfg!(test) { "=https,http" } else { "=https" };
+    cmd.args([
+        "--disable",
+        "--silent",
+        "--show-error",
+        "--proto",
+        protocols,
+    ])
+    .arg("--user-agent")
+    .arg(format!("snek/{}", crate::VERSION))
+    .args(["--write-out", "%{http_code}"]);
+    for var in [ENDPOINT, BUCKET, ACCESS, SECRET] {
+        cmd.env_remove(var);
+    }
+    cmd
+}
+
+fn read(url: &str, to: Option<&Path>) -> Result<u16> {
+    let mut cmd = curl();
+    cmd.arg("--location");
+    if to.is_none() {
+        cmd.arg("--head");
+    }
+    cmd.arg("--output")
+        .arg(to.unwrap_or(Path::new(NULL)))
+        .arg(url);
+    let status = crate::repo::output(&mut cmd)?;
+    Ok(status.trim().parse()?)
+}
+
+const NULL: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+pub fn has(url: &str) -> Result<bool> {
+    match read(url, None)? {
+        200 => Ok(true),
+        404 => Ok(false),
+        status => bail!("HEAD {url} returned HTTP {status}"),
+    }
+}
+
+/// The caller owns the temporary path and checks the digest before publishing anything.
+pub fn get(url: &str, to: &Path) -> Result<()> {
+    let status = read(url, Some(to))?;
+    ensure!(status == 200, "GET {url} returned HTTP {status}");
+    Ok(())
+}
+
+/// Sign only against the endpoint from the environment, never a URL supplied by a checkout or a redirect.
+pub fn put(key: &str, file: &Path) -> Result<()> {
+    let required = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|it| !it.is_empty())
+            .with_context(|| format!("R2 upload needs {name}"))
+    };
+    let endpoint = required(ENDPOINT)?;
+    let endpoint = base(&endpoint).context(ENDPOINT)?;
+    let bucket = required(BUCKET)?;
+    ensure!(
+        bucket
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "invalid {BUCKET}"
+    );
+    let access = required(ACCESS)?;
+    let secret = required(SECRET)?;
+    // Keep credentials out of argv and reject anything that could change curl's config syntax.
+    for (name, value) in [(ACCESS, &access), (SECRET, &secret)] {
+        ensure!(
+            value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=_-".contains(&b)),
+            "invalid {name}"
+        );
+    }
+    let digest = hash(&File::open(file)?)?;
+    let mut child = curl()
+        .args([
+            "--aws-sigv4",
+            "aws:amz:auto:s3",
+            "--config",
+            "-",
+            "--header",
+            "If-None-Match: *",
+        ])
+        .arg("--header")
+        .arg(format!("x-amz-content-sha256: {digest}"))
+        .args(["--output", NULL, "--upload-file"])
+        .arg(file)
+        .arg(format!("{endpoint}/{bucket}/{key}"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("can't start curl for R2 upload")?;
+    let mut input = child.stdin.take().context("curl has no stdin")?;
+    let sent = writeln!(input, "user = \"{access}:{secret}\"");
+    drop(input);
+    let done = child.wait_with_output()?;
+    ensure!(
+        done.status.success(),
+        "curl failed to PUT {key} ({})",
+        done.status
+    );
+    sent?;
+    let status = std::str::from_utf8(&done.stdout)?.parse::<u16>()?;
+    ensure!(status == 200, "PUT {key} returned HTTP {status}");
+    Ok(())
+}

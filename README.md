@@ -5354,12 +5354,15 @@ The interpreter costs the most, so each function that it runs is a step of its o
 `snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root:
 
 ```toml
-repository = "moq-dev/kodecs" # whose releases have the MIR of its programs
+repository = "moq-dev/kodecs" # GitHub Releases when mir_url is absent
+# mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
 # crates_dir = "rattle"       # the folder with the crates, each with a snek.toml of its own
 # skipped = ["old"]           # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
 ```
 
-- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from our releases, and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **Public downloads** use `curl` over HTTPS. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
+- **Publishing** without `mir_url` still uses `gh`. With `mir_url`, `snek upload` checks public availability with HEAD and creates missing keys using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing. To migrate, set `mir_url` locally, run `snek upload --backfill` to copy every committed package, line map and the pinned stdlib from GitHub Releases, then run `snek upload --check` before committing the URL. Backfill verifies the pinned hashes and proves nothing.
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from `mir_url` or our public releases and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for the C functions of `snek ffi`, and `snek-std` and `snek-python` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for C refuse one of the others that isn't.
 - **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/rattle2#llvm` has them.
 - **`snek ffi CRATE --lang python`** also writes the Cargo package with the crate's Rust where no `generated/CRATE` has it, as here. `cargo build` in `.tmp/ffi/CRATE/python` makes the extension.
@@ -5393,7 +5396,7 @@ These are medians of 5 rounds with nothing proven yet, but one run for the stand
 
 ```bash
 nix develop --command just ci   # every check, which on x86-64 Linux proves with Rattle what changed
-just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
+just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB
 just wait                       # prove rattle/wait, and run it
 just hls                        # prove rattle/hls, and run it
 just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times

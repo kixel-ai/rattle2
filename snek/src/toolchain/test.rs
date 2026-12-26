@@ -18,6 +18,7 @@ fn bundled(folder: &Path, compiler: &str) -> (PathBuf, Pins) {
         stdlib_hash: Digest::of(&packed).to_string(),
         release: "stdlib".to_owned(),
         repository: "o/r".to_owned(),
+        mir_url: None,
         stdlib: folder.join("cache/stdlib-0"),
         checkout: folder.join("cache/src"),
         shell: String::new(),

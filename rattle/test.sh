@@ -29,6 +29,7 @@ printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
 # Its releases are folders.
 mkdir "$work/github"
 cp snek/src/mir/gh.sh "$work/github/gh"
+ln -s gh "$work/github/curl"
 chmod +x "$work/one/rattle/snek.sh" "$work/github/gh"
 echo uploaded >"$work/github/state"
 PATH=$work/github:$PATH
@@ -210,7 +211,7 @@ if elsewhere fetch; then fail "a bundle with another byte was taken"; fi
 says 'is damaged'
 rm "$asset"
 if elsewhere fetch; then fail "a fetch found what isn't there"; fi
-says 'no release of'
+says 'HTTP 404'
 mv "$work/asset" "$asset"
 
 # What a branch from before `snek.toml` brings.

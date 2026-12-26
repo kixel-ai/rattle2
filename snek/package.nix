@@ -7,6 +7,7 @@
   zstd,
   rust-bin,
   bubblewrap,
+  curl,
   gh,
   git,
   gnutar,
@@ -81,6 +82,7 @@ in
         ${lib.optionalString isProving "--set-default SNEK_RATTLE_ROOT ${rattle-root} --prefix PATH : ${lib.makeBinPath [ bubblewrap ]}"} \
         --suffix PATH : ${
           lib.makeBinPath [
+            curl
             gh
             git
             gnutar

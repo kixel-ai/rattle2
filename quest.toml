@@ -540,6 +540,7 @@ nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET
 [tests.snek-ffi]
 tier = "gate"
 paths = [
+  "mir2llvm/**",
   "*/Cargo.toml",
   "Cargo.*",
   "ffi/api.json",

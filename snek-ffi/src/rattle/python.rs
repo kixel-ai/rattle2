@@ -428,7 +428,7 @@ impl<'a> Glue<'a> {
             "    {name}(Kept<{item}, {name}_rest>),\n@/// All of a `{name}` but what it borrows.\n#[derive(Clone, Drop)]\npub {kind} {name}_rest {{\n{text}}}\n\n@"
         );
         let _ = writeln!(self.drops, "        Value::{name}(it) => it.end(python),");
-        self.keeps_lender(name);
+        // A kept value copies its owner through Sharing before the shared use ends.
         self.is_of(name, &[name]);
         let _ = write!(
             self.types,
@@ -869,17 +869,38 @@ impl<'a> Glue<'a> {
             };
             passes[at_arg] = Some(pass);
         }
-        let passes: Vec<Pass> = passes.into_iter().flatten().collect();
-        let (body, give) = self.call(function, owner, &args, &passes, error, &what, &place)?;
-        let is_leaf = function.no_foreign_callback && function.no_block;
-        let body: String = body.lines().map(|it| format!("    {it}\n")).collect();
-        let run = match is_leaf {
-            true => format!("    let given = {{\n{body}    }};\n"),
-            false => {
-                format!("    let given = cpython::detached(python, move || {{\n{body}    }});\n")
+        let mut passes: Vec<Pass> = passes.into_iter().flatten().collect();
+        // Finish each consuming use in the call, but decref its exporter only after the thread reattaches.
+        let mut releases = Vec::new();
+        for ((arg, ty), pass) in args.iter().zip(&mut passes) {
+            if matches!(ty, Type::Object(i) if self.api().objects[*i].lifetimes > 0) {
+                pass.end = None;
+                releases.push(place(*arg).0);
             }
-        };
-        lines += &run;
+        }
+        let (body, give) = self.call(
+            function, owner, &args, &passes, error, &what, &place, &mut lines,
+        )?;
+        let is_leaf = function.no_foreign_callback && function.no_block;
+        let mut body: String = body.lines().map(|it| format!("    {it}\n")).collect();
+        let mut result = String::from("given");
+        let mut release = String::new();
+        if !releases.is_empty() {
+            let mut returned = String::from("given");
+            for name in releases {
+                let _ = write!(result, ", owner_{name}");
+                let _ = write!(returned, ", {name}.finish()");
+                let _ = writeln!(
+                    release,
+                    "    cpython_glue::lent::end(python, owner_{name});"
+                );
+            }
+            result = format!("({result})");
+            body = format!("        let given = {{\n{body}        }};\n        ({returned})\n");
+        }
+        let run = self.detached(is_leaf, &format!("{{\n{body}    }}"));
+        let _ = writeln!(lines, "    let {result} = {run};");
+        lines += &release;
         lines += &give;
         let module = self.writer.module(owner);
         let own = format!("f{n}_{}", snake(function.name()));
@@ -924,6 +945,7 @@ impl<'a> Glue<'a> {
         error: Option<String>,
         what: &str,
         place: &dyn Fn(Arg) -> (String, String, String),
+        before: &mut String,
     ) -> Result<(String, String)> {
         let mut body = String::new();
         let changes = args.iter().position(|(_, ty)| match ty {
@@ -937,7 +959,15 @@ impl<'a> Glue<'a> {
                 let _ = writeln!(body, "    {ready}");
             }
         }
-        let keeper = |arg: Option<Arg>| match arg {
+        let mut keeper = |arg: Option<Arg>| match arg {
+            Some(arg)
+                if args.iter().zip(passes).any(|((a, _), pass)| {
+                    *a == arg && matches!(pass.lender, Lender::Kept { .. })
+                }) =>
+            {
+                let _ = writeln!(before, "    let owner = {}.owner(python);", place(arg).0);
+                "owner".to_string()
+            }
             Some(arg @ (Arg::Receiver | Arg::Param(_))) => {
                 format!("keeper(python, {})", place(arg).1)
             }
@@ -979,15 +1009,24 @@ impl<'a> Glue<'a> {
                     let inner = inside(&mut body, passes, at)?;
                     let call = self.writer.value(function, owner, &inner)?;
                     body += "    let mut rest = None;\n    let some = &mut rest;\n";
-                    let then = "    let made = kept::parts(lent, rest);\n";
-                    body += &lend_for(args, passes, at, &split(&call), (false, false), then)?;
+                    let make = match passes[at].lender {
+                        Lender::Kept { .. } => format!("{}.retain", place(arg).0),
+                        _ => "kept::parts".into(),
+                    };
+                    let then = format!("    let made = {make}(lent, rest);\n");
+                    body += &lend_for(args, passes, at, &split(&call), (false, false), &then)?;
                     body += "    made\n";
                 }
             }
-            let give = format!(
-                "{checked}    give_{class}(python, given, {})\n",
-                keeper(from)
-            );
+            let keep = keeper(from);
+            let checked = if keep == "owner" {
+                format!(
+                    "    let given = match given {{\n        Ok(it) => it,\n        Err(status) => {{\n            cpython_glue::lent::end(python, owner);\n            return Err(refused(python, {what}, status));\n        }}\n    }};\n"
+                )
+            } else {
+                checked
+            };
+            let give = format!("{checked}    give_{class}(python, given, {keep})\n");
             return Ok((body, give));
         }
         if let Some(at) = changes {
@@ -1014,10 +1053,13 @@ impl<'a> Glue<'a> {
                  *after = Some(rest);\n            items\n        }});\n"
             );
             ends(&mut body, passes, Some(at));
-            body += "    match changed {\n            Err(status) => Err(status),\n            Ok(it) => {\n                it.put_back();\n                \
-                     match given { None => Err(Status::Outlived), Some(it) => Ok(it) }\n            }\n        }\n";
+            body += "    match changed {\n            Err(failed) => Err(failed),\n            Ok(it) => {\n                it.put_back();\n                \
+                     match given { None => Err((Status::Outlived, None)), Some(it) => Ok(it) }\n            }\n        }\n";
             let give = self.gives(function, error)?;
-            return Ok((body, checked + &give));
+            let changed = format!(
+                "    let given = match given {{\n        Ok(it) => it,\n        Err((status, owner)) => {{\n            cpython_glue::lent::end(python, owner);\n            return Err(refused(python, {what}, status));\n        }}\n    }};\n"
+            );
+            return Ok((body, changed + &give));
         }
         if let Some(it) = self.writer.lending(function, owner, args, passes)? {
             body += &it.lines;
@@ -1054,14 +1096,21 @@ impl<'a> Glue<'a> {
                 }
                 false => writeln!(body, "    {lent}"),
             };
+            let discard = if keeper == "owner" {
+                "        cpython_glue::lent::end(python, owner);\n"
+            } else {
+                ""
+            };
             if is_some != "true" {
                 let _ = writeln!(
                     give,
-                    "    if !({is_some}) {{\n        return {none};\n    }}"
+                    "    if !({is_some}) {{\n{discard}        return {none};\n    }}"
                 );
             }
             if it.is_one {
-                give += "    let Some(given) = given else {\n        return Err(refused(python, ";
+                give += "    let Some(given) = given else {\n";
+                give += discard;
+                give += "        return Err(refused(python, ";
                 give += what;
                 give += ", Status::Outlived));\n    };\n";
             }
@@ -1172,7 +1221,7 @@ impl<'a> Glue<'a> {
             "free" if object.lifetimes > 0 => one(
                 how,
                 format!(
-                    "    match own_{class}(python, this, {})?.take() {{\n        Ok(it) => it.finish(),\n        Err(Status::Moved) => {{}}\n        \
+                    "    match own_{class}(python, this, {})?.take() {{\n        Ok(it) => cpython_glue::lent::end(python, it.finish()),\n        Err(Status::Moved) => {{}}\n        \
                      Err(status) => return Err(refused(python, \"{class}.free\", status)),\n    }}\n    give_unit(python, ())\n",
                     at("free", "self")
                 ),

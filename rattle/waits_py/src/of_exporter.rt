@@ -50,14 +50,20 @@ pub fn f17_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
                 items
             });
         match changed {
-                Err(status) => Err(status),
+                Err(failed) => Err(failed),
                 Ok(it) => {
                     it.put_back();
-                    match given { None => Err(Status::Outlived), Some(it) => Ok(it) }
+                    match given { None => Err((Status::Outlived, None)), Some(it) => Ok(it) }
                 }
             }
     });
-    let given = checked(python, "Exporter.next", given)?;
+    let given = match given {
+        Ok(it) => it,
+        Err((status, owner)) => {
+            cpython_glue::lent::end(python, owner);
+            return Err(refused(python, "Exporter.next", status));
+        }
+    };
     match given { None => Ok(known(python, Known::None)), Some(it) => give_usize(python, it) }
 }
 
@@ -94,18 +100,19 @@ pub fn f19_get_type(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
 
 pub fn f20_get_items(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Exporter(python, this, "Exporter.get_items", "Exporter.get_items() argument 'self'")?;
+    let owner = own.owner(python);
     let given = {
         let kown = join_Exporter(own.parts.rest.clone(), own.parts.items.get());
         let (own, lent) = own.lend(move |rest, it| join_Exporter(rest, it).items);
         own.end();
         lent
     };
-    give_Vec_usizeRef(python, given, keeper(python, this))
+    give_Vec_usizeRef(python, given, owner)
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match own_Exporter(python, this, "Exporter.free() argument 'self'")?.take() {
-        Ok(it) => it.finish(),
+        Ok(it) => cpython_glue::lent::end(python, it.finish()),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Exporter.free", status)),
     }

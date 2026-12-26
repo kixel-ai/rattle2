@@ -221,6 +221,27 @@ def test_holds():
     boundary.reverse(data.as_mut())
     assert data.copy() == b"yad\6"
 
+    # A view made from an exporter pins the underlying buffer until the last live use ends.
+    for consume in (lambda it: it.free(), boundary.slip_number):
+        data = bytes_of(b"\6day")
+        slip = boundary.slip(boundary.Bytes.view(data.read()))
+        twin = slip.clone()
+        slip.free()
+        refuses(HELD, data.as_mut)
+        assert twin.get_written_to().copy() == b"day"
+        consume(twin)
+        boundary.reverse(data.as_mut())
+        assert data.copy() == b"yad\6"
+
+    data = bytes_of(b"\6day")
+    slip = boundary.slip(boundary.Bytes.view(data.read()))
+    part = slip.get_written_to()
+    slip.free()
+    refuses(HELD, data.as_mut)
+    assert part.copy() == b"day"
+    del part
+    boundary.reverse(data.as_mut())
+
 
 def test_borrows():
     journal = journal_of(7)

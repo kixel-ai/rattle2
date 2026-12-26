@@ -70,6 +70,7 @@ pub fn f99_new_written(python: Python<'_>, _this: &Object, given: &[&Object], na
 
 pub fn f100_get_written_to(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Slip(python, this, "Slip.get_written_to", "Slip.get_written_to() argument 'self'")?;
+    let owner = own.owner(python);
     let given = {
         let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
         let mut is_some = false;
@@ -86,9 +87,10 @@ pub fn f100_get_written_to(python: Python<'_>, this: &Object) -> Result<Owned, R
     };
     let (is_some, given) = given;
     if !(is_some) {
+        cpython_glue::lent::end(python, owner);
         return Ok(known(python, Known::None));
     }
-    give_BytesRef(python, given, keeper(python, this))
+    give_BytesRef(python, given, owner)
 }
 
 pub fn f101_get_written_stamp(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
@@ -104,6 +106,7 @@ pub fn f101_get_written_stamp(python: Python<'_>, this: &Object) -> Result<Owned
 
 pub fn f102_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read_Slip(python, this, "Slip.clone", "Slip.clone() argument 'self'")?;
+    let owner = own.owner(python);
     let given = cpython::detached(python, move || {
         let kown = join_Slip(own.parts.rest.clone(), own.parts.items.get());
         let mut rest = None;
@@ -113,17 +116,23 @@ pub fn f102_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
                 *some = Some(rest);
                 items
             });
-        let made = kept::parts(lent, rest);
+        let made = own.retain(lent, rest);
         own.end();
         made
     });
-    let given = checked(python, "Slip.clone", given)?;
-    give_Slip(python, given, keeper(python, this))
+    let given = match given {
+        Ok(it) => it,
+        Err(status) => {
+            cpython_glue::lent::end(python, owner);
+            return Err(refused(python, "Slip.clone", status));
+        }
+    };
+    give_Slip(python, given, owner)
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match own_Slip(python, this, "Slip.free() argument 'self'")?.take() {
-        Ok(it) => it.finish(),
+        Ok(it) => cpython_glue::lent::end(python, it.finish()),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Slip.free", status)),
     }

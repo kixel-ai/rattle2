@@ -193,6 +193,14 @@ impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Sharing<'a, U,
         });
     }
 
+    /// A clone or other retained result must acquire a use of this very lender.
+    pub fn retain<V: Sync + Drop + 'static, S: Drop>(&self, lent: Borrow<V>, rest: Option<S>) -> Result<Parts<V, S>, Status>
+        requires { lender lent ≡ using self.now.parts.items }
+        ensures { (it : _) → result ≡ Ok it → using it.items ≡ using self.now.parts.items }
+    {
+        parts(lent, rest)
+    }
+
     /// Lends items that `body` finds in the value, for as long as what lent it stays as it is.
     pub fn lend<V: Sync + Drop + 'static, F: for<'b> FnOnce(R, &'b [U]) -> &'b [V] + Unconditional + Drop>(self, body: F) -> (Sharing<'a, U, R>, Borrow<V>)
         ensures same { result.0 ≡ self }

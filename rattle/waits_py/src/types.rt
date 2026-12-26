@@ -61,7 +61,6 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
     match value(object) {
         Some(Value::GateRef(it)) => again(python, it.lender()),
         Some(Value::GuestRef(it)) => again(python, it.lender()),
-        Some(Value::Exporter(it)) => again(python, it.lender()),
         Some(Value::Vec_usizeRef(it)) => again(python, it.lender()),
         Some(Value::Vec_isizeRef(it)) => again(python, it.lender()),
         _ => Some(Py_NewRef(python, object)),

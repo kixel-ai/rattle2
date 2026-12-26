@@ -19,6 +19,12 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [the guide](/rattle/GUIDE.md#native-builds).
   - State clearly what is proven (MIR + syscall allowlist modulo foreign axioms) and what is only tested (foreign `rustls`/`rind`/UDP axioms, interop, performance).
 
+Parked: parked/m16/native-quic-relay @ c59ce96b3ce60f5f635f40bfd8fe12b70a335352 (https://github.com/kixel-ai/rattle2/pull/429)
+
+## Waiting
+
+- Maintainer: Blocked: the claimed Goal cannot be implemented safely from the current APIs. I verified that kuic_endpoint's Rattle MIR hard-wires kuic_provider stand-ins, whose real generated provider returns zero Initial keys and no rustls-backed Session/Keeper. native_ffi/native_crypto exposes only rustls/rind TLS sessions, packet/header keys, and batched UDP, with no audited kuic_provider adapter for Initial HKDF, Retry/token keeper, provider entry lifetimes, or native QUIC connection ownership. The existing native_relay shard also uses its own length/kind framing, so it cannot accept stock MoQ QUIC streams without a separate stream/session adapter. I ran just check native_relay, just mir --upload native_relay, and quest gate just ci successfully. Remaining work is an audited native kuic_provider bridge plus QUIC stream adapter, then stock-client interop and instruction/frame measurements. Recommendation: split those prerequisites into a follow-up quest before attempting this XL assembly.
+
 ## Related
 
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort

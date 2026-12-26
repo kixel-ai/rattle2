@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-OURS = ["sandbox.sh", "print.sh", "interpret.sh", "steps.py", "cases.py", "mirtext", "interpret", "lines"]
 # Answers as `step.sh` does, with bytes that no other step writes.
 BWRAP = r"""#!/usr/bin/env bash
 set -euo pipefail
@@ -38,14 +37,7 @@ def make(root, count):
     """A checkout with this many crates, each on a few of those before it, with as many files as ours have."""
     numbers = random.Random(1)
     (root / "rattle").mkdir(parents=True)
-    for name in ["flake.nix", "flake.lock", "rust-toolchain.toml", "snek.toml"]:
-        shutil.copy(REPO / name, root / name)
-    for name in OURS:
-        copy = shutil.copytree if (REPO / "rattle" / name).is_dir() else shutil.copy
-        copy(REPO / "rattle" / name, root / "rattle" / name)
-    script = root / "rattle/snek.sh"
-    script.write_text('#!/usr/bin/env bash\nexec "$SNEK" "$@"\n')
-    script.chmod(0o755)
+    shutil.copy(REPO / "snek.toml", root / "snek.toml")
     for at in range(count):
         crate = root / f"rattle/scale_{at}"
         deps = sorted({numbers.randrange(max(0, at - 60), at) for _ in range(numbers.randrange(3))}) if at else []
@@ -77,7 +69,6 @@ def main():
         environment = os.environ | {
             "XDG_CACHE_HOME": str(root / "cache"),
             "CARGO_MANIFEST_DIR": str(root / "checkout"),
-            "SNEK": str(asked.snek[-1].resolve()),
             "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
         }
 

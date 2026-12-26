@@ -109,7 +109,7 @@ fn build(
     };
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
-        let folder = repo.root.join("rattle").join(folder);
+        let folder = repo.folder(folder);
         let binding = binding(c);
         let module = library::module(&folder, &binding, &options);
         let module = module.map_err(|it| anyhow!("{program}: {it}"))?;
@@ -144,8 +144,9 @@ fn build(
         let (folder, c) = of(manifest, program)?;
         if !c.imports.is_empty() {
             println!(
-                "conditional: what is proven holds here if C keeps the {} contracts in rattle/{folder}/imports.axioms",
-                c.imports.len()
+                "conditional: what is proven holds here if C keeps the {} contracts in {}/imports.axioms",
+                c.imports.len(),
+                repo.path(folder)
             );
         }
     }
@@ -166,7 +167,7 @@ fn size(path: &Path) -> Result<u64> {
 fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
     let folder = manifest.folder(program)?;
     let c = manifest.c(folder);
-    let c = c.with_context(|| format!("rattle/{folder}/snek.toml has no [c]"))?;
+    let c = c.with_context(|| format!("{}/snek.toml has no [c]", manifest.path(folder)))?;
     Ok((folder, c))
 }
 

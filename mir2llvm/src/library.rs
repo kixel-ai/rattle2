@@ -89,24 +89,16 @@ impl Library<'_> {
         let run = |command: &mut Command| run_within(command, self.limit);
 
         let mut modules = self.modules.clone();
-        let mut exports = self.exports.clone();
+        let exports = self.exports.clone();
         if modules.iter().any(|it| it.needs_wide) {
-            modules.push(crate::target::wide(options)?);
-            exports.extend(
-                [
-                    "__udivti3",
-                    "__umodti3",
-                    "__divti3",
-                    "__modti3",
-                    "__floatuntidf",
-                    "__floatuntisf",
-                    "__floattidf",
-                    "__floattisf",
-                    "roundeven",
-                    "roundevenf",
-                ]
-                .map(String::from),
-            );
+            let mut wide = crate::target::wide(options)?;
+            // Keep helper ABI wrappers local to this library. Platform tests call target::wide
+            // directly when C itself needs the symbols.
+            wide.text = wide
+                .text
+                .replace("define linkonce_odr hidden ", "define internal ")
+                .replace("define hidden ", "define internal ");
+            modules.push(wide);
         }
         let mut parts = Vec::new();
         for (index, own) in modules.iter().enumerate() {
@@ -185,10 +177,7 @@ impl Library<'_> {
             let all = printed.lines().map(str::trim);
             Ok(all.filter(|it| !is_constant(it)).map(name).collect())
         };
-        self.check_names(
-            names("--defined-only")?,
-            &exports.iter().map(|it| (*it).to_owned()).collect(),
-        )?;
+        self.check_names(names("--defined-only")?)?;
         self.check_calls(options, &names("--undefined-only")?)?;
 
         let shared = self.link(options, folder)?;
@@ -354,8 +343,8 @@ impl Library<'_> {
     }
 
     /// Compares what the object shows with the list.
-    fn check_names(&self, own: BTreeSet<String>, expected: &BTreeSet<String>) -> Result<()> {
-        if own == *expected {
+    fn check_names(&self, own: BTreeSet<String>) -> Result<()> {
+        if own == self.exports {
             return Ok(());
         }
         let of = |left: &BTreeSet<String>, right: &BTreeSet<String>| {
@@ -364,8 +353,8 @@ impl Library<'_> {
         };
         Err(format!(
             "the library exports other names than its list has. It lacks: {}. Nobody asked for: {}",
-            of(expected, &own),
-            of(&own, expected)
+            of(&self.exports, &own),
+            of(&own, &self.exports)
         ))
     }
 }

@@ -1687,3 +1687,17 @@ fn a_lookup_is_one_instruction_where_there_is_one() {
         );
     }
 }
+
+#[test]
+fn shipped_wide_package_matches_proven_hash() {
+    let hashes = include_str!("../../rattle/mir2llvm_wide/mir/rpkg.sha256");
+    let expected = hashes
+        .lines()
+        .find_map(|line| line.strip_suffix("  rpkg.json"))
+        .expect("the proven wide package hash names rpkg.json");
+    let actual = proof::hash_of(include_bytes!("../src/mir2llvm_wide.rpkg.json"));
+    assert_eq!(
+        actual, expected,
+        "mir2llvm's embedded wide package drifted from the proven package"
+    );
+}

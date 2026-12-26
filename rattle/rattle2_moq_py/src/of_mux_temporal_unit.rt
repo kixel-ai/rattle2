@@ -18,27 +18,27 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f511_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_mux_TemporalUnit(python, this, "rattle2_moq_mux_TemporalUnit.at", "rattle2_moq_mux_TemporalUnit.at() argument 'self'")?;
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.at", "mux_TemporalUnit.at() argument 'self'")?;
     let given = {
         let given = moq_mux_core::av1::TemporalUnit::at(own.get());
         own.end();
         given
     };
-    give_rattle2_moq_mux_Timestamp(python, given)
+    give_mux_Timestamp(python, given)
 }
 
 pub fn f512_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_mux_TemporalUnit(python, this, "rattle2_moq_mux_TemporalUnit.bytes", "rattle2_moq_mux_TemporalUnit.bytes() argument 'self'")?;
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.bytes", "mux_TemporalUnit.bytes() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| moq_mux_core::av1::TemporalUnit::bytes(it));
         own.end();
         lent
     };
-    give_rattle2_moq_BytesRef(python, given, keeper(python, this))
+    give_BytesRef(python, given, keeper(python, this))
 }
 
 pub fn f513_is_keyframe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_mux_TemporalUnit(python, this, "rattle2_moq_mux_TemporalUnit.is_keyframe", "rattle2_moq_mux_TemporalUnit.is_keyframe() argument 'self'")?;
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.is_keyframe", "mux_TemporalUnit.is_keyframe() argument 'self'")?;
     let given = {
         let given = moq_mux_core::av1::TemporalUnit::is_keyframe(own.get());
         own.end();
@@ -48,15 +48,15 @@ pub fn f513_is_keyframe(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_mux_TemporalUnit(python, this, "rattle2_moq_mux_TemporalUnit.free() argument 'self'")?) {
+    match call::take(own_mux_TemporalUnit(python, this, "mux_TemporalUnit.free() argument 'self'")?) {
         Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_mux_TemporalUnit.free", status)),
+        Err(status) => return Err(refused(python, "mux_TemporalUnit.free", status)),
     }
     give_unit(python, ())
 }
 
-pub fn incomparable_rattle2_moq_mux_TemporalUnitRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
-    incomparable(python, this, is_rattle2_moq_mux_TemporalUnit(other), operation)
+pub fn incomparable_mux_TemporalUnitRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_mux_TemporalUnit(other), operation)
 }
 

@@ -638,7 +638,14 @@ impl<'a> Glue<'a> {
     // ---- Functions
 
     /// The use of an argument that isn't plain: what begins it, as a `Result`, and how the call goes on with it.
-    fn begin(&self, name: &str, ty: &Type, o: &str, what: &str, at: &str) -> Result<(String, Pass)> {
+    fn begin(
+        &self,
+        name: &str,
+        ty: &Type,
+        o: &str,
+        what: &str,
+        at: &str,
+    ) -> Result<(String, Pass)> {
         let api = self.api();
         let (of, access) = match ty {
             Type::Object(_) => (ty, None),
@@ -691,10 +698,7 @@ impl<'a> Glue<'a> {
                     end,
                     ..Pass::plain(format!("{name}.get_mut()"))
                 };
-                (
-                    format!("write_{class}(python, {o}, {what}, {at})"),
-                    pass,
-                )
+                (format!("write_{class}(python, {o}, {what}, {at})"), pass)
             }
             Some(m) if m == Mutability::Mut || !object.sync => {
                 let is_exclusive = !object.sync;
@@ -729,7 +733,9 @@ impl<'a> Glue<'a> {
     fn optional((begin, pass): (String, Pass), name: &str, o: &str) -> Result<(String, Pass)> {
         let some = |it: &Option<String>| {
             let body = it.as_ref()?.replace(name, "it");
-            Some(format!("match {name} {{ None => {{}}, Some(it) => {{ {body} }} }}"))
+            Some(format!(
+                "match {name} {{ None => {{}}, Some(it) => {{ {body} }} }}"
+            ))
         };
         let begin = format!(
             "if is_none({o}) {{ Ok(None) }} else {{ match {begin} {{ Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) }} }}"
@@ -781,8 +787,8 @@ impl<'a> Glue<'a> {
         }
         let params = function.params.iter().enumerate();
         args.extend(params.map(|(n, it)| (Arg::Param(n), it.ty.clone())));
-        let is_protocol = owner.is_some()
-            && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
+        let is_protocol =
+            owner.is_some() && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
         let has_params = !function.params.is_empty() && function.access != Access::Eq;
         let mut lines = String::new();
         if has_params {
@@ -863,9 +869,9 @@ impl<'a> Glue<'a> {
         let body: String = body.lines().map(|it| format!("    {it}\n")).collect();
         let run = match is_leaf {
             true => format!("    let given = {{\n{body}    }};\n"),
-            false => format!(
-                "    let given = cpython::detached(python, move || {{\n{body}    }});\n"
-            ),
+            false => {
+                format!("    let given = cpython::detached(python, move || {{\n{body}    }});\n")
+            }
         };
         lines += &run;
         lines += &give;
@@ -1015,7 +1021,10 @@ impl<'a> Glue<'a> {
             let none = match (&function.access, it.is_static) {
                 (Access::Item, _) => {
                     let at = function.params.first().map_or("", |it| &it.name);
-                    format!("Err(outside(python, \"{} argument '{at}'\"))", what.trim_matches('"').to_string() + "()")
+                    format!(
+                        "Err(outside(python, \"{} argument '{at}'\"))",
+                        what.trim_matches('"').to_string() + "()"
+                    )
                 }
                 _ => "Ok(known(python, Known::None))".into(),
             };
@@ -1039,7 +1048,10 @@ impl<'a> Glue<'a> {
                 false => writeln!(body, "    {lent}"),
             };
             if is_some != "true" {
-                let _ = writeln!(give, "    if !({is_some}) {{\n        return {none};\n    }}");
+                let _ = writeln!(
+                    give,
+                    "    if !({is_some}) {{\n        return {none};\n    }}"
+                );
             }
             if it.is_one {
                 give += "    let Some(given) = given else {\n        return Err(refused(python, ";
@@ -1059,7 +1071,10 @@ impl<'a> Glue<'a> {
                 .taken(owner, variant, function.is_group(), "@")?;
             // A block has no `return`, so what comes after it is the other half of it.
             let taken = taken
-                .replace("        @\n    }\n    let given = ", "        None\n    } else {\n        ")
+                .replace(
+                    "        @\n    }\n    let given = ",
+                    "        None\n    } else {\n        ",
+                )
                 .replace("if !is_it {", "if !is_it {");
             body += taken.trim_end().trim_end_matches(';');
             body += "\n    }\n";
@@ -1069,8 +1084,8 @@ impl<'a> Glue<'a> {
         let _ = writeln!(body, "    let given = {call};");
         ends(&mut body, passes, None);
         body += "    given\n";
-        let is_protocol = owner.is_some()
-            && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
+        let is_protocol =
+            owner.is_some() && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
         let give = match is_protocol {
             true => String::new(),
             false => self.gives(function, error)?,
@@ -1179,8 +1194,7 @@ impl<'a> Glue<'a> {
                 };
                 one(
                     how,
-                    read("copy")
-                        + &format!("    let made = {make};\n    own.end();\n    made\n"),
+                    read("copy") + &format!("    let made = {make};\n    own.end();\n    made\n"),
                 )
             }
             "read" => one(
@@ -1215,7 +1229,9 @@ impl<'a> Glue<'a> {
                     Form::List(it) => {
                         let name = Self::number(it).ok_or("it is no list of numbers")?;
                         (
-                            format!("cpython_glue::view::view_{name}(python, object, \"view() argument\", is_frozen)"),
+                            format!(
+                                "cpython_glue::view::view_{name}(python, object, \"view() argument\", is_frozen)"
+                            ),
                             "Borrow::View(Some(lent))",
                         )
                     }
@@ -1255,7 +1271,9 @@ impl<'a> Glue<'a> {
         let name = format!("incomparable_{class}");
         // Of a class that has no instance, no function says what one is.
         let is = match owner {
-            Type::Object(i) if class.ends_with("Ref") && class == self.class(&Type::Object(*i)) + "Ref" => {
+            Type::Object(i)
+                if class.ends_with("Ref") && class == self.class(&Type::Object(*i)) + "Ref" =>
+            {
                 self.class(owner)
             }
             _ => class.to_string(),
@@ -1277,9 +1295,8 @@ impl<'a> Glue<'a> {
         extension.execute = Some(format!("{name}::module::execute"));
         extension.end = Some(format!("{name}::module::dropped"));
         extension.buffer = Some(format!("{name}::module::buffer"));
-        self.exports.extend(
-            ["execute", "dropped", "buffer"].map(|it| format!("module::{it}")),
-        );
+        self.exports
+            .extend(["execute", "dropped", "buffer"].map(|it| format!("module::{it}")));
         let crates = self.api().crates.join(", ");
         let (values, rests): (Vec<&str>, Vec<&str>) = {
             let parts: Vec<&str> = self.values.split('@').collect();
@@ -1495,7 +1512,11 @@ const STORE: &str = "    /// A new instance of a class of ours. It takes the val
 
 /// The `[c.python]` of an extension.
 fn tables(it: &Extension) -> String {
-    let mut out = format!("[c.python]\nname = {}\ndocs = {}\n", text(&it.name), text(&it.docs));
+    let mut out = format!(
+        "[c.python]\nname = {}\ndocs = {}\n",
+        text(&it.name),
+        text(&it.docs)
+    );
     for (key, value) in [
         ("execute", &it.execute),
         ("end", &it.end),

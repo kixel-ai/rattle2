@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f156_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.__repr__() argument 'self'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f156_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f157_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Retune(o0), operation) {
+    if !compares(is_wire_Retune(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_wire_Retune(python, o0, "rattle2_moq_wire_Retune.__eq__() argument 'other'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.__eq__() argument 'self'")?;
+    let a0 = take_wire_Retune(python, o0, "wire_Retune.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f157_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f158_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.__hash__() argument 'self'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,19 +53,19 @@ pub fn f158_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f159_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_wire_Retune.from_fields", &["id", "policy", "max"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_Retune.from_fields() argument 'id'")?;
-    let a1 = take_rattle2_moq_wire_Policy(python, o1, "rattle2_moq_wire_Retune.from_fields() argument 'policy'")?;
-    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "rattle2_moq_wire_Retune.from_fields() argument 'max'")?) };
+    let [o0, o1, o2] = arguments(python, "wire_Retune.from_fields", &["id", "policy", "max"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_Retune.from_fields() argument 'id'")?;
+    let a1 = take_wire_Policy(python, o1, "wire_Retune.from_fields() argument 'policy'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "wire_Retune.from_fields() argument 'max'")?) };
     let given = {
         let given = moq_wire::messages::Retune { id: a0, policy: a1, max: a2 };
         given
     };
-    give_rattle2_moq_wire_Retune(python, given)
+    give_wire_Retune(python, given)
 }
 
 pub fn f160_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.get_id() argument 'self'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.get_id() argument 'self'")?;
     let given = {
         let given = own.id.clone();
         given
@@ -74,16 +74,16 @@ pub fn f160_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f161_get_policy(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.get_policy() argument 'self'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.get_policy() argument 'self'")?;
     let given = {
         let given = own.policy.clone();
         given
     };
-    give_rattle2_moq_wire_Policy(python, given)
+    give_wire_Policy(python, given)
 }
 
 pub fn f162_get_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Retune(python, this, "rattle2_moq_wire_Retune.get_max() argument 'self'")?;
+    let own = take_wire_Retune(python, this, "wire_Retune.get_max() argument 'self'")?;
     let given = {
         let given = own.max.clone();
         given

@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f68_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_AnnounceOk(python, this, "rattle2_moq_wire_AnnounceOk.__repr__() argument 'self'")?;
+    let own = take_wire_AnnounceOk(python, this, "wire_AnnounceOk.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f68_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f69_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_AnnounceOk(o0), operation) {
+    if !compares(is_wire_AnnounceOk(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_wire_AnnounceOk(python, this, "rattle2_moq_wire_AnnounceOk.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_wire_AnnounceOk(python, o0, "rattle2_moq_wire_AnnounceOk.__eq__() argument 'other'")?;
+    let own = take_wire_AnnounceOk(python, this, "wire_AnnounceOk.__eq__() argument 'self'")?;
+    let a0 = take_wire_AnnounceOk(python, o0, "wire_AnnounceOk.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f69_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f70_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_wire_AnnounceOk(python, this, "rattle2_moq_wire_AnnounceOk.__hash__() argument 'self'")?;
+    let own = take_wire_AnnounceOk(python, this, "wire_AnnounceOk.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,18 +53,18 @@ pub fn f70_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f71_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_wire_AnnounceOk.from_fields", &["origin", "active"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_AnnounceOk.from_fields() argument 'origin'")?;
-    let a1 = take_u64(python, o1, "rattle2_moq_wire_AnnounceOk.from_fields() argument 'active'")?;
+    let [o0, o1] = arguments(python, "wire_AnnounceOk.from_fields", &["origin", "active"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_AnnounceOk.from_fields() argument 'origin'")?;
+    let a1 = take_u64(python, o1, "wire_AnnounceOk.from_fields() argument 'active'")?;
     let given = {
         let given = moq_wire::messages::AnnounceOk { origin: a0, active: a1 };
         given
     };
-    give_rattle2_moq_wire_AnnounceOk(python, given)
+    give_wire_AnnounceOk(python, given)
 }
 
 pub fn f72_get_origin(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_AnnounceOk(python, this, "rattle2_moq_wire_AnnounceOk.get_origin() argument 'self'")?;
+    let own = take_wire_AnnounceOk(python, this, "wire_AnnounceOk.get_origin() argument 'self'")?;
     let given = {
         let given = own.origin.clone();
         given
@@ -73,7 +73,7 @@ pub fn f72_get_origin(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 }
 
 pub fn f73_get_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_AnnounceOk(python, this, "rattle2_moq_wire_AnnounceOk.get_active() argument 'self'")?;
+    let own = take_wire_AnnounceOk(python, this, "wire_AnnounceOk.get_active() argument 'self'")?;
     let given = {
         let given = own.active.clone();
         given

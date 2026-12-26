@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f4_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_slab_Frame(python, this, "rattle2_moq_slab_Frame.end() argument 'self'")?;
+    let own = take_slab_Frame(python, this, "slab_Frame.end() argument 'self'")?;
     let given = {
         let given = slab::cache::Frame::end(&own);
         given
@@ -27,7 +27,7 @@ pub fn f4_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f5_first(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_slab_Frame(python, this, "rattle2_moq_slab_Frame.first() argument 'self'")?;
+    let own = take_slab_Frame(python, this, "slab_Frame.first() argument 'self'")?;
     let given = {
         let given = slab::cache::Frame::first(&own);
         given
@@ -36,7 +36,7 @@ pub fn f5_first(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f6_is_finished(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_slab_Frame(python, this, "rattle2_moq_slab_Frame.is_finished() argument 'self'")?;
+    let own = take_slab_Frame(python, this, "slab_Frame.is_finished() argument 'self'")?;
     let given = {
         let given = slab::cache::Frame::is_finished(&own);
         given
@@ -45,11 +45,11 @@ pub fn f6_is_finished(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 }
 
 pub fn f7_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_slab_Frame(o0), operation) {
+    if !compares(is_slab_Frame(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_slab_Frame(python, this, "rattle2_moq_slab_Frame.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_slab_Frame(python, o0, "rattle2_moq_slab_Frame.__eq__() argument 'other'")?;
+    let own = take_slab_Frame(python, this, "slab_Frame.__eq__() argument 'self'")?;
+    let a0 = take_slab_Frame(python, o0, "slab_Frame.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -58,7 +58,7 @@ pub fn f7_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> 
 }
 
 fn f8_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_slab_Frame(python, this, "rattle2_moq_slab_Frame.__hash__() argument 'self'")?;
+    let own = take_slab_Frame(python, this, "slab_Frame.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given

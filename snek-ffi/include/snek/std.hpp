@@ -1,4 +1,4 @@
-/* snek-std's C++ types, which the C++ header of every crate shares. A crate's header includes it as "snek/std.hpp". It needs
+/* The C++ types that the C++ header of every crate shares. A crate's header includes it as "snek/std.hpp". It needs
  * C++23, and exceptions. Nothing here is proven: tests check it. */
 
 #ifndef SNEK_STD_HPP_

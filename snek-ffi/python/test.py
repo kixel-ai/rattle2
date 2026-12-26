@@ -20,7 +20,6 @@ import time
 import boundary
 import moq_wire
 import slab
-import spike
 import waits
 
 LIMIT = 40
@@ -68,18 +67,9 @@ def text_of(data, library=boundary):
     return library.String.view(data).clone()
 
 
-def test_spike():
-    """The README's function gives what Rattle's interpreter gave."""
-    rows = [it.split(" ") for it in pathlib.Path("rattle/spike/mir/cases.txt").read_text().splitlines()]
-    cases = [it[1:3] for it in rows if it[0] == "sum"]
-    assert cases
-
-    def sum(data):
-        return spike.checked_sum(spike.Bytes.view(data))
-
-    for case, answer in cases:
-        assert sum(bytes.fromhex(case)) == int(answer), case
-    assert sum(b"rattle") == 652
+def test_readme():
+    """What the README shows."""
+    assert boundary.hash(boundary.Bytes.view(b"rattle")) == 9569401199
 
 
 def test_moves():

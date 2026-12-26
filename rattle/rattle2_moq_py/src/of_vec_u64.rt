@@ -18,31 +18,31 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f913_zeroed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_u64.zeroed", &["len"], given, names)?;
-    let a0 = take_usize(python, o0, "rattle2_moq_Vec_u64.zeroed() argument 'len'")?;
+    let [o0] = arguments(python, "Vec_u64.zeroed", &["len"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_u64.zeroed() argument 'len'")?;
     let given = cpython::detached(python, move || {
         let given = call::zeroed(a0, 0);
         given
     });
-    give_rattle2_moq_Vec_u64(python, given)
+    give_Vec_u64(python, given)
 }
 
 pub fn f914_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.clone", "rattle2_moq_Vec_u64.clone() argument 'self'")?;
+    let own = read_Vec_u64(python, this, "Vec_u64.clone", "Vec_u64.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().to_vec();
         own.end();
         given
     });
-    give_rattle2_moq_Vec_u64(python, given)
+    give_Vec_u64(python, given)
 }
 
 pub fn f915_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_Vec_u64(o0), operation) {
+    if !compares(is_Vec_u64(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.__eq__", "rattle2_moq_Vec_u64.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Vec_u64(python, o0, "rattle2_moq_Vec_u64.__eq__", "rattle2_moq_Vec_u64.__eq__() argument 'other'") {
+    let own = read_Vec_u64(python, this, "Vec_u64.__eq__", "Vec_u64.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_u64(python, o0, "Vec_u64.__eq__", "Vec_u64.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -59,7 +59,7 @@ pub fn f915_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f916_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.__hash__", "rattle2_moq_Vec_u64.__hash__() argument 'self'")?;
+    let own = read_Vec_u64(python, this, "Vec_u64.__hash__", "Vec_u64.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own.get());
         own.end();
@@ -73,28 +73,28 @@ pub fn f916_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.free() argument 'self'")?) {
+    match call::take(own_Vec_u64(python, this, "Vec_u64.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_Vec_u64.free", status)),
+        Err(status) => return Err(refused(python, "Vec_u64.free", status)),
     }
     give_unit(python, ())
 }
 
 pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
     let (lent, lender) = cpython_glue::view::view_u64(python, object, "view() argument", is_frozen)?;
-    give_rattle2_moq_Vec_u64Ref(python, Borrow::View(Some(lent)), Some(lender))
+    give_Vec_u64Ref(python, Borrow::View(Some(lent)), Some(lender))
 }
 
 pub fn read(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.read", "rattle2_moq_Vec_u64.read() argument 'self'")?;
+    let own = read_Vec_u64(python, this, "Vec_u64.read", "Vec_u64.read() argument 'self'")?;
     let items = Items::of(own.get());
     let it = Exporter::new(items, false, own.hold(), keeper(python, this));
     exported(python, it)
 }
 
 pub fn len(python: Python<'_>, this: &Object) -> isize {
-    match read_rattle2_moq_Vec_u64(python, this, "rattle2_moq_Vec_u64.__len__", "self") {
+    match read_Vec_u64(python, this, "Vec_u64.__len__", "self") {
         Err(raised) => raised.leave() as isize,
         Ok(own) => {
             let len = own.get().len();

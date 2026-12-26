@@ -18,9 +18,9 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f396_advance(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.advance", &["tick"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_slab_Cache.advance() argument 'tick'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.advance", "rattle2_moq_slab_Cache.advance() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.advance", &["tick"], given, names)?;
+    let a0 = take_u64(python, o0, "slab_Cache.advance() argument 'tick'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.advance", "slab_Cache.advance() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = slab::cache::Cache::advance(own.get_mut(), a0);
@@ -31,7 +31,7 @@ pub fn f396_advance(python: Python<'_>, this: &Object, given: &[&Object], names:
 }
 
 pub fn f397_allocated(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.allocated", "rattle2_moq_slab_Cache.allocated() argument 'self'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.allocated", "slab_Cache.allocated() argument 'self'")?;
     let given = {
         let given = slab::cache::Cache::allocated(own.get());
         own.end();
@@ -41,10 +41,10 @@ pub fn f397_allocated(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 }
 
 pub fn f398_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_slab_Cache.append", &["id", "bytes"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.append() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.append", "rattle2_moq_slab_Cache.append() argument 'self'")?;
-    let a1 = match read_rattle2_moq_Bytes(python, o1, "rattle2_moq_slab_Cache.append", "rattle2_moq_slab_Cache.append() argument 'bytes'") {
+    let [o0, o1] = arguments(python, "slab_Cache.append", &["id", "bytes"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.append() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.append", "slab_Cache.append() argument 'self'")?;
+    let a1 = match read_Bytes(python, o1, "slab_Cache.append", "slab_Cache.append() argument 'bytes'") {
         Ok(it) => it,
         Err(raised) => {
             own.undo();
@@ -62,23 +62,23 @@ pub fn f398_append(python: Python<'_>, this: &Object, given: &[&Object], names: 
 }
 
 pub fn f399_begin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.begin", &["track"], given, names)?;
-    let a0 = take_rattle2_moq_slab_TrackId(python, o0, "rattle2_moq_slab_Cache.begin() argument 'track'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.begin", "rattle2_moq_slab_Cache.begin() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.begin", &["track"], given, names)?;
+    let a0 = take_slab_TrackId(python, o0, "slab_Cache.begin() argument 'track'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.begin", "slab_Cache.begin() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::begin(own.get_mut(), a0);
         call::put_back(own);
         given
     });
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_slab_GroupId(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_slab_GroupId(python, it) }
 }
 
 pub fn f400_chunk(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_slab_Cache.chunk", &["id", "index"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.chunk() argument 'id'")?;
-    let a1 = take_u32(python, o1, "rattle2_moq_slab_Cache.chunk() argument 'index'")?;
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.chunk", "rattle2_moq_slab_Cache.chunk() argument 'self'")?;
+    let [o0, o1] = arguments(python, "slab_Cache.chunk", &["id", "index"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.chunk() argument 'id'")?;
+    let a1 = take_u32(python, o1, "slab_Cache.chunk() argument 'index'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.chunk", "slab_Cache.chunk() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -96,13 +96,13 @@ pub fn f400_chunk(python: Python<'_>, this: &Object, given: &[&Object], names: O
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_BytesRef(python, given, keeper(python, this))
+    give_BytesRef(python, given, keeper(python, this))
 }
 
 pub fn f401_close(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.close", &["track"], given, names)?;
-    let a0 = take_rattle2_moq_slab_TrackId(python, o0, "rattle2_moq_slab_Cache.close() argument 'track'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.close", "rattle2_moq_slab_Cache.close() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.close", &["track"], given, names)?;
+    let a0 = take_slab_TrackId(python, o0, "slab_Cache.close() argument 'track'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.close", "slab_Cache.close() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::close(own.get_mut(), a0);
@@ -113,9 +113,9 @@ pub fn f401_close(python: Python<'_>, this: &Object, given: &[&Object], names: O
 }
 
 pub fn f402_contains(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.contains", &["id"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.contains() argument 'id'")?;
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.contains", "rattle2_moq_slab_Cache.contains() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.contains", &["id"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.contains() argument 'id'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.contains", "slab_Cache.contains() argument 'self'")?;
     let given = {
         let given = slab::cache::Cache::contains(own.get(), a0);
         own.end();
@@ -125,10 +125,10 @@ pub fn f402_contains(python: Python<'_>, this: &Object, given: &[&Object], names
 }
 
 pub fn f403_expire(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_slab_Cache.expire", &["since", "scan"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_slab_Cache.expire() argument 'since'")?;
-    let a1 = take_u32(python, o1, "rattle2_moq_slab_Cache.expire() argument 'scan'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.expire", "rattle2_moq_slab_Cache.expire() argument 'self'")?;
+    let [o0, o1] = arguments(python, "slab_Cache.expire", &["since", "scan"], given, names)?;
+    let a0 = take_u64(python, o0, "slab_Cache.expire() argument 'since'")?;
+    let a1 = take_u32(python, o1, "slab_Cache.expire() argument 'scan'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.expire", "slab_Cache.expire() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::expire(own.get_mut(), a0, a1);
@@ -139,9 +139,9 @@ pub fn f403_expire(python: Python<'_>, this: &Object, given: &[&Object], names: 
 }
 
 pub fn f404_finish(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.finish", &["id"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.finish() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.finish", "rattle2_moq_slab_Cache.finish() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.finish", &["id"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.finish() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.finish", "slab_Cache.finish() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::finish(own.get_mut(), a0);
@@ -152,20 +152,20 @@ pub fn f404_finish(python: Python<'_>, this: &Object, given: &[&Object], names: 
 }
 
 pub fn f405_frame(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_slab_Cache.frame", &["id", "index"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.frame() argument 'id'")?;
-    let a1 = take_u32(python, o1, "rattle2_moq_slab_Cache.frame() argument 'index'")?;
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.frame", "rattle2_moq_slab_Cache.frame() argument 'self'")?;
+    let [o0, o1] = arguments(python, "slab_Cache.frame", &["id", "index"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.frame() argument 'id'")?;
+    let a1 = take_u32(python, o1, "slab_Cache.frame() argument 'index'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.frame", "slab_Cache.frame() argument 'self'")?;
     let given = {
         let given = slab::cache::Cache::frame(own.get(), a0, a1);
         own.end();
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_slab_Frame(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_slab_Frame(python, it) }
 }
 
 pub fn f406_kept(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.kept", "rattle2_moq_slab_Cache.kept() argument 'self'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.kept", "slab_Cache.kept() argument 'self'")?;
     let given = {
         let given = slab::cache::Cache::kept(own.get());
         own.end();
@@ -175,32 +175,32 @@ pub fn f406_kept(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f407_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_slab_Cache.new", &["slab_size", "slabs", "capacity"], given, names)?;
-    let a0 = take_u32(python, o0, "rattle2_moq_slab_Cache.new() argument 'slab_size'")?;
-    let a1 = take_u32(python, o1, "rattle2_moq_slab_Cache.new() argument 'slabs'")?;
-    let a2 = take_u64(python, o2, "rattle2_moq_slab_Cache.new() argument 'capacity'")?;
+    let [o0, o1, o2] = arguments(python, "slab_Cache.new", &["slab_size", "slabs", "capacity"], given, names)?;
+    let a0 = take_u32(python, o0, "slab_Cache.new() argument 'slab_size'")?;
+    let a1 = take_u32(python, o1, "slab_Cache.new() argument 'slabs'")?;
+    let a2 = take_u64(python, o2, "slab_Cache.new() argument 'capacity'")?;
     let given = {
         let given = slab::cache::Cache::new(a0, a1, a2);
         given
     };
-    give_rattle2_moq_slab_Cache(python, given)
+    give_slab_Cache(python, given)
 }
 
 pub fn f408_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.open", "rattle2_moq_slab_Cache.open() argument 'self'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.open", "slab_Cache.open() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::open(own.get_mut());
         call::put_back(own);
         given
     });
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_slab_TrackId(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_slab_TrackId(python, it) }
 }
 
 pub fn f409_pin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.pin", &["id"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.pin() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.pin", "rattle2_moq_slab_Cache.pin() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.pin", &["id"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.pin() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.pin", "slab_Cache.pin() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = slab::cache::Cache::pin(own.get_mut(), a0);
@@ -211,10 +211,10 @@ pub fn f409_pin(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
 }
 
 pub fn f410_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_slab_Cache.push", &["id", "bytes"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.push() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.push", "rattle2_moq_slab_Cache.push() argument 'self'")?;
-    let a1 = match read_rattle2_moq_Bytes(python, o1, "rattle2_moq_slab_Cache.push", "rattle2_moq_slab_Cache.push() argument 'bytes'") {
+    let [o0, o1] = arguments(python, "slab_Cache.push", &["id", "bytes"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.push() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.push", "slab_Cache.push() argument 'self'")?;
+    let a1 = match read_Bytes(python, o1, "slab_Cache.push", "slab_Cache.push() argument 'bytes'") {
         Ok(it) => it,
         Err(raised) => {
             own.undo();
@@ -232,9 +232,9 @@ pub fn f410_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
 }
 
 pub fn f411_resize(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.resize", &["capacity"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_slab_Cache.resize() argument 'capacity'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.resize", "rattle2_moq_slab_Cache.resize() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.resize", &["capacity"], given, names)?;
+    let a0 = take_u64(python, o0, "slab_Cache.resize() argument 'capacity'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.resize", "slab_Cache.resize() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::resize(own.get_mut(), a0);
@@ -245,9 +245,9 @@ pub fn f411_resize(python: Python<'_>, this: &Object, given: &[&Object], names: 
 }
 
 pub fn f412_touch(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.touch", &["id"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.touch() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.touch", "rattle2_moq_slab_Cache.touch() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.touch", &["id"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.touch() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.touch", "slab_Cache.touch() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = slab::cache::Cache::touch(own.get_mut(), a0);
@@ -258,7 +258,7 @@ pub fn f412_touch(python: Python<'_>, this: &Object, given: &[&Object], names: O
 }
 
 pub fn f413_trim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.trim", "rattle2_moq_slab_Cache.trim() argument 'self'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.trim", "slab_Cache.trim() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = slab::cache::Cache::trim(own.get_mut());
@@ -269,9 +269,9 @@ pub fn f413_trim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f414_unpin(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_slab_Cache.unpin", &["id"], given, names)?;
-    let a0 = take_rattle2_moq_slab_GroupId(python, o0, "rattle2_moq_slab_Cache.unpin() argument 'id'")?;
-    let own = taken_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.unpin", "rattle2_moq_slab_Cache.unpin() argument 'self'")?;
+    let [o0] = arguments(python, "slab_Cache.unpin", &["id"], given, names)?;
+    let a0 = take_slab_GroupId(python, o0, "slab_Cache.unpin() argument 'id'")?;
+    let own = taken_slab_Cache(python, this, "slab_Cache.unpin", "slab_Cache.unpin() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = slab::cache::Cache::unpin(own.get_mut(), a0);
@@ -282,7 +282,7 @@ pub fn f414_unpin(python: Python<'_>, this: &Object, given: &[&Object], names: O
 }
 
 pub fn f415_used(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.used", "rattle2_moq_slab_Cache.used() argument 'self'")?;
+    let own = read_slab_Cache(python, this, "slab_Cache.used", "slab_Cache.used() argument 'self'")?;
     let given = {
         let given = slab::cache::Cache::used(own.get());
         own.end();
@@ -292,15 +292,15 @@ pub fn f415_used(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_slab_Cache(python, this, "rattle2_moq_slab_Cache.free() argument 'self'")?) {
+    match call::take(own_slab_Cache(python, this, "slab_Cache.free() argument 'self'")?) {
         Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_slab_Cache.free", status)),
+        Err(status) => return Err(refused(python, "slab_Cache.free", status)),
     }
     give_unit(python, ())
 }
 
-pub fn incomparable_rattle2_moq_slab_CacheRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
-    incomparable(python, this, is_rattle2_moq_slab_Cache(other), operation)
+pub fn incomparable_slab_CacheRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_slab_Cache(other), operation)
 }
 

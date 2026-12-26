@@ -1,4 +1,4 @@
-/* snek-std's C types, which the C header of every crate shares, so that a program can have
+/* The C types that the C header of every crate shares, so that a program can have
  * two libraries. A crate's header includes it as "snek/std.h". It declares types and one macro, and needs only the headers of a
  * freestanding C11. Nothing else is shared: a handle or a borrow of one library is no other's. */
 

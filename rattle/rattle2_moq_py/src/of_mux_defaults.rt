@@ -18,23 +18,23 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f16_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_mux_Defaults.new", &["size", "duration", "flags"], given, names)?;
-    let a0 = take_u32(python, o0, "rattle2_moq_mux_Defaults.new() argument 'size'")?;
-    let a1 = take_u32(python, o1, "rattle2_moq_mux_Defaults.new() argument 'duration'")?;
-    let a2 = take_u32(python, o2, "rattle2_moq_mux_Defaults.new() argument 'flags'")?;
+    let [o0, o1, o2] = arguments(python, "mux_Defaults.new", &["size", "duration", "flags"], given, names)?;
+    let a0 = take_u32(python, o0, "mux_Defaults.new() argument 'size'")?;
+    let a1 = take_u32(python, o1, "mux_Defaults.new() argument 'duration'")?;
+    let a2 = take_u32(python, o2, "mux_Defaults.new() argument 'flags'")?;
     let given = {
         let given = moq_mux_core::fmp4::Defaults::new(a0, a1, a2);
         given
     };
-    give_rattle2_moq_mux_Defaults(python, given)
+    give_mux_Defaults(python, given)
 }
 
 pub fn f17_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_mux_Defaults(o0), operation) {
+    if !compares(is_mux_Defaults(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_mux_Defaults(python, this, "rattle2_moq_mux_Defaults.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_mux_Defaults(python, o0, "rattle2_moq_mux_Defaults.__eq__() argument 'other'")?;
+    let own = take_mux_Defaults(python, this, "mux_Defaults.__eq__() argument 'self'")?;
+    let a0 = take_mux_Defaults(python, o0, "mux_Defaults.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -43,7 +43,7 @@ pub fn f17_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f18_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_mux_Defaults(python, this, "rattle2_moq_mux_Defaults.__hash__() argument 'self'")?;
+    let own = take_mux_Defaults(python, this, "mux_Defaults.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given

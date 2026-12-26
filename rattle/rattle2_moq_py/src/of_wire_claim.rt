@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f804_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.__repr__", "rattle2_moq_wire_Claim.__repr__() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.__repr__", "wire_Claim.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,25 +28,25 @@ pub fn f804_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f805_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2, o3, o4, o5, o6, o7] = arguments(python, "rattle2_moq_wire_Claim.from_fields", &["epoch", "above", "cost", "priority", "draining", "unavailable", "chain", "marked"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_Claim.from_fields() argument 'epoch'")?;
-    let a1 = take_u64(python, o1, "rattle2_moq_wire_Claim.from_fields() argument 'above'")?;
-    let a2 = take_u64(python, o2, "rattle2_moq_wire_Claim.from_fields() argument 'cost'")?;
-    let a3 = take_i8(python, o3, "rattle2_moq_wire_Claim.from_fields() argument 'priority'")?;
-    let a4 = take_bool(python, o4, "rattle2_moq_wire_Claim.from_fields() argument 'draining'")?;
-    let a5 = take_bool(python, o5, "rattle2_moq_wire_Claim.from_fields() argument 'unavailable'")?;
-    let a7 = take_bool(python, o7, "rattle2_moq_wire_Claim.from_fields() argument 'marked'")?;
-    let a6 = taken_rattle2_moq_Vec_u64(python, o6, "rattle2_moq_wire_Claim.from_fields", "rattle2_moq_wire_Claim.from_fields() argument 'chain'")?;
+    let [o0, o1, o2, o3, o4, o5, o6, o7] = arguments(python, "wire_Claim.from_fields", &["epoch", "above", "cost", "priority", "draining", "unavailable", "chain", "marked"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_Claim.from_fields() argument 'epoch'")?;
+    let a1 = take_u64(python, o1, "wire_Claim.from_fields() argument 'above'")?;
+    let a2 = take_u64(python, o2, "wire_Claim.from_fields() argument 'cost'")?;
+    let a3 = take_i8(python, o3, "wire_Claim.from_fields() argument 'priority'")?;
+    let a4 = take_bool(python, o4, "wire_Claim.from_fields() argument 'draining'")?;
+    let a5 = take_bool(python, o5, "wire_Claim.from_fields() argument 'unavailable'")?;
+    let a7 = take_bool(python, o7, "wire_Claim.from_fields() argument 'marked'")?;
+    let a6 = taken_Vec_u64(python, o6, "wire_Claim.from_fields", "wire_Claim.from_fields() argument 'chain'")?;
     let given = {
         let a6 = a6.into_value();
         let given = moq_wire::messages::Claim { epoch: a0, above: a1, cost: a2, priority: a3, draining: a4, unavailable: a5, chain: a6, marked: a7 };
         given
     };
-    give_rattle2_moq_wire_Claim(python, given)
+    give_wire_Claim(python, given)
 }
 
 pub fn f806_get_epoch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_epoch", "rattle2_moq_wire_Claim.get_epoch() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_epoch", "wire_Claim.get_epoch() argument 'self'")?;
     let given = {
         let given = own.get().epoch.clone();
         own.end();
@@ -56,7 +56,7 @@ pub fn f806_get_epoch(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 }
 
 pub fn f807_get_above(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_above", "rattle2_moq_wire_Claim.get_above() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_above", "wire_Claim.get_above() argument 'self'")?;
     let given = {
         let given = own.get().above.clone();
         own.end();
@@ -66,7 +66,7 @@ pub fn f807_get_above(python: Python<'_>, this: &Object) -> Result<Owned, Raised
 }
 
 pub fn f808_get_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_cost", "rattle2_moq_wire_Claim.get_cost() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_cost", "wire_Claim.get_cost() argument 'self'")?;
     let given = {
         let given = own.get().cost.clone();
         own.end();
@@ -76,7 +76,7 @@ pub fn f808_get_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f809_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_priority", "rattle2_moq_wire_Claim.get_priority() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_priority", "wire_Claim.get_priority() argument 'self'")?;
     let given = {
         let given = own.get().priority.clone();
         own.end();
@@ -86,7 +86,7 @@ pub fn f809_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 }
 
 pub fn f810_get_draining(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_draining", "rattle2_moq_wire_Claim.get_draining() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_draining", "wire_Claim.get_draining() argument 'self'")?;
     let given = {
         let given = own.get().draining.clone();
         own.end();
@@ -96,7 +96,7 @@ pub fn f810_get_draining(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 }
 
 pub fn f811_get_unavailable(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_unavailable", "rattle2_moq_wire_Claim.get_unavailable() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_unavailable", "wire_Claim.get_unavailable() argument 'self'")?;
     let given = {
         let given = own.get().unavailable.clone();
         own.end();
@@ -106,17 +106,17 @@ pub fn f811_get_unavailable(python: Python<'_>, this: &Object) -> Result<Owned, 
 }
 
 pub fn f812_get_chain(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_chain", "rattle2_moq_wire_Claim.get_chain() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_chain", "wire_Claim.get_chain() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.chain.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_u64Ref(python, given, keeper(python, this))
+    give_Vec_u64Ref(python, given, keeper(python, this))
 }
 
 pub fn f813_get_marked(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.get_marked", "rattle2_moq_wire_Claim.get_marked() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.get_marked", "wire_Claim.get_marked() argument 'self'")?;
     let given = {
         let given = own.get().marked.clone();
         own.end();
@@ -126,32 +126,32 @@ pub fn f813_get_marked(python: Python<'_>, this: &Object) -> Result<Owned, Raise
 }
 
 pub fn f814_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.into_fields", "rattle2_moq_wire_Claim.into_fields() argument 'self'")?;
+    let own = taken_wire_Claim(python, this, "wire_Claim.into_fields", "wire_Claim.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_wire::messages::Claim { epoch: f0, above: f1, cost: f2, priority: f3, draining: f4, unavailable: f5, chain: f6, marked: f7 } = own; (f0, f1, f2, f3, f4, f5, f6, f7,) };
         given
     };
     let (r0, r1, r2, r3, r4, r5, r6, r7,) = given;
-    { let it = tuple(python, 8)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; let it = put(python, it, 3, give_i8(python, r3))?; let it = put(python, it, 4, give_bool(python, r4))?; let it = put(python, it, 5, give_bool(python, r5))?; let it = put(python, it, 6, give_rattle2_moq_Vec_u64(python, r6))?; let it = put(python, it, 7, give_bool(python, r7))?; Ok(it) }
+    { let it = tuple(python, 8)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; let it = put(python, it, 3, give_i8(python, r3))?; let it = put(python, it, 4, give_bool(python, r4))?; let it = put(python, it, 5, give_bool(python, r5))?; let it = put(python, it, 6, give_Vec_u64(python, r6))?; let it = put(python, it, 7, give_bool(python, r7))?; Ok(it) }
 }
 
 pub fn f815_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.clone", "rattle2_moq_wire_Claim.clone() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.clone", "wire_Claim.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_Claim(python, given)
+    give_wire_Claim(python, given)
 }
 
 pub fn f816_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Claim(o0), operation) {
+    if !compares(is_wire_Claim(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.__eq__", "rattle2_moq_wire_Claim.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_Claim(python, o0, "rattle2_moq_wire_Claim.__eq__", "rattle2_moq_wire_Claim.__eq__() argument 'other'") {
+    let own = read_wire_Claim(python, this, "wire_Claim.__eq__", "wire_Claim.__eq__() argument 'self'")?;
+    let a0 = match read_wire_Claim(python, o0, "wire_Claim.__eq__", "wire_Claim.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -168,7 +168,7 @@ pub fn f816_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f817_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.__hash__", "rattle2_moq_wire_Claim.__hash__() argument 'self'")?;
+    let own = read_wire_Claim(python, this, "wire_Claim.__hash__", "wire_Claim.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -182,10 +182,10 @@ pub fn f817_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_Claim(python, this, "rattle2_moq_wire_Claim.free() argument 'self'")?) {
+    match call::take(own_wire_Claim(python, this, "wire_Claim.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_Claim.free", status)),
+        Err(status) => return Err(refused(python, "wire_Claim.free", status)),
     }
     give_unit(python, ())
 }

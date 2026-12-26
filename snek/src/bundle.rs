@@ -1,5 +1,5 @@
 //! What `snek` brings along to any repository: the scripts and programs that prove and print a crate, the crates that every
-//! repository can use, the runtimes of its bindings, and the pinned Rattle.
+//! repository can use, and the pinned Rattle.
 //!
 //! They are part of the executable, so none can be of another version. What a step sees of them is among that step's inputs, so
 //! its key has them. The checkout of this repository uses them the same way, after Cargo built `snek` with its own.
@@ -29,26 +29,20 @@ pub const PRINTING: [&str; 5] = [
 const HOME: &str = "rattle";
 
 /// The crates that those of any repository can use, by the folders that `deps` name: `record`, with which any other can print its
-/// calls, and what the C functions of `snek ffi` need.
-pub const CRATES: [&str; 5] = ["ffi_free", "ffi_parked", "ffi_runtime", "history", "record"];
+/// calls, and what the functions of `snek ffi` need.
+pub const CRATES: [&str; 8] = [
+    "cpython",
+    "cpython_glue",
+    "cpython_raw",
+    "ffi_free",
+    "ffi_parked",
+    "ffi_runtime",
+    "history",
+    "record",
+];
 
 /// The folders of programs that no proof covers, whose names no crate can have.
 const PROGRAMS: [&str; 4] = ["corpus/join", "interpret", "lines", "mirtext"];
-
-/// The workspace of the runtimes that a repository gets from here.
-const WORKSPACE: &str = "\
-# Written by snek.
-[workspace]
-members = [\"snek-python\", \"snek-std\"]
-resolver = \"3\"
-
-[workspace.package]
-edition = \"2024\"
-publish = false
-
-# They inherit these, which are for whoever edits them.
-[workspace.lints.rust]
-";
 
 /// A file's path in the repository of `snek`, and what is in it.
 type Bundled = (&'static str, &'static [u8]);
@@ -147,18 +141,4 @@ pub fn unpack_crate(folder: &str, to: &Path) -> Result<PathBuf> {
     let path = format!("{HOME}/{folder}");
     unpack(&path, to)?;
     Ok(to.join(path))
-}
-
-/// The folder of the runtime `snek-std` or `snek-python`: the repository's own, or the one that `snek` brings.
-pub fn runtime(root: &Path, name: &str) -> Result<PathBuf> {
-    let own = root.join(name);
-    if own.join("Cargo.toml").exists() {
-        return Ok(own);
-    }
-    let to = root.join(".tmp/snek/runtime");
-    for it in ["snek-python", "snek-std"] {
-        unpack(it, &to)?;
-    }
-    put(&to.join("Cargo.toml"), WORKSPACE.as_bytes())?;
-    Ok(to.join(name))
 }

@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f38_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Sei(python, this, "rattle2_moq_mux_Sei.__repr__() argument 'self'")?;
+    let own = take_mux_Sei(python, this, "mux_Sei.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f38_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f39_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_mux_Sei(o0), operation) {
+    if !compares(is_mux_Sei(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_mux_Sei(python, this, "rattle2_moq_mux_Sei.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_mux_Sei(python, o0, "rattle2_moq_mux_Sei.__eq__() argument 'other'")?;
+    let own = take_mux_Sei(python, this, "mux_Sei.__eq__() argument 'self'")?;
+    let a0 = take_mux_Sei(python, o0, "mux_Sei.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f39_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f40_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_mux_Sei(python, this, "rattle2_moq_mux_Sei.__hash__() argument 'self'")?;
+    let own = take_mux_Sei(python, this, "mux_Sei.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,18 +53,18 @@ pub fn f40_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f41_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_Sei.from_fields", &["kind", "payload"], given, names)?;
-    let a0 = take_u32(python, o0, "rattle2_moq_mux_Sei.from_fields() argument 'kind'")?;
-    let a1 = take_rattle2_moq_mux_Range(python, o1, "rattle2_moq_mux_Sei.from_fields() argument 'payload'")?;
+    let [o0, o1] = arguments(python, "mux_Sei.from_fields", &["kind", "payload"], given, names)?;
+    let a0 = take_u32(python, o0, "mux_Sei.from_fields() argument 'kind'")?;
+    let a1 = take_mux_Range(python, o1, "mux_Sei.from_fields() argument 'payload'")?;
     let given = {
         let given = moq_mux_core::whole::Sei { kind: a0, payload: a1 };
         given
     };
-    give_rattle2_moq_mux_Sei(python, given)
+    give_mux_Sei(python, given)
 }
 
 pub fn f42_get_kind(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Sei(python, this, "rattle2_moq_mux_Sei.get_kind() argument 'self'")?;
+    let own = take_mux_Sei(python, this, "mux_Sei.get_kind() argument 'self'")?;
     let given = {
         let given = own.kind.clone();
         given
@@ -73,11 +73,11 @@ pub fn f42_get_kind(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
 }
 
 pub fn f43_get_payload(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Sei(python, this, "rattle2_moq_mux_Sei.get_payload() argument 'self'")?;
+    let own = take_mux_Sei(python, this, "mux_Sei.get_payload() argument 'self'")?;
     let given = {
         let given = own.payload.clone();
         given
     };
-    give_rattle2_moq_mux_Range(python, given)
+    give_mux_Range(python, given)
 }
 

@@ -34,7 +34,6 @@ inputs = [
   "record/marks/Cargo.toml",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/include/**",
   "snek/**",
 ]
 run = "cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek -p snek-ffi --example replay --example bind"
@@ -187,8 +186,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "snek.toml",
 ]
 after = ["mir"]
@@ -249,8 +246,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
@@ -309,8 +304,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans" cargo test -p parity --lib --bins --test ledger --test plan --test recorded --test scale --test schedule'
@@ -362,8 +355,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans-standing" cargo test -p parity --test standing'
@@ -502,12 +493,11 @@ paths = [
   "rattle/*_raw/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
   "snek.toml",
   "stand-ins/**",
 ]
 after = ["mir"]
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi" cargo test -p snek-ffi -p snek-std'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi" cargo test -p snek-ffi'
 
 # Every C function of four crates, called from C, C++ and Go, with AddressSanitizer. LLVM makes the libraries of proven MIR.
 [tests.snek-ffi-c]
@@ -533,7 +523,6 @@ paths = [
   "rattle/slab_c/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
   "snek.toml",
   "snek/**",
   # What is bundled in `snek`.
@@ -549,7 +538,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -587,7 +575,6 @@ paths = [
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
   "snek.toml",
   "snek/**",
   # What is bundled in `snek`.
@@ -603,7 +590,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -643,8 +629,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -781,8 +765,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
 ]
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test'
@@ -813,8 +795,6 @@ paths = [
   "rattle/spike/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-python/**",
-  "snek-std/**",
   "snek.toml",
   "snek/**",
   "stand-ins/**",

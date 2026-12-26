@@ -18,19 +18,19 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f881_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_String.new", &["room"], given, names)?;
-    let a0 = take_usize(python, o0, "rattle2_moq_Vec_String.new() argument 'room'")?;
+    let [o0] = arguments(python, "Vec_String.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_String.new() argument 'room'")?;
     let given = {
         let given = std::vec::Vec::with_capacity(a0);
         given
     };
-    give_rattle2_moq_Vec_String(python, given)
+    give_Vec_String(python, given)
 }
 
 pub fn f882_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_String.push", &["item"], given, names)?;
-    let own = taken_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.push", "rattle2_moq_Vec_String.push() argument 'self'")?;
-    let a0 = match taken_rattle2_moq_String(python, o0, "rattle2_moq_Vec_String.push", "rattle2_moq_Vec_String.push() argument 'item'") {
+    let [o0] = arguments(python, "Vec_String.push", &["item"], given, names)?;
+    let own = taken_Vec_String(python, this, "Vec_String.push", "Vec_String.push() argument 'self'")?;
+    let a0 = match taken_String(python, o0, "Vec_String.push", "Vec_String.push() argument 'item'") {
         Ok(it) => it,
         Err(raised) => {
             own.undo();
@@ -48,20 +48,20 @@ pub fn f882_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
 }
 
 pub fn f883_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.pop", "rattle2_moq_Vec_String.pop() argument 'self'")?;
+    let own = taken_Vec_String(python, this, "Vec_String.pop", "Vec_String.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = own.get_mut().pop();
         call::put_back(own);
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_String(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
 }
 
 pub fn f884_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_String.get", &["index"], given, names)?;
-    let own = read_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.get", "rattle2_moq_Vec_String.get() argument 'self'")?;
-    let a0 = match index(python, o0, own.get().len(), "rattle2_moq_Vec_String.get() argument 'index'") {
+    let [o0] = arguments(python, "Vec_String.get", &["index"], given, names)?;
+    let own = read_Vec_String(python, this, "Vec_String.get", "Vec_String.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_String.get() argument 'index'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -83,27 +83,27 @@ pub fn f884_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     };
     let (is_some, given) = given;
     if !(is_some) {
-        return Err(outside(python, "rattle2_moq_Vec_String.get() argument 'index'"));
+        return Err(outside(python, "Vec_String.get() argument 'index'"));
     }
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f885_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.clone", "rattle2_moq_Vec_String.clone() argument 'self'")?;
+    let own = read_Vec_String(python, this, "Vec_String.clone", "Vec_String.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().to_vec();
         own.end();
         given
     });
-    give_rattle2_moq_Vec_String(python, given)
+    give_Vec_String(python, given)
 }
 
 pub fn f886_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_Vec_String(o0), operation) {
+    if !compares(is_Vec_String(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.__eq__", "rattle2_moq_Vec_String.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Vec_String(python, o0, "rattle2_moq_Vec_String.__eq__", "rattle2_moq_Vec_String.__eq__() argument 'other'") {
+    let own = read_Vec_String(python, this, "Vec_String.__eq__", "Vec_String.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_String(python, o0, "Vec_String.__eq__", "Vec_String.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -120,7 +120,7 @@ pub fn f886_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f887_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.__hash__", "rattle2_moq_Vec_String.__hash__() argument 'self'")?;
+    let own = read_Vec_String(python, this, "Vec_String.__hash__", "Vec_String.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own.get());
         own.end();
@@ -134,16 +134,16 @@ pub fn f887_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.free() argument 'self'")?) {
+    match call::take(own_Vec_String(python, this, "Vec_String.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_Vec_String.free", status)),
+        Err(status) => return Err(refused(python, "Vec_String.free", status)),
     }
     give_unit(python, ())
 }
 
 pub fn len(python: Python<'_>, this: &Object) -> isize {
-    match read_rattle2_moq_Vec_String(python, this, "rattle2_moq_Vec_String.__len__", "self") {
+    match read_Vec_String(python, this, "Vec_String.__len__", "self") {
         Err(raised) => raised.leave() as isize,
         Ok(own) => {
             let len = own.get().len();

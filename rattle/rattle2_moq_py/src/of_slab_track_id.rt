@@ -18,11 +18,11 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f2_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_slab_TrackId(o0), operation) {
+    if !compares(is_slab_TrackId(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_slab_TrackId(python, this, "rattle2_moq_slab_TrackId.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_slab_TrackId(python, o0, "rattle2_moq_slab_TrackId.__eq__() argument 'other'")?;
+    let own = take_slab_TrackId(python, this, "slab_TrackId.__eq__() argument 'self'")?;
+    let a0 = take_slab_TrackId(python, o0, "slab_TrackId.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -31,7 +31,7 @@ pub fn f2_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> 
 }
 
 fn f3_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_slab_TrackId(python, this, "rattle2_moq_slab_TrackId.__hash__() argument 'self'")?;
+    let own = take_slab_TrackId(python, this, "slab_TrackId.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given

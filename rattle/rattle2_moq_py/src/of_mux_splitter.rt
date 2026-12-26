@@ -18,9 +18,9 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f506_flush(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_Splitter.flush", &["at"], given, names)?;
-    let a0 = take_rattle2_moq_mux_Timestamp(python, o0, "rattle2_moq_mux_Splitter.flush() argument 'at'")?;
-    let own = taken_rattle2_moq_mux_Splitter(python, this, "rattle2_moq_mux_Splitter.flush", "rattle2_moq_mux_Splitter.flush() argument 'self'")?;
+    let [o0] = arguments(python, "mux_Splitter.flush", &["at"], given, names)?;
+    let a0 = take_mux_Timestamp(python, o0, "mux_Splitter.flush() argument 'at'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.flush", "mux_Splitter.flush() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = moq_mux_core::av1::Splitter::flush(own.get_mut(), a0);
@@ -35,25 +35,25 @@ pub fn f507_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
         let given = moq_mux_core::av1::Splitter::new();
         given
     };
-    give_rattle2_moq_mux_Splitter(python, given)
+    give_mux_Splitter(python, given)
 }
 
 pub fn f508_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_mux_Splitter(python, this, "rattle2_moq_mux_Splitter.next", "rattle2_moq_mux_Splitter.next() argument 'self'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.next", "mux_Splitter.next() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = moq_mux_core::av1::Splitter::next(own.get_mut());
         call::put_back(own);
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_mux_TemporalUnit(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_mux_TemporalUnit(python, it) }
 }
 
 pub fn f509_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_Splitter.push", &["data", "at"], given, names)?;
-    let a1 = take_rattle2_moq_mux_Timestamp(python, o1, "rattle2_moq_mux_Splitter.push() argument 'at'")?;
-    let own = taken_rattle2_moq_mux_Splitter(python, this, "rattle2_moq_mux_Splitter.push", "rattle2_moq_mux_Splitter.push() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_Splitter.push", "rattle2_moq_mux_Splitter.push() argument 'data'") {
+    let [o0, o1] = arguments(python, "mux_Splitter.push", &["data", "at"], given, names)?;
+    let a1 = take_mux_Timestamp(python, o1, "mux_Splitter.push() argument 'at'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.push", "mux_Splitter.push() argument 'self'")?;
+    let a0 = match read_Bytes(python, o0, "mux_Splitter.push", "mux_Splitter.push() argument 'data'") {
         Ok(it) => it,
         Err(raised) => {
             own.undo();
@@ -69,12 +69,12 @@ pub fn f509_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_mux_ObuErrorException.get(python)?, give_rattle2_moq_mux_ObuError(python, it))),
+        Err(it) => Err(fail(python, classes::mux_ObuErrorException.get(python)?, give_mux_ObuError(python, it))),
     }
 }
 
 pub fn f510_reset(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_mux_Splitter(python, this, "rattle2_moq_mux_Splitter.reset", "rattle2_moq_mux_Splitter.reset() argument 'self'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.reset", "mux_Splitter.reset() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
         let given = moq_mux_core::av1::Splitter::reset(own.get_mut());
@@ -85,15 +85,15 @@ pub fn f510_reset(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_mux_Splitter(python, this, "rattle2_moq_mux_Splitter.free() argument 'self'")?) {
+    match call::take(own_mux_Splitter(python, this, "mux_Splitter.free() argument 'self'")?) {
         Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_mux_Splitter.free", status)),
+        Err(status) => return Err(refused(python, "mux_Splitter.free", status)),
     }
     give_unit(python, ())
 }
 
-pub fn incomparable_rattle2_moq_mux_SplitterRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
-    incomparable(python, this, is_rattle2_moq_mux_Splitter(other), operation)
+pub fn incomparable_mux_SplitterRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_mux_Splitter(other), operation)
 }
 

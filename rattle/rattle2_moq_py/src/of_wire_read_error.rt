@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f193_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_ReadError(python, this, "rattle2_moq_wire_ReadError.__repr__() argument 'self'")?;
+    let own = take_wire_ReadError(python, this, "wire_ReadError.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f193_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f194_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_ReadError(o0), operation) {
+    if !compares(is_wire_ReadError(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_wire_ReadError(python, this, "rattle2_moq_wire_ReadError.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_wire_ReadError(python, o0, "rattle2_moq_wire_ReadError.__eq__() argument 'other'")?;
+    let own = take_wire_ReadError(python, this, "wire_ReadError.__eq__() argument 'self'")?;
+    let a0 = take_wire_ReadError(python, o0, "wire_ReadError.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f194_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f195_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_wire_ReadError(python, this, "rattle2_moq_wire_ReadError.__hash__() argument 'self'")?;
+    let own = take_wire_ReadError(python, this, "wire_ReadError.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,12 +53,12 @@ pub fn f195_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f196_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_ReadError(python, this, "rattle2_moq_wire_ReadError.which() argument 'self'")?;
+    let own = take_wire_ReadError(python, this, "wire_ReadError.which() argument 'self'")?;
     let given = {
         let given = match &own { moq_wire::messages::ReadError::Short => 0, moq_wire::messages::ReadError::Version => 1, moq_wire::messages::ReadError::TooLarge { .. } => 2, moq_wire::messages::ReadError::Invalid => 3, };
         given
     };
-    cpython_glue::protocols::member(python, &classes::rattle2_moq_wire_ReadError_Kind_members, given)
+    cpython_glue::protocols::member(python, &classes::wire_ReadError_Kind_members, given)
 }
 
 pub fn f197_new_short(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
@@ -66,7 +66,7 @@ pub fn f197_new_short(python: Python<'_>, _this: &Object) -> Result<Owned, Raise
         let given = moq_wire::messages::ReadError::Short;
         given
     };
-    give_rattle2_moq_wire_ReadError(python, given)
+    give_wire_ReadError(python, given)
 }
 
 pub fn f198_new_version(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
@@ -74,21 +74,21 @@ pub fn f198_new_version(python: Python<'_>, _this: &Object) -> Result<Owned, Rai
         let given = moq_wire::messages::ReadError::Version;
         given
     };
-    give_rattle2_moq_wire_ReadError(python, given)
+    give_wire_ReadError(python, given)
 }
 
 pub fn f199_new_too_large(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_ReadError.new_too_large", &["max"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_ReadError.new_too_large() argument 'max'")?;
+    let [o0] = arguments(python, "wire_ReadError.new_too_large", &["max"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_ReadError.new_too_large() argument 'max'")?;
     let given = {
         let given = moq_wire::messages::ReadError::TooLarge { max: a0 };
         given
     };
-    give_rattle2_moq_wire_ReadError(python, given)
+    give_wire_ReadError(python, given)
 }
 
 pub fn f200_get_too_large_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_ReadError(python, this, "rattle2_moq_wire_ReadError.get_too_large_max() argument 'self'")?;
+    let own = take_wire_ReadError(python, this, "wire_ReadError.get_too_large_max() argument 'self'")?;
     let given = {
         let given = match &own { moq_wire::messages::ReadError::TooLarge { max: it, .. } => Some(it.clone()), _ => None };
         given
@@ -101,6 +101,6 @@ pub fn f201_new_invalid(python: Python<'_>, _this: &Object) -> Result<Owned, Rai
         let given = moq_wire::messages::ReadError::Invalid;
         given
     };
-    give_rattle2_moq_wire_ReadError(python, given)
+    give_wire_ReadError(python, given)
 }
 

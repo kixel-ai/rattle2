@@ -12,7 +12,7 @@ pub struct Header {
 }
 
 /// The types that every header shares.
-pub const STD: &str = include_str!("../../snek-std/include/snek/std.h");
+pub const STD: &str = include_str!("../include/snek/std.h");
 
 pub fn header(abi: &Abi) -> Header {
     let mut writer = Writer {

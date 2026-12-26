@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f642_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.__repr__", "rattle2_moq_wire_Subscribe.__repr__() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.__repr__", "wire_Subscribe.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,22 +28,22 @@ pub fn f642_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f643_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9] = arguments(python, "rattle2_moq_wire_Subscribe.from_fields", &["id", "broadcast", "identity", "node", "track", "priority", "max_delay", "ranges", "order", "meta"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_Subscribe.from_fields() argument 'id'")?;
-    let a3 = if is_none(o3) { None } else { Some(take_rattle2_moq_wire_NodeName(python, o3, "rattle2_moq_wire_Subscribe.from_fields() argument 'node'")?) };
-    let a5 = take_i8(python, o5, "rattle2_moq_wire_Subscribe.from_fields() argument 'priority'")?;
-    let a6 = if is_none(o6) { None } else { Some(take_u64(python, o6, "rattle2_moq_wire_Subscribe.from_fields() argument 'max_delay'")?) };
-    let a8 = take_rattle2_moq_wire_Order(python, o8, "rattle2_moq_wire_Subscribe.from_fields() argument 'order'")?;
-    let a9 = take_bool(python, o9, "rattle2_moq_wire_Subscribe.from_fields() argument 'meta'")?;
-    let a1 = taken_rattle2_moq_String(python, o1, "rattle2_moq_wire_Subscribe.from_fields", "rattle2_moq_wire_Subscribe.from_fields() argument 'broadcast'")?;
-    let a2 = match if is_none(o2) { Ok(None) } else { match taken_rattle2_moq_wire_Identity(python, o2, "rattle2_moq_wire_Subscribe.from_fields", "rattle2_moq_wire_Subscribe.from_fields() argument 'identity'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9] = arguments(python, "wire_Subscribe.from_fields", &["id", "broadcast", "identity", "node", "track", "priority", "max_delay", "ranges", "order", "meta"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_Subscribe.from_fields() argument 'id'")?;
+    let a3 = if is_none(o3) { None } else { Some(take_wire_NodeName(python, o3, "wire_Subscribe.from_fields() argument 'node'")?) };
+    let a5 = take_i8(python, o5, "wire_Subscribe.from_fields() argument 'priority'")?;
+    let a6 = if is_none(o6) { None } else { Some(take_u64(python, o6, "wire_Subscribe.from_fields() argument 'max_delay'")?) };
+    let a8 = take_wire_Order(python, o8, "wire_Subscribe.from_fields() argument 'order'")?;
+    let a9 = take_bool(python, o9, "wire_Subscribe.from_fields() argument 'meta'")?;
+    let a1 = taken_String(python, o1, "wire_Subscribe.from_fields", "wire_Subscribe.from_fields() argument 'broadcast'")?;
+    let a2 = match if is_none(o2) { Ok(None) } else { match taken_wire_Identity(python, o2, "wire_Subscribe.from_fields", "wire_Subscribe.from_fields() argument 'identity'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
         Ok(it) => it,
         Err(raised) => {
             a1.undo();
             return Err(raised);
         }
     };
-    let a4 = match taken_rattle2_moq_String(python, o4, "rattle2_moq_wire_Subscribe.from_fields", "rattle2_moq_wire_Subscribe.from_fields() argument 'track'") {
+    let a4 = match taken_String(python, o4, "wire_Subscribe.from_fields", "wire_Subscribe.from_fields() argument 'track'") {
         Ok(it) => it,
         Err(raised) => {
             match a2 { None => {}, Some(it) => { it.undo(); } }
@@ -51,7 +51,7 @@ pub fn f643_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a7 = match taken_rattle2_moq_Vec_wire_Range(python, o7, "rattle2_moq_wire_Subscribe.from_fields", "rattle2_moq_wire_Subscribe.from_fields() argument 'ranges'") {
+    let a7 = match taken_Vec_wire_Range(python, o7, "wire_Subscribe.from_fields", "wire_Subscribe.from_fields() argument 'ranges'") {
         Ok(it) => it,
         Err(raised) => {
             a4.undo();
@@ -68,11 +68,11 @@ pub fn f643_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
         let given = moq_wire::messages::Subscribe { id: a0, broadcast: a1, identity: a2, node: a3, track: a4, priority: a5, max_delay: a6, ranges: a7, order: a8, meta: a9 };
         given
     };
-    give_rattle2_moq_wire_Subscribe(python, given)
+    give_wire_Subscribe(python, given)
 }
 
 pub fn f644_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_id", "rattle2_moq_wire_Subscribe.get_id() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_id", "wire_Subscribe.get_id() argument 'self'")?;
     let given = {
         let given = own.get().id.clone();
         own.end();
@@ -82,17 +82,17 @@ pub fn f644_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f645_get_broadcast(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_broadcast", "rattle2_moq_wire_Subscribe.get_broadcast() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_broadcast", "wire_Subscribe.get_broadcast() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.broadcast.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f646_get_identity(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_identity", "rattle2_moq_wire_Subscribe.get_identity() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_identity", "wire_Subscribe.get_identity() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -111,33 +111,33 @@ pub fn f646_get_identity(python: Python<'_>, this: &Object) -> Result<Owned, Rai
         return Ok(known(python, Known::None));
     }
     let Some(given) = given else {
-        return Err(refused(python, "rattle2_moq_wire_Subscribe.get_identity", Status::Outlived));
+        return Err(refused(python, "wire_Subscribe.get_identity", Status::Outlived));
     };
-    give_rattle2_moq_wire_IdentityRef(python, given, keeper(python, this))
+    give_wire_IdentityRef(python, given, keeper(python, this))
 }
 
 pub fn f647_get_node(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_node", "rattle2_moq_wire_Subscribe.get_node() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_node", "wire_Subscribe.get_node() argument 'self'")?;
     let given = {
         let given = own.get().node.clone();
         own.end();
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_NodeName(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_NodeName(python, it) }
 }
 
 pub fn f648_get_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_track", "rattle2_moq_wire_Subscribe.get_track() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_track", "wire_Subscribe.get_track() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.track.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f649_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_priority", "rattle2_moq_wire_Subscribe.get_priority() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_priority", "wire_Subscribe.get_priority() argument 'self'")?;
     let given = {
         let given = own.get().priority.clone();
         own.end();
@@ -147,7 +147,7 @@ pub fn f649_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Rai
 }
 
 pub fn f650_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_max_delay", "rattle2_moq_wire_Subscribe.get_max_delay() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_max_delay", "wire_Subscribe.get_max_delay() argument 'self'")?;
     let given = {
         let given = own.get().max_delay.clone();
         own.end();
@@ -157,27 +157,27 @@ pub fn f650_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Ra
 }
 
 pub fn f651_get_ranges(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_ranges", "rattle2_moq_wire_Subscribe.get_ranges() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_ranges", "wire_Subscribe.get_ranges() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.ranges.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_wire_RangeRef(python, given, keeper(python, this))
+    give_Vec_wire_RangeRef(python, given, keeper(python, this))
 }
 
 pub fn f652_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_order", "rattle2_moq_wire_Subscribe.get_order() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_order", "wire_Subscribe.get_order() argument 'self'")?;
     let given = {
         let given = own.get().order.clone();
         own.end();
         given
     };
-    give_rattle2_moq_wire_Order(python, given)
+    give_wire_Order(python, given)
 }
 
 pub fn f653_get_meta(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.get_meta", "rattle2_moq_wire_Subscribe.get_meta() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.get_meta", "wire_Subscribe.get_meta() argument 'self'")?;
     let given = {
         let given = own.get().meta.clone();
         own.end();
@@ -187,32 +187,32 @@ pub fn f653_get_meta(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f654_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.into_fields", "rattle2_moq_wire_Subscribe.into_fields() argument 'self'")?;
+    let own = taken_wire_Subscribe(python, this, "wire_Subscribe.into_fields", "wire_Subscribe.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_wire::messages::Subscribe { id: f0, broadcast: f1, identity: f2, node: f3, track: f4, priority: f5, max_delay: f6, ranges: f7, order: f8, meta: f9 } = own; (f0, f1, f2, f3, f4, f5, f6, f7, f8, f9,) };
         given
     };
     let (r0, r1, r2, r3, r4, r5, r6, r7, r8, r9,) = given;
-    { let it = tuple(python, 10)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_String(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_Identity(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_NodeName(python, it) })?; let it = put(python, it, 4, give_rattle2_moq_String(python, r4))?; let it = put(python, it, 5, give_i8(python, r5))?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 7, give_rattle2_moq_Vec_wire_Range(python, r7))?; let it = put(python, it, 8, give_rattle2_moq_wire_Order(python, r8))?; let it = put(python, it, 9, give_bool(python, r9))?; Ok(it) }
+    { let it = tuple(python, 10)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_wire_Identity(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_wire_NodeName(python, it) })?; let it = put(python, it, 4, give_String(python, r4))?; let it = put(python, it, 5, give_i8(python, r5))?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 7, give_Vec_wire_Range(python, r7))?; let it = put(python, it, 8, give_wire_Order(python, r8))?; let it = put(python, it, 9, give_bool(python, r9))?; Ok(it) }
 }
 
 pub fn f655_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.clone", "rattle2_moq_wire_Subscribe.clone() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.clone", "wire_Subscribe.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_Subscribe(python, given)
+    give_wire_Subscribe(python, given)
 }
 
 pub fn f656_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Subscribe(o0), operation) {
+    if !compares(is_wire_Subscribe(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.__eq__", "rattle2_moq_wire_Subscribe.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_Subscribe(python, o0, "rattle2_moq_wire_Subscribe.__eq__", "rattle2_moq_wire_Subscribe.__eq__() argument 'other'") {
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.__eq__", "wire_Subscribe.__eq__() argument 'self'")?;
+    let a0 = match read_wire_Subscribe(python, o0, "wire_Subscribe.__eq__", "wire_Subscribe.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -229,7 +229,7 @@ pub fn f656_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f657_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.__hash__", "rattle2_moq_wire_Subscribe.__hash__() argument 'self'")?;
+    let own = read_wire_Subscribe(python, this, "wire_Subscribe.__hash__", "wire_Subscribe.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -243,10 +243,10 @@ pub fn f657_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_Subscribe(python, this, "rattle2_moq_wire_Subscribe.free() argument 'self'")?) {
+    match call::take(own_wire_Subscribe(python, this, "wire_Subscribe.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_Subscribe.free", status)),
+        Err(status) => return Err(refused(python, "wire_Subscribe.free", status)),
     }
     give_unit(python, ())
 }

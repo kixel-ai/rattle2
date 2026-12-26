@@ -18,9 +18,9 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f454_validate(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_Grant.validate", &["wall"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_Grant.validate() argument 'wall'")?;
-    let own = taken_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.validate", "rattle2_moq_auth_Grant.validate() argument 'self'")?;
+    let [o0] = arguments(python, "auth_Grant.validate", &["wall"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_Grant.validate() argument 'wall'")?;
+    let own = taken_auth_Grant(python, this, "auth_Grant.validate", "auth_Grant.validate() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let own = own.into_value();
         let given = moq_auth::decide::Grant::validate(own, a0);
@@ -28,12 +28,12 @@ pub fn f454_validate(python: Python<'_>, this: &Object, given: &[&Object], names
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f455_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.__repr__", "rattle2_moq_auth_Grant.__repr__() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.__repr__", "auth_Grant.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -43,18 +43,18 @@ pub fn f455_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10] = arguments(python, "rattle2_moq_auth_Grant.from_fields", &["publish", "subscribe", "dial", "accept", "root", "mounts", "expires", "revalidate", "tier", "label", "metadata"], given, names)?;
-    let a6 = if is_none(o6) { None } else { Some(take_u64(python, o6, "rattle2_moq_auth_Grant.from_fields() argument 'expires'")?) };
-    let a7 = if is_none(o7) { None } else { Some(take_u64(python, o7, "rattle2_moq_auth_Grant.from_fields() argument 'revalidate'")?) };
-    let a0 = taken_rattle2_moq_Vec_String(python, o0, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'publish'")?;
-    let a1 = match taken_rattle2_moq_Vec_String(python, o1, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'subscribe'") {
+    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10] = arguments(python, "auth_Grant.from_fields", &["publish", "subscribe", "dial", "accept", "root", "mounts", "expires", "revalidate", "tier", "label", "metadata"], given, names)?;
+    let a6 = if is_none(o6) { None } else { Some(take_u64(python, o6, "auth_Grant.from_fields() argument 'expires'")?) };
+    let a7 = if is_none(o7) { None } else { Some(take_u64(python, o7, "auth_Grant.from_fields() argument 'revalidate'")?) };
+    let a0 = taken_Vec_String(python, o0, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'publish'")?;
+    let a1 = match taken_Vec_String(python, o1, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'subscribe'") {
         Ok(it) => it,
         Err(raised) => {
             a0.undo();
             return Err(raised);
         }
     };
-    let a2 = match taken_rattle2_moq_Vec_String(python, o2, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'dial'") {
+    let a2 = match taken_Vec_String(python, o2, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'dial'") {
         Ok(it) => it,
         Err(raised) => {
             a1.undo();
@@ -62,7 +62,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a3 = match taken_rattle2_moq_Vec_String(python, o3, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'accept'") {
+    let a3 = match taken_Vec_String(python, o3, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'accept'") {
         Ok(it) => it,
         Err(raised) => {
             a2.undo();
@@ -71,7 +71,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a4 = match if is_none(o4) { Ok(None) } else { match taken_rattle2_moq_String(python, o4, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'root'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+    let a4 = match if is_none(o4) { Ok(None) } else { match taken_String(python, o4, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'root'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
         Ok(it) => it,
         Err(raised) => {
             a3.undo();
@@ -81,7 +81,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a5 = match taken_rattle2_moq_Vec_Tuple_String_String(python, o5, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'mounts'") {
+    let a5 = match taken_Vec_Tuple_String_String(python, o5, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'mounts'") {
         Ok(it) => it,
         Err(raised) => {
             match a4 { None => {}, Some(it) => { it.undo(); } }
@@ -92,7 +92,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a8 = match if is_none(o8) { Ok(None) } else { match taken_rattle2_moq_String(python, o8, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'tier'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+    let a8 = match if is_none(o8) { Ok(None) } else { match taken_String(python, o8, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'tier'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
         Ok(it) => it,
         Err(raised) => {
             a5.undo();
@@ -104,7 +104,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a9 = match if is_none(o9) { Ok(None) } else { match taken_rattle2_moq_String(python, o9, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'label'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+    let a9 = match if is_none(o9) { Ok(None) } else { match taken_String(python, o9, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'label'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
         Ok(it) => it,
         Err(raised) => {
             match a8 { None => {}, Some(it) => { it.undo(); } }
@@ -117,7 +117,7 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
             return Err(raised);
         }
     };
-    let a10 = match taken_rattle2_moq_Vec_Tuple_String_String(python, o10, "rattle2_moq_auth_Grant.from_fields", "rattle2_moq_auth_Grant.from_fields() argument 'metadata'") {
+    let a10 = match taken_Vec_Tuple_String_String(python, o10, "auth_Grant.from_fields", "auth_Grant.from_fields() argument 'metadata'") {
         Ok(it) => it,
         Err(raised) => {
             match a9 { None => {}, Some(it) => { it.undo(); } }
@@ -144,51 +144,51 @@ pub fn f456_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
         let given = moq_auth::decide::Grant { publish: a0, subscribe: a1, dial: a2, accept: a3, root: a4, mounts: a5, expires: a6, revalidate: a7, tier: a8, label: a9, metadata: a10 };
         given
     };
-    give_rattle2_moq_auth_Grant(python, given)
+    give_auth_Grant(python, given)
 }
 
 pub fn f457_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_publish", "rattle2_moq_auth_Grant.get_publish() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_publish", "auth_Grant.get_publish() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.publish.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f458_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_subscribe", "rattle2_moq_auth_Grant.get_subscribe() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_subscribe", "auth_Grant.get_subscribe() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f459_get_dial(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_dial", "rattle2_moq_auth_Grant.get_dial() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_dial", "auth_Grant.get_dial() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.dial.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f460_get_accept(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_accept", "rattle2_moq_auth_Grant.get_accept() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_accept", "auth_Grant.get_accept() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.accept.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f461_get_root(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_root", "rattle2_moq_auth_Grant.get_root() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_root", "auth_Grant.get_root() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -206,21 +206,21 @@ pub fn f461_get_root(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f462_get_mounts(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_mounts", "rattle2_moq_auth_Grant.get_mounts() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_mounts", "auth_Grant.get_mounts() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.mounts.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_Tuple_String_StringRef(python, given, keeper(python, this))
+    give_Vec_Tuple_String_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f463_get_expires(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_expires", "rattle2_moq_auth_Grant.get_expires() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_expires", "auth_Grant.get_expires() argument 'self'")?;
     let given = {
         let given = own.get().expires.clone();
         own.end();
@@ -230,7 +230,7 @@ pub fn f463_get_expires(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 }
 
 pub fn f464_get_revalidate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_revalidate", "rattle2_moq_auth_Grant.get_revalidate() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_revalidate", "auth_Grant.get_revalidate() argument 'self'")?;
     let given = {
         let given = own.get().revalidate.clone();
         own.end();
@@ -240,7 +240,7 @@ pub fn f464_get_revalidate(python: Python<'_>, this: &Object) -> Result<Owned, R
 }
 
 pub fn f465_get_tier(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_tier", "rattle2_moq_auth_Grant.get_tier() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_tier", "auth_Grant.get_tier() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -258,11 +258,11 @@ pub fn f465_get_tier(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f466_get_label(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_label", "rattle2_moq_auth_Grant.get_label() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_label", "auth_Grant.get_label() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -280,46 +280,46 @@ pub fn f466_get_label(python: Python<'_>, this: &Object) -> Result<Owned, Raised
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f467_get_metadata(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.get_metadata", "rattle2_moq_auth_Grant.get_metadata() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.get_metadata", "auth_Grant.get_metadata() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.metadata.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_Tuple_String_StringRef(python, given, keeper(python, this))
+    give_Vec_Tuple_String_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f468_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.into_fields", "rattle2_moq_auth_Grant.into_fields() argument 'self'")?;
+    let own = taken_auth_Grant(python, this, "auth_Grant.into_fields", "auth_Grant.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_auth::decide::Grant { publish: f0, subscribe: f1, dial: f2, accept: f3, root: f4, mounts: f5, expires: f6, revalidate: f7, tier: f8, label: f9, metadata: f10 } = own; (f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10,) };
         given
     };
     let (r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,) = given;
-    { let it = tuple(python, 11)?; let it = put(python, it, 0, give_rattle2_moq_Vec_String(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_Vec_String(python, r1))?; let it = put(python, it, 2, give_rattle2_moq_Vec_String(python, r2))?; let it = put(python, it, 3, give_rattle2_moq_Vec_String(python, r3))?; let it = put(python, it, 4, match r4 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_String(python, it) })?; let it = put(python, it, 5, give_rattle2_moq_Vec_Tuple_String_String(python, r5))?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 7, match r7 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 8, match r8 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_String(python, it) })?; let it = put(python, it, 9, match r9 { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_String(python, it) })?; let it = put(python, it, 10, give_rattle2_moq_Vec_Tuple_String_String(python, r10))?; Ok(it) }
+    { let it = tuple(python, 11)?; let it = put(python, it, 0, give_Vec_String(python, r0))?; let it = put(python, it, 1, give_Vec_String(python, r1))?; let it = put(python, it, 2, give_Vec_String(python, r2))?; let it = put(python, it, 3, give_Vec_String(python, r3))?; let it = put(python, it, 4, match r4 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; let it = put(python, it, 5, give_Vec_Tuple_String_String(python, r5))?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 7, match r7 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 8, match r8 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; let it = put(python, it, 9, match r9 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; let it = put(python, it, 10, give_Vec_Tuple_String_String(python, r10))?; Ok(it) }
 }
 
 pub fn f469_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.clone", "rattle2_moq_auth_Grant.clone() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.clone", "auth_Grant.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_auth_Grant(python, given)
+    give_auth_Grant(python, given)
 }
 
 pub fn f470_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_auth_Grant(o0), operation) {
+    if !compares(is_auth_Grant(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.__eq__", "rattle2_moq_auth_Grant.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_auth_Grant(python, o0, "rattle2_moq_auth_Grant.__eq__", "rattle2_moq_auth_Grant.__eq__() argument 'other'") {
+    let own = read_auth_Grant(python, this, "auth_Grant.__eq__", "auth_Grant.__eq__() argument 'self'")?;
+    let a0 = match read_auth_Grant(python, o0, "auth_Grant.__eq__", "auth_Grant.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -336,7 +336,7 @@ pub fn f470_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f471_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.__hash__", "rattle2_moq_auth_Grant.__hash__() argument 'self'")?;
+    let own = read_auth_Grant(python, this, "auth_Grant.__hash__", "auth_Grant.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -350,10 +350,10 @@ pub fn f471_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_auth_Grant(python, this, "rattle2_moq_auth_Grant.free() argument 'self'")?) {
+    match call::take(own_auth_Grant(python, this, "auth_Grant.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_auth_Grant.free", status)),
+        Err(status) => return Err(refused(python, "auth_Grant.free", status)),
     }
     give_unit(python, ())
 }

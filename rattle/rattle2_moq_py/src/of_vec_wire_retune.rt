@@ -18,19 +18,19 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f945_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_wire_Retune.new", &["room"], given, names)?;
-    let a0 = take_usize(python, o0, "rattle2_moq_Vec_wire_Retune.new() argument 'room'")?;
+    let [o0] = arguments(python, "Vec_wire_Retune.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_wire_Retune.new() argument 'room'")?;
     let given = {
         let given = std::vec::Vec::with_capacity(a0);
         given
     };
-    give_rattle2_moq_Vec_wire_Retune(python, given)
+    give_Vec_wire_Retune(python, given)
 }
 
 pub fn f946_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_wire_Retune.push", &["item"], given, names)?;
-    let a0 = take_rattle2_moq_wire_Retune(python, o0, "rattle2_moq_Vec_wire_Retune.push() argument 'item'")?;
-    let own = taken_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.push", "rattle2_moq_Vec_wire_Retune.push() argument 'self'")?;
+    let [o0] = arguments(python, "Vec_wire_Retune.push", &["item"], given, names)?;
+    let a0 = take_wire_Retune(python, o0, "Vec_wire_Retune.push() argument 'item'")?;
+    let own = taken_Vec_wire_Retune(python, this, "Vec_wire_Retune.push", "Vec_wire_Retune.push() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = own.get_mut().push(a0);
@@ -41,20 +41,20 @@ pub fn f946_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
 }
 
 pub fn f947_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.pop", "rattle2_moq_Vec_wire_Retune.pop() argument 'self'")?;
+    let own = taken_Vec_wire_Retune(python, this, "Vec_wire_Retune.pop", "Vec_wire_Retune.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = own.get_mut().pop();
         call::put_back(own);
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_Retune(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_Retune(python, it) }
 }
 
 pub fn f948_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_wire_Retune.get", &["index"], given, names)?;
-    let own = read_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.get", "rattle2_moq_Vec_wire_Retune.get() argument 'self'")?;
-    let a0 = match index(python, o0, own.get().len(), "rattle2_moq_Vec_wire_Retune.get() argument 'index'") {
+    let [o0] = arguments(python, "Vec_wire_Retune.get", &["index"], given, names)?;
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.get", "Vec_wire_Retune.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_wire_Retune.get() argument 'index'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -68,26 +68,26 @@ pub fn f948_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     };
     match given {
         None => Err(outside(python, "argument")),
-        Some(it) => give_rattle2_moq_wire_Retune(python, it),
+        Some(it) => give_wire_Retune(python, it),
     }
 }
 
 pub fn f949_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.clone", "rattle2_moq_Vec_wire_Retune.clone() argument 'self'")?;
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.clone", "Vec_wire_Retune.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().to_vec();
         own.end();
         given
     });
-    give_rattle2_moq_Vec_wire_Retune(python, given)
+    give_Vec_wire_Retune(python, given)
 }
 
 pub fn f950_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_Vec_wire_Retune(o0), operation) {
+    if !compares(is_Vec_wire_Retune(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.__eq__", "rattle2_moq_Vec_wire_Retune.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Vec_wire_Retune(python, o0, "rattle2_moq_Vec_wire_Retune.__eq__", "rattle2_moq_Vec_wire_Retune.__eq__() argument 'other'") {
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__eq__", "Vec_wire_Retune.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_wire_Retune(python, o0, "Vec_wire_Retune.__eq__", "Vec_wire_Retune.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -104,7 +104,7 @@ pub fn f950_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f951_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.__hash__", "rattle2_moq_Vec_wire_Retune.__hash__() argument 'self'")?;
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__hash__", "Vec_wire_Retune.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own.get());
         own.end();
@@ -118,16 +118,16 @@ pub fn f951_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.free() argument 'self'")?) {
+    match call::take(own_Vec_wire_Retune(python, this, "Vec_wire_Retune.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_Vec_wire_Retune.free", status)),
+        Err(status) => return Err(refused(python, "Vec_wire_Retune.free", status)),
     }
     give_unit(python, ())
 }
 
 pub fn len(python: Python<'_>, this: &Object) -> isize {
-    match read_rattle2_moq_Vec_wire_Retune(python, this, "rattle2_moq_Vec_wire_Retune.__len__", "self") {
+    match read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__len__", "self") {
         Err(raised) => raised.leave() as isize,
         Ok(own) => {
             let len = own.get().len();

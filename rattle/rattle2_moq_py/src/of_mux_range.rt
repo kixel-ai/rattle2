@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f44_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Range(python, this, "rattle2_moq_mux_Range.__repr__() argument 'self'")?;
+    let own = take_mux_Range(python, this, "mux_Range.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f44_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f45_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_mux_Range(o0), operation) {
+    if !compares(is_mux_Range(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_mux_Range(python, this, "rattle2_moq_mux_Range.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_mux_Range(python, o0, "rattle2_moq_mux_Range.__eq__() argument 'other'")?;
+    let own = take_mux_Range(python, this, "mux_Range.__eq__() argument 'self'")?;
+    let a0 = take_mux_Range(python, o0, "mux_Range.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f45_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f46_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_mux_Range(python, this, "rattle2_moq_mux_Range.__hash__() argument 'self'")?;
+    let own = take_mux_Range(python, this, "mux_Range.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,18 +53,18 @@ pub fn f46_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f47_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_Range.from_fields", &["start", "end"], given, names)?;
-    let a0 = take_usize(python, o0, "rattle2_moq_mux_Range.from_fields() argument 'start'")?;
-    let a1 = take_usize(python, o1, "rattle2_moq_mux_Range.from_fields() argument 'end'")?;
+    let [o0, o1] = arguments(python, "mux_Range.from_fields", &["start", "end"], given, names)?;
+    let a0 = take_usize(python, o0, "mux_Range.from_fields() argument 'start'")?;
+    let a1 = take_usize(python, o1, "mux_Range.from_fields() argument 'end'")?;
     let given = {
         let given = moq_mux_core::whole::Range { start: a0, end: a1 };
         given
     };
-    give_rattle2_moq_mux_Range(python, given)
+    give_mux_Range(python, given)
 }
 
 pub fn f48_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Range(python, this, "rattle2_moq_mux_Range.get_start() argument 'self'")?;
+    let own = take_mux_Range(python, this, "mux_Range.get_start() argument 'self'")?;
     let given = {
         let given = own.start.clone();
         given
@@ -73,7 +73,7 @@ pub fn f48_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f49_get_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Range(python, this, "rattle2_moq_mux_Range.get_end() argument 'self'")?;
+    let own = take_mux_Range(python, this, "mux_Range.get_end() argument 'self'")?;
     let given = {
         let given = own.end.clone();
         given

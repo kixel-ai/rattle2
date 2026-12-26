@@ -18,9 +18,9 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f892_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_Tuple_String_String.from_fields", &["value0", "value1"], given, names)?;
-    let a0 = taken_rattle2_moq_String(python, o0, "rattle2_moq_Tuple_String_String.from_fields", "rattle2_moq_Tuple_String_String.from_fields() argument 'value0'")?;
-    let a1 = match taken_rattle2_moq_String(python, o1, "rattle2_moq_Tuple_String_String.from_fields", "rattle2_moq_Tuple_String_String.from_fields() argument 'value1'") {
+    let [o0, o1] = arguments(python, "Tuple_String_String.from_fields", &["value0", "value1"], given, names)?;
+    let a0 = taken_String(python, o0, "Tuple_String_String.from_fields", "Tuple_String_String.from_fields() argument 'value0'")?;
+    let a1 = match taken_String(python, o1, "Tuple_String_String.from_fields", "Tuple_String_String.from_fields() argument 'value1'") {
         Ok(it) => it,
         Err(raised) => {
             a0.undo();
@@ -33,56 +33,56 @@ pub fn f892_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
         let given = (a0, a1,);
         given
     };
-    give_rattle2_moq_Tuple_String_String(python, given)
+    give_Tuple_String_String(python, given)
 }
 
 pub fn f893_get_0(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.get_0", "rattle2_moq_Tuple_String_String.get_0() argument 'self'")?;
+    let own = read_Tuple_String_String(python, this, "Tuple_String_String.get_0", "Tuple_String_String.get_0() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.0.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f894_get_1(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.get_1", "rattle2_moq_Tuple_String_String.get_1() argument 'self'")?;
+    let own = read_Tuple_String_String(python, this, "Tuple_String_String.get_1", "Tuple_String_String.get_1() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.1.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f895_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.into_fields", "rattle2_moq_Tuple_String_String.into_fields() argument 'self'")?;
+    let own = taken_Tuple_String_String(python, this, "Tuple_String_String.into_fields", "Tuple_String_String.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = own;
         given
     };
     let (r0, r1,) = given;
-    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_rattle2_moq_String(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_String(python, r1))?; Ok(it) }
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; Ok(it) }
 }
 
 pub fn f896_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.clone", "rattle2_moq_Tuple_String_String.clone() argument 'self'")?;
+    let own = read_Tuple_String_String(python, this, "Tuple_String_String.clone", "Tuple_String_String.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_Tuple_String_String(python, given)
+    give_Tuple_String_String(python, given)
 }
 
 pub fn f897_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_Tuple_String_String(o0), operation) {
+    if !compares(is_Tuple_String_String(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.__eq__", "rattle2_moq_Tuple_String_String.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Tuple_String_String(python, o0, "rattle2_moq_Tuple_String_String.__eq__", "rattle2_moq_Tuple_String_String.__eq__() argument 'other'") {
+    let own = read_Tuple_String_String(python, this, "Tuple_String_String.__eq__", "Tuple_String_String.__eq__() argument 'self'")?;
+    let a0 = match read_Tuple_String_String(python, o0, "Tuple_String_String.__eq__", "Tuple_String_String.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -99,7 +99,7 @@ pub fn f897_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f898_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.__hash__", "rattle2_moq_Tuple_String_String.__hash__() argument 'self'")?;
+    let own = read_Tuple_String_String(python, this, "Tuple_String_String.__hash__", "Tuple_String_String.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -113,10 +113,10 @@ pub fn f898_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_Tuple_String_String(python, this, "rattle2_moq_Tuple_String_String.free() argument 'self'")?) {
+    match call::take(own_Tuple_String_String(python, this, "Tuple_String_String.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_Tuple_String_String.free", status)),
+        Err(status) => return Err(refused(python, "Tuple_String_String.free", status)),
     }
     give_unit(python, ())
 }

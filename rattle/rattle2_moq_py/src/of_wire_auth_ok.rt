@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f858_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.__repr__", "rattle2_moq_wire_AuthOk.__repr__() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.__repr__", "wire_AuthOk.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,10 +28,10 @@ pub fn f858_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f859_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_wire_AuthOk.from_fields", &["publish", "subscribe", "expires"], given, names)?;
-    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "rattle2_moq_wire_AuthOk.from_fields() argument 'expires'")?) };
-    let a0 = taken_rattle2_moq_Vec_String(python, o0, "rattle2_moq_wire_AuthOk.from_fields", "rattle2_moq_wire_AuthOk.from_fields() argument 'publish'")?;
-    let a1 = match taken_rattle2_moq_Vec_String(python, o1, "rattle2_moq_wire_AuthOk.from_fields", "rattle2_moq_wire_AuthOk.from_fields() argument 'subscribe'") {
+    let [o0, o1, o2] = arguments(python, "wire_AuthOk.from_fields", &["publish", "subscribe", "expires"], given, names)?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "wire_AuthOk.from_fields() argument 'expires'")?) };
+    let a0 = taken_Vec_String(python, o0, "wire_AuthOk.from_fields", "wire_AuthOk.from_fields() argument 'publish'")?;
+    let a1 = match taken_Vec_String(python, o1, "wire_AuthOk.from_fields", "wire_AuthOk.from_fields() argument 'subscribe'") {
         Ok(it) => it,
         Err(raised) => {
             a0.undo();
@@ -44,31 +44,31 @@ pub fn f859_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
         let given = moq_wire::messages::AuthOk { publish: a0, subscribe: a1, expires: a2 };
         given
     };
-    give_rattle2_moq_wire_AuthOk(python, given)
+    give_wire_AuthOk(python, given)
 }
 
 pub fn f860_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.get_publish", "rattle2_moq_wire_AuthOk.get_publish() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.get_publish", "wire_AuthOk.get_publish() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.publish.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f861_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.get_subscribe", "rattle2_moq_wire_AuthOk.get_subscribe() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.get_subscribe", "wire_AuthOk.get_subscribe() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f862_get_expires(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.get_expires", "rattle2_moq_wire_AuthOk.get_expires() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.get_expires", "wire_AuthOk.get_expires() argument 'self'")?;
     let given = {
         let given = own.get().expires.clone();
         own.end();
@@ -78,32 +78,32 @@ pub fn f862_get_expires(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 }
 
 pub fn f863_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.into_fields", "rattle2_moq_wire_AuthOk.into_fields() argument 'self'")?;
+    let own = taken_wire_AuthOk(python, this, "wire_AuthOk.into_fields", "wire_AuthOk.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_wire::messages::AuthOk { publish: f0, subscribe: f1, expires: f2 } = own; (f0, f1, f2,) };
         given
     };
     let (r0, r1, r2,) = given;
-    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_rattle2_moq_Vec_String(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_Vec_String(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; Ok(it) }
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_Vec_String(python, r0))?; let it = put(python, it, 1, give_Vec_String(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; Ok(it) }
 }
 
 pub fn f864_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.clone", "rattle2_moq_wire_AuthOk.clone() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.clone", "wire_AuthOk.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_AuthOk(python, given)
+    give_wire_AuthOk(python, given)
 }
 
 pub fn f865_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_AuthOk(o0), operation) {
+    if !compares(is_wire_AuthOk(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.__eq__", "rattle2_moq_wire_AuthOk.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_AuthOk(python, o0, "rattle2_moq_wire_AuthOk.__eq__", "rattle2_moq_wire_AuthOk.__eq__() argument 'other'") {
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.__eq__", "wire_AuthOk.__eq__() argument 'self'")?;
+    let a0 = match read_wire_AuthOk(python, o0, "wire_AuthOk.__eq__", "wire_AuthOk.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -120,7 +120,7 @@ pub fn f865_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f866_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.__hash__", "rattle2_moq_wire_AuthOk.__hash__() argument 'self'")?;
+    let own = read_wire_AuthOk(python, this, "wire_AuthOk.__hash__", "wire_AuthOk.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -134,10 +134,10 @@ pub fn f866_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_AuthOk(python, this, "rattle2_moq_wire_AuthOk.free() argument 'self'")?) {
+    match call::take(own_wire_AuthOk(python, this, "wire_AuthOk.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_AuthOk.free", status)),
+        Err(status) => return Err(refused(python, "wire_AuthOk.free", status)),
     }
     give_unit(python, ())
 }

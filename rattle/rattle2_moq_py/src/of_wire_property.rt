@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f850_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.__repr__", "rattle2_moq_wire_Property.__repr__() argument 'self'")?;
+    let own = read_wire_Property(python, this, "wire_Property.__repr__", "wire_Property.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,19 +28,19 @@ pub fn f850_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f851_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_wire_Property.from_fields", &["id", "value"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_Property.from_fields() argument 'id'")?;
-    let a1 = taken_rattle2_moq_wire_Value(python, o1, "rattle2_moq_wire_Property.from_fields", "rattle2_moq_wire_Property.from_fields() argument 'value'")?;
+    let [o0, o1] = arguments(python, "wire_Property.from_fields", &["id", "value"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_Property.from_fields() argument 'id'")?;
+    let a1 = taken_wire_Value(python, o1, "wire_Property.from_fields", "wire_Property.from_fields() argument 'value'")?;
     let given = {
         let a1 = a1.into_value();
         let given = moq_coding::object::Property { id: a0, value: a1 };
         given
     };
-    give_rattle2_moq_wire_Property(python, given)
+    give_wire_Property(python, given)
 }
 
 pub fn f852_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.get_id", "rattle2_moq_wire_Property.get_id() argument 'self'")?;
+    let own = read_wire_Property(python, this, "wire_Property.get_id", "wire_Property.get_id() argument 'self'")?;
     let given = {
         let given = own.get().id.clone();
         own.end();
@@ -50,45 +50,45 @@ pub fn f852_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f853_get_value(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.get_value", "rattle2_moq_wire_Property.get_value() argument 'self'")?;
+    let own = read_wire_Property(python, this, "wire_Property.get_value", "wire_Property.get_value() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| from_ref(&it.value));
         own.end();
         lent.packed()
     };
     let Some(given) = given else {
-        return Err(refused(python, "rattle2_moq_wire_Property.get_value", Status::Outlived));
+        return Err(refused(python, "wire_Property.get_value", Status::Outlived));
     };
-    give_rattle2_moq_wire_ValueRef(python, given, keeper(python, this))
+    give_wire_ValueRef(python, given, keeper(python, this))
 }
 
 pub fn f854_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.into_fields", "rattle2_moq_wire_Property.into_fields() argument 'self'")?;
+    let own = taken_wire_Property(python, this, "wire_Property.into_fields", "wire_Property.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_coding::object::Property { id: f0, value: f1 } = own; (f0, f1,) };
         given
     };
     let (r0, r1,) = given;
-    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_wire_Value(python, r1))?; Ok(it) }
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_wire_Value(python, r1))?; Ok(it) }
 }
 
 pub fn f855_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.clone", "rattle2_moq_wire_Property.clone() argument 'self'")?;
+    let own = read_wire_Property(python, this, "wire_Property.clone", "wire_Property.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_Property(python, given)
+    give_wire_Property(python, given)
 }
 
 pub fn f856_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Property(o0), operation) {
+    if !compares(is_wire_Property(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.__eq__", "rattle2_moq_wire_Property.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_Property(python, o0, "rattle2_moq_wire_Property.__eq__", "rattle2_moq_wire_Property.__eq__() argument 'other'") {
+    let own = read_wire_Property(python, this, "wire_Property.__eq__", "wire_Property.__eq__() argument 'self'")?;
+    let a0 = match read_wire_Property(python, o0, "wire_Property.__eq__", "wire_Property.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -105,7 +105,7 @@ pub fn f856_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f857_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.__hash__", "rattle2_moq_wire_Property.__hash__() argument 'self'")?;
+    let own = read_wire_Property(python, this, "wire_Property.__hash__", "wire_Property.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -119,10 +119,10 @@ pub fn f857_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_Property(python, this, "rattle2_moq_wire_Property.free() argument 'self'")?) {
+    match call::take(own_wire_Property(python, this, "wire_Property.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_Property.free", status)),
+        Err(status) => return Err(refused(python, "wire_Property.free", status)),
     }
     give_unit(python, ())
 }

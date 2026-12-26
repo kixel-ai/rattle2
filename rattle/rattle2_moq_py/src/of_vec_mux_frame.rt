@@ -18,19 +18,19 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f952_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_mux_Frame.new", &["room"], given, names)?;
-    let a0 = take_usize(python, o0, "rattle2_moq_Vec_mux_Frame.new() argument 'room'")?;
+    let [o0] = arguments(python, "Vec_mux_Frame.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_mux_Frame.new() argument 'room'")?;
     let given = {
         let given = std::vec::Vec::with_capacity(a0);
         given
     };
-    give_rattle2_moq_Vec_mux_Frame(python, given)
+    give_Vec_mux_Frame(python, given)
 }
 
 pub fn f953_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_mux_Frame.push", &["item"], given, names)?;
-    let a0 = take_rattle2_moq_mux_Frame(python, o0, "rattle2_moq_Vec_mux_Frame.push() argument 'item'")?;
-    let own = taken_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.push", "rattle2_moq_Vec_mux_Frame.push() argument 'self'")?;
+    let [o0] = arguments(python, "Vec_mux_Frame.push", &["item"], given, names)?;
+    let a0 = take_mux_Frame(python, o0, "Vec_mux_Frame.push() argument 'item'")?;
+    let own = taken_Vec_mux_Frame(python, this, "Vec_mux_Frame.push", "Vec_mux_Frame.push() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = own.get_mut().push(a0);
@@ -41,20 +41,20 @@ pub fn f953_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
 }
 
 pub fn f954_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.pop", "rattle2_moq_Vec_mux_Frame.pop() argument 'self'")?;
+    let own = taken_Vec_mux_Frame(python, this, "Vec_mux_Frame.pop", "Vec_mux_Frame.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let given = own.get_mut().pop();
         call::put_back(own);
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_mux_Frame(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_mux_Frame(python, it) }
 }
 
 pub fn f955_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_Vec_mux_Frame.get", &["index"], given, names)?;
-    let own = read_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.get", "rattle2_moq_Vec_mux_Frame.get() argument 'self'")?;
-    let a0 = match index(python, o0, own.get().len(), "rattle2_moq_Vec_mux_Frame.get() argument 'index'") {
+    let [o0] = arguments(python, "Vec_mux_Frame.get", &["index"], given, names)?;
+    let own = read_Vec_mux_Frame(python, this, "Vec_mux_Frame.get", "Vec_mux_Frame.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_mux_Frame.get() argument 'index'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -68,26 +68,26 @@ pub fn f955_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     };
     match given {
         None => Err(outside(python, "argument")),
-        Some(it) => give_rattle2_moq_mux_Frame(python, it),
+        Some(it) => give_mux_Frame(python, it),
     }
 }
 
 pub fn f956_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.clone", "rattle2_moq_Vec_mux_Frame.clone() argument 'self'")?;
+    let own = read_Vec_mux_Frame(python, this, "Vec_mux_Frame.clone", "Vec_mux_Frame.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().to_vec();
         own.end();
         given
     });
-    give_rattle2_moq_Vec_mux_Frame(python, given)
+    give_Vec_mux_Frame(python, given)
 }
 
 pub fn f957_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_Vec_mux_Frame(o0), operation) {
+    if !compares(is_Vec_mux_Frame(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.__eq__", "rattle2_moq_Vec_mux_Frame.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_Vec_mux_Frame(python, o0, "rattle2_moq_Vec_mux_Frame.__eq__", "rattle2_moq_Vec_mux_Frame.__eq__() argument 'other'") {
+    let own = read_Vec_mux_Frame(python, this, "Vec_mux_Frame.__eq__", "Vec_mux_Frame.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_mux_Frame(python, o0, "Vec_mux_Frame.__eq__", "Vec_mux_Frame.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -104,7 +104,7 @@ pub fn f957_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f958_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.__hash__", "rattle2_moq_Vec_mux_Frame.__hash__() argument 'self'")?;
+    let own = read_Vec_mux_Frame(python, this, "Vec_mux_Frame.__hash__", "Vec_mux_Frame.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own.get());
         own.end();
@@ -118,16 +118,16 @@ pub fn f958_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.free() argument 'self'")?) {
+    match call::take(own_Vec_mux_Frame(python, this, "Vec_mux_Frame.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_Vec_mux_Frame.free", status)),
+        Err(status) => return Err(refused(python, "Vec_mux_Frame.free", status)),
     }
     give_unit(python, ())
 }
 
 pub fn len(python: Python<'_>, this: &Object) -> isize {
-    match read_rattle2_moq_Vec_mux_Frame(python, this, "rattle2_moq_Vec_mux_Frame.__len__", "self") {
+    match read_Vec_mux_Frame(python, this, "Vec_mux_Frame.__len__", "self") {
         Err(raised) => raised.leave() as isize,
         Ok(own) => {
             let len = own.get().len();

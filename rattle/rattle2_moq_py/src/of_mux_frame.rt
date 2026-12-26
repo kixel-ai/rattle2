@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f30_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.__repr__() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f30_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f31_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_mux_Frame(o0), operation) {
+    if !compares(is_mux_Frame(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_mux_Frame(python, o0, "rattle2_moq_mux_Frame.__eq__() argument 'other'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.__eq__() argument 'self'")?;
+    let a0 = take_mux_Frame(python, o0, "mux_Frame.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f31_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f32_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.__hash__() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,29 +53,29 @@ pub fn f32_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f33_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2, o3] = arguments(python, "rattle2_moq_mux_Frame.from_fields", &["payload", "at", "duration", "is_keyframe"], given, names)?;
-    let a0 = take_rattle2_moq_mux_Range(python, o0, "rattle2_moq_mux_Frame.from_fields() argument 'payload'")?;
-    let a1 = take_u64(python, o1, "rattle2_moq_mux_Frame.from_fields() argument 'at'")?;
-    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "rattle2_moq_mux_Frame.from_fields() argument 'duration'")?) };
-    let a3 = take_bool(python, o3, "rattle2_moq_mux_Frame.from_fields() argument 'is_keyframe'")?;
+    let [o0, o1, o2, o3] = arguments(python, "mux_Frame.from_fields", &["payload", "at", "duration", "is_keyframe"], given, names)?;
+    let a0 = take_mux_Range(python, o0, "mux_Frame.from_fields() argument 'payload'")?;
+    let a1 = take_u64(python, o1, "mux_Frame.from_fields() argument 'at'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "mux_Frame.from_fields() argument 'duration'")?) };
+    let a3 = take_bool(python, o3, "mux_Frame.from_fields() argument 'is_keyframe'")?;
     let given = {
         let given = moq_mux_core::whole::Frame { payload: a0, at: a1, duration: a2, is_keyframe: a3 };
         given
     };
-    give_rattle2_moq_mux_Frame(python, given)
+    give_mux_Frame(python, given)
 }
 
 pub fn f34_get_payload(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.get_payload() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.get_payload() argument 'self'")?;
     let given = {
         let given = own.payload.clone();
         given
     };
-    give_rattle2_moq_mux_Range(python, given)
+    give_mux_Range(python, given)
 }
 
 pub fn f35_get_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.get_at() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.get_at() argument 'self'")?;
     let given = {
         let given = own.at.clone();
         given
@@ -84,7 +84,7 @@ pub fn f35_get_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f36_get_duration(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.get_duration() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.get_duration() argument 'self'")?;
     let given = {
         let given = own.duration.clone();
         given
@@ -93,7 +93,7 @@ pub fn f36_get_duration(python: Python<'_>, this: &Object) -> Result<Owned, Rais
 }
 
 pub fn f37_get_is_keyframe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_mux_Frame(python, this, "rattle2_moq_mux_Frame.get_is_keyframe() argument 'self'")?;
+    let own = take_mux_Frame(python, this, "mux_Frame.get_is_keyframe() argument 'self'")?;
     let given = {
         let given = own.is_keyframe.clone();
         given

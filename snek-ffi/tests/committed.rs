@@ -6,10 +6,11 @@ mod by_language;
 #[path = "../replay/refused.rs"]
 mod refused;
 
+use snek_ffi::go;
 use snek_ffi::lock::FILE;
+use snek_ffi::python;
 use snek_ffi::rattle::names::Names;
 use snek_ffi::{Caller, Library};
-use snek_ffi::{go, python};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,70 +52,66 @@ fn boundary(caller: Caller, put_back: Option<&str>) -> Result<Library, String> {
     snek_ffi::read_with(Path::new("../rattle/boundary"), caller, put_back)
 }
 
-/// The package would lack what stands in, and not build.
-#[test]
-fn no_package_of_a_crate_with_a_stand_in() {
-    let folder = Path::new("../rattle/boundary");
-    let goal = snek_ffi::Goal::Speed;
-    let error = snek_ffi::plain(folder, goal).expect_err("a refusal");
-    assert!(error.contains("stands in for its crate clock"), "{error}");
-}
-
 /// Each shape that no crate of ours needs is refused by its name, with the MIR of a function that has it.
 #[test]
 fn shapes_that_no_language_gets() {
     for (path, why) in refused::REFUSED {
-        let error = boundary(Caller::Rust, Some(path)).err();
+        let error = boundary(Caller::Python, Some(path)).err();
         let error = error.unwrap_or_else(|| panic!("{path} isn't refused"));
         assert!(error.contains(why), "{path}: {error}");
     }
 }
 
-/// The generator of the C functions refuses what `snek.toml` says that it has no way to write, each by its name.
+/// The generators refuse what `snek.toml` says that they have no way to write, each by its name.
 #[test]
-fn shapes_that_c_does_not_get() {
+fn shapes_that_one_caller_does_not_get() {
     let mut names = Names::default();
     for it in ["boundary", "clock", "codec", "parcel"] {
         let folder = Path::new("../rattle").join(it);
         names.add(it, &folder).expect("a library");
     }
     let folder = Path::new("../rattle/boundary");
-    let [all, own] = [Caller::C, Caller::Rust].map(|it| snek_ffi::refused(folder, it));
-    let (all, own) = (all.expect("a list"), own.expect("a list"));
-    let write = |put_back| {
-        let library = boundary(Caller::C, put_back)?;
-        snek_ffi::crossing(&library, &names)
-    };
-    assert!(write(None).is_ok(), "{:?}", write(None).err());
-    for path in &all[own.len()..] {
-        let error = write(Some(path.as_str())).err();
-        let error = error.unwrap_or_else(|| panic!("{path} isn't refused"));
-        assert!(error.contains("borrow"), "{path}: {error}");
+    for caller in [Caller::C, Caller::Python] {
+        let all = snek_ffi::refused(folder, caller).expect("a list");
+        let write = |put_back| {
+            let library = boundary(caller, put_back)?;
+            match caller {
+                Caller::C => snek_ffi::crossing(&library, &names),
+                Caller::Python => python::crossing(&library, &names),
+            }
+        };
+        assert!(write(None).is_ok(), "{:?}", write(None).err());
+        let own = all
+            .iter()
+            .filter(|it| refused::REFUSED.iter().all(|(path, _)| path != it));
+        // A language gets this one, but nobody has a `Loan` then.
+        for path in own.filter(|it| *it != "boundary::owned::returned") {
+            let error = write(Some(path.as_str())).err();
+            let error = error.unwrap_or_else(|| panic!("{path} isn't refused"));
+            let why = match caller {
+                Caller::C => "borrow",
+                Caller::Python => path.rsplit("::").next().unwrap_or_default(),
+            };
+            assert!(
+                error.contains(why),
+                "{path}: {error}"
+            );
+        }
     }
 }
 
-/// Go and Python refuse what they have no binding for by its name too, and nothing else of all shapes.
+/// Go refuses what it has no binding for by its name too, and nothing else of all shapes.
 #[test]
-fn shapes_that_one_language_refuses() {
-    let [c, rust] = [Caller::C, Caller::Rust]
-        .map(|it| boundary(it, None).unwrap_or_else(|error| panic!("{error}")));
-    let paths = python::Paths {
-        runtime: String::new(),
-        crates: String::new(),
-    };
-    for language in ["go", "python"] {
-        let write = |left_out: &[&str]| match language {
-            "go" => go::files_without(&c, left_out),
-            _ => python::files_without(&rust, &paths, left_out),
-        };
-        let refused = by_language::refused_by(language);
-        assert!(write(refused).is_ok(), "{:?}", write(refused).err());
-        for path in refused {
-            let others: Vec<&str> = refused.iter().copied().filter(|it| it != path).collect();
-            let error = write(&others).err();
-            let error = error.unwrap_or_else(|| panic!("{path} isn't refused in {language}"));
-            assert!(error.contains(path), "{path}: {error}");
-        }
+fn shapes_that_go_refuses() {
+    let library = boundary(Caller::C, None).unwrap_or_else(|error| panic!("{error}"));
+    let refused = by_language::refused_by("go");
+    let error = go::files_without(&library, refused).err();
+    assert!(error.is_none(), "{error:?}");
+    for path in refused {
+        let others: Vec<&str> = refused.iter().copied().filter(|it| it != path).collect();
+        let error = go::files_without(&library, &others).err();
+        let error = error.unwrap_or_else(|| panic!("{path} isn't refused in Go"));
+        assert!(error.contains(path), "{path}: {error}");
     }
 }
 
@@ -136,31 +133,51 @@ fn all_names() -> Names {
     names
 }
 
-/// The C functions that Rattle proves are what `snek ffi` writes now, and no body has an `unsafe`: what each of the runtime's types
+/// The functions that Rattle proves for C and for CPython are what `snek ffi` writes now, and no body has an `unsafe`: what each of the runtime's types
 /// promises then holds, whatever is written here.
 #[test]
 fn glue() {
     let names = all_names();
-    for given in [
+    let c = [
         "rattle/boundary",
         "rattle/lent",
         "rattle/moq_wire",
         "rattle/slab",
         "ffi",
         "snek-ffi/replay/sessions",
-    ] {
-        let library = snek_ffi::read(&Path::new("..").join(given), Caller::C)
+    ];
+    let python = [
+        "rattle/boundary",
+        "rattle/moq_wire",
+        "rattle/slab",
+        "rattle/waits",
+        "ffi",
+    ];
+    let c = c.map(|it| (it, Caller::C));
+    for (given, caller) in c.into_iter().chain(python.map(|it| (it, Caller::Python))) {
+        let library = snek_ffi::read(&Path::new("..").join(given), caller)
             .unwrap_or_else(|error| panic!("{error}"));
-        let files = snek_ffi::crossing(&library, &names).unwrap_or_else(|error| panic!("{error}"));
+        let (language, own, files) = match caller {
+            Caller::C => (
+                "c",
+                snek_ffi::rattle::crate_of(&library.name),
+                snek_ffi::crossing(&library, &names),
+            ),
+            Caller::Python => (
+                "python",
+                snek_ffi::rattle::python::crate_of(&library.name),
+                python::crossing(&library, &names),
+            ),
+        };
+        let files = files.unwrap_or_else(|error| panic!("{error}"));
         let mut folders = BTreeSet::new();
         for (path, text) in &files {
             let path = Path::new("../rattle").join(path);
             let given = given.trim_start_matches("rattle/");
             assert!(
                 fs::read_to_string(&path).is_ok_and(|it| it == *text),
-                "{} isn't what is written now: run `snek ffi {given} --lang c`, then `just mir --upload {}`",
+                "{} isn't what is written now: run `snek ffi {given} --lang {language}`, then `just mir --upload {own}`",
                 path.display(),
-                snek_ffi::rattle::crate_of(&library.name)
             );
             if path
                 .extension()

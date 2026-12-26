@@ -1,44 +1,37 @@
 #!/usr/bin/env bash
-# build.sh OUT ABI CRATE... [-- CARGO_ARGUMENTS...]
+# build.sh OUT ABI LIBRARY...
 #
-# Has `snek ffi` write the Python package of each crate to OUT/CRATE, and builds the extension of each for ABI, `abi3` or `abi3t`.
-# OUT is then a folder for PYTHONPATH. `waits` is written by hand, with its api.json, and `boundary` leaves out what Python refuses.
-# PROFILE is `dev` unless it is set, and
-# EXTENSION_FLAGS are flags for rustc.
+# Has `snek ffi` write the Python package of each library, a crate in rattle/ or `ffi`, and LLVM make the extension of each for ABI,
+# `abi3` or `abi3t`, of the functions that Rattle proved: those have to be in rattle/ as `snek ffi` writes them now, which a test in
+# snek-ffi/tests/committed.rs compares. OUT is then a folder for PYTHONPATH. With SANITIZE=1, AddressSanitizer looks at all that they do.
 set -euo pipefail
 
 out=$(realpath "$1") abi=$2
 shift 2
-crates=()
-while [ $# != 0 ] && [ "$1" != -- ]; do crates+=("$1") && shift; done
-[ $# = 0 ] || shift
 cd "$(dirname "$0")/../.."
-profile=${PROFILE:-dev}
+flags=()
+[ -z "${SANITIZE:-}" ] || flags=(--sanitize --level 1)
+extension=so
+[ "$(uname)" != Darwin ] || extension=dylib
 
-for it in "${crates[@]}"; do
-	# What `snek ffi` refuses: a crate that isn't Rattle's, or one with exports that no language gets.
-	if [ ! -d "rattle/$it" ] || [ "$it" = boundary ]; then
-		bind=$out/bind
-		[ -x "$bind" ] || snek-ffi/example.sh bind "$bind"
-		"$bind" "$(ls -d "rattle/$it" "snek-ffi/$it" 2>/dev/null)" python "$out/made/$it"
-	else
-		rattle/snek.sh ffi "$it" --lang python --out "$out/made/$it" >/dev/null
-	fi
-	ln -sfn "made/$it/python/$it" "$out/$it"
+build() {
+	local given=$1 name=$1 package made
+	[ "$given" != ffi ] || name=rattle2_moq
+	made=$out/made/$name
+	mkdir -p "$made"
+	rattle/snek.sh ffi "$given" --lang python --out "$made" >/dev/null
+	package=$made/python/$name
+	nix develop .#llvm --command rattle/snek.sh c "${name}_py" --python "$abi" "${flags[@]}" --out "$made/library" >"$made/log" 2>&1 || {
+		cat "$made/log" >&2
+		return 1
+	}
+	cp "$made/library/lib${name}_py.$extension" "$package/_native.$abi.so"
+	ln -sfn "made/$name/python/$name" "$out/$name"
+}
+jobs=() failed=0
+for it in "$@"; do
+	build "$it" &
+	jobs+=($!)
 done
-# One workspace, so that they build at once.
-{
-	echo "[workspace]"
-	echo "resolver = \"3\""
-	printf 'members = ["made/*/python"]\n'
-	printf '[profile.release]\nlto = "fat"\ncodegen-units = 1\n'
-} >"$out/Cargo.toml"
-cp Cargo.lock "$out/"
-# Its own build needs no interpreter, as the stable ABI says all that it has to know.
-PYO3_NO_PYTHON=1 RUSTFLAGS=${EXTENSION_FLAGS:-} cargo build -q --manifest-path "$out/Cargo.toml" --target-dir "$PWD/.tmp/target-python-$abi" --profile "$profile" \
-	--no-default-features --features "$abi" "$@" --message-format=json-render-diagnostics >"$out/built.json"
-for it in "${crates[@]}"; do
-	library=$(jq -ers --arg name "${it}_native" '[.[] | select(.reason == "compiler-artifact" and .target.name == $name)
-		| .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
-	cp "$library" "$out/$it/_native.$abi.so"
-done
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+exit "$failed"

@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f867_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.__repr__", "rattle2_moq_wire_Value.__repr__() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.__repr__", "wire_Value.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,27 +28,27 @@ pub fn f867_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f868_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.which", "rattle2_moq_wire_Value.which() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.which", "wire_Value.which() argument 'self'")?;
     let given = {
         let given = match own.get() { moq_coding::object::Value::Int { .. } => 0, moq_coding::object::Value::Bytes { .. } => 1, };
         own.end();
         given
     };
-    cpython_glue::protocols::member(python, &classes::rattle2_moq_wire_Value_Kind_members, given)
+    cpython_glue::protocols::member(python, &classes::wire_Value_Kind_members, given)
 }
 
 pub fn f869_new_int(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_Value.new_int", &["value"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_Value.new_int() argument 'value'")?;
+    let [o0] = arguments(python, "wire_Value.new_int", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_Value.new_int() argument 'value'")?;
     let given = {
         let given = moq_coding::object::Value::Int { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_Value(python, given)
+    give_wire_Value(python, given)
 }
 
 pub fn f870_get_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.get_int", "rattle2_moq_wire_Value.get_int() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.get_int", "wire_Value.get_int() argument 'self'")?;
     let given = {
         let given = match own.get() { moq_coding::object::Value::Int { 0: it, .. } => Some(it.clone()), _ => None };
         own.end();
@@ -58,7 +58,7 @@ pub fn f870_get_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
 }
 
 pub fn f871_into_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.into_int", "rattle2_moq_wire_Value.into_int() argument 'self'")?;
+    let own = taken_wire_Value(python, this, "wire_Value.into_int", "wire_Value.into_int() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let is_it = match own.get_mut() { moq_coding::object::Value::Int { .. } => true, _ => false };
@@ -73,18 +73,18 @@ pub fn f871_into_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f872_new_bytes(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_Value.new_bytes", &["value"], given, names)?;
-    let a0 = taken_rattle2_moq_Bytes(python, o0, "rattle2_moq_wire_Value.new_bytes", "rattle2_moq_wire_Value.new_bytes() argument 'value'")?;
+    let [o0] = arguments(python, "wire_Value.new_bytes", &["value"], given, names)?;
+    let a0 = taken_Bytes(python, o0, "wire_Value.new_bytes", "wire_Value.new_bytes() argument 'value'")?;
     let given = {
         let a0 = a0.into_value();
         let given = moq_coding::object::Value::Bytes { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_Value(python, given)
+    give_wire_Value(python, given)
 }
 
 pub fn f873_get_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.get_bytes", "rattle2_moq_wire_Value.get_bytes() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.get_bytes", "wire_Value.get_bytes() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -102,11 +102,11 @@ pub fn f873_get_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_BytesRef(python, given, keeper(python, this))
+    give_BytesRef(python, given, keeper(python, this))
 }
 
 pub fn f874_into_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.into_bytes", "rattle2_moq_wire_Value.into_bytes() argument 'self'")?;
+    let own = taken_wire_Value(python, this, "wire_Value.into_bytes", "wire_Value.into_bytes() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let is_it = match own.get_mut() { moq_coding::object::Value::Bytes { .. } => true, _ => false };
@@ -117,25 +117,25 @@ pub fn f874_into_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raise
             match call::move_out(own) { moq_coding::object::Value::Bytes { 0: f0 } => Some(f0), _other => unreachable!() }
         }
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Bytes(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
 }
 
 pub fn f875_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.clone", "rattle2_moq_wire_Value.clone() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.clone", "wire_Value.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_Value(python, given)
+    give_wire_Value(python, given)
 }
 
 pub fn f876_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Value(o0), operation) {
+    if !compares(is_wire_Value(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.__eq__", "rattle2_moq_wire_Value.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_Value(python, o0, "rattle2_moq_wire_Value.__eq__", "rattle2_moq_wire_Value.__eq__() argument 'other'") {
+    let own = read_wire_Value(python, this, "wire_Value.__eq__", "wire_Value.__eq__() argument 'self'")?;
+    let a0 = match read_wire_Value(python, o0, "wire_Value.__eq__", "wire_Value.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -152,7 +152,7 @@ pub fn f876_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f877_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.__hash__", "rattle2_moq_wire_Value.__hash__() argument 'self'")?;
+    let own = read_wire_Value(python, this, "wire_Value.__hash__", "wire_Value.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -166,10 +166,10 @@ pub fn f877_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_Value(python, this, "rattle2_moq_wire_Value.free() argument 'self'")?) {
+    match call::take(own_wire_Value(python, this, "wire_Value.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_Value.free", status)),
+        Err(status) => return Err(refused(python, "wire_Value.free", status)),
     }
     give_unit(python, ())
 }

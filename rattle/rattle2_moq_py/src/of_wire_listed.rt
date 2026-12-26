@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f260_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.__repr__() argument 'self'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(&own);
         given
@@ -27,11 +27,11 @@ pub fn f260_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f261_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_Listed(o0), operation) {
+    if !compares(is_wire_Listed(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.__eq__() argument 'self'")?;
-    let a0 = take_rattle2_moq_wire_Listed(python, o0, "rattle2_moq_wire_Listed.__eq__() argument 'other'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.__eq__() argument 'self'")?;
+    let a0 = take_wire_Listed(python, o0, "wire_Listed.__eq__() argument 'other'")?;
     let given = cpython::detached(python, move || {
         let given = &own == &a0;
         given
@@ -40,7 +40,7 @@ pub fn f261_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f262_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.__hash__() argument 'self'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(&own);
         given
@@ -53,49 +53,49 @@ pub fn f262_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn f263_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.which() argument 'self'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.which() argument 'self'")?;
     let given = {
         let given = match &own { moq_wire::messages::Listed::Groups { .. } => 0, moq_wire::messages::Listed::Datagrams { .. } => 1, };
         given
     };
-    cpython_glue::protocols::member(python, &classes::rattle2_moq_wire_Listed_Kind_members, given)
+    cpython_glue::protocols::member(python, &classes::wire_Listed_Kind_members, given)
 }
 
 pub fn f264_new_groups(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_Listed.new_groups", &["value"], given, names)?;
-    let a0 = take_rattle2_moq_wire_TrackInfo(python, o0, "rattle2_moq_wire_Listed.new_groups() argument 'value'")?;
+    let [o0] = arguments(python, "wire_Listed.new_groups", &["value"], given, names)?;
+    let a0 = take_wire_TrackInfo(python, o0, "wire_Listed.new_groups() argument 'value'")?;
     let given = {
         let given = moq_wire::messages::Listed::Groups { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_Listed(python, given)
+    give_wire_Listed(python, given)
 }
 
 pub fn f265_get_groups(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.get_groups() argument 'self'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.get_groups() argument 'self'")?;
     let given = {
         let given = match &own { moq_wire::messages::Listed::Groups { 0: it, .. } => Some(it.clone()), _ => None };
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_TrackInfo(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_TrackInfo(python, it) }
 }
 
 pub fn f266_new_datagrams(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_Listed.new_datagrams", &["value"], given, names)?;
-    let a0 = take_rattle2_moq_wire_DatagramsInfo(python, o0, "rattle2_moq_wire_Listed.new_datagrams() argument 'value'")?;
+    let [o0] = arguments(python, "wire_Listed.new_datagrams", &["value"], given, names)?;
+    let a0 = take_wire_DatagramsInfo(python, o0, "wire_Listed.new_datagrams() argument 'value'")?;
     let given = {
         let given = moq_wire::messages::Listed::Datagrams { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_Listed(python, given)
+    give_wire_Listed(python, given)
 }
 
 pub fn f267_get_datagrams(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = take_rattle2_moq_wire_Listed(python, this, "rattle2_moq_wire_Listed.get_datagrams() argument 'self'")?;
+    let own = take_wire_Listed(python, this, "wire_Listed.get_datagrams() argument 'self'")?;
     let given = {
         let given = match &own { moq_wire::messages::Listed::Datagrams { 0: it, .. } => Some(it.clone()), _ => None };
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_DatagramsInfo(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_DatagramsInfo(python, it) }
 }
 

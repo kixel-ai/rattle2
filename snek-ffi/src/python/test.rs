@@ -1,10 +1,10 @@
-use super::{Paths, files};
+use super::files;
 use crate::Library;
 use serde_json::{Value, json};
 
-/// What the hand-written `waits` is refused for with the item at `at` renamed to `name`.
+/// What a small library, as `rattle/waits` is, is refused for with the item at `at` renamed to `name`.
 fn renamed(at: &str, name: &str) -> String {
-    let mut api: Value = serde_json::from_str(include_str!("../../waits/api.json")).unwrap();
+    let mut api: Value = serde_json::from_str(include_str!("waits.json")).unwrap();
     let path = api.pointer_mut(at).unwrap().as_array_mut().unwrap();
     *path.last_mut().unwrap() = json!(name);
     let library = Library {
@@ -13,11 +13,7 @@ fn renamed(at: &str, name: &str) -> String {
         api: serde_json::from_value(api).unwrap(),
         sources: Default::default(),
     };
-    let paths = Paths {
-        runtime: String::new(),
-        crates: String::new(),
-    };
-    files(&library, &paths).err().unwrap_or_default()
+    files(&library).err().unwrap_or_default()
 }
 
 /// The class of a borrow, `free` and the functions of a module are names that a crate's own item may have too.
@@ -67,30 +63,60 @@ fn a_drop_keeps_the_gil_if_it_only_frees() {
     assert_eq!(all, [true, true, true, false, true, false, false]);
 }
 
+/// Puts the item into this module of the library, and its functions.
+fn inside(module: &str, item: &mut Value) {
+    let path = item["path"].as_array_mut().unwrap();
+    path.insert(1, json!(module));
+    for it in item
+        .get_mut("methods")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        inside(module, it);
+    }
+}
+
+/// Each module has its own items by the names that its crate gives them, and what they share.
 #[test]
-fn a_library_of_crates_has_local_modules_and_class_aliases() {
-    let mut api: Value = serde_json::from_str(include_str!("../../waits/api.json")).unwrap();
+fn a_library_of_crates_has_a_module_for_each() {
+    let mut api: Value = serde_json::from_str(include_str!("waits.json")).unwrap();
     api["crates"] = json!(["waits", "other"]);
+    for (kind, module) in [
+        ("objects", "gates"),
+        ("functions", "gates"),
+        ("records", "other"),
+        ("enums", "other"),
+    ] {
+        api[kind]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .for_each(|it| inside(module, it));
+    }
     let library = Library {
-        name: "waits".into(),
+        name: "both".into(),
         may_panic: false,
         api: serde_json::from_value(api).unwrap(),
         sources: Default::default(),
     };
-    let paths = Paths {
-        runtime: String::new(),
-        crates: String::new(),
-    };
-    let made = files(&library, &paths).expect("multi-crate Python package");
-    let waits = made
-        .iter()
-        .find(|(path, _)| path == "waits/waits/__init__.py")
-        .map(|(_, text)| text)
-        .expect("crate-local module");
-    assert!(waits.contains("from .._native import waits_Gate as Gate"));
-    assert!(waits.contains("from .._native import waits_live as live"));
-    assert!(
-        made.iter()
-            .any(|(path, _)| path == "waits/other/__init__.pyi")
-    );
+    let made = files(&library).expect("a package");
+    let text = |path: &str| made.iter().find(|it| it.0 == path).map(|it| it.1.as_str());
+    for file in ["__init__.py", "__init__.pyi"] {
+        let gates = text(&format!("both/gates/{file}")).expect("a module");
+        for it in [
+            "gates_Gate as Gate",
+            "gates_live as live",
+            "BorrowError as BorrowError",
+        ] {
+            assert!(gates.contains(&format!("from .. import {it}\n")), "{gates}");
+        }
+        assert!(!gates.contains("Ticket"), "{gates}");
+        let other = text(&format!("both/other/{file}")).expect("a module");
+        assert!(
+            other.contains("from .. import other_Ticket as Ticket\n"),
+            "{other}"
+        );
+    }
+    assert!(text("both/waits/__init__.py").is_none());
 }

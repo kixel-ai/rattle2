@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f776_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.__repr__", "rattle2_moq_wire_DatagramsResponse.__repr__() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.__repr__", "wire_DatagramsResponse.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,37 +28,37 @@ pub fn f776_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f777_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.which", "rattle2_moq_wire_DatagramsResponse.which() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.which", "wire_DatagramsResponse.which() argument 'self'")?;
     let given = {
         let given = match own.get() { moq_wire::messages::DatagramsResponse::Info { .. } => 0, moq_wire::messages::DatagramsResponse::Path { .. } => 1, };
         own.end();
         given
     };
-    cpython_glue::protocols::member(python, &classes::rattle2_moq_wire_DatagramsResponse_Kind_members, given)
+    cpython_glue::protocols::member(python, &classes::wire_DatagramsResponse_Kind_members, given)
 }
 
 pub fn f778_new_info(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_DatagramsResponse.new_info", &["value"], given, names)?;
-    let a0 = take_rattle2_moq_wire_DatagramsInfo(python, o0, "rattle2_moq_wire_DatagramsResponse.new_info() argument 'value'")?;
+    let [o0] = arguments(python, "wire_DatagramsResponse.new_info", &["value"], given, names)?;
+    let a0 = take_wire_DatagramsInfo(python, o0, "wire_DatagramsResponse.new_info() argument 'value'")?;
     let given = {
         let given = moq_wire::messages::DatagramsResponse::Info { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_DatagramsResponse(python, given)
+    give_wire_DatagramsResponse(python, given)
 }
 
 pub fn f779_get_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.get_info", "rattle2_moq_wire_DatagramsResponse.get_info() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.get_info", "wire_DatagramsResponse.get_info() argument 'self'")?;
     let given = {
         let given = match own.get() { moq_wire::messages::DatagramsResponse::Info { 0: it, .. } => Some(it.clone()), _ => None };
         own.end();
         given
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_DatagramsInfo(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_DatagramsInfo(python, it) }
 }
 
 pub fn f780_into_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.into_info", "rattle2_moq_wire_DatagramsResponse.into_info() argument 'self'")?;
+    let own = taken_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.into_info", "wire_DatagramsResponse.into_info() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let is_it = match own.get_mut() { moq_wire::messages::DatagramsResponse::Info { .. } => true, _ => false };
@@ -69,22 +69,22 @@ pub fn f780_into_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised
             match call::move_out(own) { moq_wire::messages::DatagramsResponse::Info { 0: f0 } => Some(f0), _other => unreachable!() }
         }
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_wire_DatagramsInfo(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_DatagramsInfo(python, it) }
 }
 
 pub fn f781_new_path(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_wire_DatagramsResponse.new_path", &["value"], given, names)?;
-    let a0 = taken_rattle2_moq_Vec_u64(python, o0, "rattle2_moq_wire_DatagramsResponse.new_path", "rattle2_moq_wire_DatagramsResponse.new_path() argument 'value'")?;
+    let [o0] = arguments(python, "wire_DatagramsResponse.new_path", &["value"], given, names)?;
+    let a0 = taken_Vec_u64(python, o0, "wire_DatagramsResponse.new_path", "wire_DatagramsResponse.new_path() argument 'value'")?;
     let given = {
         let a0 = a0.into_value();
         let given = moq_wire::messages::DatagramsResponse::Path { 0: a0 };
         given
     };
-    give_rattle2_moq_wire_DatagramsResponse(python, given)
+    give_wire_DatagramsResponse(python, given)
 }
 
 pub fn f782_get_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.get_path", "rattle2_moq_wire_DatagramsResponse.get_path() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.get_path", "wire_DatagramsResponse.get_path() argument 'self'")?;
     let given = {
         let mut is_some = false;
         let some = &mut is_some;
@@ -102,11 +102,11 @@ pub fn f782_get_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
     if !(is_some) {
         return Ok(known(python, Known::None));
     }
-    give_rattle2_moq_Vec_u64Ref(python, given, keeper(python, this))
+    give_Vec_u64Ref(python, given, keeper(python, this))
 }
 
 pub fn f783_into_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.into_path", "rattle2_moq_wire_DatagramsResponse.into_path() argument 'self'")?;
+    let own = taken_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.into_path", "wire_DatagramsResponse.into_path() argument 'self'")?;
     let given = {
         let mut own = own.own();
         let is_it = match own.get_mut() { moq_wire::messages::DatagramsResponse::Path { .. } => true, _ => false };
@@ -117,25 +117,25 @@ pub fn f783_into_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised
             match call::move_out(own) { moq_wire::messages::DatagramsResponse::Path { 0: f0 } => Some(f0), _other => unreachable!() }
         }
     };
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Vec_u64(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Vec_u64(python, it) }
 }
 
 pub fn f784_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.clone", "rattle2_moq_wire_DatagramsResponse.clone() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.clone", "wire_DatagramsResponse.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_DatagramsResponse(python, given)
+    give_wire_DatagramsResponse(python, given)
 }
 
 pub fn f785_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_DatagramsResponse(o0), operation) {
+    if !compares(is_wire_DatagramsResponse(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.__eq__", "rattle2_moq_wire_DatagramsResponse.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_DatagramsResponse(python, o0, "rattle2_moq_wire_DatagramsResponse.__eq__", "rattle2_moq_wire_DatagramsResponse.__eq__() argument 'other'") {
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.__eq__", "wire_DatagramsResponse.__eq__() argument 'self'")?;
+    let a0 = match read_wire_DatagramsResponse(python, o0, "wire_DatagramsResponse.__eq__", "wire_DatagramsResponse.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -152,7 +152,7 @@ pub fn f785_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f786_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.__hash__", "rattle2_moq_wire_DatagramsResponse.__hash__() argument 'self'")?;
+    let own = read_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.__hash__", "wire_DatagramsResponse.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -166,10 +166,10 @@ pub fn f786_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_DatagramsResponse(python, this, "rattle2_moq_wire_DatagramsResponse.free() argument 'self'")?) {
+    match call::take(own_wire_DatagramsResponse(python, this, "wire_DatagramsResponse.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_DatagramsResponse.free", status)),
+        Err(status) => return Err(refused(python, "wire_DatagramsResponse.free", status)),
     }
     give_unit(python, ())
 }

@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f416_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.__repr__", "rattle2_moq_auth_Refused.__repr__() argument 'self'")?;
+    let own = read_auth_Refused(python, this, "auth_Refused.__repr__", "auth_Refused.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,64 +28,64 @@ pub fn f416_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f417_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_auth_Refused.from_fields", &["code", "message"], given, names)?;
-    let a0 = take_rattle2_moq_auth_Code(python, o0, "rattle2_moq_auth_Refused.from_fields() argument 'code'")?;
-    let a1 = taken_rattle2_moq_String(python, o1, "rattle2_moq_auth_Refused.from_fields", "rattle2_moq_auth_Refused.from_fields() argument 'message'")?;
+    let [o0, o1] = arguments(python, "auth_Refused.from_fields", &["code", "message"], given, names)?;
+    let a0 = take_auth_Code(python, o0, "auth_Refused.from_fields() argument 'code'")?;
+    let a1 = taken_String(python, o1, "auth_Refused.from_fields", "auth_Refused.from_fields() argument 'message'")?;
     let given = {
         let a1 = a1.into_value();
         let given = moq_auth::decide::Refused { code: a0, message: a1 };
         given
     };
-    give_rattle2_moq_auth_Refused(python, given)
+    give_auth_Refused(python, given)
 }
 
 pub fn f418_get_code(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.get_code", "rattle2_moq_auth_Refused.get_code() argument 'self'")?;
+    let own = read_auth_Refused(python, this, "auth_Refused.get_code", "auth_Refused.get_code() argument 'self'")?;
     let given = {
         let given = own.get().code.clone();
         own.end();
         given
     };
-    give_rattle2_moq_auth_Code(python, given)
+    give_auth_Code(python, given)
 }
 
 pub fn f419_get_message(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.get_message", "rattle2_moq_auth_Refused.get_message() argument 'self'")?;
+    let own = read_auth_Refused(python, this, "auth_Refused.get_message", "auth_Refused.get_message() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.message.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f420_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.into_fields", "rattle2_moq_auth_Refused.into_fields() argument 'self'")?;
+    let own = taken_auth_Refused(python, this, "auth_Refused.into_fields", "auth_Refused.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_auth::decide::Refused { code: f0, message: f1 } = own; (f0, f1,) };
         given
     };
     let (r0, r1,) = given;
-    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_rattle2_moq_auth_Code(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_String(python, r1))?; Ok(it) }
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_auth_Code(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; Ok(it) }
 }
 
 pub fn f421_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.clone", "rattle2_moq_auth_Refused.clone() argument 'self'")?;
+    let own = read_auth_Refused(python, this, "auth_Refused.clone", "auth_Refused.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_auth_Refused(python, given)
+    give_auth_Refused(python, given)
 }
 
 pub fn f422_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_auth_Refused(o0), operation) {
+    if !compares(is_auth_Refused(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.__eq__", "rattle2_moq_auth_Refused.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_auth_Refused(python, o0, "rattle2_moq_auth_Refused.__eq__", "rattle2_moq_auth_Refused.__eq__() argument 'other'") {
+    let own = read_auth_Refused(python, this, "auth_Refused.__eq__", "auth_Refused.__eq__() argument 'self'")?;
+    let a0 = match read_auth_Refused(python, o0, "auth_Refused.__eq__", "auth_Refused.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -102,7 +102,7 @@ pub fn f422_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f423_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.__hash__", "rattle2_moq_auth_Refused.__hash__() argument 'self'")?;
+    let own = read_auth_Refused(python, this, "auth_Refused.__hash__", "auth_Refused.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -116,10 +116,10 @@ pub fn f423_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_auth_Refused(python, this, "rattle2_moq_auth_Refused.free() argument 'self'")?) {
+    match call::take(own_auth_Refused(python, this, "auth_Refused.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_auth_Refused.free", status)),
+        Err(status) => return Err(refused(python, "auth_Refused.free", status)),
     }
     give_unit(python, ())
 }

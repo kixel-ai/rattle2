@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f435_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.__repr__", "rattle2_moq_auth_Permissions.__repr__() argument 'self'")?;
+    let own = read_auth_Permissions(python, this, "auth_Permissions.__repr__", "auth_Permissions.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,9 +28,9 @@ pub fn f435_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f436_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_auth_Permissions.from_fields", &["publish", "subscribe"], given, names)?;
-    let a0 = taken_rattle2_moq_Vec_String(python, o0, "rattle2_moq_auth_Permissions.from_fields", "rattle2_moq_auth_Permissions.from_fields() argument 'publish'")?;
-    let a1 = match taken_rattle2_moq_Vec_String(python, o1, "rattle2_moq_auth_Permissions.from_fields", "rattle2_moq_auth_Permissions.from_fields() argument 'subscribe'") {
+    let [o0, o1] = arguments(python, "auth_Permissions.from_fields", &["publish", "subscribe"], given, names)?;
+    let a0 = taken_Vec_String(python, o0, "auth_Permissions.from_fields", "auth_Permissions.from_fields() argument 'publish'")?;
+    let a1 = match taken_Vec_String(python, o1, "auth_Permissions.from_fields", "auth_Permissions.from_fields() argument 'subscribe'") {
         Ok(it) => it,
         Err(raised) => {
             a0.undo();
@@ -43,56 +43,56 @@ pub fn f436_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
         let given = moq_auth::decide::Permissions { publish: a0, subscribe: a1 };
         given
     };
-    give_rattle2_moq_auth_Permissions(python, given)
+    give_auth_Permissions(python, given)
 }
 
 pub fn f437_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.get_publish", "rattle2_moq_auth_Permissions.get_publish() argument 'self'")?;
+    let own = read_auth_Permissions(python, this, "auth_Permissions.get_publish", "auth_Permissions.get_publish() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.publish.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f438_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.get_subscribe", "rattle2_moq_auth_Permissions.get_subscribe() argument 'self'")?;
+    let own = read_auth_Permissions(python, this, "auth_Permissions.get_subscribe", "auth_Permissions.get_subscribe() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
         own.end();
         lent
     };
-    give_rattle2_moq_Vec_StringRef(python, given, keeper(python, this))
+    give_Vec_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f439_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.into_fields", "rattle2_moq_auth_Permissions.into_fields() argument 'self'")?;
+    let own = taken_auth_Permissions(python, this, "auth_Permissions.into_fields", "auth_Permissions.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_auth::decide::Permissions { publish: f0, subscribe: f1 } = own; (f0, f1,) };
         given
     };
     let (r0, r1,) = given;
-    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_rattle2_moq_Vec_String(python, r0))?; let it = put(python, it, 1, give_rattle2_moq_Vec_String(python, r1))?; Ok(it) }
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_Vec_String(python, r0))?; let it = put(python, it, 1, give_Vec_String(python, r1))?; Ok(it) }
 }
 
 pub fn f440_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.clone", "rattle2_moq_auth_Permissions.clone() argument 'self'")?;
+    let own = read_auth_Permissions(python, this, "auth_Permissions.clone", "auth_Permissions.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_auth_Permissions(python, given)
+    give_auth_Permissions(python, given)
 }
 
 pub fn f441_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_auth_Permissions(o0), operation) {
+    if !compares(is_auth_Permissions(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.__eq__", "rattle2_moq_auth_Permissions.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_auth_Permissions(python, o0, "rattle2_moq_auth_Permissions.__eq__", "rattle2_moq_auth_Permissions.__eq__() argument 'other'") {
+    let own = read_auth_Permissions(python, this, "auth_Permissions.__eq__", "auth_Permissions.__eq__() argument 'self'")?;
+    let a0 = match read_auth_Permissions(python, o0, "auth_Permissions.__eq__", "auth_Permissions.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -109,7 +109,7 @@ pub fn f441_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f442_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.__hash__", "rattle2_moq_auth_Permissions.__hash__() argument 'self'")?;
+    let own = read_auth_Permissions(python, this, "auth_Permissions.__hash__", "auth_Permissions.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -123,10 +123,10 @@ pub fn f442_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_auth_Permissions(python, this, "rattle2_moq_auth_Permissions.free() argument 'self'")?) {
+    match call::take(own_auth_Permissions(python, this, "auth_Permissions.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_auth_Permissions.free", status)),
+        Err(status) => return Err(refused(python, "auth_Permissions.free", status)),
     }
     give_unit(python, ())
 }

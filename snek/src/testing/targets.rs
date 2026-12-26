@@ -14,7 +14,7 @@ use alloc::{format, vec};
 mod test;
 
 /// These have their own tests in `quest.toml`, or no tests. No generated crate is in them.
-pub const TOOLS: [&str; 18] = [
+pub const TOOLS: [&str; 15] = [
     "marks",
     "mir2llvm",
     "mir2llvm-tv",
@@ -30,9 +30,6 @@ pub const TOOLS: [&str; 18] = [
     "record",
     "snek",
     "snek-ffi",
-    "snek-python",
-    "snek-std",
-    "waits",
 ];
 
 /// These aren't tested on 32 bits.

@@ -17,7 +17,7 @@ use crate::package::{Files, Library};
 use crate::rattle::names::Names;
 use crate::rattle::python::Glue;
 use mir2llvm::python::{self as tables, Extension, Passes};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 #[cfg(test)]
@@ -50,73 +50,54 @@ pub fn files(library: &Library) -> Result<Files> {
         ),
         (format!("{name}/py.typed"), String::new()),
     ];
-    // A library exposes one Python module for each crate. The native
-    // extension still owns the classes, while these small modules provide
-    // the crate-local names that callers use.
-    if api.crates.len() > 1 {
-        for crate_name in &api.crates {
-            let module = crate_name.replace('-', "_");
-            let mut py = format!("\"\"\"The {crate_name} part of {name}.\"\"\"\n\n");
-            let mut pyi = format!("\"\"\"The {crate_name} part of {name}.\"\"\"\n\n");
-            // Classes are emitted by the native module with a crate prefix so
-            // two crates can export the same Rust name.  Re-export the
-            // crate-local spelling from its submodule as well.  This keeps a
-            // multi-crate package pleasant to import while preserving one
-            // unambiguous native namespace.
-            for ty in (0..api.records.len())
-                .map(Type::Record)
-                .chain((0..api.enums.len()).map(Type::Enum))
-                .chain((0..api.objects.len()).map(Type::Object))
-            {
-                let Some(path) = api.path(&ty) else { continue };
-                if path.first() != Some(crate_name) {
-                    continue;
-                }
-                let exported = Python {
-                    api: &api,
-                    package: "",
-                }
-                .class(&ty);
-                let local = path[1..]
-                    .iter()
-                    .map(|it| Python::segment(it))
-                    .collect::<Vec<_>>()
-                    .join("_");
-                if exported != local {
-                    let _ = writeln!(py, "from .._native import {exported} as {local}");
-                    let _ = writeln!(pyi, "from .._native import {exported} as {local}");
-                }
-            }
-            for (owner, function) in api.all() {
-                if function.path.first() != Some(crate_name) {
-                    continue;
-                }
-                let exported = Python {
-                    api: &api,
-                    package: "",
-                }
-                .name(function, owner.as_ref());
-                let local = Python {
-                    api: &api,
-                    package: "",
-                }
-                .local_name(function, owner.as_ref());
-                if exported == local {
-                    continue;
-                }
-                let _ = writeln!(py, "from .._native import {exported} as {local}");
-                let _ = writeln!(pyi, "from .._native import {exported} as {local}");
-            }
-            let _ = writeln!(
-                py,
-                "\n__all__ = [name for name in globals() if not name.startswith('_')]"
-            );
-            files.push((format!("{name}/{module}/__init__.py"), py));
-            files.push((format!("{name}/{module}/__init__.pyi"), pyi));
-            files.push((format!("{name}/{module}/py.typed"), String::new()));
+    let names = made.stub.lines().filter_map(|it| {
+        let rest = it.strip_prefix("class ").or(it.strip_prefix("def "))?;
+        rest.split(['(', ':']).next()
+    });
+    let names: Vec<&str> = names.collect();
+    for module in modules(&api) {
+        let own = format!("{module}_");
+        // The library's own `Bytes` and the like are of each module, unless that has another of the name.
+        let mut all: BTreeMap<&str, &str> = BTreeMap::new();
+        let (theirs, shared): (Vec<&str>, Vec<&str>) =
+            names.iter().partition(|it| it.starts_with(&own));
+        let is_other = |it: &str| {
+            modules(&api)
+                .iter()
+                .any(|m| it.starts_with(&format!("{m}_")))
+        };
+        all.extend(
+            shared
+                .iter()
+                .filter(|it| !is_other(it))
+                .map(|it| (*it, *it)),
+        );
+        all.extend(theirs.iter().map(|it| (&it[own.len()..], *it)));
+        let mut text = format!(
+            "\"\"\"What `{module}` of {name} has. Written by `snek ffi`. Do not edit.\"\"\"\n\n"
+        );
+        for (local, it) in &all {
+            let _ = writeln!(text, "from .. import {it} as {local}");
         }
+        let _ = writeln!(text, "\n__all__ = {:?}", all.keys().collect::<Vec<_>>());
+        files.push((format!("{name}/{module}/__init__.py"), text.clone()));
+        files.push((format!("{name}/{module}/__init__.pyi"), text));
     }
     Ok(files)
+}
+
+/// The modules of a library of several crates, by the names that its `library.toml` gives them.
+fn modules(api: &Api) -> BTreeSet<&str> {
+    if api.crates.len() < 2 {
+        return BTreeSet::new();
+    }
+    let types = (0..api.records.len()).map(Type::Record);
+    let types = types.chain((0..api.enums.len()).map(Type::Enum));
+    let types = types.chain((0..api.objects.len()).map(Type::Object));
+    let types = types.filter_map(|it| api.path(&it));
+    let functions = api.functions.iter().map(|it| &it.path);
+    let all = types.chain(functions).filter(|it| it.len() == 3);
+    all.map(|it| it[1].as_str()).collect()
 }
 
 /// The crates of Rattle with the functions of the extension, for the folder of all crates. Their `[c.python]` has CPython's tables.
@@ -184,8 +165,8 @@ impl Python<'_> {
     /// The class of a type with a name, or that owns one of its values.
     pub fn class(&self, ty: &Type) -> String {
         let path = self.api.path(ty).map(|it| {
-            let start = usize::from(self.api.crates.len() == 1);
-            it[start..]
+            // Without the library's own.
+            it[1..]
                 .iter()
                 .map(|it| Self::segment(it))
                 .collect::<Vec<_>>()
@@ -230,28 +211,12 @@ impl Python<'_> {
             (Some(_), Access::Debug) => "__repr__".into(),
             (Some(_), _) => escape(function.name()),
             (None, _) => {
-                let local = self.local_name(function, owner);
-                let qualified = match self.api.crates.len() > 1 {
-                    true => format!("{}_{}", Self::segment(&function.path[0]), local),
-                    false => local,
-                };
-                format!("{}{}", self.package, escape(&qualified))
+                let path: Vec<String> = function.path[1..]
+                    .iter()
+                    .map(|it| Self::segment(it))
+                    .collect();
+                format!("{}{}", self.package, escape(&path.join("_")))
             }
-        }
-    }
-
-    /// The unqualified Python name of an item in a crate-local module.
-    fn local_name(&self, function: &Function, owner: Option<&Type>) -> String {
-        match (owner, &function.access) {
-            (Some(_), Access::Eq) => "__eq__".into(),
-            (Some(_), Access::Hash) => "__hash__".into(),
-            (Some(_), Access::Debug) => "__repr__".into(),
-            (Some(_), _) => escape(function.name()),
-            (None, _) => function.path[1..]
-                .iter()
-                .map(|it| Self::segment(it))
-                .collect::<Vec<_>>()
-                .join("_"),
         }
     }
 
@@ -623,14 +588,15 @@ impl Writer<'_> {
         if !it.form.is_sliced() {
             return Ok(vec![lent, own]);
         }
-        let view = |of: &mut dyn FnMut(&str, &str, &str) -> Result<Method>, takes: &str, docs: &str| {
-            Ok::<_, String>(Method {
-                params: vec![("object".into(), takes.into())],
-                has_self: false,
-                passes: Passes::One,
-                ..of("view", &format!("{name}Ref"), docs)?
-            })
-        };
+        let view =
+            |of: &mut dyn FnMut(&str, &str, &str) -> Result<Method>, takes: &str, docs: &str| {
+                Ok::<_, String>(Method {
+                    params: vec![("object".into(), takes.into())],
+                    has_self: false,
+                    passes: Passes::One,
+                    ..of("view", &format!("{name}Ref"), docs)?
+                })
+            };
         if it.form == Form::String {
             let docs = "A borrow of Python's own text, with no copy. CPython makes UTF-8 of a text that isn't ASCII once, and keeps it.";
             own.methods.push(view(&mut of, "_builtins.str", docs)?);

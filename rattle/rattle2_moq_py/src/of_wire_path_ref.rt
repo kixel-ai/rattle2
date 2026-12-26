@@ -18,7 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f787_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.__repr__", "rattle2_moq_wire_PathRef.__repr__() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.__repr__", "wire_PathRef.__repr__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = call::debug(own.get());
         own.end();
@@ -28,20 +28,20 @@ pub fn f787_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f788_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_wire_PathRef.from_fields", &["base", "keep", "rest"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_wire_PathRef.from_fields() argument 'base'")?;
-    let a1 = take_u64(python, o1, "rattle2_moq_wire_PathRef.from_fields() argument 'keep'")?;
-    let a2 = taken_rattle2_moq_String(python, o2, "rattle2_moq_wire_PathRef.from_fields", "rattle2_moq_wire_PathRef.from_fields() argument 'rest'")?;
+    let [o0, o1, o2] = arguments(python, "wire_PathRef.from_fields", &["base", "keep", "rest"], given, names)?;
+    let a0 = take_u64(python, o0, "wire_PathRef.from_fields() argument 'base'")?;
+    let a1 = take_u64(python, o1, "wire_PathRef.from_fields() argument 'keep'")?;
+    let a2 = taken_String(python, o2, "wire_PathRef.from_fields", "wire_PathRef.from_fields() argument 'rest'")?;
     let given = {
         let a2 = a2.into_value();
         let given = moq_wire::messages::PathRef { base: a0, keep: a1, rest: a2 };
         given
     };
-    give_rattle2_moq_wire_PathRef(python, given)
+    give_wire_PathRef(python, given)
 }
 
 pub fn f789_get_base(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.get_base", "rattle2_moq_wire_PathRef.get_base() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.get_base", "wire_PathRef.get_base() argument 'self'")?;
     let given = {
         let given = own.get().base.clone();
         own.end();
@@ -51,7 +51,7 @@ pub fn f789_get_base(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f790_get_keep(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.get_keep", "rattle2_moq_wire_PathRef.get_keep() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.get_keep", "wire_PathRef.get_keep() argument 'self'")?;
     let given = {
         let given = own.get().keep.clone();
         own.end();
@@ -61,42 +61,42 @@ pub fn f790_get_keep(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn f791_get_rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.get_rest", "rattle2_moq_wire_PathRef.get_rest() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.get_rest", "wire_PathRef.get_rest() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend_text(move |it| it.rest.as_str());
         own.end();
         lent
     };
-    give_rattle2_moq_StringRef(python, given, keeper(python, this))
+    give_StringRef(python, given, keeper(python, this))
 }
 
 pub fn f792_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = taken_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.into_fields", "rattle2_moq_wire_PathRef.into_fields() argument 'self'")?;
+    let own = taken_wire_PathRef(python, this, "wire_PathRef.into_fields", "wire_PathRef.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
         let given = { let moq_wire::messages::PathRef { base: f0, keep: f1, rest: f2 } = own; (f0, f1, f2,) };
         given
     };
     let (r0, r1, r2,) = given;
-    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_rattle2_moq_String(python, r2))?; Ok(it) }
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_String(python, r2))?; Ok(it) }
 }
 
 pub fn f793_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.clone", "rattle2_moq_wire_PathRef.clone() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.clone", "wire_PathRef.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().clone();
         own.end();
         given
     });
-    give_rattle2_moq_wire_PathRef(python, given)
+    give_wire_PathRef(python, given)
 }
 
 pub fn f794_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
-    if !compares(is_rattle2_moq_wire_PathRef(o0), operation) {
+    if !compares(is_wire_PathRef(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.__eq__", "rattle2_moq_wire_PathRef.__eq__() argument 'self'")?;
-    let a0 = match read_rattle2_moq_wire_PathRef(python, o0, "rattle2_moq_wire_PathRef.__eq__", "rattle2_moq_wire_PathRef.__eq__() argument 'other'") {
+    let own = read_wire_PathRef(python, this, "wire_PathRef.__eq__", "wire_PathRef.__eq__() argument 'self'")?;
+    let a0 = match read_wire_PathRef(python, o0, "wire_PathRef.__eq__", "wire_PathRef.__eq__() argument 'other'") {
         Ok(it) => it,
         Err(raised) => {
             own.end();
@@ -113,7 +113,7 @@ pub fn f794_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f795_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
-    let own = read_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.__hash__", "rattle2_moq_wire_PathRef.__hash__() argument 'self'")?;
+    let own = read_wire_PathRef(python, this, "wire_PathRef.__hash__", "wire_PathRef.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = std::hash::hash_one(own.get());
         own.end();
@@ -127,10 +127,10 @@ pub fn f795_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match call::take(own_rattle2_moq_wire_PathRef(python, this, "rattle2_moq_wire_PathRef.free() argument 'self'")?) {
+    match call::take(own_wire_PathRef(python, this, "wire_PathRef.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
-        Err(status) => return Err(refused(python, "rattle2_moq_wire_PathRef.free", status)),
+        Err(status) => return Err(refused(python, "wire_PathRef.free", status)),
     }
     give_unit(python, ())
 }

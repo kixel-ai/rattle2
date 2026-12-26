@@ -18,39 +18,39 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f966_read(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_wire_read", &["version", "kind", "bytes"], given, names)?;
-    let a0 = take_rattle2_moq_wire_Version(python, o0, "rattle2_moq_wire_read() argument 'version'")?;
-    let a1 = take_rattle2_moq_wire_Kind(python, o1, "rattle2_moq_wire_read() argument 'kind'")?;
-    let a2 = read_rattle2_moq_Bytes(python, o2, "rattle2_moq_wire_read", "rattle2_moq_wire_read() argument 'bytes'")?;
+    let [o0, o1, o2] = arguments(python, "wire_read", &["version", "kind", "bytes"], given, names)?;
+    let a0 = take_wire_Version(python, o0, "wire_read() argument 'version'")?;
+    let a1 = take_wire_Kind(python, o1, "wire_read() argument 'kind'")?;
+    let a2 = read_Bytes(python, o2, "wire_read", "wire_read() argument 'bytes'")?;
     let given = cpython::detached(python, move || {
         let given = moq_wire::messages::read(a0, a1, a2.get());
         a2.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_wire_Read(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_wire_ReadErrorException.get(python)?, give_rattle2_moq_wire_ReadError(python, it))),
+        Ok(it) => give_wire_Read(python, it),
+        Err(it) => Err(fail(python, classes::wire_ReadErrorException.get(python)?, give_wire_ReadError(python, it))),
     }
 }
 
 pub fn f967_write(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_wire_write", &["version", "message"], given, names)?;
-    let a0 = take_rattle2_moq_wire_Version(python, o0, "rattle2_moq_wire_write() argument 'version'")?;
-    let a1 = taken_rattle2_moq_wire_Message(python, o1, "rattle2_moq_wire_write", "rattle2_moq_wire_write() argument 'message'")?;
+    let [o0, o1] = arguments(python, "wire_write", &["version", "message"], given, names)?;
+    let a0 = take_wire_Version(python, o0, "wire_write() argument 'version'")?;
+    let a1 = taken_wire_Message(python, o1, "wire_write", "wire_write() argument 'message'")?;
     let given = cpython::detached(python, move || {
         let a1 = a1.into_value();
         let given = moq_wire::messages::write(a0, a1);
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_Bytes(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_wire_EncodeErrorException.get(python)?, give_rattle2_moq_wire_EncodeError(python, it))),
+        Ok(it) => give_Bytes(python, it),
+        Err(it) => Err(fail(python, classes::wire_EncodeErrorException.get(python)?, give_wire_EncodeError(python, it))),
     }
 }
 
 pub fn f968_cadence_seconds(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_cadence_seconds", &["cadence"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_cadence_seconds() argument 'cadence'")?;
+    let [o0] = arguments(python, "auth_cadence_seconds", &["cadence"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_cadence_seconds() argument 'cadence'")?;
     let given = {
         let given = moq_auth::decide::cadence_seconds(a0);
         given
@@ -59,8 +59,8 @@ pub fn f968_cadence_seconds(python: Python<'_>, _this: &Object, given: &[&Object
 }
 
 pub fn f969_check_detail(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_detail", &["detail"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_detail", "rattle2_moq_auth_check_detail() argument 'detail'")?;
+    let [o0] = arguments(python, "auth_check_detail", &["detail"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_detail", "auth_check_detail() argument 'detail'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_detail(a0.get());
         a0.end();
@@ -68,13 +68,13 @@ pub fn f969_check_detail(python: Python<'_>, _this: &Object, given: &[&Object], 
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f970_check_prefix(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_prefix", &["prefix"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_prefix", "rattle2_moq_auth_check_prefix() argument 'prefix'")?;
+    let [o0] = arguments(python, "auth_check_prefix", &["prefix"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_prefix", "auth_check_prefix() argument 'prefix'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_prefix(a0.get());
         a0.end();
@@ -82,26 +82,26 @@ pub fn f970_check_prefix(python: Python<'_>, _this: &Object, given: &[&Object], 
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f971_check_rate(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_rate", &["bits_per_second"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_check_rate() argument 'bits_per_second'")?;
+    let [o0] = arguments(python, "auth_check_rate", &["bits_per_second"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_check_rate() argument 'bits_per_second'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_rate(a0);
         given
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f972_check_root(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_root", &["root"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_root", "rattle2_moq_auth_check_root() argument 'root'")?;
+    let [o0] = arguments(python, "auth_check_root", &["root"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_root", "auth_check_root() argument 'root'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_root(a0.get());
         a0.end();
@@ -109,13 +109,13 @@ pub fn f972_check_root(python: Python<'_>, _this: &Object, given: &[&Object], na
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f973_check_signable(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_signable", &["root"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_signable", "rattle2_moq_auth_check_signable() argument 'root'")?;
+    let [o0] = arguments(python, "auth_check_signable", &["root"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_signable", "auth_check_signable() argument 'root'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_signable(a0.get());
         a0.end();
@@ -123,13 +123,13 @@ pub fn f973_check_signable(python: Python<'_>, _this: &Object, given: &[&Object]
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f974_check_tier(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_tier", &["tier"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_tier", "rattle2_moq_auth_check_tier() argument 'tier'")?;
+    let [o0] = arguments(python, "auth_check_tier", &["tier"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_tier", "auth_check_tier() argument 'tier'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_tier(a0.get());
         a0.end();
@@ -137,13 +137,13 @@ pub fn f974_check_tier(python: Python<'_>, _this: &Object, given: &[&Object], na
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f975_check_token_id(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_check_token_id", &["id"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_check_token_id", "rattle2_moq_auth_check_token_id() argument 'id'")?;
+    let [o0] = arguments(python, "auth_check_token_id", &["id"], given, names)?;
+    let a0 = read_String(python, o0, "auth_check_token_id", "auth_check_token_id() argument 'id'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::check_token_id(a0.get());
         a0.end();
@@ -151,13 +151,13 @@ pub fn f975_check_token_id(python: Python<'_>, _this: &Object, given: &[&Object]
     });
     match given {
         Ok(it) => give_unit(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f976_expiry_seconds(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_expiry_seconds", &["expires"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_expiry_seconds() argument 'expires'")?;
+    let [o0] = arguments(python, "auth_expiry_seconds", &["expires"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_expiry_seconds() argument 'expires'")?;
     let given = {
         let given = moq_auth::decide::expiry_seconds(a0);
         given
@@ -166,8 +166,8 @@ pub fn f976_expiry_seconds(python: Python<'_>, _this: &Object, given: &[&Object]
 }
 
 pub fn f977_from_seconds(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_from_seconds", &["seconds"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_from_seconds() argument 'seconds'")?;
+    let [o0] = arguments(python, "auth_from_seconds", &["seconds"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_from_seconds() argument 'seconds'")?;
     let given = {
         let given = moq_auth::decide::from_seconds(a0);
         given
@@ -176,8 +176,8 @@ pub fn f977_from_seconds(python: Python<'_>, _this: &Object, given: &[&Object], 
 }
 
 pub fn f978_not_before_seconds(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_not_before_seconds", &["not_before"], given, names)?;
-    let a0 = take_u64(python, o0, "rattle2_moq_auth_not_before_seconds() argument 'not_before'")?;
+    let [o0] = arguments(python, "auth_not_before_seconds", &["not_before"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_not_before_seconds() argument 'not_before'")?;
     let given = {
         let given = moq_auth::decide::not_before_seconds(a0);
         given
@@ -186,77 +186,77 @@ pub fn f978_not_before_seconds(python: Python<'_>, _this: &Object, given: &[&Obj
 }
 
 pub fn f979_parse_link(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_parse_link", &["link"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_parse_link", "rattle2_moq_auth_parse_link() argument 'link'")?;
+    let [o0] = arguments(python, "auth_parse_link", &["link"], given, names)?;
+    let a0 = read_String(python, o0, "auth_parse_link", "auth_parse_link() argument 'link'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::parse_link(a0.get());
         a0.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_auth_Link(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Ok(it) => give_auth_Link(python, it),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f980_read_link(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_auth_read_link", &["link", "peer"], given, names)?;
-    let a0 = if is_none(o0) { None } else { Some(take_rattle2_moq_auth_Link(python, o0, "rattle2_moq_auth_read_link() argument 'link'")?) };
-    let a1 = if is_none(o1) { None } else { Some(take_bool(python, o1, "rattle2_moq_auth_read_link() argument 'peer'")?) };
+    let [o0, o1] = arguments(python, "auth_read_link", &["link", "peer"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_auth_Link(python, o0, "auth_read_link() argument 'link'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_bool(python, o1, "auth_read_link() argument 'peer'")?) };
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::read_link(a0, a1);
         given
     });
     match given {
-        Ok(it) => match it { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_auth_Link(python, it) },
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Ok(it) => match it { None => Ok(known(python, Known::None)), Some(it) => give_auth_Link(python, it) },
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f981_read_pattern(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_read_pattern", &["pattern"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_read_pattern", "rattle2_moq_auth_read_pattern() argument 'pattern'")?;
+    let [o0] = arguments(python, "auth_read_pattern", &["pattern"], given, names)?;
+    let a0 = read_String(python, o0, "auth_read_pattern", "auth_read_pattern() argument 'pattern'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::read_pattern(a0.get());
         a0.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_String(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Ok(it) => give_String(python, it),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f982_refused_root(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_refused_root", &["root"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_refused_root", "rattle2_moq_auth_refused_root() argument 'root'")?;
+    let [o0] = arguments(python, "auth_refused_root", &["root"], given, names)?;
+    let a0 = read_String(python, o0, "auth_refused_root", "auth_refused_root() argument 'root'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::refused_root(a0.get());
         a0.end();
         given
     });
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_String(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
 }
 
 pub fn f983_write_pattern(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_auth_write_pattern", &["prefix"], given, names)?;
-    let a0 = read_rattle2_moq_String(python, o0, "rattle2_moq_auth_write_pattern", "rattle2_moq_auth_write_pattern() argument 'prefix'")?;
+    let [o0] = arguments(python, "auth_write_pattern", &["prefix"], given, names)?;
+    let a0 = read_String(python, o0, "auth_write_pattern", "auth_write_pattern() argument 'prefix'")?;
     let given = cpython::detached(python, move || {
         let given = moq_auth::decide::write_pattern(a0.get());
         a0.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_String(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_auth_RefusedException.get(python)?, give_rattle2_moq_auth_Refused(python, it))),
+        Ok(it) => give_String(python, it),
+        Err(it) => Err(fail(python, classes::auth_RefusedException.get(python)?, give_auth_Refused(python, it))),
     }
 }
 
 pub fn f984_from_length_prefixed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_mux_from_length_prefixed", &["data", "size", "prefix"], given, names)?;
-    let a1 = take_usize(python, o1, "rattle2_moq_mux_from_length_prefixed() argument 'size'")?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_from_length_prefixed", "rattle2_moq_mux_from_length_prefixed() argument 'data'")?;
-    let a2 = match if is_none(o2) { Ok(None) } else { match read_rattle2_moq_Bytes(python, o2, "rattle2_moq_mux_from_length_prefixed", "rattle2_moq_mux_from_length_prefixed() argument 'prefix'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+    let [o0, o1, o2] = arguments(python, "mux_from_length_prefixed", &["data", "size", "prefix"], given, names)?;
+    let a1 = take_usize(python, o1, "mux_from_length_prefixed() argument 'size'")?;
+    let a0 = read_Bytes(python, o0, "mux_from_length_prefixed", "mux_from_length_prefixed() argument 'data'")?;
+    let a2 = match if is_none(o2) { Ok(None) } else { match read_Bytes(python, o2, "mux_from_length_prefixed", "mux_from_length_prefixed() argument 'prefix'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
         Ok(it) => it,
         Err(raised) => {
             a0.end();
@@ -270,14 +270,14 @@ pub fn f984_from_length_prefixed(python: Python<'_>, _this: &Object, given: &[&O
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_Bytes(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_mux_NalErrorException.get(python)?, give_rattle2_moq_mux_NalError(python, it))),
+        Ok(it) => give_Bytes(python, it),
+        Err(it) => Err(fail(python, classes::mux_NalErrorException.get(python)?, give_mux_NalError(python, it))),
     }
 }
 
 pub fn f985_is_config_record(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_is_config_record", &["data"], given, names)?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_is_config_record", "rattle2_moq_mux_is_config_record() argument 'data'")?;
+    let [o0] = arguments(python, "mux_is_config_record", &["data"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mux_is_config_record", "mux_is_config_record() argument 'data'")?;
     let given = {
         let given = moq_mux_core::annexb::is_config_record(a0.get());
         a0.end();
@@ -287,34 +287,34 @@ pub fn f985_is_config_record(python: Python<'_>, _this: &Object, given: &[&Objec
 }
 
 pub fn f986_rbsp(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_rbsp", &["unit", "header"], given, names)?;
-    let a1 = take_usize(python, o1, "rattle2_moq_mux_rbsp() argument 'header'")?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_rbsp", "rattle2_moq_mux_rbsp() argument 'unit'")?;
+    let [o0, o1] = arguments(python, "mux_rbsp", &["unit", "header"], given, names)?;
+    let a1 = take_usize(python, o1, "mux_rbsp() argument 'header'")?;
+    let a0 = read_Bytes(python, o0, "mux_rbsp", "mux_rbsp() argument 'unit'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::annexb::rbsp(a0.get(), a1);
         a0.end();
         given
     });
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_Bytes(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
 }
 
 pub fn f987_to_length_prefixed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_to_length_prefixed", &["data"], given, names)?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_to_length_prefixed", "rattle2_moq_mux_to_length_prefixed() argument 'data'")?;
+    let [o0] = arguments(python, "mux_to_length_prefixed", &["data"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mux_to_length_prefixed", "mux_to_length_prefixed() argument 'data'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::annexb::to_length_prefixed(a0.get());
         a0.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_Bytes(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_mux_NalErrorException.get(python)?, give_rattle2_moq_mux_NalError(python, it))),
+        Ok(it) => give_Bytes(python, it),
+        Err(it) => Err(fail(python, classes::mux_NalErrorException.get(python)?, give_mux_NalError(python, it))),
     }
 }
 
 pub fn f988_is_av1c(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_is_av1c", &["data"], given, names)?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_is_av1c", "rattle2_moq_mux_is_av1c() argument 'data'")?;
+    let [o0] = arguments(python, "mux_is_av1c", &["data"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mux_is_av1c", "mux_is_av1c() argument 'data'")?;
     let given = {
         let given = moq_mux_core::av1::is_av1c(a0.get());
         a0.end();
@@ -324,64 +324,64 @@ pub fn f988_is_av1c(python: Python<'_>, _this: &Object, given: &[&Object], names
 }
 
 pub fn f989_annexb_units(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_annexb_units", &["data", "is_whole"], given, names)?;
-    let a1 = take_bool(python, o1, "rattle2_moq_mux_annexb_units() argument 'is_whole'")?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_annexb_units", "rattle2_moq_mux_annexb_units() argument 'data'")?;
+    let [o0, o1] = arguments(python, "mux_annexb_units", &["data", "is_whole"], given, names)?;
+    let a1 = take_bool(python, o1, "mux_annexb_units() argument 'is_whole'")?;
+    let a0 = read_Bytes(python, o0, "mux_annexb_units", "mux_annexb_units() argument 'data'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::whole::annexb_units(a0.get(), a1);
         a0.end();
         given
     });
-    give_rattle2_moq_mux_Units(python, given)
+    give_mux_Units(python, given)
 }
 
 pub fn f990_fragment_frames(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1, o2] = arguments(python, "rattle2_moq_mux_fragment_frames", &["data", "shown", "track"], given, names)?;
-    let a1 = if is_none(o1) { None } else { Some(take_rattle2_moq_mux_Timestamp(python, o1, "rattle2_moq_mux_fragment_frames() argument 'shown'")?) };
-    let a2 = take_rattle2_moq_mux_Track(python, o2, "rattle2_moq_mux_fragment_frames() argument 'track'")?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_fragment_frames", "rattle2_moq_mux_fragment_frames() argument 'data'")?;
+    let [o0, o1, o2] = arguments(python, "mux_fragment_frames", &["data", "shown", "track"], given, names)?;
+    let a1 = if is_none(o1) { None } else { Some(take_mux_Timestamp(python, o1, "mux_fragment_frames() argument 'shown'")?) };
+    let a2 = take_mux_Track(python, o2, "mux_fragment_frames() argument 'track'")?;
+    let a0 = read_Bytes(python, o0, "mux_fragment_frames", "mux_fragment_frames() argument 'data'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::whole::fragment_frames(a0.get(), a1, a2);
         a0.end();
         given
     });
     match given {
-        Ok(it) => give_rattle2_moq_Vec_mux_Frame(python, it),
-        Err(it) => Err(fail(python, classes::rattle2_moq_mux_FragmentErrorException.get(python)?, give_rattle2_moq_mux_FragmentError(python, it))),
+        Ok(it) => give_Vec_mux_Frame(python, it),
+        Err(it) => Err(fail(python, classes::mux_FragmentErrorException.get(python)?, give_mux_FragmentError(python, it))),
     }
 }
 
 pub fn f991_prefixed_units(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0, o1] = arguments(python, "rattle2_moq_mux_prefixed_units", &["data", "size"], given, names)?;
-    let a1 = take_usize(python, o1, "rattle2_moq_mux_prefixed_units() argument 'size'")?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_prefixed_units", "rattle2_moq_mux_prefixed_units() argument 'data'")?;
+    let [o0, o1] = arguments(python, "mux_prefixed_units", &["data", "size"], given, names)?;
+    let a1 = take_usize(python, o1, "mux_prefixed_units() argument 'size'")?;
+    let a0 = read_Bytes(python, o0, "mux_prefixed_units", "mux_prefixed_units() argument 'data'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::whole::prefixed_units(a0.get(), a1);
         a0.end();
         given
     });
-    give_rattle2_moq_mux_Units(python, given)
+    give_mux_Units(python, given)
 }
 
 pub fn f992_sei_messages(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_sei_messages", &["rbsp"], given, names)?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_sei_messages", "rattle2_moq_mux_sei_messages() argument 'rbsp'")?;
+    let [o0] = arguments(python, "mux_sei_messages", &["rbsp"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mux_sei_messages", "mux_sei_messages() argument 'rbsp'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::whole::sei_messages(a0.get());
         a0.end();
         given
     });
-    give_rattle2_moq_Vec_mux_Sei(python, given)
+    give_Vec_mux_Sei(python, given)
 }
 
 pub fn f993_sequence_header(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
-    let [o0] = arguments(python, "rattle2_moq_mux_sequence_header", &["data"], given, names)?;
-    let a0 = read_rattle2_moq_Bytes(python, o0, "rattle2_moq_mux_sequence_header", "rattle2_moq_mux_sequence_header() argument 'data'")?;
+    let [o0] = arguments(python, "mux_sequence_header", &["data"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mux_sequence_header", "mux_sequence_header() argument 'data'")?;
     let given = cpython::detached(python, move || {
         let given = moq_mux_core::whole::sequence_header(a0.get());
         a0.end();
         given
     });
-    match given { None => Ok(known(python, Known::None)), Some(it) => give_rattle2_moq_mux_Range(python, it) }
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_mux_Range(python, it) }
 }
 

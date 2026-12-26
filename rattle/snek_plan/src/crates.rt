@@ -20,7 +20,7 @@ pub struct Crate {
     pub files: Vec<File>,
     /// The names of the crates that it can use, and of all that those use.
     pub below: Vec<Vec<u8>>,
-    /// Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    /// Whether it may declare functions without a body, of C, of Rust or of Rattle, whose contracts it takes as given.
     pub is_foreign: bool,
     /// Whether it keeps its tests, which only a program that runs them needs. Nothing calls that `Proven`.
     pub is_tested: bool,

@@ -4,7 +4,7 @@
 
 Cut warm `snek test` overhead from 12.8 s wall / 48.7 CPU-s to `<1.5 s`, single-crate `just test CRATE --target debug` from 8.6 s to `<1 s`, and cold/profile-edit `[tests.crates]` rebuilds by 5×+ by translating lazily via `snek`'s Rust cache, sharing one build across `no-avx2` and `no-fma`, extracting a zero-dependency `mir2rs-rt` crate, scoping `passes.rs` profile invalidation, and persisting locked per-target Cargo dirs.
 
-Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests (owned by [`moq-session-test-cpu`](/quest/m9/ci-speedup/moq-session-test-cpu.md)).
+Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests.
 
 ## Plan
 
@@ -39,7 +39,3 @@ Implementation:
 
 - linux - verifies `no-avx2`/`no-fma` QEMU, `tsan`, `armv7`, `neon`, and `wasm32` targets
 - x86_64
-
-## Related
-
-- [Bring moq_session debug range tests and release model tests under snek's CPU budget](/quest/m9/ci-speedup/moq-session-test-cpu.md) - orthogonal `moq_session` debug and release test CPU reduction

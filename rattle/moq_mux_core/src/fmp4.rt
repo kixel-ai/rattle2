@@ -11,7 +11,7 @@ use crate::time::{Timescale, Timestamp};
 ghost { from native.List use get_elem? };
 
 /// Why a fragment can't be read.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum FragmentError {
     /// A box is cut off, too short, too long, twice there, out of place or of an unknown version.
     Malformed,
@@ -441,7 +441,7 @@ fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError>
 }
 
 /// What a sample has if its fragment doesn't say, from the track's `trex` box.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Defaults {
     size: u32,
     duration: u32,
@@ -458,7 +458,7 @@ impl Defaults {
 }
 
 /// What reading a track's fragments takes from its init segment.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Track {
     timescale: Timescale,
     /// Each sample of an audio track is a sync sample, so none counts as a keyframe.

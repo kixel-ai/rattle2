@@ -2,32 +2,54 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
+use kuic_fields::PathId;
 use kuic_packet::SpaceId;
 use kuic_paths::Path;
 use kuic_spaces::numbers::SendableFrames;
 use std::net::IpAddr;
 
 use crate::acks;
+use crate::acks::Subject;
 use crate::fill::Sources;
 
-/// Whether 1-RTT has more to send than a space knows of itself.
+/// Whether 1-RTT has more to send than a space knows of itself. A path without the data has only what is its own.
 pub fn has_1rtt<C: Controller, T>(path: &Path<C>, sources: &Sources<'_, T>, local: Option<IpAddr>, room: usize) -> bool {
-    sources.streams.can_send_frames(room) || sources.streams.owes_streams_blocked() || path.owes_address(local)
+    sources.carries && (sources.streams.can_send_frames(room) || sources.streams.owes_streams_blocked()) || path.owes_address(local)
+}
+
+/// What a path without the data has to send.
+fn due_of<C: Controller>(path: &Path<C>, space: SpaceId, local: Option<IpAddr>) -> SendableFrames {
+    let Some(numbers) = path.spaces.get(space) else { return SendableFrames::NONE };
+    let other = numbers.ping_pending || numbers.immediate_ack_pending || space == SpaceId::Data && path.owes_address(local);
+    SendableFrames { acks: numbers.acks.can_send(), other }
 }
 
 /// What is due in a space whose keys are there. `room` is that for frames in a 1-RTT packet.
 pub fn due<C: Controller, T>(path: &Path<C>, sources: &mut Sources<'_, T>, local: Option<IpAddr>, space: SpaceId, room: usize) -> SendableFrames {
+    if !sources.carries {
+        return due_of(path, space, local);
+    }
     let (Some(numbers), Some(packets)) = (path.spaces.get(space), sources.packets.get_mut(space)) else { return SendableFrames::NONE };
     let mut due = packets.can_send(numbers, sources.streams);
-    if space == SpaceId::Data && !due.other {
-        due.other = has_1rtt(path, sources, local, room);
+    if space == SpaceId::Data {
+        due.other = due.other || has_1rtt(path, sources, local, room);
+        if let Some(others) = &sources.others {
+            due.other = due.other || !others.due.is_empty();
+            due.acks = due.acks || others.owes_acks();
+        }
     }
     due
 }
 
 /// Whether an ACK is due, and fits a 1-RTT packet that has nothing else.
 #[cold]
-pub fn acks_fit<C>(path: &Path<C>, now: Instant, room: usize) -> bool {
+pub fn acks_fit<C, T>(path: &Path<C>, id: PathId, sources: &Sources<'_, T>, now: Instant, room: usize) -> bool {
     let numbers = &path.spaces.data;
-    numbers.acks.can_send() && acks::fits(numbers, path.receiving_ecn, now, room)
+    if numbers.acks.can_send() && acks::fits(Subject::new(id, SpaceId::Data, numbers, path.receiving_ecn), now, room) {
+        return true;
+    }
+    match &sources.others {
+        Some(others) => sources.carries && others.acks_fit(now, room),
+        None => false,
+    }
 }

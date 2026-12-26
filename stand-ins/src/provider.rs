@@ -14,9 +14,10 @@
 //! Each call takes one of 64 locks for as long as it takes to copy an `Arc`, and a session is locked for the length of a call.
 
 use std::collections::HashMap;
+use std::hint::black_box;
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering, compiler_fence};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
 /// The connection's end of a TLS session, as RFC 9001 uses it.
@@ -36,6 +37,11 @@ pub trait Session: Send {
     /// What says whether the last 16 bytes of a Retry are its tag, of the ID that the client's first Initial went to and the packet. It's asked
     /// for once, before all else, and has no state, as a proof counts on the same answer whatever became of the session.
     fn retry_check(&self) -> RetryCheck;
+    /// Whether the keys of each suite that it may negotiate take the path into the nonce, as RFC 10069, section 2.4, says. Packets of two
+    /// paths have the same numbers, so one whose keys ignore the path would use nonces twice, and is refused several paths.
+    fn multipath(&self) -> bool {
+        false
+    }
     /// Both sides know that the handshake is complete.
     fn confirmed(&mut self) {}
 }
@@ -50,7 +56,7 @@ pub trait HeaderKey: Send + Sync {
     fn mask(&self, number_at: usize, packet: &mut [u8], hides: bool);
 }
 
-/// Seals or opens packets.
+/// Seals or opens packets. The path is 0 unless [`Session::multipath`] says that the keys take it into the nonce.
 pub trait PacketKey: Send + Sync {
     fn tag_len(&self) -> u8;
     /// Encrypts what is between the header and the tag, and writes the tag at the end.
@@ -267,6 +273,10 @@ pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool {
     })
 }
 
+pub fn multipath(tls: u64) -> bool {
+    session(tls, |it| it.multipath()).unwrap_or(false)
+}
+
 pub fn confirmed(tls: u64) {
     session(tls, |it| it.confirmed());
 }
@@ -293,11 +303,20 @@ pub fn mask(key: u64, number_at: usize, packet: &mut [u8], hides: bool) {
     })
 }
 
+/// Overwrites the bytes with zeros, also where the compiler sees that nobody reads them again, which lets it leave out a `fill`.
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: a reference may be written through.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 pub fn seal(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize) {
     with(key, |it| match it {
         Some(Entry::Packet(it)) => it.seal(path, number, packet, header_len),
         // Nothing may leave that no key protects.
-        _ => packet.fill(0),
+        _ => wipe(packet),
     })
 }
 
@@ -318,9 +337,15 @@ pub fn open(
     (header_len.checked_add(len)? <= room).then_some(len)
 }
 
+/// Looks at all bytes, whichever differ. `black_box` hides each step from the compiler, which could stop early if it saw that the sum
+/// is never 0 again. Rust promises none of that, so look at the machine code after a change here.
+#[inline(never)]
 pub fn is_same(a: [u8; 16], b: [u8; 16]) -> bool {
-    let differ = a.iter().zip(b).fold(0, |sum, (a, b)| sum | (a ^ b));
-    std::hint::black_box(differ) == 0
+    let differ = a
+        .iter()
+        .zip(b)
+        .fold(0, |sum, (a, b)| black_box(sum | (a ^ b)));
+    differ == 0
 }
 
 pub fn random(source: u64, high: u64) -> u64 {

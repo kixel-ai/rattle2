@@ -1,0 +1,371 @@
+//! Which paths there are (RFC 10069).
+//!
+//! One path is in use, and every other call is about it. [`Core::focus`] changes which one, so a connection with one path pays for no more
+//! than an empty list.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::PathId;
+use kuic_frame::TransportError;
+use kuic_keys::OpenKey;
+use kuic_loss::Shared;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::{Sealed, admits};
+use kuic_paths::Several;
+use kuic_resend::PathFrames;
+use kuic_route::moves::patience;
+use kuic_route::{Closing, Idle, More, Reason, Route};
+use kuic_timing::{AckFrequencyState, PathTimer};
+
+use crate::core::Core;
+use crate::ledger::Ledger;
+
+ghost { from Rattle.kuic_life.specs use Waits };
+ghost { from native.List use get_elem? };
+
+/// Where the path with this number is.
+fn index<C>(routes: &[Route<C>], path: PathId) -> Option<usize>
+    ensures { elim result [ Some i ↦ (it : _) × (get_elem? routes.now i ≡ Some it) × (it.id.field-0 ≡ path.field-0) × (i < length routes.now) | None ↦ specs.has routes.now path.field-0 ≡ false ] }
+{
+    let mut at = 0;
+    'routes: while at < routes.len() {
+        if routes[at].id.0 == path.0 {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// The paths that aren't in use, in no order.
+    pub fn others(&self) -> &[Route<C>]
+        ensures { result.now ≡ self.now.others }
+    {
+        &self.others
+    }
+
+    pub fn ledger(&self) -> &Ledger
+        ensures { result.now ≡ self.now.ledger }
+    {
+        &self.ledger
+    }
+
+    /// The path with this number, if there is one.
+    pub fn path(&self, path: PathId) -> Option<&Route<C>> {
+        if self.route.id.0 == path.0 {
+            return Some(&self.route);
+        }
+        match index(&self.others, path) {
+            Some(at) => Some(&self.others[at]),
+            None => None,
+        }
+    }
+
+    /// The path after this one by their numbers, or the first.
+    pub fn after(&self, path: Option<PathId>) -> Option<PathId>
+        ensures { elim result [ Some next ↦ elim path [ Some it ↦ it.field-0 < next.field-0 | None ↦ ⊤ ] | None ↦ ⊤ ] }
+    {
+        let low = match path {
+            Some(it) => it.0 as u64 + 1,
+            None => 0,
+        };
+        let mut first = if self.route.id.0 as u64 >= low { Some(self.route.id) } else { None };
+        'others: for it in &self.others {
+            let is_first = match first {
+                Some(first) => it.id.0 < first.0,
+                None => true,
+            };
+            if is_first && it.id.0 as u64 >= low {
+                first = Some(it.id);
+            }
+        }
+        first
+    }
+
+    /// Takes another path into use, and says whether it's there. That moves the state of two paths, unless it was in use already.
+    pub fn focus(&mut self, path: PathId) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures at { result ≡ true → self.new.route.id.field-0 ≡ path.field-0 }
+        ensures same { result ≡ false → self.new ≡ self.old }
+    {
+        if self.route.id.0 == path.0 {
+            return true;
+        }
+        let Some(at) = index(&self.others, path) else { return false };
+        std::mem::swap(&mut self.route, &mut self.others[at]);
+        true
+    }
+
+    /// The path that has the connection's data.
+    pub fn carrier(&self) -> PathId
+        ensures { result ≡ self.now.carrier }
+    {
+        self.carrier
+    }
+
+    /// Whether that is the one in use.
+    pub fn carries(&self) -> bool
+        ensures { result ≡ eqb self.now.route.id.field-0 self.now.carrier.field-0 }
+    {
+        self.route.id.0 == self.carrier.0
+    }
+
+    /// Gives the data to another path.
+    pub fn set_carrier(&mut self, path: PathId)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures { self.new ≡ record self.old { carrier = path } }
+    {
+        self.carrier = path;
+    }
+
+    /// Adds a path that sent nothing yet, which isn't in use. Says whether its number was free.
+    pub fn add(&mut self, route: Route<C>) -> bool
+        requires { specs.Empty route.path.tracked }
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        if !self.ledger.spend(route.id) {
+            return false;
+        }
+        self.others.push(route);
+        true
+    }
+
+    /// Whether a packet is the peer's first on a path that isn't open yet. If too many weren't of the peer, the connection has to end.
+    pub fn admits(&mut self, path: PathId, at: Instant, sealed: &Sealed<'_>) -> Result<bool, TransportError>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        admits(&mut self.ring, path, at, sealed)
+    }
+
+    /// Spends the number of a path that nobody opened.
+    pub fn give_up(&mut self, path: PathId) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        self.ledger.spend(path)
+    }
+
+    /// Takes out a path that isn't in use. Its number stays spent.
+    pub fn remove(&mut self, path: PathId) -> Option<Route<C>>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        let at = index(&self.others, path)?;
+        self.ring.forget_path(path);
+        Some(self.others.remove(at))
+    }
+
+    /// Allows one more path.
+    pub fn raise(&mut self) -> Option<PathId>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        self.ledger.raise()
+    }
+
+    /// Sends nothing more on the path in use, whose late packets another path acknowledges. What was in flight goes again there. The peer's
+    /// last packets have three probe timeouts from when it abandoned the path too (RFC 10069, section 3.4).
+    pub fn abandon(&mut self, now: Instant, reason: Reason, shared: &mut Shared<'_>)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures left { specs.is_left self.new.route.abandoned ≡ true }
+    {
+        let closing = match reason {
+            Reason::Remote(_) => Closing::Draining(self.drained_at(now, shared.frequency)),
+            _ => Closing::Waiting,
+        };
+        self.route.abandoned = Some((reason, closing));
+        if let Some(more) = self.route.more.as_deref_mut() {
+            more.pacing = None;
+            more.is_unreported = true;
+        }
+        self.route.path.data.challenge = None;
+        let _ = self.route.path.stay();
+        self.route.path.keep_alive_probe = false;
+        self.route.path.probe_when_heard = false;
+        self.route.path.observe_congestion(now, true);
+        // Only its ACKs still have to go.
+        let at = self.route.path.timers.get(PathTimer::MaxAckDelay);
+        self.route.path.stop_timers();
+        if reason != Reason::ValidationFailed {
+            if let Some(at) = at {
+                self.route.path.timers.set(PathTimer::MaxAckDelay, at);
+            }
+        }
+        self.route.resend(shared);
+        self.route.ids.abandon();
+    }
+
+    /// When the peer's last packets on the path in use had their time, if it abandons the path now.
+    fn drained_at(&self, now: Instant, frequency: &AckFrequencyState) -> Instant {
+        now.saturating_add(self.probe_timeout(SpaceId::Data, frequency).saturating_mul(3))
+    }
+
+    /// The peer abandoned the path in use too.
+    pub fn drain(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let at = self.drained_at(now, frequency);
+        if let Some((_, closing)) = &mut self.route.abandoned {
+            if *closing == Closing::Waiting {
+                *closing = Closing::Draining(at);
+            }
+        }
+    }
+
+    // ---- What an open path does
+
+    /// Whether anything may be sent on the path. The handshake runs on path 0. Any other needs its end, and an ID of the peer's.
+    pub(crate) fn may_send(&self, it: &Route<C>) -> bool {
+        !it.is_abandoned() && (it.id.0 == 0 || (!self.ring.has(SpaceId::Handshake) && it.ids.can_send()))
+    }
+
+    /// The same of the path in use.
+    pub fn sends(&self) -> bool {
+        self.may_send(&self.route)
+    }
+
+    /// The path in use gets to show its address from now on, if it can send.
+    pub fn start_path(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
+    {
+        if !self.sends() {
+            return;
+        }
+        self.ask_again(now, frequency);
+        self.on_path_heard(now, frequency);
+        self.arm_keep_alive(frequency);
+    }
+
+    /// The path in use was heard at `now`.
+    pub fn on_path_heard(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        if let Some(several) = self.route.path.several.as_deref_mut() {
+            several.heard = several.heard.max(now);
+        }
+        self.restart_idle(now, frequency);
+    }
+
+    /// The path in use was heard at `now`, so its own idle timeout starts again. One that is alone has none, as it has no other to give way
+    /// to.
+    pub fn restart_idle(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures { self.new ≡ record self.old { route = record self.old.route { more = self.new.route.more } } }
+        ensures lasts { specs.Continues self.old self.new }
+    {
+        if self.others.is_empty() || !self.sends() {
+            return;
+        }
+        let Some(timeout) = self.life.idle_timeout() else { return };
+        let wait = timeout.max(self.probe_timeout(SpaceId::Data, frequency).saturating_mul(3));
+        if let Some(more) = self.route.more.as_deref_mut() {
+            more.idle = match now.checked_add(wait) {
+                Some(at) => Idle::At(at),
+                None => Idle::Off,
+            };
+        }
+    }
+
+    /// A packet with this number came on the path in use, which has the keys of now if `is_current`. While those before are kept, that tells
+    /// the path's later packets from its earlier ones.
+    pub fn note_phase(&mut self, number: u64, is_current: bool)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        if !is_current || !self.ring.keeps_prev() {
+            return;
+        }
+        if let Some(more) = self.route.more.as_deref_mut() {
+            more.phase_start = Some(match more.phase_start {
+                Some(it) => it.min(number),
+                None => number,
+            });
+        }
+    }
+
+    pub fn phase(&self) -> bool {
+        self.ring.phase()
+    }
+
+    /// The ACKs of the path in use went out on another.
+    pub fn on_acks_told(&mut self)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.path.spaces.data.acks.sent();
+        self.route.path.timers.stop(PathTimer::MaxAckDelay);
+    }
+
+    /// Has the path in use keep what one of several needs. It was heard last at `heard`.
+    pub fn begin(&mut self, heard: Instant)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.path.several = Some(Box::new(Several::new(heard, self.route.id.0 == 0)));
+        self.route.more = Some(Box::new(More::new()));
+    }
+
+    pub fn more_mut(&mut self) -> Option<&mut More>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.more.as_deref_mut()
+    }
+
+    pub fn several_mut(&mut self) -> Option<&mut Several>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.path.several.as_deref_mut()
+    }
+
+    /// Takes the frames about paths that packets of the path in use carried, once those are lost.
+    pub fn take_lost(&mut self) -> Vec<PathFrames>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.path.take_lost()
+    }
+
+    /// Sends again elsewhere what is in flight on the path in use, but what already went again.
+    pub fn resend(&mut self, shared: &mut Shared<'_>)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.resend(shared);
+    }
+
+    /// The address of the path in use gets as long as any to show that it's the peer's.
+    pub fn ask_again(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let wait = patience(&self.route.path, frequency.max_ack_delay_for_pto());
+        if let Some(challenge) = &mut self.route.path.data.challenge {
+            challenge.pending = true;
+        }
+        self.route.path.timers.set(PathTimer::PathValidation, now.saturating_add(wait));
+    }
+
+    /// The controller of the path in use hears of an ACK_FREQUENCY that another path sent.
+    pub fn follow_frequency(&mut self, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        if let Some(request) = frequency.latest() {
+            self.route.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
+        }
+    }
+}

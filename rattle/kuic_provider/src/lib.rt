@@ -60,6 +60,11 @@ pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool
     false
 }
 
+/// Whether its keys take the path into the nonce, so that several paths may share them (RFC 10069, section 2.4).
+pub fn multipath(tls: u64) -> bool {
+    false
+}
+
 pub fn confirmed(tls: u64) {}
 
 // ---- Keys

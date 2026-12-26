@@ -9,7 +9,7 @@ use crate::fmp4::{Fragment, FragmentError, Track};
 use crate::time::Timestamp;
 
 /// Where some bytes of a buffer are.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Range {
     /// Of the first byte.
     pub start: usize,
@@ -18,7 +18,7 @@ pub struct Range {
 }
 
 /// The units of a buffer.
-#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Units {
     /// Where each is, up to the first that is malformed.
     pub all: Vec<Range>,
@@ -64,7 +64,7 @@ pub fn prefixed_units(data: &[u8], size: usize) -> Units
 }
 
 /// A message of an SEI unit.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Sei {
     /// Its type.
     pub kind: u32,
@@ -95,7 +95,7 @@ pub fn sequence_header(data: &[u8]) -> Option<Range>
 }
 
 /// A sample of a fragment.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Frame {
     /// Where its bytes are.
     pub payload: Range,

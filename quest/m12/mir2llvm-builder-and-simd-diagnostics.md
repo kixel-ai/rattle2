@@ -4,7 +4,7 @@
 
 Eliminate fragile post-hoc LLVM IR string-rewriting passes in `mir2llvm`, fix `mir2llvm`'s live atomic-pointer `Fetch(Add|Sub)` divergence, replace `mir2llvm`'s `x86-64-v` CPU-prefix check with explicit target features, and expose opt-in `mir2llvm` SIMD scalar-fallback diagnostics (reporting function path and MIR statement index, plus `.rt` `file:line` where `Lines` is present).
 
-Non-goals: touching `mir2rs` (frozen during `m9/graduate` per [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md); `mir2rs` safety fixes live in [`mir2rs-mirtext-and-rattle-ir-soundness.md`](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md)), generating `lines.sha256` for crates that lack it, closing `Bulk::Compare`/`roundeven`/`runtime.c` UB (owned by [`mir2llvm-soundness-and-tv.md`](/quest/m12/mir2llvm-soundness-and-tv.md)), or changing `mir2llvm-tv` verdict output (owned by [`mir2llvm-tv-diagnostics.md`](/quest/m12/mir2llvm-tv-diagnostics.md)).
+Non-goals: touching `mir2rs` (frozen during `m9/graduate` per [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md); `mir2rs` safety fixes live in [`mir2rs-mirtext-and-rattle-ir-soundness.md`](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md)), generating `lines.sha256` for crates that lack it, or closing `Bulk::Compare`/`roundeven`/`runtime.c` UB (owned by [`mir2llvm-soundness-and-tv.md`](/quest/m12/mir2llvm-soundness-and-tv.md)).
 
 ## Plan
 
@@ -34,7 +34,6 @@ Implementation:
 ## Related
 
 - [Close mir2llvm, runtime.c, and mir2llvm-tv UB and float-rounding gaps](/quest/m12/mir2llvm-soundness-and-tv.md) - complementary `mir2llvm` UB fixes
-- [Upgrade mir2llvm-tv diagnostics, solver error reporting, and typed LLVM opcodes](/quest/m12/mir2llvm-tv-diagnostics.md) - validates emitted `-O0` LLVM IR independently
 
 ## Hosts
 

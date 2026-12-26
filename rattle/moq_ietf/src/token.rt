@@ -26,7 +26,7 @@ const USE_VALUE: u64 = 0x3;
 /// parameter.
 ///
 /// The transport never reads the bytes; verifying them is the application's job.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Token {
     /// The wire Token Type, naming how [`value`](Token::value) is encoded.
     pub kind: u64,

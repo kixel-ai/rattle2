@@ -1,0 +1,33 @@
+//! What safe Rust can call of the wire codecs that moq-net runs, as a library for other crates of Rattle.
+//!
+//! A codec reads one message and writes it again, so a caller sees everything that it understood.
+
+#![total]
+
+mod adverts;
+mod announce;
+mod api;
+pub mod cases;
+mod clock;
+mod codes;
+pub mod drafts;
+mod ietf;
+mod ledger;
+mod lite;
+pub mod messages;
+mod objects;
+mod options;
+pub mod path;
+mod paths;
+mod ranges;
+mod requests;
+mod script;
+mod sessions;
+mod times;
+
+pub use cases::{
+    Decoded, Trace, adverts, adverts_cases, announces, announces_cases, clock, clock_cases, codes, codes_cases, ietf,
+    ietf_cases, ledger, ledger_cases, ledger_flow, lite, lite_cases, message_cases, objects, objects_cases, options,
+    options_cases, paths, paths_cases, ranges, ranges_cases, requests, requests_cases, sessions, sessions_cases,
+    times, times_cases,
+};

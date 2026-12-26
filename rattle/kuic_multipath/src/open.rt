@@ -1,0 +1,197 @@
+//! How a path starts (RFC 10069, section 3.1).
+
+use kongest::Controller;
+use kuic_cids::CidState;
+use kuic_core::Core;
+use kuic_fields::{PathId, PathStatus, Side};
+use kuic_frame::TransportError;
+use kuic_keys::OpenKey;
+use kuic_numbers::{PacketNumberFilter, Random};
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_packets_in::{Arrived, Sealed};
+use kuic_paths::address::Challenge;
+use kuic_paths::responses::canonical;
+use kuic_paths::{Path, Several};
+use kuic_route::moves::{Controllers, first_address};
+use kuic_route::{Idle, Ids, More, Route};
+use kuic_spaces::Spaces;
+use kuic_timing::AckFrequencyState;
+use std::net::SocketAddr;
+
+use crate::many::{Env, Many, all};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+/// The path that a client wants.
+#[derive(Copy, Clone)]
+pub struct Open {
+    /// The caller's name for the socket that the path leaves from.
+    pub socket: Option<u32>,
+    pub remote: SocketAddr,
+    /// How the peer is to use it.
+    pub status: PathStatus,
+}
+
+/// Why a call about a path can't be done.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// The connection is closed.
+    Lost,
+    /// Only a client opens paths.
+    NotClient,
+    /// Some end allows only one path, or the handshake isn't complete.
+    NotNegotiated,
+    /// The server wants no other path to this address.
+    Forbidden,
+    /// Neither end has a path number left. The peer hears that if it's the one that limits us.
+    Limit,
+    /// There is no such open path.
+    Unknown,
+    /// No other path could take over.
+    Last,
+}
+
+fn is_same(a: SocketAddr, b: SocketAddr) -> bool {
+    canonical(a.ip()) == canonical(b.ip()) && a.port() == b.port()
+}
+
+impl Many {
+    /// Opens a path, which sends nothing until the peer issued an ID for it and the handshake is confirmed. It's live once its address
+    /// answers. `is_fixed` says that the server refuses a client that moves.
+    pub fn open<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, open: Open, is_fixed: bool) -> Result<PathId, OpenError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if is_fixed && is_same(open.remote, self.remote) {
+            return Err(OpenError::Forbidden);
+        }
+        let most = core.ledger().through().0.min(self.remote_max.0);
+        let mut free = None;
+        'unused: for it in core.ledger().unused() {
+            if it.0 > 0 && it.0 <= most {
+                free = Some(*it);
+                break;
+            }
+        }
+        let Some(path) = free else {
+            if self.remote_max.0 <= core.ledger().through().0 {
+                self.due.paths_blocked = true;
+                env.wake();
+            }
+            return Err(OpenError::Limit);
+        };
+        // The peer answers for the address, but may get as much there as it wants.
+        let mut route = self.route(env, path, open.remote, true);
+        // The peer takes a path as available until it hears otherwise.
+        let is_backup = open.status == PathStatus::Backup;
+        if let Some(more) = route.more.as_deref_mut() {
+            more.socket = open.socket;
+            more.status = open.status;
+            more.sequence = if is_backup { 1 } else { 0 };
+        }
+        let waits = !route.ids.can_send();
+        self.insert(core, env, route);
+        if is_backup {
+            self.due.status(path, 1);
+        }
+        if waits {
+            self.due.cids_blocked(path);
+        }
+        self.home(core);
+        env.wake();
+        Ok(path)
+    }
+
+    /// Opens the path that the first packet of a datagram came on, if the peer may do that: a client did, by a packet that a key opens (RFC
+    /// 10069, section 3.1). Nothing is kept of one that none does, as anyone may send that. Says whether the path is there, or why the
+    /// connection has to end.
+    pub fn accept<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, sealed: &Sealed<'_>, arrived: &Arrived) -> Result<bool, TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let is_ready = core.side() == Side::Server && core.life().state().is_established();
+        if !is_ready || path.0 > core.ledger().through().0 || core.ledger().is_spent(path) || self.spare_at(path).is_none() {
+            return Ok(false);
+        }
+        if !core.admits(path, env.now, sealed)? {
+            return Ok(false);
+        }
+        let mut route = self.route(env, path, arrived.remote, false);
+        route.local = arrived.local;
+        self.insert(core, env, route);
+        Ok(true)
+    }
+
+    /// A path that sent nothing yet, with the IDs that there are for its number.
+    fn route<C: Controller, R: Random, F: Controllers<C>>(&mut self, env: &mut Env<'_, R, F>, path: PathId, remote: SocketAddr, is_validated: bool) -> Route<C>
+        ensures { core_specs.Empty result.path.tracked }
+    {
+        let ids = match self.take_spare(path) {
+            Some(it) => it,
+            None => Ids::unopened(path, CidState::reserved(self.cid_len, self.lifetime)),
+        };
+        let mut data = first_address(remote, env.now, env.shared.config, &mut env.around);
+        data.validated = is_validated;
+        data.challenge = Some(Challenge::new(env.around.random.random_to(u64::MAX)));
+        let mut it = Path::new(data, Spaces::new(env.now), PacketNumberFilter::new(env.around.random));
+        it.several = Some(Box::new(Several::new(env.now, false)));
+        let mut route = Route::new(it, None, ids);
+        route.more = Some(Box::new(More::new()));
+        route
+    }
+
+    /// Adds a path, whose time to answer starts once it can send. Leaves in use what was.
+    fn insert<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, route: Route<C>)
+        requires { core_specs.Empty route.path.tracked }
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let (at, path) = (core.route().id, route.id);
+        let mut route = route;
+        // The peer's ACK_FREQUENCY is for every path.
+        if let Some(first) = core.after(None) && let Some(it) = core.path(first) {
+            route.path.spaces.data.acks.follow(&it.path.spaces.data.acks);
+        }
+        if !core.add(route) {
+            return;
+        }
+        self.go(core, path);
+        self.start(core, env);
+        self.go(core, path);
+        self.report(core);
+        self.go(core, at);
+    }
+
+    /// The path in use is new.
+    fn start<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        core.follow_frequency(env.shared.frequency);
+        core.start_path(env.now, env.shared.frequency);
+        // It had one ID until now, by which the peer may open it.
+        core.ids_mut().issue_first(env.most_ids);
+        let remote = core.route().path.data.remote;
+        core.ids_mut().on_moved(remote);
+        self.rank(core, env);
+        self.start_idle(core, env.shared.frequency);
+    }
+
+    /// Each path has its own idle timeout once there are several, from when it was last heard. One that runs already does so on.
+    fn start_idle<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, frequency: &AckFrequencyState)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        'paths: for path in all(core) {
+            self.go(core, path);
+            let is_off = match core.route().more.as_deref() {
+                Some(it) => it.idle == Idle::Off,
+                None => false,
+            };
+            if is_off && let Some(several) = core.route().path.several.as_deref() {
+                core.restart_idle(several.heard, frequency);
+            }
+        }
+    }
+}

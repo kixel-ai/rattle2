@@ -1,13 +1,15 @@
 //! Opens a packet, or says why not.
 
+use kio::clock::Instant;
 use kongest::Controller;
-use kuic_fields::Side;
+use kuic_fields::{PathId, Side};
 use kuic_frame::{Code, Frames, TransportError};
 use kuic_keys::{Arrival, Keyring, NextKeys, OpenKey, Refused};
-use kuic_loss::{Context, probe_timeout};
+use kuic_loss::Context;
 use kuic_packet::{Header, HeaderKey, Packet, PacketKey, SpaceId};
 use kuic_paths::Path;
-use kuic_timing::{AckFrequencyState, Timer, TimerTable};
+use kuic_timing::{Timer, TimerTable};
+use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
 
@@ -31,7 +33,10 @@ pub struct Reading<'a> {
     pub reset_token: Option<&'a [u8; 16]>,
     /// Where the path began the key phase of now, if another path ended the one before.
     pub phase_start: Option<u64>,
-    pub frequency: &'a AckFrequencyState,
+    /// Both ends allow several paths (RFC 10069), so 1-RTT may have frames about those.
+    pub multipath: bool,
+    /// The longest probe timeout of 1-RTT on an open path.
+    pub slowest: Duration,
 }
 
 /// The connection's parts that a packet may change, besides its path and its keys.
@@ -130,6 +135,25 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     judge(path, ring, reading, reader, arrived, read, bytes)
 }
 
+/// Whether a packet is the peer's first on a path that isn't open yet (RFC 10069, section 3.1). Anyone may have sent it. It's copied to find
+/// that out, and [`open`] takes it once the path is open.
+#[cold]
+pub fn admits<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(ring: &mut Keyring<H, S, O>, path: PathId, at: Instant, sealed: &Sealed<'_>) -> Result<bool, TransportError>
+    ensures { ring.new ≡ record ring.old { failures = ring.new.failures } }
+    ensures behind { key_specs.NoneNew ring.old ring.new }
+{
+    if sealed.partial.header().space() != Some(SpaceId::Data) {
+        return Ok(false);
+    }
+    let mut copy = sealed.bytes.to_vec();
+    let Some(shown) = ring.show(sealed.partial, &mut copy, None) else { return Ok(false) };
+    let Some(read) = shown.packet else { return Ok(false) };
+    match ring.admits(&read, &mut copy, path, at) {
+        Ok(it) => Ok(it),
+        Err(_) => Err(TransportError::new(Code::AEAD_LIMIT_REACHED, "integrity limit violated")),
+    }
+}
+
 /// Opens a packet whose header is shown.
 fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>>(
     path: &mut Path<C>,
@@ -168,8 +192,7 @@ fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey
     };
     if opened.update_acked || opened.is_update {
         // No packet of the phase before arrives after that (RFC 9001, section 6.5).
-        let wait = probe_timeout(path, SpaceId::Data, reading.frequency).saturating_mul(3);
-        reader.timers.set(Timer::KeyDiscard, context.now.saturating_add(wait));
+        reader.timers.set(Timer::KeyDiscard, context.now.saturating_add(reading.slowest.saturating_mul(3)));
     }
     let number = opened.number;
     let Some(numbers) = path.spaces.get_mut(space) else { return Step::Dropped(Why::Unreadable) };
@@ -182,7 +205,7 @@ fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey
     if reading.handshaking && space == SpaceId::Data {
         return if reader.kept.keep(about, payload) { Step::Early } else { Step::Dropped(Why::Full) };
     }
-    let frames = match Frames::new(payload, false) {
+    let frames = match Frames::new(payload, reading.multipath && space == SpaceId::Data) {
         Ok(it) => it,
         Err(error) => return Step::Fault(error),
     };

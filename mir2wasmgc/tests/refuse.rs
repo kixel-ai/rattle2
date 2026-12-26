@@ -59,6 +59,7 @@ fn constructs_without_a_rule() {
         "_2 = intrinsic atomic_load.acquire_release<u32>(_1)",
         "_7 = intrinsic atomic_store.seq_cst<u32>(_1, _2)",
         "_2 = intrinsic swap.acquire_release<u32>(_1, _2)",
+        "_2 = intrinsic compare_exchange.seq_cst<u32>(_1, _2, _2)",
         "_2 = intrinsic fetch.add.wrapping.acquire_release<u32>(_1, _2)",
     ] {
         if let Err(error) = translate(it) {
@@ -109,10 +110,6 @@ fn constructs_without_a_rule() {
         ),
         ("_7 = intrinsic wait(_1, _2)", "the intrinsic `Wait`"),
         ("_7 = intrinsic wake(_1)", "the intrinsic `Wake`"),
-        (
-            "_2 = intrinsic compare_exchange.seq_cst<u32>(_1, _2, _2)",
-            "`CompareExchange",
-        ),
         ("_7 = intrinsic spin_loop()", "the intrinsic `SpinLoop`"),
         // Foreign code has only a number from `mirtext`.
         ("_0 = call #7d1(_0)", "a call of foreign code"),
@@ -265,15 +262,6 @@ fn a_hash_map() {
     let error = mir2wasmgc::generate(&own, Options::default()).expect_err("a `HashMap`");
     assert!(error.contains("std::collections::hash_table"), "{error}");
     assert!(error.contains("a pointer leads to two types"), "{error}");
-}
-
-/// An `Arc` that may be the only owner of its value takes an atomic operation that one thread would have no use for.
-#[test]
-fn a_change_of_a_shared_value() {
-    let mut own = Source::read(&run::source("collections")).expect("its proof");
-    own.exports = vec!["collections::shared::owners".into()];
-    let error = mir2wasmgc::generate(&own, Options::default()).expect_err("an `Arc::get_mut`");
-    assert!(error.contains("the intrinsic `CompareExchange"), "{error}");
 }
 
 /// Only Rattle's own heap has the garbage collector in its place.

@@ -21,6 +21,8 @@ enum Language {
     Cpp,
     /// Go over the C ABI, with that, through cgo
     Go,
+    /// Swift over the C ABI, with its Clang module
+    Swift,
     /// A CPython extension, which calls the Rust directly
     Python,
 }
@@ -98,6 +100,11 @@ pub fn run(task: Task) -> Result<()> {
             Language::Go => {
                 write(&out, snek_ffi::files(&library))?;
                 write(&out, snek_ffi::go::files(&library))?;
+            }
+            Language::Swift => {
+                let swift = snek_ffi::swift::files(&library).map_err(|it| anyhow!(it))?;
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, Ok(swift))?;
             }
             Language::Python => {
                 let out = out.join("python");

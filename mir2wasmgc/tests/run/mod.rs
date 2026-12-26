@@ -4,7 +4,8 @@
 pub mod engines;
 pub mod oracle;
 
-use engines::{Engine, at_once};
+pub use engines::Engine;
+use engines::at_once;
 use mir2wasmgc::Options;
 use std::path::{Path, PathBuf};
 

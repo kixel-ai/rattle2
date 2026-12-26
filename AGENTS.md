@@ -6,7 +6,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 - Refuse any MIR the translator doesn't fully support, naming the construct. Never emit code that might be wrong.
 - Check every translated function against Rattle's own interpreter.
 - Rattle is pinned to one commit, which we trust. Proof steps still run in the sandbox, so that none can read a file that its cache key leaves out.
-- Rattle takes no contributions, so work around problems here instead of filing them upstream.
+- Rattle takes no contributions, so work around problems here; for missing upstream features (e.g. SHA-NI, std::process), prefill wishlist issues on `anthropics/rattle` in Chrome for the user to submit.
 - Cater towards LLMs, not humans.
 - Make costly operations explicit, such as a copy or a conversion in a binding, so that callers can avoid them.
 - Lean on Rattle's own primitives (ghost state, linear types, separation-logic borrows, `#[total]`, leveled locks) instead of porting Rust workarounds, and factor recurring proof patterns into reusable helpers.

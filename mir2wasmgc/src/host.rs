@@ -171,10 +171,16 @@ impl Shared {
             return emitter.unify(&known, vars);
         }
         self.known.insert(own, vars.to_vec());
-        if let Surface::Reference { target, .. } = surface {
-            // MIR doesn't say what a reference leads to.
-            let Ok(ty) = id_of(emitter.types, target) else {
-                return Ok(());
+        if let Surface::Reference { target, .. }
+        | Surface::Vec(target)
+        | Surface::Slice {
+            element: target, ..
+        } = surface
+        {
+            // A vector may be the only place a shared type (e.g. String) appears in this crate.
+            let ty = match emitter.types.get(ty) {
+                Type::Named(_, args) if !args.is_empty() => args[0],
+                _ => id_of(emitter.types, target)?,
             };
             let own = (key(target), ty);
             let inner = match self.known.get(&own) {

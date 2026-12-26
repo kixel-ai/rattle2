@@ -180,6 +180,7 @@
           };
           # What `snek ffi --lang go` writes is tested in this shell.
           devShells.go = pkgs.mkShell { packages = [ pkgs.go ]; };
+          devShells.swift = pkgs.mkShell { packages = [ pkgs.swift ]; };
           # `mir2llvm` writes text for just this LLVM, which has the version of rustc's own. `just llvm` and `just llvm-bench` use this shell.
           devShells.llvm =
             let
@@ -298,6 +299,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # snek js uses the wasm-opt pinned by flake.lock.
+              pkgs.binaryen
               # Runs WebAssembly GC tests and bundles benchmark inputs.
               pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''

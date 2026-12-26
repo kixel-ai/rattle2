@@ -10,6 +10,7 @@ use snek::plan::{Kind, Step, StepId};
 use snek::session::{Ended, Found, Order, Outputs, Policy, Resolved, Session};
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::num::NonZero;
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Instant;
@@ -34,9 +35,6 @@ pub fn weight(step: &Step) -> usize {
         _ => HEAVY,
     }
 }
-
-/// How many threads look steps up.
-const LOOKERS: usize = 16;
 
 /// What a plan's steps printed.
 #[derive(Default)]
@@ -69,9 +67,9 @@ pub fn run(
     let (asker, asked) = mpsc::channel::<(StepId, Digest)>();
     let asked = Mutex::new(asked);
     thread::scope(|scope| {
-        // The threads that look end when this does.
+        // The threads that look steps up end when this does.
         let asker = asker;
-        let lookers = thread::available_parallelism().map_or(1, |it| it.get().min(LOOKERS));
+        let lookers = thread::available_parallelism().map_or(1, NonZero::get);
         for _ in 0..lookers {
             let (sender, asked) = (sender.clone(), &asked);
             scope.spawn(move || {

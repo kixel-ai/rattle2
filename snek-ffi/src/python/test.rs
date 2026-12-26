@@ -89,5 +89,8 @@ fn a_library_of_crates_has_local_modules_and_class_aliases() {
         .expect("crate-local module");
     assert!(waits.contains("from .._native import waits_Gate as Gate"));
     assert!(waits.contains("from .._native import waits_live as live"));
-    assert!(made.iter().any(|(path, _)| path == "waits/other/__init__.pyi"));
+    assert!(
+        made.iter()
+            .any(|(path, _)| path == "waits/other/__init__.pyi")
+    );
 }

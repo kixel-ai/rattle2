@@ -82,8 +82,14 @@ pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Res
                 .chain((0..api.objects.len()).map(Type::Object))
             {
                 let Some(path) = api.path(&ty) else { continue };
-                if path.first() != Some(crate_name) { continue }
-                let exported = Python { api: &api, package: "" }.class(&ty);
+                if path.first() != Some(crate_name) {
+                    continue;
+                }
+                let exported = Python {
+                    api: &api,
+                    package: "",
+                }
+                .class(&ty);
                 let local = path[1..]
                     .iter()
                     .map(|it| Python::segment(it))
@@ -98,15 +104,26 @@ pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Res
                 if function.path.first() != Some(crate_name) {
                     continue;
                 }
-                let exported = Python { api: &api, package: "" }.name(&function, owner.as_ref());
-                let local = Python { api: &api, package: "" }.local_name(&function, owner.as_ref());
+                let exported = Python {
+                    api: &api,
+                    package: "",
+                }
+                .name(&function, owner.as_ref());
+                let local = Python {
+                    api: &api,
+                    package: "",
+                }
+                .local_name(&function, owner.as_ref());
                 if exported == local {
                     continue;
                 }
                 let _ = writeln!(py, "from .._native import {exported} as {local}");
                 let _ = writeln!(pyi, "from .._native import {exported} as {local}");
             }
-            let _ = writeln!(py, "\n__all__ = [name for name in globals() if not name.startswith('_')]");
+            let _ = writeln!(
+                py,
+                "\n__all__ = [name for name in globals() if not name.startswith('_')]"
+            );
             files.push((format!("{name}/{module}/__init__.py"), py));
             files.push((format!("{name}/{module}/__init__.pyi"), pyi));
             files.push((format!("{name}/{module}/py.typed"), String::new()));

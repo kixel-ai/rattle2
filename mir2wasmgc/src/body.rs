@@ -8,12 +8,13 @@ use crate::ir::{Expr, Statement as To, Val};
 use crate::memory::{self, Code, Lead, Place as At};
 use crate::ops;
 use crate::shape::{Class, Form, Leaf, Shape, ShapeId, Unit};
+use rattle_ir::layout::Layout;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
 use rattle_typed::facts::{ADDRESS, Facts, Sum};
 use rattle_typed::flow::Flow;
 use rattle_typed::vars::Var;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use wasm_encoder::{Instruction as I, ValType};
 
@@ -2228,7 +2229,7 @@ impl Body<'_, '_, '_> {
             self.push(To::Unreachable);
             return self.emitter.nothing(to);
         }
-        if own.shape == form.shape && !(form.is_enum && value.ty != to) {
+        if own.shape == form.shape && self.same_representation(value.ty, to)? {
             return Ok(Value {
                 ty: to,
                 sum: None,
@@ -2297,6 +2298,95 @@ impl Body<'_, '_, '_> {
             }
             _ => refused,
         }
+    }
+
+    /// A shape says which locals a value occupies. A transmute also needs them to describe
+    /// the same bytes, including the tags that Wasm holds as variant numbers.
+    fn same_representation(&mut self, from: Id, to: Id) -> Result<bool> {
+        // Several variants can contain the same pair of types at every level.
+        let mut seen = HashSet::new();
+        let mut open = vec![(from, to)];
+        while let Some((from, to)) = open.pop() {
+            if from == to || !seen.insert((from, to)) {
+                continue;
+            }
+            let (a, b) = (self.emitter.layout(from)?, self.emitter.layout(to)?);
+            if a.size != b.size {
+                return Ok(false);
+            }
+            if let Some(inner) = self.transparent_inner(from, &a)? {
+                open.push((inner, to));
+                continue;
+            }
+            if let Some(inner) = self.transparent_inner(to, &b)? {
+                open.push((from, inner));
+                continue;
+            }
+            match (self.emitter.types.get(from), self.emitter.types.get(to)) {
+                (Type::Array(x, n), Type::Array(y, m)) | (Type::Simd(x, n), Type::Simd(y, m))
+                    if n == m =>
+                {
+                    open.push((*x, *y))
+                }
+                (Type::Named(..), Type::Named(..)) => {
+                    if a.tag != b.tag
+                        || a.tags != b.tags
+                        || a.untagged != b.untagged
+                        || a.offsets.len() != b.offsets.len()
+                        || (a.offsets.len() != 1 && a.offsets != b.offsets)
+                    {
+                        return Ok(false);
+                    }
+                    let xs = self.transmute_fields(from, &a)?;
+                    let ys = self.transmute_fields(to, &b)?;
+                    if xs.len() != ys.len() {
+                        return Ok(false);
+                    }
+                    for ((i, x), (j, y)) in xs.into_iter().zip(ys) {
+                        if i != j {
+                            return Ok(false);
+                        }
+                        open.push((x, y));
+                    }
+                }
+                _ if self.is_pointer(from) && self.is_pointer(to) => {}
+                _ if self.is_double(from) && self.is_double(to) => {}
+                // Signed and unsigned sub-word integers extend differently.
+                (x, y) if Leaf::of(x).is_some_and(|leaf| Some(leaf) == Leaf::of(y)) => {}
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
+    /// In declaration order, skipping only zero-sized struct fields. For enums we already
+    /// checked every variant's offsets, so the variant boundaries agree too.
+    fn transmute_fields(&mut self, ty: Id, layout: &Layout) -> Result<Vec<(u64, Id)>> {
+        let form = self.form(ty)?;
+        let mut all = Vec::new();
+        for (fields, offsets) in form.fields.iter().zip(&layout.offsets) {
+            for (field, &offset) in fields.iter().zip(offsets) {
+                if form.is_enum || self.emitter.layout(field.ty)?.size != 0 {
+                    all.push((offset, field.ty));
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    fn transparent_inner(&mut self, ty: Id, layout: &Layout) -> Result<Option<Id>> {
+        if let Type::MaybeUninit(inner) = self.emitter.types.get(ty) {
+            return Ok(Some(*inner));
+        }
+        let form = self.form(ty)?;
+        if let [fields] = &form.fields[..]
+            && let Some(i) = fields.iter().position(|f| f.at == crate::shape::At::Whole)
+            && layout.offsets[0][i] == 0
+            && self.emitter.layout(fields[i].ty)?.size == layout.size
+        {
+            return Ok(Some(fields[i].ty));
+        }
+        Ok(None)
     }
 
     fn is_tag(&self, form: &Form) -> bool {

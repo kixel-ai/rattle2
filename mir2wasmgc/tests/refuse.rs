@@ -162,6 +162,51 @@ fn constructs_without_a_rule() {
     ]);
 }
 
+/// The same Wasm locals can describe different bytes, even inside another value.
+#[test]
+fn transmute_with_different_layouts() {
+    let mut accepted = Vec::new();
+    for (from, to) in [
+        ("COrder", "DefaultOrder"),
+        ("S1", "S2"),
+        ("W1", "W2"),
+        ("Outer1", "Outer2"),
+        ("maybe_uninit t0", "maybe_uninit t1"),
+        ("[t0; 2]", "[t1; 2]"),
+        ("u8", "i8"),
+        ("u16", "i16"),
+    ] {
+        let mir = format!(
+            "type COrder {{ variant(u8, u8, u16, u32) }}
+             type DefaultOrder {{ variant(u8, u8, u16, u32) order [3, 2, 0, 1] }}
+             type E1 {{ variant() variant(u8) discriminants [0, 1] tag u8 }}
+             type E2 {{ variant() variant(u8) discriminants [1, 0] tag u8 }}
+             type S1 {{ term t0 = E1 variant(t0) }}
+             type S2 {{ term t0 = E2 variant(t0) }}
+             type W1 {{ term t0 = E1 variant(t0, u8) }}
+             type W2 {{ term t0 = E2 variant(t0, u8) }}
+             type Outer1 {{ term t0 = E1 variant() variant(t0) tag u8 }}
+             type Outer2 {{ term t0 = E2 variant() variant(t0) tag u8 }}
+             fn f(_0: t2) -> t3 {{
+                 term t0 = E1 term t1 = E2
+                 term t2 = {from} term t3 = {to}
+                 let _1: t3
+                 _1 = intrinsic transmute<t2, t3>(_0)
+                 return _1
+             }}"
+        );
+        let program = parse(&mir).expect("MIR");
+        let (from, to) = (from.replace("t0", "E1"), to.replace("t1", "E2"));
+        let Err(error) = mir2wasmgc::translate(&program, &["f"], Options::default()) else {
+            accepted.push((from, to));
+            continue;
+        };
+        let message = format!("no translation for a `transmute` from {from} to {to}");
+        assert!(error.contains(&message), "{error}");
+    }
+    assert!(accepted.is_empty(), "accepted {accepted:?}");
+}
+
 /// Two types in one block of memory, of which one isn't as the slots are.
 #[test]
 fn memory_of_two_types() {

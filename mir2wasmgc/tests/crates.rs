@@ -2,10 +2,27 @@
 
 mod run;
 
-use mir2wasmgc::Source;
+use mir2wasmgc::{Options, Source};
+use rattle_ir::parse::parse;
 use run::engines::at_once;
 use run::{KINDS, source};
 use serde_json::json;
+
+#[test]
+fn valid_transmute_paths() {
+    let mir = r#"
+        fn f(_0: t0) -> t1 {
+            term t0 = A::C term t1 = A::D
+            let _1: t1
+            _1 = intrinsic transmute<t0, t1>(_0)
+            return _1
+        }
+        type A::C { variant(u8, u16) order [0, 1] }
+        type A::D { variant(u8, u16) order [0, 1] }
+    "#;
+    let program = parse(mir).expect("MIR");
+    mir2wasmgc::translate(&program, &["f"], Options::default()).expect("identical layouts");
+}
 
 /// The exports of a crate that the interpreter ran on lines of `cases.txt`.
 #[track_caller]

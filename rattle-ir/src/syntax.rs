@@ -464,7 +464,7 @@ pub fn operands(statement: &Statement) -> Vec<&Operand> {
         }
         Statement::WithWitness(opened) => read.push(&opened.table),
         Statement::ReadConstant(_, witness, ..) => in_generic(witness, &mut read),
-        | Statement::Storage(..)
+        Statement::Storage(..)
         | Statement::Block(_)
         | Statement::Loop(_)
         | Statement::Exit(_)
@@ -526,8 +526,7 @@ pub fn in_rvalue<'a>(rvalue: &'a Rvalue, read: &mut Vec<&'a Operand>) {
         Rvalue::Construct(_, _, it) | Rvalue::Intrinsic(_, _, it) => read.extend(it),
         Rvalue::Load(it) | Rvalue::AddressOf(it) | Rvalue::VariantAt(it) => in_place(it, read),
         Rvalue::FunctionPointer(it) => in_callee(it, read),
-        Rvalue::SizeOf(_)
-        | Rvalue::AlignOf(_)
+        Rvalue::SizeOf(_) | Rvalue::AlignOf(_) => {}
         Rvalue::SizeFrom(it) | Rvalue::AlignFrom(it) => in_generic(it, read),
         Rvalue::IsSame(left, right) => {
             in_generic(left, read);

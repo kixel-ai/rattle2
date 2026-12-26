@@ -20,7 +20,7 @@ Culprit PRs: [PR #309](https://github.com/kixel-ai/rattle2/pull/309) (`rattle/mi
   - In [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs), suppress `#[derive(Hash)]` when `shape.implements` reports a manual (non-derived) `Hash` impl, matching the existing `PartialEq`/`Eq`/`Clone`/`Debug` suppression rules.
   - In [`mir2rs/src/fold.rs`](/mir2rs/src/fold.rs), emit `#[target_feature(enable = "avx2,fma")] #[inline]` (instead of bare `#[inline(always)]` without `target_feature`) on all helpers inside `mod avx2` so out-of-line emission cannot cause ABI/ISA mismatch.
   - In [`mir2rs/src/emit.rs`](/mir2rs/src/emit.rs), refuse types with `align > 4096` explicitly instead of emitting uncompilable `rt::Blob<{ align }, ...>` references beyond `Unit4096`.
-  - In [`mir2rs/src/simd.rs`](/mir2rs-rt/src/simd.rs) (or `mir2rs-rt/src/simd.rs` if [`snek-test-caching-and-rt.md`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) lands first), add `const { assert!(R::BYTES <= 32) }` and `const { assert!(S::Narrow::BYTES == 16) }` next to the fixed stack scratch buffers and make `kept_in` infallible so the included runtime contains no `.expect(...)`.
+  - In [`mir2rs/src/simd.rs`](/mir2rs-rt/src/simd.rs) (or `mir2rs-rt/src/simd.rs` if `snek-test-caching-and-rt.md` lands first), add `const { assert!(R::BYTES <= 32) }` and `const { assert!(S::Narrow::BYTES == 16) }` next to the fixed stack scratch buffers and make `kept_in` infallible so the included runtime contains no `.expect(...)`.
 - **Fix `rattle-ir` export, effect, layout, parser, walker, and doc gaps:**
   - In [`rattle-ir/src/export.rs`](/rattle-ir/src/export.rs), make `ExportSchema::check_safe()` fail closed on `Structure::Hidden` when `it.shape.is_none()` instead of treating missing shapes as non-linear and destructor-free.
   - In [`rattle-ir/src/mono/effects.rs`](/rattle-ir/src/mono/effects.rs), set `EffectFlags::USES_SIMD` for `Rvalue::MulAdd(..)` so upcoming `mir2rs-on-rattle-ir` migration preserves AVX2+FMA dispatch.
@@ -37,7 +37,7 @@ Culprit PRs: [PR #309](https://github.com/kixel-ai/rattle2/pull/309) (`rattle/mi
 ## Related
 
 - [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md) - relies on `EffectFlags::USES_SIMD` for `MulAdd` and fail-closed `ExportSchema::check_safe`
-- [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - may extract `mir2rs/src/simd.rs` into `mir2rs-rt/src/simd.rs`
+- Eliminate snek test translation, cross-compile, and cache-bust overhead - may extract `mir2rs/src/simd.rs` into `mir2rs-rt/src/simd.rs`
 
 ## Hosts
 

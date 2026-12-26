@@ -9,7 +9,7 @@ Non-goals: adding new intrinsics or language features to upstream Rattle, refact
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Recognize both patterns in [`mir2rs/src/body.rs`](/mir2rs/src/body.rs) over `Statement::Call` chains to pure single-op `core::simd` leaf callees (verified by inspecting each callee's MIR body rather than assuming raw `Vector` statements inside `clipped`/`means` or fragile impl-block numbers), paired with `simd::pack_u8` and `simd::avg_u8` helpers in [`mir2rs/src/simd.rs`](/mir2rs-rt/src/simd.rs) (or `mir2rs-rt/src/simd.rs` if [`snek-test-caching-and-rt`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) has landed), keeping zero changes to Rattle's `.rt` semantics or AnTT contracts (rejected: matching only raw `Vector` statements, which misses `clipped` and `means` because their MIR consists of `core::simd` calls; rejected: adding upstream Rattle intrinsics, since Rattle takes no contributions; rejected: `asm fn`, which neither translates nor runs on ARM64/`wasm32`).
+- ✅ Recognize both patterns in [`mir2rs/src/body.rs`](/mir2rs/src/body.rs) over `Statement::Call` chains to pure single-op `core::simd` leaf callees (verified by inspecting each callee's MIR body rather than assuming raw `Vector` statements inside `clipped`/`means` or fragile impl-block numbers), paired with `simd::pack_u8` and `simd::avg_u8` helpers in [`mir2rs/src/simd.rs`](/mir2rs-rt/src/simd.rs) (or `mir2rs-rt/src/simd.rs` if `snek-test-caching-and-rt` has landed), keeping zero changes to Rattle's `.rt` semantics or AnTT contracts (rejected: matching only raw `Vector` statements, which misses `clipped` and `means` because their MIR consists of `core::simd` calls; rejected: adding upstream Rattle intrinsics, since Rattle takes no contributions; rejected: `asm fn`, which neither translates nor runs on ARM64/`wasm32`).
 - ✅ Add a proven dual-plane Cb+Cr chroma kernel directly to [`rattle/h264_mc_spike/src/chroma.rt`](/rattle/h264_mc_spike/src/chroma.rt) beside the single-plane kernel and benchmark both planes together against `kodecs-h264`'s dual-plane kernel (rejected: keeping single-plane chroma only, which PR #325 measured 1.42×–3.28× slower than `kodecs-h264` specifically because `kodecs-h264` filters Cb and Cr in one vector).
 
 Implementation:
@@ -48,5 +48,5 @@ Implementation:
 ## Related
 
 - [kodecs-h264: port CABAC and motion compensation to native Rattle](https://github.com/moq-dev/kodecs/issues/568) - directly unblocked by these two fused SIMD ops and dual-plane chroma
-- [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - may move `mir2rs/src/simd.rs` into `mir2rs-rt/src/simd.rs`
+- Eliminate snek test translation, cross-compile, and cache-bust overhead - may move `mir2rs/src/simd.rs` into `mir2rs-rt/src/simd.rs`
 - [Add leaf-outlined AVX2 dispatch, SSSE3/SSE4.1 register ops, and SIMD scalarization diagnostics](/quest/m13/per-function-simd-dispatch.md) - follow-on `m13` SIMD dispatch upgrade

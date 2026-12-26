@@ -46,4 +46,4 @@ Implementation:
 
 - [Run snek alone in any repository, from Nix or a release](/quest/m9/graduate/snek-standalone.md) - default Cargo features preserve single-binary `snek` packaging
 - [Split minimal rattle-root proof sandbox and speed up mir2llvm check gate](/quest/m9/ci-speedup/rattle-root-and-llvm-gate.md) - complementary `rattle-root` trimming; both compose cleanly in either landing order
-- [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - complementary `snek test` caching and `mir2rs-rt` extraction
+- Eliminate snek test translation, cross-compile, and cache-bust overhead - complementary `snek test` caching and `mir2rs-rt` extraction

@@ -4,7 +4,7 @@
 
 Align `rattle2` with the no-architecture-emulation policy by removing `qemu-aarch64` and `qemu-arm` emulation from `snek test` and the Nix devShell: run `neon` natively on `aarch64` Linux and macOS hosts without musl cross-compilation, run `armv7` natively on AArch32-capable Linux (`pi`, `public-aarch32`) via a read-only `main`/scheduled GitHub Actions workflow while keeping `armv7-gnu` cross-compile and 32-bit refusal checks on every host, drop the unused `aarch64-unknown-linux-musl` Rust target, and restrict QEMU in the devShell to `qemu-x86_64` on `x86_64` Linux solely for the exempt `no-avx2` and `no-fma` ISA-feature fallback checks.
 
-Non-goals: dropping the exempt `qemu-x86_64` ISA-feature fallback targets (`no-avx2` with `QEMU_CPU=qemu64`, `no-fma` with `QEMU_CPU=Haswell-noTSX,-fma`), dropping `wasmtime` (`wasm32`/`simd128`), running PR CI workflows (the new `armv7.yml` runs only on upstream `main` / schedule), removing `mir2rs/src/rt.rs`'s ARM raw Linux futex syscall (240) (still tested natively on `pi`), or duplicating `no-avx2`/`no-fma` build sharing in [`snek-test-caching-and-rt`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md).
+Non-goals: dropping the exempt `qemu-x86_64` ISA-feature fallback targets (`no-avx2` with `QEMU_CPU=qemu64`, `no-fma` with `QEMU_CPU=Haswell-noTSX,-fma`), dropping `wasmtime` (`wasm32`/`simd128`), running PR CI workflows (the new `armv7.yml` runs only on upstream `main` / schedule), removing `mir2rs/src/rt.rs`'s ARM raw Linux futex syscall (240) (still tested natively on `pi`), or duplicating `no-avx2`/`no-fma` build sharing in `snek-test-caching-and-rt`.
 
 ## Plan
 
@@ -48,7 +48,7 @@ Implementation:
   - On x86-64 Linux: verify `command -v qemu-aarch64` and `command -v qemu-arm` fail while `command -v qemu-x86_64` succeeds inside `nix develop`; run `cargo test -p snek -p mir2rs`, `just test --target no-avx2,no-fma,armv7-gnu`, and `just ci` via `quest gate`.
   - On ARM64 Linux (`just on azure-arm test --target neon` and `nix develop --command sh -c '! command -v qemu-x86_64 && ! command -v qemu-aarch64 && ! command -v qemu-arm'`): verify `neon` runs natively, `armv7` is skipped on `azure-arm`, and no `qemu-*` binary is on `PATH`.
   - On `pi` (`just on pi test boundary --target armv7` or after merge via `.github/workflows/armv7.yml`): verify `armv7` runs natively without QEMU (and `mir2rs` futex tests pass).
-  - Note composition: if [`snek-test-caching-and-rt`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) lands before or after this quest, both compose cleanly (`no-avx2`/`no-fma` build sharing and `mir2rs-rt` extraction are orthogonal).
+  - Note composition: if `snek-test-caching-and-rt` lands before or after this quest, both compose cleanly (`no-avx2`/`no-fma` build sharing and `mir2rs-rt` extraction are orthogonal).
 
 ## Waiting
 
@@ -65,6 +65,6 @@ Implementation:
 
 ## Related
 
-- [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - complementary `snek test` caching, `no-avx2`/`no-fma` build sharing, and `mir2rs-rt` extraction
+- Eliminate snek test translation, cross-compile, and cache-bust overhead - complementary `snek test` caching, `no-avx2`/`no-fma` build sharing, and `mir2rs-rt` extraction
 - [Decouple snek registries, backend builds, and flake.nix modules](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) - moves `shell.packages` to `nix/shells/default.nix` and `RUN_ON_32_BITS` to per-crate `snek.toml`
 - [Trim Cargo features, Nix flake inputs, snek rustix, and workspace dep pins](/quest/m9/dep-trim/manifest-and-flake-trims.md) - orthogonal `flake.nix` input deduplication

@@ -13,10 +13,24 @@ crate-type = ["cdylib"]
 [features]
 moq_auth = ["dep:moq_auth"]
 moq_wire = ["dep:moq_wire"]
+moq_route = ["dep:moq_route"]
+moq_mux_core = ["dep:moq_mux_core"]
+slab = ["dep:slab"]
+moq_track = ["dep:moq_track"]
+qmux = ["dep:qmux"]
+moq_json = ["dep:moq_json"]
+moq_msf = ["dep:moq_msf"]
 
 [dependencies]
 moq_auth = { path = "../../generated/moq_auth", optional = true }
 moq_wire = { path = "../../generated/moq_wire", optional = true }
+moq_route = { path = "../../generated/moq_route", optional = true }
+moq_mux_core = { path = "../../generated/moq_mux_core", optional = true }
+slab = { path = "../../generated/slab", optional = true }
+moq_track = { path = "../../generated/moq_track", optional = true }
+qmux = { path = "../../generated/qmux", optional = true }
+moq_json = { path = "../../generated/moq_json", optional = true }
+moq_msf = { path = "../../generated/moq_msf", optional = true }
 
 [profile.release]
 codegen-units = 1

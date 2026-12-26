@@ -3,7 +3,6 @@
 use crate::toys::{check, fail, Draw, Mask, Opener, Seal, Session, Steady, Tickets, millis};
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_fields::{ConnectionId, PathId, Side};
 use kuic_frame::{Close, Frame, Frames};
@@ -22,6 +21,7 @@ use kuic_stream_state::{Params, StreamsState};
 use kuic_timing::stats::{FrameStats, UdpStats};
 use kuic_timing::{AckFrequencyState, Liveness, TimerTable};
 use kuic_timing::ack_frequency::Limits;
+use kuic_varint::varint::VarInt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 

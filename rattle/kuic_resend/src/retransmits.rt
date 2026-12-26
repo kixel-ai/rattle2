@@ -5,9 +5,9 @@ use std::mem::take;
 use std::net::SocketAddr;
 use std::ops::Range;
 
-use kuic_base::varint::VarInt;
 use kuic_fields::{PathId, StreamId};
 use kuic_frame::StopSending;
+use kuic_varint::varint::VarInt;
 
 use crate::frames::{Crypto, IssuedCid, Streams, queue_all, queue_crypto};
 

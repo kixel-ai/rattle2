@@ -2,8 +2,8 @@
 
 use crate::log::{note_flag, note_some};
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_settings::{Config, ConfigError, LimitsError, ping_interval};
+use kuic_varint::varint::VarInt;
 use std::num::NonZeroU64;
 use std::time::Duration;
 

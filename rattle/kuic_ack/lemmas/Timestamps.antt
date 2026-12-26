@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.kuic_ack.specs.Timestamps use Earlier, IsBack, Stamps, Times, back
 from Rattle.kuic_base.specs.Sets use All
-from Rattle.kuic_base.specs.Varints use ReadsVarint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint
 from native.List use get_elem?, length
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some

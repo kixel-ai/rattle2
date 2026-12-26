@@ -23,9 +23,9 @@ from Rattle.core.specs.Unsafe.Memory use align_of, element, size_of
 from Rattle.core.specs.Unsafe.Span use IsSpan
 from Rattle.core.specs.Unsafe.References use unless_null
 from Rattle.core.specs.Unsafe.Zeroed {𝓁} use zeros_at
-use Rattle.slab.crate.contracts {𝓁} as private
-use Rattle.slab.crate.goals {𝓁} as goals
-use Rattle.slab.crate.src
+use Rattle.slab_store.crate.contracts {𝓁} as private
+use Rattle.slab_store.crate.goals {𝓁} as goals
+use Rattle.slab_store.crate.src
 from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
 from RattleContracts.Forms.Facts use by_fact
 from RattleContracts.Steps {𝓁, 𝓁} use leaving

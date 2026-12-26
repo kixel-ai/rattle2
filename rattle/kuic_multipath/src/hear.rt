@@ -1,7 +1,6 @@
 //! What the peer's packets do to the paths.
 
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_core::Core;
 use kuic_fields::{PathId, PathStatus};
 use kuic_frame::{Code, NewConnectionId, TransportError};
@@ -15,6 +14,7 @@ use kuic_route::moves::Controllers;
 use kuic_route::{Answer, Reason, State};
 use kuic_send::Report;
 use kuic_timing::Timer;
+use kuic_varint::varint::VarInt;
 use std::net::{IpAddr, SocketAddr};
 
 use crate::carry::check_frequency;

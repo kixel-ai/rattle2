@@ -4,10 +4,10 @@ use crate::ids::{Ids, Open, Touch};
 use crate::inbound::{Fate, Inbound, Lease, ReadFail};
 use crate::outbound::{Limits, Outbound, Written};
 use crate::owed::Owed;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, Side, StreamId};
 use kuic_frame::{Code, ResetStream, TransportError};
 use kio::clock::Instant;
+use kuic_varint::varint::VarInt;
 use qmux_half::Fail;
 use qmux_order::{Wait, Waits, Wake};
 

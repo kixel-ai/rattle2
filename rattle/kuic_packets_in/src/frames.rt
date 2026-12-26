@@ -1,10 +1,10 @@
 //! Which frames a packet may have (RFC 9000, table 3), and which ones the peer may send at all.
 
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::{Ack, Close, Code, ConnectionClose, Crypto, Frame, FrameType, TransportError, kind};
 use kuic_settings::{AddressDiscovery, Config};
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 
 /// A frame of an Initial or a Handshake packet, for its connection to act on.
 #[derive(Copy, Clone)]

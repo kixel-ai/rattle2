@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use
     List, None, Option, Poll, Some, [], cond, drop, length, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
 from Rattle.cancellation.types use stream-End, stream-Stream
-from Rattle.slab.specs use Accounts, Unmoved, content
-from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.slab_store.specs use Accounts, Unmoved, content
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from RattleOwnership.References use RefValue
 
 abbrev pub Slabs : Type 0

@@ -2,13 +2,13 @@
 //! connection that knows what each packet carried. Times are in nanoseconds.
 
 use kio::clock::Instant;
-use kuic_base::varint;
 use kuic_fields::{Dir, Side, StreamId};
 use kuic_frame::{Code, Datagram, Frame, Frames, StreamMeta, TransportError, kind};
 use kuic_probe::bandwidth;
 use kuic_resend::{Retransmits, Streams, ThinRetransmits};
 use kuic_settings::Rate;
 use kuic_stream_state::{Params, StreamsState};
+use kuic_varint::varint;
 use qmux_streams::{ReadFail, Written};
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;

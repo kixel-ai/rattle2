@@ -2,11 +2,11 @@
 
 use crate::flow::Flow;
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, StreamId};
 use kuic_frame::{StopSending, TransportError};
 use kuic_resend::Retransmits;
 use kuic_settings::Rate;
+use kuic_varint::varint::VarInt;
 use qmux_half::{Asked, Finish, Reader};
 use qmux_order::{Holder, Holds, Wait, Waits, Wake};
 use qmux_streams::{Lease, ReadFail};

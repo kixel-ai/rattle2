@@ -1,12 +1,12 @@
 //! The TLS session.
 
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, Side};
 use kuic_frame::{Code, TransportError};
 use kuic_handshake::Session;
 use kuic_keys::{LevelKeys, Limits, NextKeys, PacketKeys};
 use kuic_packet::SpaceId;
 use kuic_params::TransportParameters;
+use kuic_varint::varint::VarInt;
 
 use crate::keys::{self, Handle, Mask, Opener, Seal};
 use crate::toy::Toy;

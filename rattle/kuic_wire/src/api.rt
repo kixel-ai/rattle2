@@ -4,11 +4,11 @@
 
 use crate::log::{note_bytes, note_flag, note_shown, note_some};
 use kuic_ack::{AckIter, EcnCounts};
-use kuic_base::coding::Codec;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, PathStatus};
 use kuic_frame::control::Address;
 use kuic_frame::{Ack, Close, Frame, Frames, FrameType, PathAck, TransportError};
+use kuic_varint::coding::Codec;
+use kuic_varint::varint::VarInt;
 
 pub use crate::headers::{packet, packet_number, write_packet};
 pub use crate::parameters::parameters;

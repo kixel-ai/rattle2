@@ -2,13 +2,13 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, same_or_not
-from Rattle.slab.crate.proofs.Lending use Changed, set_same
-from Rattle.slab.crate.proofs.Steps use unmoved, unmoved_then
+from Rattle.slab_store.specs.Lemmas.Lending use Changed, set_same
+from Rattle.slab_store.specs.Lemmas.Steps use unmoved, unmoved_then
 from Rattle.slab.specs use
-    Accounts, Adds, All, AllHeld, AllOut, Begun, Follows, Held, IsAt, LendsFrames, Remet, Spares, SparesEdges,
-    SparesIf, TakenFrom, Unmoved, content, contents,
-    kept, pieces_of, readers_of
-from Rattle.slab.types use arena-Frames, arena-Group, arena-Meta, store-Slab, store-SliceRef
+    Adds, AllOut, Begun, IsAt, LendsFrames, Remet, Spares, SparesEdges, SparesIf, TakenFrom, contents, kept, pieces_of
+from Rattle.slab_store.specs use Accounts, All, AllHeld, Follows, Held, Unmoved, content, readers_of
+from Rattle.slab.types use arena-Frames, arena-Group, arena-Meta
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
     Bool, List, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 from RattleOwnership.References use MutValue

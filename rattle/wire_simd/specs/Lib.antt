@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
 pub from Rattle.core.specs.Numbers.Bits use big_endian
-from Rattle.kuic_base.specs use ReadsVarint
+from Rattle.kuic_varint.specs use ReadsVarint
 from native.List use drop, get_or, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some

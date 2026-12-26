@@ -4,7 +4,7 @@ mod Frames ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_packets_in.crate.needs as needs
 from Prim.Native.Nat use ℕ
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_packets_in.specs.Lemmas.Frames use says_table, table_says, written_reads
 from Rattle.kuic_packets_in.specs.Frames use says
 from RattleGenerated.Prelude use List, Some, inl, inr, refl, ◌++◌, ◌≡◌

@@ -5,7 +5,7 @@ use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use crate::stall::Line;
 use crate::turns::Turns;
 use rangemap::one_sided::at_or_before;
-use slab::store::StreamSlab;
+use slab_store::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
 use track_demand::demand::Demand;
 use track_parts::group::{Frame, Group, Shed};

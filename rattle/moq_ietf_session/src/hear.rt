@@ -467,10 +467,6 @@ impl Session {
         if self.peer_requests.contains_key(&request) {
             return Err(code::INVALID_REQUEST_ID);
         }
-        if self.peer_high.is_some_and(|high| request <= high) {
-            return Err(code::INVALID_REQUEST_ID);
-        }
-        self.peer_high = Some(request);
         self.peer_requests.insert(request, id);
         Ok(())
     }
@@ -485,10 +481,6 @@ impl Session {
                 return Err(code::INVALID_REQUEST_ID);
             }
         }
-        if self.peer_high.is_some_and(|high| request <= high) {
-            return Err(code::INVALID_REQUEST_ID);
-        }
-        self.peer_high = Some(request);
         let mut old = None;
         'requests: for (number, stream) in self.peer_requests.iter() {
             if *stream == id {

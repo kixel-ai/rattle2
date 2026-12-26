@@ -87,8 +87,6 @@ pub struct Session {
     pub(crate) requests: Ids,
     /// Peer request IDs currently represented by a stream. This rejects reuse while bounding storage by stream capacity.
     pub(crate) peer_requests: BTreeMap<u64, Id>,
-    /// The largest peer request ID admitted so far.
-    pub(crate) peer_high: Option<u64>,
     /// The peer sent GOAWAY and will accept no new requests.
     pub(crate) peer_goaway: bool,
     /// Our subscriptions by their requests' numbers.
@@ -123,7 +121,6 @@ impl Session {
             is_client,
             requests: Ids::new(is_client),
             peer_requests: BTreeMap::new(),
-            peer_high: None,
             peer_goaway: false,
             subscriptions: BTreeMap::new(),
             aliases: Aliases::new(strays),
@@ -362,7 +359,6 @@ impl Session {
             is_client: _,
             requests: _,
             peer_requests: _,
-            peer_high: _,
             peer_goaway: _,
             subscriptions: _,
             aliases: _,

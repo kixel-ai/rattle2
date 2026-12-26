@@ -33,7 +33,7 @@ Implementation:
   - In [`snek/src/tester/passes.rs`](/snek/src/tester/passes.rs), change `TOOLS` from `["rustc", "cc", "ld", "wasmtime", "qemu-arm", "qemu-aarch64"]` to `["rustc", "cc", "ld", "wasmtime", "qemu-x86_64"]` (dropping removed emulators and hashing the exempt `qemu-x86_64` binary used by `no-avx2`/`no-fma`).
   - Update the stale `armv7 in QEMU` comments in [`snek/src/tester/process.rs`](/snek/src/tester/process.rs) (keeping `MOST_CPU = 200` unchanged) and [`snek/src/manifest.rs`](/snek/src/manifest.rs) (`Runner::Armv7`).
 - **Restrict Nix devShell QEMU to `qemu-x86_64` on `x86_64` Linux and trim unused Rust target ([`flake.nix`](/flake.nix), [`rust-toolchain.toml`](/rust-toolchain.toml)):**
-  - In [`flake.nix`](/flake.nix) `shell.packages` (or `nix/shells/default.nix` if [`decouple-snek-and-flake-hotspots`](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) lands first), remove `pkgs.qemu-user` from `lib.optionals isLinux` and add a `lib.optionals (isLinux && pkgs.stdenv.hostPlatform.isx86_64)` entry wrapping only `${pkgs.qemu-user}/bin/qemu-x86_64` via `pkgs.runCommand "qemu-x86_64"`.
+  - In [`flake.nix`](/flake.nix) `shell.packages` (or `nix/shells/default.nix`), remove `pkgs.qemu-user` from `lib.optionals isLinux` and add a `lib.optionals (isLinux && pkgs.stdenv.hostPlatform.isx86_64)` entry wrapping only `${pkgs.qemu-user}/bin/qemu-x86_64` via `pkgs.runCommand "qemu-x86_64"`.
   - In [`rust-toolchain.toml`](/rust-toolchain.toml), remove `"aarch64-unknown-linux-musl"`, keeping `"armv7-unknown-linux-musleabihf"` (native `pi` execution), `"armv7-unknown-linux-gnueabihf"` (`armv7-gnu` compile-check and `mir2rs/tests/refuse.rs`), `"wasm32-unknown-unknown"`, and `"wasm32-wasip1"`.
 - **Add read-only `main`/scheduled `armv7` workflow on `pi` (`.github/workflows/armv7.yml`):**
   - Create `.github/workflows/armv7.yml` with `permissions: { contents: read }` (strictly read-only `GITHUB_TOKEN`), triggered on `push` to `main` (path-filtered to `rattle/**`, `mir2rs/**`, `mir2rs-rt/**`, `snek/**`, `generated/**`, `Cargo.*`, `rust-toolchain.toml`, `flake.*`, `snek.toml`, `.github/workflows/armv7.yml`), weekly `schedule`, and `workflow_dispatch`.
@@ -66,4 +66,3 @@ Implementation:
 ## Related
 
 - Eliminate snek test translation, cross-compile, and cache-bust overhead - complementary `snek test` caching, `no-avx2`/`no-fma` build sharing, and `mir2rs-rt` extraction
-- [Decouple snek registries, backend builds, and flake.nix modules](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) - moves `shell.packages` to `nix/shells/default.nix` and `RUN_ON_32_BITS` to per-crate `snek.toml`

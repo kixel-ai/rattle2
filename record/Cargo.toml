@@ -10,3 +10,5 @@ marks = { path = "marks" }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

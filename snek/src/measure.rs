@@ -1,8 +1,11 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
+use crate::measure_core::go;
 use crate::repo::Tree;
+#[cfg(feature = "rs")]
+use crate::rs;
 use crate::store::{Store, Trust};
-use crate::{Host, drive, rs};
+use crate::{Host, drive};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
@@ -12,7 +15,7 @@ use snek::bench::{self, Cost, Measured, Programs};
 use snek::cases;
 use snek::manifest::name_of;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
-use snek::session::{Found, Outputs, Policy, Session, State};
+use snek::session::Found;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
@@ -272,36 +275,6 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
         .context("a step that passed has an output")
 }
 
-/// Runs all steps, and gives what each made, or fails with what the first that failed says.
-pub fn go(
-    host: &Host,
-    plan: &Plan,
-    jobs: usize,
-    folders: &BTreeMap<String, String>,
-) -> Result<BTreeMap<StepId, Outputs>> {
-    let mut session = Session::new(plan, host.toolchain.clone(), Policy::Reuse, jobs);
-    let printed = host.drive_here(&mut session, folders)?;
-    let mut made = BTreeMap::new();
-    for (id, step) in plan.steps() {
-        match session.state(id) {
-            State::Reused(it) | State::Passed(it) => {
-                made.insert(id, it.clone());
-            }
-            State::Refused => {
-                let text = printed
-                    .texts
-                    .get(&id)
-                    .map(String::as_str)
-                    .unwrap_or_default();
-                bail!("{} failed:\n{}", step.name(), text.trim_end());
-            }
-            State::Broken(why) => bail!("{} didn't run: {why}", step.name()),
-            _ => {}
-        }
-    }
-    Ok(made)
-}
-
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.
 fn at_base(tree: &Tree, store: &Store, programs: &mut [Program]) -> Result<()> {
     let host = Host::at(tree.repo()?)?;
@@ -384,32 +357,40 @@ fn at_once<T: Sync, U: Send>(all: &[T], act: impl Fn(&T) -> Result<U> + Sync) ->
 
 /// Compiles the Rust that `snek rs` makes of this function.
 fn compile(store: &Store, rustc: &str, mir: Digest, entry: &str) -> Result<Digest> {
-    const PROGRAM: &str = "program";
-    let mir = fs::read(store.file(mir)?)?;
-    let files = rs::program(&mir, entry).with_context(|| format!("can't translate {entry}"))?;
-    let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
-    let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
-    let key = Digest::of_parts(key.map(str::as_bytes));
-    if let Found::Whole(it) = store.look(key, Trust::Bytes)
-        && let Some(digest) = it.get(PROGRAM)
+    #[cfg(feature = "rs")]
     {
-        return Ok(*digest);
+        const PROGRAM: &str = "program";
+        let mir = fs::read(store.file(mir)?)?;
+        let files = rs::program(&mir, entry).with_context(|| format!("can't translate {entry}"))?;
+        let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
+        let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
+        let key = Digest::of_parts(key.map(str::as_bytes));
+        if let Found::Whole(it) = store.look(key, Trust::Bytes)
+            && let Some(digest) = it.get(PROGRAM)
+        {
+            return Ok(*digest);
+        }
+        let folder = tempfile::tempdir()?;
+        for (name, text) in &files {
+            fs::write(folder.path().join(name), text)?;
+        }
+        let mut command = Command::new("rustc");
+        command.args(FLAGS).args(["-o", PROGRAM, "main.rs"]);
+        crate::repo::output(command.current_dir(folder.path()))
+            .with_context(|| format!("can't compile the Rust of {entry}"))?;
+        let digest = store.add_bytes(&fs::read(folder.path().join(PROGRAM))?)?;
+        store.keep(
+            key,
+            &format!("{entry}.rustc"),
+            &[(PROGRAM.to_owned(), digest)].into(),
+        )?;
+        Ok(digest)
     }
-    let folder = tempfile::tempdir()?;
-    for (name, text) in &files {
-        fs::write(folder.path().join(name), text)?;
+    #[cfg(not(feature = "rs"))]
+    {
+        let _ = (store, rustc, mir, entry);
+        bail!("snek was built without the rs feature, so benchmarking is unavailable")
     }
-    let mut command = Command::new("rustc");
-    command.args(FLAGS).args(["-o", PROGRAM, "main.rs"]);
-    crate::repo::output(command.current_dir(folder.path()))
-        .with_context(|| format!("can't compile the Rust of {entry}"))?;
-    let digest = store.add_bytes(&fs::read(folder.path().join(PROGRAM))?)?;
-    store.keep(
-        key,
-        &format!("{entry}.rustc"),
-        &[(PROGRAM.to_owned(), digest)].into(),
-    )?;
-    Ok(digest)
 }
 
 /// Of each program, what each entry costs in its native build and in the other one.

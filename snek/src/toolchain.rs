@@ -19,7 +19,12 @@ mod test;
 pub const ROOT: &str = "SNEK_RATTLE_ROOT";
 
 /// The flake that has that /usr, and what evaluating it reads.
-const FLAKE: [&str; 2] = ["flake.lock", "flake.nix"];
+const FLAKE: [&str; 4] = [
+    "flake.lock",
+    "flake.nix",
+    "nix/rattle-root.nix",
+    "nix/shells/default.nix",
+];
 
 /// The repository with Rattle's source.
 const SOURCE: &str = "https://github.com/anthropics/rattle";
@@ -133,7 +138,7 @@ fn source(commit: &str, to: &Path) -> Result<()> {
 /// The hash of all that decides what [`root`] finds, but for the environment.
 pub fn flake() -> Result<Digest> {
     let mut parts = vec![ARCH.as_bytes()];
-    for it in FLAKE {
+    for it in ["flake.lock", "nix/rattle-root.nix"] {
         parts.push(bundle::text(it)?.as_bytes());
     }
     Ok(Digest::of_parts(parts))

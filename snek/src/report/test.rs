@@ -143,6 +143,25 @@ fn a_fact_by_hand_keeps_only_what_rattle_says_of_it() {
 }
 
 #[test]
+fn an_answer_for_a_generic_function_takes_its_generics() {
+    let mut run = outcome("track_parts", TRACK_PARTS, true);
+    let name = "table-impl-Table-T-insert";
+    let problems = &mut run.failures[0].report.problems;
+    problems.retain(|it| it.function.as_deref() == Some(name));
+    let mut second = problems[0].goals[0].clone();
+    second.goal = "second".to_owned();
+    problems[0].goals.push(second);
+    let text = run.text(&BTreeMap::new());
+    for line in [
+        format!("from Rattle.track_parts.crate.needs use {name}-second-goal\n"),
+        format!("pub {name}-second {{𝓁}} : {name}-second-goal {{𝓁}}\n"),
+        format!("{name}-second generics known = grind_qf\n"),
+    ] {
+        assert!(text.contains(&line), "{line}{text}");
+    }
+}
+
+#[test]
 fn an_advice_in_another_form_is_left_as_it_is() {
     let printed = CLOSURE.replace("pub g-loop-i-init {𝓁}", "pub g-loop-i-init {𝓁 𝓂}");
     let text = text("closure", &printed, true);

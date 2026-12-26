@@ -229,12 +229,12 @@ fn starts_answer(line: &str) -> bool {
 }
 
 /// The start of an answer to a goal, in the form that Rattle shows for one of them.
-fn stub(crate_name: &str, function: &str, goal: &Goal) -> [String; 3] {
+fn stub(crate_name: &str, function: &str, goal: &Goal, binders: &str) -> [String; 3] {
     let name = format!("{function}-{}", goal.goal);
     [
         format!("from Rattle.{crate_name}.crate.needs use {name}-goal"),
         format!("pub {name} {{𝓁}} : {name}-goal {{𝓁}}"),
-        format!("{name} known = grind_qf"),
+        format!("{name} {binders} = grind_qf"),
     ]
 }
 
@@ -247,18 +247,22 @@ fn answers(text: &mut String, crate_name: &str, it: &Problem, shown: &[Goal]) {
     }
     let Some(function) = &it.function else { return };
     // If Rattle answers none of them in the form that we know, its own words above are all that we can say.
-    let is_shown = |goal: &&Goal| {
-        let stub = stub(crate_name, function, goal);
-        stub.iter().all(|line| advice.contains(&line.as_str()))
-    };
-    let Some(model) = shown.iter().find(is_shown) else {
+    // The answer of a generic function takes its generics too, so what it takes is the same for all of its goals.
+    let model = shown.iter().find_map(|goal| {
+        let binders = ["known", "generics known"].into_iter().find(|binders| {
+            let stub = stub(crate_name, function, goal, binders);
+            stub.iter().all(|line| advice.contains(&line.as_str()))
+        })?;
+        Some((goal, binders))
+    });
+    let Some((model, binders)) = model else {
         return;
     };
     // A fact of nobody's own proof has another form, which Rattle shows for it.
     let others = shown
         .iter()
         .filter(|it| it.goal != model.goal && !it.hypotheses.is_empty());
-    for line in others.flat_map(|it| stub(crate_name, function, it)) {
+    for line in others.flat_map(|it| stub(crate_name, function, it, binders)) {
         let _ = writeln!(text, "    {line}");
     }
 }

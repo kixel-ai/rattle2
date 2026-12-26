@@ -1213,6 +1213,15 @@ impl<'m, 'p> Walk<'m, 'p> {
         }
         let expected = match bulk {
             Bulk::Compare => {
+                // It loads both runs, and no block of Rattle's is at null.
+                let zero = self.m.terms.number(0);
+                let is_empty = self.m.terms.equal(size, zero);
+                for address in [first, second] {
+                    let is_null = self.m.terms.equal(address, zero);
+                    let is_some = self.m.terms.not(is_null);
+                    let fact = self.m.terms.or(is_empty, is_some);
+                    self.given(state, fact)?;
+                }
                 let space = self.m.in_space(state.space);
                 let all = vec![space, first, second, size];
                 let it = self

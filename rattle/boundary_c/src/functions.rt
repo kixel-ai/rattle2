@@ -534,7 +534,7 @@ pub unsafe fn boundary_joined(c_first: Option<&boundary_Journal>, c_second: &mut
         }
         Ok(it) => it,
     }) };
-    let a1 = if c_second.lent.is_none() { None } else { Some(match c_second.lent.begin() {
+    let a1 = if c_second.lent.is_none() { None } else { Some(match c_second.lent.pass() {
         Err(why) => {
             if let Some(it) = a0 { it.undo(); }
             refused(c_status, why);

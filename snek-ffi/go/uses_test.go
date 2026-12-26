@@ -203,9 +203,9 @@ func TestStays(t *testing.T) {
 	var levels *boundary.VecU32
 	costs(t, 2, 1, 1, 0, func() { name = must(view.Clone()) })
 	costs(t, 2, 1, 1, 0, func() { levels = must(view_numbers.Clone()) })
-	// The library has a small block for as long as Go reads.
-	costs(t, 1, 0, 1, large, func() { own = must(must(name.AsRef()).Copy()) })
-	costs(t, 1, 0, 1, 4*large, func() { numbers = must(must(levels.AsRef()).Copy()) })
+	// The library allocates nothing while Go reads.
+	costs(t, 0, 0, 1, large, func() { own = must(must(name.AsRef()).Copy()) })
+	costs(t, 0, 0, 1, 4*large, func() { numbers = must(must(levels.AsRef()).Copy()) })
 	body := bytes_of(own)
 	at_name, at_body, at_levels := at(must(name.AsRef())), at(must(body.AsRef())), at(must(levels.AsRef()))
 

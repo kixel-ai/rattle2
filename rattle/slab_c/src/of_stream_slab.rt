@@ -25,7 +25,7 @@ pub unsafe fn slab_StreamSlab_allocated(c_self: &mut slab_StreamSlab_ref, c_stat
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -142,7 +142,7 @@ pub unsafe fn slab_StreamSlab_get(c_self: &mut slab_StreamSlab_ref, c_piece: &mu
         Ok(it) => it,
     };
     if c_piece.lent.is_none() { missing() }
-    let a0 = match c_piece.lent.begin() {
+    let a0 = match c_piece.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -228,7 +228,7 @@ pub unsafe fn slab_StreamSlab_slice(c_self: Option<&slab_StreamSlab>, c_piece: &
         Ok(it) => it,
     } };
     if c_piece.lent.is_none() { missing() }
-    let a0 = match c_piece.lent.begin() {
+    let a0 = match c_piece.lent.pass() {
         Err(why) => {
             own.undo();
             refused(c_status, why);

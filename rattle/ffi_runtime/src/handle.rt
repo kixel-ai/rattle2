@@ -10,7 +10,7 @@ use crate::gate::{Fill, Gate, Status, Take, Turn};
 use crate::lend::Use;
 use crate::life::{Idle, Piece};
 use crate::node::{Free, Node, full, pooled};
-use crate::object::{Inner, Object, Place, Says, Shared, emptied, relink};
+use crate::object::{Inner, Object, Place, Says, Shared, Track, emptied, relink};
 use history::Seen;
 use std::algebra::Half;
 use std::boxed::Box;
@@ -62,9 +62,10 @@ enum Out<T> {
 struct Settled<T> {
     node: &'static Node,
     inner: Inner<T>,
+    track: Track<T>,
     piece: Piece,
     seen: Seen,
-    ghost fits: { specs.handles.IsSettled node.now inner piece seen },
+    ghost fits: { specs.handles.IsSettled node.now inner track piece seen },
 }
 
 #[inline]
@@ -91,14 +92,14 @@ fn reuse<T: Send>(free: Free, spot: Spot<T>) -> Result<Settled<T>, Spot<T>>
         match gate.fill(Idle::new(), Idle::new()) {
             Fill::Full(gate, _fresh, _block) => (gate, Err(spot)),
             Fill::Goes(rest, turn, fresh, piece) => {
-                let (mut gate, inner) = Object::settle(rest, turn, fresh, link, spot);
+                let (mut gate, inner, track) = Object::settle(rest, turn, fresh, link, spot);
                 let seen = gate.witness();
-                (gate, Ok((inner, piece, seen)))
+                (gate, Ok((inner, track, piece, seen)))
             }
         }
     });
     match settled {
-        Ok((inner, piece, seen)) => Ok(Settled { node, inner, piece, seen }),
+        Ok((inner, track, piece, seen)) => Ok(Settled { node, inner, track, piece, seen }),
         Err(spot) => Err(spot),
     }
 }
@@ -112,9 +113,9 @@ fn settle<T: Send>(spot: Spot<T>) -> Settled<T>
     match gate.fill(Idle::new(), Idle::new()) {
         Fill::Full(_gate, _fresh, _block) => unreachable!(),
         Fill::Goes(rest, turn, fresh, piece) => {
-            let (mut gate, inner) = Object::settle(rest, turn, fresh, link, spot);
+            let (mut gate, inner, track) = Object::settle(rest, turn, fresh, link, spot);
             let seen = gate.witness();
-            Settled { node: Node::new(gate), inner, piece, seen }
+            Settled { node: Node::new(gate), inner, track, piece, seen }
         }
     }
 }
@@ -136,9 +137,9 @@ impl<T: Send> Handle<T> {
                 Err(spot) => settle(spot),
             },
         };
-        let Settled { node, inner, piece, seen } = settled;
+        let Settled { node, inner, track, piece, seen } = settled;
         let mut head = head;
-        head.as_mut().put(Object::of(node, inner));
+        head.as_mut().put(Object::of(node, inner, track));
         (Handle { shelf: hull.shelve(head, &piece), piece }, seen)
     }
 }
@@ -198,16 +199,18 @@ impl<T> Handle<T> {
     pub fn free(self, since: Seen) -> (Option<End<T>>, Seen)
         ensures { specs.handles.EndsAfter (names_of self.shelf.value) since specs.gate.retires result.0 result.1 }
     {
-        let node = self.object().node;
+        let object = self.object();
+        let (node, standing) = (object.node, object.rest());
         let Handle { shelf, piece } = self;
         let (out, seen) = node.step(move |gate|
             requires { (names gate ≡ names_of shelf.value) × IsHandle shelf piece }
+            requires standing { (it : _) → standing ≡ Some it → it.name ≡ (names gate).life }
             ensures {
                 (names result.0 ≡ names gate)
                 × specs.handles.OutsAfter (names gate) since specs.gate.retires result.1.0 result.1.1
             }
         {
-            let mut gate = gate.follows(since).retire();
+            let mut gate = gate.rested(standing).follows(since).retire();
             let then = gate.witness();
             last(gate, shelf, piece, then)
         });
@@ -232,28 +235,30 @@ fn last<T>(
     let Some(idle) = idle else { return (gate, (None, since)) };
     let (head, hull) = shelf.end(idle);
     let mut head = head;
-    let (node, inner) = head.as_mut().take().take_apart();
-    let Inner { place, link, at } = inner;
     match gate.follows(since).take() {
-        Take::Refused(gate, status) => {
+        Take::Refused(gate, Status::Moved) => {
+            let (node, inner) = head.as_mut().take().take_apart();
+            let Inner { place, link, at: _ } = inner;
             let (mut gate, link) = gate.agree(link);
             let seen = gate.witness();
-            match status {
-                Status::Moved => match place {
-                    Place::Empty(room) => (gate, (Some(Out::Empty(Rest { node, hull, head, room, link })), seen)),
-                    Place::Away => unreachable!(),
-                    Place::Shared(_kept, _) => unreachable!(),
-                    Place::Loan(_kept) => unreachable!(),
-                },
-                status => {
-                    let (gate, piece) = gate.again(Idle::new());
-                    head.as_mut().put(Object::of(node, Inner { place, link, at }));
-                    let shelf = hull.shelve(head, &piece);
-                    (gate, (Some(Out::Busy(Handle { shelf, piece }, status)), seen))
-                }
+            match place {
+                Place::Empty(room) => (gate, (Some(Out::Empty(Rest { node, hull, head, room, link })), seen)),
+                Place::Away => unreachable!(),
+                Place::Shared(_kept, _) => unreachable!(),
+                Place::Loan(_kept) => unreachable!(),
             }
         }
+        // The object stays in its place, which a use that goes on still reads.
+        Take::Refused(gate, status) => {
+            let mut gate = gate;
+            let seen = gate.witness();
+            let (gate, piece) = gate.again(Idle::new());
+            let shelf = hull.shelve(head, &piece);
+            (gate, (Some(Out::Busy(Handle { shelf, piece }, status)), seen))
+        }
         Take::Goes(gate, turn, idle, _) => {
+            let (node, inner) = head.as_mut().take().take_apart();
+            let Inner { place, link, at: _ } = inner;
             let Turn { mine, link: lends, view: _ } = turn;
             let (lends, link) = relink(lends, link, Says::Gone);
             let room = place.end(idle);
@@ -291,7 +296,11 @@ fn finish<T>(out: Option<Out<T>>) -> Option<End<T>>
             Rest { node, hull, head, room, link }.free();
             Some(End::Gone(Some(value)))
         }
-        Some(Out::Busy(handle, status)) => Some(End::Busy(handle, status)),
+        Some(Out::Busy(handle, status)) => {
+            // So the use that stands for the lane's ends with the last of them.
+            handle.object().stop();
+            Some(End::Busy(handle, status))
+        }
     }
 }
 
@@ -310,18 +319,20 @@ impl<T> Keep<T> {
     pub fn end(self, since: Seen) -> (Option<End<T>>, Seen)
         ensures { specs.handles.EndsAfter (names_of self.shelf.value) since specs.gate.leaves result.0 result.1 }
     {
+        let standing = self.shelf.get(&self.piece).get().rest();
         let Keep { shelf, piece, of } = self;
         let Use { lend, piece: used } = of.into_use();
         let (out, seen) = lend.node.step(move |gate|
             requires {
                 (names gate ≡ names_of shelf.value) × IsHandle shelf piece × (used.name ≡ (names gate).life)
             }
+            requires standing { (it : _) → standing ≡ Some it → it.name ≡ (names gate).life }
             ensures {
                 (names result.0 ≡ names gate)
                 × specs.handles.OutsAfter (names gate) since specs.gate.leaves result.1.0 result.1.1
             }
         {
-            let mut gate = gate.follows(since).leave(used);
+            let mut gate = gate.rested(standing).follows(since).leave(used);
             let then = gate.witness();
             last(gate, shelf, piece, then)
         });

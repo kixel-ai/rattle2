@@ -2,14 +2,15 @@
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Block use Spot
-from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Kept use Stays
+from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Loans use Keeps
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Gate use
     Event, empties, encode, is_loan, is_moved, lent, moved, refuses, replay, shares, takes
 from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsTurn, Names, Refuses, Rest, Turn, away, link_code
 from Rattle.ffi_runtime.types use
-    Empty, Loan, object-Content, object-Inner, object-Object, object-Place, object-Says, object-Shared
+    Empty, Loan, object-Content, object-Inner, object-Object, object-Place, object-Says, object-Shared, object-Track
 from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -44,19 +45,22 @@ code_by (object-Says.Lent atom loan) = link_code atom.1 loan
 
 mod _ (T : Type 0) where
   abbrev pub Place : Type 0
-  Place = object-Place T Spot Stays Term Loans
+  Place = object-Place T Spot Stays Stays Loans
 
   abbrev pub Inner : Type 0
-  Inner = object-Inner T Spot Stays Term Loans
+  Inner = object-Inner T Spot Stays Stays Loans
 
   abbrev pub Content : Type 0
-  Content = object-Content T Spot Stays Term ℕ ℕ Loans
+  Content = object-Content T Spot Stays Stays ℕ ℕ Loans
+
+  abbrev pub Track : Type 0
+  Track = object-Track T Addresses Lanes
 
   abbrev pub Object : Type 0
-  Object = object-Object T Spot Stays Term ℕ ℕ Loans Names
+  Object = object-Object T Spot Stays Stays Addresses Lanes ℕ ℕ Loans Names
 
   abbrev pub Shared : Type 0
-  Shared = object-Shared T Term Piece Names
+  Shared = object-Shared T Stays Piece Names
 
   abbrev pub Spots : Type 0
   Spots = Model × Spot T
@@ -103,7 +107,7 @@ mod _ {T : Type 0} where
   abbrev pub At : Place T → Pointer → Type 0
   At object-Place.Away _ = Unit {0}
   At (Empty room) at = (room.at ≡ at) × (room.value ≡ none)
-  At (object-Place.Shared kept lends_it) at = (kept.at ≡ at) × (lends_it.atom ≡ kept.atom)
+  At (object-Place.Shared kept lends_it) at = (kept.at ≡ at) × (lends_it.atom ≡ kept.atom) × (lends_it.at ≡ at)
   At (Loan kept) at = kept.at ≡ at
 
   abbrev pub place_of : Spots T → Pointer
@@ -129,6 +133,10 @@ mod _ {T : Type 0} where
 
   abbrev pub IsObject : Names → Content T → (life : ℕ) → Spots T → Type 0
   IsObject node first life at = keys first ≡ record { link = node.link; life = life; at = place_of at }
+
+  -- The lane is of the value here, and of the lifetimes that the node counts.
+  abbrev pub IsLaned : Names → Track T → (at : Pointer) → Type 0
+  IsLaned node track at = (track.lane.life ≡ node.life) × (track.lane.at ≡ at)
 
   abbrev pub IsIn : Object T → Inner T → Type 0
   IsIn object inner = places inner ≡ record { link = object.node.now.link; at = place_of object.at }

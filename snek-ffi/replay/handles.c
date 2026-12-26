@@ -61,13 +61,14 @@ static void moves(void) {
 	// A call that is refused takes nothing.
 	boundary_Journal *one = boundary_Journal_new(), *other = boundary_Journal_new();
 	boundary_Bytes_ref none = boundary_Journal_bytes(boundary_Journal_as_ref(one), &status);
-	const uintptr_t held = boundary_hold(none.node, none.epoch, false, &status);
+	boundary_hold_room held;
+	boundary_hold(none.node, none.epoch, false, &status, &held);
 	CHECK(status == 0);
 	FAILS(boundary_Journal_append(one, other, &status), SNEK_STATUS_BORROWED);
 	FAILS(boundary_Journal_append(other, other, &status), SNEK_STATUS_BORROWED);
 	boundary_Journal_push(other, 7, &status);
 	CHECK(status == 0);
-	boundary_release(none.node, none.epoch, false, held);
+	boundary_release(none.node, none.epoch, false, &held);
 	boundary_Journal_free(one);
 	boundary_Journal_free(other);
 
@@ -161,43 +162,49 @@ static void stays(void) {
 static void holds(void) {
 	boundary_Journal *journal = journal_of(7);
 	boundary_Bytes_ref bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
-	uintptr_t held = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	boundary_hold_room held;
+	boundary_hold(bytes.node, bytes.epoch, false, &status, &held);
 	CHECK(status == 0);
 	FAILS(boundary_Journal_push(journal, 9, &status), SNEK_STATUS_BORROWED);
 	FAILS(boundary_Journal_finish(journal, &status), SNEK_STATUS_BORROWED);
 	CHECK(SAYS(boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), "\7"));
 	// Others may hold it too.
-	const uintptr_t other = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	boundary_hold_room other;
+	boundary_hold(bytes.node, bytes.epoch, false, &status, &other);
 	CHECK(status == 0);
-	boundary_release(bytes.node, bytes.epoch, false, held);
+	boundary_release(bytes.node, bytes.epoch, false, &held);
 	FAILS(boundary_Journal_push(journal, 9, &status), SNEK_STATUS_BORROWED);
-	boundary_release(bytes.node, bytes.epoch, false, other);
+	boundary_release(bytes.node, bytes.epoch, false, &other);
 	boundary_Journal_push(journal, 9, &status);
 	CHECK(status == 0);
 	boundary_Journal_free(journal);
 
 	journal = journal_of(8);
 	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
-	held = boundary_hold(bytes.node, bytes.epoch, false, &status);
-	const uintptr_t last = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	boundary_hold(bytes.node, bytes.epoch, false, &status, &held);
+	boundary_hold_room last;
+	boundary_hold(bytes.node, bytes.epoch, false, &status, &last);
 	boundary_Journal_free(journal);
 	CHECK(status == 0 && SAYS(bytes, "\10"));
-	// Nobody else may start.
-	FAILS(boundary_hold(bytes.node, bytes.epoch, false, &status), SNEK_STATUS_OUTLIVED);
-	boundary_release(bytes.node, bytes.epoch, false, held);
+	// Nobody else may start, and what is refused has nothing to release.
+	boundary_hold_room refused;
+	memset(&refused, 0xff, sizeof refused);
+	FAILS(boundary_hold(bytes.node, bytes.epoch, false, &status, &refused), SNEK_STATUS_OUTLIVED);
+	boundary_release(bytes.node, bytes.epoch, false, &refused);
+	boundary_release(bytes.node, bytes.epoch, false, &held);
 	CHECK(SAYS(bytes, "\10"));
-	boundary_release(bytes.node, bytes.epoch, false, last);
+	boundary_release(bytes.node, bytes.epoch, false, &last);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 
 	// The same for one that may write.
 	journal = journal_of(8);
 	const boundary_Bytes_mut place = boundary_Journal_bytes_mut(journal, &status);
-	held = boundary_hold(place.node, place.epoch, true, &status);
+	boundary_hold(place.node, place.epoch, true, &status, &held);
 	boundary_Journal_free(journal);
 	CHECK(status == 0);
 	place.ptr[0] = 9;
 	CHECK(SAYS(place, "\11"));
-	boundary_release(place.node, place.epoch, true, held);
+	boundary_release(place.node, place.epoch, true, &held);
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
 }
 
@@ -208,6 +215,14 @@ static void changes(void *data) {
 	lent_Page_push(page, 1, &status);
 	CHECK(status == SNEK_STATUS_BORROWED);
 	++*(int *)data;
+}
+static void reads(void *data) {
+	snek_status status = 0;
+	*(int *)data = (int)lent_sum_after(lent_Page_as_ref(page), changes, data, &status);
+	CHECK(status == 0);
+}
+static void lets_go(void *data) {
+	lent_Page_free(data);
 }
 // A page that a call reads after it called C can't change before that.
 static void lends(void) {
@@ -222,7 +237,70 @@ static void lends(void) {
 	lent_Page_push(page, 5, &status);
 	FAILS(lent_Page_bytes(own, &status), 0);
 	FAILS(lent_Page_new(bytes, &status), SNEK_STATUS_OUTLIVED);
-	lent_Page_free(page);
+	// Calls share it, also one within another, whatever used it last.
+	count = 0;
+	CHECK(lent_sum_after(own, reads, &count, &status) == 15 && status == 0 && count == 15);
+	// A call goes on with what it reads if C frees the handle meanwhile. LeakSanitizer sees that its end frees the value.
+	CHECK(lent_sum_after(own, lets_go, page, &status) == 15 && status == 0);
+}
+
+// Many read a page while another thread changes it. No sum is of a page half changed.
+#define READS 3000
+static atomic_int reading;
+static void idle(void *data) {
+	(void)data;
+}
+static void *sums(void *data) {
+	uint64_t last = 0;
+	for (int n = 0; n < READS; n++) {
+		snek_status status = 0;
+		const uint64_t sum = lent_sum_after(lent_Page_as_ref(data), idle, NULL, &status);
+		CHECK(status == SNEK_STATUS_EXCLUSIVE || (status == 0 && sum >= last));
+		if (status == 0) last = sum;
+	}
+	reading--;
+	return NULL;
+}
+static void goes(void *data) {
+	atomic_store((atomic_bool *)data, true);
+}
+struct ending {
+	lent_Page *page;
+	atomic_bool in;
+};
+static void *frees_within(void *data) {
+	struct ending *it = data;
+	while (!atomic_load(&it->in)) sched_yield();
+	lent_Page_free(it->page);
+	return NULL;
+}
+static void calls(void) {
+	lent_Page *many = lent_Page_new(BYTES(lent, "\1"), &status);
+	CHECK(status == 0);
+	pthread_t all[4];
+	reading = 4;
+	for (int n = 0; n < 4; n++) CHECK(pthread_create(&all[n], NULL, sums, many) == 0);
+	uint64_t pushed = 1;
+	while (reading > 0) {
+		status = 0;
+		lent_Page_push(many, 1, &status);
+		CHECK(status == 0 || status == SNEK_STATUS_BORROWED);
+		pushed += status == 0;
+		sched_yield();
+	}
+	for (int n = 0; n < 4; n++) CHECK(pthread_join(all[n], NULL) == 0);
+	status = 0;
+	CHECK(lent_sum_after(lent_Page_as_ref(many), idle, NULL, &status) == pushed && status == 0);
+	lent_Page_free(many);
+
+	// The call and the free end it at once, so either may be the last.
+	for (int n = 0; n < 500; n++) {
+		struct ending it = {.page = lent_Page_new(BYTES(lent, "\1\2"), &status), .in = false};
+		pthread_t thread;
+		CHECK(pthread_create(&thread, NULL, frees_within, &it) == 0);
+		CHECK(lent_sum_after(lent_Page_as_ref(it.page), goes, &it.in, &status) == 3 && status == 0);
+		CHECK(pthread_join(thread, NULL) == 0);
+	}
 }
 
 // A call that has a borrow holds what lent it, until it is over.
@@ -247,18 +325,19 @@ static void borrows(void) {
 	boundary_reverse(place, &status);
 	CHECK(status == 0 && SAYS(place, "\11\7"));
 	// Held, only its holder uses it.
-	uintptr_t held = boundary_hold(place.node, place.epoch, true, &status);
+	boundary_hold_room held, refused;
+	boundary_hold(place.node, place.epoch, true, &status, &held);
 	CHECK(status == 0);
-	FAILS((void)boundary_hold(place.node, place.epoch, true, &status), SNEK_STATUS_BORROWED);
+	FAILS(boundary_hold(place.node, place.epoch, true, &status, &refused), SNEK_STATUS_BORROWED);
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_BORROWED);
 	FAILS(boundary_Journal_push(journal, 1, &status), SNEK_STATUS_BORROWED);
-	boundary_release(place.node, place.epoch, true, held);
+	boundary_release(place.node, place.epoch, true, &held);
 	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
 	CHECK(SAYS(bytes, "\11\7"));
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
-	FAILS((void)boundary_hold(place.node, place.epoch, true, &status), SNEK_STATUS_OUTLIVED);
+	FAILS(boundary_hold(place.node, place.epoch, true, &status, &refused), SNEK_STATUS_OUTLIVED);
 	// A shared borrow is no `&mut`.
-	FAILS((void)boundary_hold(bytes.node, bytes.epoch, true, &status), SNEK_STATUS_BORROWED);
+	FAILS(boundary_hold(bytes.node, bytes.epoch, true, &status, &refused), SNEK_STATUS_BORROWED);
 	boundary_Journal_free(journal);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
@@ -464,22 +543,22 @@ static void *uses(void *data) {
 	return NULL;
 }
 // Ends what another thread held.
-static uintptr_t held;
+static boundary_hold_room held;
 static void *releases(void *data) {
 	const boundary_Bytes_ref *lent = data;
-	boundary_release(lent->node, lent->epoch, false, held);
+	boundary_release(lent->node, lent->epoch, false, &held);
 	return NULL;
 }
 // Many free a handle while another thread holds its value, so either may be the last.
 struct both {
 	boundary_Bytes_ref lent;
-	uintptr_t held;
+	boundary_hold_room held;
 	atomic_bool *go;
 };
 static void *releases_once(void *data) {
-	const struct both *it = data;
+	struct both *it = data;
 	while (!atomic_load(it->go)) sched_yield();
-	boundary_release(it->lent.node, it->lent.epoch, false, it->held);
+	boundary_release(it->lent.node, it->lent.epoch, false, &it->held);
 	return NULL;
 }
 static void races(void) {
@@ -487,7 +566,7 @@ static void races(void) {
 		boundary_Journal *journal = journal_of(7);
 		atomic_bool go = false;
 		struct both it = {.lent = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), .go = &go};
-		it.held = boundary_hold(it.lent.node, it.lent.epoch, false, &status);
+		boundary_hold(it.lent.node, it.lent.epoch, false, &status, &it.held);
 		CHECK(status == 0);
 		pthread_t thread;
 		CHECK(pthread_create(&thread, NULL, releases_once, &it) == 0);
@@ -506,7 +585,7 @@ static void threads(void) {
 
 	shared = journal_of(0);
 	const boundary_Bytes_ref lent = boundary_Journal_bytes(boundary_Journal_as_ref(shared), &status);
-	held = boundary_hold(lent.node, lent.epoch, false, &status);
+	boundary_hold(lent.node, lent.epoch, false, &status, &held);
 	CHECK(status == 0 && boundary_hash(lent, &status) == 7 * 31);
 	FAILS(boundary_Journal_push(shared, 1, &status), SNEK_STATUS_BORROWED);
 	CHECK(pthread_create(&thread, NULL, releases, (void *)&lent) == 0);
@@ -538,5 +617,6 @@ int main(void) {
 	at = "lists", lists();
 	at = "threads", threads();
 	at = "races", races();
+	at = "calls", calls();
 	return 0;
 }

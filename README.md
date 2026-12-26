@@ -2431,7 +2431,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 
 - Each handle is freed once, also one whose value moved out, which stays as an empty shell. No thread uses a handle while another frees it, and no `T_ref` that `T_as_ref` made is used after that. A second free, and a use after one, are only seen with AddressSanitizer.
 - Each `slab_hold` is released. A handle may be freed during one: nothing new may use its value then, and whatever ends the last use drops it, on its thread: a `slab_release`, a call through a borrow, or the free itself if both happen at once.
-- `ptr` and `len` of a borrowed text or list are read before anything changes what lent it. If another thread may do that, `slab_hold` keeps the borrow until `slab_release`, and such a call fails meanwhile. A hold allocates one small block.
+- `ptr` and `len` of a borrowed text or list are read before anything changes what lent it. If another thread may do that, `slab_hold` keeps the borrow until `slab_release`, and such a call fails meanwhile. A hold allocates nothing: the caller gives it room.
 - What `view` borrows stays as it is for as long as anything borrows from it.
 
 **Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first. Each call then ends what the value lent before, also one that changes nothing. The header says so at each such type.
@@ -2476,7 +2476,7 @@ rust2 has futures, callback traits and constants too, which we left out, as no p
 
 **A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json), [`slab`](rattle/slab/api.json) and [`ffi`'s library](ffi/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](snek-ffi/surface/boundary.h) is there for a review to read.
 
-**What it costs:** a handle for each value with memory, and one lock that each use of it takes twice. That is more than the Rust that C called before, which [kept readers apart without a lock](#who-may-use-a-handle), and nothing for a function of numbers:
+**What it costs:** a handle for each value with memory, and one lock that a use of it takes twice, to begin and to end. A call that only reads a handle's own value takes [the lane past the lock](#who-may-use-a-handle) instead, unless something else had the value alone since the last one, and one that lends a field takes the lock once. A read through a borrow that a call lent, bytes or text as an argument, and a `&mut` still take it twice. That is still more than the Rust that C called before, which kept readers apart without a lock, and nothing for a function of numbers. These are from before there was a lane:
 
 | From C, in ns and instructions | In Rust | In Rattle |
 |---|---:|---:|
@@ -2493,7 +2493,18 @@ rust2 has futures, callback traits and constants too, which we left out, as no p
 | CPU time to build `ffi`'s | 16.2 s | 14.1 s |
 | The same of the sessions' | 23.4 s | 20.8 s |
 
-Medians on one core of a shared Core Ultra 7 270K, with fat LTO for the Rust and `-O3` for both. **Most of the difference is the lock**, about 20 ns for the two atomic exchanges of each time that it's taken and let go. **To prove `moq_wire_c`**, the 1,143 functions that `moq_wire` makes, takes 13.4 s of CPU time for the theorem and 4.0 s for the MIR.
+Medians on one core of a shared Core Ultra 7 270K, with fat LTO for the Rust and `-O3` for both. **Most of the difference is the lock**, about 20 ns for the two atomic exchanges of each time that it's taken and let go. The lane, getters that take the lock once, and holds in C's own room changed that, as `swole` measures calls of `moq_wire_c` and `boundary_c` on a busy Xeon 6973P-C, with the least of eight runs in turn:
+
+| From C, in ns and instructions | Before | Now |
+|---|---:|---:|
+| Read a field of a value | 42 / 240 | **15 / 121** |
+| Borrow the bytes of a value | 45 / 272 | 41 / 275 |
+| Hold borrowed bytes, and release them | 42 / 323, and one allocation | 44 / 249, and none |
+| Make a handle, and free it | 85 / 432 | 85 / 486 |
+
+A call that lends has to say at which epoch, which only the lock tells it, so the lane doesn't help that one.
+
+**To prove `moq_wire_c`**, the 1,143 functions that `moq_wire` makes, takes 13.4 s of CPU time for the theorem and 4.0 s for the MIR.
 
 Both C and C++ copy a payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`.
 
@@ -2664,7 +2675,7 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 
 [`rattle-lower`](rattle-lower/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
 
-**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
+**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, but a getter that lends a field reads that under the handle's lock. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
 This is **tested**, and not proven. [Its tests](rattle-lower/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
@@ -4446,6 +4457,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 - **C may free a handle during a use**, such as a hold. The node counts the uses already, so a hold isn't an owner. [`ffi_free`](rattle/ffi_free) leaves the handle with the node, as a [`dyn`](rattle/ffi_parked/src/lib.rt) that hides its type, and whatever ends the last use frees it. Only that allocates, one small block. The value's drop must never panic, which each binding proves of its own types. If one may, the binding has no proof.
 
 - **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
+- **A call that only reads a handle's own value takes no lock**, but one step on an atomic to begin and one to end, in [the lane](rattle/ffi_runtime/src/lane.rt) of the handle. One use at the node stands for all of these. The first call takes the lock for it, and leaves it there when it ends. A call that needs the value alone, or a free, first ends the one that stands, unless a call goes on, and then it is refused as before. A value of no bytes has no lane.
 - **Each answer is that of [a small machine](rattle/ffi_runtime/specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
 - **[Laws](rattle/ffi_runtime/src/laws.rt), [claims](rattle/ffi_cases/src/claims.rt) and [walks](rattle/ffi_cases/src/walks.rt) say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of three walks answers.
 - **A call with a `&mut` may lend** a `&mut` or a `&` of a part of the value, until the next use of the value itself. Then the value is back as C left it. Until that, the block has [a loan](rattle/ffi_runtime/src/loan.rt) in the value's place, so no code of ours can touch the value.
@@ -4456,10 +4468,12 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 | A value has one exclusive user or any number that share it, and none once it moved out, for any number of threads | **Proven** by Rattle, about its MIR |
 | A borrow reads what was lent. Once the value changed, moved or was freed, each use of the borrow is told `Outlived` | **Proven** |
 | A call that needs two values takes both, or gives back the one that it got | **Proven** |
-| A use that nothing stands in the way of isn't refused, and any other is told why. If one of the walks' calls answers something else, something else happened to the value too | **Proven**. That nothing else did is only **tested** |
+| A use that nothing stands in the way of isn't refused, and any other is told why. If one of the walks' calls answers something else, something else happened to the value too | **Proven**, but for a call that may take the lane, whose answer is only **tested**. That nothing else did is only **tested** too |
 | Who may use a `&mut` that C keeps, and until when | **Proven** |
 | Its address leads to memory of the value, which nobody else reads, writes, moves or frees until C gives the hold back | **Proven**, up to the slice whose address [`hold_bytes`](rattle/ffi_cases/src/bytes.rt) gives. That C stays within it, and writes only then, is its promise |
 | What the value is after C wrote there | **Not proven**: a contract only says that it is a value of its type |
+| A call in the lane reads the value while nobody changes, moves or frees it, and whoever ends the use that stands is the only one to | **Proven**, from the lane's atomic up |
+| The block of a handle, which has the lane, outlives each call in it | Only **tested**, with AddressSanitizer, where a call and a free end at once. No contract speaks of the block then: the count of uses keeps it, and C's promise to free a handle once |
 | A handle is one allocation | **Tested** by counting them, with AddressSanitizer |
 | A value is dropped once, and a refused call keeps what it was to take | Checked by the linear types of Rattle's compiler, and **tested** |
 | Nothing is parked at a node whose value nobody uses, so no freed handle is left behind there | **Proven**: [`IsLocked`](rattle/ffi_runtime/specs/Nodes.antt), an invariant of the node |
@@ -4470,7 +4484,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 **The claims and walks are what sees a mistake that the code and its specification share.** We planted 20 of those by hand, and 29 in one of the two, before a handle was one block. The proofs refused all but two, and 9 of them only by the claims and walks. No proof sees a `free` that leaks, which AddressSanitizer does, or a shared use that ends borrows for no reason, which the C program does. Nothing was planted in what is new since.
 
 - **The epoch has 64 bits and stops at the last one.** What is lent then is over from the start, so none ever stands again by chance.
-- **Orders of atomics:** no proof here names one. Only the thread with the lock touches the state, and the lock is Rattle's `KeyedMutex`.
+- **Orders of atomics:** the lane's are the only ones that a proof here names. Only the thread with the lock touches all other state, and the lock is Rattle's `KeyedMutex`.
 
 **`loom` tried each of these with two or three threads**, on small models of `snek-std`. A claim now says it for any number, so the models are gone. Python's runtime hasn't changed since they last passed:
 

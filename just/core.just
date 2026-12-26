@@ -61,7 +61,7 @@ mir *arguments: toolchain
 lines +programs: toolchain
     quest gate rattle/snek.sh lines {{ programs }}
 
-# Upload the MIR that this host proved, for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if a release lacks some.
+# Upload the MIR that this host proved to mir_url (`SNEK_R2_*`), for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if the store lacks some.
 [group('core')]
 upload *programs: toolchain
     quest gate rattle/snek.sh upload {{ programs }}

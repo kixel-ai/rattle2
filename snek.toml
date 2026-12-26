@@ -3,9 +3,9 @@
 # Where a crate's Rust is tested, unless its own file says.
 targets = ["host", "asan", "wasm32", "armv7"]
 
-# The repository whose releases have the standard library and the MIR. Public reads need no login.
-# Set mir_url to an HTTPS object store to read there and publish to R2 instead.
+# The repository and public HTTPS object store holding the standard library and MIR. Public reads need no login.
 repository = "kixel-ai/rattle2"
+mir_url = "https://mir.moq.dev"
 
 # The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 skipped = ["corpus", "stdlib32"]

@@ -19,7 +19,12 @@ pub fn base(url: &str) -> Result<&str> {
     let url = url.trim_end_matches('/');
     let plain =
         |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~' | ':' | '/');
-    let valid = url.strip_prefix("https://").is_some_and(|rest| {
+    let rest = url.strip_prefix("https://").or_else(|| {
+        cfg!(test)
+            .then(|| url.strip_prefix("http://127.0.0.1:"))
+            .flatten()
+    });
+    let valid = rest.is_some_and(|rest| {
         rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.chars().all(plain)
     });
     ensure!(valid, "expected a plain HTTPS base URL");
@@ -97,18 +102,29 @@ pub fn put(key: &str, file: &Path) -> Result<bool> {
             .with_context(|| format!("R2 upload needs {name}"))
     };
     let endpoint = required(ENDPOINT)?;
-    let endpoint = base(&endpoint).context(ENDPOINT)?;
     let bucket = required(BUCKET)?;
+    let access = required(ACCESS)?;
+    let secret = required(SECRET)?;
+    put_with(&endpoint, &bucket, &access, &secret, key, file)
+}
+
+fn put_with(
+    endpoint: &str,
+    bucket: &str,
+    access: &str,
+    secret: &str,
+    key: &str,
+    file: &Path,
+) -> Result<bool> {
+    let endpoint = base(endpoint).context(ENDPOINT)?;
     ensure!(
         bucket
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
         "invalid {BUCKET}"
     );
-    let access = required(ACCESS)?;
-    let secret = required(SECRET)?;
     // Keep credentials out of argv and reject anything that could change curl's config syntax.
-    for (name, value) in [(ACCESS, &access), (SECRET, &secret)] {
+    for (name, value) in [(ACCESS, access), (SECRET, secret)] {
         ensure!(
             value
                 .bytes()
@@ -152,5 +168,156 @@ pub fn put(key: &str, file: &Path) -> Result<bool> {
         // The create-only condition found an existing object, even though the public HEAD saw a miss.
         412 => Ok(false),
         _ => bail!("PUT {key} returned HTTP {status}"),
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use snek::Digest;
+    use std::collections::BTreeMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+        let mut block = [0u8; 64];
+        if key.len() > 64 {
+            block[..32].copy_from_slice(Digest::of(key).as_bytes());
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let mut ipad = [0x36u8; 64];
+        let mut opad = [0x5cu8; 64];
+        for i in 0..64 {
+            ipad[i] ^= block[i];
+            opad[i] ^= block[i];
+        }
+        let inner = Digest::of(&[&ipad[..], msg].concat());
+        Digest::of(&[&opad[..], inner.as_bytes()].concat())
+            .as_bytes()
+            .try_into()
+            .unwrap()
+    }
+
+    fn verify_sigv4(head: &str, expected_sha: &str, access: &str, secret: &str) {
+        let mut lines = head.split("\r\n");
+        let request_line = lines.next().unwrap();
+        let parts: Vec<_> = request_line.split_whitespace().collect();
+        assert_eq!(parts[0], "PUT", "{request_line}");
+        let path = parts[1];
+        assert_eq!(path, "/bucket/obj.rpkg.zst");
+
+        let mut headers = BTreeMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.to_ascii_lowercase(), v.trim().to_owned());
+            }
+        }
+        assert_eq!(headers["if-none-match"], "*");
+        assert_eq!(headers["x-amz-content-sha256"], expected_sha);
+        assert!(headers["user-agent"].starts_with("snek/"));
+
+        let stamp = &headers["x-amz-date"];
+        let scope = format!("{}/auto/s3/aws4_request", &stamp[..8]);
+        let auth = &headers["authorization"];
+        let prefix = format!("AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders=");
+        let rest = auth.strip_prefix(&prefix).expect(auth);
+        let (signed_headers, signature) = rest.split_once(", Signature=").expect(auth);
+        let canonical_headers: String = signed_headers
+            .split(';')
+            .map(|name| format!("{name}:{}\n", headers[name]))
+            .collect();
+        let canonical =
+            format!("PUT\n{path}\n\n{canonical_headers}\n{signed_headers}\n{expected_sha}");
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{}",
+            Digest::of(canonical.as_bytes())
+        );
+        let mut key = format!("AWS4{secret}").into_bytes();
+        for field in scope.split('/') {
+            key = hmac_sha256(&key, field.as_bytes()).to_vec();
+        }
+        let expected_sig = hmac_sha256(&key, string_to_sign.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert_eq!(signature, expected_sig);
+    }
+
+    #[test]
+    fn r2_put_signs_requests_and_handles_create_only_and_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("obj.rpkg.zst");
+        let payload = b"hello r2 payload";
+        std::fs::write(&file, payload).unwrap();
+        let expected_sha = hash(&File::open(&file).unwrap()).unwrap().to_string();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            for status in ["200 OK", "412 Precondition Failed", "403 Forbidden"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).unwrap();
+                    head.extend(byte);
+                }
+                let text = String::from_utf8(head).unwrap();
+                verify_sigv4(&text, &expected_sha, "testid", "testsecret");
+                let len: usize = text
+                    .to_ascii_lowercase()
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
+                let mut body = vec![0; len];
+                stream.read_exact(&mut body).unwrap();
+                assert_eq!(body, payload);
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").unwrap();
+            }
+        });
+
+        let endpoint = format!("http://{addr}");
+        assert!(
+            put_with(
+                &endpoint,
+                "bucket",
+                "testid",
+                "testsecret",
+                "obj.rpkg.zst",
+                &file
+            )
+            .unwrap()
+        );
+        assert!(
+            !put_with(
+                &endpoint,
+                "bucket",
+                "testid",
+                "testsecret",
+                "obj.rpkg.zst",
+                &file
+            )
+            .unwrap()
+        );
+        let err = put_with(
+            &endpoint,
+            "bucket",
+            "testid",
+            "testsecret",
+            "obj.rpkg.zst",
+            &file,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("HTTP 403"), "{err}");
+        assert!(
+            !err.contains("testsecret") && !err.contains("testid"),
+            "{err}"
+        );
+        worker.join().unwrap();
     }
 }

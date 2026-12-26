@@ -6,8 +6,11 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.fallible_collections.crate.needs as needs
 from Rattle.alloc.specs.Vec use All
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, get_elem?, set
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, get_elem?, set, vacant
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.fallible_collections.crate.proofs.Cells use cell_at, slot_at, unsome, whole_is, whole_set, whole_size
+from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing, grows_by, grows_from, grows_past, has_grown, is_new, is_tagged
+from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing, grows_by, grows_from, grows_past, has_grown, is_new, is_tagged
 from Rattle.fallible_collections.crate.proofs.Kept use absent, all_pairs, blank, found_at, holed, inserted, map_len, map_unique, moved, removed, replaced, restate, stores
 from Rattle.fallible_collections.crate.proofs.Tables use same_or_other
 from Rattle.fallible_collections.specs.Maps use IsAbsent, IsAt, IsHoledAt, IsMap, IsOpenAt, IsTableOf, hash_by, pairs
@@ -286,8 +289,8 @@ mod _ {𝓁} (g : _) (known : needs.map-impl-FallibleMap-K-V-try_insert-known-19
   has_room : known.fields_of-self.len + 1 < length roomy
   has_room = known.make_room.ensures.room (is_ok known.make_room.result (sym known.is_err.ensures.value ∙ known.if-is_err.is)) omega
 
-  is_new : IsAbsent g.K-MapKey.bytes (g.K-MapKey.bytes known.args.key) (contents roomy)
-  is_new at entry holds called =
+  is_unseen : IsAbsent g.K-MapKey.bytes (g.K-MapKey.bytes known.args.key) (contents roomy)
+  is_unseen at entry holds called =
       let it = known.fields_of-self in
       let bytes = g.K-MapKey.bytes in
       let wanted = known.bytes-name.result.now in
@@ -307,7 +310,7 @@ map-impl-FallibleMap-K-V-try_insert-settle-requires-clause-table g known =
 
 pub map-impl-FallibleMap-K-V-try_insert-settle-requires-clause-absent {𝓁} : needs.map-impl-FallibleMap-K-V-try_insert-settle-requires-clause-absent-goal {𝓁}
 map-impl-FallibleMap-K-V-try_insert-settle-requires-clause-absent g known =
-    subst (IsAbsent g.K-MapKey.bytes (g.K-MapKey.bytes known.args.key)) (lends g known) (is_new g known)
+    subst (IsAbsent g.K-MapKey.bytes (g.K-MapKey.bytes known.args.key)) (lends g known) (is_unseen g known)
 
 pub map-impl-FallibleMap-K-V-try_insert-invariant_of-self-2 {𝓁} : needs.map-impl-FallibleMap-K-V-try_insert-invariant_of-self-2-goal {𝓁}
 map-impl-FallibleMap-K-V-try_insert-invariant_of-self-2 g known =
@@ -524,3 +527,104 @@ map-impl-Drop-for-FallibleMap-K-V-drop-returns g known =
     let it = known.fields_of-self in
     let P = λ (entry : g.K.Value × g.V.Value). g.K-Drop.dropped entry.0 × g.V-Drop.dropped entry.1 in
     subst (λ l. All l P) (sym it.is) (all_pairs g.K-MapKey.bytes it.seeds P (contents it.slots) known.empty.ensures.drops)
+
+-- ---- Growth
+
+pub map-grown-entries-init {𝓁} : needs.map-grown-entries-init-goal {𝓁}
+map-grown-entries-init g known =
+    let (round, enough, _) = subst (λ r. elim r [ Ok capacity ↦ IsPowerOfTwo capacity × (known.in_ok-room.field-0 ≤ capacity) × (0 < capacity) | Err _ ↦ ⊤ ])
+      known.in_ok-round_up.is known.round_up.ensures.value in
+    let is : known.in_ok-made.field-0 ≡ filled (vacant known.in_ok-round_up.field-0) =
+      subst (λ r. elim r [ Ok made ↦ made ≡ filled (vacant known.in_ok-round_up.field-0) | Err _ ↦ ⊤ ]) known.in_ok-made.is known.free_cells-made.ensures.value in
+    let more : known.args.needed < known.in_ok-room.field-0 = grind only (known.ok_or-room.ensures.value, known.in_ok-room.is, known.checked_add.ensures.value) in
+    grows_from g.K-MapKey.bytes known.args.seeds known.args.slots.old known.args.needed known.args.len known.in_ok-round_up.field-0 _
+      known.requires.is_map is round (omega (more, enough))
+
+pub map-grown-settle-requires-clause-spare {𝓁} : needs.map-grown-settle-requires-clause-spare-goal {𝓁}
+map-grown-settle-requires-clause-spare g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let lent : contents known.entries.made ≡ known.values_mut.result.old =
+      whole_is known.entries.made _ (sym known.as_mut_slice.ensures.before ∙ known.values_mut.ensures.before) in
+    omega (it.counts, it.room, known.requires.more, ap size (sym lent), ap length (sym lent) ∙ whole_size known.entries.made it.full)
+
+pub map-grown-settle-requires-clause-table {𝓁} : needs.map-grown-settle-requires-clause-table-goal {𝓁}
+map-grown-settle-requires-clause-table g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let lent : contents known.entries.made ≡ known.values_mut.result.old =
+      whole_is known.entries.made _ (sym known.as_mut_slice.ensures.before ∙ known.values_mut.ensures.before) in
+    subst (IsTableOf bytes seeds) lent it.table
+
+pub map-grown-settle-requires-clause-tag {𝓁} : needs.map-grown-settle-requires-clause-tag-goal {𝓁}
+map-grown-settle-requires-clause-tag g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let below : known.entries.at < length known.entries.slots = grind only (known.entries-test.is, known.capacity.ensures.value) in
+    let left : known.borrow-at_mut.new ≡ set known.entries.slots known.entries.at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set known.entries.slots known.entries.at (some c)) known.take.ensures.unnamed-2 in
+    is_tagged bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map it below known.at_mut.result.old known.at_mut.ensures.value known.borrow-at_mut.new left known.in-Some.field-0 (sym known.take.ensures.value ∙ known.in-Some.is)
+
+pub map-grown-settle-requires-clause-absent {𝓁} : needs.map-grown-settle-requires-clause-absent-goal {𝓁}
+map-grown-settle-requires-clause-absent g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let lent : contents known.entries.made ≡ known.values_mut.result.old =
+      whole_is known.entries.made _ (sym known.as_mut_slice.ensures.before ∙ known.values_mut.ensures.before) in
+    let below : known.entries.at < length known.entries.slots = grind only (known.entries-test.is, known.capacity.ensures.value) in
+    let left : known.borrow-at_mut.new ≡ set known.entries.slots known.entries.at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set known.entries.slots known.entries.at (some c)) known.take.ensures.unnamed-2 in
+    subst (IsAbsent bytes (bytes known.in-Some.field-0.key)) lent (is_new bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map it below known.at_mut.result.old known.at_mut.ensures.value known.borrow-at_mut.new left known.in-Some.field-0 (sym known.take.ensures.value ∙ known.in-Some.is))
+
+pub map-grown-entries-preserved {𝓁} : needs.map-grown-entries-preserved-goal {𝓁}
+map-grown-entries-preserved g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let below : known.entries.at < length known.entries.slots = grind only (known.entries-test.is, known.capacity.ensures.value) in
+    let left : known.borrow-at_mut.new ≡ set known.entries.slots known.entries.at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set known.entries.slots known.entries.at (some c)) known.take.ensures.unnamed-2 in
+    let Next : List (Option (Option (map-Entry g.K.Value g.V.Value))) → ℕ → Type 0 = λ made at. IsGrowing bytes seeds known.args.slots.old known.args.needed known.args.len known.borrow-at_mut.new made at in
+    subst (Next known.after-match-take.made) (sym known.at.is) (elim known.after-match-take.branch [
+      | inl way ↦
+          let entry = way.in-Some.field-0 in
+          let lent : contents known.entries.made ≡ way.values_mut.result.old =
+            whole_is known.entries.made _ (sym way.as_mut_slice.ensures.before ∙ way.values_mut.ensures.before) in
+          let (to, opens, new) = way.settle.ensures.value in
+          let after : way.borrow-as_mut_slice.new ≡ filled (set (contents known.entries.made) to (some entry)) =
+            way.as_mut_slice.ensures.after ∙ way.end-value-2 ∙ way.values_mut.ensures.after ∙ ap filled (way.end-value ∙ new)
+              ∙ ap (λ c. filled (set c to (some entry))) (sym lent) in
+          subst (λ made. Next made (known.entries.at + 1)) (sym way.made-is) (grows_by bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map it below known.at_mut.result.old known.at_mut.ensures.value known.borrow-at_mut.new left entry (sym known.take.ensures.value ∙ way.in-Some.is)
+            to (subst (λ c. IsOpenAt bytes seeds (bytes entry.key) c to) (sym lent) opens) way.borrow-as_mut_slice.new after)
+      | inr way ↦ subst (λ made. Next made (known.entries.at + 1)) (sym way.made-is) (grows_past bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map it below known.at_mut.result.old known.at_mut.ensures.value known.borrow-at_mut.new left (sym known.take.ensures.value ∙ way.in-None.is))
+    ])
+
+pub map-grown-returns-clause-refuses {𝓁} : needs.map-grown-returns-clause-refuses-goal {𝓁}
+map-grown-returns-clause-refuses g known =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let all = has_grown bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map known.requires.more it
+      (grind only (known.entries-test.is, known.capacity.ensures.value)) in
+    ap (λ s. size (contents s)) known.end-slots ∙ all.0
+
+pub map-grown-returns-clause-grows {𝓁} : needs.map-grown-returns-clause-grows-goal {𝓁}
+map-grown-returns-clause-grows g known made is =
+    let bytes = g.K-MapKey.bytes in
+    let seeds = known.args.seeds in
+    let it = known.entries.invariant in
+    let map = known.requires.is_map in
+    let all = has_grown bytes seeds known.args.slots.old known.args.needed known.args.len known.entries.slots known.entries.made known.entries.at map known.requires.more it
+      (grind only (known.entries-test.is, known.capacity.ensures.value)) in
+    let same_made : known.entries.made ≡ made = grind only is in
+    subst (λ m. IsMap bytes seeds m known.args.len × (known.args.needed < length m) × AreMoved (contents known.args.slots.old) (contents m)) same_made (all.1, all.2, all.3)

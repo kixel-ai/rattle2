@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Cells
 pub mod Deque
 pub mod Elements
+pub mod Growing
 pub mod Kept
 pub mod Lists
 pub mod Map

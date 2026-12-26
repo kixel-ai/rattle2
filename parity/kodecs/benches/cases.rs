@@ -9,12 +9,12 @@ use parity_kodecs::{h265, rtmp};
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let h265 = include_str!("../../../rattle/kodecs_h265/kodecs.txt");
-    let rtmp = include_str!("../../../rattle/kodecs_rtmp_wire/kodecs.txt");
+    let h265 = include_str!("../../../rattle/kodecs_h265/mir/cases.txt");
+    let rtmp = include_str!("../../../rattle/kodecs_rtmp_wire/mir/cases.txt");
     let of = |name: &'static str, recorded: &'static str, targets: &'static [Target]| {
         let targets = targets.iter().filter(|it| it.recorded > 0);
         targets.flat_map(move |it| {
-            let inputs = cases::of_kind(recorded, it.name);
+            let inputs = cases::of(recorded, it.name);
             cases::pair(&format!("{name}/{}", it.name), inputs, it.real, it.ours)
         })
     };

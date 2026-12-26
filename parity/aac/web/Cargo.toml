@@ -1,0 +1,29 @@
+# Not a member of the root's workspace, whose profiles aren't for WebAssembly.
+[workspace]
+
+[package]
+name = "parity-aac-web"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+bits = ["dep:aac_bits_spike"]
+dsp = ["dep:aac_dsp_spike"]
+
+[dependencies]
+aac_bits_spike = { path = "../../../generated/aac_bits_spike", optional = true }
+aac_dsp_spike = { path = "../../../generated/aac_dsp_spike", optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true
+
+[profile.small]
+inherits = "release"
+opt-level = "z"

@@ -5,11 +5,15 @@ import contextlib
 import ctypes
 import faulthandler
 import gc
+import importlib.machinery
+import importlib.util
 import os
 import pathlib
 import random
+import shutil
 import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -66,14 +70,14 @@ def text_of(data, library=boundary):
 
 def test_spike():
     """The README's function gives what Rattle's interpreter gave."""
-    folder = pathlib.Path("rattle/spike/mir")
-    cases, answers = ((folder / f"{it}.txt").read_text().splitlines() for it in ("cases", "sum"))
-    assert cases and len(cases) == len(answers)
+    rows = [it.split(" ") for it in pathlib.Path("rattle/spike/mir/cases.txt").read_text().splitlines()]
+    cases = [it[1:3] for it in rows if it[0] == "sum"]
+    assert cases
 
     def sum(data):
         return spike.sum_of(spike.Summable.try_from_bytes(bytes_of(data, spike)))
 
-    for case, answer in zip(cases, answers):
+    for case, answer in cases:
         assert sum(bytes.fromhex(case)) == int(answer), case
     assert sum(b"rattle") == 652
 
@@ -610,6 +614,39 @@ def test_visits():
 
     together(THREADS, run)
     assert guest.visits() == sum(done)
+
+
+def test_imports():
+    """Threads run the same extension at once, past the lock of `import`. Each class is made once, and all of its module are whole."""
+    [library] = pathlib.Path(boundary.__path__[0]).glob("_native.*.so")
+    with tempfile.TemporaryDirectory() as folder:
+        for turn in range(12):
+            # Another file has classes of its own, which nothing made yet.
+            path = pathlib.Path(folder, f"{turn}.so")
+            shutil.copyfile(library, path)
+            start, modules = threading.Barrier(THREADS), [None] * THREADS
+
+            def run(n):
+                loader = importlib.machinery.ExtensionFileLoader("boundary._native", str(path))
+                module = importlib.util.module_from_spec(importlib.util.spec_from_file_location(loader.name, path, loader=loader))
+                start.wait()
+                loader.exec_module(module)
+                modules[n] = module
+                # What each kind of class has as its data: an owned value, a borrow of it, one to change, a memoryview's and a plain one.
+                for byte in range(20):
+                    own = module.Bytes.view(bytes([byte, n])).clone()
+                    with own.as_mut().write() as view:
+                        view[1] = byte
+                    lent = own.view(own.read())
+                    assert type(lent) is module.BytesRef and lent.copy() == bytes([byte, byte]) == own.copy()
+                    stamp = module.Stamp.from_fields(True, byte)
+                    assert type(stamp) is module.Stamp and stamp == module.Stamp.from_fields(True, byte)
+                    assert module.Event_Kind(module.Event_Kind.DATA.value) is module.Event_Kind.DATA
+
+            together(THREADS, run)
+            for name, it in vars(modules[0]).items():
+                if isinstance(it, type):
+                    assert all(getattr(module, name) is it for module in modules), f"{name} was made twice"
 
 
 if __name__ == "__main__":

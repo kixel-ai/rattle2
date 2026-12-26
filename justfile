@@ -72,7 +72,7 @@ rs-bench *args:
 parity *args:
     quest gate rattle/snek.sh parity {{ args }}
 
-# Record what the originals of these answer, or of all, which `just ci` compares with the ports. Then run `just mir CRATE`.
+# Pick the cases in `mir/cases.txt` of these again, or of all, and record what their originals answer to them. Then run `just mir CRATE`, in which Rattle's interpreter has to answer the same. Needs x86-64 Linux.
 [group('parity')]
 record *crates:
     quest gate rattle/snek.sh record {{ crates }}
@@ -138,9 +138,9 @@ js-bench:
     rattle/snek.sh upstream parity/wire
     quest gate mir2js/bench/run.py
 
-# Compare the WebAssembly GC of `mir2wasmgc` with that TypeScript and with the WebAssembly of mir2rs: how large each is, how fast, and what a copy of bytes costs.
-gc-bench:
-    nix shell nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py
+# Compare the WebAssembly GC of `mir2wasmgc` with that TypeScript and with the WebAssembly of mir2rs: how large each is, how fast, and what a copy of bytes costs. With `web`, time MoQ's receive and publish loops through streams and WebCodecs instead.
+gc-bench *web:
+    nix shell nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py {{ web }}
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 [group('core')]
@@ -208,7 +208,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2js --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]
@@ -239,12 +239,6 @@ android:
 llvm-bench part *args:
     cargo build --release -p mir2llvm --example emit
     nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
-
-# Choose again which recorded cases Miri runs of a test, such as `just miri-cases kongest kongest_cases`, once its answers changed. They reach the code that its present cases do, or with `--all`, that any case does. Needs x86-64 Linux.
-[group('test')]
-[positional-arguments]
-miri-cases *args:
-    nix develop .#bench --command quest gate record/chosen/choose.py "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 [group('spikes')]
@@ -349,7 +343,7 @@ ffi-js:
     rattle/snek.sh upstream parity/auth
     parity/npm.sh auth zod
     mkdir -p .tmp/js
-    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >.tmp/js/vectors.jsonl
+    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/mir/cases.txt >.tmp/js/vectors.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/auth/moq/js
 
 # Time the same calls from Rust.
@@ -377,6 +371,22 @@ worker-measure *args:
 [group('parity')]
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Decode conformance streams of AAC, which it downloads, with oxideav-aac's own kernels and with ours in it, and with FFmpeg.
+[group('parity')]
+aac-vectors:
+    rattle/snek.sh upstream parity/aac
+    quest gate parity/aac/vectors.sh
+
+# Weigh and time AAC's kernels as TypeScript and as WebAssembly, in Node and Bun.
+[group('bench')]
+aac-web:
+    nix shell --inputs-from . nixpkgs#binaryen --command quest gate parity/aac/web.py
+
+# Test the translated CABAC engine inside kodecs-h264, also on all of its conformance streams (debug, release or asan).
+[group('parity')]
+h264-cabac mode:
+    quest gate generated/h264_cabac_spike/kodecs.sh {{ mode }}
 
 # Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
 [group('parity')]

@@ -4,6 +4,7 @@
 
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -11,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
 
@@ -60,6 +63,31 @@ uint32_t tally_as_ref(const Tally *, BytesRef *);
 uint32_t tally_as_mut(const Tally *, BytesMut *);
 uint32_t tally_free(Tally *);
 uint64_t walks(void);
+
+// What C keeps of a borrow, and passes by value: what `snek ffi` declares for each type.
+typedef struct {
+	const uint8_t *ptr;
+	size_t len;
+	const void *node;
+	uint64_t epoch;
+} Lent;
+typedef struct {
+	uint8_t *ptr;
+	size_t len;
+	const void *node;
+	uint64_t epoch;
+} Room;
+typedef struct {
+	const Journal *ptr;
+	size_t len;
+	const void *node;
+	uint64_t epoch;
+} JournalRef;
+Lent journal_bytes(JournalRef, uint32_t *);
+uint64_t bytes_total(Lent, uint32_t *);
+Lent bytes_rest(Lent, uint32_t *);
+Room journal_room(const Journal *, uint32_t *);
+void room_fill(Room, uint8_t, uint32_t *);
 
 // What is being tried, for a failure to say.
 static const char *at = "the start";
@@ -489,6 +517,71 @@ static void threads(void) {
 	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
 }
 
+// No borrow has elements at null without a lender. Ours would take one as none, and say that it was moved.
+static void bytes_missing(void) {
+	uint32_t why = 0;
+	(void)bytes_total((Lent){NULL, 4, NULL, 0}, &why);
+}
+static void journal_missing(void) {
+	uint32_t why = 0;
+	(void)journal_bytes((JournalRef){NULL, 4, NULL, 0}, &why);
+}
+static void aborts(void (*call)(void)) {
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		call();
+		_Exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child);
+	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+}
+
+// A borrow is a struct of C's own.
+static void passes(void) {
+	uint32_t why = 0;
+	Journal *journal = journal_new();
+	for (uint8_t byte = 1; byte <= 3; byte++) SAYS(journal_push(journal, byte), OK);
+	const JournalRef own = {journal, 0, NULL, 0};
+	const Lent all = journal_bytes(own, &why), rest = bytes_rest(all, &why);
+	CHECK(why == 0 && all.len == 3 && all.ptr[0] == 1 && all.node && rest.ptr == all.ptr + 1 && rest.len == 2);
+	CHECK(rest.node == all.node && rest.epoch == all.epoch);
+	CHECK(bytes_total(all, &why) == 6 && bytes_total(rest, &why) == 5 && bytes_total(all, &why) == 6 && why == 0);
+	// C's own bytes have no lender.
+	const uint8_t bytes[] = {4, 5};
+	const Lent view = {bytes, 2, NULL, 0}, last = bytes_rest(view, &why);
+	CHECK(bytes_total(view, &why) == 9 && last.ptr == bytes + 1 && last.len == 1 && !last.node && why == 0);
+	CHECK(bytes_total((Lent){NULL, 0, NULL, 0}, &why) == 0 && why == MOVED);
+	(void)journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
+	CHECK(why == MOVED);
+	aborts(bytes_missing), aborts(journal_missing);
+	// None from here is none again, whatever the stack had where its length goes.
+	const Lent none = journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
+	CHECK(!none.ptr && none.len == 0 && !none.node && none.epoch == 0);
+	why = 0;
+	CHECK(bytes_total(none, &why) == 0 && why == MOVED);
+
+	why = 0;
+	Room room = journal_room(journal, &why);
+	CHECK(why == 0 && room.ptr == all.ptr && room.len == 3);
+	room_fill(room, 7, &why);
+	CHECK(why == 0 && room.ptr[2] == 7);
+	room.ptr[2] = 1;
+	CHECK(bytes_total(rest, &why) == 0 && why == OUTLIVED);
+	why = 0;
+	CHECK(bytes_total(journal_bytes(own, &why), &why) == 15 && why == 0);
+	room_fill(room, 8, &why);
+	CHECK(why == OUTLIVED);
+	why = 0;
+	uint8_t mine[] = {1, 1};
+	room_fill((Room){mine, 2, NULL, 0}, 9, &why);
+	CHECK(why == 0 && mine[1] == 9);
+	const Lent late = journal_bytes(own, &why);
+	SAYS(journal_free(journal), OK);
+	CHECK(why == 0 && bytes_total(late, &why) == 0 && why == OUTLIVED);
+}
+
 int main(void) {
 	Rooms need;
 	rooms(&need);
@@ -503,6 +596,7 @@ int main(void) {
 	at = "borrows", borrows();
 	at = "loans", loans();
 	at = "views", views();
+	at = "passes", passes();
 	at = "threads", threads();
 	return 0;
 }

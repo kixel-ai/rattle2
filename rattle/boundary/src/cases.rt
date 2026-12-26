@@ -1,0 +1,251 @@
+//! Functions and types that the root of the crate has too.
+
+use std::num::MaybeNan;
+use std::sync::{Leveled, Mutex};
+
+/// An integer below 8. Its invariant is proved, so a function that takes one needs no `requires`, and safe Rust can call it.
+#[derive(Clone, Copy)]
+pub struct Column {
+    value: u32,
+    ghost below: { value < 8 },
+}
+
+impl TryFrom<u32> for Column {
+    type Error = ();
+
+    fn try_from(value: u32) -> Result<Column, ()> {
+        if value < 8 { Ok(Column { value }) } else { Err(()) }
+    }
+}
+
+impl From<Column> for u32 {
+    fn from(it: Column) -> u32 {
+        it.value
+    }
+}
+
+/// The shift needs the column's invariant.
+pub fn mask(column: Column) -> u8 {
+    1 << column.value
+}
+
+/// How long until a timeout, by the clock that `clock` stands in for.
+pub fn remaining(now: u64, start: u64, timeout: u64) -> u64 {
+    clock::since(clock::after(start, timeout), now)
+}
+
+/// `Unconditional` says that the closure has no `requires`, so safe Rust can pass any.
+#[partial]
+pub fn count_if(bytes: &[u8], test: &mut (dyn FnMut(u8) -> bool + Unconditional + Drop)) -> usize {
+    let mut count: usize = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if test(bytes[i]) {
+            count = count.wrapping_add(1);
+        }
+        i += 1;
+    }
+    count
+}
+
+static TOTAL: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// Adds an amount to what every thread has deposited, and gives the total.
+#[partial]
+pub fn deposit(amount: u64) -> u64 {
+    let mut amounts = TOTAL.lock();
+    amounts.push(amount);
+    let mut total: u64 = 0;
+    for it in amounts.iter() {
+        total = total.wrapping_add(*it);
+    }
+    total
+}
+
+pub fn first_digit(text: &str) -> Option<u32> {
+    text.chars().find_map(|it| it.to_digit(10))
+}
+
+pub fn reverse(bytes: &mut [u8]) {
+    bytes.reverse();
+}
+
+trait Shape {
+    fn area(&self) -> MaybeNan<f64>;
+
+    fn grow(&mut self, by: i32);
+}
+
+#[derive(Drop)]
+struct Square {
+    side: MaybeNan<f64>,
+}
+
+#[derive(Drop)]
+struct Boxes {
+    sides: Vec<i32>,
+    deepest: Option<Box<i32>>,
+}
+
+impl Shape for Square {
+    fn area(&self) -> MaybeNan<f64> {
+        self.side * self.side
+    }
+
+    fn grow(&mut self, by: i32) {
+        self.side = self.side + MaybeNan::<f64>::new(by as f64);
+    }
+}
+
+impl Shape for Boxes {
+    fn area(&self) -> MaybeNan<f64> {
+        let sum = self.sides.iter().fold(0i32, |sum, it| sum.wrapping_add(*it));
+        let deepest = match &self.deepest {
+            Some(it) => **it,
+            None => -1,
+        };
+        MaybeNan::<f64>::new(sum as f64) / MaybeNan::<f64>::new(deepest as f64)
+    }
+
+    fn grow(&mut self, by: i32) {
+        self.sides.push(by);
+        if self.deepest.as_ref().is_none_or(|it| **it < by) {
+            self.deepest = Some(Box::new(by));
+        }
+    }
+}
+
+enum Step {
+    New(bool),
+    Grow { index: usize, by: i32 },
+    Drop(Option<u8>),
+    Nothing,
+}
+
+impl Step {
+    fn of(kind: u8, byte: u8) -> Step {
+        match kind % 5 {
+            0 => Step::New(byte % 2 == 0),
+            1 | 2 => Step::Grow {
+                index: (byte % 7) as usize,
+                by: (byte.cast_signed() as i32).wrapping_mul(1 << (byte % 30)) >> 3,
+            },
+            3 => Step::Drop(if byte > 40 { Some(byte) } else { None }),
+            _ => Step::Nothing,
+        }
+    }
+}
+
+/// Only tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.
+#[partial]
+pub fn zoo(bytes: &[u8]) -> u64 {
+    let mut shapes: Vec<Box<dyn Shape + Drop>> = Vec::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut i = 0;
+    while i < bytes.len() {
+        let kind = bytes[i];
+        i += 1;
+        let byte = if i < bytes.len() { bytes[i] } else { 255 };
+        match Step::of(kind, byte) {
+            Step::New(true) => shapes.push(Box::new(Square { side: MaybeNan::<f64>::new(byte as f64) })),
+            Step::New(false) => shapes.push(Box::new(Boxes { sides: Vec::new(), deepest: None })),
+            Step::Grow { index, by } => {
+                if let Some(shape) = shapes.get_mut(index) {
+                    shape.grow(by);
+                }
+            }
+            Step::Drop(Some(_)) => {
+                let _shape = shapes.pop();
+            }
+            Step::Drop(None) => shapes.clear(),
+            Step::Nothing => {}
+        }
+        for shape in shapes.iter() {
+            let area = shape.area();
+            // Which NaN it is may differ from run to run.
+            let bits = if area.is_nan() { 1 } else { area.to_bits() };
+            hash = (hash ^ bits).wrapping_mul(0x100000001b3);
+        }
+    }
+    hash
+}
+
+/// Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
+#[partial]
+pub fn levels(bytes: &[u8]) -> u64 {
+    let outer: Mutex<u64, Leveled> = Mutex::with_level(1);
+    let inner: Mutex<u64, Leveled> = Mutex::with_level(2);
+    for byte in bytes.iter() {
+        let mut count = outer.lock();
+        let mut sum = inner.lock();
+        *sum = sum.wrapping_mul(31) ^ (*byte as u64);
+        *count = count.wrapping_mul(7).wrapping_add(*sum);
+        sum.unlock();
+        count.unlock();
+    }
+    outer.into_inner().wrapping_mul(31).wrapping_add(inner.into_inner())
+}
+
+/// The operators, each on random numbers.
+#[partial]
+pub fn operators(bytes: &[u8]) -> u64 {
+    crate::numbers::numbers(bytes)
+}
+
+pub fn vectors(bytes: &[u8]) -> u64 {
+    crate::lanes::lanes(bytes)
+}
+
+/// Each takes its numbers from bytes, for the interpreter to run too.
+pub fn remaining_cases(bytes: &[u8]) -> u64 {
+    remaining(number(bytes, 0), number(bytes, 8), number(bytes, 16))
+}
+
+pub fn mask_cases(bytes: &[u8]) -> u64 {
+    match Column::try_from((number(bytes, 0) % 16) as u32) {
+        Ok(column) => mask(column) as u64,
+        Err(()) => 0,
+    }
+}
+
+#[partial]
+pub fn count_cases(bytes: &[u8]) -> u64 {
+    let mut last = 0;
+    let count = count_if(bytes, &mut |it: u8| {
+        let is_more = it > last;
+        last = it;
+        is_more
+    });
+    count as u64
+}
+
+#[partial]
+pub fn deposit_cases(bytes: &[u8]) -> u64 {
+    let before = deposit(0);
+    for it in bytes.iter() {
+        deposit(*it as u64);
+    }
+    deposit(0).wrapping_sub(before)
+}
+
+pub fn digit_cases(bytes: &[u8]) -> u64 {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => first_digit(text).map_or(10, |it| it as u64),
+        Err(_) => 11,
+    }
+}
+
+pub fn reverse_cases(bytes: &[u8]) -> u64 {
+    let mut copy = Vec::new();
+    copy.extend_from_slice(bytes);
+    reverse(&mut copy);
+    copy.iter().fold(1, |hash: u64, it| hash.wrapping_mul(31).wrapping_add(*it as u64))
+}
+
+pub(crate) fn number(bytes: &[u8], start: usize) -> u64 {
+    let mut number: u64 = 0;
+    for it in bytes.iter().skip(start).take(8) {
+        number = number.wrapping_mul(256) | *it as u64;
+    }
+    number
+}

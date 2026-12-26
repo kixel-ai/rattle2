@@ -1,0 +1,277 @@
+//! The `AudioSpecificConfig` of AAC-LC, with or without spectral band replication and parametric stereo.
+
+use rbsp::bits::BitReader;
+
+use crate::error::Error;
+
+/// Whether a stream has a tool.
+#[derive(Clone, Copy)]
+pub enum Signal {
+    /// The config says that it hasn't.
+    Absent,
+    /// The config says that it has.
+    Present,
+    /// The config says nothing, and only the frames will tell.
+    Possible,
+}
+
+/// How many channels the core has in front, at the sides and in the back, and how many for low frequencies.
+#[derive(Clone, Copy)]
+pub struct Layout {
+    pub front: u8,
+    pub side: u8,
+    pub back: u8,
+    pub lfe: u8,
+}
+
+/// What a decoder gives for a whole stream. It is known before the first frame, and no frame changes it.
+#[derive(Clone, Copy)]
+pub struct Config {
+    /// Samples a second of the core.
+    pub core_rate: u32,
+    /// Samples a second that come out: twice as many where there may be spectral band replication, which a frame without it is
+    /// filled up to.
+    pub rate: u32,
+    /// How many channels come out: two for a mono core where there may be parametric stereo, which are the same in a frame
+    /// without it.
+    pub channels: u8,
+    /// Spectral band replication (HE-AAC).
+    pub sbr: Signal,
+    /// Parametric stereo (HE-AACv2).
+    pub ps: Signal,
+    /// Those of the core.
+    pub layout: Layout,
+}
+
+/// A config has a program's elements at most, and 255 bytes of comment.
+const MAX_BYTES: usize = 1024;
+/// The fastest that the standard has tables for.
+const MAX_RATE: u32 = 96_000;
+/// The fastest core that implicit replication is looked for in, as the standard has it (1.6.6.1.2).
+const MAX_IMPLICIT: u32 = 24_000;
+
+const LC: u32 = 2;
+const SBR: u32 = 5;
+const PS: u32 = 29;
+
+impl Config {
+    /// Whether a stream can go on with this other config: the same samples have to come out.
+    pub fn accepts(self, next: Config) -> Result<(), Error> {
+        let same = self.core_rate == next.core_rate
+            && self.rate == next.rate
+            && self.channels == next.channels
+            && self.layout.front == next.layout.front
+            && self.layout.side == next.layout.side
+            && self.layout.back == next.layout.back
+            && self.layout.lfe == next.layout.lfe;
+        if same { Ok(()) } else { Err(Error::Changed) }
+    }
+}
+
+/// The rate that each `samplingFrequencyIndex` stands for.
+pub fn rate_of(index: u32) -> Result<u32, Error>
+    ensures { (rate : _) → result ≡ Ok rate → (0 < rate) × (rate ≤ 96000) }
+{
+    Ok(match index {
+        0 => 96_000,
+        1 => 88_200,
+        2 => 64_000,
+        3 => 48_000,
+        4 => 44_100,
+        5 => 32_000,
+        6 => 24_000,
+        7 => 22_050,
+        8 => 16_000,
+        9 => 12_000,
+        10 => 11_025,
+        11 => 8_000,
+        12 => 7_350,
+        _ => return Err(Error::Invalid),
+    })
+}
+
+/// What a `channelConfiguration` stands for, but for 0, which has a program config element.
+pub fn layout_of(number: u32) -> Result<Layout, Error>
+    ensures { (layout : _) → result ≡ Ok layout → specs.IsLayout layout }
+{
+    let (front, side, back, lfe) = match number {
+        1 => (1, 0, 0, 0),
+        2 => (2, 0, 0, 0),
+        3 => (3, 0, 0, 0),
+        4 => (3, 0, 1, 0),
+        5 => (3, 0, 2, 0),
+        6 => (3, 0, 2, 1),
+        7 => (5, 0, 2, 1),
+        11 => (3, 0, 3, 1),
+        12 => (3, 2, 2, 1),
+        0 | 13 | 14 => return Err(Error::Unsupported),
+        _ => return Err(Error::Invalid),
+    };
+    Ok(Layout { front, side, back, lfe })
+}
+
+fn object_type(bits: &mut BitReader<'_>) -> Result<u32, Error> {
+    let short = bits.bits(5)?;
+    if short < 31 { Ok(short) } else { Ok(32 + bits.bits(6)?) }
+}
+
+fn sampling_rate(bits: &mut BitReader<'_>) -> Result<u32, Error>
+    ensures { (rate : _) → result ≡ Ok rate → (0 < rate) × (rate ≤ 96000) }
+{
+    let index = bits.bits(4)?;
+    if index != 15 {
+        return rate_of(index);
+    }
+    let rate = bits.bits(24)?;
+    if rate == 0 || rate > MAX_RATE { Err(Error::Invalid) } else { Ok(rate) }
+}
+
+/// Of `count` elements, how many channels they have. Each takes five bits, or four if it can't be a pair.
+fn elements(bits: &mut BitReader<'_>, count: u32) -> Result<u8, Error>
+    requires { count ≤ 15 }
+    ensures { (channels : _) → result ≡ Ok channels → channels ≤ 30 }
+{
+    let mut channels: u8 = 0;
+    'elements: for _i in 0..count {
+        channels += if bits.flag()? { 2 } else { 1 };
+        bits.skip(4)?;
+    }
+    Ok(channels)
+}
+
+/// A `program_config_element` (4.4.1.1), which is aligned to the config's own bytes.
+fn program(bits: &mut BitReader<'_>) -> Result<Layout, Error>
+    ensures { (layout : _) → result ≡ Ok layout → specs.IsLayout layout }
+{
+    // The tag, the object type and the index of the rate, which the config has said already.
+    bits.skip(10)?;
+    let front = bits.bits(4)?;
+    let side = bits.bits(4)?;
+    let back = bits.bits(4)?;
+    let lfe = bits.bits(2)?;
+    let data = bits.bits(3)?;
+    let coupling = bits.bits(4)?;
+    // A mono and a stereo mixdown element.
+    if bits.flag()? {
+        bits.skip(4)?;
+    }
+    if bits.flag()? {
+        bits.skip(4)?;
+    }
+    // Which matrix a mixdown has.
+    if bits.flag()? {
+        bits.skip(3)?;
+    }
+    let front = elements(bits, front)?;
+    let side = elements(bits, side)?;
+    let back = elements(bits, back)?;
+    bits.skip(4 * lfe + 4 * data + 5 * coupling)?;
+    let over = bits.position() % 8;
+    if over != 0 {
+        bits.skip(8 - over)?;
+    }
+    let comment = bits.bits(8)?;
+    bits.skip(8 * comment)?;
+    let layout = Layout { front, side, back, lfe: lfe as u8 };
+    let all = front + side + back + layout.lfe;
+    // Coupling channels change how the others sound, and nothing plays more than 7.1.
+    if coupling != 0 || all > 8 {
+        return Err(Error::Unsupported);
+    }
+    if all == 0 { Err(Error::Invalid) } else { Ok(layout) }
+}
+
+/// Reads a config, of which nothing may be missing. Zeros or anything else that follows is ignored.
+pub fn parse_config(data: &[u8]) -> Result<Config, Error>
+    ensures { (config : _) → result ≡ Ok config → specs.IsConfig config }
+{
+    if data.len() > MAX_BYTES {
+        return Err(Error::TooLong);
+    }
+    let mut bits = BitReader::new(data)?;
+    let end = 8 * data.len() as u32;
+    let mut object = object_type(&mut bits)?;
+    let core_rate = sampling_rate(&mut bits)?;
+    let channels = bits.bits(4)?;
+    let mut sbr = Signal::Possible;
+    let mut ps = Signal::Possible;
+    let mut rate = None;
+    if object == SBR || object == PS {
+        if object == PS {
+            ps = Signal::Present;
+        }
+        sbr = Signal::Present;
+        rate = Some(sampling_rate(&mut bits)?);
+        object = object_type(&mut bits)?;
+    }
+    if object != LC {
+        return Err(Error::Unsupported);
+    }
+    // `GASpecificConfig`: frames of 960 samples, the delay of another core, and an extension that LC doesn't have.
+    if bits.flag()? {
+        return Err(Error::Unsupported);
+    }
+    if bits.flag()? {
+        bits.skip(14)?;
+    }
+    let extension = bits.flag()?;
+    let layout = if channels == 0 { program(&mut bits)? } else { layout_of(channels)? };
+    if extension {
+        return Err(Error::Unsupported);
+    }
+
+    // What comes after it, so that a decoder that knows only LC doesn't see it.
+    if rate.is_none() && end.saturating_sub(bits.position()) >= 16 && bits.bits(11)? == 0x2b7 && object_type(&mut bits)? == SBR {
+        if bits.flag()? {
+            sbr = Signal::Present;
+            rate = Some(sampling_rate(&mut bits)?);
+            // The standard has 12 bits here. MP4Box rounds the config down to whole bytes, so that its last bit, which says that
+            // there is parametric stereo, is lost.
+            if end.saturating_sub(bits.position()) >= 11 && bits.bits(11)? == 0x548 {
+                ps = if end.saturating_sub(bits.position()) == 0 || bits.flag()? { Signal::Present } else { Signal::Absent };
+            }
+        } else {
+            sbr = Signal::Absent;
+        }
+    }
+    finished(core_rate, rate, sbr, ps, layout)
+}
+
+/// What comes out, for what the config says and leaves open.
+pub fn finished(core_rate: u32, rate: Option<u32>, sbr: Signal, ps: Signal, layout: Layout) -> Result<Config, Error>
+    requires core { (0 < core_rate) × (core_rate ≤ 96000) }
+    requires layout { specs.IsLayout layout }
+    ensures { (config : _) → result ≡ Ok config → specs.IsConfig config }
+{
+    let channels = layout.front + layout.side + layout.back + layout.lfe;
+    let sbr = match sbr {
+        Signal::Possible if core_rate > MAX_IMPLICIT => Signal::Absent,
+        it => it,
+    };
+    let rate = match (sbr, rate) {
+        (Signal::Absent, _) => core_rate,
+        (_, None) => 2 * core_rate,
+        // Spectral band replication doubles the rate, or keeps it where the bands are only to fill the core's.
+        (_, Some(it)) => {
+            if it != 2 * core_rate && it != core_rate {
+                return Err(Error::Invalid);
+            }
+            it
+        }
+    };
+    let ps = match (sbr, ps) {
+        (_, Signal::Present) => {
+            if channels != 1 {
+                return Err(Error::Invalid);
+            }
+            Signal::Present
+        }
+        (Signal::Absent, _) => Signal::Absent,
+        (_, it) => if channels == 1 { it } else { Signal::Absent },
+    };
+    let channels = match ps {
+        Signal::Absent => channels,
+        _ => 2,
+    };
+    Ok(Config { core_rate, rate, channels, sbr, ps, layout })
+}

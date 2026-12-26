@@ -114,7 +114,12 @@ fn record(target: &Target) {
         }
     }
     for it in inputs {
-        println!("{} {} {}", target.name, hex(&it), mix(&(target.real)(&it)));
+        println!(
+            "{}_cases {} {}",
+            target.name,
+            hex(&it),
+            mix(&(target.real)(&it))
+        );
     }
 }
 

@@ -11,7 +11,7 @@ install -m 755 /programs/0 /tmp/program
 # `swole sim` counts with Callgrind too.
 count() {
 	"$valgrind" --command-line-only=yes --tool=callgrind --dump-line=no --enable-debuginfod=no --main-stacksize=16777216 \
-		--callgrind-out-file=/dev/null /tmp/program /cases.txt "$1" "$2" >/tmp/total 2>/tmp/said || {
+		--callgrind-out-file=/dev/null /tmp/program "/cases/$1.txt" "$1" "$2" >/tmp/total 2>/tmp/said || {
 			cat /tmp/said >&2
 			return 1
 		}

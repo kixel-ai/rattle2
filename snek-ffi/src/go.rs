@@ -48,10 +48,10 @@ pub fn files_without(library: &crate::Library, left_out: &[&str]) -> Result<crat
 
 // Package {package} calls {crates}, which is written in Rattle, through C. CGO_LDFLAGS has to name the library.
 //
-// Rattle proved the MIR of {crates}. The Rust made of it, this package and all under it are only tested.
+// Rattle proved the MIR of {crates} and of the C functions under this package. What LLVM makes of it, and the Go, are only tested.
 //
-// A `*T` owns a value that stays Rust's. Free it, or leave that to the garbage collector. A `TRef` is a borrow of one, `&T`, and
-// keeps it from the collector: AsRef makes it, and functions lend others. Copy it freely. A function that takes a `*T` where Rust
+// A `*T` owns a value that stays the library's. Free it, or leave that to the garbage collector. A `TRef` is a borrow of one, `&T`, and
+// keeps it from the collector: AsRef makes it, and functions lend others. Copy it freely. A function that takes a `*T` where Rattle
 // takes a `T` moves the value out, which frees it. Each call checks what it gets, and one that Rust's borrow checker would refuse
 // returns ErrFreed, ErrExclusive, ErrBorrowed or ErrOutlived, and does nothing. Any goroutine may use all of them.
 //
@@ -59,7 +59,7 @@ pub fn files_without(library: &crate::Library, left_out: &[&str]) -> Result<crat
 // types that Rattle compares have Equal and Hash.
 //
 // Nothing here converts or copies unless you call it: Bytes_View and String_View borrow Go's own memory, which has to stay as it
-// is for as long as anything borrows from it, Clone copies to a value of Rust's, and Copy to one of Go's. Read looks at text and
+// is for as long as anything borrows from it, Clone copies to a value of the library's, and Copy to one of Go's. Read looks at text and
 // lists of numbers where they are. Making a `*T` allocates it in Go too.
 package {package}
 
@@ -70,6 +70,9 @@ package {package}
 typedef struct {{ uintptr_t at; size_t len; uintptr_t node; uint64_t epoch; }} go_ref;
 typedef struct {{ const uint8_t *own; uintptr_t at; size_t len; uintptr_t node; uint64_t epoch; }} go_span;
 #define GO_REF(it) (go_ref){{(uintptr_t)(it).ptr, (it).len, (uintptr_t)(it).node, (it).epoch}}
+// Where a borrow of Go's own memory leads if it has no items, as its own address may be that of the memory behind, which Go's garbage
+// collector may refuse in a pointer. It is aligned for every item.
+static const uint64_t go_nothing = 0;
 #define GO_SPAN(it) (go_span){{{own}, (uintptr_t)(it).ptr, (it).len, (uintptr_t)(it).node, (it).epoch}}
 
 // Go gets a constant of 64 bits as a negative number from Apple's compiler.
@@ -134,7 +137,7 @@ func lift_i128_(c C.snek_u128) I128 {{
 }}
 
 {out}"#,
-        own = "(uintptr_t)(it).node == 1 ? (const uint8_t *)(it).ptr : NULL",
+        own = "(it).node ? NULL : (it).ptr && !(it).len ? (const uint8_t *)&go_nothing : (const uint8_t *)(it).ptr",
     );
     let runtime = include_str!("go/runtime.go").replace("PACKAGE", &package);
     Ok(vec![
@@ -501,7 +504,7 @@ impl Writer<'_> {
         };
         let (bits, units) = (8 * opaque.unit(), opaque.units());
         self.line(format!(
-            "{about}{}//\n// Only Rust reads it. A zero value is none, and a call that gets one panics.\ntype {go} struct {{\n{blocks}\topaque [{units}]uint{bits}\n\tis_made bool\n}}\n",
+            "{about}{}//\n// Only the library reads it. A zero value is none, and a call that gets one panics.\ntype {go} struct {{\n{blocks}\topaque [{units}]uint{bits}\n\tis_made bool\n}}\n",
             if about.is_empty() { format!("// {go} is {}.\n", it.path.join("::")) } else { String::new() }
         ));
         let lowers = format!(
@@ -627,9 +630,11 @@ impl Writer<'_> {
         self.claim(&name, &path)?;
         self.claim(&format!("{name}Ref"), &path)?;
         self.claim(&format!("{name}.Free"), "Free")?;
-        self.shims += &format!(
-            "static inline void go_{c}_free(uintptr_t it) {{ {c}_free(({c} *)it); }}\n#cgo noescape go_{c}_free\n#cgo nocallback go_{c}_free\n"
-        );
+        self.shims +=
+            &format!("static inline void go_{c}_free(uintptr_t it) {{ {c}_free(({c} *)it); }}\n");
+        if abi.api.only_frees(i) {
+            self.shims += &format!("#cgo noescape go_{c}_free\n#cgo nocallback go_{c}_free\n");
+        }
         self.line(format!(
             "{}type {name} struct {{\n\th handle_\n}}\n\n\
              // Free ends it now. A call that uses it meanwhile finishes first, and any later one fails with ErrFreed, as one through a\n\
@@ -637,7 +642,10 @@ impl Writer<'_> {
              func (self *{name}) Free() {{\n\tif self != nil {{\n\t\tself.h.end_()\n\t}}\n}}\n\n\
              func free_{c}(raw uintptr) {{\n\tC.go_{c}_free(C.uintptr_t(raw))\n}}\n\n\
              func lift_{c}(raw C.uintptr_t) *{name} {{\n\tif raw == 0 {{\n\t\treturn nil\n\t}}\n\tit := new({name})\n\tit.h.start_(uintptr(raw), free_{c})\n\treturn it\n}}\n",
-            docs(&format!("{name} is {path}.\n\n{}", it.docs), ""),
+            docs(
+                &format!("{name} is {path}.\n\n{}\n\n{}", it.docs, header::alone(it)),
+                ""
+            ),
         ));
         let item = it.form.block().map(|it| go.gives(it));
         let base = match &item {
@@ -994,9 +1002,13 @@ impl Writer<'_> {
             ),
             false => format!("static inline void {shim}({params}) {{\n{call}}}\n"),
         };
-        self.shims += &format!("#cgo nocallback {shim}\n");
-        if !is_kept {
-            self.shims += &format!("#cgo noescape {shim}\n");
+        // Go panics if a call with this calls back.
+        if function.no_foreign_callback {
+            self.shims += &format!("#cgo nocallback {shim}\n");
+            // A call back may move Go's stack, and with it what a pointer that doesn't escape leads to.
+            if !is_kept {
+                self.shims += &format!("#cgo noescape {shim}\n");
+            }
         }
 
         // The Go of it.

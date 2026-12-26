@@ -1,0 +1,41 @@
+-- Which paths there are, and which numbers came on each, for as long as the connection lasts.
+mod Books {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_core.specs.Calls use Books
+from Rattle.kuic_core.specs.Ledger use is_spent
+from Rattle.kuic_core.types use ledger-Ledger
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs use is_gone
+from Rattle.kuic_route.specs {𝓁} use is_left
+from Rattle.kuic_route.types {𝓁} use route-Route
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ◌||◌, ◌∷◌, ◌≡◌
+
+abbrev pub has : {C : Type 0} → List (route-Route C) → (path : ℕ) → Bool
+has [] path = false
+has (it ∷ rest) path = eqb it.id.field-0 path || has rest path
+
+-- What the path with this number says of a packet's. If there is none, it can't come unless the path may still be opened.
+abbrev pub held : {C : Type 0} → List (route-Route C) → (spent : Bool) → (path : ℕ) → SpaceId → (n : ℕ) → Bool
+held [] spent path space n = spent
+held (it ∷ rest) spent path space n = cond (eqb it.id.field-0 path) (is_gone it.path.spaces space n) (held rest spent path space n)
+
+unfoldable pub gone : {C : Type 0} → route-Route C → (others : List (route-Route C)) → ledger-Ledger → Books
+gone route others ledger path space n = held (route ∷ others) (is_spent ledger path) path space n
+
+-- No two paths have the same number, and each number is spent.
+abbrev pub Distinct : {C : Type 0} → ledger-Ledger → List (route-Route C) → Type 0
+Distinct ledger [] = Unit {0}
+Distinct ledger (it ∷ rest) = (has rest it.id.field-0 ≡ false) × (is_spent ledger it.id.field-0 ≡ true) × Distinct ledger rest
+
+unfoldable pub Apart : {C : Type 0} → ledger-Ledger → route-Route C → (others : List (route-Route C)) → Type 0
+Apart ledger route others = Distinct ledger (route ∷ others)
+
+-- The same path, on which nothing came or went. Only when it does what may be different.
+unfoldable pub Alike : {C : Type 0} → (old new : route-Route C) → Type 0
+Alike old new = (new.id ≡ old.id) × (is_left new.abandoned ≡ is_left old.abandoned) × (new.path ≡ record old.path { timers = new.path.timers })
+
+abbrev pub AllAlike : {C : Type 0} → (old new : List (route-Route C)) → Type 0
+AllAlike [] [] = Unit {0}
+AllAlike (a ∷ old) (b ∷ new) = Alike a b × AllAlike old new
+AllAlike _ _ = ⊥

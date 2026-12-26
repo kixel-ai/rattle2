@@ -49,7 +49,7 @@ pairs = [["*/port]", "*/kodecs]"]]
 [oracle]
 harness = "parity/kodecs_syntax"
 checkout = "kodecs.syntax"
-answers = "kodecs.txt"
+answers = "mir/cases.txt"
 count = 100000
 
 [oracle.files."kodecs.syntax"]

@@ -14,9 +14,9 @@ CLIP = Path(__file__).with_name("clip.s16le").read_bytes()
 WINDOW, AUDIO, SHORT_BUFFER, SHORT_OUTPUT = 1, 2, 4, 8
 
 
-def show(flags, tapsets, periods, at, n, gains, samples):
+def show(flags, tapsets, periods, at, n, gains, samples, *keep):
     halves = [struct.unpack("<I", struct.pack("<f", it))[0] >> 16 for it in gains]
-    print((bytes([flags, *tapsets]) + struct.pack("<6H", *periods, at, n, *halves) + samples).hex())
+    print((bytes([flags, *tapsets]) + struct.pack("<6H", *periods, at, n, *halves) + samples).hex(), *keep)
 
 
 def clip(count):
@@ -31,11 +31,11 @@ def at_least(periods):
 # Where a condition only just holds, or doesn't.
 for window, n in [(0, 0), (0, 1), (1, 119), (1, 120), (1, 121)]:
     for at in (17, 16, 1):
-        show(window | AUDIO, (0, 1), (15, 0), at, n, (0.5, 0.75), clip(140))
+        show(window | AUDIO, (0, 1), (15, 0), at, n, (0.5, 0.75), clip(140), "keep")
 for flags in (SHORT_BUFFER, SHORT_OUTPUT, SHORT_BUFFER | SHORT_OUTPUT):
-    show(flags | AUDIO, (1, 0), (20, 30), 32, 20, (0.5, 0.5), clip(52))
-show(AUDIO, (3, 0), (20, 30), 32, 20, (0.5, 0.5), clip(52))
-show(AUDIO, (0, 3), (20, 30), 32, 20, (0.5, 0.5), clip(52))
+    show(flags | AUDIO, (1, 0), (20, 30), 32, 20, (0.5, 0.5), clip(52), "keep")
+show(AUDIO, (3, 0), (20, 30), 32, 20, (0.5, 0.5), clip(52), "keep")
+show(AUDIO, (0, 3), (20, 30), 32, 20, (0.5, 0.5), clip(52), "keep")
 # With and without each gain, and with nothing to fade.
 for window in (0, WINDOW):
     for gains in [(0.0, 0.0), (-0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5), (float("nan"), 0.5), (0.5, float("inf"))]:

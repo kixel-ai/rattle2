@@ -13,18 +13,22 @@ const ANSWERS: &str = r#"
 #[test]
 fn answers() {
     let folder = std::path::PathBuf::from(std::env::var_os("ANSWERS").unwrap());
-    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
-    let cases = read("cases.txt");
+    let cases = std::fs::read_to_string(folder.join("cases.txt")).unwrap();
     let functions: &[(&str, fn(&[u8]) -> u64)] = &[FUNCTIONS];
     for (name, function) in functions {
-        let answers = read(&format!("{name}.txt"));
-        assert_eq!(cases.lines().count(), answers.lines().count());
-        assert!(answers.lines().count() > 100);
-        for (case, answer) in cases.lines().zip(answers.lines()) {
+        let mut count = 0;
+        for line in cases.lines() {
+            let mut parts = line.split(' ');
+            if parts.next() != Some(*name) {
+                continue;
+            }
+            let (case, answer) = (parts.next().unwrap(), parts.next().unwrap());
             let digit = |it: usize| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).unwrap();
             let bytes: Box<[u8]> = (0..case.len() / 2).map(digit).collect();
-            assert_eq!(function(&bytes).to_string(), answer, "{name} of {case}");
+            assert_eq!(function(&bytes).to_string(), answer, "{line}");
+            count += 1;
         }
+        assert!(count > 0, "{name} has no cases");
     }
 }
 "#;
@@ -33,6 +37,11 @@ fn answers() {
 struct Consumer {
     folder: TempDir,
     name: &'static str,
+}
+
+/// The `snek` that this tests, by the path that it has itself.
+fn snek() -> PathBuf {
+    fs::canonicalize(env!("CARGO_BIN_EXE_snek")).unwrap()
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -174,18 +183,51 @@ impl Consumer {
         let out = self.folder.path().join("emitted");
         self.snek(&["rs", "emit", "--out", out.to_str().unwrap()], true);
         let mut names = Vec::new();
+        let said = self.run(Command::new("snek").args(["rs", "translator-digest"]), true);
+        let (translator, path) = said.trim_end().split_once('\n').unwrap();
+        assert_eq!(Path::new(path), snek());
+        let of = format!(
+            "// snek-rpkg-sha256: {}\n// snek-translator-sha256: {translator}\n",
+            &committed[..64]
+        );
         for entry in fs::read_dir(&generated).unwrap() {
             let name = entry.unwrap().file_name().into_string().unwrap();
-            assert_eq!(
-                read(&generated, &name),
-                format!("{banner}{}", read(&out, &name))
-            );
+            let expected = match name.as_str() {
+                "snek.toml" => read(&self.package(), "snek.toml"),
+                "lib.rs" => format!("{banner}{of}{}", read(&out, &name)),
+                _ => format!("{banner}{}", read(&out, &name)),
+            };
+            assert_eq!(read(&generated, &name), expected);
             names.push(name);
         }
         names.sort();
-        assert_eq!(names, ["api.rs", "lib.rs", "mir.rs", "rt.rs", "simd.rs"]);
+        assert_eq!(
+            names,
+            [
+                "api.rs",
+                "lib.rs",
+                "mir.rs",
+                "rt.rs",
+                "simd.rs",
+                "snek.toml"
+            ]
+        );
         let status = self.run(Command::new("git").args(["status", "--porcelain"]), true);
         assert!(!status.contains("generated"), "{status}");
+
+        // A build here takes it, until what it is of changes.
+        self.run(Command::new("cargo").arg("check"), true);
+        let manifest = read(&self.package(), "snek.toml");
+        fs::write(
+            self.package().join("snek.toml"),
+            format!("{manifest}# Newer.\n"),
+        )
+        .unwrap();
+        let said = self.run(Command::new("cargo").arg("check"), false);
+        assert!(said.contains("snek.toml has changed since"), "{said}");
+        let said = self.snek(&["rs", "verify-package"], false);
+        assert!(said.contains("run `snek rs materialize` first"), "{said}");
+        fs::write(self.package().join("snek.toml"), manifest).unwrap();
 
         // The package runs the same test.
         let said = self.snek(&["rs", "verify-package"], true);
@@ -199,6 +241,124 @@ impl Consumer {
         assert!(self.package().join("target/package").exists());
         self.snek(&["rs", "materialize"], true);
     }
+}
+
+/// What `build.rs` does with the Rust that a package has. It is run by itself, as it needs no crate for that.
+#[test]
+fn a_build_takes_only_rust_that_is_not_stale() {
+    let folder = TempDir::new().unwrap();
+    let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let script = folder.path().join("script");
+    let built = Command::new("rustc")
+        .args(["--edition=2024", "-o"])
+        .arg(&script)
+        .arg(here.join("tests/consumer/build.rs"))
+        .status();
+    assert!(built.unwrap().success());
+
+    let package = folder.path().join("package");
+    let write = |path: &str, text: &str| {
+        let path = package.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let (mir, translator) = ("a".repeat(64), "b".repeat(64));
+    let root = format!(
+        "// Generated.\n// snek-rpkg-sha256: {mir}\n// snek-translator-sha256: {translator}\nmod mir;\n"
+    );
+    let hashes = format!("{}  cases.txt\n{mir}  rpkg.json\n", "c".repeat(64));
+    let whole = || {
+        write("src/generated/lib.rs", &root);
+        write("src/generated/snek.toml", "deps = []\n");
+        write("snek.toml", "deps = []\n");
+        write("mir/rpkg.sha256", &hashes);
+    };
+    // A `snek` that does this, or none.
+    let run = |snek: Option<&str>, stale: Option<&str>| {
+        let bin = folder.path().join("bin");
+        let _ = fs::remove_dir_all(&bin);
+        fs::create_dir(&bin).unwrap();
+        if let Some(it) = snek {
+            use std::os::unix::fs::PermissionsExt;
+            let path = bin.join("snek");
+            fs::write(&path, format!("#!/bin/sh\n{it}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let done = Command::new(&script)
+            .env("PATH", &bin)
+            .env("CARGO_MANIFEST_DIR", &package)
+            .current_dir(&package)
+            .output()
+            .unwrap();
+        let said = [done.stdout, done.stderr].map(|it| String::from_utf8(it).unwrap());
+        let said = said.concat();
+        assert_eq!(done.status.success(), stale.is_none(), "{said}");
+        if let Some(why) = stale {
+            assert!(said.contains(why), "{said}");
+            let help = "Run `snek rs materialize package` or delete src/generated";
+            assert!(said.contains(help), "{said}");
+        }
+        for file in ["src/generated", "mir/rpkg.sha256", "snek.toml"] {
+            let watched = format!("cargo::rerun-if-changed={file}\n");
+            assert!(said.contains(&watched), "{said}");
+        }
+        said
+    };
+    let says = |digest: &str| {
+        format!("[ \"$*\" = 'rs translator-digest' ] && echo {digest} && echo /its/snek")
+    };
+    let (same, other) = (says(&translator), says(&mir));
+
+    whole();
+    let said = run(None, None);
+    assert!(said.contains("cargo::rerun-if-env-changed=PATH"), "{said}");
+    let said = run(Some(&same), None);
+    assert!(
+        said.contains("cargo::rerun-if-changed=/its/snek\n"),
+        "{said}"
+    );
+    run(Some(&other), Some("/its/snek has another translator"));
+    run(
+        Some("echo no such command >&2; exit 2"),
+        Some("no such command"),
+    );
+    run(Some("true"), Some("doesn't say which translator"));
+
+    for (path, text, why) in [
+        (
+            "mir/rpkg.sha256",
+            hashes.replace(&mir, &translator),
+            "the hash of another MIR",
+        ),
+        ("mir/rpkg.sha256", String::new(), "no hash of rpkg.json"),
+        ("snek.toml", "deps = [ ]\n".into(), "snek.toml has changed"),
+        (
+            "src/generated/lib.rs",
+            "// Generated.\nmod mir;\n".into(),
+            "no snek-rpkg-sha256",
+        ),
+        (
+            "src/generated/lib.rs",
+            root.replace("translator", "other"),
+            "no snek-translator-sha256",
+        ),
+    ] {
+        whole();
+        write(path, &text);
+        for snek in [None, Some(same.as_str())] {
+            run(snek, Some(why));
+        }
+    }
+    whole();
+    fs::remove_file(package.join("src/generated/snek.toml")).unwrap();
+    run(None, Some("can't read src/generated/snek.toml"));
+
+    // Whoever builds a published crate may have a `snek` for something else.
+    whole();
+    write("Cargo.toml.orig", "");
+    run(Some(&other), None);
+    write("snek.toml", "deps = [ ]\n");
+    run(Some(&other), Some("snek.toml has changed"));
 }
 
 #[test]

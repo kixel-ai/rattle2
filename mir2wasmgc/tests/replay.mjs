@@ -3,14 +3,17 @@
 //     run.mjs replay.mjs JSON
 //
 // JSON is a list of `{ module, crate, cases }`. `module` is the file of a module, and beside it `MODULE.json` says what its exports
-// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, whose answers of each function in `cases` are in
-// `mir/NAME.txt`. For each it gives how many answers it compared, which calls it had no export for, how many objects were
-// dropped, which the garbage collector does by itself, and which exports nothing called.
+// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, a line `NAME INPUT ANSWER` for each case of
+// the functions in `cases`. For each it gives how many answers it compared, which calls it had no export for, how many
+// others are lost, as they take an object that one of those gives, how many objects were dropped, which the garbage collector does
+// by itself, and which exports nothing called.
 
 const view = new DataView(new ArrayBuffer(8));
 const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
 const isObject = (json) => json !== null && typeof json === "object" && !Array.isArray(json);
 const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && typeof json.object === "string";
+/** The names of all objects in a value. */
+const hidden = (json) => (isHidden(json) ? [json.object] : isObject(json) || Array.isArray(json) ? Object.values(json).flatMap(hidden) : []);
 const isOption = (is) => is.enum?.length === 2 && is.enum[0].name === "None" && is.enum[1].name === "Some";
 
 /** Turns the JSON of a line into values of WebAssembly's, a list for each value of the source, and back. */
@@ -257,7 +260,9 @@ function hexOf(bytes) {
 /** `read` gives the text of a file in the crate's `mir`, or nothing if there is none. */
 async function replay(own, description, read, cases) {
 	const { functions } = description;
-	const seen = { calls: 0, cases: 0, drops: 0, skipped: {} };
+	const seen = { calls: 0, cases: 0, drops: 0, skipped: {}, lost: 0 };
+	// The objects that a skipped call gives.
+	const missing = new Set();
 	const called = new Set(cases);
 	const wrong = [];
 	const lines = async (name) => (await read(name))?.split("\n").slice(0, -1);
@@ -274,6 +279,13 @@ async function replay(own, description, read, cases) {
 		const it = functions.find((it) => it.call === want.call);
 		if (it === undefined) {
 			seen.skipped[want.call] = (seen.skipped[want.call] ?? 0) + 1;
+			for (const name of hidden(want.result)) missing.add(name);
+			continue;
+		}
+		if (hidden(want.args).some((name) => missing.has(name))) {
+			seen.lost++;
+			called.add(it.export);
+			for (const name of hidden(want.result)) missing.add(name);
 			continue;
 		}
 		seen.calls++;
@@ -294,13 +306,14 @@ async function replay(own, description, read, cases) {
 	}
 
 	for (const name of cases) {
-		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
-		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
+		const rows = (await lines("cases.txt")).filter((it) => it.startsWith(`${name} `));
+		if (rows.length === 0) throw new Error(`${name} has no cases`);
 		const { parameters } = functions.find((it) => it.export === name);
 		const memory = description.memories[parameters[0].lent];
-		inputs.forEach((line, i) => {
+		for (const line of rows) {
 			seen.cases++;
-			const bytes = bytesOf(line);
+			const [, input, answer] = line.split(" ");
+			const bytes = bytesOf(input);
 			let got;
 			try {
 				// Nothing keeps one of these, so the next one can have the same place.
@@ -312,8 +325,8 @@ async function replay(own, description, read, cases) {
 			} catch (error) {
 				got = top(error);
 			}
-			if (got !== answers[i]) wrong.push(`${name} gave ${got}, not ${answers[i]}, for ${line}`);
-		});
+			if (got !== answer) wrong.push(`${name} gave ${got} for ${line}`);
+		}
 	}
 	const uncalled = functions.filter((it) => !called.has(it.export)).map((it) => it.call);
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };

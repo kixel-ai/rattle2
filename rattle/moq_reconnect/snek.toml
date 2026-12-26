@@ -39,5 +39,5 @@ interpreted = ["moq_reconnect::reconnect_cases"]
 [oracle]
 harness = "parity/reconnect"
 checkout = "moq.reconnect"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 100000

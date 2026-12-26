@@ -158,7 +158,7 @@ package = "parity/hls"
 [oracle]
 harness = "parity/hls"
 checkout = "moq.hls-export"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 200000
 
 [oracle.files."moq.hls-export"]

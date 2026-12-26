@@ -30,7 +30,7 @@ const IMAGE: &str = "/image";
 const FOREIGN_STACK: &str = "1048576";
 
 /// Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crate {
     /// Where it is, for people.
     pub folder: String,
@@ -38,7 +38,7 @@ pub struct Crate {
     pub files: BTreeMap<String, Digest>,
     /// The names of the crates that it can use, and of all that those use.
     pub below: Vec<String>,
-    /// Whether it may declare functions of C or Rust. Its proof takes their contracts as given.
+    /// Whether it may declare functions that it has no body for, of C, of Rust or of Rattle. Its proof takes their contracts as given.
     pub is_foreign: bool,
     /// Those of its files that only its program has, if it is a library too.
     pub of_program: BTreeSet<String>,
@@ -396,7 +396,7 @@ impl core::convert::From<manifest::Error> for Error {
 }
 
 /// The logic that proofs may import: the names of its libraries, each after those that it imports.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Logic {
     /// What crates are proved with.
     pub crates: Vec<String>,
@@ -422,8 +422,8 @@ pub struct Tools {
 pub struct Printing {
     /// Which functions.
     pub wanted: Wanted,
-    /// The inputs for the interpreter.
-    pub cases: Digest,
+    /// The inputs of each function that has some, by its path.
+    pub cases: BTreeMap<String, Digest>,
 }
 
 /// The steps, each after those that it needs, and what they show.
@@ -434,10 +434,22 @@ pub struct Plan {
     aims: Vec<Aim>,
     newest: usize,
     exports: Vec<Export>,
+    /// By their folders, the libraries that it has all steps of. Most are below many crates.
+    libraries: BTreeMap<String, Vec<Library>>,
+}
+
+/// A library that was planned, with all that its steps were made of.
+#[derive(Debug, Clone)]
+struct Library {
+    it: Crate,
+    below: Vec<Planned>,
+    logic: Logic,
+    is_trial: bool,
+    planned: Planned,
 }
 
 /// How a crate takes part.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Library,
     /// One that keeps its tests.
@@ -446,7 +458,7 @@ enum Role {
 }
 
 /// A crate, with the steps that others need of it.
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Planned {
     name: String,
     /// What its files in the sandbox are called.
@@ -468,10 +480,22 @@ fn below(it: &Crate, planned: &[Planned]) -> Vec<Planned> {
     used.cloned().collect()
 }
 
-/// The names of the crates that may declare foreign functions: one and those that it uses.
+/// The names of the crates that may declare functions without a body: one and those that it uses.
 fn foreign_of<'a>(below: &'a [Planned], own: impl IntoIterator<Item = &'a Planned>) -> Vec<String> {
     let foreign = below.iter().chain(own).filter(|it| it.is_foreign);
     foreign.map(|it| it.name.clone()).collect()
+}
+
+/// What a library's proof shows. It takes the contracts of the foreign functions that it or those below it call as given.
+fn claim_of(below: &[Planned], own: &Planned) -> Claim {
+    let foreign = foreign_of(below, [own]);
+    match foreign.is_empty() {
+        false => Claim::Conditional {
+            foreign,
+            axioms: None,
+        },
+        true => Claim::Proven { mir: None },
+    }
 }
 
 impl Planned {
@@ -646,6 +670,7 @@ impl Plan {
     /// The same plan with another step in this place, to see that a plan which is wrong shows nothing.
     pub fn replaced(&self, id: StepId, step: Step) -> Self {
         let mut plan = self.clone();
+        plan.libraries.clear();
         if let Some(it) = plan.steps.get_mut(id.0) {
             plan.index.remove(it);
             plan.index.insert(step.clone(), id);
@@ -787,24 +812,8 @@ impl Plan {
 
         let mut planned: Vec<Planned> = Vec::new();
         let is_trial = matches!(mode, Mode::Trial { .. });
-        // A library's proof takes the contracts of the foreign functions that it or those below it call as given.
-        let claim = |used: &[Planned], own: &Planned| {
-            let foreign = foreign_of(used, [own]);
-            match foreign.is_empty() {
-                false => Claim::Conditional {
-                    foreign,
-                    axioms: None,
-                },
-                true => Claim::Proven { mir: None },
-            }
-        };
         for it in libraries {
-            let used = below(it, &planned);
-            let mut own = self.plan(it, Role::Library, &used, logic, is_trial);
-            if !is_trial {
-                self.prove(it, &mut own, &used, logic);
-                self.aim(&it.folder, claim(&used, &own), proof_of(&used, &own));
-            }
+            let own = self.library(it, below(it, &planned), logic, is_trial);
             planned.push(own);
         }
         match mode {
@@ -841,16 +850,47 @@ impl Plan {
                 self.verdicts(&crates, last, own, &planned, logic, tools, mode, printing);
             }
             _ => {
-                let mut own = self.plan(last, Role::Library, &planned, logic, false);
-                self.prove(last, &mut own, &planned, logic);
+                let own = self.library(last, planned.clone(), logic, false);
                 self.aim(
                     &last.folder,
-                    claim(&planned, &own),
+                    claim_of(&planned, &own),
                     proof_of(&planned, &own),
                 );
             }
         }
         Ok(())
+    }
+
+    /// All steps of a library, and what they show unless it is only for a trial.
+    fn library(
+        &mut self,
+        it: &Crate,
+        below: Vec<Planned>,
+        logic: &Logic,
+        is_trial: bool,
+    ) -> Planned {
+        let is_same = |of: &&Library| {
+            of.is_trial == is_trial && of.below == below && of.it == *it && of.logic == *logic
+        };
+        let known = self.libraries.get(&it.folder);
+        if let Some(known) = known.and_then(|all| all.iter().find(is_same)) {
+            return known.planned.clone();
+        }
+        let mut own = self.plan(it, Role::Library, &below, logic, is_trial);
+        if !is_trial {
+            self.prove(it, &mut own, &below, logic);
+            self.aim(&it.folder, claim_of(&below, &own), proof_of(&below, &own));
+        }
+        let library = Library {
+            it: it.clone(),
+            below,
+            logic: logic.clone(),
+            is_trial,
+            planned: own.clone(),
+        };
+        let same = self.libraries.entry(it.folder.clone());
+        same.or_default().push(library);
+        own
     }
 
     /// The first steps of a crate, which those after it need.
@@ -1071,7 +1111,7 @@ impl Plan {
 
         let committed = format!("{}/{}", at(last), foreign.axioms.0);
         let script = concat!(
-            "if ! changes=$(diff <(grep -v '^    // Why: ' \"$1\") \"$2\"); then ",
+            "if ! changes=$({ test -f \"$1\" && sed '/^    \\/\\/ Why: /d' \"$1\"; } | diff - \"$2\"); then ",
             "printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, ",
             "and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi"
         );
@@ -1221,14 +1261,14 @@ impl Plan {
 
     /// Counts the instructions of one program, for each of its entries, with this Valgrind.
     pub fn count(&mut self, it: &Programs, valgrind: &str) -> StepId {
-        let entries = it.entries.to_string();
+        let entries = it.cases.len().to_string();
         let command = ["bash", "-c", bench::COUNT, "count", valgrind, &entries];
         self.measure(it, Kind::Count, words(command))
     }
 
     /// Times these programs in turns, for each of their entries.
     pub fn time(&mut self, it: &Programs) -> StepId {
-        let (programs, entries) = (it.programs.len().to_string(), it.entries.to_string());
+        let (programs, entries) = (it.programs.len().to_string(), it.cases.len().to_string());
         let mut command = words(["python3", "-Ic", bench::TIME, &programs, &entries]);
         command.extend(it.lacks.iter().map(usize::to_string));
         self.measure(it, Kind::Time, command)
@@ -1237,12 +1277,13 @@ impl Plan {
     fn measure(&mut self, it: &Programs, kind: Kind, command: Vec<String>) -> StepId {
         let programs = it.programs.iter().enumerate();
         let programs = programs.map(|(index, it)| (format!("/programs/{index}"), From::File(*it)));
-        let cases = ("/cases.txt".to_owned(), From::File(it.cases));
+        let cases = it.cases.iter().enumerate();
+        let cases = cases.map(|(entry, it)| (format!("/cases/{entry}.txt"), From::File(*it)));
         self.push(Step {
             kind,
             crate_name: it.crate_name.clone(),
             command,
-            inputs: programs.chain([cases]).collect(),
+            inputs: programs.chain(cases).collect(),
             outputs: words([MEASURED]),
             has_checkout: false,
             kept: None,
@@ -1426,9 +1467,9 @@ impl Plan {
         let mut ran = Vec::new();
         for (function, name, slice) in slices {
             let output = own.file(&name);
-            // One that makes its own calls has no cases.
-            let has_cases = wanted.calls.as_ref() != Some(function);
-            let cases = if has_cases { " /proofs/cases.txt" } else { "" };
+            // One that makes its own calls has none.
+            let own_cases = printing.cases.get(function);
+            let cases = own_cases.map_or("", |_| " /proofs/cases.txt");
             let run = format!("bash /ours/interpret.sh \"$@\"{cases} >{output}");
             let mut draft = Draft {
                 kind: Kind::Answers,
@@ -1438,11 +1479,9 @@ impl Plan {
             };
             draft.command.extend([slice.clone(), function.clone()]);
             draft.inputs.extend(script("/ours/interpret.sh"));
-            if has_cases {
-                draft
-                    .inputs
-                    .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
-            }
+            // Only its own, so that a new one for another function leaves its answers as they were.
+            let own_cases = own_cases.map(|it| ("/proofs/cases.txt".to_owned(), From::File(*it)));
+            draft.inputs.extend(own_cases);
             draft
                 .reads(Some(print), slice)
                 .reads(Some(interpret), "/proofs/interpret".to_owned());

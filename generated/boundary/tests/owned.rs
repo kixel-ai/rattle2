@@ -68,21 +68,17 @@ fn owned_cases(bytes: &[u8]) -> u64 {
 #[test]
 fn owned_values_agree_with_the_interpreter() {
     let cases = include_str!("../../../rattle/boundary/mir/cases.txt");
-    let answers = include_str!("../../../rattle/boundary/mir/owned_cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
     let mut seen = [false; 11];
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 12 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        for it in &bytes {
+    for case in record::cases(cases, "owned_cases") {
+        for it in &case.input {
             seen[usize::from(it % 11)] = true;
         }
-        assert_eq!(owned_cases(&bytes).to_string(), answer, "{case}");
+        assert_eq!(
+            owned_cases(&case.input).to_string(),
+            case.answer,
+            "{}",
+            case.line
+        );
     }
     assert_eq!(seen, [true; 11], "the cases don't reach each operation");
 

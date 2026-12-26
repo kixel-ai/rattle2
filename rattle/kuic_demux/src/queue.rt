@@ -1,0 +1,110 @@
+//! What one stack has yet to read, the oldest first.
+//!
+//! Each item costs something, so there are at most as many as the queue's capacity. All of it costs at most that, and what one source has at most an eighth of that. So whoever floods it is
+//! refused while others still get in, and it takes eight sources at once to fill it.
+//!
+//! A push and a pop each cost two SipHash-2-4 of 18 bytes and a copy of those.
+
+use crate::flows::Addr;
+use moq_dial::names::{Names, Seeds};
+use std::collections::VecDeque;
+
+#[derive(Drop)]
+pub(crate) struct Queued<T> {
+    pub source: Addr,
+    pub cost: u64,
+    pub item: T,
+}
+
+#[derive(Drop)]
+pub struct Queue<T> {
+    items: VecDeque<Queued<T>>,
+    /// What the items of each source cost.
+    sources: Names<u64>,
+    cost: u64,
+    capacity: u64,
+    ghost valid: { specs.Shared items sources cost capacity },
+}
+
+impl<T: Drop> Queue<T> {
+    pub fn new(seeds: Seeds, capacity: u64) -> Queue<T>
+        ensures { (result.items ≡ []) × (result.capacity ≡ capacity) }
+    {
+        Queue { items: VecDeque::new(), sources: Names::new(seeds), cost: 0, capacity }
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now.items) 0 }
+    {
+        self.items.is_empty()
+    }
+
+    /// What all of it costs.
+    pub fn cost(&self) -> u64
+        ensures { (result ≡ specs.cost_of self.now.items) × (result ≤ self.now.capacity) }
+        ensures share { (name : _) → specs.share name self.now.items ≤ self.now.capacity / 8 }
+    {
+        self.cost
+    }
+
+    /// How many sources it knows of, which is at most the number of its items.
+    pub fn sources(&self) -> usize
+        ensures { result ≤ length self.now.items }
+        ensures bound { length self.now.items ≤ self.now.capacity }
+    {
+        self.sources.len()
+    }
+
+    fn held(&self, source: Addr) -> u64
+        ensures { result ≡ specs.share (specs.name_of source) self.now.items }
+    {
+        match self.sources.get(&source.name()) {
+            Some(cost) => *cost,
+            None => 0,
+        }
+    }
+
+    /// Adds an item, or drops it and gives false if there is no room, the source has its share, or it costs nothing.
+    pub fn push(&mut self, source: Addr, cost: u64, item: T) -> bool
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures free { cost ≡ 0 → result ≡ false }
+        ensures pushed { result ≡ true → self.new.items ≡ self.old.items ++ [ record { source = source; cost = cost; item = item } ] }
+    {
+        let held = self.held(source);
+        if cost == 0 || cost > self.capacity - self.cost || cost > self.capacity / 8 - held {
+            return false;
+        }
+        self.cost += cost;
+        self.sources.put(source.name().to_vec(), held + cost);
+        self.items.push_back(Queued { source, cost, item });
+        true
+    }
+
+    /// Takes the oldest item.
+    pub fn pop(&mut self) -> Option<T>
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        ensures none { result ≡ None → (self.old.items ≡ []) × (self.new ≡ self.old) }
+        ensures some { (item : _) → result ≡ Some item → specs.Popped item self.old.items self.new.items }
+    {
+        let source = self.items.front()?.source;
+        let held = self.held(source);
+        let Some(Queued { source: _, cost, item }) = self.items.pop_front() else { unreachable!() };
+        self.cost -= cost;
+        let name = source.name();
+        if held == cost {
+            self.sources.take(&name);
+        } else {
+            self.sources.put(name.to_vec(), held - cost);
+        }
+        Some(item)
+    }
+
+    /// Drops all items.
+    pub fn clear(&mut self, seeds: Seeds)
+        ensures { (self.new.items ≡ []) × (self.new.capacity ≡ self.old.capacity) }
+    {
+        let capacity = self.capacity;
+        *self = Queue::new(seeds, capacity);
+    }
+}

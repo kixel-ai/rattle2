@@ -1,0 +1,58 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/h264_mc_spike` compile this same
+//! file as Rust, against the translation, so it has to mean the same in both languages.
+
+use crate::{Block, Write, chroma, chroma_pair, luma, scalar_chroma, scalar_luma};
+
+#[derive(Clone, Copy)]
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    fn all(&mut self, wrote: bool, values: &[u8]) {
+        self.add(wrote as u64);
+        for it in values.iter() {
+            self.add(*it as u64);
+        }
+    }
+}
+
+/// The first eight bytes choose the block and how it moves. The rest are the source, and what is in the destination.
+pub fn motion_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    if bytes.len() < 8 {
+        return hash.0;
+    }
+    let block = Block {
+        dst_stride: bytes[0] as usize,
+        src_stride: bytes[1] as usize,
+        at: bytes[2] as usize,
+        width: bytes[3] as usize,
+        height: bytes[4] as usize,
+    };
+    let (across, down) = (bytes[5], bytes[6]);
+    let write = if bytes[7] == 0 { Write::Put } else { Write::Average };
+    let samples = &bytes[8..];
+    let (dst, src) = samples.split_at(samples.len() / 3);
+    let mut a = dst.to_vec();
+    let wrote = luma(&mut a, src, block, across, down, write);
+    hash.all(wrote, &a);
+    let mut b = dst.to_vec();
+    let wrote = scalar_luma(&mut b, src, block, across, down, write);
+    hash.all(wrote, &b);
+    let mut c = dst.to_vec();
+    let wrote = chroma(&mut c, src, block, across, down, write);
+    hash.all(wrote, &c);
+    let mut d = dst.to_vec();
+    let wrote = scalar_chroma(&mut d, src, block, across, down, write);
+    hash.all(wrote, &d);
+    // The other plane is the same samples, from another place.
+    let (mut cb, mut cr) = (dst.to_vec(), dst.to_vec());
+    let other = if src.is_empty() { src } else { &src[1..] };
+    let wrote = chroma_pair(&mut cb, &mut cr, src, other, block, across, down, write);
+    hash.all(wrote, &cb);
+    hash.all(wrote, &cr);
+    hash.0
+}

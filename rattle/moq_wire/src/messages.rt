@@ -21,7 +21,7 @@ use moq_lite::{
 use crate::drafts::Draft;
 
 /// Which message to read. The stream it comes on says so, and not its bytes.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Kind {
     Group,
     Probe,
@@ -59,7 +59,7 @@ pub enum Kind {
 }
 
 /// A message of moq-lite.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Message {
     Group(Group),
     Probe(Probe),
@@ -98,14 +98,14 @@ pub enum Message {
 }
 
 /// A message, and how many bytes it had.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Read {
     pub message: Message,
     pub consumed: usize,
 }
 
 /// Why bytes aren't a message.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum ReadError {
     /// More bytes have to arrive first. Never for a datagram, which has all of its own.
     Short,
@@ -118,7 +118,7 @@ pub enum ReadError {
 }
 
 /// The body of a QUIC datagram.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Datagram {
     /// The subscription that it is for.
     pub subscribe: u64,
@@ -130,14 +130,14 @@ pub struct Datagram {
 }
 
 /// AUTH_ERROR: why a token was refused.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct AuthError {
     pub code: u64,
     pub reason: String,
 }
 
 /// AUTH_OK: what a token grants.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct AuthOk {
     /// The prefixes that the opener may publish to the acceptor.
     pub publish: Vec<String>,
@@ -148,14 +148,14 @@ pub struct AuthOk {
 }
 
 /// The answer to an AUTH.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum AuthReply {
     Ok(AuthOk),
     Error(AuthError),
 }
 
 /// The client's SETUP before lite-05.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Client {
     /// The numbers of the versions that the client supports, the one it prefers first.
     pub versions: Vec<u64>,
@@ -164,7 +164,7 @@ pub struct Client {
 }
 
 /// The server's SETUP before lite-05.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Server {
     /// The number of the version that the server selected.
     pub version: u64,
@@ -173,7 +173,7 @@ pub struct Server {
 }
 
 /// A forwarding node.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct NodeName {
     /// Its number, which is never 0.
     pub relay: u64,
@@ -182,7 +182,7 @@ pub struct NodeName {
 }
 
 /// Which stream of a broadcast this is. It stays the same on every route.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Identity {
     /// 1 to 256 bytes.
     pub text: String,
@@ -191,7 +191,7 @@ pub struct Identity {
 }
 
 /// SETUP, from lite-05 on.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Setup {
     /// What the sender can probe.
     pub probe: ProbeLevel,
@@ -216,7 +216,7 @@ pub struct Setup {
 }
 
 /// ANNOUNCE_REQUEST before lite-07: which broadcasts the sender wants to hear of.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct AnnounceRequest {
     pub prefix: String,
     /// Skip what passed this hop, unless it is 0. Only lite-04 and lite-05 have it.
@@ -224,7 +224,7 @@ pub struct AnnounceRequest {
 }
 
 /// ANNOUNCE_OK before lite-07.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct AnnounceOk {
     /// The sender's hop, or 0.
     pub origin: u64,
@@ -233,7 +233,7 @@ pub struct AnnounceOk {
 }
 
 /// A path as it travels: the first segments of an earlier one, and then the rest.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct PathRef {
     /// 1 for the latest announcement, 2 for the one before it, and 0 for none. Always 0 before lite-07.
     pub base: u64,
@@ -243,7 +243,7 @@ pub struct PathRef {
 }
 
 /// One session on a route: the node at its near end, and the node's number for it.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct RouteHop {
     pub node: NodeName,
     /// 0 for the first hop.
@@ -251,7 +251,7 @@ pub struct RouteHop {
 }
 
 /// A route to the node that its path begins with.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Offer {
     pub path: Vec<RouteHop>,
     pub draining: bool,
@@ -261,7 +261,7 @@ pub struct Offer {
 }
 
 /// How a node serves a broadcast.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Claim {
     pub epoch: u64,
     pub above: u64,
@@ -275,7 +275,7 @@ pub struct Claim {
 }
 
 /// A prefix that the sender wants claims for.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Interest {
     pub prefix: String,
     /// Whether it wants hidden claims too.
@@ -283,7 +283,7 @@ pub struct Interest {
 }
 
 /// What an announce stream says.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Announce {
     /// A broadcast is there, and takes the next announce id. Before lite-07.
     Active { suffix: PathRef, hops: Vec<u64>, cost: u64 },
@@ -320,7 +320,7 @@ pub enum Announce {
 }
 
 /// One end of a range.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Anchor {
     /// A frame. A range starts with it, and ends before it.
     Absolute(Position),
@@ -334,7 +334,7 @@ pub enum Anchor {
 }
 
 /// The groups that a subscriber wants.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Range {
     /// `None` for the oldest group that is young enough.
     pub start: Option<Anchor>,
@@ -346,7 +346,7 @@ pub struct Range {
 }
 
 /// SUBSCRIBE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Subscribe {
     pub id: u64,
     pub broadcast: String,
@@ -366,7 +366,7 @@ pub struct Subscribe {
 }
 
 /// The new order of a range.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Retune {
     /// Which of the subscription's ranges.
     pub id: u64,
@@ -376,7 +376,7 @@ pub struct Retune {
 }
 
 /// How a subscription's ranges change.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub enum RangeEdit {
     /// These are all. Before lite-07.
     Replace(Vec<Range>),
@@ -385,7 +385,7 @@ pub enum RangeEdit {
 }
 
 /// SUBSCRIBE_UPDATE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct SubscribeUpdate {
     /// Asks for this group or a later one.
     pub wanted_group: Option<u64>,
@@ -397,7 +397,7 @@ pub struct SubscribeUpdate {
 }
 
 /// SUBSCRIBE_OK, before lite-07.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct SubscribeOk {
     pub priority: i8,
     pub max_delay: u64,
@@ -406,7 +406,7 @@ pub struct SubscribeOk {
 }
 
 /// Groups that were too old to send.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct SubscribeOld {
     pub groups: Groups,
     /// How old they could have been.
@@ -414,7 +414,7 @@ pub struct SubscribeOld {
 }
 
 /// What a publisher answers on a subscription.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub enum SubscribeResponse {
     Ok(SubscribeOk),
     Start(SubscribeStart),
@@ -427,7 +427,7 @@ pub enum SubscribeResponse {
 }
 
 /// FETCH: one group.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Fetch {
     pub broadcast: String,
     pub track: String,
@@ -440,7 +440,7 @@ pub struct Fetch {
 }
 
 /// TRACK: asks for a track's info.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Track {
     pub broadcast: String,
     /// The stream that the subscriber expects. From lite-07 on.
@@ -451,7 +451,7 @@ pub struct Track {
 }
 
 /// When a reader asks for a new group.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Refresh {
     /// Once a group has this many times the bytes of its first frame after it.
     pub ratio: Option<u32>,
@@ -460,7 +460,7 @@ pub struct Refresh {
 }
 
 /// TRACK_INFO.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct TrackInfo {
     /// From lite-07 on.
     pub refresh: Refresh,
@@ -475,7 +475,7 @@ pub struct TrackInfo {
 }
 
 /// The properties that a track published over moq-transport has.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct TrackProperties {
     /// The draft that its publisher spoke.
     pub draft: Draft,
@@ -484,7 +484,7 @@ pub struct TrackProperties {
 }
 
 /// TRACKS: asks which tracks a broadcast has.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Tracks {
     pub broadcast: String,
     /// The stream that the subscriber expects.
@@ -494,21 +494,21 @@ pub struct Tracks {
 }
 
 /// What a listed track sends.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Hash, Debug)]
 pub enum TrackKind {
     Groups,
     Datagrams,
 }
 
 /// A listed track's info, as its own stream would have it.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Listed {
     Groups(TrackInfo),
     Datagrams(DatagramsInfo),
 }
 
 /// How a broadcast's list of tracks changes.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub enum TracksEvent {
     Added { name: String, info: Listed },
     /// It isn't listed any more, but didn't finish.
@@ -522,7 +522,7 @@ pub enum TracksEvent {
 }
 
 /// DATAGRAMS: subscribes to a track of datagrams.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Datagrams {
     /// The number that its datagrams have.
     pub id: u64,
@@ -536,7 +536,7 @@ pub struct Datagrams {
 }
 
 /// DATAGRAMS_INFO.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct DatagramsInfo {
     /// Breaks a tie between tracks.
     pub priority: i8,
@@ -545,7 +545,7 @@ pub struct DatagramsInfo {
 }
 
 /// What a publisher answers on a subscription to a track of datagrams.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum DatagramsResponse {
     Info(DatagramsInfo),
     /// The relays that the track comes through, the sender last. Only over a Kixel link.

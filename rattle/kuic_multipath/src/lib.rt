@@ -1,0 +1,27 @@
+//! What a connection does with several paths once both ends allow them (RFC 10069): opens them, moves its data between them, and abandons
+//! them.
+//!
+//! It follows `kuic::connection::multipath`. [`kuic_core::Core`] has the paths, of which one at a time is in use. Every call here leaves that
+//! as it was, unless it says otherwise.
+//!
+//! - [`many`] is what the connection keeps besides its paths.
+//! - [`open`] is how a path starts.
+//! - [`close`] is how it ends.
+//! - [`carry`] is which path has the data.
+//! - [`time`] is what comes due.
+//! - [`hear`] is what the peer's frames and packets do.
+//! - [`every`] is what happens on each path alike.
+
+#![never_panics]
+#![total]
+
+pub mod carry;
+pub mod close;
+pub mod every;
+pub mod hear;
+pub mod many;
+pub mod open;
+pub mod time;
+
+pub use many::{Env, Many};
+pub use open::{Open, OpenError};

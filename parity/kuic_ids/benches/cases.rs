@@ -9,11 +9,11 @@ use parity_kuic_ids::harness::Script;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/kuic_ids/moq.txt");
+    let recorded = include_str!("../../../rattle/kuic_ids/mir/cases.txt");
     let pair = |it: &Script| {
         cases::pair(
             &format!("kuic_ids/{}", it.name),
-            cases::of_all(recorded),
+            cases::of(recorded, it.name),
             it.kuic,
             it.port,
         )

@@ -40,6 +40,7 @@ fn found(package: &str, metadata: &str) -> Result<String, String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn a_package_has_the_crate_of_its_name_or_the_one_it_names() {
     assert_eq!(found("plain", "").unwrap(), "rattle/plain");
     let inner = "[package.metadata]\nrattle = \"outer/inner\"\n";
@@ -47,6 +48,7 @@ fn a_package_has_the_crate_of_its_name_or_the_one_it_names() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn a_crate_of_another_package_is_refused() {
     for (package, metadata, why) in [
         ("outer", "", "has no [rs]"),

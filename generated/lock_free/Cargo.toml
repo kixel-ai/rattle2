@@ -15,5 +15,8 @@ mir2rs = { workspace = true }
 [target.'cfg(all(any(target_os = "linux", target_os = "macos"), target_pointer_width = "64"))'.dev-dependencies]
 loom = "0.7"
 
+[dev-dependencies]
+record = { workspace = true }
+
 [lints]
 workspace = true

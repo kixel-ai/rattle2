@@ -1,0 +1,165 @@
+-- What motion compensation computes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleIntegers.Integer use floor_div, ltb_ℤ, magnitude, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from Rattle.h264_mc_spike.types use Average, Block, Put, Write
+from native.Bool use eqb, ltb
+from native.List use get_or, length, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The six rows and columns of taps for this many samples side by side.
+abbrev pub Inside : (width : ℕ) (src : List ℕ) (at stride : ℕ) → Type 0
+Inside width src at stride = at + 5 * stride + width + 5 ≤ length src
+
+-- Both slices have this many rows of a block, with this many more rows and columns of the source.
+abbrev pub Fits : (width more : ℕ) (dst src : List ℕ) (dst_stride src_stride to from rows : ℕ) → Type 0
+Fits width more dst src dst_stride src_stride to from rows =
+    (rows ≤ 16) × (width ≤ dst_stride) × (dst_stride < 2 ^ 31) × (src_stride < 2 ^ 31)
+    × (to + (rows - 1) * dst_stride + width ≤ length dst)
+    × (from + (rows + more - 1) * src_stride + width + more ≤ length src)
+
+-- The blocks that luma takes, and those that chroma does.
+abbrev pub TakesLuma : (dst src : List ℕ) (block : Block) (across down : ℕ) → Type 0
+TakesLuma dst src block across down =
+    (across < 4) × (down < 4) × (block.width ≡ 4 ⊎ block.width ≡ 8 ⊎ block.width ≡ 16) × (0 < block.height)
+    × Fits block.width 6 dst src block.dst_stride block.src_stride 0 block.at block.height
+
+abbrev pub TakesChroma : (dst src : List ℕ) (block : Block) (across down : ℕ) → Type 0
+TakesChroma dst src block across down =
+    (across < 8) × (down < 8) × (block.width ≡ 2 ⊎ block.width ≡ 4 ⊎ block.width ≡ 8) × (0 < block.height)
+    × Fits block.width 1 dst src block.dst_stride block.src_stride 0 block.at block.height
+
+abbrev pub IsStep : (stride step : ℕ) → Type 0
+IsStep stride step = (step ≤ 1) ⊎ (step ≡ stride)
+
+-- ---- The standard's equations. A sample's `at` is where its footprint starts: two rows above it and two columns to the
+-- left for luma, and the integer sample itself for chroma.
+
+abbrev pub sample : (src : List ℕ) (at : ℕ) → ℤ
+sample src at = pos (get_or src at 0)
+
+-- (8-241), and each like it.
+abbrev pub taps : (a b c d e f : ℤ) → ℤ
+taps a b c d e f = a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d -ℤ pos 5 *ℤ e +ℤ f
+
+-- That of six samples, `step` apart.
+abbrev pub tapped : (src : List ℕ) (at step : ℕ) → ℤ
+tapped src at step =
+    taps (sample src at) (sample src (at + step)) (sample src (at + 2 * step)) (sample src (at + 3 * step))
+      (sample src (at + 4 * step)) (sample src (at + 5 * step))
+
+-- `Clip1Y`.
+abbrev pub clip : ℤ → ℕ
+clip v = cond (ltb_ℤ v (pos 0)) 0 (cond (ltb_ℤ (pos 255) v) 255 (magnitude v))
+
+-- (8-243) and (8-244).
+abbrev pub half : ℤ → ℕ
+half sum = clip (floor_div (sum +ℤ pos 16) 32)
+
+-- (8-247).
+abbrev pub half_of_halves : ℤ → ℕ
+half_of_halves sum = clip (floor_div (sum +ℤ pos 512) 1024)
+
+-- G, b, h and j of figure 8-4. They are shut, so that a tactic takes each as one number.
+unfoldable pub whole : (src : List ℕ) (stride at : ℕ) → ℕ
+whole src stride at = get_or src (at + 2 * stride + 2) 0
+
+unfoldable pub across : (src : List ℕ) (stride at : ℕ) → ℕ
+across src stride at = half (tapped src (at + 2 * stride) 1)
+
+unfoldable pub down : (src : List ℕ) (stride at : ℕ) → ℕ
+down src stride at = half (tapped src (at + 2) stride)
+
+unfoldable pub center : (src : List ℕ) (stride at : ℕ) → ℕ
+center src stride at =
+    half_of_halves (taps (tapped src at 1) (tapped src (at + stride) 1) (tapped src (at + 2 * stride) 1)
+      (tapped src (at + 3 * stride) 1) (tapped src (at + 4 * stride) 1) (tapped src (at + 5 * stride) 1))
+
+-- (8-250), and each like it.
+abbrev pub mean : (a b : ℕ) → ℕ
+mean a b = (a + b + 1) / 2
+
+abbrev pub among : (n first second third fourth : ℕ) → ℕ
+among n first second third fourth = cond (eqb n 0) first (cond (eqb n 1) second (cond (eqb n 2) third fourth))
+
+-- Table 8-12, by the quarters of a sample across and down.
+abbrev pub quarter : (x y : ℕ) (src : List ℕ) (stride at : ℕ) → ℕ
+quarter x y src stride at =
+    let g = whole src stride in
+    let b = across src stride in
+    let h = down src stride in
+    let j = center src stride at in
+    let below = at + stride in
+    among y
+      (among x (g at) (mean (g at) (b at)) (b at) (mean (g (at + 1)) (b at)))
+      (among x (mean (g at) (h at)) (mean (b at) (h at)) (mean (b at) j) (mean (b at) (h (at + 1))))
+      (among x (h at) (mean (h at) j) j (mean (h (at + 1)) j))
+      (among x (mean (g below) (h at)) (mean (b below) (h at)) (mean (b below) j) (mean (b below) (h (at + 1))))
+
+-- (8-266).
+abbrev pub eighth : (x y : ℕ) (src : List ℕ) (stride at : ℕ) → ℕ
+eighth x y src stride at =
+    ((8 - x) * (8 - y) * get_or src at 0 + x * (8 - y) * get_or src (at + 1) 0 + (8 - x) * y * get_or src (at + stride) 0
+      + x * y * get_or src (at + stride + 1) 0 + 32) / 64
+
+-- (8-266) along one axis, where the other fraction is 0.
+abbrev pub along : (part next : ℕ) (src : List ℕ) (at : ℕ) → ℕ
+along part next src at = ((8 - part) * get_or src at 0 + part * get_or src (at + next) 0 + 4) / 8
+
+-- ---- Blocks
+
+-- What becomes of a sample that has this one where it goes.
+abbrev pub written : (average : Bool) (new old : ℕ) → ℕ
+written average new old = cond average (mean new old) new
+
+abbrev pub averages : Write → Bool
+averages Put = false
+averages Average = true
+
+-- `dst` with this many samples of a row from `to` on.
+abbrev pub filled : (average : Bool) (value : ℕ → ℕ) (count : ℕ) (dst : List ℕ) (to from : ℕ) → List ℕ
+filled average value zero dst to from = dst
+filled average value (suc count) dst to from =
+    filled average value count (set dst to (written average (value from) (get_or dst to 0))) (to + 1) (from + 1)
+
+-- `dst` with this many rows of them.
+abbrev pub painted : (average : Bool) (value : ℕ → ℕ) (width dst_stride src_stride rows : ℕ) (dst : List ℕ) (to from : ℕ) → List ℕ
+painted average value width dst_stride src_stride zero dst to from = dst
+painted average value width dst_stride src_stride (suc rows) dst to from =
+    painted average value width dst_stride src_stride rows (filled average value width dst to from) (to + dst_stride) (from + src_stride)
+
+-- ---- Lanes
+
+-- `value` at 0, 1 and so on.
+abbrev pub lanes : {A : Type 0} (count : ℕ) (value : ℕ → A) → List A
+lanes zero value = []
+lanes (suc count) value = value 0 ∷ lanes count (λ i. value (suc i))
+
+-- Of two planes side by side, this many samples of each, the one that a lane is of, and where in its row.
+abbrev pub plane : {A : Type 0} (width : ℕ) (cb cr : A) (i : ℕ) → A
+plane width cb cr i = cond (ltb i width) cb cr
+
+abbrev pub column : (width i : ℕ) → ℕ
+column width i = cond (ltb i width) i (i - width)
+
+-- The five rows that a filter has above the next one.
+abbrev pub IsAbove : {A : Type 0} (width : ℕ) (row : ℕ → ℕ → A) (a b c d e : List A) → Type 0
+IsAbove width row a b c d e =
+    (a ≡ lanes width (row 0)) × (b ≡ lanes width (row 1)) × (c ≡ lanes width (row 2)) × (d ≡ lanes width (row 3))
+    × (e ≡ lanes width (row 4))
+
+abbrev pub IsByte : ℤ → Type 0
+IsByte v = (pos 0 ≤ℤ v) × (v ≤ℤ pos 255)
+
+-- What six taps of samples can add up to.
+abbrev pub IsSum : ℤ → Type 0
+IsSum v = (negsuc 2549 ≤ℤ v) × (v ≤ℤ pos 10710)
+
+-- The lanes of six vectors, all of which are like that.
+abbrev pub AreSix : (Is : ℤ → Type 0) (width : ℕ) (p q r s t u : ℕ → ℤ) (a b c d e f : List ℤ) → Type 0
+AreSix Is width p q r s t u a b c d e f =
+    ((i : ℕ) → Is (p i) × Is (q i) × Is (r i) × Is (s i) × Is (t i) × Is (u i))
+    × (a ≡ lanes width p) × (b ≡ lanes width q) × (c ≡ lanes width r) × (d ≡ lanes width s) × (e ≡ lanes width t) × (f ≡ lanes width u)

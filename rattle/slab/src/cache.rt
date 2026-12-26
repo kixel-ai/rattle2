@@ -25,14 +25,14 @@ const SPARE_SLABS: u32 = 16;
 const SETTLE_BYTES: u64 = 256 * 1024;
 
 /// A track, until it is closed. No later track has the same one.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TrackId {
     slot: u32,
     serial: u64,
 }
 
 /// The chunks of one frame, by their numbers in the group.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Frame {
     first: u32,
     end: u32,

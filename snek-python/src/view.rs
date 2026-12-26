@@ -98,7 +98,7 @@ where
 pub unsafe extern "C" fn len_mut<H: Handle>(object: Obj) -> ffi::Py_ssize_t {
     // SAFETY: as above.
     let items = unsafe {
-        let items = LentMut::<u8>::slice(held(object), "__len__");
+        let items = LentMut::<u8>::slice(held(object, &H::classes().changing), "__len__");
         checked::<H, _>("__len__", items)
     };
     items.map_or(-1, |it| it.len().cast_signed())
@@ -116,7 +116,7 @@ where
 /// `write`, of a `BytesMut`: a `memoryview` that Python can write to.
 pub unsafe extern "C" fn write<H: Handle>(object: Obj, _: Obj) -> Obj {
     // SAFETY: as above.
-    called(|| unsafe { export::<H, u8>(object, held(object), true) })
+    called(|| unsafe { export::<H, u8>(object, held(object, &H::classes().changing), true) })
 }
 
 /// `copy` of bytes.
@@ -242,7 +242,7 @@ unsafe fn export<H: Handle, T: Number>(object: Obj, borrow: Ref, is_mut: bool) -
             lender: keeper(object),
         };
         let made = Owned::new(ffi::PyType_GenericAlloc(EXPORTER.get(), 0))?;
-        data::<Exporter>(made.get()).write(exporter);
+        data::<Exporter>(made.get(), &EXPORTER).write(exporter);
         Owned::new(ffi::PyMemoryView_FromObject(made.get()))
     }
 }
@@ -251,7 +251,7 @@ unsafe extern "C" fn get_buffer(object: Obj, out: *mut ffi::Py_buffer, flags: c_
     // SAFETY: CPython calls this attached, for an instance. The buffer that it fills keeps a reference to that, so what it points to
     // stays. The items are numbers, with no gap.
     unsafe {
-        let it = data::<Exporter>(object);
+        let it = data::<Exporter>(object, &EXPORTER);
         let (items, len) = ((*it).items.cast_mut(), (*it).len * (*it).size);
         let is_readonly = c_int::from(!(*it).is_mut);
         if ffi::PyBuffer_FillInfo(out, object, items, len, is_readonly, flags) != 0 {
@@ -276,7 +276,7 @@ unsafe extern "C" fn drop_exporter(object: Obj) {
     // SAFETY: CPython calls this attached, once, as nothing else has the instance, and `export` filled each. The borrow is never the
     // last thing that keeps a value, as its lender is there too, whose own dealloc detaches to drop one.
     unsafe {
-        drop(data::<Exporter>(object).read());
+        drop(data::<Exporter>(object, &EXPORTER).read());
         release(object);
     }
 }
@@ -325,7 +325,8 @@ unsafe fn frozen(object: Obj, format: &CStr) -> Made<Option<(*const [u8], Owned)
         let of = of?;
         // A subclass of `bytes` may have a buffer of other memory.
         let is_frozen = ffi::PyBytes_CheckExact(of.get()) != 0
-            || (ffi::Py_TYPE(of.get()) == EXPORTER.get() && !(*data::<Exporter>(of.get())).is_mut);
+            || (ffi::Py_TYPE(of.get()) == EXPORTER.get()
+                && !(*data::<Exporter>(of.get(), &EXPORTER)).is_mut);
         Ok((is_right && is_frozen).then_some((bytes, of)))
     }
 }

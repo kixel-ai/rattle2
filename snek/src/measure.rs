@@ -1,13 +1,15 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
 use crate::repo::Tree;
-use crate::store::Store;
+use crate::store::{Store, Trust};
 use crate::{Host, drive, rs};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
 use snek::Digest;
+use snek::answers;
 use snek::bench::{self, Cost, Measured, Programs};
+use snek::cases;
 use snek::manifest::name_of;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
 use snek::session::{Found, Outputs, Policy, Session, State};
@@ -106,7 +108,8 @@ pub struct Report {
 struct Program {
     folder: String,
     entries: Vec<String>,
-    cases: Digest,
+    /// The inputs of each.
+    cases: Vec<Digest>,
     /// What the driver prints for each entry, from the interpreter's answers.
     totals: Vec<u64>,
     /// How Rattle built it here.
@@ -187,27 +190,27 @@ fn entry(folder: &str) -> String {
 }
 
 fn program(host: &Host, folder: &str, native: Digest) -> Result<Program> {
-    let mir = host.repo.root.join("rattle").join(folder).join("mir");
-    let read = |file: &str| {
-        let path = mir.join(file);
-        fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))
-    };
     let rs = host.manifest.rs(folder).context("it is a program")?;
-    let cases = read("cases.txt")?;
-    let mut totals = Vec::new();
+    let recorded = host.repo.cases(folder)?;
+    let (mut cases, mut totals) = (Vec::new(), Vec::new());
     for path in &rs.interpreted {
-        let file = format!("{}.txt", name_of(&path.replace("::", "/")));
-        let answers = read(&file)?;
-        ensure!(
-            answers.lines().count() == cases.lines().count(),
-            "rattle/{folder}/mir/{file} hasn't an answer for each input"
+        let function = answers::short(path);
+        let own = recorded.iter().filter(|it| it.function == function);
+        let answers: Option<Vec<_>> = own.map(|it| it.answer.clone()).collect();
+        let answers = answers.filter(|it| !it.is_empty());
+        let answers = answers.with_context(|| {
+            format!("rattle/{folder} hasn't an answer for each input of {function}")
+        })?;
+        totals.push(bench::total(&answers.join("\n"))?);
+        cases.push(
+            host.store
+                .add_bytes(cases::inputs(&recorded, function).as_bytes())?,
         );
-        totals.push(bench::total(&answers)?);
     }
     Ok(Program {
         folder: folder.to_owned(),
         entries: rs.interpreted.clone(),
-        cases: host.store.add_bytes(cases.as_bytes())?,
+        cases,
         totals,
         native,
         other: None,
@@ -389,7 +392,7 @@ fn compile(store: &Store, rustc: &str, mir: Digest, entry: &str) -> Result<Diges
     let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
     let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
     let key = Digest::of_parts(key.map(str::as_bytes));
-    if let Found::Whole(it) = store.look(key)
+    if let Found::Whole(it) = store.look(key, Trust::Bytes)
         && let Some(digest) = it.get(PROGRAM)
     {
         return Ok(*digest);
@@ -424,8 +427,7 @@ fn measure(
         let of = |programs| Programs {
             crate_name: name_of(&it.folder).to_owned(),
             programs,
-            cases: it.cases,
-            entries: it.entries.len(),
+            cases: it.cases.clone(),
             lacks: it.other.iter().flat_map(Other::lacks).collect(),
         };
         let builds = own.into_iter().chain(other);

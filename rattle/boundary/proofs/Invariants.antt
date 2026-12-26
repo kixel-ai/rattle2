@@ -1,13 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.boundary.crate.given use aliases-halvings-given, levels-given
+from Rattle.boundary.crate.given use aliases-halvings-given, cases-levels-given
 from RattleGenerated.Prelude use ⊤, ◌<◌
 from std.Option use some
 
 -- The order in which `levels` takes its locks: from the higher level to the lower.
-abbrev pub levels {𝓁} : levels-given {𝓁, _}
-levels = record {
+abbrev pub cases-levels {𝓁} : cases-levels-given {𝓁, _}
+cases-levels = record {
   with_level-outer-ghosts = record { level = some 2 };
   with_level-inner-ghosts = record { level = some 1 };
   loop-byte = λ _. ⊤;

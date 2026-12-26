@@ -214,19 +214,10 @@ fn values_cases(bytes: &[u8], seen: &mut [bool; 13]) -> u64 {
 #[test]
 fn values_agree_with_the_interpreter() {
     let cases = include_str!("../../../rattle/boundary/mir/cases.txt");
-    let answers = include_str!("../../../rattle/boundary/mir/values_cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
     let mut seen = [false; 13];
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 12 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let found = values_cases(&bytes, &mut seen);
-        assert_eq!(found.to_string(), answer, "{case}");
+    for case in record::cases(cases, "values_cases") {
+        let found = values_cases(&case.input, &mut seen);
+        assert_eq!(found.to_string(), case.answer, "{}", case.line);
     }
     assert_eq!(seen, [true; 13], "the cases don't reach each operation");
 }
@@ -265,6 +256,30 @@ fn a_borrowed_value_keeps_its_blocks() {
     let (name, body) = (it.name.as_ptr(), it.body.as_ptr());
     let parts = it.into_parts();
     assert_eq!((parts.0.as_ptr(), parts.1.as_ptr()), (name, body));
+}
+
+/// For the call, MIR has a value of its own that shares each block with Rust's. Miri sees whether that ends what else reads them.
+#[test]
+fn a_borrowed_value_can_have_other_readers() {
+    let mut it = message();
+    let levels = Kind::Levels {
+        levels: vec![5, 6],
+        pair: (1, true),
+    };
+    for kind in [levels, Kind::Tagged("tag".into()), Kind::Plain] {
+        it.kind = kind;
+        let (whole, name, body, sample) = (&it, it.name.as_str(), &it.body[..], &it.samples[0]);
+        let inner = match &it.kind {
+            Kind::Levels { levels, .. } => levels.last().copied(),
+            Kind::Tagged(tag) => tag.chars().last().map(u32::from),
+            Kind::Plain => None,
+        };
+        let number = whole.number();
+        assert_eq!((name, body), ("né", &b"rattle"[..]));
+        assert_eq!(*sample, Sample::new(7, -1));
+        assert_eq!(whole.number(), number);
+        assert_eq!(inner.is_none(), it.kind == Kind::Plain);
+    }
 }
 
 #[test]

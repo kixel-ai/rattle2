@@ -8,7 +8,7 @@
 exports = ["local::next"]
 
 ["mir2llvm/tests/small.mir"]
-exports = ["small::exclusive", "small::steps"]
+exports = ["small::exclusive", "small::steps", "small::through"]
 
 ["mir2llvm/tests/wide.mir"]
 exports = ["wide::floats", "wide::signed", "wide::unsigned"]
@@ -16,9 +16,9 @@ exports = ["wide::floats", "wide::signed", "wide::unsigned"]
 ["rattle/boundary"]
 untranslated = [
   "boundary::aliases::asked",
-  "boundary::count_if",
-  "boundary::remaining",
-  "boundary::remaining_cases",
+  "boundary::cases::count_if",
+  "boundary::cases::remaining",
+  "boundary::cases::remaining_cases",
   "boundary::values::chosen",
   "boundary::values::coded",
   "boundary::values::piped",

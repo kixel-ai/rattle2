@@ -219,6 +219,34 @@ pub fn files(port: fn(&[u8]) -> Vec<u8>, real: fn(&[u8]) -> Vec<u8>) {
     );
 }
 
+/// A script and a segment with stray bytes after an Opus track's mapping family 0, which has no table, but which would be one
+/// (https://github.com/kixel-ai/rattle2/issues/351). `rattle/moq_mux_fmp4/cases.py` has the interpreter read it too.
+const PINNED: &str = include_str!("../pinned/pass-opus-family-0-table.hex");
+
+/// What random inputs hardly reach: moq-mux fails on this one, so the port has to refuse it.
+pub fn pinned(port: fn(&[u8]) -> Vec<u8>, real: fn(&[u8]) -> Vec<u8>) {
+    let input: Vec<u8> = PINNED
+        .trim_end()
+        .as_bytes()
+        .chunks(2)
+        .map(|it| u8::from_str_radix(str::from_utf8(it).expect("ASCII"), 16).expect("hex"))
+        .collect();
+    let answer = real(&input);
+    // Its error 21, alone and by a `Muxer`, and then the one for two tracks.
+    assert!(
+        answer.ends_with(&[21, 21, 255]),
+        "moq-mux takes it: {}",
+        crate::hex(&answer)
+    );
+    let answer = port(&input);
+    assert!(
+        is_refused("pass", &answer),
+        "the port takes it: {}",
+        crate::hex(&answer)
+    );
+    println!("pass of a pinned segment: both refuse it");
+}
+
 /// Whether the port says that moq-mux wouldn't publish this segment. Then it matters not what moq-mux makes of it.
 pub fn is_refused(name: &str, answer: &[u8]) -> bool {
     name == "pass" && answer == [70]

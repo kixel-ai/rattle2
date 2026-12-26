@@ -74,7 +74,33 @@ impl FrameStats {
                 self.handshake_done = self.handshake_done.saturating_add(1);
                 return;
             }
-            // Those of multipath are counted elsewhere, so that a connection with one path has no counters for them.
+            // Those of multipath are in [`PathFrameStats`], so that a connection with one path has no counters for them.
+            _ => return,
+        };
+        *counter = counter.saturating_add(1);
+    }
+}
+
+/// How many frames were sent or received that only a connection with several paths has (RFC 10069).
+#[derive(Copy, Clone, Debug)]
+pub struct PathFrameStats {
+    pub path_abandon: u64,
+    pub path_status: u64,
+    pub max_path_id: u64,
+    pub paths_blocked: u64,
+    pub path_cids_blocked: u64,
+}
+
+impl PathFrameStats {
+    pub const ZERO: PathFrameStats = PathFrameStats { path_abandon: 0, path_status: 0, max_path_id: 0, paths_blocked: 0, path_cids_blocked: 0 };
+
+    pub fn record(&mut self, frame: &Frame<'_>) {
+        let counter = match frame {
+            Frame::PathAbandon(_) => &mut self.path_abandon,
+            Frame::PathStatus { .. } => &mut self.path_status,
+            Frame::MaxPathId(_) => &mut self.max_path_id,
+            Frame::PathsBlocked(_) => &mut self.paths_blocked,
+            Frame::PathCidsBlocked { .. } => &mut self.path_cids_blocked,
             _ => return,
         };
         *counter = counter.saturating_add(1);

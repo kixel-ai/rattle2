@@ -24,10 +24,6 @@ Not in scope: `async` in Swift, and Dart or C# (dropped unless requested).
 - Decided 2026-12-23: ✅ ship Swift and Go only, dropping Dart and C# unless requested (rejected: restoring Dart and C# from rust2 history).
 - Decided 2026-12-24: ✅ land Go and Swift in parts, Go first, as the advisor ruled in [its PR](https://github.com/kixel-ai/rattle2/pull/210).
 
-## Required
-
-- [The C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - Swift imports them. Go itself landed before it
-
 ## Hosts
 
 - linux - from committed or fetched MIR, so `azure-arm`, `fedora` or `desktop`

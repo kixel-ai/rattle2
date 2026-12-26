@@ -6,46 +6,11 @@ mod original;
 
 const CASES: &str = include_str!("../../../rattle/rangemap/mir/cases.txt");
 
-fn bytes(case: &str) -> Vec<u8> {
-    (0..case.len() / 2)
-        .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-        .collect()
-}
-
-fn agrees(function: fn(&[u8]) -> u64, answers: &str) {
-    assert_eq!(CASES.lines().count(), 203);
-    assert_eq!(answers.lines().count(), 203);
-    for (case, answer) in CASES.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 24 {
-            continue;
-        }
-        assert_eq!(function(&bytes(case)).to_string(), answer, "{case}");
-    }
-}
-
-#[test]
-fn rangemap_cases() {
-    agrees(
-        rangemap::rangemap_cases,
-        include_str!("../../../rattle/rangemap/mir/rangemap_cases.txt"),
-    );
-}
-
-#[test]
-fn before_mut_cases() {
-    agrees(
-        rangemap::before_mut_cases,
-        include_str!("../../../rattle/rangemap/mir/before_mut_cases.txt"),
-    );
-}
+record::agree! { CASES, rangemap: rangemap_cases before_mut_cases }
 
 #[test]
 fn upstream_agrees() {
-    agrees(
-        original::cases,
-        include_str!("../../../rattle/rangemap/mir/rangemap_cases.txt"),
-    );
+    record::replay(CASES, "rangemap_cases", original::cases);
 }
 
 /// More, and longer, than the interpreter has time for.

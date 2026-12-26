@@ -99,7 +99,7 @@ pub fn printing() -> Printing {
             interpreted: list("a::f_cases"),
             calls: None,
         },
-        cases: file("cases"),
+        cases: [("a::f_cases".to_owned(), file("cases"))].into(),
     }
 }
 

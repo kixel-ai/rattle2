@@ -8,8 +8,8 @@ import random
 random.seed(1)
 
 
-def show(strides, qp, skip_dc, src, pred):
-    print((bytes([*strides, qp | skip_dc << 7]) + bytes(src) + bytes(pred)).hex())
+def show(strides, qp, skip_dc, src, pred, *keep):
+    print((bytes([*strides, qp | skip_dc << 7]) + bytes(src) + bytes(pred)).hex(), *keep)
 
 
 def block(kind):
@@ -28,21 +28,21 @@ for row in CORE:
     for column in CORE:
         signs = [a * b > 0 for a in row for b in column]
         qp = random.randrange(52)
-        show((4, 4), qp, False, [255 * it for it in signs], [255 * (not it) for it in signs])
+        show((4, 4), qp, False, [255 * it for it in signs], [255 * (not it) for it in signs], "keep")
 
 # Every QP, with and without the first coefficient, and each kind of block.
 for qp in range(52):
     for skip_dc in (False, True):
         show((4, 4), qp, skip_dc, block(random.randrange(3)), block(random.randrange(3)))
 # No such QP.
-show((4, 4), 52, False, block(0), block(0))
-show((4, 4), 63, True, block(0), block(0))
+show((4, 4), 52, False, block(0), block(0), "keep")
+show((4, 4), 63, True, block(0), block(0), "keep")
 
 # Rows further apart, or on top of each other, and slices that end just at or before their last row.
 for strides in [(0, 0), (1, 3), (5, 4), (4, 5), (7, 7), (16, 16), (255, 1)]:
     for spare in (-1, 0, 1):
         length = max(3 * max(strides) + 4 + spare, 0)
-        show(strides, random.randrange(52), random.random() < 0.5, random.randbytes(length), random.randbytes(length))
+        show(strides, random.randrange(52), random.random() < 0.5, random.randbytes(length), random.randbytes(length), "keep")
 for length in range(6):
     show((0, 0), 20, False, random.randbytes(length), random.randbytes(length))
 
@@ -70,6 +70,6 @@ for qp in (0, 20, 51):
 for last, strides in [(3, (0, 0)), (3, (16, 19)), (3, (23, 5)), (15, (16, 17)), (15, (3, 0)), (15, (18, 16))]:
     for spare in (-1, 0):
         length = last * max(strides) + 16 + spare
-        show(strides, random.randrange(52), random.random() < 0.5, random.randbytes(length), random.randbytes(length))
+        show(strides, random.randrange(52), random.random() < 0.5, random.randbytes(length), random.randbytes(length), "keep")
 print()
 print("0404")

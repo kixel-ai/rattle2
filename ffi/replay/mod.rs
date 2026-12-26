@@ -33,32 +33,17 @@ pub fn answer(script: &str, input: &[u8]) -> Vec<u8> {
     }
 }
 
-pub fn unhex(text: &str) -> Vec<u8> {
-    let pairs = text.as_bytes().chunks(2);
-    pairs
-        .map(|it| std::str::from_utf8(it).expect("ASCII"))
-        .map(|it| u8::from_str_radix(it, 16).expect("hexadecimal"))
-        .collect()
-}
-
-/// Runs each recorded input, and says how many there were. Miri runs some.
-pub fn recorded() -> usize {
-    let files = [
-        [include_str!("../../rattle/moq_auth/moq.txt")],
-        [include_str!("../../rattle/moq_mux_core/moq.txt")],
-    ];
-    let list = include_str!("../tests/miri/real_crates_agree.txt");
-    let lines = chosen::lines(list, &files, chosen::of_script);
-    for [line] in &lines {
-        let parts: Vec<_> = line.split(' ').collect();
-        let [script, input, hash] = parts[..] else {
-            panic!("{line} hasn't three parts");
-        };
-        let answer = answer(script, &unhex(input));
-        let answer = answer.iter().fold(1_u64, |hash, it| {
-            hash.wrapping_mul(31).wrapping_add((*it).into())
+/// Runs the recorded inputs of each script. Miri runs some.
+pub fn recorded() {
+    let auth = include_str!("../../rattle/moq_auth/mir/cases.txt");
+    let mux = include_str!("../../rattle/moq_mux_core/mir/cases.txt");
+    let scripts = ["claims", "text", "grant", "wire", "lease"].map(|it| (auth, it));
+    let more = ["annexb", "av1", "fmp4", "times"].map(|it| (mux, it));
+    for (cases, script) in scripts.into_iter().chain(more) {
+        record::replay(cases, &format!("{script}_cases"), |input| {
+            answer(script, input).iter().fold(1, |hash, it| {
+                hash.wrapping_mul(31).wrapping_add((*it).into())
+            })
         });
-        assert_eq!(answer.to_string(), hash, "{line}");
     }
-    lines.len()
 }

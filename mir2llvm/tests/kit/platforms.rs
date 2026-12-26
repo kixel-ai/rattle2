@@ -368,25 +368,24 @@ impl Programs {
         let options = self.options(level);
         let text = own.translate(&recorded, &options)?;
         let module = tools::save(self.work.join(format!("{}.ll", subject.name)), &text)?;
-        let mir = own.folder.join("mir");
+        let path = own.folder.join("mir/cases.txt");
+        let cases = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
         let mut text = include_str!("../programs/cases.c").to_string();
         let mut main = String::new();
-        let embedded = |name: &str, file: &str| {
-            let path = mir.join(file);
-            format!(
-                "static const char {name}[] = {{\n#embed \"{}\" suffix(,)\n0}};\n",
-                path.display()
-            )
-        };
-        text += &embedded("inputs", "cases.txt");
         for path in &recorded {
             let (symbol, name) = (mir2llvm::symbol(path), super::end(path));
-            text += &embedded(&format!("answers_{name}"), &format!("{name}.txt"));
-            let _ = writeln!(text, "uint64_t {symbol}(const struct bytes *);");
+            let own = cases
+                .lines()
+                .filter_map(|it| it.strip_prefix(name)?.strip_prefix(' '));
+            let own = own.fold(String::new(), |all, it| all + it + "\n");
+            let own = tools::save(self.work.join(format!("{}-{name}.txt", subject.name)), &own)?;
             let _ = writeln!(
-                main,
-                "  compare(\"{path}\", {symbol}, inputs, answers_{name});"
+                text,
+                "static const char cases_{name}[] = {{\n#embed \"{}\" suffix(,)\n0}};",
+                own.display()
             );
+            let _ = writeln!(text, "uint64_t {symbol}(const struct bytes *);");
+            let _ = writeln!(main, "  compare(\"{path}\", {symbol}, cases_{name});");
         }
         let _ = writeln!(
             text,
@@ -552,7 +551,7 @@ pub fn shipped(
     };
     let mut modules = vec![
         library::module(&own, &foreign.binding, options)?,
-        super::translate(include_str!("../wide.mir"), &request, options)?,
+        super::module(include_str!("../wide.mir"), &request, options)?,
     ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
@@ -563,7 +562,7 @@ pub fn shipped(
             ..Request::default()
         };
         let text = include_str!("../local.mir");
-        modules.push(super::translate(text, &request, options)?);
+        modules.push(super::module(text, &request, options)?);
         exports.insert("local_next".into());
     }
     let library = Library {

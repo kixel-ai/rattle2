@@ -6,6 +6,7 @@ use moq_coding::StreamError;
 use session_tracks::wire::Limit;
 use track_demand::demand;
 use track_engine::engine::Engine;
+use track_parts::holes::Hole;
 
 /// How many keys without a word one step goes through.
 const STEPS: u32 = 64;
@@ -59,7 +60,33 @@ impl Publication {
             steps -= 1;
             // Most gaps of a long track may be before all ranges.
             let Some((start, stop)) = self.ranges.covered(at, last) else { break };
-            let Some(hole) = engine.hole(self.track, start) else { break };
+            let (start, gap) = if self.kind.is_timed {
+                match self.account.missing(start, stop) {
+                    Some((first, to)) => (first, Some(to)),
+                    None => {
+                        let Some(next) = stop.checked_add(1) else { break };
+                        at = next;
+                        continue;
+                    }
+                }
+            } else {
+                (start, None)
+            };
+            let hole = match (engine.hole(self.track, start), gap) {
+                (Some(it), None) => it,
+                (None, None) => break,
+                (Some(it), Some(_)) if it.from <= start => it,
+                (it, Some(to)) => match (engine.span_over(self.track, start), it) {
+                    // The group that has this time isn't theirs, or its stream didn't say where it ends.
+                    (Some((_, end)), _) => Hole { from: start, end, is_skip: true },
+                    (None, Some(it)) if it.from <= to => it,
+                    _ => {
+                        let Some(next) = to.checked_add(1) else { break };
+                        at = next;
+                        continue;
+                    }
+                },
+            };
             let (first, to) = (hole.from.max(start), hole.end.saturating_sub(1).min(stop));
             if first > to {
                 at = first;
@@ -142,6 +169,7 @@ impl Publication {
         let Some((from, last)) = self.stale else { return Ok(true) };
         let stale = self.ranges.stale(from, last);
         let mut left = Some(from);
+        let mut has_more = false;
         'runs: while let Some(at) = left {
             if at > last {
                 break;
@@ -169,12 +197,19 @@ impl Publication {
                 _ => to,
             };
             left = to.checked_add(1);
+            // Some of that may have a name, and more behind it none.
+            if let Some((_, named)) = self.account.missing(first, to) {
+                if named < to {
+                    self.holes = hull(self.holes, named + 1, to);
+                    has_more = true;
+                }
+            }
             self.name(first, to, self.why_late(engine, limit))?;
             self.look_behind(engine, to);
         }
         self.stale = None;
         // Naming those may have been all that some gaps waited for.
-        Ok(!self.has_waiting || self.holes.is_none())
+        Ok(!has_more && (!self.has_waiting || self.holes.is_none()))
     }
 
     /// Names a group that is here, with all of its time.

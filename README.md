@@ -128,6 +128,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`h264_mc_spike` and `h264_cabac_spike`](#an-h264-decoders-kernels), H.264's motion compensation with `Simd` and its CABAC engine, never panic or go out of bounds. The first gives what the standard's equations say, and a decision of the second gives the bin, context and range of its tables | **Proven** by Rattle, about their MIR, [as below](#an-h264-decoders-kernels). Which `codIOffset` follows a decision, and the values of `bypass` and `exp_golomb`, are only **tested** |
+| [`aac_bits_spike` and `aac_dsp_spike`](#an-aac-decoders-kernels), AAC's configs, headers and Huffman codes, and its filterbanks in `f32`, never panic or go out of bounds, and what is read is inside its limits | **Proven** by Rattle, about their MIR, [as below](#an-aac-decoders-kernels). What the numbers are is only **tested** |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -1521,7 +1522,7 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 
 A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
 
-[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [183 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
+[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [196 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
 
 | | |
 |---|---|
@@ -3019,7 +3020,7 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, and the end of each group that a range cuts short. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, the end of each group that a range cuts short, and a word on each key in the time of a group that ended without saying so to the peer. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
 
 **It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. On a track with times, only eleven cases by hand compare them. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
@@ -4127,10 +4128,13 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 238 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| An atomic on a raw pointer changes its address by bytes | **Tested**, on [48 answers](mir2llvm/tests/pointers.txt) of Rattle's interpreter for [MIR that we wrote](mir2llvm/tests/pointers.mir), as no source gives such MIR. `mir2llvm-tv` has no rule for it |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
+
+**`snek c --simd-report` lists each vector operation that goes lane by lane**, by its function and statement in the MIR, with the reason, and with the line for a crate that has a `lines.sha256`. For another processor, take `cargo run -p mir2llvm --example emit -- rattle/CRATE --simd-report --cpu haswell`, or `--features +ssse3`.
 
 ### Each function against its MIR
 
@@ -4145,7 +4149,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | It sees a mistake | **Tested** on [18 small modules](mir2llvm-tv/tests/controls.rs) with one thing wrong each: `<=` for `<`, an element past the end, another field, a swapped lane, `nsw` where it wraps, `exact` where there is a rest, a `!range` without the last tag, `noalias` on equal pointers, a loop that starts or steps wrong, a lost store, a lost `align 1`, a tag that is aligned to less than its size, a `memcpy` between places that may overlap, a table without its padding, a call of another function for a copy, and `noalias` on what a `memcmp` reads. The solvers have to give numbers for which it goes wrong |
 | Its own terms and layouts are right | **Tested**, on [random terms](mir2llvm-tv/tests/terms.rs) by both solvers, and on [random types](mir2llvm-tv/tests/layouts.rs) beside `rattle-ir`'s layouts, which share no code with these |
 
-**It validates all 19,895 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
+**It validates all 19,905 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins.
 - **141 functions and statics are never reached.** Nothing that was validated calls or names them where MIR lets it get to, mostly in a branch that a generic's arguments rule out. So nothing is said of what is in them.
@@ -4692,7 +4696,7 @@ A spike of whether Rattle can hold the decoder of [`kodecs-h264`](https://github
 | Claim | How we know |
 |---|---|
 | Every function of both ends, and none panics, overflows or reads or writes out of bounds, whatever the arguments and bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| Luma and chroma give exactly [the standard's equations](rattle/h264_mc_spike/specs/Lib.antt) (8.4.2.2, for all sizes and fractions, put or averaged), and write nothing else. The kernels with vectors and those of one sample at a time have the same contract, so they are equal, and take the same blocks | **Proven** |
+| Luma and chroma give exactly [the standard's equations](rattle/h264_mc_spike/specs/Lib.antt) (8.4.2.2, for all sizes and fractions, put or averaged), and write nothing else. The kernels with vectors and those of one sample at a time have the same contract, so they are equal, and take the same blocks. `chroma_pair` gives for Cb and Cr what `chroma` gives for each | **Proven** |
 | A CABAC decision gives the bin, the next context and the range of [tables 9-44 and 9-45](rattle/h264_cabac_spike/specs/Lib.antt) | **Proven.** Which `codIOffset` comes next, and the values of `bypass` and `exp_golomb`, are **tested** |
 | `codIRange` is 256 to 511 and above `codIOffset` between any two bins. A decision takes at most 7 bits to renormalize, and a bypass bin 1 | **Proven** |
 | After `terminate` gives 1 there is no engine to decode with, until a new one starts, as after an `I_PCM` | Checked by the types of Rattle's compiler: it takes the engine, which has no copies, and gives one back only for a 0 |
@@ -4705,20 +4709,109 @@ Port over kodecs' `unsafe` intrinsics or assembly, so below 1 is faster. Each is
 
 | | SSE2, instructions | SSE2, time | AVX2, instructions | AVX2, time | NEON, time |
 |---|---|---|---|---|---|
-| Luma, 16 wide | 0.74 | 1.00 | 1.04 | 1.08 | 1.21 |
-| Luma, 8 wide | 0.76 | 0.92 | 0.71 | 0.94 | 1.21 |
-| Luma, 4 wide | 0.83 | 0.96 | 0.89 | 1.07 | 1.43 |
-| Chroma, 8 / 4 / 2 wide | 0.91 / 1.07 / 1.27 | 1.05 / 1.21 / 1.36 | 1.58 / 1.98 / 2.21 | 2.68 / 3.28 / 2.85 | 1.42 / 2.03 / 1.98 |
+| Luma, 16 wide | 0.73 | 0.89 | 0.96 | 0.89 | 1.04 |
+| Luma, 8 wide | 0.75 | 0.88 | 0.71 | 0.91 | 1.09 |
+| Luma, 4 wide | 0.80 | 0.93 | 0.87 | 1.03 | 1.10 |
+| Chroma, both planes, 8 / 4 / 2 wide | 0.66 / 0.66 / 0.70 | 0.81 / 0.76 / 0.76 | 1.11 / 1.26 / 1.33 | 1.28 / 1.38 / 1.21 | 1.54 / 1.12 / 1.33 |
 | CABAC: decisions | 1.00 | 1.01 | | | 1.00 |
 | CABAC: bypass bins | 0.87 | 0.98 | | | 0.98 |
 | CABAC: both, with `terminate` | 0.87 | 0.87 | | | 0.61 |
 
-`just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.92 of the time, from 0.29 for diagonal luma to 2.4 for a copy, and CABAC 1.07. None of this is a threshold.
+`just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.84 of the time, from 0.49 for luma down to 2.4 for a copy, and CABAC 1.07. None of this is a threshold.
 
-- **Chroma is behind since kodecs filters both planes in one vector**, and ours takes a call for each. A kernel for both would need a new contract, and no new operation.
-- **NEON is behind for want of two operations.** `mir2rs` refuses no operation that these kernels use, but [`narrow`](mir2rs/src/simd.rs) writes `vuzp1q_u8`, so LLVM can't merge the clamp before it, and where kodecs has one `sqrshrun`, ours has `add`, `sshr`, `smax`, `smin` and `uzp1`. The least addition is to translate `cast` of `simd_max(0).simd_min(255)` as one step (`vqmovun_s16`, `packus`, `i8x16.narrow_i16x8_u`), and `(a + b + 1) >> 1` of widened bytes as `vrhaddq_u8`, `pavgb` or `i8x16.avgr_u`. On 16 lanes, LLVM finds the latter only for each half.
+- **A clamp to bytes and a mean of bytes are an instruction each.** The kernels write `cast` of `simd_max(0).simd_min(255)` and `(a + b + 1) >> 1` of widened bytes. [`mir2rs`](mir2rs/src/fuse.rs) finds these by what the functions that they call do, not by their names, and writes `packuswb`, `sqxtun` (`sqshrun` after a shift) or `i8x16.narrow_i16x8_u`, and `pavgb`, `urhadd` or `i8x16.avgr_u`. Any other bounds, constants or order, or a local that changes in between, stays as it is. That it is the same is **tested**, not proven.
+- **What that and `chroma_pair` changed**, as the geometric mean of the time of all 27 cases over kodecs', before and after: 1.14 and 0.98 on AVX2, 1.00 and 0.88 on SSE2, 1.29 and 1.10 on NEON, and 0.90 and 0.84 on `simd128`.
+- **`chroma_pair` filters both planes in one vector**, as kodecs does, and takes 0.41 to 0.61 times as long as two calls of `chroma` on AVX2. At 8 wide on NEON it has nothing to win, since a plane fills a register, and it takes 1.05 times as long. kodecs is still ahead there, as it keeps the row above in bytes and ours in 16 bits, and on AVX2, where it has `maddubs`.
+- **NEON's helpers are written in halves**, since LLVM merges `vmovn_u16` with a shift before it, which it doesn't do with `vuzp1q_u8`, and drops a half that nothing uses, which `vrhaddq_u8` had it clear first. It still makes one `uzp1` or `urhadd` of two halves.
 - **The order in which chroma sums its four products matters by up to 10% on NEON**, not the 60% that kodecs saw with intrinsics. Of seven orders, the three that add up a row and then add a product at a time to that sum, as ours does, took 4.18 to 4.31 µs for 256 blocks of 8 by 8, and the others 4.55 to 4.61. One of those is one of the three with the operands of each `+` swapped. At widths 4 and 2 they are within 5%.
 - **A multiplication by 4 stands for `<< 2`**: `mir2rs` checks the shift of each lane, and on AVX2 that wasn't inlined.
+
+### An AAC decoder's kernels
+
+A spike of whether Rattle can hold the decoder that [`kodecs-aac`](https://github.com/moq-dev/kodecs/issues/556) would be, by its riskiest parts. [`aac_bits_spike`](rattle/aac_bits_spike/src/main.rt) reads an `AudioSpecificConfig`, an ADTS header and Huffman-coded spectral lines. [`aac_dsp_spike`](rattle/aac_dsp_spike/src/main.rt) has the filterbanks in `f32`: 1024 lines or eight times 128 to samples and back, with both windows, and the two banks around spectral band replication (SBR). Neither has `unsafe`, or allocates. There is no decoder around them.
+
+They were written from ISO/IEC 14496-3 and `oxideav-aac` (MIT), which the tables of codes and of the filter came by way of. Nobody read the source of FFmpeg, FAAD2 or Symphonia for them. FFmpeg only ran beside them.
+
+| Claim | How we know |
+|---|---|
+| Every function of both ends, and none panics, overflows or reads or writes out of bounds, whatever the arguments and bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| A config that is accepted has [1 to 8 channels, a core of at most 96 kHz, and an output at that rate or twice it](rattle/aac_bits_spike/specs/Lib.antt). A header is inside its frame and the bytes given, and spectral lines end inside the bits | **Proven** |
+| That a config, a header or a line is read as the standard says, and that any sample is right | **Tested** only. No contract speaks of it |
+| The parsers read what oxideav-aac 0.2.0 does | **Tested** by `just parity aac_bits_spike`, on 100,000 random inputs of each kind once, and 20,000 by itself. It has a model of what ours refuses on purpose, as below |
+| The filterbanks give the standard's sums | **Tested**, beside [those sums in `f64`](generated/aac_dsp_spike/tests/reference.rs) and `just parity aac_dsp_spike`, as [below](#how-exact-the-samples-are) |
+| All targets give the same bits | **Tested**: what Rattle's interpreter answered comes out in debug, release, AddressSanitizer, wasm32 and armv7, with SSE2, AVX2, NEON, `simd128` and no vectors, and on a real Neoverse V3. TypeScript gives the bits of WebAssembly on ten calls. To that end nothing fuses a multiplication and an addition |
+
+Miri takes some of the inputs. Rattle refused each of nine mistakes that we planted in bounds and checks. Of a wrong sample it would say nothing: a wrong phase in the first draft was proven too, and only the sums in `f64` found it.
+
+**The output is fixed by the config**, before the first frame, and `Config::accepts` refuses another that would change it. That takes two choices. A core of at most 24 kHz whose config doesn't speak of SBR comes out at twice its rate, as SBR may still be in its frames. A mono core that may have parametric stereo comes out as two channels. A config that MP4Box cut short by one bit counts as one with parametric stereo. Refused are frames of 960 samples, coupling channels, more than 8 channels, and object types but LC below SBR.
+
+#### How exact the samples are
+
+The root of the mean square of all errors, and the largest one, both beside the root of the mean square of the exact numbers, on random frames:
+
+| | Rms | Largest |
+|---|---|---|
+| 1024 or 8 × 128 lines to samples | 1.2e-7 | 4.3e-6 |
+| SBR's 32-band analysis | 1.1e-7 | 2.7e-6 |
+| SBR's 64-band synthesis | 1.2e-7 | 3.1e-6 |
+| FFmpeg 9.0's long transform, windowed in `f64` | 1.1e-7 | 4.6e-6 |
+
+[`just aac-vectors`](parity/aac/vectors.sh) puts all four kernels into oxideav-aac's decoder, whose own are in `f64`, and decodes nine conformance streams of ISO/IEC 14496-26 with both. That is 19 million samples of AAC-LC, SBR and parametric stereo. The largest rms error is 1.7e-8 of full scale and the largest single one 2.9e-7, where that standard allows 8.8e-6 and 6.1e-5. Beside the same `f64` decoder and not the standard's own reference samples, this says what our kernels add and not that a whole decoder conforms. On six of the nine, FFmpeg's decoder is as near, with an rms of at most 1.6e-8. On the other three it and oxideav-aac differ by far more than rounding, and we didn't look into why.
+
+#### How fast they are
+
+Nanoseconds a call, which for the filterbanks is a frame of a channel:
+
+| | x86-64: AVX2 | SSE2 | oxideav-aac | Neoverse V3: NEON | oxideav-aac | wasmtime: `simd128` | Scalar | oxideav-aac |
+|---|---|---|---|---|---|---|---|---|
+| 1024 lines to samples | 607 | 770 | 19,077 | 2,267 | 40,395 | 2,169 | 5,353 | 21,625 |
+| 8 × 128 lines to samples | 659 | 737 | 17,669 | 2,073 | 37,320 | 2,080 | 4,800 | 21,528 |
+| Samples to 1024 lines | 557 | 719 | 12,040 | 2,103 | 26,495 | 2,054 | 5,340 | 16,136 |
+| SBR's analysis | 1,811 | 1,935 | 18,307 | 4,486 | 36,237 | 4,729 | 12,352 | 20,960 |
+| SBR's synthesis | 2,850 | 3,116 | 44,086 | 8,716 | 111,110 | 9,660 | 24,145 | 54,715 |
+| 1024 lines of book 3 (fours) | | 1,112 | 1,494 | 1,343 | 2,089 | | 1,265 | 2,925 |
+| 1024 lines of book 7 (pairs) | | 2,073 | 2,515 | 2,891 | 3,937 | | 2,348 | 5,036 |
+| 1024 lines of book 11 (escapes) | | 2,289 | 3,661 | 3,212 | 5,835 | | 2,567 | 7,162 |
+
+`just rs-bench aac_dsp_spike aac_bits_spike --wall` repeats the first five columns: here on a shared desktop, and on a shared server by `just on azure-arm`. Those of wasmtime are the least of 200 samples. The parsers have no vectors.
+
+- **oxideav-aac isn't a hard target.** It works in `f64`, allocates in each call and works its windows out again for each frame. Its last column is of the build with `simd128` for the filterbanks.
+- **FFmpeg is.** Its long inverse transform alone, called through `libavutil`'s public interface, takes 414 ns on that desktop and 2,304 ns on that server. With a window and overlap in plain Rust, since FFmpeg's own aren't public, it takes 790 and 3,168 ns, beside our 607 and 2,267 with both. So we are about even on ARM, and FFmpeg may be ahead on AVX2. We didn't time its SBR banks or Huffman decoder, or `@moq/libav` in a browser.
+
+#### On the web
+
+[`just aac-web`](parity/aac/web.py) weighs and times what each backend makes. Bytes are after gzip, and nanoseconds in Node:
+
+| | [`mir2rs`](mir2rs), `simd128` | Scalar | [`mir2js`](#straight-to-typescript) | [`mir2wasmgc`](mir2wasmgc) |
+|---|---|---|---|---|
+| Both crates | 38,177 | 43,306 | 64,759 | Refused |
+| The parsers | 13,259 | 13,005 | 13,638 | 7,991 |
+| 1024 lines to samples | 2,034 | 4,564 | 1,109,915 | Refused |
+| SBR's analysis | 3,962 | 8,739 | 2,161,132 | Refused |
+| SBR's synthesis | 6,850 | 16,540 | 4,357,916 | Refused |
+| 1024 lines of book 7 | 3,271 | 3,264 | 112,612 | 7,191 |
+
+Both crates are 75,942 bytes of WebAssembly before gzip, or 69,853 at `-Oz`. `@moq/libav`, FFmpeg for the web, is 2,084,709, but that is with Opus, containers and filters, and ours lacks most of a decoder. So this says that the kernels are no obstacle, and not how large `kodecs-aac` would be.
+
+#### What the backends refuse or do badly
+
+- **`mir2js` takes 540 to 640 times as long as `simd128` for a filterbank**, and 240 to 260 times as long as scalar WebAssembly. A vector is a JavaScript array of lanes, and each operation makes another. The three filterbanks of a stereo HE-AAC stream would take about 35% of a core in Node, by these numbers. It is no way to ship them, and for the parsers it takes 30 times as long.
+- **`mir2js` has no translation for a shuffle or `swizzle`.** We write an array of the lanes instead, of which LLVM makes the same shuffles: the instructions on x86-64 stayed within 1.5%.
+- **`mir2wasmgc` refuses a vector of an array of `f32`.** WebAssembly has no load of a vector from an array of the garbage collector's, so it could only go lane by lane. With linear memory, it also refuses a store of `[i16; 4]` into a slice that the host lends, so the parsers have to be `pure`, and the host copies the bytes.
+- **`mir2rs` refused no operation on `f32` or `Simd`, and no table of `f32`.** It refuses to export a function that takes `&[f32; 1024]`. So ours take slices, and compare their lengths once a call. It also refused a type that a private module has and another one exports.
+- **A caller owns all memory**: the overlap, the output, planar or interleaved, and one scratch that all channels share. `swole` counts no allocation in a call. That was as easy as in Rust: `&mut` of several slices and a struct needs nothing in the proof but that lengths stay. In TypeScript, each slice is three arguments and the scratch an array of arrays.
+
+#### What the proofs cost
+
+Without tables and cases, the parsers have 600 lines, [31 of proof](rattle/aac_bits_spike/proofs) and 17 of specs. The filterbanks have 886, and [134 of proof](rattle/aac_dsp_spike/proofs). All of that is a bound for each loop: Rattle's `auto` did the rest. Floats cost nothing there, as nothing is claimed of their values. A trial of a crate takes 2 to 4 seconds, its proof 5 to 9, and `just mir` with the interpreter and all else 23, on that shared desktop. To claim how exact a transform is would take a theory of `f32` rounding errors, which we didn't try.
+
+#### Whether to go on
+
+**We recommend a go for `kodecs-aac` in Rattle, through `mir2rs` in browsers too.** The maintainer decides, in [kodecs#556](https://github.com/moq-dev/kodecs/issues/556). The proof is cheap where a decoder is most exposed, in the parser. The filterbanks are exact enough and fast enough: stereo HE-AAC needs about 26 µs of them for 43 ms of sound with `simd128`. Under these conditions:
+
+- WebAssembly from `mir2rs` ships, and `mir2js` and `mir2wasmgc` don't.
+- What makes the sound right is tested against `f64` and the vectors of ISO/IEC 14496-26, as no proof covers it. The README of that crate has to say so.
+- What the spike left out is measured as it is written, first SBR's envelopes and high bands and parametric stereo's filters: they are the largest part, and nothing here says what they cost.
 
 ## Media parsers
 
@@ -5075,7 +5168,7 @@ A failed `just check` prints each open goal. The first few have what is known th
 
 A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls), or of functions that [a library only declares](#the-standing-in-rattle), says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
-**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and each run checks each file against its hash, once, before its first use. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
+**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and each run that proves, tries or compiles checks each file against its hash, once, before its first use. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
 **Runs share what they unpack.** The first run that needs a compressed file unpacks it to `~/.cache/snek/unpacked`, read-only, and each run links that copy into a folder of its own and then checks the linked file's hash. MIR that a run would write again byte for byte to `.tmp/proofs` stays the same file. Medians of three runs on a busy host, of `snek` as it was and as it is:
 
@@ -5089,6 +5182,18 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 
 - **Ruled out, and tested**: a copy with another byte, or one that was cut off, by a crash for example, is never used. It is made again, or its step runs again if the compressed file is damaged too. A copy that someone deletes or replaces after a run's check changes nothing for that run, whose link is to the file that it checked.
 - **Trusted**: that nobody writes into that file itself after the check. It is read-only, and no sandbox can write to it, but you can, and so can all that runs as you. That was so before too, but now all runs that go on share the file.
+
+**`just status` believes the times of a file.** It runs nothing, so it doesn't read again what a run wrote or read whole, if the file's device, inode, size, `mtime`, `ctime` and mode are as they were then. `~/.cache/snek/seen` has those of the objects in the cache, and `.tmp/snek/seen` those of the compiler and of a checkout's files.
+
+- **Ruled out, and tested**: any write to a file, a chmod, or another file in its place has it read again, also if its size and `mtime` stay the same.
+- **Trusted, by `status` alone**: that a file whose times didn't change has the bytes that it had. A disk that loses a bit shows only when a run reads that file, or in `rattle/snek.sh cache verify`, which reads all that the cache has. No proof goes by times: `just prove` and all that writes MIR check the hash.
+
+| `snek status`, nothing changed, medians on a 32-core desktop, busy with other work | Before | Now |
+|---|---|---|
+| This repository, 215 crates | 52.2 s | 0.16 s |
+| [500 crates](snek/scale.py) that a script makes up, 8,430 steps | 359 s, one run | 0.33 s |
+
+**Light steps don't wait for heavy ones.** As many steps run at once as fit into the memory and the cores of five of the largest theorems, by [weights](snek/src/drive.rs) that we measured. With nothing proven yet, `moq_session` and `moq_mux_core` took 75 s before and 58 s with that, in two runs of each.
 
 **The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then, while more than 20 GB are left, first unpacked copies and then steps, from what was used longest ago. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB, and copies of what later runs use of that, which are about 5 times as large. All that our tree needs today is 0.6 GB of copies, beside 3.7 GB of compressed files from some days of work. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
 
@@ -5207,7 +5312,7 @@ It says `Passed` only of a step that was told as passed, and `Reused` only of on
 
 **It looks at a step again only when something came of the last one that it waits for,** or when one of them never will. [What its counts and queues say](rattle/snek_schedule/specs/Marks.antt) of each step is part of what is proven, as `IsQueued`: none that could run is forgotten, and none that couldn't is among those to start.
 
-**What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for. The Rust `Session` has no weights yet, so with those [a plain schedule](parity/tests/schedule/scan.rs) that looks at every step each time takes its place, after the same test compared it with the Rust. Five mistakes planted by hand in the translated Rust, such as a step that weighs nothing, each failed that test.
+**What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for. Steps weigh the same, or as much as chance says, and [a plain schedule](parity/tests/schedule/scan.rs) that looks at every step each time has to agree with both too. Five mistakes planted by hand in the translated Rust, such as a step that weighs nothing, each failed that test.
 
 **How long all of this takes.** For 500 made-up crates, which need 6,532 steps with 162,364 inputs, and 1,000 claims that a crate is proven, `just snek-bench` gives these times, without what it takes to read the plan and the claims. The host was a Core Ultra 7 270K Plus, and each is the least of 15 runs, one with all of it less one with just the reading:
 
@@ -5286,6 +5391,7 @@ What Rattle proved of a crate leaves the sandbox as one file of JSON, `<hash>.rp
 - `interface`: what each public item asks of a caller, with every type as the compiler resolved it, so nothing has to find what a name in the source stands for.
 - `targets`: the `#![targets]` of each crate that is in it.
 - `schema_version`: [`rattle-ir`](rattle-ir/src/pkg.rs) reads one version, and refuses any other, a field that it doesn't know and one that isn't there.
+- `metadata`, which may be left out: only for diagnostics. It is the one place whose keys a reader doesn't have to know, so nothing that a proof or a safe caller relies on may be there. `mirtext` doesn't write it yet.
 
 The same crate always gives the same bytes. The hash is of the JSON and not of the compressed file, so another zstd changes nothing. `snek inspect mir spike` prints the MIR as text, which [`mir2wasm`](#straight-to-webassembly) reads and [`shown.mir`](rattle/spike/mir/shown.mir) has some of. Rattle's own MIR is what is **proven**. `mirtext`, the package, its reader and that text are only **tested**: all that we translate from it answers as Rattle's interpreter does on the crate's inputs.
 
@@ -5296,11 +5402,12 @@ A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` be
 | Where | What `build.rs` does | What it needs |
 |---|---|---|
 | A Git checkout | runs `snek rs emit`, with `--size` at `opt-level` `s` or `z` | `snek` on `PATH`, and the MIR from `snek fetch` |
-| A published package | takes `src/generated`, which it has | nothing: no `snek`, no `mir2rs` and no network |
+| A published package | takes `src/generated`, which it has, and fails if that isn't of the `mir/rpkg.sha256` and `snek.toml` beside it | nothing: no `snek`, no `mir2rs` and no network |
+| A checkout with `src/generated` | the same, and fails if the `snek` on `PATH` has another translator | a `snek` only for that last check |
 
 **Rattle proved the MIR, for a 64-bit `core` and `alloc`.** `mir2rs`, `rustc` and the package are only **tested**, which the crate's docs and what is generated say too.
 
-`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, `snek` itself, `--size` and each `--export`. So the same again needs no MIR. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo runs `build.rs` again once the `snek` that it found on `PATH` changes. With a `build.rs` from before it did that, or another `PATH`, run `cargo clean -p CRATE`.
+`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, the translator, `--size` and each `--export`. So the same again needs no MIR, also after an edit of the rest of `snek`. `snek rs translator-digest` prints the hash of that translator, which is of the sources of `mir2rs` and `rattle-ir`. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo runs `build.rs` again once the `snek` that it found on `PATH` changes. With a `build.rs` from before it did that, or another `PATH`, run `cargo clean -p CRATE`.
 
 A release takes three steps:
 
@@ -5310,7 +5417,8 @@ snek rs verify-package CRATE  # packs it, then checks and tests that offline, wi
 cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_dirty = true`
 ```
 
-- **Delete `src/generated` after a local try.** While it is there, a build takes it as it is, also after an edit of the crate.
+- **Delete `src/generated` after a local try.** While it is there, a build takes it. It fails once `mir/rpkg.sha256`, `snek.toml` or the translator of the `snek` on `PATH` is another one, but an edit of a `.rt` alone changes none of these.
+- **A published package never asks the `snek` on `PATH`**, as whoever builds it can't write its Rust again. Its `build.rs` knows it by the `Cargo.toml.orig` that Cargo adds, so `cargo publish` doesn't check the translator either: `verify-package` does.
 - **`verify-package` refuses** Rust that isn't of the committed MIR, a package that lacks the Rust or what was proven (`.rt`, `specs/`, `proofs/`, `mir/rpkg.sha256`), any other file of `mir/`, and more than the 10 MiB that crates.io takes. `--offline` binds only Cargo: nothing stops a build script from using the network.
 - **The published Rust is always the one for speed**, as a package can't have both. `opt-level = "s"` still works there, and gives a larger program than in a checkout.
 - **release-plz** needs `materialize` only before `release-plz release`. `release-plz update` and `release-pr` copy the repository without what Git ignores, so to them each package differs from the published one. They then take only the commits since the release's tag, so keep `git_tag_enable` on. We read that in [its source](https://github.com/release-plz/release-plz/blob/d83d34eb6021baaffb11851f20b1a1ad244f39b6/crates/release_plz_core/src/command/update/updater.rs#L734), and didn't run it.

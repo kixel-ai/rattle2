@@ -170,11 +170,8 @@ fn motion(work: &mut Work) -> u64 {
                 match motion {
                     None => {
                         let [across, down] = fraction;
-                        assert!(h264_mc_spike::chroma(
-                            cb, src[0], block, across, down, write
-                        ));
-                        assert!(h264_mc_spike::chroma(
-                            cr, src[1], block, across, down, write
+                        assert!(h264_mc_spike::chroma_pair(
+                            cb, cr, src[0], src[1], block, across, down, write
                         ));
                     }
                     Some(motion) => motion.chroma(

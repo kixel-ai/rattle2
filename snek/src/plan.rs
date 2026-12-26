@@ -30,7 +30,7 @@ const IMAGE: &str = "/image";
 const FOREIGN_STACK: &str = "1048576";
 
 /// Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crate {
     /// Where it is, for people.
     pub folder: String,
@@ -396,7 +396,7 @@ impl core::convert::From<manifest::Error> for Error {
 }
 
 /// The logic that proofs may import: the names of its libraries, each after those that it imports.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Logic {
     /// What crates are proved with.
     pub crates: Vec<String>,
@@ -434,10 +434,22 @@ pub struct Plan {
     aims: Vec<Aim>,
     newest: usize,
     exports: Vec<Export>,
+    /// By their folders, the libraries that it has all steps of. Most are below many crates.
+    libraries: BTreeMap<String, Vec<Library>>,
+}
+
+/// A library that was planned, with all that its steps were made of.
+#[derive(Debug, Clone)]
+struct Library {
+    it: Crate,
+    below: Vec<Planned>,
+    logic: Logic,
+    is_trial: bool,
+    planned: Planned,
 }
 
 /// How a crate takes part.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Library,
     /// One that keeps its tests.
@@ -446,7 +458,7 @@ enum Role {
 }
 
 /// A crate, with the steps that others need of it.
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Planned {
     name: String,
     /// What its files in the sandbox are called.
@@ -472,6 +484,18 @@ fn below(it: &Crate, planned: &[Planned]) -> Vec<Planned> {
 fn foreign_of<'a>(below: &'a [Planned], own: impl IntoIterator<Item = &'a Planned>) -> Vec<String> {
     let foreign = below.iter().chain(own).filter(|it| it.is_foreign);
     foreign.map(|it| it.name.clone()).collect()
+}
+
+/// What a library's proof shows. It takes the contracts of the foreign functions that it or those below it call as given.
+fn claim_of(below: &[Planned], own: &Planned) -> Claim {
+    let foreign = foreign_of(below, [own]);
+    match foreign.is_empty() {
+        false => Claim::Conditional {
+            foreign,
+            axioms: None,
+        },
+        true => Claim::Proven { mir: None },
+    }
 }
 
 impl Planned {
@@ -646,6 +670,7 @@ impl Plan {
     /// The same plan with another step in this place, to see that a plan which is wrong shows nothing.
     pub fn replaced(&self, id: StepId, step: Step) -> Self {
         let mut plan = self.clone();
+        plan.libraries.clear();
         if let Some(it) = plan.steps.get_mut(id.0) {
             plan.index.remove(it);
             plan.index.insert(step.clone(), id);
@@ -787,24 +812,8 @@ impl Plan {
 
         let mut planned: Vec<Planned> = Vec::new();
         let is_trial = matches!(mode, Mode::Trial { .. });
-        // A library's proof takes the contracts of the foreign functions that it or those below it call as given.
-        let claim = |used: &[Planned], own: &Planned| {
-            let foreign = foreign_of(used, [own]);
-            match foreign.is_empty() {
-                false => Claim::Conditional {
-                    foreign,
-                    axioms: None,
-                },
-                true => Claim::Proven { mir: None },
-            }
-        };
         for it in libraries {
-            let used = below(it, &planned);
-            let mut own = self.plan(it, Role::Library, &used, logic, is_trial);
-            if !is_trial {
-                self.prove(it, &mut own, &used, logic);
-                self.aim(&it.folder, claim(&used, &own), proof_of(&used, &own));
-            }
+            let own = self.library(it, below(it, &planned), logic, is_trial);
             planned.push(own);
         }
         match mode {
@@ -841,16 +850,47 @@ impl Plan {
                 self.verdicts(&crates, last, own, &planned, logic, tools, mode, printing);
             }
             _ => {
-                let mut own = self.plan(last, Role::Library, &planned, logic, false);
-                self.prove(last, &mut own, &planned, logic);
+                let own = self.library(last, planned.clone(), logic, false);
                 self.aim(
                     &last.folder,
-                    claim(&planned, &own),
+                    claim_of(&planned, &own),
                     proof_of(&planned, &own),
                 );
             }
         }
         Ok(())
+    }
+
+    /// All steps of a library, and what they show unless it is only for a trial.
+    fn library(
+        &mut self,
+        it: &Crate,
+        below: Vec<Planned>,
+        logic: &Logic,
+        is_trial: bool,
+    ) -> Planned {
+        let is_same = |of: &&Library| {
+            of.is_trial == is_trial && of.below == below && of.it == *it && of.logic == *logic
+        };
+        let known = self.libraries.get(&it.folder);
+        if let Some(known) = known.and_then(|all| all.iter().find(is_same)) {
+            return known.planned.clone();
+        }
+        let mut own = self.plan(it, Role::Library, &below, logic, is_trial);
+        if !is_trial {
+            self.prove(it, &mut own, &below, logic);
+            self.aim(&it.folder, claim_of(&below, &own), proof_of(&below, &own));
+        }
+        let library = Library {
+            it: it.clone(),
+            below,
+            logic: logic.clone(),
+            is_trial,
+            planned: own.clone(),
+        };
+        let same = self.libraries.entry(it.folder.clone());
+        same.or_default().push(library);
+        own
     }
 
     /// The first steps of a crate, which those after it need.

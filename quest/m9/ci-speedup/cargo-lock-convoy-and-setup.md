@@ -4,7 +4,7 @@
 
 Eliminate the `target/.cargo-lock` and `.tmp/snek-ffi.lock` serialization convoy during concurrent `just ci` runs (where warm 6–20 s tasks hit 730–1,250 s p95 wall times on `azure-x64` with 4–6× wall/CPU blocking ratios), parallelize `[tests.emit]`, trim `[tests.format]`'s repo copy, combine duplicate `nix develop` invocations, and enable `[repo] ci = false` so CI runners and dev hosts share task-cache passes.
 
-Non-goals: changing `quest.toml` path-glob scoping or task splits (owned by [`quest-paths-splits-and-loom`](/quest/m9/ci-speedup/quest-paths-splits-and-loom.md)), changing `snek prove --check` internals (owned by [`warm-prove-and-fetch`](/quest/m9/ci-speedup/warm-prove-and-fetch.md)), or altering `snek`'s Cargo dependencies.
+Non-goals: changing `quest.toml` path-glob scoping or task splits, changing `snek prove --check` internals (owned by [`warm-prove-and-fetch`](/quest/m9/ci-speedup/warm-prove-and-fetch.md)), or altering `snek`'s Cargo dependencies.
 
 ## Plan
 

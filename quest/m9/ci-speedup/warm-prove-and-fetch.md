@@ -4,7 +4,7 @@
 
 Reduce warm unchanged `snek prove --check` from ~79.3 s wall / 88.7 CPU-s to `<0.5 s` (and 1-crate incremental `prove --check` by 3×+) and warm `snek fetch` from ~2.3 s to `<0.2 s`, while keeping full cryptographic SHA-256 verification for changed proofs, sandbox reads, and `just mir --write`, and never trusting another host's proof results.
 
-Non-goals: duplicating `Policy::OnlyLook` (`snek status`) stat-caching or `O(V+E)` scheduler work (owned by [`snek-scale-status`](/quest/m9/snek-scale-status.md)), trusting remote hosts' proof passes via `quest` task cache, or requiring a cross-repo `cache = "local"` feature in `kixel-ai/quest`.
+Non-goals: duplicating `Policy::OnlyLook` (`snek status`) stat-caching or `O(V+E)` scheduler work (owned by `snek-scale-status`), trusting remote hosts' proof passes via `quest` task cache, or requiring a cross-repo `cache = "local"` feature in `kixel-ai/quest`.
 
 ## Plan
 
@@ -20,7 +20,7 @@ Implementation:
   - In `Repo::read`, hash crate `.rt`/`.antt` files in memory without eagerly copying every file of all 218 crates into `~/.cache/snek/runs/<tmp>/` temp files; materialize input files into the run's scratch directory lazily only when a step actually misses and runs (`Order::Run`).
   - In `drive::run`, replace per-step `scope.spawn` for `Order::Look` with a bounded worker pool (e.g., `available_parallelism()`).
 - **Strictly host-local unchanged-tree pass stamp for `snek prove --check` ([`snek/src/main.rs`](/snek/src/main.rs), [`snek/src/store.rs`](/snek/src/store.rs)):**
-  - Compute a deterministic host-local tree digest covering: `own_bytes()` (the running `snek` binary), `sandbox.digest()`, `toolchain` (compiler SHA-256, stdlib hash, checkout commit), root [`snek.toml`](/snek.toml), every host/sandbox driver file the run reads ([`rattle/print.sh`](/rattle/print.sh), [`rattle/interpret.sh`](/rattle/interpret.sh), [`rattle/steps.py`](/rattle/steps.py), `rattle/mirtext/**`, `rattle/interpret/**`), every crate's source/manifest/foreign/`imports.axioms` file hashes (already hashed in memory), and every kept program's committed `mir/` and `lines.sha256` hashes.
+  - Compute a deterministic host-local tree digest covering: the bytes of the running `snek` binary (`/proc/self/exe` on Linux, as a build may have replaced its file), `sandbox.digest()`, `toolchain` (compiler SHA-256, stdlib hash, checkout commit), root [`snek.toml`](/snek.toml), every host/sandbox driver file the run reads ([`rattle/print.sh`](/rattle/print.sh), [`rattle/interpret.sh`](/rattle/interpret.sh), [`rattle/steps.py`](/rattle/steps.py), `rattle/mirtext/**`, `rattle/interpret/**`), every crate's source/manifest/foreign/`imports.axioms` file hashes (already hashed in memory), and every kept program's committed `mir/` and `lines.sha256` hashes.
   - Record a pass marker under `~/.cache/snek/checked/<digest>` after a full `prove --check` succeeds on **this host** (never uploaded or fetched from any remote cache, pruned alongside store GC, and ignored whenever `--afresh`, `RATTLE2_NO_CACHE`, or explicit crate arguments are passed). On a hit where `rattle/toolchain.sh` and `rattle/zlib/check.sh` pass, return immediately in `<0.5 s`.
 - **Verified-object stat-cache for `Mirs::renew` (`snek fetch`) ([`snek/src/mir.rs`](/snek/src/mir.rs)):**
   - Record `(dev, ino, size, mtime_ns, ctime_ns, mode)` after verifying a `.rpkg.zst` or `.lines` file's full SHA-256 on download or miss; on subsequent `Mirs::renew` calls (such as `[setup.mir]` `snek fetch`), skip full zstd decompression + SHA-256 when metadata matches, falling back to full decompression + SHA-256 on any mismatch or missing entry (keeping full SHA-256 on `Mirs::read` when a consumer actually opens the bytes). Because `Mirs::renew` calls `set_modified(SystemTime::now())` for `snek cache prune`, re-record the updated metadata immediately after touching `mtime` (or only touch `mtime` when older than e.g. 1 hour and re-record right after) so the stat-cache stays hot across consecutive runs.
@@ -33,7 +33,3 @@ Implementation:
 
 - linux - `snek prove --check` and `just test-prove` require Rattle on x86-64 Linux
 - x86_64
-
-## Related
-
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - complementary `Policy::OnlyLook` (`snek status`) stat-cache and scheduler upgrade

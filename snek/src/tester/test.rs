@@ -351,30 +351,87 @@ fn the_text_of_what_decides_is_in_each_key() {
 }
 
 /// `quest test` keeps passes too, by the files that `quest.toml` names. One of `snek test` has to end with an edit of what makes
-/// the keys, and one of a test of a few crates must not end with the MIR of another.
+/// the keys, and one of a test of a few crates must not end with an edit of another.
 #[test]
 fn the_passes_of_quest_toml_name_what_they_depend_on() {
-    let text = fs::read_to_string(Repo::find().unwrap().root.join("quest.toml")).unwrap();
+    let root = Repo::find().unwrap().root;
+    let text = fs::read_to_string(root.join("quest.toml")).unwrap();
     let text: toml::Table = toml::from_str(&text).unwrap();
+    let tests = text["tests"].as_table().unwrap();
+    let run = |name: &str| tests[name]["run"].as_str().unwrap();
     let (mut run_snek, mut read_all_mir) = (Vec::new(), Vec::new());
-    for (name, test) in text["tests"].as_table().unwrap() {
+    let (mut read_all_manifests, mut read_the_flake) = (Vec::new(), Vec::new());
+    for (name, test) in tests {
         if test.get("cache").and_then(toml::Value::as_bool) == Some(false) {
             continue;
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
-        if test["run"].as_str().unwrap().contains("snek.sh test") {
+        if run(name).contains("snek.sh test") {
             assert!(has("snek/**"), "{name} lacks snek/**");
             run_snek.push(name.as_str());
         }
         if ["rattle/**", "rattle/**/mir/**"].into_iter().any(has) {
             read_all_mir.push(name.as_str());
         }
+        if has("flake.*") {
+            read_the_flake.push(name.as_str());
+        }
+        if ["rattle/**", "rattle/**/snek.toml"].into_iter().any(has) {
+            read_all_manifests.push(name.as_str());
+            continue;
+        }
+        // What reads the MIR of a crate reads its `[rs]`, `[js]` or `[c]` too.
+        for path in paths {
+            let Some(folder) = path.as_str().unwrap().strip_suffix("/mir/**") else {
+                continue;
+            };
+            let manifest = format!("{folder}/snek.toml");
+            assert!(has(&manifest), "{name} lacks {manifest}");
+        }
     }
     assert_eq!(run_snek, ["crates"]);
     // These build or translate all programs.
     read_all_mir.sort_unstable();
     assert_eq!(read_all_mir, ["clippy", "crates", "emit"]);
+    // So do these, or they run `snek`, which reads the manifest of every crate, or look for each crate that has a lock.
+    read_all_manifests.sort_unstable();
+    let expected = [
+        "clippy",
+        "crates",
+        "emit",
+        "plans-standing",
+        "snek-ffi",
+        "snek-ffi-c",
+        "snek-ffi-libraries",
+        "snek-ffi-python",
+        "tools",
+    ];
+    assert_eq!(read_all_manifests, expected);
+    // These use more of the flake than the dev shell, which is in every key.
+    read_the_flake.sort_unstable();
+    let expected = [
+        "mir2llvm",
+        "mir2llvm-tv",
+        "snek-ffi-c",
+        "snek-ffi-libraries",
+        "snek-ffi-python",
+    ];
+    assert_eq!(read_the_flake, expected);
+    // Each names those of `parity` that it runs, so a new one could be in neither.
+    let words = [run("plans"), run("plans-standing")].map(|it| it.split(' '));
+    let mut ran: Vec<_> = words.into_iter().flatten().collect();
+    ran.retain(|it| !["cargo", "test", "-p", "parity", "--test", "--lib", "--bins"].contains(it));
+    ran.sort_unstable();
+    let mut binaries = Vec::new();
+    for it in fs::read_dir(root.join("parity/tests")).unwrap() {
+        let path = it.unwrap().path();
+        if path.join("main.rs").exists() || path.extension().is_some_and(|it| it == "rs") {
+            binaries.push(path.file_stem().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    binaries.sort_unstable();
+    assert_eq!(ran, binaries);
 }
 
 #[test]

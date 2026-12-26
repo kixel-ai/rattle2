@@ -10,6 +10,7 @@ avx2 = true
 exports = [
   "h264_mc_spike::luma",
   "h264_mc_spike::chroma",
+  "h264_mc_spike::chroma_pair",
   "h264_mc_spike::scalar_luma",
   "h264_mc_spike::scalar_chroma",
 ]

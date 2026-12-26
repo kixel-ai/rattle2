@@ -22,9 +22,16 @@ for (const line of readFileSync(recording, "utf8").trimEnd().split("\n")) {
 		}
 	} else if (row.call === "VarInt::new") {
 		const value = BigInt(row.args[0]);
-		const succeeds = value >= 0n && value <= VarInt.MAX;
-		if (succeeds !== (row.result !== null)) throw new Error(`VarInt::new differs for ${line}`);
-		if (succeeds) objects.set(row.result.object, value);
+		let parsed: bigint;
+		try {
+			parsed = VarInt.from(value).value;
+		} catch (error) {
+			if (row.result !== null) throw error;
+			checked++;
+			continue;
+		}
+		if (row.result === null || parsed !== value) throw new Error(`VarInt::new differs for ${line}`);
+		objects.set(row.result.object, parsed);
 		checked++;
 	}
 }

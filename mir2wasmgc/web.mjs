@@ -2,7 +2,7 @@
 // No raw exports, Wasm values or mutable descriptions escape the instance.
 export async function instantiate(wasm, json) {
 	if (typeof json !== "string") throw new TypeError("expected index.json as text");
-	const { functions, types, memories, names, opaque, copy: copyTypes, borrowed, writable } = JSON.parse(json);
+	const { functions, types, memories, bindings, opaque, copy: copyTypes, borrowed, writable } = JSON.parse(json);
 	const { instance } = await WebAssembly.instantiate(wasm);
 	const own = instance.exports;
 	const exports = new Map();
@@ -31,11 +31,11 @@ export async function instantiate(wasm, json) {
 	let trapped = false;
 
 	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
-	function region(offset, length, isTemporary = false, internal = false) {
+	function region(offset, length, isTemporary = false) {
 		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
 			throw new RangeError("invalid byte range");
 		const at = base + offset;
-		if (at < scratch && !isTemporary && !internal) throw new RangeError("region overlaps allocator-managed memory");
+		if (at < scratch && !isTemporary) throw new RangeError("region overlaps allocator-managed memory");
 		const end = at + length;
 		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
 		const more = end - own.memory.buffer.byteLength;
@@ -43,10 +43,13 @@ export async function instantiate(wasm, json) {
 		const token = Object.freeze({
 			at,
 			length,
-			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
+			get bytes() {
+				if (!regions.has(token)) throw new TypeError("expired region");
+				return new Uint8Array(own.memory.buffer, at, length);
+			},
 		});
 		regions.set(token, { at, end, length });
-		if (!isTemporary && !internal) explicitEnd = Math.max(explicitEnd, end);
+		if (!isTemporary) explicitEnd = Math.max(explicitEnd, end);
 		if (isTemporary) temporary.add(token);
 		return token;
 	}
@@ -57,11 +60,9 @@ export async function instantiate(wasm, json) {
 		const at = Math.max(reserved, scratch, explicitEnd);
 		const end = at + length;
 		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
-		const missing = end - own.memory.buffer.byteLength;
-		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
-		reserved = Math.ceil(end / 16) * 16;
-		scratch = Math.max(scratch, reserved);
-		return region(at - base, length, false, true);
+		const token = region(at - base, length);
+		scratch = reserved = Math.ceil(end / 16) * 16;
+		return token;
 	}
 
 	function copy(bytes) {
@@ -70,10 +71,8 @@ export async function instantiate(wasm, json) {
 		const at = Math.max(scratch, explicitEnd);
 		const end = at + source.byteLength;
 		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
-		const missing = end - own.memory.buffer.byteLength;
-		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
-		scratch = Math.ceil(end / 16) * 16;
 		const target = region(at - base, source.byteLength, true);
+		scratch = Math.ceil(end / 16) * 16;
 		target.bytes.set(source);
 		return target;
 	}
@@ -245,19 +244,6 @@ export async function instantiate(wasm, json) {
 		return { tag: variant.name, fields };
 	}
 
-	function aggregateBase(index) {
-		const full = String(names[index] ?? "Value").replace(/^&(?:mut )?/, "");
-		const bare = full.split("<", 1)[0];
-		return bare.split("::").at(-1)?.replace(/^impl-/, "").replace(/[^A-Za-z0-9_]/g, "_") || "Value";
-	}
-	function namedType(index) {
-		const base = aggregateBase(index);
-		const all = types.map((type, at) => type?.struct || type?.enum || type?.vec || type?.string || type?.slice || type?.text ? aggregateBase(at) : null);
-		if (all.filter((name) => name === base).length > 1) {
-			return String(names[index] ?? "Value").replace(/^&(?:mut )?/, "").replace(/[^A-Za-z0-9_]/g, "_");
-		}
-		return base;
-	}
 	function typedMake(of, tag, fields) {
 		const t = types[of];
 		const variant = t?.enum?.find((it) => it.name === tag) ?? (tag === "" && t?.struct);
@@ -269,7 +255,7 @@ export async function instantiate(wasm, json) {
 	function typedSplit(token) {
 		const of = get(token).of;
 		const result = split(token);
-		const values = {};
+		const values = Object.create(null);
 		const variant = types[of].struct ?? types[of].enum?.find((it) => it.name === result.tag);
 		if (variant) variant.members.forEach(({ name }, index) => { values[name ?? `_${index}`] = result.fields[index]; });
 		return { tag: result.tag, fields: values };
@@ -316,44 +302,31 @@ export async function instantiate(wasm, json) {
 		bytes.forEach((byte, i) => invoke(memory.store, ...pointer, i, byte));
 	}
 
-	const api = { region, reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto };
-	const namespaces = new Map();
-	const method = (fn) => {
-		const parts = fn.call.split("::").filter(Boolean);
-		const name = parts.at(-1) ?? fn.export.split("::").at(-1);
-		const owner = fn.export.split("::").some((part) => part.startsWith("impl-")) ? parts.at(-2)?.replace(/^impl-/, "") : undefined;
-		return { owner, name };
-	};
-	for (const fn of functions) {
-		const crate = fn.export.split("::")[0] ?? "crate";
-		const root = namespaces.get(crate) ?? {};
-		const { owner, name: methodName } = method(fn);
-		const target = owner ? (root[owner] ??= {}) : root;
-		target[methodName] = (...args) => call(fn.export, ...args);
-		namespaces.set(crate, root);
-	}
-	for (let index = 0; index < types.length; index++) {
-		const type = types[index];
-		if (!type?.struct && !type?.enum && !type?.vec && !type?.string && !type?.slice && !type?.text) continue;
-		const full = String(names[index] ?? "crate::Value");
-		const crate = type.struct || type.enum
-			? (full.split("<", 1)[0].includes("::") ? (full.split("::")[0] ?? "crate") : "types")
-			: "types";
-		const root = namespaces.get(crate) ?? {};
-		const owner = namedType(index);
-		const target = root[owner] ??= {};
-		if (type.struct) target.make = (fields) => typedMake(index, "", fields);
-		else if (type.enum) target.make = (tag, fields) => typedMake(index, tag, fields);
-		else {
-			target.make = (values) => copyIn(index, typeof values === "string" ? new TextEncoder().encode(values) : values);
-			target.split = (value) => copyOut(value);
+	// The same tree that printed the declarations selects every operation.
+	function bind(entry) {
+		if (!Array.isArray(entry)) {
+			return Object.freeze(Object.fromEntries(Object.entries(entry).map(([key, value]) => [key, bind(value)])));
 		}
-		if (type.struct || type.enum) target.split = typedSplit;
-		namespaces.set(crate, root);
+		const [op, index] = entry;
+		function checked(value) {
+			if (get(value).of !== index) throw new TypeError("wrong handle type");
+			return value;
+		}
+		switch (op) {
+			case "call": return (...args) => call(functions[index].export, ...args);
+			case "struct": return (fields) => typedMake(index, "", fields);
+			case "enum": return (tag, fields) => typedMake(index, tag, fields);
+			case "split": return (value) => typedSplit(checked(value));
+			case "copyIn": return (values) => copyIn(index, values);
+			case "copyOut": return (value) => copyOut(checked(value));
+			case "encode": return (text) => {
+				if (typeof text !== "string") throw new TypeError("expected a string");
+				return copyIn(index, new TextEncoder().encode(text));
+			};
+			case "decode": return (value) => utf8.decode(Uint8Array.from(copyOut(checked(value))));
+			default: throw new TypeError("unknown binding " + op);
+		}
 	}
-	for (const [name, value] of namespaces) {
-		for (const child of Object.values(value)) if (child && typeof child === "object") Object.freeze(child);
-		api[name] = Object.freeze(value);
-	}
-	return api;
+
+	return { region: (offset, length) => region(offset, length), reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto, ...bind(bindings) };
 }

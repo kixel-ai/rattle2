@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use wasm_encoder::ValType;
 
 /// The exports of a module, and the types and memories in them, each of which has a number.
-#[derive(Debug, Default, Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Description {
     pub functions: Vec<Described>,
     pub types: Vec<Is>,
@@ -34,7 +34,7 @@ pub struct Description {
     pub writable: Vec<usize>,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Described {
     /// Its name in `mir/calls.txt`.
     pub call: String,
@@ -43,7 +43,7 @@ pub struct Described {
     pub result: usize,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Parameter {
     pub of: usize,
     /// The memory of a slice whose pointer and length a host gives.
@@ -53,7 +53,7 @@ pub struct Parameter {
 }
 
 /// Where values are, with the names of the functions for it. There are none for those without a size.
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Memory {
     pub of: usize,
     /// How many values of WebAssembly's a pointer there is.
@@ -65,7 +65,7 @@ pub struct Memory {
     pub store: Option<String>,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct List {
     pub memory: usize,
     pub make: String,
@@ -73,14 +73,14 @@ pub struct List {
     pub split: String,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Variant {
     pub name: String,
     pub make: String,
     pub members: Vec<Member>,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Member {
     /// `None` if it has a number.
     pub name: Option<String>,
@@ -88,7 +88,7 @@ pub struct Member {
     pub get: String,
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Is {
     Unit,

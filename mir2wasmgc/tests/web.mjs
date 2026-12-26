@@ -6,6 +6,13 @@ class Web extends Values {
 	constructor(api, description) {
 		super(api, description);
 		this.copy = new Set(description.copy);
+		// Find the public path independently of the generated dispatch table.
+		this.calls = new Map(description.functions.map((fn) => {
+			const root = api[fn.export.split("::")[0]];
+			const method = fn.call.split("::").reduce((owner, part) => owner[part], root);
+			assert(typeof method === "function", fn.export);
+			return [fn.export, method];
+		}));
 		this.build = new Map();
 		this.types.forEach((t, of) => {
 			for (const v of t.enum ?? (t.struct ? [t.struct] : [])) this.build.set(v.make, { of, tag: v.name });
@@ -16,7 +23,7 @@ class Web extends Values {
 	script(fn, bytes) {
 		const region = this.own.region(this.next, bytes.length);
 		region.bytes.set(bytes);
-		return this.own.call(fn.export, region);
+		return this.calls.get(fn.export)(region);
 	}
 
 	argument({ of, lent }, json) {
@@ -30,7 +37,7 @@ class Web extends Values {
 
 	call(path, ...args) {
 		this.next = 16384;
-		return [this.own.call(path, ...args)];
+		return [this.calls.get(path)(...args)];
 	}
 
 	construct(make, fields) {
@@ -94,7 +101,11 @@ export async function main([input], host) {
 	const description = JSON.parse(json);
 	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
 	if (motion) return aliases(api, description, motion, host);
-	if (crates.length > 1) shared(api, description);
+	if (crates.length > 1) {
+		const { exercise } = await host.load(folder + "/consumer.mjs");
+		exercise(api, description.names);
+		shared(api, description);
+	}
 	const results = {};
 	for (const { name, path, cases, exports } of crates) {
 		const functions = description.functions.filter((fn) => exports.includes(fn.export));
@@ -155,6 +166,10 @@ function shared(api, description) {
 	assert(hexOf(reserved.bytes) === "01020304" && hexOf(copied.bytes) === "0506", "reserved and copied regions");
 	api.end();
 	assert(hexOf(reserved.bytes) === "01020304", "reserved region survives end");
+	const reused = api.copy(new Uint8Array([7, 8]));
+	assert(reused.at === copied.at, "temporary storage reused");
+	refuses(() => copied.bytes, "expired region");
+	api.end();
 	const slab = (method, ...args) => api.call("slab::store::impl-StreamSlab::" + method, ...args);
 	const store = slab("new", 8, 2);
 	const tail = api.split(slab("tail", store, 2)).fields[0];
@@ -192,12 +207,10 @@ function shared(api, description) {
 	const typed = api.moq_auth.Claims.make({ root: text("demo"), publish: api.copyIn(vector, []), subscribe: api.copyIn(vector, []) });
 	const typedParts = api.moq_auth.Claims.split(typed);
 	assert(typedParts.tag === "" && typedParts.fields.root, "typed aggregate namespace");
-	const option = api.types[Object.keys(api.types).find((name) => name.startsWith("Option"))];
-	const none = option.make("None", {});
-	assert(option.split(none).tag === "None", "typed Option namespace");
-	const resultType = api.types[Object.keys(api.types).find((name) => name.startsWith("Result"))];
-	const ok = resultType.make("Ok", { _0: null });
-	assert(resultType.split(ok).tag === "Ok", "typed Result namespace");
+	assert(!("make" in api.moq_mux_core.Defaults), "opaque constructor");
+	const strings = api.types.Vec.make([]);
+	refuses(() => api.types.Vec_u8.split(strings), "wrong handle type");
+	assert(api.types.Vec.split(strings).length === 0, "refusal left the list intact");
 	const validate = description.functions.find((it) => it.call === "Claims::validate");
 	assert(api.split(api.call(validate.export, arg)).tag === "Ok", "authorization of moved paths");
 }

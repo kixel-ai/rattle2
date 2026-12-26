@@ -119,16 +119,22 @@ pub unsafe fn rattle2_moq_wire_Track_get_node(c_self: &mut rattle2_moq_wire_Trac
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_option_wire_NodeName::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.node) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_NodeName::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_NodeName::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().node.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().node.clone();
-    own.end();
     lower_rattle2_moq_option_wire_NodeName(given)
 }
 

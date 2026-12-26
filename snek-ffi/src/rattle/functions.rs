@@ -135,6 +135,9 @@ impl Writer<'_> {
             return Err("what it returns keeps a borrow of an argument".into());
         }
         let sig = self.abi.sig(function, owner);
+        if self.copy_get(function, owner, &sig)? {
+            return Ok(());
+        }
         let mut args: Vec<(Arg, Type)> = Vec::new();
         if let (Some(receiver), Some(owner)) = (function.receiver, owner) {
             args.push((Arg::Receiver, receiver.of(self.abi.api, owner)));
@@ -195,6 +198,51 @@ impl Writer<'_> {
         };
         let module = self.module(owner);
         self.export(&module, &sig, &clauses, &(checks + &body))
+    }
+
+    /// A plain field getter can keep its shared check in one critical section.
+    fn copy_get(&mut self, function: &Function, owner: Option<&Type>, sig: &Sig) -> Result<bool> {
+        let (Some(Type::Object(i)), Access::Get(None, n)) = (owner, &function.access) else {
+            return Ok(false);
+        };
+        if !function.ok.is_plain() {
+            return Ok(false);
+        }
+        let form = &self.abi.api.objects[*i].form;
+        let ty = match form {
+            Form::Struct(fields) => fields.get(*n).map(|it| &it.ty),
+            Form::Tuple(fields) => fields.get(*n),
+            Form::Array(_, field) if *n == 0 => Some(field),
+            _ => None,
+        };
+        let Some(ty) = ty else { return Ok(false) };
+        if !ty.is_plain() {
+            return Ok(false);
+        }
+        let place = match form {
+            Form::Struct(fields) => format!("it.{}", ident(&fields[*n].name)),
+            Form::Tuple(_) => format!("it.{n}"),
+            Form::Array(_, _) => "it[0]".into(),
+            _ => unreachable!(),
+        };
+        let module = self.module(owner);
+        let zero = self.nothing(&sig.ret)?;
+        let given = format!(
+            "match &c_self.lent {{\n        Near::Whole(Some(handle)) => match call::copy(handle, |it| {place}) {{\n            Err(why) => {{ refused(c_status, why); return {zero}; }}\n            Ok(it) => it,\n        }},\n        Near::Whole(None) => missing(),\n        Near::Lent(_) => {{\n            let own = match c_self.lent.begin() {{\n                Err(why) => {{ refused(c_status, why); return {zero}; }}\n                Ok(it) => it,\n            }};\n            let given = own.get().{place_suffix}.clone();\n            own.end();\n            given\n        }}\n    }}",
+            place_suffix = match form {
+                Form::Struct(fields) => ident(&fields[*n].name),
+                Form::Tuple(_) => n.to_string(),
+                Form::Array(_, _) => "0".into(),
+                _ => unreachable!(),
+            }
+        );
+        let body = format!(
+            "    let given = {given};\n{}",
+            self.give(function, sig, "given")?
+        );
+        let clauses = "    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }\n";
+        self.export(&module, sig, clauses, &body)?;
+        Ok(true)
     }
 
     /// What a call gives that failed.

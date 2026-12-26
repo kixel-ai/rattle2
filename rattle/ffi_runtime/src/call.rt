@@ -2,16 +2,18 @@
 //! it had to give something.
 
 use crate::cross::{Borrow, Loan, Nearby, Reading, Single};
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use crate::gate::{Status, unseen};
 use crate::lend::{Entered, Lend, Use};
 use crate::handle::{End, Handle};
 use crate::node::{Node, Reserved};
 use crate::object::{Object, Owned};
 use history::Seen;
-use std::boxed::Box;
 use std::fmt::{Debug, Write};
 use std::marker::Unconditional;
+use std::mem::MaybeUninit;
 use std::process::abort;
+use std::slot::{Slot, empty_array};
 use std::str::from_utf8;
 
 /// The number that C has for it.
@@ -118,6 +120,17 @@ pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status>
         Err(status) => Err(status),
         Ok(shared) => Ok(Nearby::Whole(shared)),
     }
+}
+
+/// Read a copyable field while the shared check is held, so the fast path has
+/// one critical section instead of beginning and ending a separate borrow.
+#[inline]
+#[partial]
+pub fn copy<T: Sync + 'static, U: Copy + Drop, F: FnOnce(&T) -> U + Unconditional + Drop>(
+    handle: &Handle<T>,
+    field: F,
+) -> Result<U, Status> {
+    handle.object().copy(field)
 }
 
 /// A use of a value that it may have changed ends, and lends a part of it to read.
@@ -312,46 +325,73 @@ pub enum Held {
     Alone(Entered),
 }
 
+/// Caller-owned room for one [`Held`]. The C header gives this an opaque, aligned
+/// struct, so a hold does not allocate a block for every call.
+#[derive(Drop)]
+pub struct Hold {
+    held: Slot<Held>,
+}
+
+fn vacant() -> Slot<Held>
+    ensures { result ≡ None }
+{
+    let [slot] = empty_array();
+    slot
+}
+
 /// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
 /// borrow, of which C passes no more than the node and the epoch.
 #[partial]
+pub fn empty(out: &mut MaybeUninit<Hold>) {
+    out.write(Hold { held: vacant() });
+}
+
 pub fn hold(
     node: Option<&'static Node>,
     epoch: u64,
     seen: Seen,
     is_mut: bool,
     status: Option<&mut i32>,
-) -> Option<Box<Held>>
+    out: &mut Hold,
+) -> bool
+    requires { out.old.held ≡ None }
     requires { (it : _) → node ≡ Some it → specs.nodes.IsLend it.now epoch seen }
     panics_only_if { status ≡ None }
 {
-    let Some(node) = node else { return None };
+    let Some(node) = node else { return false };
     let lend = Lend { node, epoch, seen };
     if is_mut {
         let (held, _) = lend.enter(unseen());
         return match held {
-            Ok(held) => Some(Box::new(Held::Alone(held))),
+            Ok(held) => {
+                out.held.put(Held::Alone(held));
+                true
+            }
             Err(why) => {
                 refused(status, why);
-                None
+                false
             }
         };
     }
     let (held, _) = lend.hold(unseen());
     match held {
-        Ok(held) => Some(Box::new(Held::Shared(held))),
+        Ok(held) => {
+            out.held.put(Held::Shared(held));
+            true
+        }
         Err(why) => {
             refused(status, why);
-            None
+            false
         }
     }
 }
 
 /// On any thread.
 #[partial]
-pub fn release(held: Option<Box<Held>>) {
-    let Some(held) = held else { return };
-    match *held {
+pub fn release(held: &mut Hold)
+    requires { slot.IsFull held.old.held }
+{
+    match held.held.take() {
         Held::Shared(held) => {
             held.end(unseen());
         }

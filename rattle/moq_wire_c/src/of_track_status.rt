@@ -85,16 +85,22 @@ pub unsafe fn moq_wire_TrackStatus_get_request_id(c_self: &mut moq_wire_TrackSta
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.request_id) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().request_id.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().request_id.clone();
-    own.end();
     given
 }
 
@@ -136,16 +142,22 @@ pub unsafe fn moq_wire_TrackStatus_get_properties_wanted(c_self: &mut moq_wire_T
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.properties_wanted) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().properties_wanted.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().properties_wanted.clone();
-    own.end();
     given
 }
 

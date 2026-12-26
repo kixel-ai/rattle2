@@ -55,16 +55,11 @@ pub unsafe fn boundary_Shelf_get_journal(c_self: &mut boundary_Shelf_ref, c_stat
 pub unsafe fn boundary_Shelf_get_column(c_self: &mut boundary_Shelf_ref, c_status: Option<&mut i32>) -> boundary_Column_given
     requires { ⊤ }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return boundary_Column_given { value: MaybeUninit::uninit() };
-        }
+    let Some(handle) = c_self.lent.whole() else { missing() };
+    let given = match call::copy(handle, |it| it.column) {
+        Err(why) => { refused(c_status, why); return boundary_Column_given { value: MaybeUninit::uninit() }; }
         Ok(it) => it,
     };
-    let given = own.get().column.clone();
-    own.end();
     boundary_Column_given { value: MaybeUninit::new(given) }
 }
 

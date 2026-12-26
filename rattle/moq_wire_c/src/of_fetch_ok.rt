@@ -57,16 +57,22 @@ pub unsafe fn moq_wire_FetchOk_get_end_of_track(c_self: &mut moq_wire_FetchOk_re
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.end_of_track) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().end_of_track.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().end_of_track.clone();
-    own.end();
     given
 }
 
@@ -74,16 +80,22 @@ pub unsafe fn moq_wire_FetchOk_get_end_location(c_self: &mut moq_wire_FetchOk_re
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_Location { group: 0, object: 0 };
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.end_location) {
+            Err(why) => { refused(c_status, why); return moq_wire_Location { group: 0, object: 0 }; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_Location { group: 0, object: 0 }; }
+                Ok(it) => it,
+            };
+            let given = own.get().end_location.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().end_location.clone();
-    own.end();
     lower_moq_wire_Location(given)
 }
 
@@ -91,16 +103,22 @@ pub unsafe fn moq_wire_FetchOk_get_largest(c_self: &mut moq_wire_FetchOk_ref, c_
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_Location::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.largest) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().largest.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().largest.clone();
-    own.end();
     lower_moq_wire_option_Location(given)
 }
 

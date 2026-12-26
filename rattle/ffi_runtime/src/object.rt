@@ -7,7 +7,7 @@ ghost { from Rattle.ffi_runtime.specs.Objects use At, Began, Closes, IsContent, 
 ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsAway, IsLink, Took, away, lent_for, link_code, names, now };
 
 use crate::block::Spot;
-use crate::gate::{Gate, Rest, Start, Status, Turn};
+use crate::gate::{Gate, Rest, Start, Status, Turn, unseen};
 use crate::kept::{Kept, Lent};
 use crate::lend::{Lend, Use};
 use crate::life::{Ended, Idle};
@@ -272,6 +272,26 @@ impl<T: Sync> Object<T> {
             ensures { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
         {
             self.begin(gate, since)
+        })
+    }
+
+    /// Read a copyable field while the node lock is held, ending the shared
+    /// use before releasing that one lock.
+    #[inline]
+    #[partial]
+    pub fn copy<U: Copy + Drop, F: FnOnce(&T) -> U + Unconditional + Drop>(&self, field: F) -> Result<U, Status> {
+        self.node.step(move |gate|
+            requires { names gate ≡ self.now.node.now }
+            ensures { (names result.0 ≡ names gate) }
+        {
+            let (gate, (result, _)) = self.begin(gate, unseen());
+            match result {
+                Err(status) => (gate, Err(status)),
+                Ok(Shared { of: Use { lend: _, piece }, lent }) => {
+                    let value = field(lent.get(&piece));
+                    (gate.leave(piece), Ok(value))
+                }
+            }
         })
     }
 }

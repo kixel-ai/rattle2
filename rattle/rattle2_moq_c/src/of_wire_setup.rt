@@ -76,16 +76,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_probe(c_self: &mut rattle2_moq_wire_Set
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_wire_ProbeLevel::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.probe) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_wire_ProbeLevel::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_wire_ProbeLevel::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().probe.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().probe.clone();
-    own.end();
     lower_rattle2_moq_wire_ProbeLevel(given)
 }
 
@@ -119,16 +125,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_role(c_self: &mut rattle2_moq_wire_Setu
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_option_wire_Role::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.role) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_Role::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_Role::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().role.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().role.clone();
-    own.end();
     lower_rattle2_moq_option_wire_Role(given)
 }
 
@@ -136,16 +148,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_cost(c_self: &mut rattle2_moq_wire_Setu
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.cost) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().cost.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().cost.clone();
-    own.end();
     lower_rattle2_moq_option_u64(given)
 }
 
@@ -153,16 +171,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_hop(c_self: &mut rattle2_moq_wire_Setup
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.hop) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().hop.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().hop.clone();
-    own.end();
     lower_rattle2_moq_option_u64(given)
 }
 
@@ -170,16 +194,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_node(c_self: &mut rattle2_moq_wire_Setu
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_option_wire_NodeName::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.node) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_NodeName::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_option_wire_NodeName::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().node.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().node.clone();
-    own.end();
     lower_rattle2_moq_option_wire_NodeName(given)
 }
 
@@ -213,16 +243,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_ietf(c_self: &mut rattle2_moq_wire_Setu
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.ietf) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().ietf.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().ietf.clone();
-    own.end();
     given
 }
 
@@ -230,16 +266,22 @@ pub unsafe fn rattle2_moq_wire_Setup_get_track_resync(c_self: &mut rattle2_moq_w
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.track_resync) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().track_resync.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().track_resync.clone();
-    own.end();
     given
 }
 

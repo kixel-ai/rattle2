@@ -74,16 +74,22 @@ pub unsafe fn moq_wire_Route_get_cost(c_self: &mut moq_wire_Route_ref, c_status:
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.cost) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().cost.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().cost.clone();
-    own.end();
     given
 }
 

@@ -100,16 +100,22 @@ pub unsafe fn moq_wire_Fetch_get_priority(c_self: &mut moq_wire_Fetch_ref, c_sta
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.priority) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().priority.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().priority.clone();
-    own.end();
     given
 }
 
@@ -117,16 +123,22 @@ pub unsafe fn moq_wire_Fetch_get_group(c_self: &mut moq_wire_Fetch_ref, c_status
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.group) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().group.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().group.clone();
-    own.end();
     given
 }
 
@@ -134,16 +146,22 @@ pub unsafe fn moq_wire_Fetch_get_start_frame(c_self: &mut moq_wire_Fetch_ref, c_
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.start_frame) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().start_frame.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().start_frame.clone();
-    own.end();
     given
 }
 
@@ -151,16 +169,22 @@ pub unsafe fn moq_wire_Fetch_get_end_frame(c_self: &mut moq_wire_Fetch_ref, c_st
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.end_frame) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().end_frame.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().end_frame.clone();
-    own.end();
     lower_moq_wire_option_u64(given)
 }
 

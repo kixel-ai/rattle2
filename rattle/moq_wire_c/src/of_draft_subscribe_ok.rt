@@ -57,16 +57,22 @@ pub unsafe fn moq_wire_DraftSubscribeOk_get_track_alias(c_self: &mut moq_wire_Dr
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.track_alias) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().track_alias.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().track_alias.clone();
-    own.end();
     given
 }
 
@@ -74,16 +80,22 @@ pub unsafe fn moq_wire_DraftSubscribeOk_get_largest(c_self: &mut moq_wire_DraftS
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_Location::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.largest) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().largest.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().largest.clone();
-    own.end();
     lower_moq_wire_option_Location(given)
 }
 

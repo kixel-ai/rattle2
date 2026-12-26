@@ -57,16 +57,22 @@ pub unsafe fn rattle2_moq_wire_TrackProperties_get_draft(c_self: &mut rattle2_mo
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_wire_Draft::Draft18;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.draft) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_wire_Draft::Draft18; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_wire_Draft::Draft18; }
+                Ok(it) => it,
+            };
+            let given = own.get().draft.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().draft.clone();
-    own.end();
     lower_rattle2_moq_wire_Draft(given)
 }
 

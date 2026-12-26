@@ -57,16 +57,22 @@ pub unsafe fn moq_wire_Claim_get_epoch(c_self: &mut moq_wire_Claim_ref, c_status
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.epoch) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().epoch.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().epoch.clone();
-    own.end();
     given
 }
 
@@ -74,16 +80,22 @@ pub unsafe fn moq_wire_Claim_get_above(c_self: &mut moq_wire_Claim_ref, c_status
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.above) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().above.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().above.clone();
-    own.end();
     given
 }
 
@@ -91,16 +103,22 @@ pub unsafe fn moq_wire_Claim_get_cost(c_self: &mut moq_wire_Claim_ref, c_status:
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.cost) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().cost.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().cost.clone();
-    own.end();
     given
 }
 
@@ -108,16 +126,22 @@ pub unsafe fn moq_wire_Claim_get_priority(c_self: &mut moq_wire_Claim_ref, c_sta
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.priority) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().priority.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().priority.clone();
-    own.end();
     given
 }
 
@@ -125,16 +149,22 @@ pub unsafe fn moq_wire_Claim_get_draining(c_self: &mut moq_wire_Claim_ref, c_sta
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.draining) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().draining.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().draining.clone();
-    own.end();
     given
 }
 
@@ -142,16 +172,22 @@ pub unsafe fn moq_wire_Claim_get_unavailable(c_self: &mut moq_wire_Claim_ref, c_
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.unavailable) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().unavailable.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().unavailable.clone();
-    own.end();
     given
 }
 
@@ -176,16 +212,22 @@ pub unsafe fn moq_wire_Claim_get_marked(c_self: &mut moq_wire_Claim_ref, c_statu
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.marked) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().marked.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().marked.clone();
-    own.end();
     given
 }
 

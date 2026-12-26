@@ -2,7 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "slab"]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Held", "ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "slab_c::types::slab_Bytes",
   "slab_c::types::slab_Cache",
@@ -27,6 +27,7 @@ borrows = [
 "slab_c::functions::slab_store_cases" = "slab_store_cases"
 "slab_c::library::slab_contract" = "slab_contract"
 "slab_c::library::slab_hold" = "slab_hold"
+"slab_c::library::slab_hold_empty" = "slab_hold_empty"
 "slab_c::library::slab_release" = "slab_release"
 "slab_c::library::slab_status_holder" = "slab_status_holder"
 "slab_c::library::slab_status_message" = "slab_status_message"

@@ -37,6 +37,19 @@ pub from Rattle.ffi_runtime.crate.proofs.Parts {𝓁} use
     part-Part-agrees-by_hand, part-impl-Copy-for-Part-U-by_hand, part-impl-Part-U-get-by_hand, part-impl-Part-U-of-by_hand,
     part-impl-Part-U-part-by_hand
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_runtime.crate.needs {𝓁} use call-vacant-returns-goal
 from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none
+from RattleGenerated.Prelude use List, None, [], ◌∷◌, ◌≡◌
+from native.List use lengths, replicate
+from std.Path use sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, replay_next, replay_none)
+
+-- `vacant` takes the one slot from an empty array, whose slot is `None`.
+pub call-vacant-returns : call-vacant-returns-goal
+unfolding replicate
+call-vacant-returns known =
+    sym (first {one = None} {rest = []} (sym known.empty_array-slot.ensures.value ∙ sym known.open.ensures.value ∙ known.take-slot.ensures.value))
+  where
+    first : {A : Type 0} {one other : A} {rest others : List A} → one ∷ rest ≡ other ∷ others → one ≡ other
+    first same = grind (auto, same)

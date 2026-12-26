@@ -57,16 +57,22 @@ pub unsafe fn moq_wire_Datagram_get_subscribe(c_self: &mut moq_wire_Datagram_ref
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.subscribe) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().subscribe.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().subscribe.clone();
-    own.end();
     given
 }
 
@@ -74,16 +80,22 @@ pub unsafe fn moq_wire_Datagram_get_sequence(c_self: &mut moq_wire_Datagram_ref,
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.sequence) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().sequence.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().sequence.clone();
-    own.end();
     lower_moq_wire_option_u64(given)
 }
 
@@ -91,16 +103,22 @@ pub unsafe fn moq_wire_Datagram_get_timestamp(c_self: &mut moq_wire_Datagram_ref
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return 0;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.timestamp) {
+            Err(why) => { refused(c_status, why); return 0; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return 0; }
+                Ok(it) => it,
+            };
+            let given = own.get().timestamp.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().timestamp.clone();
-    own.end();
     given
 }
 

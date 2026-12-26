@@ -11,7 +11,7 @@ deps = [
 ]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Held", "ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "moq_wire_c::types::moq_wire_Announce",
   "moq_wire_c::types::moq_wire_AnnounceRequest",
@@ -195,6 +195,7 @@ borrows = [
 "moq_wire_c::functions::moq_wire_write_draft" = "moq_wire_write_draft"
 "moq_wire_c::library::moq_wire_contract" = "moq_wire_contract"
 "moq_wire_c::library::moq_wire_hold" = "moq_wire_hold"
+"moq_wire_c::library::moq_wire_hold_empty" = "moq_wire_hold_empty"
 "moq_wire_c::library::moq_wire_release" = "moq_wire_release"
 "moq_wire_c::library::moq_wire_status_holder" = "moq_wire_status_holder"
 "moq_wire_c::library::moq_wire_status_message" = "moq_wire_status_message"

@@ -12,7 +12,7 @@ deps = [
 ]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Held", "ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "rattle2_moq_c::types::rattle2_moq_Bytes",
   "rattle2_moq_c::types::rattle2_moq_String",
@@ -170,6 +170,7 @@ borrows = [
 "rattle2_moq_c::functions::rattle2_moq_wire_write" = "rattle2_moq_wire_write"
 "rattle2_moq_c::library::rattle2_moq_contract" = "rattle2_moq_contract"
 "rattle2_moq_c::library::rattle2_moq_hold" = "rattle2_moq_hold"
+"rattle2_moq_c::library::rattle2_moq_hold_empty" = "rattle2_moq_hold_empty"
 "rattle2_moq_c::library::rattle2_moq_release" = "rattle2_moq_release"
 "rattle2_moq_c::library::rattle2_moq_status_holder" = "rattle2_moq_status_holder"
 "rattle2_moq_c::library::rattle2_moq_status_message" = "rattle2_moq_status_message"

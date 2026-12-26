@@ -57,16 +57,22 @@ pub unsafe fn moq_wire_DraftProperties_get_max_cache_duration(c_self: &mut moq_w
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.max_cache_duration) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().max_cache_duration.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().max_cache_duration.clone();
-    own.end();
     lower_moq_wire_option_u64(given)
 }
 
@@ -74,16 +80,22 @@ pub unsafe fn moq_wire_DraftProperties_get_timescale(c_self: &mut moq_wire_Draft
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.timescale) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().timescale.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().timescale.clone();
-    own.end();
     lower_moq_wire_option_u64(given)
 }
 
@@ -91,16 +103,22 @@ pub unsafe fn moq_wire_DraftProperties_get_priority(c_self: &mut moq_wire_DraftP
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u8::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.priority) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u8::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u8::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().priority.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().priority.clone();
-    own.end();
     lower_moq_wire_option_u8(given)
 }
 
@@ -108,16 +126,22 @@ pub unsafe fn moq_wire_DraftProperties_get_group_order(c_self: &mut moq_wire_Dra
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_GroupOrder::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.group_order) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_GroupOrder::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_GroupOrder::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().group_order.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().group_order.clone();
-    own.end();
     lower_moq_wire_option_GroupOrder(given)
 }
 
@@ -125,16 +149,22 @@ pub unsafe fn moq_wire_DraftProperties_get_dynamic_groups(c_self: &mut moq_wire_
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.dynamic_groups) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().dynamic_groups.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().dynamic_groups.clone();
-    own.end();
     given
 }
 
@@ -142,16 +172,22 @@ pub unsafe fn moq_wire_DraftProperties_get_compress(c_self: &mut moq_wire_DraftP
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return false;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.compress) {
+            Err(why) => { refused(c_status, why); return false; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return false; }
+                Ok(it) => it,
+            };
+            let given = own.get().compress.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().compress.clone();
-    own.end();
     given
 }
 

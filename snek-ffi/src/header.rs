@@ -151,9 +151,13 @@ const char *{library}_status_holder(void);
 
 /** Hold what lent a borrow of text or of a list of numbers, whose node and epoch these are, to read it in place, whatever other
  * threads do: until {library}_release gets what this returns, a call that would end the borrow fails. With is_mut, of a T_mut, the
- * holder may write, and is the only one. It allocates one small block, which {library}_release frees. */
-uintptr_t {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
-void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
+ * holder may write, and is the only one. The caller supplies this aligned room, which stays live until release. */
+typedef struct {library}_hold_room {{
+	uint64_t room[10];
+}} {library}_hold_room;
+bool {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, {library}_hold_room *out);
+void {library}_hold_empty({library}_hold_room *out);
+void {library}_release(const void *node, uint64_t epoch, bool is_mut, {library}_hold_room *held);
 
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
  * `T *` where Rattle takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with

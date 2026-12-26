@@ -267,7 +267,7 @@ impl Writer<'_> {
             list(key, all.iter().map(|it| format!("{types_in}::types::{it}")))
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"ffi_runtime::call::Held\", \"ffi_runtime::node::Node\"]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"ffi_runtime::call::Held\", \"ffi_runtime::call::Hold\", \"ffi_runtime::node::Node\"]\n",
             deps_of(&deps)
         );
         if has_raw {
@@ -396,10 +396,10 @@ impl Writer<'_> {
             false => "",
         };
         let text = format!(
-            r#"use ffi_runtime::call::Held;
+            r#"ghost {{ use Rattle.core.specs.Unsafe.Slot as slot }};
+use ffi_runtime::call::Hold;
 use ffi_runtime::node::Node;
 use history::Seen;
-use std::boxed::Box;
 
 pub unsafe fn {lib}_contract() -> u64
     requires {{ ⊤ }}
@@ -426,15 +426,23 @@ pub unsafe fn {lib}_hold(
     seen: Seen,
     is_mut: bool,
     status: Option<&mut i32>,
-) -> Option<Box<Held>>
+    out: &mut Hold,
+) -> bool
+    requires {{ out.old.held ≡ None }}
     requires {{ (it : _) → node ≡ Some it → IsLend it.now epoch seen }}
 {hold_panics}{{
-    call::hold(node, epoch, seen, is_mut, status)
+    call::hold(node, epoch, seen, is_mut, status, out)
+}}
+
+pub unsafe fn {lib}_hold_empty(out: &mut MaybeUninit<Hold>)
+    requires {{ ⊤ }}
+{{
+    call::empty(out);
 }}
 
 /// The rest says again what was held, which the block knows.
-pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: Option<Box<Held>>)
-    requires {{ ⊤ }}
+pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: &mut Hold)
+    requires {{ slot.IsFull held.old.held }}
 {{
     call::release(held);
 }}
@@ -445,6 +453,7 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
             "contract",
             "status_message",
             "status_holder",
+            "hold_empty",
             "hold",
             "release",
         ] {

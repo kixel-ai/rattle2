@@ -100,16 +100,22 @@ pub unsafe fn moq_wire_AuthOk_get_expires(c_self: &mut moq_wire_AuthOk_ref, c_st
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return moq_wire_option_u64::None;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.expires) {
+            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
+                Ok(it) => it,
+            };
+            let given = own.get().expires.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().expires.clone();
-    own.end();
     lower_moq_wire_option_u64(given)
 }
 

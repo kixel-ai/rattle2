@@ -57,16 +57,22 @@ pub unsafe fn rattle2_moq_auth_Refused_get_code(c_self: &mut rattle2_moq_auth_Re
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
-        Err(why) => {
-            refused(c_status, why);
-            return rattle2_moq_auth_Code::UselessToken;
+    let given = match &c_self.lent {
+        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.code) {
+            Err(why) => { refused(c_status, why); return rattle2_moq_auth_Code::UselessToken; }
+            Ok(it) => it,
+        },
+        Near::Whole(None) => missing(),
+        Near::Lent(_) => {
+            let own = match c_self.lent.begin() {
+                Err(why) => { refused(c_status, why); return rattle2_moq_auth_Code::UselessToken; }
+                Ok(it) => it,
+            };
+            let given = own.get().code.clone();
+            own.end();
+            given
         }
-        Ok(it) => it,
     };
-    let given = own.get().code.clone();
-    own.end();
     lower_rattle2_moq_auth_Code(given)
 }
 

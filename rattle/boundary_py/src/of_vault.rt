@@ -1,0 +1,52 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f94_deposit(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vault.deposit", &["amount"], given, names)?;
+    let a0 = take_u64(python, o0, "Vault.deposit() argument 'amount'")?;
+    let own = read_Vault(python, this, "Vault.deposit", "Vault.deposit() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::owned::Vault::deposit(own.get(), a0);
+        own.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f95_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = boundary::owned::Vault::new();
+        given
+    };
+    give_Vault(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Vault(python, this, "Vault.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Vault.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_VaultRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Vault(other), operation)
+}
+

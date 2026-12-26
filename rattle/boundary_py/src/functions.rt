@@ -1,0 +1,689 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f186_mask(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "mask", &["column"], given, names)?;
+    let a0 = take_Column(python, o0, "mask() argument 'column'")?;
+    let given = {
+        let given = boundary::mask(a0);
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f187_remaining(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "remaining", &["now", "start", "timeout"], given, names)?;
+    let a0 = take_u64(python, o0, "remaining() argument 'now'")?;
+    let a1 = take_u64(python, o1, "remaining() argument 'start'")?;
+    let a2 = take_u64(python, o2, "remaining() argument 'timeout'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::remaining(a0, a1, a2);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f188_deposit(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "deposit", &["amount"], given, names)?;
+    let a0 = take_u64(python, o0, "deposit() argument 'amount'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::deposit(a0);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f189_first_digit(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "first_digit", &["text"], given, names)?;
+    let a0 = read_String(python, o0, "first_digit", "first_digit() argument 'text'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::first_digit(a0.get());
+        a0.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u32(python, it) }
+}
+
+pub fn f190_reverse(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "reverse", &["bytes"], given, names)?;
+    let a0 = write_Bytes(python, o0, "reverse", "reverse() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0;
+        let given = boundary::reverse(a0.get_mut());
+        a0.end();
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f191_operators(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "operators", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "operators", "operators() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::operators(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f192_vectors(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "vectors", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "vectors", "vectors() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::vectors(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f193_zoo(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "zoo", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "zoo", "zoo() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::zoo(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f194_levels(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "levels", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "levels", "levels() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::levels(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f195_halvings(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "halvings", &["number"], given, names)?;
+    let a0 = take_u64(python, o0, "halvings() argument 'number'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::aliases::halvings(a0);
+        given
+    });
+    give_u32(python, given)
+}
+
+pub fn f196_logged(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "logged", &["log", "line", "ports"], given, names)?;
+    let a0 = taken_Journal(python, o0, "logged", "logged() argument 'log'")?;
+    let a1 = match read_Bytes(python, o1, "logged", "logged() argument 'line'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a2 = match taken_Vec_tuple_u16_bool(python, o2, "logged", "logged() argument 'ports'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a1.end();
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let a2 = a2.into_value();
+        let given = boundary::aliases::logged(a0.get_mut(), a1.get(), a2);
+        call::put_back(a0);
+        a1.end();
+        given
+    });
+    give_usize(python, given)
+}
+
+pub fn f197_opened(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "opened", &["route", "least"], given, names)?;
+    let a1 = take_u16(python, o1, "opened() argument 'least'")?;
+    let a0 = taken_Route(python, o0, "opened", "opened() argument 'route'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::aliases::opened(a0, a1);
+        given
+    });
+    match given {
+        Ok(it) => give_Route(python, it),
+        Err(it) => Err(fail(python, cpython_glue::module::RUST_ERROR.get(python)?, give_tuple_3(python, it))),
+    }
+}
+
+pub fn f198_count_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "count_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "count_cases", "count_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::count_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f199_deposit_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "deposit_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "deposit_cases", "deposit_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::deposit_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f200_digit_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "digit_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "digit_cases", "digit_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::digit_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f201_mask_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "mask_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "mask_cases", "mask_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::mask_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f202_remaining_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "remaining_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "remaining_cases", "remaining_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::remaining_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f203_reverse_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "reverse_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "reverse_cases", "reverse_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::reverse_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f204_after(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "after", &["acks", "count"], given, names)?;
+    let a1 = take_usize(python, o1, "after() argument 'count'")?;
+    let a0 = read_Vec_Acked(python, o0, "after", "after() argument 'acks'")?;
+    let given = {
+        let (a0, lent) = a0.lend(move |it| boundary::crossing::after(it, a1));
+        a0.end();
+        lent
+    };
+    give_Vec_AckedRef(python, given, keeper(python, o0))
+}
+
+pub fn f205_crossing_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "crossing_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "crossing_cases", "crossing_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::crossing::crossing_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f206_cut(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "cut", &["bytes", "at"], given, names)?;
+    let a1 = take_usize(python, o1, "cut() argument 'at'")?;
+    let a0 = taken_Bytes(python, o0, "cut", "cut() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::crossing::cut(a0.get_mut(), a1);
+        call::put_back(a0);
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
+}
+
+pub fn f207_decode(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "decode", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "decode", "decode() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::crossing::decode(a0.get());
+        a0.end();
+        given
+    });
+    match given {
+        Ok(it) => give_Signal(python, it),
+        Err(it) => Err(fail(python, classes::RefusedException.get(python)?, give_Refused(python, it))),
+    }
+}
+
+pub fn f208_encode(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "encode", &["signal", "out"], given, names)?;
+    let a0 = take_Signal(python, o0, "encode() argument 'signal'")?;
+    let a1 = taken_Bytes(python, o1, "encode", "encode() argument 'out'")?;
+    let given = cpython::detached(python, move || {
+        let mut a1 = a1.own();
+        let given = boundary::crossing::encode(a0, a1.get_mut());
+        call::put_back(a1);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f209_extended(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "extended", &["first", "second"], given, names)?;
+    let a0 = taken_Bytes(python, o0, "extended", "extended() argument 'first'")?;
+    let a1 = match read_Bytes(python, o1, "extended", "extended() argument 'second'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::crossing::extended(a0, a1.get());
+        a1.end();
+        given
+    });
+    give_Bytes(python, given)
+}
+
+pub fn f210_halve(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "halve", &["acks"], given, names)?;
+    let a0 = taken_Vec_Acked(python, o0, "halve", "halve() argument 'acks'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::crossing::halve(a0.get_mut());
+        call::put_back(a0);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f211_swapped(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "swapped", &["it"], given, names)?;
+    let a0 = take_Only(python, o0, "swapped() argument 'it'")?;
+    let given = {
+        let given = boundary::crossing::swapped(a0);
+        given
+    };
+    give_Only(python, given)
+}
+
+pub fn f212_turned(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "turned", &["event"], given, names)?;
+    let a0 = taken_Event(python, o0, "turned", "turned() argument 'event'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::crossing::turned(a0);
+        given
+    });
+    give_Event(python, given)
+}
+
+pub fn f213_unused(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "unused", &["acks"], given, names)?;
+    let a0 = read_Vec_Acked(python, o0, "unused", "unused() argument 'acks'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::crossing::unused(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f214_weight(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "weight", &["event"], given, names)?;
+    let a0 = taken_Event(python, o0, "weight", "weight() argument 'event'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::crossing::weight(a0);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f215_hash(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "hash", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "hash", "hash() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::owned::hash(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f216_joined(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "joined", &["first", "second"], given, names)?;
+    let a0 = match if is_none(o0) { Ok(None) } else { match taken_Journal(python, o0, "joined", "joined() argument 'first'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a1 = match if is_none(o1) { Ok(None) } else { match read_Journal(python, o1, "joined", "joined() argument 'second'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a0 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+        let given = boundary::owned::joined(a0, match &a1 { None => None, Some(it) => Some(it.get()) });
+        match a1 { None => {}, Some(it) => { it.end(); } }
+        given
+    });
+    give_Journal(python, given)
+}
+
+pub fn f217_owned_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "owned_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "owned_cases", "owned_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::owned::owned_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f218_bag(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = boundary::parcels::bag();
+        given
+    };
+    give_Bag(python, given)
+}
+
+pub fn f219_last(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "last", &["bag"], given, names)?;
+    let a0 = read_Bag(python, o0, "last", "last() argument 'bag'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (a0, lent) = a0.lend(move |it| match boundary::parcels::last(it) {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        a0.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, o0))
+}
+
+pub fn f220_latest(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "latest", &["stamps"], given, names)?;
+    let a0 = read_Vec_Stamp(python, o0, "latest", "latest() argument 'stamps'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::parcels::latest(a0.get());
+        a0.end();
+        given
+    });
+    match given {
+        Ok(it) => give_u32(python, it),
+        Err(it) => Err(fail(python, classes::FaultException.get(python)?, give_Fault(python, it))),
+    }
+}
+
+pub fn f221_paid(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "paid", &["stamp", "days"], given, names)?;
+    let a0 = take_Stamp(python, o0, "paid() argument 'stamp'")?;
+    let a1 = take_u32(python, o1, "paid() argument 'days'")?;
+    let given = {
+        let given = boundary::parcels::paid(a0, a1);
+        given
+    };
+    give_Stamp(python, given)
+}
+
+pub fn f222_parcels_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "parcels_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "parcels_cases", "parcels_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::parcels::parcels_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f223_price(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "price", &["weight"], given, names)?;
+    let a0 = take_Weight(python, o0, "price() argument 'weight'")?;
+    let given = {
+        let given = boundary::parcels::price(a0);
+        given
+    };
+    give_u16(python, given)
+}
+
+pub fn f224_put(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "put", &["bag", "thing"], given, names)?;
+    let a0 = taken_Bag(python, o0, "put", "put() argument 'bag'")?;
+    let a1 = match read_Bytes(python, o1, "put", "put() argument 'thing'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::parcels::put(a0.get_mut(), a1.get());
+        call::put_back(a0);
+        a1.end();
+        given
+    });
+    give_usize(python, given)
+}
+
+pub fn f225_slip(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "slip", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "slip", "slip() argument 'bytes'")?;
+    let given = {
+        let mut rest = None;
+        let some = &mut rest;
+        let (a0, lent) = a0.lend(move |it| {
+                let (rest, items) = split_Slip(boundary::parcels::slip(it));
+                *some = Some(rest);
+                items
+            });
+        let made = kept::parts(lent, rest);
+        a0.end();
+        made
+    };
+    let given = checked(python, "slip", given)?;
+    give_Slip(python, given, keeper(python, o0))
+}
+
+pub fn f226_slip_number(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "slip_number", &["slip"], given, names)?;
+    let a0 = taken_Slip(python, o0, "slip_number", "slip_number() argument 'slip'")?;
+    let (given, owner_a0) = cpython::detached(python, move || {
+        let given = {
+        let ka0 = join_Slip(a0.parts.rest.clone(), a0.parts.items.get());
+        let given = boundary::parcels::slip_number(ka0);
+        given
+        };
+        (given, a0.finish())
+    });
+    cpython_glue::lent::end(python, owner_a0);
+    give_u64(python, given)
+}
+
+pub fn f227_weighed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "weighed", &["grams"], given, names)?;
+    let a0 = take_u16(python, o0, "weighed() argument 'grams'")?;
+    let given = {
+        let given = boundary::parcels::weighed(a0);
+        given
+    };
+    match given {
+        Ok(it) => give_Weight(python, it),
+        Err(it) => Err(fail(python, classes::FaultException.get(python)?, give_Fault(python, it))),
+    }
+}
+
+pub fn f228_add_sample(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "add_sample", &["samples", "sample"], given, names)?;
+    let a1 = take_Sample(python, o1, "add_sample() argument 'sample'")?;
+    let a0 = taken_Vec_Sample(python, o0, "add_sample", "add_sample() argument 'samples'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::values::add_sample(a0.get_mut(), a1);
+        call::put_back(a0);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f229_last_shelf(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "last_shelf", &["shelves"], given, names)?;
+    let a0 = taken_Vec_Shelf(python, o0, "last_shelf", "last_shelf() argument 'shelves'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::values::last_shelf(a0);
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Shelf(python, it) }
+}
+
+pub fn f230_repeat(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "repeat", &["text"], given, names)?;
+    let a0 = taken_String(python, o0, "repeat", "repeat() argument 'text'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::values::repeat(a0.get_mut());
+        call::put_back(a0);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f231_samples_number(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "samples_number", &["samples"], given, names)?;
+    let a0 = read_Vec_Sample(python, o0, "samples_number", "samples_number() argument 'samples'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::samples_number(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f232_scaled(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "scaled", &["it"], given, names)?;
+    let a0 = take_Scale(python, o0, "scaled() argument 'it'")?;
+    let given = {
+        let given = boundary::values::scaled(a0);
+        given
+    };
+    give_Scale(python, given)
+}
+
+pub fn f233_sentence(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "sentence", &["words"], given, names)?;
+    let a0 = taken_Vec_String(python, o0, "sentence", "sentence() argument 'words'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::values::sentence(a0);
+        given
+    });
+    give_String(python, given)
+}
+
+pub fn f234_shelves(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "shelves", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "shelves", "shelves() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::shelves(a0.get());
+        a0.end();
+        given
+    });
+    give_Vec_Shelf(python, given)
+}
+
+pub fn f235_turn(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "turn", &["kind"], given, names)?;
+    let a0 = taken_Kind(python, o0, "turn", "turn() argument 'kind'")?;
+    let given = cpython::detached(python, move || {
+        let mut a0 = a0.own();
+        let given = boundary::values::turn(a0.get_mut());
+        call::put_back(a0);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f236_values_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "values_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "values_cases", "values_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::values_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f237_widest(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "widest", &["all"], given, names)?;
+    let a0 = taken_Vec_Wide(python, o0, "widest", "widest() argument 'all'")?;
+    let given = cpython::detached(python, move || {
+        let a0 = a0.into_value();
+        let given = boundary::values::widest(a0);
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Wide(python, it) }
+}
+
+pub fn f238_words(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "words", &["text"], given, names)?;
+    let a0 = read_String(python, o0, "words", "words() argument 'text'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::words(a0.get());
+        a0.end();
+        given
+    });
+    give_Vec_String(python, given)
+}
+

@@ -1,0 +1,104 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f106_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Range(python, this, "wire_Range.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f107_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_Range(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_wire_Range(python, this, "wire_Range.__eq__() argument 'self'")?;
+    let a0 = take_wire_Range(python, o0, "wire_Range.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f108_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_wire_Range(python, this, "wire_Range.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f108_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f108_hash_of(python, this))
+}
+
+pub fn f109_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "wire_Range.from_fields", &["start", "end", "priority", "order"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_wire_Anchor(python, o0, "wire_Range.from_fields() argument 'start'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_wire_Anchor(python, o1, "wire_Range.from_fields() argument 'end'")?) };
+    let a2 = take_i8(python, o2, "wire_Range.from_fields() argument 'priority'")?;
+    let a3 = take_wire_Order(python, o3, "wire_Range.from_fields() argument 'order'")?;
+    let given = {
+        let given = moq_wire::messages::Range { start: a0, end: a1, priority: a2, order: a3 };
+        given
+    };
+    give_wire_Range(python, given)
+}
+
+pub fn f110_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Range(python, this, "wire_Range.get_start() argument 'self'")?;
+    let given = {
+        let given = own.start.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_Anchor(python, it) }
+}
+
+pub fn f111_get_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Range(python, this, "wire_Range.get_end() argument 'self'")?;
+    let given = {
+        let given = own.end.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_Anchor(python, it) }
+}
+
+pub fn f112_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Range(python, this, "wire_Range.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f113_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Range(python, this, "wire_Range.get_order() argument 'self'")?;
+    let given = {
+        let given = own.order.clone();
+        given
+    };
+    give_wire_Order(python, given)
+}
+

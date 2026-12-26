@@ -1,0 +1,3538 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What makes a value of an object, and an object of a value.
+
+use crate::classes;
+use cpython_values::error::unexpected;
+use cpython_values::number::*;
+use cpython_glue::Cell;
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
+use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
+use cpython_glue::protocols::{chosen, member};
+use cpython_glue::view::Exporter;
+use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised};
+use ffi_runtime::call::{self, Taken, Text};
+use ffi_runtime::cross::{Borrow, Loan, Nearby, Packed, Writing};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+use moq_wire_pyraw::*;
+
+/// What nothing has an instance for any more.
+pub fn end(python: Python<'_>, it: Value) {
+    match it {
+        Value::Exporter_(it) => it.end(python),
+        Value::Group(_) => {}
+        Value::Probe(_) => {}
+        Value::SessionInfo(_) => {}
+        Value::AnnounceOk(_) => {}
+        Value::TrackInfo(_) => {}
+        Value::DatagramsUpdate(_) => {}
+        Value::DatagramsInfo(_) => {}
+        Value::RequestOk(_) => {}
+        Value::PublishOk(_) => {}
+        Value::GroupHeader(_) => {}
+        Value::NodeName(_) => {}
+        Value::RouteHop(_) => {}
+        Value::Range(_) => {}
+        Value::SubscribeOk(_) => {}
+        Value::SubscribeStart(_) => {}
+        Value::SubscribeEnd(_) => {}
+        Value::SubscribeDrop(_) => {}
+        Value::SubscribeSkip(_) => {}
+        Value::SubscribeOld(_) => {}
+        Value::Refresh(_) => {}
+        Value::Location(_) => {}
+        Value::Fill(_) => {}
+        Value::GroupFlags(_) => {}
+        Value::Retune(_) => {}
+        Value::Groups(_) => {}
+        Value::EndLocation(_) => {}
+        Value::Position(_) => {}
+        Value::Policy(_) => {}
+        Value::Largest(_) => {}
+        Value::ReadError(_) => {}
+        Value::Listed(_) => {}
+        Value::Filter(_) => {}
+        Value::FetchSubgroup(_) => {}
+        Value::Anchor(_) => {}
+        Value::Edge(_) => {}
+        Value::Decoded(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::DecodedRef(it) => it.end(python),
+        Value::Read(it) => ffi_free::free(it),
+        Value::ReadRef(it) => it.end(python),
+        Value::Message(it) => ffi_free::free(it),
+        Value::MessageRef(it) => it.end(python),
+        Value::DraftRead(it) => ffi_free::free(it),
+        Value::DraftReadRef(it) => it.end(python),
+        Value::DraftMessage(it) => ffi_free::free(it),
+        Value::DraftMessageRef(it) => it.end(python),
+        Value::Trace(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::TraceRef(it) => it.end(python),
+        Value::Datagram(it) => ffi_free::free(it),
+        Value::DatagramRef(it) => it.end(python),
+        Value::AuthError(it) => ffi_free::free(it),
+        Value::AuthErrorRef(it) => it.end(python),
+        Value::Client(it) => ffi_free::free(it),
+        Value::ClientRef(it) => it.end(python),
+        Value::Server(it) => ffi_free::free(it),
+        Value::ServerRef(it) => it.end(python),
+        Value::Setup(it) => ffi_free::free(it),
+        Value::SetupRef(it) => it.end(python),
+        Value::AnnounceRequest(it) => ffi_free::free(it),
+        Value::AnnounceRequestRef(it) => it.end(python),
+        Value::Announce(it) => ffi_free::free(it),
+        Value::AnnounceRef(it) => it.end(python),
+        Value::Subscribe(it) => ffi_free::free(it),
+        Value::SubscribeRef(it) => it.end(python),
+        Value::SubscribeUpdate(it) => ffi_free::free(it),
+        Value::SubscribeUpdateRef(it) => it.end(python),
+        Value::SubscribeResponse(it) => ffi_free::free(it),
+        Value::SubscribeResponseRef(it) => it.end(python),
+        Value::Fetch(it) => ffi_free::free(it),
+        Value::FetchRef(it) => it.end(python),
+        Value::Track(it) => ffi_free::free(it),
+        Value::TrackRef(it) => it.end(python),
+        Value::TrackProperties(it) => ffi_free::free(it),
+        Value::TrackPropertiesRef(it) => it.end(python),
+        Value::Tracks(it) => ffi_free::free(it),
+        Value::TracksRef(it) => it.end(python),
+        Value::TracksEvent(it) => ffi_free::free(it),
+        Value::TracksEventRef(it) => it.end(python),
+        Value::Datagrams(it) => ffi_free::free(it),
+        Value::DatagramsRef(it) => it.end(python),
+        Value::AuthReply(it) => ffi_free::free(it),
+        Value::AuthReplyRef(it) => it.end(python),
+        Value::DatagramsResponse(it) => ffi_free::free(it),
+        Value::DatagramsResponseRef(it) => it.end(python),
+        Value::Property(it) => ffi_free::free(it),
+        Value::PropertyRef(it) => it.end(python),
+        Value::DraftGoaway(it) => ffi_free::free(it),
+        Value::DraftGoawayRef(it) => it.end(python),
+        Value::RequestError(it) => ffi_free::free(it),
+        Value::RequestErrorRef(it) => it.end(python),
+        Value::DraftSubscribe(it) => ffi_free::free(it),
+        Value::DraftSubscribeRef(it) => it.end(python),
+        Value::DraftSubscribeOk(it) => ffi_free::free(it),
+        Value::DraftSubscribeOkRef(it) => it.end(python),
+        Value::DraftSubscribeUpdate(it) => ffi_free::free(it),
+        Value::DraftSubscribeUpdateRef(it) => it.end(python),
+        Value::Publish(it) => ffi_free::free(it),
+        Value::PublishRef(it) => it.end(python),
+        Value::PublishDone(it) => ffi_free::free(it),
+        Value::PublishDoneRef(it) => it.end(python),
+        Value::DraftFetch(it) => ffi_free::free(it),
+        Value::DraftFetchRef(it) => it.end(python),
+        Value::FetchOk(it) => ffi_free::free(it),
+        Value::FetchOkRef(it) => it.end(python),
+        Value::TrackStatus(it) => ffi_free::free(it),
+        Value::TrackStatusRef(it) => it.end(python),
+        Value::TrackStatusOk(it) => ffi_free::free(it),
+        Value::TrackStatusOkRef(it) => it.end(python),
+        Value::PublishNamespace(it) => ffi_free::free(it),
+        Value::PublishNamespaceRef(it) => it.end(python),
+        Value::PublishNamespaceUpdate(it) => ffi_free::free(it),
+        Value::PublishNamespaceUpdateRef(it) => it.end(python),
+        Value::SubscribeNamespace(it) => ffi_free::free(it),
+        Value::SubscribeNamespaceRef(it) => it.end(python),
+        Value::Namespace(it) => ffi_free::free(it),
+        Value::NamespaceRef(it) => it.end(python),
+        Value::SubscribeTracks(it) => ffi_free::free(it),
+        Value::SubscribeTracksRef(it) => it.end(python),
+        Value::PublishSkipped(it) => ffi_free::free(it),
+        Value::PublishSkippedRef(it) => it.end(python),
+        Value::FetchObject(it) => ffi_free::free(it),
+        Value::FetchObjectRef(it) => it.end(python),
+        Value::DraftDatagram(it) => ffi_free::free(it),
+        Value::DraftDatagramRef(it) => it.end(python),
+        Value::PathRef(it) => ffi_free::free(it),
+        Value::PathRefRef(it) => it.end(python),
+        Value::Identity(it) => ffi_free::free(it),
+        Value::IdentityRef(it) => it.end(python),
+        Value::Claim(it) => ffi_free::free(it),
+        Value::ClaimRef(it) => it.end(python),
+        Value::Interest(it) => ffi_free::free(it),
+        Value::InterestRef(it) => it.end(python),
+        Value::Offer(it) => ffi_free::free(it),
+        Value::OfferRef(it) => it.end(python),
+        Value::RangeEdit(it) => ffi_free::free(it),
+        Value::RangeEditRef(it) => it.end(python),
+        Value::AuthOk(it) => ffi_free::free(it),
+        Value::AuthOkRef(it) => it.end(python),
+        Value::Value(it) => ffi_free::free(it),
+        Value::ValueRef(it) => it.end(python),
+        Value::Token(it) => ffi_free::free(it),
+        Value::TokenRef(it) => it.end(python),
+        Value::DraftProperties(it) => ffi_free::free(it),
+        Value::DraftPropertiesRef(it) => it.end(python),
+        Value::FetchType(it) => ffi_free::free(it),
+        Value::FetchTypeRef(it) => it.end(python),
+        Value::Route(it) => ffi_free::free(it),
+        Value::RouteRef(it) => it.end(python),
+        Value::DatagramBody(it) => ffi_free::free(it),
+        Value::DatagramBodyRef(it) => it.end(python),
+        Value::String(it) => ffi_free::free(it),
+        Value::StringRef(it) => it.end(python),
+        Value::Vec_String(it) => ffi_free::free(it),
+        Value::Vec_StringRef(it) => it.end(python),
+        Value::Bytes(it) => ffi_free::free(it),
+        Value::BytesRef(it) => it.end(python),
+        Value::BytesMut(it) => it.end(python),
+        Value::Vec_Property(it) => ffi_free::free(it),
+        Value::Vec_PropertyRef(it) => it.end(python),
+        Value::Vec_u64(it) => ffi_free::free(it),
+        Value::Vec_u64Ref(it) => it.end(python),
+        Value::Vec_Interest(it) => ffi_free::free(it),
+        Value::Vec_InterestRef(it) => it.end(python),
+        Value::Vec_Range(it) => ffi_free::free(it),
+        Value::Vec_RangeRef(it) => it.end(python),
+        Value::Vec_RouteHop(it) => ffi_free::free(it),
+        Value::Vec_RouteHopRef(it) => it.end(python),
+        Value::Vec_Retune(it) => ffi_free::free(it),
+        Value::Vec_RetuneRef(it) => it.end(python),
+    }
+}
+
+/// A new instance.
+pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
+    let class = match class.get(python) {
+        Ok(it) => it,
+        Err(raised) => {
+            end(python, it);
+            return Err(raised);
+        }
+    };
+    let [mut slot] = std::slot::empty_array();
+    slot.put(it);
+    match store(python, class, &mut slot, size_of::<Value>()) {
+        Ok(object) => Ok(object),
+        Err(raised) => {
+            end(python, slot.take());
+            Err(raised)
+        }
+    }
+}
+
+/// What has to stay for a borrow of this instance: of one that borrows itself, what lent it.
+pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
+    match value(object) {
+        Some(Value::DecodedRef(it)) => again(python, it.lender()),
+        Some(Value::ReadRef(it)) => again(python, it.lender()),
+        Some(Value::MessageRef(it)) => again(python, it.lender()),
+        Some(Value::DraftReadRef(it)) => again(python, it.lender()),
+        Some(Value::DraftMessageRef(it)) => again(python, it.lender()),
+        Some(Value::TraceRef(it)) => again(python, it.lender()),
+        Some(Value::DatagramRef(it)) => again(python, it.lender()),
+        Some(Value::AuthErrorRef(it)) => again(python, it.lender()),
+        Some(Value::ClientRef(it)) => again(python, it.lender()),
+        Some(Value::ServerRef(it)) => again(python, it.lender()),
+        Some(Value::SetupRef(it)) => again(python, it.lender()),
+        Some(Value::AnnounceRequestRef(it)) => again(python, it.lender()),
+        Some(Value::AnnounceRef(it)) => again(python, it.lender()),
+        Some(Value::SubscribeRef(it)) => again(python, it.lender()),
+        Some(Value::SubscribeUpdateRef(it)) => again(python, it.lender()),
+        Some(Value::SubscribeResponseRef(it)) => again(python, it.lender()),
+        Some(Value::FetchRef(it)) => again(python, it.lender()),
+        Some(Value::TrackRef(it)) => again(python, it.lender()),
+        Some(Value::TrackPropertiesRef(it)) => again(python, it.lender()),
+        Some(Value::TracksRef(it)) => again(python, it.lender()),
+        Some(Value::TracksEventRef(it)) => again(python, it.lender()),
+        Some(Value::DatagramsRef(it)) => again(python, it.lender()),
+        Some(Value::AuthReplyRef(it)) => again(python, it.lender()),
+        Some(Value::DatagramsResponseRef(it)) => again(python, it.lender()),
+        Some(Value::PropertyRef(it)) => again(python, it.lender()),
+        Some(Value::DraftGoawayRef(it)) => again(python, it.lender()),
+        Some(Value::RequestErrorRef(it)) => again(python, it.lender()),
+        Some(Value::DraftSubscribeRef(it)) => again(python, it.lender()),
+        Some(Value::DraftSubscribeOkRef(it)) => again(python, it.lender()),
+        Some(Value::DraftSubscribeUpdateRef(it)) => again(python, it.lender()),
+        Some(Value::PublishRef(it)) => again(python, it.lender()),
+        Some(Value::PublishDoneRef(it)) => again(python, it.lender()),
+        Some(Value::DraftFetchRef(it)) => again(python, it.lender()),
+        Some(Value::FetchOkRef(it)) => again(python, it.lender()),
+        Some(Value::TrackStatusRef(it)) => again(python, it.lender()),
+        Some(Value::TrackStatusOkRef(it)) => again(python, it.lender()),
+        Some(Value::PublishNamespaceRef(it)) => again(python, it.lender()),
+        Some(Value::PublishNamespaceUpdateRef(it)) => again(python, it.lender()),
+        Some(Value::SubscribeNamespaceRef(it)) => again(python, it.lender()),
+        Some(Value::NamespaceRef(it)) => again(python, it.lender()),
+        Some(Value::SubscribeTracksRef(it)) => again(python, it.lender()),
+        Some(Value::PublishSkippedRef(it)) => again(python, it.lender()),
+        Some(Value::FetchObjectRef(it)) => again(python, it.lender()),
+        Some(Value::DraftDatagramRef(it)) => again(python, it.lender()),
+        Some(Value::PathRefRef(it)) => again(python, it.lender()),
+        Some(Value::IdentityRef(it)) => again(python, it.lender()),
+        Some(Value::ClaimRef(it)) => again(python, it.lender()),
+        Some(Value::InterestRef(it)) => again(python, it.lender()),
+        Some(Value::OfferRef(it)) => again(python, it.lender()),
+        Some(Value::RangeEditRef(it)) => again(python, it.lender()),
+        Some(Value::AuthOkRef(it)) => again(python, it.lender()),
+        Some(Value::ValueRef(it)) => again(python, it.lender()),
+        Some(Value::TokenRef(it)) => again(python, it.lender()),
+        Some(Value::DraftPropertiesRef(it)) => again(python, it.lender()),
+        Some(Value::FetchTypeRef(it)) => again(python, it.lender()),
+        Some(Value::RouteRef(it)) => again(python, it.lender()),
+        Some(Value::DatagramBodyRef(it)) => again(python, it.lender()),
+        Some(Value::StringRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_StringRef(it)) => again(python, it.lender()),
+        Some(Value::BytesRef(it)) => again(python, it.lender()),
+        Some(Value::BytesMut(it)) => again(python, it.lender()),
+        Some(Value::Vec_PropertyRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_u64Ref(it)) => again(python, it.lender()),
+        Some(Value::Vec_InterestRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_RangeRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_RouteHopRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_RetuneRef(it)) => again(python, it.lender()),
+        _ => Some(Py_NewRef(python, object)),
+    }
+}
+
+/// Whether this shows memory of ours to which nobody can write through it.
+pub fn is_frozen(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Exporter_(it)) => it.is_frozen(),
+        _ => false,
+    }
+}
+
+/// A `memoryview` of what this shows.
+pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
+}
+
+pub fn give_Version(python: Python<'_>, value: moq_lite::Version) -> Result<Owned, Raised> {
+    member(python, &classes::Version_members, match value { moq_lite::Version::Lite01 => 0, moq_lite::Version::Lite02 => 1, moq_lite::Version::Lite03 => 2, moq_lite::Version::Lite04 => 3, moq_lite::Version::Lite05 => 4, moq_lite::Version::Lite06 => 5, moq_lite::Version::Lite07 => 6, moq_lite::Version::Kixel => 7, })
+}
+
+pub fn take_Version(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Version, Raised> {
+    match chosen(python, object, &classes::Version, "Version", at)? {
+        0 => Ok(moq_lite::Version::Lite01), 1 => Ok(moq_lite::Version::Lite02), 2 => Ok(moq_lite::Version::Lite03), 3 => Ok(moq_lite::Version::Lite04), 4 => Ok(moq_lite::Version::Lite05), 5 => Ok(moq_lite::Version::Lite06), 6 => Ok(moq_lite::Version::Lite07), 7 => Ok(moq_lite::Version::Kixel), 
+        _ => Err(unexpected(python, at, "Version", object)),
+    }
+}
+
+pub fn give_Kind(python: Python<'_>, value: moq_wire::messages::Kind) -> Result<Owned, Raised> {
+    member(python, &classes::Kind_members, match value { moq_wire::messages::Kind::Group => 0, moq_wire::messages::Kind::Probe => 1, moq_wire::messages::Kind::Datagram => 2, moq_wire::messages::Kind::AuthError => 3, moq_wire::messages::Kind::Control => 4, moq_wire::messages::Kind::Data => 5, moq_wire::messages::Kind::Client => 6, moq_wire::messages::Kind::Server => 7, moq_wire::messages::Kind::Setup => 8, moq_wire::messages::Kind::SessionInfo => 9, moq_wire::messages::Kind::AnnounceRequest => 10, moq_wire::messages::Kind::AnnounceInit => 11, moq_wire::messages::Kind::AnnounceOk => 12, moq_wire::messages::Kind::Announce => 13, moq_wire::messages::Kind::Subscribe => 14, moq_wire::messages::Kind::SubscribeUpdate => 15, moq_wire::messages::Kind::SubscribeResponse => 16, moq_wire::messages::Kind::Fetch => 17, moq_wire::messages::Kind::Track => 18, moq_wire::messages::Kind::TrackInfo => 19, moq_wire::messages::Kind::TrackProperties => 20, moq_wire::messages::Kind::Tracks => 21, moq_wire::messages::Kind::TracksEvent => 22, moq_wire::messages::Kind::Datagrams => 23, moq_wire::messages::Kind::DatagramsUpdate => 24, moq_wire::messages::Kind::DatagramsInfo => 25, moq_wire::messages::Kind::Goaway => 26, moq_wire::messages::Kind::Auth => 27, moq_wire::messages::Kind::AuthReply => 28, moq_wire::messages::Kind::DatagramsResponse => 29, })
+}
+
+pub fn take_Kind(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Kind, Raised> {
+    match chosen(python, object, &classes::Kind, "Kind", at)? {
+        0 => Ok(moq_wire::messages::Kind::Group), 1 => Ok(moq_wire::messages::Kind::Probe), 2 => Ok(moq_wire::messages::Kind::Datagram), 3 => Ok(moq_wire::messages::Kind::AuthError), 4 => Ok(moq_wire::messages::Kind::Control), 5 => Ok(moq_wire::messages::Kind::Data), 6 => Ok(moq_wire::messages::Kind::Client), 7 => Ok(moq_wire::messages::Kind::Server), 8 => Ok(moq_wire::messages::Kind::Setup), 9 => Ok(moq_wire::messages::Kind::SessionInfo), 10 => Ok(moq_wire::messages::Kind::AnnounceRequest), 11 => Ok(moq_wire::messages::Kind::AnnounceInit), 12 => Ok(moq_wire::messages::Kind::AnnounceOk), 13 => Ok(moq_wire::messages::Kind::Announce), 14 => Ok(moq_wire::messages::Kind::Subscribe), 15 => Ok(moq_wire::messages::Kind::SubscribeUpdate), 16 => Ok(moq_wire::messages::Kind::SubscribeResponse), 17 => Ok(moq_wire::messages::Kind::Fetch), 18 => Ok(moq_wire::messages::Kind::Track), 19 => Ok(moq_wire::messages::Kind::TrackInfo), 20 => Ok(moq_wire::messages::Kind::TrackProperties), 21 => Ok(moq_wire::messages::Kind::Tracks), 22 => Ok(moq_wire::messages::Kind::TracksEvent), 23 => Ok(moq_wire::messages::Kind::Datagrams), 24 => Ok(moq_wire::messages::Kind::DatagramsUpdate), 25 => Ok(moq_wire::messages::Kind::DatagramsInfo), 26 => Ok(moq_wire::messages::Kind::Goaway), 27 => Ok(moq_wire::messages::Kind::Auth), 28 => Ok(moq_wire::messages::Kind::AuthReply), 29 => Ok(moq_wire::messages::Kind::DatagramsResponse), 
+        _ => Err(unexpected(python, at, "Kind", object)),
+    }
+}
+
+pub fn give_EncodeError(python: Python<'_>, value: moq_coding::coding::EncodeError) -> Result<Owned, Raised> {
+    member(python, &classes::EncodeError_members, match value { moq_coding::coding::EncodeError::BoundsExceeded => 0, moq_coding::coding::EncodeError::TooLarge => 1, moq_coding::coding::EncodeError::Short => 2, moq_coding::coding::EncodeError::InvalidState => 3, moq_coding::coding::EncodeError::TooMany => 4, moq_coding::coding::EncodeError::Version => 5, moq_coding::coding::EncodeError::Unsupported => 6, })
+}
+
+pub fn take_EncodeError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_coding::coding::EncodeError, Raised> {
+    match chosen(python, object, &classes::EncodeError, "EncodeError", at)? {
+        0 => Ok(moq_coding::coding::EncodeError::BoundsExceeded), 1 => Ok(moq_coding::coding::EncodeError::TooLarge), 2 => Ok(moq_coding::coding::EncodeError::Short), 3 => Ok(moq_coding::coding::EncodeError::InvalidState), 4 => Ok(moq_coding::coding::EncodeError::TooMany), 5 => Ok(moq_coding::coding::EncodeError::Version), 6 => Ok(moq_coding::coding::EncodeError::Unsupported), 
+        _ => Err(unexpected(python, at, "EncodeError", object)),
+    }
+}
+
+pub fn give_Draft(python: Python<'_>, value: moq_wire::drafts::Draft) -> Result<Owned, Raised> {
+    member(python, &classes::Draft_members, match value { moq_wire::drafts::Draft::Draft18 => 0, moq_wire::drafts::Draft::Draft20 => 1, moq_wire::drafts::Draft::Draft22 => 2, moq_wire::drafts::Draft::Draft23 => 3, })
+}
+
+pub fn take_Draft(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::drafts::Draft, Raised> {
+    match chosen(python, object, &classes::Draft, "Draft", at)? {
+        0 => Ok(moq_wire::drafts::Draft::Draft18), 1 => Ok(moq_wire::drafts::Draft::Draft20), 2 => Ok(moq_wire::drafts::Draft::Draft22), 3 => Ok(moq_wire::drafts::Draft::Draft23), 
+        _ => Err(unexpected(python, at, "Draft", object)),
+    }
+}
+
+pub fn give_DraftKind(python: Python<'_>, value: moq_wire::drafts::DraftKind) -> Result<Owned, Raised> {
+    member(python, &classes::DraftKind_members, match value { moq_wire::drafts::DraftKind::Setup => 0, moq_wire::drafts::DraftKind::Goaway => 1, moq_wire::drafts::DraftKind::RequestOk => 2, moq_wire::drafts::DraftKind::RequestError => 3, moq_wire::drafts::DraftKind::Subscribe => 4, moq_wire::drafts::DraftKind::SubscribeOk => 5, moq_wire::drafts::DraftKind::SubscribeUpdate => 6, moq_wire::drafts::DraftKind::Publish => 7, moq_wire::drafts::DraftKind::PublishOk => 8, moq_wire::drafts::DraftKind::PublishDone => 9, moq_wire::drafts::DraftKind::Fetch => 10, moq_wire::drafts::DraftKind::FetchOk => 11, moq_wire::drafts::DraftKind::TrackStatus => 12, moq_wire::drafts::DraftKind::TrackStatusOk => 13, moq_wire::drafts::DraftKind::PublishNamespace => 14, moq_wire::drafts::DraftKind::PublishNamespaceUpdate => 15, moq_wire::drafts::DraftKind::SubscribeNamespace => 16, moq_wire::drafts::DraftKind::Namespace => 17, moq_wire::drafts::DraftKind::NamespaceDone => 18, moq_wire::drafts::DraftKind::SubscribeTracks => 19, moq_wire::drafts::DraftKind::PublishSkipped => 20, moq_wire::drafts::DraftKind::GroupHeader => 21, moq_wire::drafts::DraftKind::FetchHeader => 22, moq_wire::drafts::DraftKind::FetchObject => 23, moq_wire::drafts::DraftKind::Datagram => 24, })
+}
+
+pub fn take_DraftKind(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::drafts::DraftKind, Raised> {
+    match chosen(python, object, &classes::DraftKind, "DraftKind", at)? {
+        0 => Ok(moq_wire::drafts::DraftKind::Setup), 1 => Ok(moq_wire::drafts::DraftKind::Goaway), 2 => Ok(moq_wire::drafts::DraftKind::RequestOk), 3 => Ok(moq_wire::drafts::DraftKind::RequestError), 4 => Ok(moq_wire::drafts::DraftKind::Subscribe), 5 => Ok(moq_wire::drafts::DraftKind::SubscribeOk), 6 => Ok(moq_wire::drafts::DraftKind::SubscribeUpdate), 7 => Ok(moq_wire::drafts::DraftKind::Publish), 8 => Ok(moq_wire::drafts::DraftKind::PublishOk), 9 => Ok(moq_wire::drafts::DraftKind::PublishDone), 10 => Ok(moq_wire::drafts::DraftKind::Fetch), 11 => Ok(moq_wire::drafts::DraftKind::FetchOk), 12 => Ok(moq_wire::drafts::DraftKind::TrackStatus), 13 => Ok(moq_wire::drafts::DraftKind::TrackStatusOk), 14 => Ok(moq_wire::drafts::DraftKind::PublishNamespace), 15 => Ok(moq_wire::drafts::DraftKind::PublishNamespaceUpdate), 16 => Ok(moq_wire::drafts::DraftKind::SubscribeNamespace), 17 => Ok(moq_wire::drafts::DraftKind::Namespace), 18 => Ok(moq_wire::drafts::DraftKind::NamespaceDone), 19 => Ok(moq_wire::drafts::DraftKind::SubscribeTracks), 20 => Ok(moq_wire::drafts::DraftKind::PublishSkipped), 21 => Ok(moq_wire::drafts::DraftKind::GroupHeader), 22 => Ok(moq_wire::drafts::DraftKind::FetchHeader), 23 => Ok(moq_wire::drafts::DraftKind::FetchObject), 24 => Ok(moq_wire::drafts::DraftKind::Datagram), 
+        _ => Err(unexpected(python, at, "DraftKind", object)),
+    }
+}
+
+pub fn give_Error(python: Python<'_>, value: kixel_net::path::Error) -> Result<Owned, Raised> {
+    member(python, &classes::Error_members, match value { kixel_net::path::Error::TooLong => 0, kixel_net::path::Error::EmptySegment => 1, kixel_net::path::Error::InvalidEscape => 2, kixel_net::path::Error::TooDeep => 3, kixel_net::path::Error::Wildcard => 4, kixel_net::path::Error::Navigation => 5, kixel_net::path::Error::ControlChar => 6, })
+}
+
+pub fn take_Error(python: Python<'_>, object: &Object, at: &str) -> Result<kixel_net::path::Error, Raised> {
+    match chosen(python, object, &classes::Error, "Error", at)? {
+        0 => Ok(kixel_net::path::Error::TooLong), 1 => Ok(kixel_net::path::Error::EmptySegment), 2 => Ok(kixel_net::path::Error::InvalidEscape), 3 => Ok(kixel_net::path::Error::TooDeep), 4 => Ok(kixel_net::path::Error::Wildcard), 5 => Ok(kixel_net::path::Error::Navigation), 6 => Ok(kixel_net::path::Error::ControlChar), 
+        _ => Err(unexpected(python, at, "Error", object)),
+    }
+}
+
+pub fn give_ControlType(python: Python<'_>, value: moq_lite::ControlType) -> Result<Owned, Raised> {
+    member(python, &classes::ControlType_members, match value { moq_lite::ControlType::Session => 0, moq_lite::ControlType::Announce => 1, moq_lite::ControlType::Subscribe => 2, moq_lite::ControlType::Fetch => 3, moq_lite::ControlType::Probe => 4, moq_lite::ControlType::Goaway => 5, moq_lite::ControlType::Track => 6, moq_lite::ControlType::Auth => 7, moq_lite::ControlType::Tracks => 8, moq_lite::ControlType::Datagrams => 9, })
+}
+
+pub fn take_ControlType(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::ControlType, Raised> {
+    match chosen(python, object, &classes::ControlType, "ControlType", at)? {
+        0 => Ok(moq_lite::ControlType::Session), 1 => Ok(moq_lite::ControlType::Announce), 2 => Ok(moq_lite::ControlType::Subscribe), 3 => Ok(moq_lite::ControlType::Fetch), 4 => Ok(moq_lite::ControlType::Probe), 5 => Ok(moq_lite::ControlType::Goaway), 6 => Ok(moq_lite::ControlType::Track), 7 => Ok(moq_lite::ControlType::Auth), 8 => Ok(moq_lite::ControlType::Tracks), 9 => Ok(moq_lite::ControlType::Datagrams), 
+        _ => Err(unexpected(python, at, "ControlType", object)),
+    }
+}
+
+pub fn give_DataType(python: Python<'_>, value: moq_lite::DataType) -> Result<Owned, Raised> {
+    member(python, &classes::DataType_members, match value { moq_lite::DataType::Group => 0, moq_lite::DataType::Setup => 1, moq_lite::DataType::Announce => 2, })
+}
+
+pub fn take_DataType(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::DataType, Raised> {
+    match chosen(python, object, &classes::DataType, "DataType", at)? {
+        0 => Ok(moq_lite::DataType::Group), 1 => Ok(moq_lite::DataType::Setup), 2 => Ok(moq_lite::DataType::Announce), 
+        _ => Err(unexpected(python, at, "DataType", object)),
+    }
+}
+
+pub fn give_ProbeLevel(python: Python<'_>, value: moq_lite::ProbeLevel) -> Result<Owned, Raised> {
+    member(python, &classes::ProbeLevel_members, match value { moq_lite::ProbeLevel::None => 0, moq_lite::ProbeLevel::Report => 1, moq_lite::ProbeLevel::Increase => 2, })
+}
+
+pub fn take_ProbeLevel(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::ProbeLevel, Raised> {
+    match chosen(python, object, &classes::ProbeLevel, "ProbeLevel", at)? {
+        0 => Ok(moq_lite::ProbeLevel::None), 1 => Ok(moq_lite::ProbeLevel::Report), 2 => Ok(moq_lite::ProbeLevel::Increase), 
+        _ => Err(unexpected(python, at, "ProbeLevel", object)),
+    }
+}
+
+pub fn give_Role(python: Python<'_>, value: moq_lite::Role) -> Result<Owned, Raised> {
+    member(python, &classes::Role_members, match value { moq_lite::Role::Publisher => 0, moq_lite::Role::Subscriber => 1, })
+}
+
+pub fn take_Role(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Role, Raised> {
+    match chosen(python, object, &classes::Role, "Role", at)? {
+        0 => Ok(moq_lite::Role::Publisher), 1 => Ok(moq_lite::Role::Subscriber), 
+        _ => Err(unexpected(python, at, "Role", object)),
+    }
+}
+
+pub fn give_Order(python: Python<'_>, value: moq_coding::Order) -> Result<Owned, Raised> {
+    member(python, &classes::Order_members, match value { moq_coding::Order::Ascending => 0, moq_coding::Order::Descending => 1, })
+}
+
+pub fn take_Order(python: Python<'_>, object: &Object, at: &str) -> Result<moq_coding::Order, Raised> {
+    match chosen(python, object, &classes::Order, "Order", at)? {
+        0 => Ok(moq_coding::Order::Ascending), 1 => Ok(moq_coding::Order::Descending), 
+        _ => Err(unexpected(python, at, "Order", object)),
+    }
+}
+
+pub fn give_Compression(python: Python<'_>, value: moq_lite::Compression) -> Result<Owned, Raised> {
+    member(python, &classes::Compression_members, match value { moq_lite::Compression::None => 0, moq_lite::Compression::Deflate => 1, })
+}
+
+pub fn take_Compression(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Compression, Raised> {
+    match chosen(python, object, &classes::Compression, "Compression", at)? {
+        0 => Ok(moq_lite::Compression::None), 1 => Ok(moq_lite::Compression::Deflate), 
+        _ => Err(unexpected(python, at, "Compression", object)),
+    }
+}
+
+pub fn give_TrackKind(python: Python<'_>, value: moq_wire::messages::TrackKind) -> Result<Owned, Raised> {
+    member(python, &classes::TrackKind_members, match value { moq_wire::messages::TrackKind::Groups => 0, moq_wire::messages::TrackKind::Datagrams => 1, })
+}
+
+pub fn take_TrackKind(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::TrackKind, Raised> {
+    match chosen(python, object, &classes::TrackKind, "TrackKind", at)? {
+        0 => Ok(moq_wire::messages::TrackKind::Groups), 1 => Ok(moq_wire::messages::TrackKind::Datagrams), 
+        _ => Err(unexpected(python, at, "TrackKind", object)),
+    }
+}
+
+pub fn give_GroupOrder(python: Python<'_>, value: moq_ietf::GroupOrder) -> Result<Owned, Raised> {
+    member(python, &classes::GroupOrder_members, match value { moq_ietf::GroupOrder::Any => 0, moq_ietf::GroupOrder::Ascending => 1, moq_ietf::GroupOrder::Descending => 2, })
+}
+
+pub fn take_GroupOrder(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::GroupOrder, Raised> {
+    match chosen(python, object, &classes::GroupOrder, "GroupOrder", at)? {
+        0 => Ok(moq_ietf::GroupOrder::Any), 1 => Ok(moq_ietf::GroupOrder::Ascending), 2 => Ok(moq_ietf::GroupOrder::Descending), 
+        _ => Err(unexpected(python, at, "GroupOrder", object)),
+    }
+}
+
+pub fn is_Group(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Group(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Group(python: Python<'_>, value: moq_lite::Group) -> Result<Owned, Raised> {
+    made(python, &classes::Group, Value::Group(value))
+}
+
+pub fn take_Group(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Group, Raised> {
+    match value(object) {
+        Some(Value::Group(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Group", object)),
+    }
+}
+
+pub fn is_Probe(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Probe(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Probe(python: Python<'_>, value: moq_lite::Probe) -> Result<Owned, Raised> {
+    made(python, &classes::Probe, Value::Probe(value))
+}
+
+pub fn take_Probe(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Probe, Raised> {
+    match value(object) {
+        Some(Value::Probe(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Probe", object)),
+    }
+}
+
+pub fn is_SessionInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SessionInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SessionInfo(python: Python<'_>, value: moq_lite::SessionInfo) -> Result<Owned, Raised> {
+    made(python, &classes::SessionInfo, Value::SessionInfo(value))
+}
+
+pub fn take_SessionInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SessionInfo, Raised> {
+    match value(object) {
+        Some(Value::SessionInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SessionInfo", object)),
+    }
+}
+
+pub fn is_AnnounceOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::AnnounceOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_AnnounceOk(python: Python<'_>, value: moq_wire::messages::AnnounceOk) -> Result<Owned, Raised> {
+    made(python, &classes::AnnounceOk, Value::AnnounceOk(value))
+}
+
+pub fn take_AnnounceOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::AnnounceOk, Raised> {
+    match value(object) {
+        Some(Value::AnnounceOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "AnnounceOk", object)),
+    }
+}
+
+pub fn is_TrackInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TrackInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_TrackInfo(python: Python<'_>, value: moq_wire::messages::TrackInfo) -> Result<Owned, Raised> {
+    made(python, &classes::TrackInfo, Value::TrackInfo(value))
+}
+
+pub fn take_TrackInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::TrackInfo, Raised> {
+    match value(object) {
+        Some(Value::TrackInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "TrackInfo", object)),
+    }
+}
+
+pub fn is_DatagramsUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DatagramsUpdate(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_DatagramsUpdate(python: Python<'_>, value: moq_lite::DatagramsUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramsUpdate, Value::DatagramsUpdate(value))
+}
+
+pub fn take_DatagramsUpdate(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::DatagramsUpdate, Raised> {
+    match value(object) {
+        Some(Value::DatagramsUpdate(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "DatagramsUpdate", object)),
+    }
+}
+
+pub fn is_DatagramsInfo(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DatagramsInfo(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_DatagramsInfo(python: Python<'_>, value: moq_wire::messages::DatagramsInfo) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramsInfo, Value::DatagramsInfo(value))
+}
+
+pub fn take_DatagramsInfo(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::DatagramsInfo, Raised> {
+    match value(object) {
+        Some(Value::DatagramsInfo(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "DatagramsInfo", object)),
+    }
+}
+
+pub fn is_RequestOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::RequestOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_RequestOk(python: Python<'_>, value: moq_ietf::RequestOk) -> Result<Owned, Raised> {
+    made(python, &classes::RequestOk, Value::RequestOk(value))
+}
+
+pub fn take_RequestOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::RequestOk, Raised> {
+    match value(object) {
+        Some(Value::RequestOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "RequestOk", object)),
+    }
+}
+
+pub fn is_PublishOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PublishOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_PublishOk(python: Python<'_>, value: moq_wire::drafts::PublishOk) -> Result<Owned, Raised> {
+    made(python, &classes::PublishOk, Value::PublishOk(value))
+}
+
+pub fn take_PublishOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::drafts::PublishOk, Raised> {
+    match value(object) {
+        Some(Value::PublishOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "PublishOk", object)),
+    }
+}
+
+pub fn is_GroupHeader(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::GroupHeader(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_GroupHeader(python: Python<'_>, value: moq_ietf::GroupHeader) -> Result<Owned, Raised> {
+    made(python, &classes::GroupHeader, Value::GroupHeader(value))
+}
+
+pub fn take_GroupHeader(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::GroupHeader, Raised> {
+    match value(object) {
+        Some(Value::GroupHeader(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "GroupHeader", object)),
+    }
+}
+
+pub fn is_NodeName(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::NodeName(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_NodeName(python: Python<'_>, value: moq_wire::messages::NodeName) -> Result<Owned, Raised> {
+    made(python, &classes::NodeName, Value::NodeName(value))
+}
+
+pub fn take_NodeName(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::NodeName, Raised> {
+    match value(object) {
+        Some(Value::NodeName(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "NodeName", object)),
+    }
+}
+
+pub fn is_RouteHop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::RouteHop(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_RouteHop(python: Python<'_>, value: moq_wire::messages::RouteHop) -> Result<Owned, Raised> {
+    made(python, &classes::RouteHop, Value::RouteHop(value))
+}
+
+pub fn take_RouteHop(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::RouteHop, Raised> {
+    match value(object) {
+        Some(Value::RouteHop(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "RouteHop", object)),
+    }
+}
+
+pub fn is_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Range(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Range(python: Python<'_>, value: moq_wire::messages::Range) -> Result<Owned, Raised> {
+    made(python, &classes::Range, Value::Range(value))
+}
+
+pub fn take_Range(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Range, Raised> {
+    match value(object) {
+        Some(Value::Range(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Range", object)),
+    }
+}
+
+pub fn is_SubscribeOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeOk(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeOk(python: Python<'_>, value: moq_wire::messages::SubscribeOk) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeOk, Value::SubscribeOk(value))
+}
+
+pub fn take_SubscribeOk(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::SubscribeOk, Raised> {
+    match value(object) {
+        Some(Value::SubscribeOk(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeOk", object)),
+    }
+}
+
+pub fn is_SubscribeStart(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeStart(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeStart(python: Python<'_>, value: moq_lite::SubscribeStart) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeStart, Value::SubscribeStart(value))
+}
+
+pub fn take_SubscribeStart(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeStart, Raised> {
+    match value(object) {
+        Some(Value::SubscribeStart(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeStart", object)),
+    }
+}
+
+pub fn is_SubscribeEnd(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeEnd(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeEnd(python: Python<'_>, value: moq_lite::SubscribeEnd) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeEnd, Value::SubscribeEnd(value))
+}
+
+pub fn take_SubscribeEnd(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeEnd, Raised> {
+    match value(object) {
+        Some(Value::SubscribeEnd(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeEnd", object)),
+    }
+}
+
+pub fn is_SubscribeDrop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeDrop(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeDrop(python: Python<'_>, value: moq_lite::SubscribeDrop) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeDrop, Value::SubscribeDrop(value))
+}
+
+pub fn take_SubscribeDrop(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeDrop, Raised> {
+    match value(object) {
+        Some(Value::SubscribeDrop(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeDrop", object)),
+    }
+}
+
+pub fn is_SubscribeSkip(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeSkip(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeSkip(python: Python<'_>, value: moq_lite::SubscribeSkip) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeSkip, Value::SubscribeSkip(value))
+}
+
+pub fn take_SubscribeSkip(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::SubscribeSkip, Raised> {
+    match value(object) {
+        Some(Value::SubscribeSkip(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeSkip", object)),
+    }
+}
+
+pub fn is_SubscribeOld(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeOld(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_SubscribeOld(python: Python<'_>, value: moq_wire::messages::SubscribeOld) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeOld, Value::SubscribeOld(value))
+}
+
+pub fn take_SubscribeOld(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::SubscribeOld, Raised> {
+    match value(object) {
+        Some(Value::SubscribeOld(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "SubscribeOld", object)),
+    }
+}
+
+pub fn is_Refresh(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Refresh(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Refresh(python: Python<'_>, value: moq_wire::messages::Refresh) -> Result<Owned, Raised> {
+    made(python, &classes::Refresh, Value::Refresh(value))
+}
+
+pub fn take_Refresh(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Refresh, Raised> {
+    match value(object) {
+        Some(Value::Refresh(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Refresh", object)),
+    }
+}
+
+pub fn is_Location(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Location(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Location(python: Python<'_>, value: moq_ietf::Location) -> Result<Owned, Raised> {
+    made(python, &classes::Location, Value::Location(value))
+}
+
+pub fn take_Location(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::Location, Raised> {
+    match value(object) {
+        Some(Value::Location(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Location", object)),
+    }
+}
+
+pub fn is_Fill(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Fill(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Fill(python: Python<'_>, value: moq_ietf::Fill) -> Result<Owned, Raised> {
+    made(python, &classes::Fill, Value::Fill(value))
+}
+
+pub fn take_Fill(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::Fill, Raised> {
+    match value(object) {
+        Some(Value::Fill(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Fill", object)),
+    }
+}
+
+pub fn is_GroupFlags(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::GroupFlags(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_GroupFlags(python: Python<'_>, value: moq_ietf::GroupFlags) -> Result<Owned, Raised> {
+    made(python, &classes::GroupFlags, Value::GroupFlags(value))
+}
+
+pub fn take_GroupFlags(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::GroupFlags, Raised> {
+    match value(object) {
+        Some(Value::GroupFlags(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "GroupFlags", object)),
+    }
+}
+
+pub fn is_Retune(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Retune(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Retune(python: Python<'_>, value: moq_wire::messages::Retune) -> Result<Owned, Raised> {
+    made(python, &classes::Retune, Value::Retune(value))
+}
+
+pub fn take_Retune(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Retune, Raised> {
+    match value(object) {
+        Some(Value::Retune(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Retune", object)),
+    }
+}
+
+pub fn is_Groups(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Groups(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Groups(python: Python<'_>, value: moq_lite::Groups) -> Result<Owned, Raised> {
+    made(python, &classes::Groups, Value::Groups(value))
+}
+
+pub fn take_Groups(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Groups, Raised> {
+    match value(object) {
+        Some(Value::Groups(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Groups", object)),
+    }
+}
+
+pub fn is_EndLocation(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::EndLocation(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_EndLocation(python: Python<'_>, value: moq_ietf::EndLocation) -> Result<Owned, Raised> {
+    made(python, &classes::EndLocation, Value::EndLocation(value))
+}
+
+pub fn take_EndLocation(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::EndLocation, Raised> {
+    match value(object) {
+        Some(Value::EndLocation(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "EndLocation", object)),
+    }
+}
+
+pub fn is_Position(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Position(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Position(python: Python<'_>, value: moq_lite::Position) -> Result<Owned, Raised> {
+    made(python, &classes::Position, Value::Position(value))
+}
+
+pub fn take_Position(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Position, Raised> {
+    match value(object) {
+        Some(Value::Position(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Position", object)),
+    }
+}
+
+pub fn is_Policy(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Policy(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Policy(python: Python<'_>, value: moq_lite::Policy) -> Result<Owned, Raised> {
+    made(python, &classes::Policy, Value::Policy(value))
+}
+
+pub fn take_Policy(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Policy, Raised> {
+    match value(object) {
+        Some(Value::Policy(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Policy", object)),
+    }
+}
+
+pub fn is_Largest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Largest(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Largest(python: Python<'_>, value: moq_lite::Largest) -> Result<Owned, Raised> {
+    made(python, &classes::Largest, Value::Largest(value))
+}
+
+pub fn take_Largest(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Largest, Raised> {
+    match value(object) {
+        Some(Value::Largest(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Largest", object)),
+    }
+}
+
+pub fn is_ReadError(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::ReadError(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_ReadError(python: Python<'_>, value: moq_wire::messages::ReadError) -> Result<Owned, Raised> {
+    made(python, &classes::ReadError, Value::ReadError(value))
+}
+
+pub fn take_ReadError(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::ReadError, Raised> {
+    match value(object) {
+        Some(Value::ReadError(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "ReadError", object)),
+    }
+}
+
+pub fn is_Listed(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Listed(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Listed(python: Python<'_>, value: moq_wire::messages::Listed) -> Result<Owned, Raised> {
+    made(python, &classes::Listed, Value::Listed(value))
+}
+
+pub fn take_Listed(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Listed, Raised> {
+    match value(object) {
+        Some(Value::Listed(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Listed", object)),
+    }
+}
+
+pub fn is_Filter(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Filter(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Filter(python: Python<'_>, value: moq_ietf::Filter) -> Result<Owned, Raised> {
+    made(python, &classes::Filter, Value::Filter(value))
+}
+
+pub fn take_Filter(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::Filter, Raised> {
+    match value(object) {
+        Some(Value::Filter(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Filter", object)),
+    }
+}
+
+pub fn is_FetchSubgroup(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::FetchSubgroup(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_FetchSubgroup(python: Python<'_>, value: moq_ietf::FetchSubgroup) -> Result<Owned, Raised> {
+    made(python, &classes::FetchSubgroup, Value::FetchSubgroup(value))
+}
+
+pub fn take_FetchSubgroup(python: Python<'_>, object: &Object, at: &str) -> Result<moq_ietf::FetchSubgroup, Raised> {
+    match value(object) {
+        Some(Value::FetchSubgroup(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "FetchSubgroup", object)),
+    }
+}
+
+pub fn is_Anchor(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Anchor(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Anchor(python: Python<'_>, value: moq_wire::messages::Anchor) -> Result<Owned, Raised> {
+    made(python, &classes::Anchor, Value::Anchor(value))
+}
+
+pub fn take_Anchor(python: Python<'_>, object: &Object, at: &str) -> Result<moq_wire::messages::Anchor, Raised> {
+    match value(object) {
+        Some(Value::Anchor(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Anchor", object)),
+    }
+}
+
+pub fn is_Edge(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Edge(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Edge(python: Python<'_>, value: moq_lite::Edge) -> Result<Owned, Raised> {
+    made(python, &classes::Edge, Value::Edge(value))
+}
+
+pub fn take_Edge(python: Python<'_>, object: &Object, at: &str) -> Result<moq_lite::Edge, Raised> {
+    match value(object) {
+        Some(Value::Edge(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Edge", object)),
+    }
+}
+
+pub fn own_Decoded<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::Decoded>, Raised> {
+    match value(object) {
+        Some(Value::Decoded(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Decoded", object)),
+    }
+}
+
+pub fn taken_Decoded<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::Decoded>, Raised> {
+    take(python, what, own_Decoded(python, object, at)?)
+}
+
+pub fn give_Decoded(python: Python<'_>, value: moq_wire::Decoded) -> Result<Owned, Raised> {
+    made(python, &classes::Decoded, Value::Decoded(call::handle(value)))
+}
+
+pub fn is_Decoded(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Decoded(..)) => true,
+        Some(Value::DecodedRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Decoded(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::Decoded>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Decoded(it)) => call::share(it),
+        Some(Value::DecodedRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Decoded or DecodedRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DecodedRef(python: Python<'_>, borrow: Packed<moq_wire::Decoded>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DecodedRef, Value::DecodedRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Read<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Read>, Raised> {
+    match value(object) {
+        Some(Value::Read(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Read", object)),
+    }
+}
+
+pub fn taken_Read<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Read>, Raised> {
+    take(python, what, own_Read(python, object, at)?)
+}
+
+pub fn give_Read(python: Python<'_>, value: moq_wire::messages::Read) -> Result<Owned, Raised> {
+    made(python, &classes::Read, Value::Read(call::handle(value)))
+}
+
+pub fn is_Read(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Read(..)) => true,
+        Some(Value::ReadRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Read(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Read>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Read(it)) => call::share(it),
+        Some(Value::ReadRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Read or ReadRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ReadRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Read>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ReadRef, Value::ReadRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Message<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Message>, Raised> {
+    match value(object) {
+        Some(Value::Message(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Message", object)),
+    }
+}
+
+pub fn taken_Message<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Message>, Raised> {
+    take(python, what, own_Message(python, object, at)?)
+}
+
+pub fn give_Message(python: Python<'_>, value: moq_wire::messages::Message) -> Result<Owned, Raised> {
+    made(python, &classes::Message, Value::Message(call::handle(value)))
+}
+
+pub fn is_Message(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Message(..)) => true,
+        Some(Value::MessageRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Message(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Message>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Message(it)) => call::share(it),
+        Some(Value::MessageRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Message or MessageRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_MessageRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Message>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::MessageRef, Value::MessageRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftRead<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftRead>, Raised> {
+    match value(object) {
+        Some(Value::DraftRead(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftRead", object)),
+    }
+}
+
+pub fn taken_DraftRead<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftRead>, Raised> {
+    take(python, what, own_DraftRead(python, object, at)?)
+}
+
+pub fn give_DraftRead(python: Python<'_>, value: moq_wire::drafts::DraftRead) -> Result<Owned, Raised> {
+    made(python, &classes::DraftRead, Value::DraftRead(call::handle(value)))
+}
+
+pub fn is_DraftRead(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftRead(..)) => true,
+        Some(Value::DraftReadRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftRead(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftRead>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftRead(it)) => call::share(it),
+        Some(Value::DraftReadRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftRead or DraftReadRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftReadRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftRead>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftReadRef, Value::DraftReadRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftMessage<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftMessage>, Raised> {
+    match value(object) {
+        Some(Value::DraftMessage(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftMessage", object)),
+    }
+}
+
+pub fn taken_DraftMessage<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftMessage>, Raised> {
+    take(python, what, own_DraftMessage(python, object, at)?)
+}
+
+pub fn give_DraftMessage(python: Python<'_>, value: moq_wire::drafts::DraftMessage) -> Result<Owned, Raised> {
+    made(python, &classes::DraftMessage, Value::DraftMessage(call::handle(value)))
+}
+
+pub fn is_DraftMessage(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftMessage(..)) => true,
+        Some(Value::DraftMessageRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftMessage(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftMessage>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftMessage(it)) => call::share(it),
+        Some(Value::DraftMessageRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftMessage or DraftMessageRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftMessageRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftMessage>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftMessageRef, Value::DraftMessageRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Trace<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::Trace>, Raised> {
+    match value(object) {
+        Some(Value::Trace(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Trace", object)),
+    }
+}
+
+pub fn taken_Trace<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::Trace>, Raised> {
+    take(python, what, own_Trace(python, object, at)?)
+}
+
+pub fn give_Trace(python: Python<'_>, value: moq_wire::Trace) -> Result<Owned, Raised> {
+    made(python, &classes::Trace, Value::Trace(call::handle(value)))
+}
+
+pub fn is_Trace(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Trace(..)) => true,
+        Some(Value::TraceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Trace(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::Trace>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Trace(it)) => call::share(it),
+        Some(Value::TraceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Trace or TraceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TraceRef(python: Python<'_>, borrow: Packed<moq_wire::Trace>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TraceRef, Value::TraceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Datagram<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Datagram>, Raised> {
+    match value(object) {
+        Some(Value::Datagram(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Datagram", object)),
+    }
+}
+
+pub fn taken_Datagram<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Datagram>, Raised> {
+    take(python, what, own_Datagram(python, object, at)?)
+}
+
+pub fn give_Datagram(python: Python<'_>, value: moq_wire::messages::Datagram) -> Result<Owned, Raised> {
+    made(python, &classes::Datagram, Value::Datagram(call::handle(value)))
+}
+
+pub fn is_Datagram(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Datagram(..)) => true,
+        Some(Value::DatagramRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Datagram(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Datagram>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Datagram(it)) => call::share(it),
+        Some(Value::DatagramRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Datagram or DatagramRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DatagramRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Datagram>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramRef, Value::DatagramRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_AuthError<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthError>, Raised> {
+    match value(object) {
+        Some(Value::AuthError(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "AuthError", object)),
+    }
+}
+
+pub fn taken_AuthError<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthError>, Raised> {
+    take(python, what, own_AuthError(python, object, at)?)
+}
+
+pub fn give_AuthError(python: Python<'_>, value: moq_wire::messages::AuthError) -> Result<Owned, Raised> {
+    made(python, &classes::AuthError, Value::AuthError(call::handle(value)))
+}
+
+pub fn is_AuthError(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::AuthError(..)) => true,
+        Some(Value::AuthErrorRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_AuthError(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthError>, Raised> {
+    let begun = match value(object) {
+        Some(Value::AuthError(it)) => call::share(it),
+        Some(Value::AuthErrorRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "AuthError or AuthErrorRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_AuthErrorRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthError>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::AuthErrorRef, Value::AuthErrorRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Client<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Client>, Raised> {
+    match value(object) {
+        Some(Value::Client(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Client", object)),
+    }
+}
+
+pub fn taken_Client<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Client>, Raised> {
+    take(python, what, own_Client(python, object, at)?)
+}
+
+pub fn give_Client(python: Python<'_>, value: moq_wire::messages::Client) -> Result<Owned, Raised> {
+    made(python, &classes::Client, Value::Client(call::handle(value)))
+}
+
+pub fn is_Client(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Client(..)) => true,
+        Some(Value::ClientRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Client(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Client>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Client(it)) => call::share(it),
+        Some(Value::ClientRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Client or ClientRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ClientRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Client>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ClientRef, Value::ClientRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Server<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Server>, Raised> {
+    match value(object) {
+        Some(Value::Server(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Server", object)),
+    }
+}
+
+pub fn taken_Server<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Server>, Raised> {
+    take(python, what, own_Server(python, object, at)?)
+}
+
+pub fn give_Server(python: Python<'_>, value: moq_wire::messages::Server) -> Result<Owned, Raised> {
+    made(python, &classes::Server, Value::Server(call::handle(value)))
+}
+
+pub fn is_Server(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Server(..)) => true,
+        Some(Value::ServerRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Server(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Server>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Server(it)) => call::share(it),
+        Some(Value::ServerRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Server or ServerRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ServerRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Server>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ServerRef, Value::ServerRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Setup<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Setup>, Raised> {
+    match value(object) {
+        Some(Value::Setup(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Setup", object)),
+    }
+}
+
+pub fn taken_Setup<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Setup>, Raised> {
+    take(python, what, own_Setup(python, object, at)?)
+}
+
+pub fn give_Setup(python: Python<'_>, value: moq_wire::messages::Setup) -> Result<Owned, Raised> {
+    made(python, &classes::Setup, Value::Setup(call::handle(value)))
+}
+
+pub fn is_Setup(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Setup(..)) => true,
+        Some(Value::SetupRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Setup(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Setup>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Setup(it)) => call::share(it),
+        Some(Value::SetupRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Setup or SetupRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SetupRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Setup>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SetupRef, Value::SetupRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_AnnounceRequest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AnnounceRequest>, Raised> {
+    match value(object) {
+        Some(Value::AnnounceRequest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "AnnounceRequest", object)),
+    }
+}
+
+pub fn taken_AnnounceRequest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AnnounceRequest>, Raised> {
+    take(python, what, own_AnnounceRequest(python, object, at)?)
+}
+
+pub fn give_AnnounceRequest(python: Python<'_>, value: moq_wire::messages::AnnounceRequest) -> Result<Owned, Raised> {
+    made(python, &classes::AnnounceRequest, Value::AnnounceRequest(call::handle(value)))
+}
+
+pub fn is_AnnounceRequest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::AnnounceRequest(..)) => true,
+        Some(Value::AnnounceRequestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_AnnounceRequest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AnnounceRequest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::AnnounceRequest(it)) => call::share(it),
+        Some(Value::AnnounceRequestRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "AnnounceRequest or AnnounceRequestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_AnnounceRequestRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AnnounceRequest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::AnnounceRequestRef, Value::AnnounceRequestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Announce<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Announce>, Raised> {
+    match value(object) {
+        Some(Value::Announce(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Announce", object)),
+    }
+}
+
+pub fn taken_Announce<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Announce>, Raised> {
+    take(python, what, own_Announce(python, object, at)?)
+}
+
+pub fn give_Announce(python: Python<'_>, value: moq_wire::messages::Announce) -> Result<Owned, Raised> {
+    made(python, &classes::Announce, Value::Announce(call::handle(value)))
+}
+
+pub fn is_Announce(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Announce(..)) => true,
+        Some(Value::AnnounceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Announce(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Announce>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Announce(it)) => call::share(it),
+        Some(Value::AnnounceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Announce or AnnounceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_AnnounceRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Announce>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::AnnounceRef, Value::AnnounceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Subscribe<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Subscribe>, Raised> {
+    match value(object) {
+        Some(Value::Subscribe(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Subscribe", object)),
+    }
+}
+
+pub fn taken_Subscribe<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Subscribe>, Raised> {
+    take(python, what, own_Subscribe(python, object, at)?)
+}
+
+pub fn give_Subscribe(python: Python<'_>, value: moq_wire::messages::Subscribe) -> Result<Owned, Raised> {
+    made(python, &classes::Subscribe, Value::Subscribe(call::handle(value)))
+}
+
+pub fn is_Subscribe(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Subscribe(..)) => true,
+        Some(Value::SubscribeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Subscribe(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Subscribe>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Subscribe(it)) => call::share(it),
+        Some(Value::SubscribeRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Subscribe or SubscribeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SubscribeRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Subscribe>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeRef, Value::SubscribeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_SubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::SubscribeUpdate>, Raised> {
+    match value(object) {
+        Some(Value::SubscribeUpdate(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "SubscribeUpdate", object)),
+    }
+}
+
+pub fn taken_SubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::SubscribeUpdate>, Raised> {
+    take(python, what, own_SubscribeUpdate(python, object, at)?)
+}
+
+pub fn give_SubscribeUpdate(python: Python<'_>, value: moq_wire::messages::SubscribeUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeUpdate, Value::SubscribeUpdate(call::handle(value)))
+}
+
+pub fn is_SubscribeUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeUpdate(..)) => true,
+        Some(Value::SubscribeUpdateRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_SubscribeUpdate(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::SubscribeUpdate>, Raised> {
+    let begun = match value(object) {
+        Some(Value::SubscribeUpdate(it)) => call::share(it),
+        Some(Value::SubscribeUpdateRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "SubscribeUpdate or SubscribeUpdateRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SubscribeUpdateRef(python: Python<'_>, borrow: Packed<moq_wire::messages::SubscribeUpdate>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeUpdateRef, Value::SubscribeUpdateRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_SubscribeResponse<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::SubscribeResponse>, Raised> {
+    match value(object) {
+        Some(Value::SubscribeResponse(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "SubscribeResponse", object)),
+    }
+}
+
+pub fn taken_SubscribeResponse<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::SubscribeResponse>, Raised> {
+    take(python, what, own_SubscribeResponse(python, object, at)?)
+}
+
+pub fn give_SubscribeResponse(python: Python<'_>, value: moq_wire::messages::SubscribeResponse) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeResponse, Value::SubscribeResponse(call::handle(value)))
+}
+
+pub fn is_SubscribeResponse(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeResponse(..)) => true,
+        Some(Value::SubscribeResponseRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_SubscribeResponse(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::SubscribeResponse>, Raised> {
+    let begun = match value(object) {
+        Some(Value::SubscribeResponse(it)) => call::share(it),
+        Some(Value::SubscribeResponseRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "SubscribeResponse or SubscribeResponseRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SubscribeResponseRef(python: Python<'_>, borrow: Packed<moq_wire::messages::SubscribeResponse>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeResponseRef, Value::SubscribeResponseRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Fetch<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Fetch>, Raised> {
+    match value(object) {
+        Some(Value::Fetch(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Fetch", object)),
+    }
+}
+
+pub fn taken_Fetch<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Fetch>, Raised> {
+    take(python, what, own_Fetch(python, object, at)?)
+}
+
+pub fn give_Fetch(python: Python<'_>, value: moq_wire::messages::Fetch) -> Result<Owned, Raised> {
+    made(python, &classes::Fetch, Value::Fetch(call::handle(value)))
+}
+
+pub fn is_Fetch(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Fetch(..)) => true,
+        Some(Value::FetchRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Fetch(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Fetch>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Fetch(it)) => call::share(it),
+        Some(Value::FetchRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Fetch or FetchRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_FetchRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Fetch>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::FetchRef, Value::FetchRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Track<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Track>, Raised> {
+    match value(object) {
+        Some(Value::Track(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Track", object)),
+    }
+}
+
+pub fn taken_Track<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Track>, Raised> {
+    take(python, what, own_Track(python, object, at)?)
+}
+
+pub fn give_Track(python: Python<'_>, value: moq_wire::messages::Track) -> Result<Owned, Raised> {
+    made(python, &classes::Track, Value::Track(call::handle(value)))
+}
+
+pub fn is_Track(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Track(..)) => true,
+        Some(Value::TrackRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Track(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Track>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Track(it)) => call::share(it),
+        Some(Value::TrackRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Track or TrackRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TrackRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Track>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TrackRef, Value::TrackRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_TrackProperties<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::TrackProperties>, Raised> {
+    match value(object) {
+        Some(Value::TrackProperties(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "TrackProperties", object)),
+    }
+}
+
+pub fn taken_TrackProperties<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::TrackProperties>, Raised> {
+    take(python, what, own_TrackProperties(python, object, at)?)
+}
+
+pub fn give_TrackProperties(python: Python<'_>, value: moq_wire::messages::TrackProperties) -> Result<Owned, Raised> {
+    made(python, &classes::TrackProperties, Value::TrackProperties(call::handle(value)))
+}
+
+pub fn is_TrackProperties(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TrackProperties(..)) => true,
+        Some(Value::TrackPropertiesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_TrackProperties(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::TrackProperties>, Raised> {
+    let begun = match value(object) {
+        Some(Value::TrackProperties(it)) => call::share(it),
+        Some(Value::TrackPropertiesRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "TrackProperties or TrackPropertiesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TrackPropertiesRef(python: Python<'_>, borrow: Packed<moq_wire::messages::TrackProperties>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TrackPropertiesRef, Value::TrackPropertiesRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Tracks<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Tracks>, Raised> {
+    match value(object) {
+        Some(Value::Tracks(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Tracks", object)),
+    }
+}
+
+pub fn taken_Tracks<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Tracks>, Raised> {
+    take(python, what, own_Tracks(python, object, at)?)
+}
+
+pub fn give_Tracks(python: Python<'_>, value: moq_wire::messages::Tracks) -> Result<Owned, Raised> {
+    made(python, &classes::Tracks, Value::Tracks(call::handle(value)))
+}
+
+pub fn is_Tracks(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Tracks(..)) => true,
+        Some(Value::TracksRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Tracks(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Tracks>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Tracks(it)) => call::share(it),
+        Some(Value::TracksRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Tracks or TracksRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TracksRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Tracks>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TracksRef, Value::TracksRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_TracksEvent<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::TracksEvent>, Raised> {
+    match value(object) {
+        Some(Value::TracksEvent(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "TracksEvent", object)),
+    }
+}
+
+pub fn taken_TracksEvent<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::TracksEvent>, Raised> {
+    take(python, what, own_TracksEvent(python, object, at)?)
+}
+
+pub fn give_TracksEvent(python: Python<'_>, value: moq_wire::messages::TracksEvent) -> Result<Owned, Raised> {
+    made(python, &classes::TracksEvent, Value::TracksEvent(call::handle(value)))
+}
+
+pub fn is_TracksEvent(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TracksEvent(..)) => true,
+        Some(Value::TracksEventRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_TracksEvent(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::TracksEvent>, Raised> {
+    let begun = match value(object) {
+        Some(Value::TracksEvent(it)) => call::share(it),
+        Some(Value::TracksEventRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "TracksEvent or TracksEventRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TracksEventRef(python: Python<'_>, borrow: Packed<moq_wire::messages::TracksEvent>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TracksEventRef, Value::TracksEventRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Datagrams<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Datagrams>, Raised> {
+    match value(object) {
+        Some(Value::Datagrams(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Datagrams", object)),
+    }
+}
+
+pub fn taken_Datagrams<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Datagrams>, Raised> {
+    take(python, what, own_Datagrams(python, object, at)?)
+}
+
+pub fn give_Datagrams(python: Python<'_>, value: moq_wire::messages::Datagrams) -> Result<Owned, Raised> {
+    made(python, &classes::Datagrams, Value::Datagrams(call::handle(value)))
+}
+
+pub fn is_Datagrams(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Datagrams(..)) => true,
+        Some(Value::DatagramsRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Datagrams(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Datagrams>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Datagrams(it)) => call::share(it),
+        Some(Value::DatagramsRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Datagrams or DatagramsRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DatagramsRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Datagrams>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramsRef, Value::DatagramsRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_AuthReply<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthReply>, Raised> {
+    match value(object) {
+        Some(Value::AuthReply(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "AuthReply", object)),
+    }
+}
+
+pub fn taken_AuthReply<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthReply>, Raised> {
+    take(python, what, own_AuthReply(python, object, at)?)
+}
+
+pub fn give_AuthReply(python: Python<'_>, value: moq_wire::messages::AuthReply) -> Result<Owned, Raised> {
+    made(python, &classes::AuthReply, Value::AuthReply(call::handle(value)))
+}
+
+pub fn is_AuthReply(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::AuthReply(..)) => true,
+        Some(Value::AuthReplyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_AuthReply(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthReply>, Raised> {
+    let begun = match value(object) {
+        Some(Value::AuthReply(it)) => call::share(it),
+        Some(Value::AuthReplyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "AuthReply or AuthReplyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_AuthReplyRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthReply>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::AuthReplyRef, Value::AuthReplyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DatagramsResponse<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::DatagramsResponse>, Raised> {
+    match value(object) {
+        Some(Value::DatagramsResponse(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DatagramsResponse", object)),
+    }
+}
+
+pub fn taken_DatagramsResponse<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::DatagramsResponse>, Raised> {
+    take(python, what, own_DatagramsResponse(python, object, at)?)
+}
+
+pub fn give_DatagramsResponse(python: Python<'_>, value: moq_wire::messages::DatagramsResponse) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramsResponse, Value::DatagramsResponse(call::handle(value)))
+}
+
+pub fn is_DatagramsResponse(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DatagramsResponse(..)) => true,
+        Some(Value::DatagramsResponseRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DatagramsResponse(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::DatagramsResponse>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DatagramsResponse(it)) => call::share(it),
+        Some(Value::DatagramsResponseRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DatagramsResponse or DatagramsResponseRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DatagramsResponseRef(python: Python<'_>, borrow: Packed<moq_wire::messages::DatagramsResponse>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramsResponseRef, Value::DatagramsResponseRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Property<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_coding::object::Property>, Raised> {
+    match value(object) {
+        Some(Value::Property(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Property", object)),
+    }
+}
+
+pub fn taken_Property<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_coding::object::Property>, Raised> {
+    take(python, what, own_Property(python, object, at)?)
+}
+
+pub fn give_Property(python: Python<'_>, value: moq_coding::object::Property) -> Result<Owned, Raised> {
+    made(python, &classes::Property, Value::Property(call::handle(value)))
+}
+
+pub fn is_Property(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Property(..)) => true,
+        Some(Value::PropertyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Property(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_coding::object::Property>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Property(it)) => call::share(it),
+        Some(Value::PropertyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Property or PropertyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PropertyRef(python: Python<'_>, borrow: Packed<moq_coding::object::Property>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PropertyRef, Value::PropertyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftGoaway<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftGoaway>, Raised> {
+    match value(object) {
+        Some(Value::DraftGoaway(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftGoaway", object)),
+    }
+}
+
+pub fn taken_DraftGoaway<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftGoaway>, Raised> {
+    take(python, what, own_DraftGoaway(python, object, at)?)
+}
+
+pub fn give_DraftGoaway(python: Python<'_>, value: moq_wire::drafts::DraftGoaway) -> Result<Owned, Raised> {
+    made(python, &classes::DraftGoaway, Value::DraftGoaway(call::handle(value)))
+}
+
+pub fn is_DraftGoaway(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftGoaway(..)) => true,
+        Some(Value::DraftGoawayRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftGoaway(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftGoaway>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftGoaway(it)) => call::share(it),
+        Some(Value::DraftGoawayRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftGoaway or DraftGoawayRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftGoawayRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftGoaway>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftGoawayRef, Value::DraftGoawayRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_RequestError<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::RequestError>, Raised> {
+    match value(object) {
+        Some(Value::RequestError(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "RequestError", object)),
+    }
+}
+
+pub fn taken_RequestError<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::RequestError>, Raised> {
+    take(python, what, own_RequestError(python, object, at)?)
+}
+
+pub fn give_RequestError(python: Python<'_>, value: moq_wire::drafts::RequestError) -> Result<Owned, Raised> {
+    made(python, &classes::RequestError, Value::RequestError(call::handle(value)))
+}
+
+pub fn is_RequestError(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::RequestError(..)) => true,
+        Some(Value::RequestErrorRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_RequestError(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::RequestError>, Raised> {
+    let begun = match value(object) {
+        Some(Value::RequestError(it)) => call::share(it),
+        Some(Value::RequestErrorRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "RequestError or RequestErrorRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_RequestErrorRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::RequestError>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::RequestErrorRef, Value::RequestErrorRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftSubscribe<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftSubscribe>, Raised> {
+    match value(object) {
+        Some(Value::DraftSubscribe(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftSubscribe", object)),
+    }
+}
+
+pub fn taken_DraftSubscribe<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftSubscribe>, Raised> {
+    take(python, what, own_DraftSubscribe(python, object, at)?)
+}
+
+pub fn give_DraftSubscribe(python: Python<'_>, value: moq_wire::drafts::DraftSubscribe) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribe, Value::DraftSubscribe(call::handle(value)))
+}
+
+pub fn is_DraftSubscribe(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftSubscribe(..)) => true,
+        Some(Value::DraftSubscribeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftSubscribe(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftSubscribe>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftSubscribe(it)) => call::share(it),
+        Some(Value::DraftSubscribeRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftSubscribe or DraftSubscribeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftSubscribeRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftSubscribe>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribeRef, Value::DraftSubscribeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftSubscribeOk<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftSubscribeOk>, Raised> {
+    match value(object) {
+        Some(Value::DraftSubscribeOk(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftSubscribeOk", object)),
+    }
+}
+
+pub fn taken_DraftSubscribeOk<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftSubscribeOk>, Raised> {
+    take(python, what, own_DraftSubscribeOk(python, object, at)?)
+}
+
+pub fn give_DraftSubscribeOk(python: Python<'_>, value: moq_wire::drafts::DraftSubscribeOk) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribeOk, Value::DraftSubscribeOk(call::handle(value)))
+}
+
+pub fn is_DraftSubscribeOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftSubscribeOk(..)) => true,
+        Some(Value::DraftSubscribeOkRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftSubscribeOk(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftSubscribeOk>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftSubscribeOk(it)) => call::share(it),
+        Some(Value::DraftSubscribeOkRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftSubscribeOk or DraftSubscribeOkRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftSubscribeOkRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftSubscribeOk>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribeOkRef, Value::DraftSubscribeOkRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftSubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftSubscribeUpdate>, Raised> {
+    match value(object) {
+        Some(Value::DraftSubscribeUpdate(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftSubscribeUpdate", object)),
+    }
+}
+
+pub fn taken_DraftSubscribeUpdate<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftSubscribeUpdate>, Raised> {
+    take(python, what, own_DraftSubscribeUpdate(python, object, at)?)
+}
+
+pub fn give_DraftSubscribeUpdate(python: Python<'_>, value: moq_wire::drafts::DraftSubscribeUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribeUpdate, Value::DraftSubscribeUpdate(call::handle(value)))
+}
+
+pub fn is_DraftSubscribeUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftSubscribeUpdate(..)) => true,
+        Some(Value::DraftSubscribeUpdateRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftSubscribeUpdate(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftSubscribeUpdate>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftSubscribeUpdate(it)) => call::share(it),
+        Some(Value::DraftSubscribeUpdateRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftSubscribeUpdate or DraftSubscribeUpdateRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftSubscribeUpdateRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftSubscribeUpdate>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftSubscribeUpdateRef, Value::DraftSubscribeUpdateRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Publish<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::Publish>, Raised> {
+    match value(object) {
+        Some(Value::Publish(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Publish", object)),
+    }
+}
+
+pub fn taken_Publish<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::Publish>, Raised> {
+    take(python, what, own_Publish(python, object, at)?)
+}
+
+pub fn give_Publish(python: Python<'_>, value: moq_wire::drafts::Publish) -> Result<Owned, Raised> {
+    made(python, &classes::Publish, Value::Publish(call::handle(value)))
+}
+
+pub fn is_Publish(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Publish(..)) => true,
+        Some(Value::PublishRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Publish(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::Publish>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Publish(it)) => call::share(it),
+        Some(Value::PublishRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Publish or PublishRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PublishRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::Publish>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PublishRef, Value::PublishRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_PublishDone<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::PublishDone>, Raised> {
+    match value(object) {
+        Some(Value::PublishDone(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "PublishDone", object)),
+    }
+}
+
+pub fn taken_PublishDone<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::PublishDone>, Raised> {
+    take(python, what, own_PublishDone(python, object, at)?)
+}
+
+pub fn give_PublishDone(python: Python<'_>, value: moq_wire::drafts::PublishDone) -> Result<Owned, Raised> {
+    made(python, &classes::PublishDone, Value::PublishDone(call::handle(value)))
+}
+
+pub fn is_PublishDone(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PublishDone(..)) => true,
+        Some(Value::PublishDoneRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_PublishDone(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::PublishDone>, Raised> {
+    let begun = match value(object) {
+        Some(Value::PublishDone(it)) => call::share(it),
+        Some(Value::PublishDoneRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "PublishDone or PublishDoneRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PublishDoneRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::PublishDone>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PublishDoneRef, Value::PublishDoneRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftFetch<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftFetch>, Raised> {
+    match value(object) {
+        Some(Value::DraftFetch(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftFetch", object)),
+    }
+}
+
+pub fn taken_DraftFetch<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftFetch>, Raised> {
+    take(python, what, own_DraftFetch(python, object, at)?)
+}
+
+pub fn give_DraftFetch(python: Python<'_>, value: moq_wire::drafts::DraftFetch) -> Result<Owned, Raised> {
+    made(python, &classes::DraftFetch, Value::DraftFetch(call::handle(value)))
+}
+
+pub fn is_DraftFetch(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftFetch(..)) => true,
+        Some(Value::DraftFetchRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftFetch(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftFetch>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftFetch(it)) => call::share(it),
+        Some(Value::DraftFetchRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftFetch or DraftFetchRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftFetchRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftFetch>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftFetchRef, Value::DraftFetchRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_FetchOk<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::FetchOk>, Raised> {
+    match value(object) {
+        Some(Value::FetchOk(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "FetchOk", object)),
+    }
+}
+
+pub fn taken_FetchOk<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::FetchOk>, Raised> {
+    take(python, what, own_FetchOk(python, object, at)?)
+}
+
+pub fn give_FetchOk(python: Python<'_>, value: moq_wire::drafts::FetchOk) -> Result<Owned, Raised> {
+    made(python, &classes::FetchOk, Value::FetchOk(call::handle(value)))
+}
+
+pub fn is_FetchOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::FetchOk(..)) => true,
+        Some(Value::FetchOkRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_FetchOk(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::FetchOk>, Raised> {
+    let begun = match value(object) {
+        Some(Value::FetchOk(it)) => call::share(it),
+        Some(Value::FetchOkRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "FetchOk or FetchOkRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_FetchOkRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::FetchOk>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::FetchOkRef, Value::FetchOkRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_TrackStatus<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::TrackStatus>, Raised> {
+    match value(object) {
+        Some(Value::TrackStatus(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "TrackStatus", object)),
+    }
+}
+
+pub fn taken_TrackStatus<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::TrackStatus>, Raised> {
+    take(python, what, own_TrackStatus(python, object, at)?)
+}
+
+pub fn give_TrackStatus(python: Python<'_>, value: moq_wire::drafts::TrackStatus) -> Result<Owned, Raised> {
+    made(python, &classes::TrackStatus, Value::TrackStatus(call::handle(value)))
+}
+
+pub fn is_TrackStatus(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TrackStatus(..)) => true,
+        Some(Value::TrackStatusRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_TrackStatus(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::TrackStatus>, Raised> {
+    let begun = match value(object) {
+        Some(Value::TrackStatus(it)) => call::share(it),
+        Some(Value::TrackStatusRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "TrackStatus or TrackStatusRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TrackStatusRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::TrackStatus>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TrackStatusRef, Value::TrackStatusRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_TrackStatusOk<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::TrackStatusOk>, Raised> {
+    match value(object) {
+        Some(Value::TrackStatusOk(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "TrackStatusOk", object)),
+    }
+}
+
+pub fn taken_TrackStatusOk<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::TrackStatusOk>, Raised> {
+    take(python, what, own_TrackStatusOk(python, object, at)?)
+}
+
+pub fn give_TrackStatusOk(python: Python<'_>, value: moq_wire::drafts::TrackStatusOk) -> Result<Owned, Raised> {
+    made(python, &classes::TrackStatusOk, Value::TrackStatusOk(call::handle(value)))
+}
+
+pub fn is_TrackStatusOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TrackStatusOk(..)) => true,
+        Some(Value::TrackStatusOkRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_TrackStatusOk(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::TrackStatusOk>, Raised> {
+    let begun = match value(object) {
+        Some(Value::TrackStatusOk(it)) => call::share(it),
+        Some(Value::TrackStatusOkRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "TrackStatusOk or TrackStatusOkRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TrackStatusOkRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::TrackStatusOk>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TrackStatusOkRef, Value::TrackStatusOkRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_PublishNamespace<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::PublishNamespace>, Raised> {
+    match value(object) {
+        Some(Value::PublishNamespace(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "PublishNamespace", object)),
+    }
+}
+
+pub fn taken_PublishNamespace<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::PublishNamespace>, Raised> {
+    take(python, what, own_PublishNamespace(python, object, at)?)
+}
+
+pub fn give_PublishNamespace(python: Python<'_>, value: moq_wire::drafts::PublishNamespace) -> Result<Owned, Raised> {
+    made(python, &classes::PublishNamespace, Value::PublishNamespace(call::handle(value)))
+}
+
+pub fn is_PublishNamespace(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PublishNamespace(..)) => true,
+        Some(Value::PublishNamespaceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_PublishNamespace(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::PublishNamespace>, Raised> {
+    let begun = match value(object) {
+        Some(Value::PublishNamespace(it)) => call::share(it),
+        Some(Value::PublishNamespaceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "PublishNamespace or PublishNamespaceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PublishNamespaceRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::PublishNamespace>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PublishNamespaceRef, Value::PublishNamespaceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_PublishNamespaceUpdate<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::PublishNamespaceUpdate>, Raised> {
+    match value(object) {
+        Some(Value::PublishNamespaceUpdate(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "PublishNamespaceUpdate", object)),
+    }
+}
+
+pub fn taken_PublishNamespaceUpdate<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::PublishNamespaceUpdate>, Raised> {
+    take(python, what, own_PublishNamespaceUpdate(python, object, at)?)
+}
+
+pub fn give_PublishNamespaceUpdate(python: Python<'_>, value: moq_wire::drafts::PublishNamespaceUpdate) -> Result<Owned, Raised> {
+    made(python, &classes::PublishNamespaceUpdate, Value::PublishNamespaceUpdate(call::handle(value)))
+}
+
+pub fn is_PublishNamespaceUpdate(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PublishNamespaceUpdate(..)) => true,
+        Some(Value::PublishNamespaceUpdateRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_PublishNamespaceUpdate(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::PublishNamespaceUpdate>, Raised> {
+    let begun = match value(object) {
+        Some(Value::PublishNamespaceUpdate(it)) => call::share(it),
+        Some(Value::PublishNamespaceUpdateRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "PublishNamespaceUpdate or PublishNamespaceUpdateRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PublishNamespaceUpdateRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::PublishNamespaceUpdate>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PublishNamespaceUpdateRef, Value::PublishNamespaceUpdateRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_SubscribeNamespace<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::SubscribeNamespace>, Raised> {
+    match value(object) {
+        Some(Value::SubscribeNamespace(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "SubscribeNamespace", object)),
+    }
+}
+
+pub fn taken_SubscribeNamespace<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::SubscribeNamespace>, Raised> {
+    take(python, what, own_SubscribeNamespace(python, object, at)?)
+}
+
+pub fn give_SubscribeNamespace(python: Python<'_>, value: moq_wire::drafts::SubscribeNamespace) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeNamespace, Value::SubscribeNamespace(call::handle(value)))
+}
+
+pub fn is_SubscribeNamespace(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeNamespace(..)) => true,
+        Some(Value::SubscribeNamespaceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_SubscribeNamespace(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::SubscribeNamespace>, Raised> {
+    let begun = match value(object) {
+        Some(Value::SubscribeNamespace(it)) => call::share(it),
+        Some(Value::SubscribeNamespaceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "SubscribeNamespace or SubscribeNamespaceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SubscribeNamespaceRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::SubscribeNamespace>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeNamespaceRef, Value::SubscribeNamespaceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Namespace<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::Namespace>, Raised> {
+    match value(object) {
+        Some(Value::Namespace(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Namespace", object)),
+    }
+}
+
+pub fn taken_Namespace<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::Namespace>, Raised> {
+    take(python, what, own_Namespace(python, object, at)?)
+}
+
+pub fn give_Namespace(python: Python<'_>, value: moq_wire::drafts::Namespace) -> Result<Owned, Raised> {
+    made(python, &classes::Namespace, Value::Namespace(call::handle(value)))
+}
+
+pub fn is_Namespace(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Namespace(..)) => true,
+        Some(Value::NamespaceRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Namespace(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::Namespace>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Namespace(it)) => call::share(it),
+        Some(Value::NamespaceRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Namespace or NamespaceRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_NamespaceRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::Namespace>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::NamespaceRef, Value::NamespaceRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_SubscribeTracks<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::SubscribeTracks>, Raised> {
+    match value(object) {
+        Some(Value::SubscribeTracks(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "SubscribeTracks", object)),
+    }
+}
+
+pub fn taken_SubscribeTracks<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::SubscribeTracks>, Raised> {
+    take(python, what, own_SubscribeTracks(python, object, at)?)
+}
+
+pub fn give_SubscribeTracks(python: Python<'_>, value: moq_wire::drafts::SubscribeTracks) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeTracks, Value::SubscribeTracks(call::handle(value)))
+}
+
+pub fn is_SubscribeTracks(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SubscribeTracks(..)) => true,
+        Some(Value::SubscribeTracksRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_SubscribeTracks(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::SubscribeTracks>, Raised> {
+    let begun = match value(object) {
+        Some(Value::SubscribeTracks(it)) => call::share(it),
+        Some(Value::SubscribeTracksRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "SubscribeTracks or SubscribeTracksRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SubscribeTracksRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::SubscribeTracks>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SubscribeTracksRef, Value::SubscribeTracksRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_PublishSkipped<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::PublishSkipped>, Raised> {
+    match value(object) {
+        Some(Value::PublishSkipped(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "PublishSkipped", object)),
+    }
+}
+
+pub fn taken_PublishSkipped<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::PublishSkipped>, Raised> {
+    take(python, what, own_PublishSkipped(python, object, at)?)
+}
+
+pub fn give_PublishSkipped(python: Python<'_>, value: moq_wire::drafts::PublishSkipped) -> Result<Owned, Raised> {
+    made(python, &classes::PublishSkipped, Value::PublishSkipped(call::handle(value)))
+}
+
+pub fn is_PublishSkipped(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PublishSkipped(..)) => true,
+        Some(Value::PublishSkippedRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_PublishSkipped(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::PublishSkipped>, Raised> {
+    let begun = match value(object) {
+        Some(Value::PublishSkipped(it)) => call::share(it),
+        Some(Value::PublishSkippedRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "PublishSkipped or PublishSkippedRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PublishSkippedRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::PublishSkipped>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PublishSkippedRef, Value::PublishSkippedRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_FetchObject<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::FetchObject>, Raised> {
+    match value(object) {
+        Some(Value::FetchObject(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "FetchObject", object)),
+    }
+}
+
+pub fn taken_FetchObject<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::FetchObject>, Raised> {
+    take(python, what, own_FetchObject(python, object, at)?)
+}
+
+pub fn give_FetchObject(python: Python<'_>, value: moq_wire::drafts::FetchObject) -> Result<Owned, Raised> {
+    made(python, &classes::FetchObject, Value::FetchObject(call::handle(value)))
+}
+
+pub fn is_FetchObject(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::FetchObject(..)) => true,
+        Some(Value::FetchObjectRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_FetchObject(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::FetchObject>, Raised> {
+    let begun = match value(object) {
+        Some(Value::FetchObject(it)) => call::share(it),
+        Some(Value::FetchObjectRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "FetchObject or FetchObjectRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_FetchObjectRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::FetchObject>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::FetchObjectRef, Value::FetchObjectRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftDatagram<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftDatagram>, Raised> {
+    match value(object) {
+        Some(Value::DraftDatagram(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftDatagram", object)),
+    }
+}
+
+pub fn taken_DraftDatagram<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftDatagram>, Raised> {
+    take(python, what, own_DraftDatagram(python, object, at)?)
+}
+
+pub fn give_DraftDatagram(python: Python<'_>, value: moq_wire::drafts::DraftDatagram) -> Result<Owned, Raised> {
+    made(python, &classes::DraftDatagram, Value::DraftDatagram(call::handle(value)))
+}
+
+pub fn is_DraftDatagram(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftDatagram(..)) => true,
+        Some(Value::DraftDatagramRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftDatagram(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftDatagram>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftDatagram(it)) => call::share(it),
+        Some(Value::DraftDatagramRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftDatagram or DraftDatagramRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftDatagramRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftDatagram>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftDatagramRef, Value::DraftDatagramRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_PathRef<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::PathRef>, Raised> {
+    match value(object) {
+        Some(Value::PathRef(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "PathRef", object)),
+    }
+}
+
+pub fn taken_PathRef<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::PathRef>, Raised> {
+    take(python, what, own_PathRef(python, object, at)?)
+}
+
+pub fn give_PathRef(python: Python<'_>, value: moq_wire::messages::PathRef) -> Result<Owned, Raised> {
+    made(python, &classes::PathRef, Value::PathRef(call::handle(value)))
+}
+
+pub fn is_PathRef(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::PathRef(..)) => true,
+        Some(Value::PathRefRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_PathRef(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::PathRef>, Raised> {
+    let begun = match value(object) {
+        Some(Value::PathRef(it)) => call::share(it),
+        Some(Value::PathRefRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "PathRef or PathRefRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_PathRefRef(python: Python<'_>, borrow: Packed<moq_wire::messages::PathRef>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::PathRefRef, Value::PathRefRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Identity<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Identity>, Raised> {
+    match value(object) {
+        Some(Value::Identity(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Identity", object)),
+    }
+}
+
+pub fn taken_Identity<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Identity>, Raised> {
+    take(python, what, own_Identity(python, object, at)?)
+}
+
+pub fn give_Identity(python: Python<'_>, value: moq_wire::messages::Identity) -> Result<Owned, Raised> {
+    made(python, &classes::Identity, Value::Identity(call::handle(value)))
+}
+
+pub fn is_Identity(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Identity(..)) => true,
+        Some(Value::IdentityRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Identity(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Identity>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Identity(it)) => call::share(it),
+        Some(Value::IdentityRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Identity or IdentityRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_IdentityRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Identity>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::IdentityRef, Value::IdentityRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Claim<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Claim>, Raised> {
+    match value(object) {
+        Some(Value::Claim(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Claim", object)),
+    }
+}
+
+pub fn taken_Claim<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Claim>, Raised> {
+    take(python, what, own_Claim(python, object, at)?)
+}
+
+pub fn give_Claim(python: Python<'_>, value: moq_wire::messages::Claim) -> Result<Owned, Raised> {
+    made(python, &classes::Claim, Value::Claim(call::handle(value)))
+}
+
+pub fn is_Claim(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Claim(..)) => true,
+        Some(Value::ClaimRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Claim(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Claim>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Claim(it)) => call::share(it),
+        Some(Value::ClaimRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Claim or ClaimRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ClaimRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Claim>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ClaimRef, Value::ClaimRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Interest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Interest>, Raised> {
+    match value(object) {
+        Some(Value::Interest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Interest", object)),
+    }
+}
+
+pub fn taken_Interest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Interest>, Raised> {
+    take(python, what, own_Interest(python, object, at)?)
+}
+
+pub fn give_Interest(python: Python<'_>, value: moq_wire::messages::Interest) -> Result<Owned, Raised> {
+    made(python, &classes::Interest, Value::Interest(call::handle(value)))
+}
+
+pub fn is_Interest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Interest(..)) => true,
+        Some(Value::InterestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Interest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Interest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Interest(it)) => call::share(it),
+        Some(Value::InterestRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Interest or InterestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_InterestRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Interest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::InterestRef, Value::InterestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Offer<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::Offer>, Raised> {
+    match value(object) {
+        Some(Value::Offer(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Offer", object)),
+    }
+}
+
+pub fn taken_Offer<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::Offer>, Raised> {
+    take(python, what, own_Offer(python, object, at)?)
+}
+
+pub fn give_Offer(python: Python<'_>, value: moq_wire::messages::Offer) -> Result<Owned, Raised> {
+    made(python, &classes::Offer, Value::Offer(call::handle(value)))
+}
+
+pub fn is_Offer(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Offer(..)) => true,
+        Some(Value::OfferRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Offer(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::Offer>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Offer(it)) => call::share(it),
+        Some(Value::OfferRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Offer or OfferRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_OfferRef(python: Python<'_>, borrow: Packed<moq_wire::messages::Offer>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::OfferRef, Value::OfferRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_RangeEdit<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::RangeEdit>, Raised> {
+    match value(object) {
+        Some(Value::RangeEdit(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "RangeEdit", object)),
+    }
+}
+
+pub fn taken_RangeEdit<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::RangeEdit>, Raised> {
+    take(python, what, own_RangeEdit(python, object, at)?)
+}
+
+pub fn give_RangeEdit(python: Python<'_>, value: moq_wire::messages::RangeEdit) -> Result<Owned, Raised> {
+    made(python, &classes::RangeEdit, Value::RangeEdit(call::handle(value)))
+}
+
+pub fn is_RangeEdit(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::RangeEdit(..)) => true,
+        Some(Value::RangeEditRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_RangeEdit(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::RangeEdit>, Raised> {
+    let begun = match value(object) {
+        Some(Value::RangeEdit(it)) => call::share(it),
+        Some(Value::RangeEditRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "RangeEdit or RangeEditRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_RangeEditRef(python: Python<'_>, borrow: Packed<moq_wire::messages::RangeEdit>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::RangeEditRef, Value::RangeEditRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_AuthOk<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::messages::AuthOk>, Raised> {
+    match value(object) {
+        Some(Value::AuthOk(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "AuthOk", object)),
+    }
+}
+
+pub fn taken_AuthOk<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::messages::AuthOk>, Raised> {
+    take(python, what, own_AuthOk(python, object, at)?)
+}
+
+pub fn give_AuthOk(python: Python<'_>, value: moq_wire::messages::AuthOk) -> Result<Owned, Raised> {
+    made(python, &classes::AuthOk, Value::AuthOk(call::handle(value)))
+}
+
+pub fn is_AuthOk(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::AuthOk(..)) => true,
+        Some(Value::AuthOkRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_AuthOk(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::messages::AuthOk>, Raised> {
+    let begun = match value(object) {
+        Some(Value::AuthOk(it)) => call::share(it),
+        Some(Value::AuthOkRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "AuthOk or AuthOkRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_AuthOkRef(python: Python<'_>, borrow: Packed<moq_wire::messages::AuthOk>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::AuthOkRef, Value::AuthOkRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Value<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_coding::object::Value>, Raised> {
+    match value(object) {
+        Some(Value::Value(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Value", object)),
+    }
+}
+
+pub fn taken_Value<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_coding::object::Value>, Raised> {
+    take(python, what, own_Value(python, object, at)?)
+}
+
+pub fn give_Value(python: Python<'_>, value: moq_coding::object::Value) -> Result<Owned, Raised> {
+    made(python, &classes::Value, Value::Value(call::handle(value)))
+}
+
+pub fn is_Value(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Value(..)) => true,
+        Some(Value::ValueRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Value(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_coding::object::Value>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Value(it)) => call::share(it),
+        Some(Value::ValueRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Value or ValueRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ValueRef(python: Python<'_>, borrow: Packed<moq_coding::object::Value>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ValueRef, Value::ValueRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Token<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_ietf::Token>, Raised> {
+    match value(object) {
+        Some(Value::Token(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Token", object)),
+    }
+}
+
+pub fn taken_Token<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_ietf::Token>, Raised> {
+    take(python, what, own_Token(python, object, at)?)
+}
+
+pub fn give_Token(python: Python<'_>, value: moq_ietf::Token) -> Result<Owned, Raised> {
+    made(python, &classes::Token, Value::Token(call::handle(value)))
+}
+
+pub fn is_Token(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Token(..)) => true,
+        Some(Value::TokenRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Token(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_ietf::Token>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Token(it)) => call::share(it),
+        Some(Value::TokenRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Token or TokenRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_TokenRef(python: Python<'_>, borrow: Packed<moq_ietf::Token>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::TokenRef, Value::TokenRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DraftProperties<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DraftProperties>, Raised> {
+    match value(object) {
+        Some(Value::DraftProperties(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DraftProperties", object)),
+    }
+}
+
+pub fn taken_DraftProperties<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DraftProperties>, Raised> {
+    take(python, what, own_DraftProperties(python, object, at)?)
+}
+
+pub fn give_DraftProperties(python: Python<'_>, value: moq_wire::drafts::DraftProperties) -> Result<Owned, Raised> {
+    made(python, &classes::DraftProperties, Value::DraftProperties(call::handle(value)))
+}
+
+pub fn is_DraftProperties(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DraftProperties(..)) => true,
+        Some(Value::DraftPropertiesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DraftProperties(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DraftProperties>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DraftProperties(it)) => call::share(it),
+        Some(Value::DraftPropertiesRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DraftProperties or DraftPropertiesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DraftPropertiesRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DraftProperties>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DraftPropertiesRef, Value::DraftPropertiesRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_FetchType<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::FetchType>, Raised> {
+    match value(object) {
+        Some(Value::FetchType(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "FetchType", object)),
+    }
+}
+
+pub fn taken_FetchType<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::FetchType>, Raised> {
+    take(python, what, own_FetchType(python, object, at)?)
+}
+
+pub fn give_FetchType(python: Python<'_>, value: moq_wire::drafts::FetchType) -> Result<Owned, Raised> {
+    made(python, &classes::FetchType, Value::FetchType(call::handle(value)))
+}
+
+pub fn is_FetchType(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::FetchType(..)) => true,
+        Some(Value::FetchTypeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_FetchType(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::FetchType>, Raised> {
+    let begun = match value(object) {
+        Some(Value::FetchType(it)) => call::share(it),
+        Some(Value::FetchTypeRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "FetchType or FetchTypeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_FetchTypeRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::FetchType>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::FetchTypeRef, Value::FetchTypeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Route<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::Route>, Raised> {
+    match value(object) {
+        Some(Value::Route(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Route", object)),
+    }
+}
+
+pub fn taken_Route<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::Route>, Raised> {
+    take(python, what, own_Route(python, object, at)?)
+}
+
+pub fn give_Route(python: Python<'_>, value: moq_wire::drafts::Route) -> Result<Owned, Raised> {
+    made(python, &classes::Route, Value::Route(call::handle(value)))
+}
+
+pub fn is_Route(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Route(..)) => true,
+        Some(Value::RouteRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Route(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::Route>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Route(it)) => call::share(it),
+        Some(Value::RouteRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Route or RouteRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_RouteRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::Route>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::RouteRef, Value::RouteRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_DatagramBody<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<moq_wire::drafts::DatagramBody>, Raised> {
+    match value(object) {
+        Some(Value::DatagramBody(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "DatagramBody", object)),
+    }
+}
+
+pub fn taken_DatagramBody<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, moq_wire::drafts::DatagramBody>, Raised> {
+    take(python, what, own_DatagramBody(python, object, at)?)
+}
+
+pub fn give_DatagramBody(python: Python<'_>, value: moq_wire::drafts::DatagramBody) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramBody, Value::DatagramBody(call::handle(value)))
+}
+
+pub fn is_DatagramBody(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::DatagramBody(..)) => true,
+        Some(Value::DatagramBodyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_DatagramBody(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<moq_wire::drafts::DatagramBody>, Raised> {
+    let begun = match value(object) {
+        Some(Value::DatagramBody(it)) => call::share(it),
+        Some(Value::DatagramBodyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "DatagramBody or DatagramBodyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_DatagramBodyRef(python: Python<'_>, borrow: Packed<moq_wire::drafts::DatagramBody>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::DatagramBodyRef, Value::DatagramBodyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::string::String>, Raised> {
+    match value(object) {
+        Some(Value::String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "String", object)),
+    }
+}
+
+pub fn taken_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::string::String>, Raised> {
+    take(python, what, own_String(python, object, at)?)
+}
+
+pub fn give_String(python: Python<'_>, value: std::string::String) -> Result<Owned, Raised> {
+    made(python, &classes::String, Value::String(call::handle(value)))
+}
+
+pub fn is_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::String(..)) => true,
+        Some(Value::StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Str, Raised> {
+    let begun = match value(object) {
+        Some(Value::String(it)) => Str::whole(it),
+        Some(Value::StringRef(it)) => Str::part(it),
+        _ => return Err(unexpected(python, at, "String or StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_StringRef(python: Python<'_>, borrow: Text, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::StringRef, Value::StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<std::string::String>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_String", object)),
+    }
+}
+
+pub fn taken_Vec_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<std::string::String>>, Raised> {
+    take(python, what, own_Vec_String(python, object, at)?)
+}
+
+pub fn give_Vec_String(python: Python<'_>, value: std::vec::Vec<std::string::String>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_String, Value::Vec_String(call::handle(value)))
+}
+
+pub fn is_Vec_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_String(..)) => true,
+        Some(Value::Vec_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<std::string::String>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_String(it)) => Slice::whole(it),
+        Some(Value::Vec_StringRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_String or Vec_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_StringRef(python: Python<'_>, borrow: Borrow<std::string::String>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_StringRef, Value::Vec_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Bytes<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u8>>, Raised> {
+    match value(object) {
+        Some(Value::Bytes(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Bytes", object)),
+    }
+}
+
+pub fn taken_Bytes<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u8>>, Raised> {
+    take(python, what, own_Bytes(python, object, at)?)
+}
+
+pub fn give_Bytes(python: Python<'_>, value: std::vec::Vec<u8>) -> Result<Owned, Raised> {
+    made(python, &classes::Bytes, Value::Bytes(call::handle(value)))
+}
+
+pub fn is_Bytes(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Bytes(..)) => true,
+        Some(Value::BytesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u8>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Bytes(it)) => Slice::whole(it),
+        Some(Value::BytesRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Bytes or BytesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_BytesRef(python: Python<'_>, borrow: Borrow<u8>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesRef, Value::BytesRef(Lent::new(borrow, lender)))
+}
+
+pub fn is_BytesMut(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::BytesMut(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn write_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Writing, Raised> {
+    match value(object) {
+        Some(Value::BytesMut(it)) => checked(python, what, it.begin()),
+        _ => Err(unexpected(python, at, "BytesMut", object)),
+    }
+}
+
+pub fn give_BytesMut(python: Python<'_>, borrow: Loan, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesMut, Value::BytesMut(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Property<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_coding::object::Property>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Property(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Property", object)),
+    }
+}
+
+pub fn taken_Vec_Property<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_coding::object::Property>>, Raised> {
+    take(python, what, own_Vec_Property(python, object, at)?)
+}
+
+pub fn give_Vec_Property(python: Python<'_>, value: std::vec::Vec<moq_coding::object::Property>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Property, Value::Vec_Property(call::handle(value)))
+}
+
+pub fn is_Vec_Property(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Property(..)) => true,
+        Some(Value::Vec_PropertyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Property(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_coding::object::Property>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Property(it)) => Slice::whole(it),
+        Some(Value::Vec_PropertyRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Property or Vec_PropertyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_PropertyRef(python: Python<'_>, borrow: Borrow<moq_coding::object::Property>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_PropertyRef, Value::Vec_PropertyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_u64<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u64>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_u64(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_u64", object)),
+    }
+}
+
+pub fn taken_Vec_u64<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u64>>, Raised> {
+    take(python, what, own_Vec_u64(python, object, at)?)
+}
+
+pub fn give_Vec_u64(python: Python<'_>, value: std::vec::Vec<u64>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_u64, Value::Vec_u64(call::handle(value)))
+}
+
+pub fn is_Vec_u64(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_u64(..)) => true,
+        Some(Value::Vec_u64Ref(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_u64(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u64>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_u64(it)) => Slice::whole(it),
+        Some(Value::Vec_u64Ref(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_u64 or Vec_u64Ref", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_u64Ref(python: Python<'_>, borrow: Borrow<u64>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_u64Ref, Value::Vec_u64Ref(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Interest<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Interest>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Interest(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Interest", object)),
+    }
+}
+
+pub fn taken_Vec_Interest<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Interest>>, Raised> {
+    take(python, what, own_Vec_Interest(python, object, at)?)
+}
+
+pub fn give_Vec_Interest(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Interest>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Interest, Value::Vec_Interest(call::handle(value)))
+}
+
+pub fn is_Vec_Interest(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Interest(..)) => true,
+        Some(Value::Vec_InterestRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Interest(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Interest>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Interest(it)) => Slice::whole(it),
+        Some(Value::Vec_InterestRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Interest or Vec_InterestRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_InterestRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Interest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_InterestRef, Value::Vec_InterestRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Range<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Range>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Range(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Range", object)),
+    }
+}
+
+pub fn taken_Vec_Range<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Range>>, Raised> {
+    take(python, what, own_Vec_Range(python, object, at)?)
+}
+
+pub fn give_Vec_Range(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Range>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Range, Value::Vec_Range(call::handle(value)))
+}
+
+pub fn is_Vec_Range(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Range(..)) => true,
+        Some(Value::Vec_RangeRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Range(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Range>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Range(it)) => Slice::whole(it),
+        Some(Value::Vec_RangeRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Range or Vec_RangeRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_RangeRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Range>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_RangeRef, Value::Vec_RangeRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_RouteHop<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::RouteHop>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_RouteHop(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_RouteHop", object)),
+    }
+}
+
+pub fn taken_Vec_RouteHop<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::RouteHop>>, Raised> {
+    take(python, what, own_Vec_RouteHop(python, object, at)?)
+}
+
+pub fn give_Vec_RouteHop(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::RouteHop>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_RouteHop, Value::Vec_RouteHop(call::handle(value)))
+}
+
+pub fn is_Vec_RouteHop(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_RouteHop(..)) => true,
+        Some(Value::Vec_RouteHopRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_RouteHop(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::RouteHop>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_RouteHop(it)) => Slice::whole(it),
+        Some(Value::Vec_RouteHopRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_RouteHop or Vec_RouteHopRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_RouteHopRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::RouteHop>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_RouteHopRef, Value::Vec_RouteHopRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Retune<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<moq_wire::messages::Retune>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Retune(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Retune", object)),
+    }
+}
+
+pub fn taken_Vec_Retune<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<moq_wire::messages::Retune>>, Raised> {
+    take(python, what, own_Vec_Retune(python, object, at)?)
+}
+
+pub fn give_Vec_Retune(python: Python<'_>, value: std::vec::Vec<moq_wire::messages::Retune>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Retune, Value::Vec_Retune(call::handle(value)))
+}
+
+pub fn is_Vec_Retune(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Retune(..)) => true,
+        Some(Value::Vec_RetuneRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Retune(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<moq_wire::messages::Retune>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Retune(it)) => Slice::whole(it),
+        Some(Value::Vec_RetuneRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Retune or Vec_RetuneRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_RetuneRef(python: Python<'_>, borrow: Borrow<moq_wire::messages::Retune>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_RetuneRef, Value::Vec_RetuneRef(Lent::new(borrow, lender)))
+}
+
+pub fn take_tuple_0(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, bool, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u64(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_bool(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_0(python: Python<'_>, value: (u64, bool, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, f0))?; let it = put(python, it, 1, give_bool(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_1(python: Python<'_>, object: &Object, at: &str) -> Result<(moq_wire::messages::RouteHop, moq_wire::messages::NodeName, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_RouteHop(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_NodeName(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_1(python: Python<'_>, value: (moq_wire::messages::RouteHop, moq_wire::messages::NodeName, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_RouteHop(python, f0))?; let it = put(python, it, 1, give_NodeName(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_2(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, u64, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u64(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u64(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_2(python: Python<'_>, value: (u64, u64, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, f0))?; let it = put(python, it, 1, give_u64(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_3(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, u64, u64, ), Raised> {
+    check_tuple(python, object, 3, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u64(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u64(python, it, at)?;
+    let it = item(python, object, 2, at)?;
+    let f2 = take_u64(python, it, at)?;
+    Ok((f0, f1, f2,))
+}
+
+pub fn give_tuple_3(python: Python<'_>, value: (u64, u64, u64, )) -> Result<Owned, Raised> {
+    let (f0, f1, f2,) = value;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u64(python, f0))?; let it = put(python, it, 1, give_u64(python, f1))?; let it = put(python, it, 2, give_u64(python, f2))?; Ok(it) }
+}
+

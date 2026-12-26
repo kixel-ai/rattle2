@@ -1,0 +1,530 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1166_lite(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "lite", &["version", "kind", "bytes"], given, names)?;
+    let a0 = take_u8(python, o0, "lite() argument 'version'")?;
+    let a1 = take_u8(python, o1, "lite() argument 'kind'")?;
+    let a2 = read_Bytes(python, o2, "lite", "lite() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::lite(a0, a1, a2.get());
+        a2.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Decoded(python, it) }
+}
+
+pub fn f1167_ietf(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "ietf", &["draft", "kind", "bytes"], given, names)?;
+    let a0 = take_u8(python, o0, "ietf() argument 'draft'")?;
+    let a1 = take_u8(python, o1, "ietf() argument 'kind'")?;
+    let a2 = read_Bytes(python, o2, "ietf", "ietf() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ietf(a0, a1, a2.get());
+        a2.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Decoded(python, it) }
+}
+
+pub fn f1168_read(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "read", &["version", "kind", "bytes"], given, names)?;
+    let a0 = take_Version(python, o0, "read() argument 'version'")?;
+    let a1 = take_Kind(python, o1, "read() argument 'kind'")?;
+    let a2 = read_Bytes(python, o2, "read", "read() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::messages::read(a0, a1, a2.get());
+        a2.end();
+        given
+    });
+    match given {
+        Ok(it) => give_Read(python, it),
+        Err(it) => Err(fail(python, classes::ReadErrorException.get(python)?, give_ReadError(python, it))),
+    }
+}
+
+pub fn f1169_write(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "write", &["version", "message"], given, names)?;
+    let a0 = take_Version(python, o0, "write() argument 'version'")?;
+    let a1 = taken_Message(python, o1, "write", "write() argument 'message'")?;
+    let given = cpython::detached(python, move || {
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::write(a0, a1);
+        given
+    });
+    match given {
+        Ok(it) => give_Bytes(python, it),
+        Err(it) => Err(fail(python, classes::EncodeErrorException.get(python)?, give_EncodeError(python, it))),
+    }
+}
+
+pub fn f1170_read_draft(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "read_draft", &["draft", "kind", "cluster", "bytes"], given, names)?;
+    let a0 = take_Draft(python, o0, "read_draft() argument 'draft'")?;
+    let a1 = take_DraftKind(python, o1, "read_draft() argument 'kind'")?;
+    let a2 = take_bool(python, o2, "read_draft() argument 'cluster'")?;
+    let a3 = read_Bytes(python, o3, "read_draft", "read_draft() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::drafts::read_draft(a0, a1, a2, a3.get());
+        a3.end();
+        given
+    });
+    match given {
+        Ok(it) => give_DraftRead(python, it),
+        Err(it) => Err(fail(python, classes::ReadErrorException.get(python)?, give_ReadError(python, it))),
+    }
+}
+
+pub fn f1171_write_draft(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "write_draft", &["draft", "message"], given, names)?;
+    let a0 = take_Draft(python, o0, "write_draft() argument 'draft'")?;
+    let a1 = taken_DraftMessage(python, o1, "write_draft", "write_draft() argument 'message'")?;
+    let given = cpython::detached(python, move || {
+        let a1 = a1.into_value();
+        let given = moq_wire::drafts::write_draft(a0, a1);
+        given
+    });
+    match given {
+        Ok(it) => give_Bytes(python, it),
+        Err(it) => Err(fail(python, classes::EncodeErrorException.get(python)?, give_EncodeError(python, it))),
+    }
+}
+
+pub fn f1172_message_id(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "message_id", &["draft", "kind"], given, names)?;
+    let a0 = take_Draft(python, o0, "message_id() argument 'draft'")?;
+    let a1 = take_DraftKind(python, o1, "message_id() argument 'kind'")?;
+    let given = {
+        let given = moq_wire::drafts::message_id(a0, a1);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1173_check_path(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "check_path", &["path"], given, names)?;
+    let a0 = read_String(python, o0, "check_path", "check_path() argument 'path'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::path::check_path(a0.get());
+        a0.end();
+        given
+    });
+    match given {
+        Ok(it) => give_unit(python, it),
+        Err(it) => Err(fail(python, classes::ErrorException.get(python)?, give_Error(python, it))),
+    }
+}
+
+pub fn f1174_join_paths(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "join_paths", &["path", "other"], given, names)?;
+    let a0 = read_String(python, o0, "join_paths", "join_paths() argument 'path'")?;
+    let a1 = match read_String(python, o1, "join_paths", "join_paths() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::path::join_paths(a0.get(), a1.get());
+        a0.end();
+        a1.end();
+        given
+    });
+    match given {
+        Ok(it) => give_String(python, it),
+        Err(it) => Err(fail(python, classes::ErrorException.get(python)?, give_Error(python, it))),
+    }
+}
+
+pub fn f1175_strip_prefix(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "strip_prefix", &["path", "prefix"], given, names)?;
+    let a0 = read_String(python, o0, "strip_prefix", "strip_prefix() argument 'path'")?;
+    let a1 = match read_String(python, o1, "strip_prefix", "strip_prefix() argument 'prefix'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::path::strip_prefix(a0.get(), a1.get());
+        a0.end();
+        a1.end();
+        given
+    });
+    match given {
+        Ok(it) => match it { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) },
+        Err(it) => Err(fail(python, classes::ErrorException.get(python)?, give_Error(python, it))),
+    }
+}
+
+pub fn f1176_resolve_path(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "resolve_path", &["base", "relative"], given, names)?;
+    let a0 = read_String(python, o0, "resolve_path", "resolve_path() argument 'base'")?;
+    let a1 = match read_String(python, o1, "resolve_path", "resolve_path() argument 'relative'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::path::resolve_path(a0.get(), a1.get());
+        a0.end();
+        a1.end();
+        given
+    });
+    match given {
+        Ok(it) => give_String(python, it),
+        Err(it) => Err(fail(python, classes::ErrorException.get(python)?, give_Error(python, it))),
+    }
+}
+
+pub fn f1177_relative_path(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "relative_path", &["path", "base"], given, names)?;
+    let a0 = read_String(python, o0, "relative_path", "relative_path() argument 'path'")?;
+    let a1 = match read_String(python, o1, "relative_path", "relative_path() argument 'base'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::path::relative_path(a0.get(), a1.get());
+        a0.end();
+        a1.end();
+        given
+    });
+    match given {
+        Ok(it) => match it { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) },
+        Err(it) => Err(fail(python, classes::ErrorException.get(python)?, give_Error(python, it))),
+    }
+}
+
+pub fn f1178_clock(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "clock", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "clock", "clock() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::clock(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1179_ledger(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ledger", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "ledger", "ledger() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ledger(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1180_ledger_flow(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "ledger_flow", &["late", "groups"], given, names)?;
+    let a0 = take_u8(python, o0, "ledger_flow() argument 'late'")?;
+    let a1 = take_u32(python, o1, "ledger_flow() argument 'groups'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ledger_flow(a0, a1);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1181_paths(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "paths", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "paths", "paths() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::paths(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1182_times(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "times", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "times", "times() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::times(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1183_codes(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "codes", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "codes", "codes() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::codes(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1184_objects(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "objects", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "objects", "objects() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::objects(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1185_options(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "options", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "options", "options() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::options(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1186_ranges(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ranges", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "ranges", "ranges() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ranges(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1187_requests(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "requests", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "requests", "requests() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::requests(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1188_adverts(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "adverts", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "adverts", "adverts() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::adverts(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1189_sessions(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "sessions", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "sessions", "sessions() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::sessions(a0.get());
+        a0.end();
+        given
+    });
+    give_Trace(python, given)
+}
+
+pub fn f1190_announces(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "announces", &["version", "bytes"], given, names)?;
+    let a0 = take_u8(python, o0, "announces() argument 'version'")?;
+    let a1 = read_Bytes(python, o1, "announces", "announces() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::announces(a0, a1.get());
+        a1.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Trace(python, it) }
+}
+
+pub fn f1191_lite_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "lite_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "lite_cases", "lite_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::lite_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1192_ietf_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ietf_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "ietf_cases", "ietf_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ietf_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1193_message_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "message_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "message_cases", "message_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::message_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1194_clock_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "clock_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "clock_cases", "clock_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::clock_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1195_ledger_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ledger_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "ledger_cases", "ledger_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ledger_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1196_paths_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "paths_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "paths_cases", "paths_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::paths_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1197_times_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "times_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "times_cases", "times_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::times_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1198_codes_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "codes_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "codes_cases", "codes_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::codes_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1199_objects_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "objects_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "objects_cases", "objects_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::objects_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1200_options_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "options_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "options_cases", "options_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::options_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1201_ranges_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ranges_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "ranges_cases", "ranges_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::ranges_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1202_requests_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "requests_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "requests_cases", "requests_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::requests_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1203_adverts_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "adverts_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "adverts_cases", "adverts_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::adverts_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1204_sessions_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "sessions_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "sessions_cases", "sessions_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::sessions_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f1205_announces_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "announces_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "announces_cases", "announces_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_wire::announces_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+

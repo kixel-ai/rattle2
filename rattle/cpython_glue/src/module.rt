@@ -1,0 +1,299 @@
+//! What an extension makes as it loads.
+
+use core::sync::SetOnce;
+use cpython_values::error::{raise_known, set, str};
+use cpython_values::number::{give_i64, put, take_u128, tuple};
+use cpython_raw::{
+    Known, Object, Owned, PyDict_New, PyImport_Import, PyObject_Call, PyObject_CallObject, PyObject_GetAttr, PyObject_SetItem, Py_DecRef, Python, Raised,
+    mir2llvm_py_class, mir2llvm_py_exception, mir2llvm_py_is_main, mir2llvm_py_known, mir2llvm_py_method,
+};
+
+/// A class of this process, or a member of one, once there is one. It has that reference for as long as the process.
+pub struct Cell {
+    object: SetOnce<Owned>,
+}
+
+impl Cell {
+    pub const fn new() -> Cell {
+        Cell { object: SetOnce::new() }
+    }
+
+    /// No import before made it, or one that runs at the same time isn't there yet.
+    pub fn is_empty(&self) -> bool {
+        self.object.get().is_none()
+    }
+
+    #[inline]
+    pub fn get(&self, python: Python<'_>) -> Result<&Object, Raised> {
+        match self.object.get() {
+            Some(it) => Ok(it.as_object()),
+            None => Err(raise_known(python, Known::ImportError, "the extension hasn't loaded")),
+        }
+    }
+
+    /// Has this be `object`, unless another import was first. It never changes after that. No lock would do: what makes a class may run
+    /// Python, for which the thread that waits would have to detach.
+    pub fn publish(&self, python: Python<'_>, object: Owned) {
+        if let Err(object) = self.object.set(object) {
+            Py_DecRef(python, object);
+            // The other thread may be between the two stores by which it moves its own here, and then this has none to give yet. It
+            // waits for nothing there. With a GIL it never stops between them.
+            while self.is_empty() {
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+pub static BORROW_ERROR: Cell = Cell::new();
+/// The class of each error that a call returns, for one whose type has no name, and what those of all others are below.
+pub static RUST_ERROR: Cell = Cell::new();
+
+/// The classes are of the whole process, so two interpreters can't have them.
+pub fn check_main(python: Python<'_>) -> Result<(), Raised> {
+    if mir2llvm_py_is_main(python) {
+        Ok(())
+    } else {
+        Err(raise_known(python, Known::ImportError, "it loads only in the main interpreter"))
+    }
+}
+
+/// Adds an exception to the module, which has the place `at` in the extension's table.
+pub fn exception(
+    python: Python<'_>,
+    module: &Object,
+    cell: &Cell,
+    name: &str,
+    at: usize,
+    base: &Object,
+) -> Result<(), Raised> {
+    if cell.is_empty() {
+        cell.publish(python, mir2llvm_py_exception(python, at, base)?);
+    }
+    set(python, module, name, cell.get(python)?)
+}
+
+/// The two exceptions that every extension has, as the first in its table.
+pub fn errors(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    check_main(python)?;
+    if HASH_KEYS.get().is_none() {
+        let keys = draw_keys(python)?;
+        if HASH_KEYS.set(keys).is_err() {
+            // As in Cell::publish, wait for the winning import to finish the store.
+            while HASH_KEYS.get().is_none() {
+                std::thread::yield_now();
+            }
+        }
+    }
+    exception(python, module, &BORROW_ERROR, "BorrowError", 0, mir2llvm_py_known(Known::RuntimeError))?;
+    exception(python, module, &RUST_ERROR, "RustError", 1, mir2llvm_py_known(Known::Exception))
+}
+
+/// Makes a class unless an import before has, whose instances have `size` bytes of ours, or those of its `base`.
+pub fn class(python: Python<'_>, cell: &Cell, at: usize, base: Option<&Cell>, size: usize) -> Result<(), Raised> {
+    if cell.is_empty() {
+        let base = match base {
+            None => None,
+            Some(it) => Some(it.get(python)?),
+        };
+        cell.publish(python, mir2llvm_py_class(python, at, base, size)?);
+    }
+    Ok(())
+}
+
+/// Makes a class, and adds it to the module by the name that it has there.
+pub fn add(
+    python: Python<'_>,
+    module: &Object,
+    cell: &Cell,
+    name: &str,
+    at: usize,
+    base: Option<&Cell>,
+    size: usize,
+) -> Result<(), Raised> {
+    class(python, cell, at, base, size)?;
+    set(python, module, name, cell.get(python)?)
+}
+
+/// The attribute of an object.
+fn get(python: Python<'_>, object: &Object, name: &str) -> Result<Owned, Raised> {
+    let name = str(python, name)?;
+    let found = PyObject_GetAttr(python, object, name.as_object());
+    Py_DecRef(python, name);
+    found
+}
+
+/// Gives an entry of a new dictionary that text.
+fn entry(python: Python<'_>, named: &Object, name: &str, value: &str) -> Result<(), Raised> {
+    let name = str(python, name)?;
+    let done = match str(python, value) {
+        Err(raised) => Err(raised),
+        Ok(value) => {
+            let done = PyObject_SetItem(python, named, name.as_object(), value.as_object()).finish();
+            Py_DecRef(python, value);
+            done
+        }
+    };
+    Py_DecRef(python, name);
+    done
+}
+
+/// The name and the number of each member, as pairs.
+fn pairs(python: Python<'_>, variants: &[(&str, i64)]) -> Result<Owned, Raised> {
+    let mut all = tuple(python, variants.len().cast_signed())?;
+    let mut at = 0isize;
+    for (name, number) in variants {
+        let one = pair(python, name, *number);
+        all = put(python, all, at, one)?;
+        at = at.wrapping_add(1);
+    }
+    Ok(all)
+}
+
+fn pair(python: Python<'_>, name: &str, number: i64) -> Result<Owned, Raised> {
+    let it = tuple(python, 2)?;
+    let name = str(python, name);
+    let it = put(python, it, 0, name)?;
+    let number = give_i64(python, number);
+    put(python, it, 1, number)
+}
+
+/// All imports of this extension share the key, including on free-threaded CPython.
+static HASH_KEYS: SetOnce<(u64, u64)> = SetOnce::new();
+
+pub fn hash_keys(python: Python<'_>) -> Result<(u64, u64), Raised> {
+    match HASH_KEYS.get() {
+        Some(keys) => Ok(*keys),
+        None => Err(raise_known(python, Known::ImportError, "the extension hasn't loaded")),
+    }
+}
+
+fn draw_keys(python: Python<'_>) -> Result<(u64, u64), Raised> {
+    let args = tuple(python, 1)?;
+    let args = put(python, args, 0, give_i64(python, 128))?;
+    let draw = match imported(python, "secrets", "randbits") {
+        Err(raised) => Err(raised),
+        Ok(function) => {
+            let draw = PyObject_CallObject(python, function.as_object(), Some(args.as_object()));
+            Py_DecRef(python, function);
+            draw
+        }
+    };
+    Py_DecRef(python, args);
+    let draw = draw?;
+    let value = take_u128(python, draw.as_object(), "secrets.randbits(128)");
+    Py_DecRef(python, draw);
+    let bits = value?;
+    Ok(((bits >> 64) as u64, (bits & 0xffff_ffff_ffff_ffff) as u64))
+}
+
+fn imported(python: Python<'_>, package: &str, name: &str) -> Result<Owned, Raised> {
+    let library = str(python, package)?;
+    let of = PyImport_Import(python, library.as_object());
+    Py_DecRef(python, library);
+    let of = of?;
+    let item = get(python, of.as_object(), name);
+    Py_DecRef(python, of);
+    item
+}
+
+/// What `IntEnum` makes of these members.
+fn made(python: Python<'_>, package: &str, name: &str, variants: &[(&str, i64)]) -> Result<Owned, Raised> {
+    let kind = imported(python, "enum", "IntEnum")?;
+    let made = called(python, kind.as_object(), package, name, variants);
+    Py_DecRef(python, kind);
+    made
+}
+
+fn called(
+    python: Python<'_>,
+    kind: &Object,
+    package: &str,
+    name: &str,
+    variants: &[(&str, i64)],
+) -> Result<Owned, Raised> {
+    let named = PyDict_New(python)?;
+    let made = match labeled(python, named.as_object(), package, name) {
+        Err(raised) => Err(raised),
+        Ok(()) => match given(python, name, variants) {
+            Err(raised) => Err(raised),
+            Ok(given) => {
+                let made = PyObject_Call(python, kind, given.as_object(), named.as_object());
+                Py_DecRef(python, given);
+                made
+            }
+        },
+    };
+    Py_DecRef(python, named);
+    made
+}
+
+fn labeled(python: Python<'_>, named: &Object, package: &str, name: &str) -> Result<(), Raised> {
+    entry(python, named, "module", package)?;
+    entry(python, named, "qualname", name)
+}
+
+fn given(python: Python<'_>, name: &str, variants: &[(&str, i64)]) -> Result<Owned, Raised> {
+    let all = pairs(python, variants)?;
+    let given = match tuple(python, 2) {
+        Err(raised) => Err(raised),
+        Ok(it) => {
+            let own = str(python, name);
+            put(python, it, 0, own)
+        }
+    };
+    match given {
+        Err(raised) => {
+            Py_DecRef(python, all);
+            Err(raised)
+        }
+        Ok(it) => put(python, it, 1, Ok(all)),
+    }
+}
+
+/// Adds an `enum.IntEnum` to the module with these members, in the order that the crate has them, and with the `functions` of the
+/// extension's table of those, from the first to before the second.
+pub fn enumeration<const N: usize>(
+    python: Python<'_>,
+    module: &Object,
+    cell: &Cell,
+    members: &[Cell; N],
+    package: &str,
+    name: &str,
+    docs: &str,
+    variants: &[(&str, i64); N],
+    functions: &[(&str, usize)],
+) -> Result<(), Raised> {
+    if cell.is_empty() {
+        let made = made(python, package, name, variants)?;
+        match filled(python, made.as_object(), docs, functions) {
+            Ok(()) => cell.publish(python, made),
+            Err(raised) => {
+                Py_DecRef(python, made);
+                return Err(raised);
+            }
+        }
+    }
+    let class = cell.get(python)?;
+    // Another import may have made the class and not be here yet. The members are those of that class for each.
+    for n in 0..N {
+        if members[n].is_empty() {
+            members[n].publish(python, get(python, class, variants[n].0)?);
+        }
+    }
+    set(python, module, name, class)
+}
+
+fn filled(python: Python<'_>, class: &Object, docs: &str, functions: &[(&str, usize)]) -> Result<(), Raised> {
+    let docs = str(python, docs)?;
+    let done = set(python, class, "__doc__", docs.as_object());
+    Py_DecRef(python, docs);
+    done?;
+    for (name, at) in functions {
+        let it = mir2llvm_py_method(python, class, *at)?;
+        let done = set(python, class, name, it.as_object());
+        Py_DecRef(python, it);
+        done?;
+    }
+    Ok(())
+}

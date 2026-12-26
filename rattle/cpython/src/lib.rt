@@ -1,0 +1,24 @@
+//! Operations over CPython's stable ABI. These calls live above `cpython_raw` so the interpreter can link their models first.
+
+#![targets("x86_64-linux")]
+
+use cpython_raw::{ModuleDef, Object, PyEval_RestoreThread, PyEval_SaveThread, PyModuleDef_Init, Python};
+
+/// CPython calls this with the extension's static definition at import time.
+pub fn init(python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object> {
+    PyModuleDef_Init(python, definition)
+}
+
+/// Run a call that may wait for another Python thread. `Send` keeps both the GIL token and references to it out of the closure.
+/// A Rattle panic aborts the process. Every normal return reattaches this thread before handing the result back.
+pub fn detached<T, F: FnOnce() -> T + Send>(python: Python<'_>, body: F) -> T
+    requires { F-FnOnce.pre body tt }
+    ensures { F-FnOnce.post body tt result }
+    panics_only_if { F-FnOnce.call_once-allows this-call body tt panic }
+{
+    // SAFETY: the caller is attached. Nothing between these calls has its token, and the state stays on this thread.
+    let state = unsafe { PyEval_SaveThread(python) };
+    let value = body();
+    PyEval_RestoreThread(state);
+    value
+}

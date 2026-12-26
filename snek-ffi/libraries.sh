@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# libraries.sh [moq | sessions | python]...
+# libraries.sh [moq | sessions]...
 #
 # Calls two libraries of several proven crates from C and C++. In each, a value of one crate goes into a function of another. Of
 # `ffi`'s, it also makes each call that Rattle's interpreter recorded of a function that the library has, and calls all of them, from
 # Go too. All of it runs with AddressSanitizer.
 #
-# With arguments, it runs only those: `ffi`'s, the other one, or that Python is refused.
+# With arguments, it runs only those: `ffi`'s, or the other one. snek-ffi/python/test.sh and ffi/test.sh call `ffi`'s from Python.
 set -euo pipefail
 
-known=(moq sessions python)
+known=(moq sessions)
 for it in "$@"; do
 	[[ " ${known[*]} " = *" $it "* ]] || { echo "there is no \`$it\`, only ${known[*]}" >&2 && exit 2; }
 done
@@ -44,20 +44,9 @@ go() {
 	cp snek-ffi/go/{go.mod,replay_test.go} ffi/library_test.go "$out/go/"
 	go_agrees ffi
 }
-# It is refused before anything is written.
-python() {
-	local said
-	if said=$("$snek" ffi ffi --lang c,python --out "$out/python" 2>&1) || [ -e "$out/python" ] ||
-		! grep -q "no Python yet for a library" <<<"$said"; then
-		echo "Python isn't refused: $said" >&2
-		return 1
-	fi
-}
-
 all=()
 ! wants moq || all+=("by_hand test.c ffi/test.c" "by_hand test.cpp ffi/test.cpp" "replay calls.c ffi rattle" "replay calls.cpp ffi rattle" go)
 ! wants sessions || all+=("by_hand sessions.c $sessions/test.c" "by_hand sessions.cpp $sessions/test.cpp")
-! wants python || all+=(python)
 failed=0 jobs=()
 for it in "${all[@]}"; do
 	$it &

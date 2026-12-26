@@ -5,7 +5,7 @@
 snek-ffi-c *names:
     quest gate snek-ffi/test.sh {{ names }}
 
-# Call the libraries of several crates, or only run these: moq, sessions, python.
+# Call the libraries of several crates, or only run these: moq, sessions.
 [group('ffi')]
 snek-ffi-libraries *names:
     quest gate snek-ffi/libraries.sh {{ names }}
@@ -15,7 +15,7 @@ snek-ffi-libraries *names:
 snek-ffi-python *names:
     quest gate snek-ffi/python/test.sh {{ names }}
 
-# Compare the TypeScript and Python of rattle2-moq with its Rust, or only one: typescript, python.
+# Compare the TypeScript and Python of rattle2-moq's library with its Rust, or only one: typescript, python.
 [group('ffi')]
 ffi-test *languages:
     quest gate ffi/test.sh {{ languages }}

@@ -1,0 +1,177 @@
+//! Native QUIC v1. No integer names an entry. The endpoint owns one Keeper, and each
+//! connection owns one Session. Borrow them to work and consume them with end.
+//! A successful key change moves separate keys to the caller, who retires them with
+//! their encryption level. This boundary makes no equation about what a cipher opens.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+#![total]
+
+use kuic_base::coding::Reader;
+use kuic_tokens::{Payload, Token};
+use kuic_tokens::part::Part;
+use native_crypto::{Identity, Keys, foreign};
+use native_crypto::keys::{OpeningKey, SealingKey};
+
+pub struct Keeper {
+    key: foreign::Keeper,
+}
+
+impl Keeper {
+    pub fn new(master: &[u8], reset: &[u8], capacity: usize) -> Option<Keeper> {
+        let key = foreign::keeper(master, reset, capacity);
+        if foreign::ready(&key) { Some(Keeper { key }) } else { None }
+    }
+
+    pub fn server_keys(&self, dst: &[u8]) -> Option<Keys>
+        ensures { (it : _) → result ≡ Some it → it.seal.sent ≡ [] }
+    {
+        Keys::take(foreign::initial(dst, true))
+    }
+
+    pub fn retry_tag(&self, dst: &[u8], packet: &[u8]) -> Option<[u8; 16]> {
+        let mut tag = [0; 16];
+        if foreign::retry_tag(dst, packet, &mut tag) { Some(tag) } else { None }
+    }
+
+    pub fn sign(&self, text: &[u8]) -> Option<[u8; 32]> {
+        let mut tag = [0; 32];
+        if foreign::sign(&self.key, text, &mut tag) { Some(tag) } else { None }
+    }
+
+    /// A rejected draw or an unavailable entropy source gives no value.
+    pub fn random(&self, high: u64) -> Option<u64>
+        ensures { (n : ℕ) → result ≡ Some n → n ≤ high }
+    {
+        let mut n = 0;
+        if foreign::random(high, &mut n) { Some(n) } else { None }
+    }
+
+    /// Retry and NEW_TOKEN use kuic_tokens' wire format. Each issuance draws its own nonce.
+    pub fn seal_token(&self, payload: Payload) -> Option<Vec<u8>> {
+        let low = self.random(u64::MAX)?;
+        let high = self.random(u64::MAX)?;
+        let nonce = ((high as u128) << 64 | low as u128).to_le_bytes();
+        let mut bytes = Vec::new();
+        payload.write(&mut bytes);
+        bytes.resize_with_copies(bytes.len() + 16, 0);
+        if !foreign::seal_token(&self.key, &nonce, &mut bytes) {
+            return None;
+        }
+        bytes.extend_from_copies(&nonce);
+        Some(bytes)
+    }
+
+    /// Decrypt the caller's buffer in place. The caller still checks the address,
+    /// expiration, and (only for a validation token) freshness.
+    pub fn open_token(&self, bytes: &mut [u8]) -> Option<Token> {
+        let (sealed, nonce) = bytes.split_last_chunk_mut::<16>()?;
+        let len = sealed.len().checked_sub(16)?;
+        if !foreign::open_token(&self.key, nonce, sealed) {
+            return None;
+        }
+        let mut reader = Reader::new(&sealed[..len]);
+        let payload = Payload::read(&mut reader)?;
+        if reader.remaining() != 0 { return None; }
+        Some(Token { payload, nonce: u128::from_le_bytes(*nonce) })
+    }
+
+    pub fn is_fresh(&mut self, nonce: u128, issued: u64, lifetime: u64, now: u64) -> bool {
+        foreign::is_fresh(&mut self.key, nonce, issued, lifetime, now)
+    }
+
+    pub fn end(self) {
+        let Keeper { key } = self;
+        drop(key);
+    }
+}
+
+pub struct Session {
+    tls: foreign::Session,
+    server: bool,
+}
+
+/// A flight is written with the previous keys, even when it brings new ones.
+#[derive(Drop)]
+pub struct Flight {
+    pub bytes: Vec<u8>,
+    pub keys: Option<Keys>,
+    pub level: u8,
+}
+
+#[derive(Drop)]
+pub struct Packets {
+    pub seal: SealingKey,
+    pub open: OpeningKey,
+    pub seals: u64,
+    pub failures: u64,
+}
+
+impl Session {
+    pub fn new(identity: &Identity, server: bool, params: &[u8]) -> Option<Session> {
+        let tls = if server { foreign::server(identity, params) } else { foreign::client(identity, params) };
+        if foreign::live(&tls) { Some(Session { tls, server }) } else { None }
+    }
+
+    pub fn initial_keys(&self, dst: &[u8]) -> Option<Keys>
+        ensures { (it : _) → result ≡ Some it → it.seal.sent ≡ [] }
+    {
+        Keys::take(foreign::initial(dst, self.server))
+    }
+
+    pub fn is_retry(&self, dst: &[u8], packet: &[u8]) -> bool {
+        foreign::is_retry(dst, packet)
+    }
+
+    pub fn read(&mut self, level: u8, bytes: &[u8]) -> Result<bool, u64> {
+        match foreign::read_hs(&mut self.tls, level, bytes) {
+            0 => Ok(false),
+            1 => Ok(true),
+            code => Err(code),
+        }
+    }
+
+    pub fn write(&mut self) -> Option<Flight>
+        ensures { (flight : _) (keys : _) → result ≡ Some flight → flight.keys ≡ Some keys → keys.seal.sent ≡ [] }
+    {
+        if !foreign::live(&self.tls) { return None; }
+        let level = foreign::write(&mut self.tls);
+        let bytes = foreign::flight(&self.tls).to_vec();
+        let keys = match level {
+            0 => None,
+            1 | 2 => Some(Keys::take(foreign::take_keys(&mut self.tls))?),
+            _ => return None,
+        };
+        Some(Flight { bytes, keys, level })
+    }
+
+    pub fn is_handshaking(&self) -> bool {
+        !foreign::is_done(&self.tls)
+    }
+
+    pub fn params(&self) -> Option<&[u8]> {
+        if foreign::has_params(&self.tls) { Some(foreign::peer_params(&self.tls)) } else { None }
+    }
+
+    pub fn confirmed(&mut self) -> bool {
+        foreign::confirm(&mut self.tls)
+    }
+
+    /// Retain the caller's header keys across a phase change (RFC 9001 section 6).
+    pub fn next_keys(&mut self) -> Option<Packets>
+        ensures { (it : _) → result ≡ Some it → it.seal.sent ≡ [] }
+    {
+        let mut level = foreign::next_keys(&mut self.tls);
+        let seal = foreign::seal_key(&mut level);
+        let open = foreign::open_key(&mut level);
+        let seals = foreign::seals(&seal);
+        let failures = foreign::failures(&open);
+        if seals == 0 || failures == 0 { return None; }
+        Some(Packets { seal: SealingKey::new(seal)?, open: OpeningKey::new(open)?, seals, failures })
+    }
+
+    pub fn end(self) {
+        let Session { tls, .. } = self;
+        drop(tls);
+    }
+}

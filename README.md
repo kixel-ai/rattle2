@@ -702,7 +702,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 |---|---|
 | No kernel panics, overflows or reads out of bounds, and each ends (`#![never_panics]`, `#![total]`) | **Proven** |
 | **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, and four at once, so all are equal. `satd16x16` is the sum over its 16 blocks | **Proven** |
-| **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
+| **A run of varints** has as many values as fit, each as `kuic_varint` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
 | **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
 | The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 254 inputs with SSE2, [AVX2 and FMA](#avx2-and-fma-in-a-build-for-any-x86-64), NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
 | It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths, [with fewer in debug and on 32 bits](#which-tests-run-on-32-bits). The RFCs' examples pass too |
@@ -3891,7 +3891,7 @@ just fetch moq_auth moq_route
 just js moq_auth moq_route --out .tmp/web
 ```
 
-Keep the three files together as trusted code. Import `instantiate` from [`index.mjs`](mir2wasmgc/web.mjs) and pass it the bytes of `index.wasm` and the **text** of `index.json`. The JSON describes each export by full MIR path, its parameters and result by type number, and the fields and variants of each type. This is the low-level binding. The raw Wasm exports include unchecked constructors for its own use.
+Keep the three files together as trusted code. Import `instantiate` from [`index.mjs`](mir2wasmgc/web.mjs) and pass it the bytes of `index.wasm` and the **text** of `index.json`. The JSON describes each export by full MIR path, except the moved `slab_store` functions retain their historical `slab::store` facade paths, its parameters and result by type number, and the fields and variants of each type. This is the low-level binding. The raw Wasm exports include unchecked constructors for its own use.
 
 - `call(path, ...args)` takes numbers, bigints for 64 and 128 bits, booleans, `null` for unit, and handles. `make(type, tag, ...fields)` takes fields in declaration order, with an empty tag for a struct. `split(handle)` consumes a value and gives its tag and fields. Only the crate can construct a type with private fields or an invariant.
 - An argument by value consumes the handle. `duplicate` makes another only for a `Copy` type. Conflicting uses of an object or byte range in one call throw before entering the crate. Using the owner again in a way that ends a loan invalidates the borrowed result. A trap retires the instance.

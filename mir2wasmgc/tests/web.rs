@@ -53,7 +53,12 @@ fn check(names: &[&str]) {
             .count();
         wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
             "uncalled": uncalled, "wrong": 0, "first": []});
-        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.public_exports()}));
+        let exports = if name == "slab" {
+            own.public_exports()
+        } else {
+            own.exports.clone()
+        };
+        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":exports}));
         sources.push(own);
     }
     package(sources, folder.path()).unwrap();

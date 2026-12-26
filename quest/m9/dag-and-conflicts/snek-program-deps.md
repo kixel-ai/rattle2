@@ -26,7 +26,7 @@ Implementation:
   - Ensure `snek prove --tests` (`Mode::Tests`) uses only the library chain (`deps`, not `program-deps`), matching how `Plan::add` already strips `of_program` files for `Role::Tested`.
 - **Move `record` to `program-deps` on dual `lib.rt`+`main.rt` crates and prune redundant unreferenced transitive `deps`:**
   - Move `"record"` from `deps` to `program-deps` in [`rattle/kuic_base/snek.toml`](/rattle/kuic_base/snek.toml), [`rattle/slab/snek.toml`](/rattle/slab/snek.toml), [`rattle/moq_mux_core/snek.toml`](/rattle/moq_mux_core/snek.toml), and [`rattle/moq_track/snek.toml`](/rattle/moq_track/snek.toml) (and any other dual crate where a dependency is referenced only in `of_program` modules).
-  - Audit and remove the ~100 unreferenced transitive `deps` entries across `rattle/**/snek.toml` (e.g., `kuic_demux` listing `rangemap`/`moq_data`/`kio`/`kuic_base`/`kuic_fields`/`kuic_tokens` despite zero references in `src/` or `.antt`).
+  - Audit and remove the ~100 unreferenced transitive `deps` entries across `rattle/**/snek.toml` (e.g., `kuic_demux` listing `moq_data`/`kio`/`kuic_fields`/`kuic_tokens` despite zero references in `src/` or `.antt`).
 - **Refresh affected MIR metadata and verify ([`rattle/*/mir/sources.sha256`](/rattle)):**
   - Run `just mir --upload` for every affected kept program whose `sources.sha256` drops `record` or pruned deps (note: actual MIR proof theorems are unchanged where `record` was never imported by library code).
 - **Verification (proven for Rattle crates; tested for `snek` manifest/planner):**

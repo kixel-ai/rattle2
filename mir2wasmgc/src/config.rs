@@ -100,8 +100,13 @@ impl Source {
 
 /// Return the public facade path for an export from another crate.
 fn public_path(name: &str, path: &str) -> Option<String> {
-    let (crate_name, rest) = path.split_once("::")?;
-    (crate_name != name).then(|| format!("{name}::{rest}"))
+    // `slab` historically exposed these dependency items under its own facade path.
+    // Keep that one established WebAssembly API while leaving other cross-crate exports
+    // at their MIR paths.
+    (name == "slab")
+        .then(|| path.strip_prefix("slab_store::store::"))
+        .flatten()
+        .map(|rest| format!("slab::store::{rest}"))
 }
 
 /// How to write a module.

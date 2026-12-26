@@ -2,7 +2,7 @@
 // No raw exports, Wasm values or mutable descriptions escape the instance.
 export async function instantiate(wasm, json) {
 	if (typeof json !== "string") throw new TypeError("expected index.json as text");
-	const { functions, types, memories, opaque, copy, borrowed, writable } = JSON.parse(json);
+	const { functions, types, memories, bindings, opaque, copy: copyTypes, borrowed, writable } = JSON.parse(json);
 	const { instance } = await WebAssembly.instantiate(wasm);
 	const own = instance.exports;
 	const exports = new Map();
@@ -12,26 +12,72 @@ export async function instantiate(wasm, json) {
 		exports.set(fn.export, fn);
 	}
 	const handles = new WeakMap();
+	const handlePrototype = Object.freeze({
+		[Symbol.dispose]() {
+			const item = handles.get(this);
+			if (item) {
+				if (item.loan) item.loan.ended = true;
+				handles.delete(this);
+			}
+		},
+	});
 	const regions = new WeakMap();
 	const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 	const base = own.heap.value >>> 0;
+	let reserved = base;
+	let scratch = base;
+	let explicitEnd = base;
+	const temporary = new Set();
 	let trapped = false;
 
 	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
-	function region(offset, length) {
+	function region(offset, length, isTemporary = false) {
 		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
 			throw new RangeError("invalid byte range");
 		const at = base + offset;
+		if (at < scratch && !isTemporary) throw new RangeError("region overlaps allocator-managed memory");
 		const end = at + length;
 		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
 		const more = end - own.memory.buffer.byteLength;
 		if (more > 0) own.memory.grow(Math.ceil(more / 65536));
 		const token = Object.freeze({
-			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
+			at,
+			length,
+			get bytes() {
+				if (!regions.has(token)) throw new TypeError("expired region");
+				return new Uint8Array(own.memory.buffer, at, length);
+			},
 		});
 		regions.set(token, { at, end, length });
+		if (!isTemporary) explicitEnd = Math.max(explicitEnd, end);
+		if (isTemporary) temporary.add(token);
 		return token;
 	}
+
+	function reserve(length) {
+		if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("invalid reserved length");
+		if (temporary.size) throw new TypeError("cannot reserve while a temporary copy is live");
+		const at = Math.max(reserved, scratch, explicitEnd);
+		const end = at + length;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const token = region(at - base, length);
+		scratch = reserved = Math.ceil(end / 16) * 16;
+		return token;
+	}
+
+	function copy(bytes) {
+		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+		const source = bytes.slice();
+		const at = Math.max(scratch, explicitEnd);
+		const end = at + source.byteLength;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const target = region(at - base, source.byteLength, true);
+		scratch = Math.ceil(end / 16) * 16;
+		target.bytes.set(source);
+		return target;
+	}
+
+	function end() { for (const token of temporary) regions.delete(token); temporary.clear(); scratch = reserved; }
 
 	function invoke(name, ...args) {
 		if (trapped) throw new Error("instance trapped");
@@ -56,7 +102,8 @@ export async function instantiate(wasm, json) {
 			const n = bits === 64 ? values[0] : BigInt.asUintN(64, values[0]) | (values[1] << 64n);
 			return signed ? BigInt.asIntN(bits, n) : BigInt.asUintN(bits, n);
 		}
-		const token = Object.freeze(Object.create(null));
+		const token = Object.create(handlePrototype);
+		Object.freeze(token);
 		handles.set(token, { of, values, loans: borrowed.includes(of) ? loans : [], readOnly });
 		return token;
 	}
@@ -70,7 +117,7 @@ export async function instantiate(wasm, json) {
 
 	function duplicate(token) {
 		const item = get(token);
-		if (!copy.includes(item.of)) throw new TypeError("type is not Copy");
+		if (!copyTypes.includes(item.of)) throw new TypeError("type is not Copy");
 		return wrap(item.of, item.values, item.loans, item.readOnly);
 	}
 
@@ -197,6 +244,23 @@ export async function instantiate(wasm, json) {
 		return { tag: variant.name, fields };
 	}
 
+	function typedMake(of, tag, fields) {
+		const t = types[of];
+		const variant = t?.enum?.find((it) => it.name === tag) ?? (tag === "" && t?.struct);
+		if (!variant || !fields || typeof fields !== "object") throw new TypeError("wrong aggregate fields");
+		const values = variant.members.map(({ name }, index) => fields[name ?? `_${index}`]);
+		return make(of, tag, ...values);
+	}
+
+	function typedSplit(token) {
+		const of = get(token).of;
+		const result = split(token);
+		const values = Object.create(null);
+		const variant = types[of].struct ?? types[of].enum?.find((it) => it.name === result.tag);
+		if (variant) variant.members.forEach(({ name }, index) => { values[name ?? `_${index}`] = result.fields[index]; });
+		return { tag: result.tag, fields: values };
+	}
+
 	function copyIn(of, source) {
 		if (!Number.isInteger(of)) throw new TypeError("expected a type number");
 		const t = types[of];
@@ -238,5 +302,31 @@ export async function instantiate(wasm, json) {
 		bytes.forEach((byte, i) => invoke(memory.store, ...pointer, i, byte));
 	}
 
-	return { region, call, make, split, duplicate, copyIn, copyOut, copyInto };
+	// The same tree that printed the declarations selects every operation.
+	function bind(entry) {
+		if (!Array.isArray(entry)) {
+			return Object.freeze(Object.fromEntries(Object.entries(entry).map(([key, value]) => [key, bind(value)])));
+		}
+		const [op, index] = entry;
+		function checked(value) {
+			if (get(value).of !== index) throw new TypeError("wrong handle type");
+			return value;
+		}
+		switch (op) {
+			case "call": return (...args) => call(functions[index].export, ...args);
+			case "struct": return (fields) => typedMake(index, "", fields);
+			case "enum": return (tag, fields) => typedMake(index, tag, fields);
+			case "split": return (value) => typedSplit(checked(value));
+			case "copyIn": return (values) => copyIn(index, values);
+			case "copyOut": return (value) => copyOut(checked(value));
+			case "encode": return (text) => {
+				if (typeof text !== "string") throw new TypeError("expected a string");
+				return copyIn(index, new TextEncoder().encode(text));
+			};
+			case "decode": return (value) => utf8.decode(Uint8Array.from(copyOut(checked(value))));
+			default: throw new TypeError("unknown binding " + op);
+		}
+	}
+
+	return { region: (offset, length) => region(offset, length), reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto, ...bind(bindings) };
 }

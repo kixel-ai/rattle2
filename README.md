@@ -3958,17 +3958,17 @@ The [shared generator](snek-ffi/src/typescript.rs) writes the declarations and t
 
 | crate | WasmGC Node / Bun / Chromium | `snek rs` Node / Bun / Chromium | WasmGC / Rust in Chromium | `moq/js` timing | status beside `moq/js` |
 |---|---:|---:|---:|---|---|
-| `moq_wire` | 3.88 / 4.10 / 3.47 | 0.92 / 0.84 / 0.82 | 4.25x | not measured | not ready: wire parity covers four lite kinds |
-| `moq_auth` | 1.43 / 1.40 / 1.20 | 0.64 / 0.57 / 0.55 | 2.18x | not measured | not ready: differential parity passes, but the caller-facing replacement review remains |
+| `moq_wire` | 3.88 / 4.10 / 3.47 | 0.92 / 0.84 / 0.82 | 4.25x | datagram 69,318 / 55,402 / 61,359 ns | not ready: wire parity covers four lite kinds |
+| `moq_auth` | 1.43 / 1.40 / 1.20 | 0.64 / 0.57 / 0.55 | 2.18x | path 522 / 205 / 995 ns | not ready: differential parity passes, but the caller-facing replacement review remains |
 | `moq_route` | 82.79 / 85.51 / 70.11 | 11.20 / 10.66 / 10.55 | 6.64x | not measured | not ready: route scripts tested, no direct `moq/js` core oracle |
-| `moq_mux_core` | 0.063 / 0.072 / 0.056 | 0.027 / 0.027 / 0.025 | 2.25x | not measured | not ready: fragment parity tested |
+| `moq_mux_core` | 0.063 / 0.072 / 0.056 | 0.027 / 0.027 / 0.025 | 2.25x | fragment 2,596 / 3,970 / 3,269 ns | not ready: fragment parity tested |
 | `slab` | 0.179 / 0.177 / 0.167 | 0.067 / 0.070 / 0.064 | 2.59x | no comparable `moq/js` slab API | not ready: runtime parity tested |
 | `moq_track` | 155.91 / 110.36 / 104.38 | 10.35 / 10.18 / 10.38 | 10.06x | not measured | not ready: WasmGC and `js/net` share whole-script traces, but no direct `moq/js` API bridge exists |
-| `qmux` | 3.10 / 3.47 / 2.08 | 0.63 / 0.87 / 0.59 | 3.54x | not measured | not ready: scalar parity tested, full core not ready |
+| `qmux` | 3.10 / 3.47 / 2.08 | 0.63 / 0.87 / 0.59 | 3.54x | VarInt 14.4 / 14.9 / 13.2 ns | not ready: scalar parity tested, full core not ready |
 | `moq_json` | 0.043 / 0.043 / 0.036 | 0.011 / 0.012 / 0.010 | 3.53x | not measured | not ready: `parity/json` is a separate Rust/JS application test, with no WasmGC bridge |
 | `moq_msf` | 0.106 / 0.103 / 0.083 | 0.044 / 0.044 / 0.041 | 2.03x | not measured | not ready: `parity/msf` is a separate Rust/JS application test, with no WasmGC bridge |
 
-The browser harness runs the same bundled comparison in Node, Bun and Chromium. It checks 6,248 direct `moq/js` auth and mux calls, 21,852 wire reads, 427 wire writes, seeded random wire acceptance cases and 515 QMux integers. Route and track run 1,292 recorded and seeded-random whole scripts and compare every intermediate trace state, not just the final state. The nine crates are covered against Rattle's interpreter and the WasmGC package in all three engines. The `moq/js` comparisons are differential tests, not proof.
+The browser harness runs the same bundled comparison in Node, Bun and Chromium. It checks 6,248 direct `moq/js` auth and mux calls, 21,852 wire reads, 427 wire writes, seeded random wire acceptance cases and 515 QMux integers. Route and track run 1,292 recorded and seeded-random whole scripts and compare every intermediate trace state, not just the final state. The nine crates are covered against Rattle's interpreter and the WasmGC package in all three engines. The `moq/js` comparisons are differential tests, not proof. On the same inputs, direct paired timings in nanoseconds per call were `moq_auth` path validation 68,795 / 1,404 / 66,602 in WasmGC and 522 / 205 / 995 in `moq/js` for Node / Bun / Chromium, `moq_mux_core` fragment decoding 82,974 / 10,004 / 70,583 versus 2,596 / 3,970 / 3,269, `moq_wire` datagram encoding 204,095 / 240,240 / 171,923 versus 69,318 / 55,402 / 61,359, and QMux varints 1,401 / 959 / 996 versus 14.4 / 14.9 / 13.2. These are benchmark measurements, not proofs.
 
 In one run of `nix develop --command quest gate just gc-bench` with the pinned MIR and Binaryen 133, the median for `gc V1 -O3` on `moq_wire` was 3.90 ms in Node, 4.02 ms in Bun (JavaScriptCore) and 3.49 ms in Chromium, versus 0.91 ms, 0.84 ms and 0.80 ms for the `mir2rs` Rust baseline. The scalar varint path was 24.4–28.2 ns for WasmGC and 63.3–113.8 ns for `moq/js` in Node, with the same comparison repeated in Bun and Chromium.
 

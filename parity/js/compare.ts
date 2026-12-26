@@ -1,4 +1,5 @@
 // Bundled from the moq.auth pin by just ffi-js for Node, Bun and Chromium.
+import { timed } from "../../mir2wasmgc/bench/bench.mjs";
 import * as Path from "../../.tmp/auth/moq/js/auth/src/path.ts";
 import { Claims, ClaimsFieldsSchema, Scope, ScopeSchema, ScopeWireSchema } from "../../.tmp/auth/moq/js/auth/src/claims.ts";
 import { decodeGrants, readPrefixes, TokenIdSchema, UnixSecondsSchema, writtenAccess } from "../../.tmp/auth/moq/js/auth/src/wire.ts";
@@ -239,7 +240,19 @@ export async function main([folder]: string[], host: Json) {
 	const api = await instantiate(await host.bytes(folder + "/core/index.wasm"), json);
 	const web = new Web(api, JSON.parse(json));
 	const vectors = await host.text(folder + "/vectors.jsonl");
-	const more = checksForWeb(api, web);
+	// Time only operations checked on the same inputs, separately from
+	// interpreter script totals. Keep the two runtimes' native representations.
+	const times = {};
+	const measure = (name, inputs, wasm, js) => {
+		if (!inputs.length) throw new Error("no inputs for " + name);
+		const loop = (call) => {
+			let i = 0;
+			return () => call(inputs[i++ % inputs.length]);
+		};
+		times[name] = timed({ wasm: loop(wasm), js: loop(js) });
+	};
+	const roots = [], fragments = [];
+	const more = checksForWeb(api, web, measure);
 	const report: string[] = [];
 	const [counts, taken, explained] = [new Map<string, number>(), new Map<string, number>(), new Map<string, number>()];
 	const count = (all: Map<string, number>, it: string) => all.set(it, (all.get(it) ?? 0) + 1);
@@ -249,7 +262,8 @@ export async function main([folder]: string[], host: Json) {
 		const it = JSON.parse(line);
 		if (it.op) {
 			if (it.op === "read") await more.read(it);
-		else if (it.op === "write") await more.write(it);
+			else if (it.op === "write") await more.write(it);
+			else continue;
 			continue;
 		}
 		const args = Object.fromEntries(Object.entries(it.args).map(([name, it]) => [name, plain(it)]));
@@ -265,7 +279,11 @@ export async function main([folder]: string[], host: Json) {
 		count(counts, it.call);
 		const agrees = refused || theirs === REFUSED ? refused && theirs === REFUSED : (equal[it.call] ?? ((_, one, two) => same(one, two)))(args, it.answer, theirs);
 		if (agrees) {
-			if (!refused) count(taken, it.call);
+			if (!refused) {
+				count(taken, it.call);
+				if (it.call === "auth.check_root") roots.push(args.root);
+				if (it.call === "mux.fragment_frames") fragments.push({ args, it });
+			}
 			continue;
 		}
 		const rule = (rules[it.call] ?? []).find(([, explains]) => explains(args, it.answer, theirs, refusal));
@@ -286,5 +304,19 @@ export async function main([folder]: string[], host: Json) {
 	report.push(`moq/js differential corpus: ${corpus} recorded and generated inputs`);
 	if (unexplained.size || counts.size !== Object.keys(functions).length) throw new Error(report.join("\n"));
 	report.push(await more.finish(folder, host));
-	return report.join("\n");
+	const utf8 = new TextEncoder();
+	measure("root", roots, (root) => {
+		const result = api.moq_auth.check_root(api.copy(utf8.encode(root)));
+		api.end();
+		return result;
+	}, Path.validate);
+	measure("fragment", fragments, ({ args, it }) => {
+		const shown = web.take(web.functions.get("moq_mux_core.fragment_frames").parameters[1].of,
+			it.args.shown ? { object: String(it.args.shown.on) } : null)[0];
+		const track = api.duplicate(web.objects.get(String(it.args.track.on)));
+		const result = api.moq_mux_core.fragment_frames(api.copy(args.data), shown, track);
+		api.end();
+		return result;
+	}, ({ args }) => frames(args));
+	return { report: report.join("\n"), times };
 }

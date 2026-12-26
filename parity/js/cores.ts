@@ -45,7 +45,8 @@ async function encode(draft, kind, it) {
 	return bytes.subarray(1);
 }
 
-export function checksForWeb(api, web) {
+export function checksForWeb(api, web, measure) {
+	const datagrams = [];
 	let reads = 0, accepted = 0, writes = 0, wider = 0, skipped = 0;
 	return {
 		async write({ version, message, answer }) {
@@ -64,6 +65,9 @@ export function checksForWeb(api, web) {
 				if (error instanceof TypeError || error instanceof ReferenceError) throw error;
 			}
 			writes++;
+			if (kind === "Datagram" && version === "Lite07" && theirs) {
+				datagrams.push({ body, draft });
+			}
 			if (theirs !== answer.bytes) throw new Error(JSON.stringify({ version, kind, answer, theirs, body }).slice(0, 350));
 		},
 		async read({ version, kind, bytes, answer }) {
@@ -94,6 +98,8 @@ export function checksForWeb(api, web) {
 		},
 		async finish(folder, host) {
 			if (!reads || !accepted || !writes) throw new Error("missing wire corpus");
+			measure("datagram", datagrams, ({ body }) => web.invoke("moq_wire", "write", ["Lite07", { Datagram: body }]),
+				({ body, draft }) => hexOf(new Datagram(BigInt(body.subscribe), undefined, BigInt(body.timestamp), bytesOf(body.payload)).encode(draft)));
 			let state = 1;
 			const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24;
 			for (const version of ["Lite03", "Lite05", "Lite07"]) {
@@ -105,7 +111,7 @@ export function checksForWeb(api, web) {
 				}
 			}
 			return `wire ${reads} reads (${accepted} accepted, ${wider} wide), ${writes} writes (${skipped} wide excluded), ` +
-				await qmux(api, folder, host) + ", " + await traces(api, folder, host);
+				await qmux(api, folder, host, measure) + ", " + await traces(api, folder, host);
 		},
 	};
 }
@@ -140,7 +146,7 @@ async function traces(api, folder, host) {
 	return lines.length + " scripts, " + total + " trace bytes";
 }
 
-async function qmux(api, folder, host) {
+async function qmux(api, folder, host, measure) {
 	const { VarInt: own } = api.qmux;
 	const values = [];
 	for (const line of (await host.text(folder + "/qmux.txt")).trimEnd().split("\n")) {
@@ -160,5 +166,7 @@ async function qmux(api, folder, host) {
 		catch (error) { if (value <= VarInt.MAX) throw error; }
 		if ((got.tag === "Some" ? own.get(got.fields[0]) : undefined) !== want) throw new Error("QMux " + value);
 	}
+	measure("varint", values.filter((v) => v <= VarInt.MAX),
+		(v) => own.get(api.split(own.new(v)).fields[0]), (v) => VarInt.from(v).value);
 	return values.length + " QMux integers";
 }

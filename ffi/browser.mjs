@@ -20,8 +20,9 @@ if (process.argv[2] === "--cores") {
 		const out = execFileSync(browser ? "node" : engine, [
 			join(runner, browser ? "browser.mjs" : "run.mjs"), join(folder, "compare.mjs"), folder,
 		], { encoding: "utf8" });
-		console.log(engine + " passed");
-		return JSON.parse(out);
+		const { report, times } = JSON.parse(out);
+		console.log(engine + " passed, ns per call", times);
+		return report;
 	});
 	if (new Set(results).size !== 1) throw new Error(results.join("\n"));
 	console.log(results[0]);

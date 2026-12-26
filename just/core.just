@@ -1,9 +1,9 @@
 # Checks, proves and translates crates of Rattle.
 
-# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
+# Get the pinned Rattle and its proven standard library, and bootstrap the native runner on x86-64 Linux.
 [group('core')]
 toolchain:
-    rattle/snek.sh toolchain
+    quest gate rattle/snek.sh toolchain
 
 # Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]

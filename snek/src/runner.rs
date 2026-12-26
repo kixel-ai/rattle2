@@ -11,12 +11,12 @@ use crate::bundle;
 use crate::chains::Crates;
 use crate::drive::{self, Printed};
 use crate::image;
-use crate::repo::Repo;
+use crate::repo::{Pins, Repo};
 use crate::sandbox::Sandbox;
 use crate::store::{Store, Trust};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use snek::Digest;
-use snek::explain::{Record, Was};
+use snek::explain::{Record, Was, Why};
 use snek::ledger::Standing;
 use snek::manifest;
 use snek::plan::{Aim, Claim, Crate, From, Kind, Mode, Plan, Step, StepId};
@@ -31,8 +31,12 @@ use std::thread;
 use std::time::Instant;
 use tempfile::{NamedTempFile, TempPath};
 
+mod setup;
+mod status;
 #[cfg(test)]
 mod test;
+
+pub(crate) use setup::install;
 
 const LOOK: u8 = 1;
 const WANT: u8 = 2;
@@ -208,9 +212,26 @@ pub struct Asks {
     crates: Vec<(String, Vec<String>)>,
     known: HashMap<(String, Vec<String>), usize>,
     asks: Vec<Ask>,
+    /// All source files, even those a mistaken plan might leave out. Only for a status that runs nothing.
+    status: Option<Digest>,
 }
 
 impl Asks {
+    pub fn status(&mut self, known: &BTreeMap<PathBuf, Crate>, logic: &snek::plan::Logic) {
+        let mut files = Message::default();
+        files.texts(&logic.crates);
+        files.texts(&logic.linux);
+        for (path, one) in known {
+            files.path(path);
+            files.number(one.files.len());
+            for (name, digest) in &one.files {
+                files.text(name);
+                files.digest(*digest);
+            }
+        }
+        self.status = Some(Digest::of(&files.0));
+    }
+
     /// Notes what the claims are about that a plan just got for these crates in this mode, with the `[foreign]` of the last one.
     pub fn note(
         &mut self,
@@ -265,20 +286,6 @@ impl Asks {
     }
 }
 
-/// Where the runner's program is, if `SNEK_RUNNER` names it. Without it, `snek` decides by itself, as on every other kind of host.
-fn find() -> Result<Option<PathBuf>> {
-    let Some(it) = std::env::var_os("SNEK_RUNNER").filter(|it| !it.is_empty()) else {
-        return Ok(None);
-    };
-    let path = PathBuf::from(it);
-    ensure!(
-        path.is_file(),
-        "SNEK_RUNNER names {}, which isn't there. `snek prove snek_runner` writes it to .tmp/proofs/snek_runner",
-        path.display()
-    );
-    Ok(Some(path))
-}
-
 /// A process of the runner, which only has to be told what to do.
 struct Started(Child);
 
@@ -292,6 +299,8 @@ impl Drop for Started {
 
 /// The runner's program, as it was when this run started.
 pub struct Program {
+    pub digest: Digest,
+    pub reuse_status: bool,
     path: PathBuf,
     root: PathBuf,
     host: Message,
@@ -301,28 +310,56 @@ pub struct Program {
 
 impl Program {
     /// Finds and starts it, if there is one.
-    pub fn open(repo: &Repo, store: &Store, sandbox: &Sandbox) -> Result<Option<Self>> {
-        let Some(found) = find()? else {
-            return Ok(None);
-        };
+    pub fn open(
+        repo: &Repo,
+        store: &Store,
+        sandbox: &Sandbox,
+        pins: &Pins,
+        only_look: bool,
+    ) -> Result<Option<Self>> {
         // `snek prove snek_runner` replaces its own program.
         let path = store.scratch().join("runner");
-        std::fs::copy(&found, &path).with_context(|| format!("can't copy {}", found.display()))?;
+        let Some((digest, hints)) = setup::find(pins, sandbox, &path)? else {
+            return Ok(None);
+        };
         let mut host = Message::default();
         let places = sandbox.places().iter();
         places.for_each(|it| host.text(it.as_encoded_bytes()));
+        host.flag(only_look);
+        host.number(hints.len() / 32);
+        host.0.extend_from_slice(&hints);
         let it = Program {
+            digest,
+            reuse_status: only_look && !hints.is_empty(),
             path,
             root: repo.root.clone(),
             host,
             first: Mutex::default(),
         };
+        if only_look {
+            return Ok(Some(it));
+        }
         let first = it.start()?;
         it.first
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .replace(first);
         Ok(Some(it))
+    }
+
+    /// A cached whole check still has to verify the compiler. It has no new plan to run.
+    pub fn confirm(&self, toolchain: &Toolchain) -> Result<()> {
+        let mut child = self.take()?;
+        let mut request = Message::default();
+        request.text("confirm");
+        request.digest(toolchain.compiler);
+        write(child.0.stdin.as_mut().context("no stdin")?, &request)?;
+        let (tag, mut answer) = receive(child.0.stdout.as_mut().context("no stdout")?)?;
+        ensure!(
+            tag == TOOLCHAIN && answer.digest()? == toolchain.sandbox && child.0.wait()?.success(),
+            "the runner could not confirm the toolchain"
+        );
+        Ok(())
     }
 
     fn start(&self) -> Result<Started> {
@@ -348,7 +385,7 @@ impl Program {
 }
 
 /// What the runner said of a claim.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 enum Verdict {
     Proven(Option<Digest>),
     Conditional(Vec<String>, Option<Digest>),
@@ -363,10 +400,10 @@ enum Verdict {
 }
 
 /// What it said of each claim of a plan.
-pub struct Verdicts(Vec<Verdict>);
+pub struct Verdicts(Vec<Verdict>, Vec<Option<Vec<Why>>>);
 
 impl Verdicts {
-    fn read(from: &mut Answer) -> Result<Self> {
+    fn read(from: &mut Answer, action: Action) -> Result<Self> {
         let list = from.list(|it| {
             Ok(match it.byte()? {
                 0 => Verdict::Proven(it.maybe(Answer::digest)?),
@@ -392,7 +429,48 @@ impl Verdicts {
                 it => bail!("the runner says a crate is {it}"),
             })
         })?;
-        Ok(Verdicts(list))
+        let reasons = if action == Action::Status {
+            Vec::new()
+        } else {
+            from.list(|it| {
+                it.maybe(|it| {
+                    it.list(|it| {
+                        Ok(match it.byte()? {
+                            0 => Why::Reused,
+                            1 => Why::New,
+                            2 => Why::Changed {
+                                inputs: it.list(Answer::text)?,
+                            },
+                            3 => Why::Damaged { reason: it.text()? },
+                            4 => Why::Absent,
+                            5 => Why::Asked,
+                            6 => Why::Trial,
+                            it => bail!("the runner gave reason {it}"),
+                        })
+                    })
+                })
+            })?
+        };
+        Ok(Verdicts(list, reasons))
+    }
+
+    /// Each reused step was reported by the runner. For any other run it also sends what changed from the previous record.
+    pub fn explain(&self, at: usize, record: &mut Record) -> Result<()> {
+        if let Some(reasons) = self.1.get(at).context("no explanation from the runner")? {
+            ensure!(
+                reasons.len() == record.steps.len(),
+                "the runner explained a different number of steps"
+            );
+            for (step, why) in record.steps.iter_mut().zip(reasons) {
+                step.why = why.clone();
+            }
+        } else {
+            ensure!(
+                record.steps.iter().all(|step| step.why == Why::Reused),
+                "the runner left a step unexplained"
+            );
+        }
+        Ok(())
     }
 
     /// Refuses a plan that the runner calls wrong about any claim, also about one that nobody asked for by itself.
@@ -485,6 +563,29 @@ struct Told {
     found: HashMap<usize, (Digest, Found)>,
     ended: HashMap<usize, (Digest, Ended, u8)>,
     texts: HashMap<usize, String>,
+    open: Vec<bool>,
+    history: Message,
+}
+
+impl Told {
+    fn records(
+        &mut self,
+        plan: &Plan,
+        open: Vec<bool>,
+        record: &mut impl FnMut(&Aim) -> Result<Option<Record>>,
+    ) -> Result<()> {
+        ensure!(
+            open.len() == plan.aims().len(),
+            "the runner asked about a different number of claims"
+        );
+        self.history.number(open.len());
+        for (aim, &needed) in plan.aims().iter().zip(&open) {
+            let last = if needed { record(aim)? } else { None };
+            self.history.maybe(last.as_ref(), write_record);
+        }
+        self.open = open;
+        Ok(())
+    }
 }
 
 impl Runner<'_> {
@@ -496,16 +597,33 @@ impl Runner<'_> {
         asks: &Asks,
         mut record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Printed, Verdicts)> {
+        let request = self.request(session, toolchain, asks)?;
+        let look = asks
+            .status
+            .filter(|_| self.action == Action::Status && session.policy() == Policy::OnlyLook)
+            .map(|files| status::Look::new(self, &request, toolchain, files));
+        if let Some(look) = &look
+            && let Some(verdicts) = look.get(self, session, toolchain, &mut record)
+        {
+            return Ok((Printed::default(), verdicts));
+        }
         let mut child = self.program.take()?;
         // An error drops the child, which may wait for an answer. What it failed for itself, it has printed by then.
-        let (told, verdicts) = self.talk(&mut child.0, session, toolchain, asks, &mut record)?;
+        let (mut told, verdicts) =
+            self.talk(&mut child.0, session, toolchain, &request, &mut record)?;
         let status = child.0.wait()?;
         // A wrong plan ends it with 2, and `refuse_wrong` says which claim that is about.
         ensure!(
             status.success() || verdicts.0.contains(&Verdict::Wrong),
             "the runner ended with {status}"
         );
-        Ok((replay(session, told)?, verdicts))
+        let printed = replay(session, &mut told)?;
+        if let Some(look) = look
+            && status.success()
+        {
+            let _ = look.save(session, &told, &verdicts);
+        }
+        Ok((printed, verdicts))
     }
 
     fn talk(
@@ -513,13 +631,13 @@ impl Runner<'_> {
         child: &mut Child,
         session: &Session<'_>,
         toolchain: &Toolchain,
-        asks: &Asks,
+        request: &Message,
         record: &mut impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Told, Verdicts)> {
         let plan = session.plan();
         let to = Mutex::new(child.stdin.take().context("no stdin")?);
         let mut from = child.stdout.take().context("no stdout")?;
-        send(&to, &self.request(session, toolchain, asks)?)?;
+        send(&to, request)?;
 
         let steps: Vec<_> = plan.steps().collect();
         let trust = match session.policy() {
@@ -542,7 +660,7 @@ impl Runner<'_> {
             // The threads that look end when this does.
             let asker = asker;
             let count = thread::available_parallelism().map_or(1, |it| it.get());
-            for _ in 0..count {
+            for _ in 0..count.min(steps.len()) {
                 scope.spawn(|| {
                     let next = || {
                         let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
@@ -638,16 +756,10 @@ impl Runner<'_> {
                         befores.remove(&id);
                     }
                     RECORDS => {
-                        let mut out = Message::default();
-                        let open = it.list(Answer::flag)?;
-                        out.number(open.len());
-                        for (aim, is_open) in plan.aims().iter().zip(open) {
-                            let last = if is_open { record(aim)? } else { None };
-                            out.maybe(last.as_ref(), write_record);
-                        }
-                        send(&to, &out)?;
+                        told.records(plan, it.list(Answer::flag)?, record)?;
+                        send(&to, &told.history)?;
                     }
-                    VERDICTS => return Ok((told, Verdicts::read(&mut it)?)),
+                    VERDICTS => return Ok((told, Verdicts::read(&mut it, self.action)?)),
                     it => bail!("the runner says {it}, which means nothing"),
                 }
             }
@@ -750,7 +862,11 @@ impl Runner<'_> {
         out.digest(toolchain.compiler);
         out.number(drive::BUDGET);
         out.path(&self.crates.repo.root);
-        out.path(self.store.scratch());
+        if self.action == Action::Status {
+            out.text("");
+        } else {
+            out.path(self.store.scratch());
+        }
         out.path(&self.store.steps());
         let has_answers = plan.steps().any(|it| it.1.kind == Kind::Answers);
         if has_answers {
@@ -802,7 +918,7 @@ impl Runner<'_> {
 }
 
 /// Tells a session what the runner did, which has to be all that it wants, and by the same keys.
-fn replay(session: &mut Session<'_>, mut told: Told) -> Result<Printed> {
+fn replay(session: &mut Session<'_>, told: &mut Told) -> Result<Printed> {
     let ids: BTreeMap<StepId, usize> = session
         .plan()
         .steps()

@@ -68,6 +68,33 @@ pub fn ours(name: &str) -> Vec<Bundled> {
     at(&format!("{HOME}/{name}"))
 }
 
+/// Everything that can go into a bootstrap proof, including the scripts, pins and the plan that invokes the compiler.
+pub fn bootstrap_key() -> snek::Digest {
+    let files = bootstrap_files().flat_map(|(name, bytes)| [name.as_bytes(), bytes]);
+    let plan = include_bytes!("plan.rs").as_slice();
+    snek::Digest::of_parts(files.chain([plan]))
+}
+
+fn bootstrap_files() -> impl Iterator<Item = Bundled> {
+    FILES.iter().copied().filter(|(name, _)| {
+        !name.starts_with("rattle/")
+            || name.starts_with("rattle/snek")
+            || name.starts_with("rattle/sha256/")
+            || *name == "rattle/sandbox.sh"
+    })
+}
+
+/// Write a private checkout for the bootstrap. No crate or script comes from the calling repository.
+pub fn bootstrap(to: &Path) -> Result<()> {
+    for (file, bytes) in bootstrap_files() {
+        put(&to.join(file), bytes)?;
+    }
+    for script in ["rattle/sandbox.sh", "rattle/snek.sh"] {
+        crate::store::set_mode(&to.join(script), 0o755)?;
+    }
+    Ok(())
+}
+
 /// The text of a file.
 pub fn text(path: &str) -> Result<&'static str> {
     let bytes = at(path).first().context("snek has no such file")?.1;

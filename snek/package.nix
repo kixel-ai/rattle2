@@ -7,6 +7,9 @@
   zstd,
   rust-bin,
   bubblewrap,
+  bash,
+  coreutils,
+  util-linux,
   binaryen,
   curl,
   git,
@@ -61,7 +64,16 @@ in
         ../rattle/mirtext
         ../rattle/print.sh
         ../rattle/record
-        ../rattle/snek_runner/src/step.sh
+        ../rattle/sha256
+        ../rattle/snek_key
+        ../rattle/snek_ledger
+        ../rattle/snek_plan
+        ../rattle/snek_builds
+        ../rattle/snek_schedule
+        ../rattle/snek_standing
+        ../rattle/snek_runner
+        ../rattle/sandbox.sh
+        ../rattle/snek.sh
         ../rattle/steps.py
         ../snek
         ../snek-ffi
@@ -85,7 +97,14 @@ in
     # The user's own come first, but for the sandbox, whose version is ours.
     postInstall = ''
       wrapProgram "$out/bin/snek" \
-        ${lib.optionalString isProving "--set-default SNEK_RATTLE_ROOT ${rattle-root} --prefix PATH : ${lib.makeBinPath [ bubblewrap ]}"} \
+        ${lib.optionalString isProving "--set-default SNEK_RATTLE_ROOT ${rattle-root} --prefix PATH : ${
+          lib.makeBinPath [
+            bubblewrap
+            bash
+            coreutils
+            util-linux
+          ]
+        }"} \
         --suffix PATH : ${
           lib.makeBinPath [
             curl

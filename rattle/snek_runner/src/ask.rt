@@ -10,9 +10,9 @@ use snek_ledger::settle::{Aim, Claim, Place as Output};
 use snek_plan::covers::Subject;
 use snek_plan::crates::{Crate, File as Source_, Logic};
 use snek_plan::memo::Checked;
-use snek_schedule::schedule::Schedule;
+use snek_schedule::schedule::{Mark, Policy, Schedule};
 use snek_standing::assumes::Role;
-use snek_standing::records::{Called, Record, Stale, Status, StepRecord, Was, Why, with_record};
+use snek_standing::records::{Called, Record, Stale, Status, StepRecord, Was, Why, recorded_run, with_record};
 use snek_standing::standing::{Standing, settle};
 use std::fs::File;
 
@@ -318,5 +318,52 @@ fn hash(it: &Option<Digest>, out: &mut Writer) {
     out.flag(it.is_some());
     if let Some(it) = it {
         out.digest(it);
+    }
+}
+
+impl Ask {
+    /// A wholly reused claim already has a reason for every step, and needs no earlier record.
+    pub fn has_run(&self, schedule: &Schedule) -> bool {
+        self.aim.needs.iter().any(|&id| matches!(schedule.marks.get(id), Some(Mark::Passed) | Some(Mark::Refused)))
+    }
+}
+
+/// Decide the reasons at the end of the run, while the schedule and previous records are still available. A later `explain`
+/// only prints them. The verdict and trial prefixes travel separately, so only the reasons of this record go back.
+pub fn explain(
+    schedule: &Schedule,
+    called: &[Called],
+    damage: &[Option<Vec<u8>>],
+    asks: &[Ask],
+    records: &[Option<Record>],
+    out: &mut Writer,
+) {
+    let is_afresh = matches!(schedule.policy, Policy::Afresh);
+    let run = snek_standing::records::Run { called, damage, is_afresh };
+    out.number(asks.len());
+    'claims: for (i, ask) in asks.iter().enumerate() {
+        let ran = ask.has_run(schedule);
+        out.flag(ran);
+        if ran {
+            let record = recorded_run(schedule, &ask.aim, run, Was::OnceTried, Vec::new(), &records[i]);
+            out.number(record.steps.len());
+            'steps: for step in record.steps {
+                match step.why {
+                    Why::Reused => out.bytes.push(0),
+                    Why::New => out.bytes.push(1),
+                    Why::Changed(inputs) => {
+                        out.bytes.push(2);
+                        out.words(&inputs);
+                    }
+                    Why::Damaged(reason) => {
+                        out.bytes.push(3);
+                        out.text(&reason);
+                    }
+                    Why::Absent => out.bytes.push(4),
+                    Why::Asked => out.bytes.push(5),
+                    Why::Always => out.bytes.push(6),
+                }
+            }
+        }
     }
 }

@@ -13,6 +13,7 @@
 #![targets("x86_64-linux")]
 
 mod ask;
+mod compiler;
 mod disk;
 mod drive;
 mod entry;
@@ -62,13 +63,26 @@ fn settle() -> Result<bool, String> {
     let mut first = receive(&mut io::stdin())?;
     let host = Host::read(&mut first)?;
     let compiler = format!("{}/rattle", host.stdlib);
-    let compiler = thread::spawn(move || disk::hash(&compiler));
+    let only_look = first.flag()?;
+    let hints = first.list(|it| it.digest())?;
+    let compiler = if only_look { None } else { Some(thread::spawn(move || compiler::hash(compiler, hints))) };
     let sealed = Sealed::new(&host)?;
     let logic = disk::logic(&host.stdlib)?;
 
     let mut from = receive(&mut io::stdin())?;
     let word = from.text()?;
+    if word == "confirm" && !only_look {
+        let mut compiler = Compiler { expected: from.digest()?, hash: compiler };
+        compiler.confirm()?;
+        let mut out = Writer::new(TOOLCHAIN);
+        out.digest(&sealed.digest());
+        out.send()?;
+        return Ok(false);
+    }
     let Some(action) = Action::of(&word) else { return Err(format!("{word} is nothing that snek does")) };
+    if only_look && action != Action::Status {
+        return Err(String::from("only status may use a file stamp for the compiler"));
+    }
     let policy = match from.byte()? {
         0 => Policy::Reuse,
         1 => Policy::Afresh,
@@ -122,16 +136,22 @@ fn settle() -> Result<bool, String> {
     let shared = Shared { scratch, checked: Mutex::new(HashSet::new()), cores: drive::cores(&cores)? };
     let run = Run { extras, sealed, bwrap: host.bwrap.clone(), root, steps, shared: Arc::new(shared) };
     let (sender, events) = listen();
-    let mut compiler = Compiler { expected, hash: Some(compiler) };
-    drive::run(&mut schedule, &run, &mut compiler, &sender, &events)?;
+    let mut compiler = Compiler { expected, hash: compiler };
+    let mut damage = Vec::new();
+    damage.resize_with(called.len(), || None);
+    drive::run(&mut schedule, &run, &mut compiler, &sender, &events, &mut damage)?;
     compiler.confirm()?;
 
     let standings = settle_all(action, &schedule, &disk, &asks, &foreign)?;
     // Most need no record, and those take a while to read.
     let mut records = Vec::new();
-    if action == Action::Status {
+    let open: Vec<bool> = if action == Action::Status {
+        standings.iter().map(is_open).collect()
+    } else {
+        asks.iter().map(|ask| ask.has_run(&schedule)).collect()
+    };
+    if open.iter().any(|it| *it) {
         let mut out = Writer::new(RECORDS);
-        let open: Vec<bool> = standings.iter().map(is_open).collect();
         out.number(open.len());
         for it in open {
             out.flag(it);
@@ -146,6 +166,9 @@ fn settle() -> Result<bool, String> {
     }
     let mut out = Writer::new(VERDICTS);
     let is_wrong = say_all(action, &schedule, &called, &asks, standings, &records, &mut out);
+    if action != Action::Status {
+        ask::explain(&schedule, &called, &damage, &asks, &records, &mut out);
+    }
     out.send()?;
     Ok(is_wrong)
 }

@@ -1,1 +1,1 @@
-deps = ["history"]
+deps = ["ffi_parked", "history"]

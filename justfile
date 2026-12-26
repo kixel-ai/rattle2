@@ -208,7 +208,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2js --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2js --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-lower --exclude rattle-native --exclude rattle-typed --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]
@@ -371,6 +371,17 @@ worker-measure *args:
 [group('parity')]
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Decode conformance streams of AAC, which it downloads, with oxideav-aac's own kernels and with ours in it, and with FFmpeg.
+[group('parity')]
+aac-vectors:
+    rattle/snek.sh upstream parity/aac
+    quest gate parity/aac/vectors.sh
+
+# Weigh and time AAC's kernels as TypeScript and as WebAssembly, in Node and Bun.
+[group('bench')]
+aac-web:
+    nix shell --inputs-from . nixpkgs#binaryen --command quest gate parity/aac/web.py
 
 # Test the translated CABAC engine inside kodecs-h264, also on all of its conformance streams (debug, release or asan).
 [group('parity')]

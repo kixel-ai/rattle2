@@ -59,7 +59,7 @@ pub enum Type {
 
 impl Program {
     /// The function at a path, with that.
-    pub(crate) fn function(&self, path: &str) -> Result<(&str, &Function)> {
+    pub fn function(&self, path: &str) -> Result<(&str, &Function)> {
         let own = self.functions.get_key_value(path);
         let own = own.map(|(path, it)| (path.as_str(), it));
         own.ok_or_else(|| match path.starts_with('#') {
@@ -72,7 +72,7 @@ impl Program {
 
 impl Ty {
     /// The type, or the number of the term that says which it is.
-    pub(crate) fn known(self) -> std::result::Result<Type, usize> {
+    pub fn known(self) -> std::result::Result<Type, usize> {
         Ok(match self {
             Ty::Unit => Type::Unit,
             Ty::Bool => Type::Bool,
@@ -147,7 +147,7 @@ pub fn pick(environment: &Environment, indices: &[usize]) -> Result<Vec<Id>> {
 }
 
 /// Adds the name of a type, whose parts are among these.
-pub(crate) fn write_name(types: &[Type], ty: &Type, text: &mut String) {
+pub fn write_name(types: &[Type], ty: &Type, text: &mut String) {
     if text.len() > MAX_NAME {
         if !text.ends_with("..") {
             *text += "..";
@@ -194,7 +194,7 @@ pub(crate) fn write_name(types: &[Type], ty: &Type, text: &mut String) {
     }
 }
 
-pub(crate) fn write_names(types: &[Type], arguments: &[Id], text: &mut String) {
+pub fn write_names(types: &[Type], arguments: &[Id], text: &mut String) {
     for (index, &it) in arguments.iter().enumerate() {
         *text += if index == 0 { "<" } else { ", " };
         write_name(types, &types[it.0], text);
@@ -248,12 +248,12 @@ impl<'p> Types<'p> {
     }
 
     /// The one with this number, if there are so many.
-    pub(crate) fn nth(&self, index: usize) -> Option<Id> {
+    pub fn nth(&self, index: usize) -> Option<Id> {
         (index < self.types.len()).then_some(Id(index))
     }
 
     /// All types by their numbers, and the number of each.
-    pub(crate) fn into_parts(self) -> (Vec<Type>, HashMap<Type, Id>) {
+    pub fn into_parts(self) -> (Vec<Type>, HashMap<Type, Id>) {
         (self.types, self.ids)
     }
 

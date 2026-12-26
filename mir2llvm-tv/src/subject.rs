@@ -4,10 +4,10 @@ use crate::llvm;
 use crate::module::{Module, Report};
 use mir2llvm::{Facts, Options, Request, Target};
 use rattle_ir::interface::Interface;
-use rattle_ir::lines::Lines;
 use rattle_ir::pkg::Package;
 use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
+use rattle_lower::lines::Lines;
 use std::path::Path;
 
 pub struct Subject {
@@ -88,7 +88,7 @@ impl Subject {
             facts: Facts::ALL,
             ..Options::default()
         };
-        mir2llvm::translate(&self.program, &request, &options)
+        mir2llvm::translate(&self.program, &request, &options).map(|it| it.text)
     }
 
     /// Translates it, and goes through all of both.

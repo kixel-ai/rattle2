@@ -75,7 +75,6 @@ impl Sealed {
             ("TERM", "dumb"),
             // `rattle/steps.py` reads it. The step's own key has the commit.
             ("RATTLE_COMMIT", ""),
-            ("SSL_CERT_FILE", "/etc/ssl/certs/ca-bundle.crt"),
         ] {
             it.say(&["--setenv", name, value]);
         }
@@ -90,7 +89,6 @@ impl Sealed {
         }
         it.show(&shown.passwd, "/etc/passwd");
         it.show(&shown.hosts, "/etc/hosts");
-        it.say(&["--ro-bind", &format!("{root}/etc/ssl"), "/etc/ssl"]);
         it.say(&["--proc", "/proc", "--dev", "/dev"]);
         for folder in ["/tmp", "/home/build", "/proofs"] {
             it.say(&["--tmpfs", folder]);

@@ -124,10 +124,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
-| [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
+| [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. C, C++ and Go use it | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`h264_mc_spike` and `h264_cabac_spike`](#an-h264-decoders-kernels), H.264's motion compensation with `Simd` and its CABAC engine, never panic or go out of bounds. The first gives what the standard's equations say, and a decision of the second gives the bin, context and range of its tables | **Proven** by Rattle, about their MIR, [as below](#an-h264-decoders-kernels). Which `codIOffset` follows a decision, and the values of `bypass` and `exp_golomb`, are only **tested** |
+| [`aac_bits_spike` and `aac_dsp_spike`](#an-aac-decoders-kernels), AAC's configs, headers and Huffman codes, and its filterbanks in `f32`, never panic or go out of bounds, and what is read is inside its limits | **Proven** by Rattle, about their MIR, [as below](#an-aac-decoders-kernels). What the numbers are is only **tested** |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -1308,7 +1309,7 @@ while let Some(sent) = it.transmit(now, 10, &mut out) {
 if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
 ```
 
-- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted, and a number that names no key opens and seals nothing. The connection ends each entry once it needs it no more.
+- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted. If its code panics, the process ends, and so it does if an entry is asked after its end for what [a contract](rattle/kuic_provider/src/lib.rt) says never changes. The connection ends each entry once it needs it no more.
 - **[`kuic_crypto`](rattle/kuic_crypto)** has those as the types that the crates above are generic over, beside [toys](rattle/kuic_crypto/src/toy.rt) that hide nothing. Only `Connection::insecure` takes the toys.
 - **The controller** is one of BBR3, KBR and CUBIC, each [`kongest`'s](#inside-moq), or a fixed window for tests.
 - **`max_paths`** allows several paths, if the peer does too. Then each datagram comes with the path that its ID was given for, and leaves by the socket that `open_path` named. A TLS session has to say that its keys take the path into the nonce (`Session::multipath`), or it is refused, as packets of two paths have the same numbers. With None there is only path 0.
@@ -1521,7 +1522,7 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 
 A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
 
-[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [183 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
+[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [196 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
 
 | | |
 |---|---|
@@ -2418,7 +2419,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 **What C has to see to itself**, as nothing checks it:
 
 - Each handle is freed once, also one whose value moved out, which stays as an empty shell. No thread uses a handle while another frees it, and no `T_ref` that `T_as_ref` made is used after that. A second free, and a use after one, are only seen with AddressSanitizer.
-- A handle is freed only after each `slab_hold` of what it lent was released. Freed earlier, its memory is never given back, which is safe, and a leak. Go sees to that itself.
+- Each `slab_hold` is released. A handle may be freed during one: nothing new may use its value then, and whatever ends the last use drops it, on its thread: a `slab_release`, a call through a borrow, or the free itself if both happen at once.
 - `ptr` and `len` of a borrowed text or list are read before anything changes what lent it. If another thread may do that, `slab_hold` keeps the borrow until `slab_release`, and such a call fails meanwhile. A hold allocates one small block.
 - What `view` borrows stays as it is for as long as anything borrows from it.
 
@@ -2650,11 +2651,11 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
-[`rattle-ir`](rattle-ir/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
+[`rattle-lower`](rattle-lower/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
 
-**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, and a check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
+**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
-This is **tested**, and not proven. [Its tests](rattle-ir/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+This is **tested**, and not proven. [Its tests](rattle-lower/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
 ## Routes
 
@@ -3019,7 +3020,7 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, and the end of each group that a range cuts short. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, the end of each group that a range cuts short, and a word on each key in the time of a group that ended without saying so to the peer. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
 
 **It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. On a track with times, only eleven cases by hand compare them. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
@@ -3865,7 +3866,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 - **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
 - **Rattle's `Vec`, `String`, `Box`, `Rc`, `Arc`, `BTreeMap` and `BTreeSet` are translated too,** as `mir2rs` does it, so their proofs count here as well. By hand are only:
   - the heap below them, and one function that skips ahead in ASCII text, which answers that it skipped nothing.
-  - [twelve functions of MIR](rattle-ir/src/typed/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
+  - [twelve functions of MIR](rattle-typed/src/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
 - **An atomic is a plain slot,** since a module has one thread. Whatever waits for another thread is refused.
 - **A vector is an array of its lanes, and an operator a loop over them.** That is 10 to 20 times slower than a loop over the bytes, so nothing is won by it here. Up to 16 lanes are an array literal, which is 1.5 times as fast as a typed array in V8 and half as fast in Bun. More are a typed array.
 - **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,490 by that.
@@ -3986,7 +3987,7 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 ## Straight to WebAssembly GC
 
-[`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-ir/src/typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
+[`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
 **Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
 
@@ -4119,7 +4120,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 - **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
 - **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
 
-`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. It makes a library for [each other target](#every-platform) too and looks at the file, but only `just platforms` runs those. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), [`rattle-lower`](rattle-lower), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. It makes a library for [each other target](#every-platform) too and looks at the file, but only `just platforms` runs those. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
 
 | | How we know |
 |---|---|
@@ -4127,14 +4128,17 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 238 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| An atomic on a raw pointer changes its address by bytes | **Tested**, on [48 answers](mir2llvm/tests/pointers.txt) of Rattle's interpreter for [MIR that we wrote](mir2llvm/tests/pointers.mir), as no source gives such MIR. `mir2llvm-tv` has no rule for it |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
-| `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
+| `mirtext`, `rattle-ir`, `rattle-lower`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
 
+**`snek c --simd-report` lists each vector operation that goes lane by lane**, by its function and statement in the MIR, with the reason, and with the line for a crate that has a `lines.sha256`. For another processor, take `cargo run -p mir2llvm --example emit -- rattle/CRATE --simd-report --cpu haswell`, or `--features +ssse3`.
+
 ### Each function against its MIR
 
-[`mir2llvm-tv`](mir2llvm-tv) reads the MIR and the IR that `mir2llvm` wrote for it, with all facts on and before `opt`, and shows for each function that whatever MIR defines, LLVM does the same: for all inputs and any number of rounds of a loop, and not only for the calls that a test makes. `just ci` runs it when `mir2llvm`, `rattle-ir` or the MIR of one of these crates changes, in 5 seconds after its build.
+[`mir2llvm-tv`](mir2llvm-tv) reads the MIR and the IR that `mir2llvm` wrote for it, with all facts on and before `opt`, and shows for each function that whatever MIR defines, LLVM does the same: for all inputs and any number of rounds of a loop, and not only for the calls that a test makes. `just ci` runs it when `mir2llvm`, `rattle-ir`, `rattle-lower` or the MIR of one of these crates changes, in 5 seconds after its build.
 
 | | How we know |
 |---|---|
@@ -4145,7 +4149,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | It sees a mistake | **Tested** on [18 small modules](mir2llvm-tv/tests/controls.rs) with one thing wrong each: `<=` for `<`, an element past the end, another field, a swapped lane, `nsw` where it wraps, `exact` where there is a rest, a `!range` without the last tag, `noalias` on equal pointers, a loop that starts or steps wrong, a lost store, a lost `align 1`, a tag that is aligned to less than its size, a `memcpy` between places that may overlap, a table without its padding, a call of another function for a copy, and `noalias` on what a `memcmp` reads. The solvers have to give numbers for which it goes wrong |
 | Its own terms and layouts are right | **Tested**, on [random terms](mir2llvm-tv/tests/terms.rs) by both solvers, and on [random types](mir2llvm-tv/tests/layouts.rs) beside `rattle-ir`'s layouts, which share no code with these |
 
-**It validates all 19,895 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
+**It validates all 19,905 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins.
 - **141 functions and statics are never reached.** Nothing that was validated calls or names them where MIR lets it get to, mostly in a branch that a generic's arguments rule out. So nothing is said of what is in them.
@@ -4501,6 +4505,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 - **`handles`** lets a `Box`, a `&`, a `&mut` and a `&mut MaybeUninit` of a type cross, each as an address.
 - **`pointers`** lets the type itself cross as the address in it. C passes the same for a `&` of it, which the callee writes to its own stack. An `Option` of it is null for C if there is none, and so is a `Result` whose error has no bytes. Both need an address inside that Rattle knows is never null, so not a raw pointer. `mir2llvm` refuses a type that isn't a struct with one address in it, and any slice or array of a type of either list, as C couldn't index it.
 - **A handle is one allocation**: a value and all that says who may use it are in [one block](rattle/ffi_runtime/src/block.rt), which never moves. Whatever keeps the value after C freed the handle, such as a reader, is one more owner of the block. Owners are counted under the lock of the node, up to 2⁶⁴ − 1, after which the block is never freed.
+- **C may free a handle during a use**, such as a hold. The node counts the uses already, so a hold isn't an owner. [`ffi_free`](rattle/ffi_free) leaves the handle with the node, as a [`dyn`](rattle/ffi_parked/src/lib.rt) that hides its type, and whatever ends the last use frees it. Only that allocates, one small block. The value's drop must never panic, which each binding proves of its own types. If one may, the binding has no proof.
 
 - **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
 - **Each answer is that of [a small machine](rattle/ffi_runtime/specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
@@ -4519,7 +4524,8 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 | What the value is after C wrote there | **Not proven**: a contract only says that it is a value of its type |
 | A handle is one allocation | **Tested** by counting them, with AddressSanitizer |
 | A value is dropped once, and a refused call keeps what it was to take | Checked by the linear types of Rattle's compiler, and **tested** |
-| `free` drops the value unless a reader still has it | Only **tested**. The contract says nothing if `free` gives nothing back |
+| Nothing is parked at a node whose value nobody uses, so no freed handle is left behind there | **Proven**: [`IsLocked`](rattle/ffi_runtime/specs/Nodes.antt), an invariant of the node |
+| A free during a use parks the handle, the last use to end drops its value, and `free` drops the value unless a reader or a hold still has it | Only **tested**, with LeakSanitizer, also where a `free` and a release race. The contract says nothing if `free` gives nothing back |
 | C gets the right status and value from moves, closes, borrows, holds, loans, views and 4 threads | **Tested** at `-O0` with AddressSanitizer, and at `-O3` |
 | A call ends, and a node of the pool is empty | **Not proven**. The second is looked at when it runs |
 
@@ -4721,6 +4727,93 @@ Port over kodecs' `unsafe` intrinsics or assembly, so below 1 is faster. Each is
 - **NEON's helpers are written in halves**, since LLVM merges `vmovn_u16` with a shift before it, which it doesn't do with `vuzp1q_u8`, and drops a half that nothing uses, which `vrhaddq_u8` had it clear first. It still makes one `uzp1` or `urhadd` of two halves.
 - **The order in which chroma sums its four products matters by up to 10% on NEON**, not the 60% that kodecs saw with intrinsics. Of seven orders, the three that add up a row and then add a product at a time to that sum, as ours does, took 4.18 to 4.31 µs for 256 blocks of 8 by 8, and the others 4.55 to 4.61. One of those is one of the three with the operands of each `+` swapped. At widths 4 and 2 they are within 5%.
 - **A multiplication by 4 stands for `<< 2`**: `mir2rs` checks the shift of each lane, and on AVX2 that wasn't inlined.
+
+### An AAC decoder's kernels
+
+A spike of whether Rattle can hold the decoder that [`kodecs-aac`](https://github.com/moq-dev/kodecs/issues/556) would be, by its riskiest parts. [`aac_bits_spike`](rattle/aac_bits_spike/src/main.rt) reads an `AudioSpecificConfig`, an ADTS header and Huffman-coded spectral lines. [`aac_dsp_spike`](rattle/aac_dsp_spike/src/main.rt) has the filterbanks in `f32`: 1024 lines or eight times 128 to samples and back, with both windows, and the two banks around spectral band replication (SBR). Neither has `unsafe`, or allocates. There is no decoder around them.
+
+They were written from ISO/IEC 14496-3 and `oxideav-aac` (MIT), which the tables of codes and of the filter came by way of. Nobody read the source of FFmpeg, FAAD2 or Symphonia for them. FFmpeg only ran beside them.
+
+| Claim | How we know |
+|---|---|
+| Every function of both ends, and none panics, overflows or reads or writes out of bounds, whatever the arguments and bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| A config that is accepted has [1 to 8 channels, a core of at most 96 kHz, and an output at that rate or twice it](rattle/aac_bits_spike/specs/Lib.antt). A header is inside its frame and the bytes given, and spectral lines end inside the bits | **Proven** |
+| That a config, a header or a line is read as the standard says, and that any sample is right | **Tested** only. No contract speaks of it |
+| The parsers read what oxideav-aac 0.2.0 does | **Tested** by `just parity aac_bits_spike`, on 100,000 random inputs of each kind once, and 20,000 by itself. It has a model of what ours refuses on purpose, as below |
+| The filterbanks give the standard's sums | **Tested**, beside [those sums in `f64`](generated/aac_dsp_spike/tests/reference.rs) and `just parity aac_dsp_spike`, as [below](#how-exact-the-samples-are) |
+| All targets give the same bits | **Tested**: what Rattle's interpreter answered comes out in debug, release, AddressSanitizer, wasm32 and armv7, with SSE2, AVX2, NEON, `simd128` and no vectors, and on a real Neoverse V3. TypeScript gives the bits of WebAssembly on ten calls. To that end nothing fuses a multiplication and an addition |
+
+Miri takes some of the inputs. Rattle refused each of nine mistakes that we planted in bounds and checks. Of a wrong sample it would say nothing: a wrong phase in the first draft was proven too, and only the sums in `f64` found it.
+
+**The output is fixed by the config**, before the first frame, and `Config::accepts` refuses another that would change it. That takes two choices. A core of at most 24 kHz whose config doesn't speak of SBR comes out at twice its rate, as SBR may still be in its frames. A mono core that may have parametric stereo comes out as two channels. A config that MP4Box cut short by one bit counts as one with parametric stereo. Refused are frames of 960 samples, coupling channels, more than 8 channels, and object types but LC below SBR.
+
+#### How exact the samples are
+
+The root of the mean square of all errors, and the largest one, both beside the root of the mean square of the exact numbers, on random frames:
+
+| | Rms | Largest |
+|---|---|---|
+| 1024 or 8 × 128 lines to samples | 1.2e-7 | 4.3e-6 |
+| SBR's 32-band analysis | 1.1e-7 | 2.7e-6 |
+| SBR's 64-band synthesis | 1.2e-7 | 3.1e-6 |
+| FFmpeg 9.0's long transform, windowed in `f64` | 1.1e-7 | 4.6e-6 |
+
+[`just aac-vectors`](parity/aac/vectors.sh) puts all four kernels into oxideav-aac's decoder, whose own are in `f64`, and decodes nine conformance streams of ISO/IEC 14496-26 with both. That is 19 million samples of AAC-LC, SBR and parametric stereo. The largest rms error is 1.7e-8 of full scale and the largest single one 2.9e-7, where that standard allows 8.8e-6 and 6.1e-5. Beside the same `f64` decoder and not the standard's own reference samples, this says what our kernels add and not that a whole decoder conforms. On six of the nine, FFmpeg's decoder is as near, with an rms of at most 1.6e-8. On the other three it and oxideav-aac differ by far more than rounding, and we didn't look into why.
+
+#### How fast they are
+
+Nanoseconds a call, which for the filterbanks is a frame of a channel:
+
+| | x86-64: AVX2 | SSE2 | oxideav-aac | Neoverse V3: NEON | oxideav-aac | wasmtime: `simd128` | Scalar | oxideav-aac |
+|---|---|---|---|---|---|---|---|---|
+| 1024 lines to samples | 607 | 770 | 19,077 | 2,267 | 40,395 | 2,169 | 5,353 | 21,625 |
+| 8 × 128 lines to samples | 659 | 737 | 17,669 | 2,073 | 37,320 | 2,080 | 4,800 | 21,528 |
+| Samples to 1024 lines | 557 | 719 | 12,040 | 2,103 | 26,495 | 2,054 | 5,340 | 16,136 |
+| SBR's analysis | 1,811 | 1,935 | 18,307 | 4,486 | 36,237 | 4,729 | 12,352 | 20,960 |
+| SBR's synthesis | 2,850 | 3,116 | 44,086 | 8,716 | 111,110 | 9,660 | 24,145 | 54,715 |
+| 1024 lines of book 3 (fours) | | 1,112 | 1,494 | 1,343 | 2,089 | | 1,265 | 2,925 |
+| 1024 lines of book 7 (pairs) | | 2,073 | 2,515 | 2,891 | 3,937 | | 2,348 | 5,036 |
+| 1024 lines of book 11 (escapes) | | 2,289 | 3,661 | 3,212 | 5,835 | | 2,567 | 7,162 |
+
+`just rs-bench aac_dsp_spike aac_bits_spike --wall` repeats the first five columns: here on a shared desktop, and on a shared server by `just on azure-arm`. Those of wasmtime are the least of 200 samples. The parsers have no vectors.
+
+- **oxideav-aac isn't a hard target.** It works in `f64`, allocates in each call and works its windows out again for each frame. Its last column is of the build with `simd128` for the filterbanks.
+- **FFmpeg is.** Its long inverse transform alone, called through `libavutil`'s public interface, takes 414 ns on that desktop and 2,304 ns on that server. With a window and overlap in plain Rust, since FFmpeg's own aren't public, it takes 790 and 3,168 ns, beside our 607 and 2,267 with both. So we are about even on ARM, and FFmpeg may be ahead on AVX2. We didn't time its SBR banks or Huffman decoder, or `@moq/libav` in a browser.
+
+#### On the web
+
+[`just aac-web`](parity/aac/web.py) weighs and times what each backend makes. Bytes are after gzip, and nanoseconds in Node:
+
+| | [`mir2rs`](mir2rs), `simd128` | Scalar | [`mir2js`](#straight-to-typescript) | [`mir2wasmgc`](mir2wasmgc) |
+|---|---|---|---|---|
+| Both crates | 38,177 | 43,306 | 64,759 | Refused |
+| The parsers | 13,259 | 13,005 | 13,638 | 7,991 |
+| 1024 lines to samples | 2,034 | 4,564 | 1,109,915 | Refused |
+| SBR's analysis | 3,962 | 8,739 | 2,161,132 | Refused |
+| SBR's synthesis | 6,850 | 16,540 | 4,357,916 | Refused |
+| 1024 lines of book 7 | 3,271 | 3,264 | 112,612 | 7,191 |
+
+Both crates are 75,942 bytes of WebAssembly before gzip, or 69,853 at `-Oz`. `@moq/libav`, FFmpeg for the web, is 2,084,709, but that is with Opus, containers and filters, and ours lacks most of a decoder. So this says that the kernels are no obstacle, and not how large `kodecs-aac` would be.
+
+#### What the backends refuse or do badly
+
+- **`mir2js` takes 540 to 640 times as long as `simd128` for a filterbank**, and 240 to 260 times as long as scalar WebAssembly. A vector is a JavaScript array of lanes, and each operation makes another. The three filterbanks of a stereo HE-AAC stream would take about 35% of a core in Node, by these numbers. It is no way to ship them, and for the parsers it takes 30 times as long.
+- **`mir2js` has no translation for a shuffle or `swizzle`.** We write an array of the lanes instead, of which LLVM makes the same shuffles: the instructions on x86-64 stayed within 1.5%.
+- **`mir2wasmgc` refuses a vector of an array of `f32`.** WebAssembly has no load of a vector from an array of the garbage collector's, so it could only go lane by lane. With linear memory, it also refuses a store of `[i16; 4]` into a slice that the host lends, so the parsers have to be `pure`, and the host copies the bytes.
+- **`mir2rs` refused no operation on `f32` or `Simd`, and no table of `f32`.** It refuses to export a function that takes `&[f32; 1024]`. So ours take slices, and compare their lengths once a call. It also refused a type that a private module has and another one exports.
+- **A caller owns all memory**: the overlap, the output, planar or interleaved, and one scratch that all channels share. `swole` counts no allocation in a call. That was as easy as in Rust: `&mut` of several slices and a struct needs nothing in the proof but that lengths stay. In TypeScript, each slice is three arguments and the scratch an array of arrays.
+
+#### What the proofs cost
+
+Without tables and cases, the parsers have 600 lines, [31 of proof](rattle/aac_bits_spike/proofs) and 17 of specs. The filterbanks have 886, and [134 of proof](rattle/aac_dsp_spike/proofs). All of that is a bound for each loop: Rattle's `auto` did the rest. Floats cost nothing there, as nothing is claimed of their values. A trial of a crate takes 2 to 4 seconds, its proof 5 to 9, and `just mir` with the interpreter and all else 23, on that shared desktop. To claim how exact a transform is would take a theory of `f32` rounding errors, which we didn't try.
+
+#### Whether to go on
+
+**We recommend a go for `kodecs-aac` in Rattle, through `mir2rs` in browsers too.** The maintainer decides, in [kodecs#556](https://github.com/moq-dev/kodecs/issues/556). The proof is cheap where a decoder is most exposed, in the parser. The filterbanks are exact enough and fast enough: stereo HE-AAC needs about 26 µs of them for 43 ms of sound with `simd128`. Under these conditions:
+
+- WebAssembly from `mir2rs` ships, and `mir2js` and `mir2wasmgc` don't.
+- What makes the sound right is tested against `f64` and the vectors of ISO/IEC 14496-26, as no proof covers it. The README of that crate has to say so.
+- What the spike left out is measured as it is written, first SBR's envelopes and high bands and parametric stereo's filters: they are the largest part, and nothing here says what they cost.
 
 ## Media parsers
 
@@ -5290,7 +5383,7 @@ path = "rattle/rbsp"
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
 
-**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
+**[`rattle_lower::mono`](rattle-lower/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-lower/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-lower/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
 
 ### The package of a crate
 

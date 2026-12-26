@@ -3,6 +3,24 @@
 version = 4
 
 [[package]]
+name = "aac_bits_spike"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "aac_dsp_spike"
+version = "0.0.0"
+dependencies = [
+ "aac_dsp_spike",
+ "mir2rs",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,6 +760,8 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
+ "rattle-typed",
  "record",
  "serde",
  "serde_json",
@@ -758,6 +778,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde_json",
  "tempfile",
  "toml",
@@ -769,6 +790,7 @@ version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "rattle-ir",
+ "rattle-lower",
  "toml",
 ]
 
@@ -790,6 +812,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-typed",
  "serde",
  "serde_json",
  "tempfile",
@@ -1139,7 +1162,6 @@ name = "rattle-fixtures"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -1169,6 +1191,16 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "kuic_buffer",
+]
+
+[[package]]
+name = "rattle-lower"
+version = "0.0.0"
+dependencies = [
+ "rattle-fixtures",
+ "rattle-ir",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -1224,6 +1256,13 @@ name = "rattle-track"
 version = "0.0.0"
 dependencies = [
  "moq_track",
+]
+
+[[package]]
+name = "rattle-typed"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
 ]
 
 [[package]]
@@ -1603,6 +1642,7 @@ dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
  "sha1",
@@ -1621,6 +1661,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
  "toml",

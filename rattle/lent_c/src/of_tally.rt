@@ -18,7 +18,7 @@ pub unsafe fn lent_Tally_free(c_self: Option<lent_Tally>)
 {
     let Some(c_self) = c_self else { return };
     let lent_Tally { handle } = c_self;
-    match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }
+    ffi_free::free_alone(handle);
 }
 
 pub unsafe fn lent_Tally_add(c_self: &mut lent_Tally_ref, c_then: Option<&'static lent_Tally_add_then>, c_then_data: Option<&'static lent_Tally_add_then_data>, c_status: Option<&mut i32>) -> u32

@@ -4,7 +4,7 @@
 
 Eliminate the `target/.cargo-lock` and `.tmp/snek-ffi.lock` serialization convoy during concurrent `just ci` runs (where warm 6–20 s tasks hit 730–1,250 s p95 wall times on `azure-x64` with 4–6× wall/CPU blocking ratios), parallelize `[tests.emit]`, trim `[tests.format]`'s repo copy, combine duplicate `nix develop` invocations, and enable `[repo] ci = false` so CI runners and dev hosts share task-cache passes.
 
-Non-goals: changing `quest.toml` path-glob scoping or task splits (owned by [`quest-paths-splits-and-loom`](/quest/m9/ci-speedup/quest-paths-splits-and-loom.md)), changing `snek prove --check` internals (owned by [`warm-prove-and-fetch`](/quest/m9/ci-speedup/warm-prove-and-fetch.md)), or altering `snek`'s Cargo dependencies.
+Non-goals: changing `quest.toml` path-glob scoping or task splits, changing `snek prove --check` internals (owned by [`warm-prove-and-fetch`](/quest/m9/ci-speedup/warm-prove-and-fetch.md)), or altering `snek`'s Cargo dependencies.
 
 ## Plan
 
@@ -16,7 +16,7 @@ Decided 2026-12-25:
 Implementation:
 
 - **Prebuilt `[setup.snek]` and lock-free `snek.sh` / `snek-ffi` helpers ([`quest.toml`](/quest.toml), [`rattle/snek.sh`](/rattle/snek.sh), [`snek-ffi/example.sh`](/snek-ffi/example.sh), [`snek-ffi/test.sh`](/snek-ffi/test.sh), [`snek-ffi/libraries.sh`](/snek-ffi/libraries.sh), [`snek-ffi/python/test.sh`](/snek-ffi/python/test.sh), [`snek-ffi/python/build.sh`](/snek-ffi/python/build.sh)):**
-  - Add `[setup.snek]` in [`quest.toml`](/quest.toml) declaring explicit `inputs` covering `snek/**`, `snek-ffi/**`, `rattle-ir/**`, `rattle-lower/**` and `rattle-typed/**` (if already split by [`split-rattle-ir-layers`](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md)), `mir2rs/**`, `mir2rs-rt/**` (if already extracted by [`snek-test-caching-and-rt`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md)), `mir2js/**`, `mir2llvm/**`, `Cargo.*`, `*/Cargo.toml`, `generated/*/Cargo.toml`, and `rust-toolchain.toml`, running `cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek -p snek-ffi --example replay --example bind` (explicit `--bin snek` is required because passing `--example` disables Cargo's default binary selection).
+  - Add `[setup.snek]` in [`quest.toml`](/quest.toml) declaring explicit `inputs` covering `snek/**`, `snek-ffi/**`, `rattle-ir/**`, `rattle-lower/**` and `rattle-typed/**`, `mir2rs/**`, `mir2rs-rt/**` (if already extracted by [`snek-test-caching-and-rt`](/quest/m9/ci-speedup/snek-test-caching-and-rt.md)), `mir2js/**`, `mir2llvm/**`, `Cargo.*`, `*/Cargo.toml`, `generated/*/Cargo.toml`, and `rust-toolchain.toml`, running `cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek -p snek-ffi --example replay --example bind` (explicit `--bin snek` is required because passing `--example` disables Cargo's default binary selection).
   - Put `after = ["snek"]` on `[tests.prove]` (NOT `mir`, preserving x86-64 proof runs without fetching unuploaded MIR) and `after = ["snek", "mir"]` only on the tasks that actually execute `SNEK_BIN` or `SNEK_FFI_*` (`uploaded`, `emit`, `crates`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`). Keep `[setup.mir]` independent of `after = ["snek"]` (having `[setup.mir]` build `--bin snek` into `.tmp/targets/setup` directly before running `snek fetch`, which completes before the main phase starts without adding `snek/**` to `mir2js`/`mir2wasmgc`/`mir2llvm`/`clippy`'s `after` cache digests).
   - In [`rattle/snek.sh`](/rattle/snek.sh), if `SNEK_BIN` is set (non-empty), verify `[ -x "$SNEK_BIN" ]` and `exec "$SNEK_BIN" "$@"` — **failing loudly** if `SNEK_BIN` is missing or not executable rather than silently falling back to `cargo run -q -p snek` (keep `cargo run` fallback only when `SNEK_BIN` is unset for interactive runs).
   - In [`snek-ffi/example.sh`](/snek-ffi/example.sh), fast-path `SNEK_FFI_REPLAY` / `SNEK_FFI_BIND` when set (copying or symlinking to `$out` without acquiring `.tmp/snek-ffi.lock` or invoking `cargo build`, and failing loudly if set to a non-executable path).
@@ -30,10 +30,6 @@ Implementation:
 - **Verification (tested, not proven):**
   - Benchmark `rattle/snek.sh pins` with/without `SNEK_BIN`, `[tests.emit]`, `[tests.format]`, and a full concurrent `just ci` via `quest gate` before and after, verifying zero `target/.cargo-lock` blocking messages, verifying an intentionally unformatted `.sh`/`.rs` file fails `[tests.format]`, verifying an invalid `SNEK_BIN` fails loudly, and confirming `quest test --explain-key` keys stay checkout-independent across two paths.
   - Run `just ci` end-to-end.
-
-## Related
-
-- [Split rattle-ir into core, rattle-typed, and rattle-lower crates](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) - adds `rattle-lower/**` and `rattle-typed/**` to `[setup.snek]` `inputs` if landed first
 
 ## Hosts
 

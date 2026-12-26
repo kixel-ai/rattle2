@@ -26,6 +26,7 @@ mir2js = { workspace = true }
 # Only for `snek rs`.
 mir2rs = { workspace = true }
 rattle-ir = { workspace = true }
+rattle-lower = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Only for `snek ffi`.

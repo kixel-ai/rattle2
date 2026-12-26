@@ -113,7 +113,7 @@ sandboxes() {
 }
 sandboxes "without a root" 1
 sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/rattle-root-*[0-9a-f]
 sandboxes "whose root is gone" 2
 echo '# A comment.' >>flake.nix
 sandboxes "of another flake" 3
@@ -497,7 +497,7 @@ done
 
 # The C functions of a crate are proven too, whichever of the runtime's types they use: Rattle asks for a proof of those, and refuses
 # one of any other.
-cp -r "$here"/rattle/{ffi_runtime,history} rattle/
+cp -r "$here"/rattle/{ffi_free,ffi_parked,ffi_runtime,history} rattle/
 goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/proofs/Invariants.antt" 2>/dev/null | paste -sd' '; }
 exported() {
 	mkdir -p "rattle/$1"/{src,proofs}

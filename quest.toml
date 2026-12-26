@@ -139,17 +139,7 @@ paths = [
   "snek.toml",
   "snek/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/pythons.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 # No host takes another's word for a proof. What passed here is in this host's own cache, so an unchanged tree takes seconds.
 cache = false
@@ -208,7 +198,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "nix/pythons.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -225,16 +214,7 @@ paths = [
   "snek-std/**",
   "snek.toml",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/clippy" cargo clippy --workspace --all-targets -- -D warnings'
@@ -285,7 +265,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "nix/pythons.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -300,16 +279,7 @@ paths = [
   "snek-python/**",
   "snek-std/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
@@ -358,7 +328,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "nix/pythons.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -374,16 +343,7 @@ paths = [
   "snek-python/**",
   "snek-std/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans" cargo test -p parity --lib --bins --test ledger --test plan --test recorded --test scale --test schedule'
@@ -424,7 +384,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "nix/pythons.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -440,16 +399,7 @@ paths = [
   "snek-python/**",
   "snek-std/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans-standing" cargo test -p parity --test standing'
@@ -639,19 +589,9 @@ paths = [
   "rattle/record/**",
   "rattle/steps.py",
   "snek-python/**",
-  "nix/pythons.nix",
   "nix/rattle-root.nix",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -707,19 +647,9 @@ paths = [
   "rattle/record/**",
   "rattle/steps.py",
   "snek-python/**",
-  "nix/pythons.nix",
   "nix/rattle-root.nix",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -764,17 +694,7 @@ paths = [
   "snek-python/**",
   "snek-std/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/pythons.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -901,7 +821,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "nix/pythons.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -917,16 +836,7 @@ paths = [
   "snek-python/**",
   "snek-std/**",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test'
@@ -937,7 +847,6 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
-  "nix/pythons.nix",
   "flake.lock",
   "generated/*/Cargo.toml",
   "generated/build.rs",
@@ -979,16 +888,7 @@ paths = [
   "rattle/record/**",
   "rattle/steps.py",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''

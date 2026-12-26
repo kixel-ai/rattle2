@@ -323,8 +323,13 @@ fn what_rustc_read_has_to_be_in_the_key() {
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
     let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
-    // Target settings and this accounting test are in every target key. CLI, output and process plumbing are deliberately excluded.
+    // Target settings and this accounting test are in every target key. CLI, output and lifecycle plumbing are deliberately excluded.
     known.extend([
+        "tester.rs",
+        "tester/cli.rs",
+        "tester/process.rs",
+        "tester/scratch.rs",
+        "unix.rs",
         "tester/test.rs",
         "testing/targets.rs",
         "testing/cargo/test.rs",
@@ -357,6 +362,11 @@ fn the_text_of_what_decides_is_in_each_key() {
     files(&source, "tester", &mut all);
     files(&source, "testing", &mut all);
     let excluded = [
+        "tester.rs",
+        "tester/cli.rs",
+        "tester/process.rs",
+        "tester/scratch.rs",
+        "unix.rs",
         "tester/test.rs",
         "testing/targets.rs",
         "testing/cargo/test.rs",
@@ -393,17 +403,9 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
     let (mut read_all_manifests, mut read_the_flake) = (Vec::new(), Vec::new());
     let flake_inputs = [
         "flake.nix",
-        "nix/fmt.nix",
-        "nix/pythons.nix",
         "nix/rattle-root.nix",
         "nix/shells/default.nix",
-        "nix/shells/android.nix",
-        "nix/shells/bench.nix",
-        "nix/shells/go.nix",
         "nix/shells/llvm.nix",
-        "nix/shells/nightly.nix",
-        "nix/shells/platforms.nix",
-        "nix/shells/third-party.nix",
         "nix/shells/tv.nix",
     ];
     for (name, test) in tests {

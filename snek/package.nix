@@ -36,7 +36,8 @@ in
         ../Cargo.lock
         ../flake.lock
         ../flake.nix
-        ../nix
+        ../nix/rattle-root.nix
+        ../nix/shells/default.nix
         ../mir2llvm
         ../mir2rs
         ../mir2wasmgc

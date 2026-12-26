@@ -19,7 +19,12 @@ mod test;
 pub const ROOT: &str = "SNEK_RATTLE_ROOT";
 
 /// The flake that has that /usr, and what evaluating it reads.
-const FLAKE: [&str; 3] = ["flake.lock", "flake.nix", "nix"];
+const FLAKE: [&str; 4] = [
+    "flake.lock",
+    "flake.nix",
+    "nix/rattle-root.nix",
+    "nix/shells/default.nix",
+];
 
 /// The repository with Rattle's source.
 const SOURCE: &str = "https://github.com/anthropics/rattle";

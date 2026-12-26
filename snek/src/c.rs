@@ -4,9 +4,7 @@ use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use mir2llvm::library::{self, Library};
-use mir2llvm::{Binding, Facts, Options, Target};
-use rattle_ir::interface::Interface;
-use rattle_lower::binding;
+use mir2llvm::{Facts, Options, Target};
 use snek::manifest::{C, Manifest};
 use std::collections::BTreeSet;
 use std::fs;
@@ -111,7 +109,7 @@ fn build(
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
         let folder = repo.folder(folder);
-        let binding = binding(c);
+        let binding = crate::binding::of(c);
         let module = library::module(&folder, &binding, &options);
         let module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if task.simd_report {
@@ -170,21 +168,4 @@ fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
     let c = manifest.c(folder);
     let c = c.with_context(|| format!("{}/snek.toml has no [c]", manifest.path(folder)))?;
     Ok((folder, c))
-}
-
-fn binding(c: &C) -> Binding {
-    Binding {
-        exports: c.exports.clone(),
-        imports: c.imports.clone(),
-        opaque: c.opaque.clone(),
-        handles: c.handles.clone(),
-        pointers: c.pointers.clone(),
-        borrows: c.borrows.clone(),
-        values: c.values.clone(),
-    }
-}
-
-/// Compares what a new proof takes as given of C, which this interface has, with the file in the crate's folder.
-pub fn check(folder: &Path, c: &C, interface: &Interface) -> Result<()> {
-    binding::check_axioms(folder, &binding(c), interface).map_err(|it| anyhow!(it))
 }

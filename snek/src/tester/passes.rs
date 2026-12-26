@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 /// The text of all that builds, runs, judges and makes these keys, as it is in this program. So an edit there makes every host test
 /// all crates again, and no pass outlives a key that lacked something. The targets aren't here, whose settings are in the keys.
-pub const DECIDING: [(&str, &str); 13] = [
+pub const DECIDING: [(&str, &str); 10] = [
     ("digest.rs", include_str!("../digest.rs")),
     ("testing.rs", include_str!("../testing.rs")),
     ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
@@ -23,14 +23,11 @@ pub const DECIDING: [(&str, &str); 13] = [
         "testing/workspace.rs",
         include_str!("../testing/workspace.rs"),
     ),
-    ("tester.rs", include_str!("../tester.rs")),
     ("tester/attempt.rs", include_str!("attempt.rs")),
     ("tester/checkout.rs", include_str!("checkout.rs")),
-    ("tester/process.rs", include_str!("process.rs")),
-    ("tester/scratch.rs", include_str!("scratch.rs")),
-    ("unix.rs", include_str!("../unix.rs")),
     ("tester/miri.rs", include_str!("miri.rs")),
     ("tester/passes.rs", include_str!("passes.rs")),
+    ("tester/deciding.rs", include_str!("deciding.rs")),
 ];
 
 const UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);

@@ -12,6 +12,7 @@
 )]
 
 mod affected;
+mod binding;
 mod bundle;
 #[cfg(feature = "llvm")]
 mod c;
@@ -1085,19 +1086,9 @@ impl Host {
                 let package =
                     Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
                 if let Some(c) = c {
-                    let binding = rattle_lower::binding::Binding {
-                        exports: c.exports.clone(),
-                        imports: c.imports.clone(),
-                        opaque: c.opaque.clone(),
-                        handles: c.handles.clone(),
-                        pointers: c.pointers.clone(),
-                        borrows: c.borrows.clone(),
-                        values: c.values.clone(),
-                    };
+                    let binding = binding::of(c);
                     rattle_lower::binding::check_axioms(&own, &binding, &package.interface)
                         .map_err(|it| anyhow::anyhow!(it))?;
-                    #[cfg(feature = "llvm")]
-                    c::check(&own, c, &package.interface)?;
                 }
                 if !wanted.shown.is_empty() {
                     let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;

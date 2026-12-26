@@ -191,22 +191,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         Ok(())
     }
 
-    /// An ACK came that names its path.
+    /// An ACK came that names its path. Its times aren't kept, and the rules refuse more of them than we asked for.
     fn on_path_ack(&mut self, now: Instant, at: Instant, ack: &PathAck<'_>) -> Result<(), TransportError>
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
-        // The times aren't kept, but the peer may only send as many as we asked for.
-        if let Some(count) = ack.timestamps {
-            let refused = match self.parts.config.receive_timestamps {
-                None => Some("unexpected receive timestamps"),
-                Some(most) if count > most.get() => Some("too many receive timestamps"),
-                Some(_) => None,
-            };
-            if let Some(reason) = refused {
-                return Err(TransportError::new(Code::PROTOCOL_VIOLATION, reason));
-            }
-        }
         let path = self.named(ack.path)?;
         let ack = Ack { delay: ack.delay, blocks: ack.blocks, ecn: ack.ecn, timestamps: None };
         self.on_ack(now, at, SpaceId::Data, path, &ack)

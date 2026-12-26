@@ -284,6 +284,11 @@ impl End {
         all
     }
 
+    /// Its first ID for a path.
+    pub fn id(&self, path: u32) -> Vec<u8> {
+        self.ids[&(path, 0)].clone()
+    }
+
     /// The path whose ID a datagram goes to. One that isn't ours is for the first, as the client's first one is.
     fn path_of(&self, bytes: &[u8]) -> u32 {
         let to = if bytes[0] & 0x80 == 0 {

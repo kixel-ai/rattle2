@@ -171,34 +171,6 @@ impl Many {
         });
     }
 
-    /// Drops the frames that are for paths which are gone, as a packet for them alone would carry nothing. Call it before sending.
-    pub fn forget_stale<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, pending: &mut Retransmits) {
-        if pending.new_cids.is_empty() && pending.new_tokens.is_empty() && pending.retired() == 0 {
-            return;
-        }
-        // The paths that may still get frames, and those of them with IDs of the peer's.
-        let (mut open, mut sends) = (Vec::new(), Vec::new());
-        let mut remotes = Vec::new();
-        'paths: for path in all(core) {
-            if let Some(it) = core.path(path) && !it.is_abandoned() {
-                open.push(path);
-                remotes.push(it.path.data.remote);
-                if it.ids.can_send() {
-                    sends.push(path);
-                }
-            }
-        }
-        'spare: for it in &self.spare {
-            open.push(it.path());
-            if it.can_send() {
-                sends.push(it.path());
-            }
-        }
-        pending.new_cids.retain(|it| has(&open, it.path));
-        pending.keep_retired(&sends);
-        pending.new_tokens.retain(|it| remotes.contains(it));
-    }
-
     /// Some path sent, after the frequency that the last ACK_FREQUENCY asks for was `before`.
     pub fn on_sent<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, frequency: &AckFrequencyState, before: Option<u64>)
         ensures lasts { core_specs.Continues core.old core.new }

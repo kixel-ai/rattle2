@@ -2,7 +2,8 @@
 
 use kuic_connection::{Change, Open, PathFail, PathState, Reason, VarInt};
 
-use crate::net::{CLIENT_AT, MILLI, Pair, SERVER_AT, Setup, socket_at};
+use crate::net::{CLIENT_AT, FIRST, MILLI, Pair, SERVER_AT, Setup, forged, socket_at};
+use crate::toy::{DATA, HANDSHAKE};
 
 fn connected(client: u8, server: u8) -> Pair {
     Pair::connected(&Setup::several(client), &Setup::several(server))
@@ -104,6 +105,40 @@ fn a_forged_packet_opens_no_path() {
     assert!(pair.send(false).iter().all(|it| it.to == CLIENT_AT));
     pair.server.receive(pair.now, first);
     assert_eq!(pair.server.conn.paths(), [0, 1]);
+}
+
+/// Only path 0 ran the handshake, so that is where it ends, whichever path says that it did.
+#[test]
+fn a_handshake_ends_on_the_first_path() {
+    for path in [0, 1] {
+        let mut pair = Pair::new(&Setup::several(2), &Setup::several(2));
+        for to_server in [true, false] {
+            for it in pair.flight(to_server) {
+                pair.give(to_server, it.bytes);
+            }
+        }
+        // The server never gets the end of the handshake, which stays in flight.
+        let last = pair.packets(true).concat();
+        assert!(last.iter().any(|it| it.level == HANDSHAKE));
+        assert!(!pair.client.conn.is_confirmed());
+        assert_eq!(pair.client.conn.open_path(pair.now, open(1)), Ok(1));
+        pair.client.follow(pair.now);
+        // A HANDSHAKE_DONE.
+        let mut done = forged(false, DATA, 200, &[0x1e]);
+        if path == 1 {
+            done.to = pair.client.id(path);
+        }
+        pair.give(false, done.seal(&FIRST));
+        assert!(pair.client.conn.is_confirmed());
+        // With the end of the handshake in flight, its timer would go off for packets that it has no keys for.
+        let until = pair.now + 5000 * MILLI;
+        pair.send(true);
+        while let Some(at) = pair.client.conn.next_timeout().filter(|at| *at <= until) {
+            pair.now = at.max(pair.now);
+            pair.client.handle_timeout(at);
+            assert!(!pair.send(true).is_empty());
+        }
+    }
 }
 
 #[test]

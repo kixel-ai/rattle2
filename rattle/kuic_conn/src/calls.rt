@@ -219,7 +219,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         // What sending finds held back is a new wait.
         self.observe(now);
         if self.many.is_some() {
-            self.forget_stale();
+            self.forget_retired();
             if !self.core.is_closed() {
                 let (sent, fault) = self.send_owed(now, datagrams, is_full, out);
                 if fault || sent.is_some() {
@@ -233,16 +233,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             }
         }
         self.send_here(now, datagrams, is_full, out)
-    }
-
-    /// Drops the frames that no path needs any more.
-    fn forget_stale(&mut self)
-        ensures core { self.new.core ≡ self.old.core }
-    {
-        self.forget_retired();
-        if let Some(many) = self.many.as_deref() {
-            many.forget_stale(&self.core, &mut self.parts.packets.data.pending);
-        }
     }
 
     /// The paths without the data send only frames of their own, such as a challenge. So they go first, and the data can't starve them.

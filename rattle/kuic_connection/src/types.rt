@@ -227,7 +227,8 @@ pub enum Mark {
 /// Where and when a datagram came.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Arrived {
-    /// The path that the ID of ours was given for, which is 0 if there is only one.
+    /// The path that the ID of ours was given for, which is 0 if there is only one. A datagram with no ID of ours that ends in a token of
+    /// [`Event::ResetToken`] may be a stateless reset, and comes with the path of that token. It ends nothing on any other.
     pub path: u32,
     pub remote: Address,
     /// The address of ours that it came to, if that is known.
@@ -265,7 +266,8 @@ pub enum Event {
     NeedIds(u32, u32),
     /// The peer retired this one of a path, so route no more to it.
     Retired(u32, u64),
-    /// End the connection if this token comes from this address. It takes the place of the path's last one.
+    /// End the connection if this token comes from this address, by handing it the datagram with this path. It takes the place of the path's
+    /// last one.
     ResetToken(u32, Address, [u8; 16]),
     /// The path was abandoned, so its token ends nothing any more. Its IDs stay.
     ForgetToken(u32),

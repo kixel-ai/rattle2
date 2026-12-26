@@ -3,7 +3,7 @@
 use kio::clock::Instant;
 use kongest::Controller;
 use kuic_base::varint::VarInt;
-use kuic_fields::Side;
+use kuic_fields::{PathId, Side};
 use kuic_frame::{Code, Crypto, NewConnectionId, TransportError};
 use kuic_frames_out::Tokens;
 use kuic_handshake::{Asked, Peer, Session, expected, is_same, refuses_version, retry};
@@ -148,7 +148,15 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
-        if self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency) {
+        if self.core.is_confirmed() {
+            return;
+        }
+        // Only path 0 ran the handshake, but the frame may come on any.
+        let at = self.core.route().id;
+        self.go(PathId(0));
+        let is_new = self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency);
+        self.go(at);
+        if is_new {
             self.names.token = Vec::new();
             self.session.confirmed();
             if let Some(many) = self.many.as_deref_mut() {

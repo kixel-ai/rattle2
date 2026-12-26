@@ -25,7 +25,7 @@ fn checkout() -> (TempDir, PathBuf) {
     for (path, text) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
         ),
         ("Cargo.lock", lock),
         ("snek.toml", &snek),
@@ -592,6 +592,14 @@ fn profile_keys_only_include_relevant_packages() {
         changed,
         "an external dependency package profile"
     );
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.\"https://github.com/rust-lang/crates.io-index#serde@0.0.0\"]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a URL package profile");
     let changed = keys.of("app");
     fs::write(
         root.join("Cargo.toml"),

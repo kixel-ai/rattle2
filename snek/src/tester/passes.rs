@@ -181,6 +181,7 @@ impl Passes {
             .iter()
             .filter(|(name, _)| {
                 *name == "*"
+                    || name.contains("://")
                     || packages.contains(name.as_str())
                     || packages.iter().any(|package| {
                         name.strip_prefix(package)

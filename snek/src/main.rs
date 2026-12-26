@@ -25,6 +25,7 @@ mod elsewhere;
 mod external;
 #[cfg(feature = "ffi")]
 mod ffi;
+mod http;
 mod image;
 #[cfg(feature = "wasmgc")]
 mod js;
@@ -260,6 +261,9 @@ enum Task {
         /// Only fail if a release lacks some
         #[arg(long)]
         check: bool,
+        /// Copy all committed MIR, line maps and the pinned stdlib from GitHub Releases to mir_url
+        #[arg(long, conflicts_with_all = ["check", "crates"])]
+        backfill: bool,
     },
     /// Find where each statement of a program is written, for `snek c --debug`, and write the hash of that to its lines.sha256. This proves nothing
     ///
@@ -1287,7 +1291,7 @@ fn fetch(words: &[String]) -> Result<()> {
         stale.is_empty(),
         "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `snek prove --write {stale}` proves them, and `snek upload {stale}` uploads it{endings}"
     );
-    let releases = Releases::of(&manifest.root().repository);
+    let releases = Releases::of(manifest.root());
     for kind in mir::Kind::ALL {
         let named = committed(&repo, &manifest, &folders, kind)?;
         let fetched = releases.fetch(&named, &Mirs::new(&cache()?, kind))?;
@@ -1302,20 +1306,28 @@ fn fetch(words: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
-    if is_check {
+fn upload(words: &[String], is_check: bool, backfill: bool) -> Result<ExitCode> {
+    if is_check || backfill {
         let repo = Repo::find()?;
         let manifest = repo.manifest()?;
-        let releases = Releases::of(&manifest.root().repository);
+        let releases = Releases::of(manifest.root());
         let folders = kept(&manifest, words)?;
         for kind in mir::Kind::ALL {
             let named = committed(&repo, &manifest, &folders, kind)?;
+            if backfill {
+                let copied = releases.backfill(&named, kind)?;
+                println!("copied the {} of {} programs", kind.shown(), copied.len());
+                continue;
+            }
             releases.check(&named, kind)?;
             println!(
                 "the releases have the {} of all {}",
                 kind.shown(),
                 named.len()
             );
+        }
+        if backfill {
+            toolchain::backfill(&Repo::pins(manifest.root(), &caches()?)?)?;
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -1334,7 +1346,7 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
 
 /// Uploads what Git has the hashes of for these programs, which a run here just proved.
 fn release(host: &Host, folders: &[String]) -> Result<()> {
-    let releases = Releases::of(&host.manifest.root().repository);
+    let releases = Releases::of(host.manifest.root());
     for (kind, mirs) in [
         (mir::Kind::Mir, &host.mirs),
         (mir::Kind::Lines, &host.lines),
@@ -1494,7 +1506,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Cache(command) => cmd::cache::run(command, limits),
         Task::Explain { chosen, target } => cmd::explain::run(chosen, target),
         Task::Fetch { crates } => cmd::fetch::run(crates),
-        Task::Upload { crates, check } => cmd::upload::run(crates, check),
+        Task::Upload {
+            crates,
+            check,
+            backfill,
+        } => cmd::upload::run(crates, check, backfill),
         Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
         Task::Inspect(cmd::inspect::Inspect::Mir { program, functions }) => {
             cmd::inspect::mir(program, functions)

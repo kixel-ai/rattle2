@@ -124,7 +124,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
-| [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
+| [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. C, C++ and Go use it | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`h264_mc_spike` and `h264_cabac_spike`](#an-h264-decoders-kernels), H.264's motion compensation with `Simd` and its CABAC engine, never panic or go out of bounds. The first gives what the standard's equations say, and a decision of the second gives the bin, context and range of its tables | **Proven** by Rattle, about their MIR, [as below](#an-h264-decoders-kernels). Which `codIOffset` follows a decision, and the values of `bypass` and `exp_golomb`, are only **tested** |
@@ -2420,7 +2420,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 **What C has to see to itself**, as nothing checks it:
 
 - Each handle is freed once, also one whose value moved out, which stays as an empty shell. No thread uses a handle while another frees it, and no `T_ref` that `T_as_ref` made is used after that. A second free, and a use after one, are only seen with AddressSanitizer.
-- A handle is freed only after each `slab_hold` of what it lent was released. Freed earlier, its memory is never given back, which is safe, and a leak. Go sees to that itself.
+- Each `slab_hold` is released. A handle may be freed during one: nothing new may use its value then, and whatever ends the last use drops it, on its thread: a `slab_release`, a call through a borrow, or the free itself if both happen at once.
 - `ptr` and `len` of a borrowed text or list are read before anything changes what lent it. If another thread may do that, `slab_hold` keeps the borrow until `slab_release`, and such a call fails meanwhile. A hold allocates one small block.
 - What `view` borrows stays as it is for as long as anything borrows from it.
 
@@ -2652,11 +2652,11 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
-[`rattle-ir`](rattle-ir/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
+[`rattle-lower`](rattle-lower/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
 
-**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, and a check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
+**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
-This is **tested**, and not proven. [Its tests](rattle-ir/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+This is **tested**, and not proven. [Its tests](rattle-lower/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
 ## Routes
 
@@ -3867,7 +3867,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 - **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
 - **Rattle's `Vec`, `String`, `Box`, `Rc`, `Arc`, `BTreeMap` and `BTreeSet` are translated too,** as `mir2rs` does it, so their proofs count here as well. By hand are only:
   - the heap below them, and one function that skips ahead in ASCII text, which answers that it skipped nothing.
-  - [twelve functions of MIR](rattle-ir/src/typed/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
+  - [twelve functions of MIR](rattle-typed/src/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
 - **An atomic is a plain slot,** since a module has one thread. Whatever waits for another thread is refused.
 - **A vector is an array of its lanes, and an operator a loop over them.** That is 10 to 20 times slower than a loop over the bytes, so nothing is won by it here. Up to 16 lanes are an array literal, which is 1.5 times as fast as a typed array in V8 and half as fast in Bun. More are a typed array.
 - **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,490 by that.
@@ -3988,7 +3988,7 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 ## Straight to WebAssembly GC
 
-[`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-ir/src/typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
+[`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
 **Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
 
@@ -4121,7 +4121,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 - **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
 - **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
 
-`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. It makes a library for [each other target](#every-platform) too and looks at the file, but only `just platforms` runs those. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), [`rattle-lower`](rattle-lower), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. It makes a library for [each other target](#every-platform) too and looks at the file, but only `just platforms` runs those. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
 
 | | How we know |
 |---|---|
@@ -4131,7 +4131,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
 | An atomic on a raw pointer changes its address by bytes | **Tested**, on [48 answers](mir2llvm/tests/pointers.txt) of Rattle's interpreter for [MIR that we wrote](mir2llvm/tests/pointers.mir), as no source gives such MIR. `mir2llvm-tv` has no rule for it |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
-| `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
+| `mirtext`, `rattle-ir`, `rattle-lower`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
 
@@ -4139,7 +4139,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 
 ### Each function against its MIR
 
-[`mir2llvm-tv`](mir2llvm-tv) reads the MIR and the IR that `mir2llvm` wrote for it, with all facts on and before `opt`, and shows for each function that whatever MIR defines, LLVM does the same: for all inputs and any number of rounds of a loop, and not only for the calls that a test makes. `just ci` runs it when `mir2llvm`, `rattle-ir` or the MIR of one of these crates changes, in 5 seconds after its build.
+[`mir2llvm-tv`](mir2llvm-tv) reads the MIR and the IR that `mir2llvm` wrote for it, with all facts on and before `opt`, and shows for each function that whatever MIR defines, LLVM does the same: for all inputs and any number of rounds of a loop, and not only for the calls that a test makes. `just ci` runs it when `mir2llvm`, `rattle-ir`, `rattle-lower` or the MIR of one of these crates changes, in 5 seconds after its build.
 
 | | How we know |
 |---|---|
@@ -4506,6 +4506,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 - **`handles`** lets a `Box`, a `&`, a `&mut` and a `&mut MaybeUninit` of a type cross, each as an address.
 - **`pointers`** lets the type itself cross as the address in it. C passes the same for a `&` of it, which the callee writes to its own stack. An `Option` of it is null for C if there is none, and so is a `Result` whose error has no bytes. Both need an address inside that Rattle knows is never null, so not a raw pointer. `mir2llvm` refuses a type that isn't a struct with one address in it, and any slice or array of a type of either list, as C couldn't index it.
 - **A handle is one allocation**: a value and all that says who may use it are in [one block](rattle/ffi_runtime/src/block.rt), which never moves. Whatever keeps the value after C freed the handle, such as a reader, is one more owner of the block. Owners are counted under the lock of the node, up to 2⁶⁴ − 1, after which the block is never freed.
+- **C may free a handle during a use**, such as a hold. The node counts the uses already, so a hold isn't an owner. [`ffi_free`](rattle/ffi_free) leaves the handle with the node, as a [`dyn`](rattle/ffi_parked/src/lib.rt) that hides its type, and whatever ends the last use frees it. Only that allocates, one small block. The value's drop must never panic, which each binding proves of its own types. If one may, the binding has no proof.
 
 - **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
 - **Each answer is that of [a small machine](rattle/ffi_runtime/specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
@@ -4524,7 +4525,8 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 | What the value is after C wrote there | **Not proven**: a contract only says that it is a value of its type |
 | A handle is one allocation | **Tested** by counting them, with AddressSanitizer |
 | A value is dropped once, and a refused call keeps what it was to take | Checked by the linear types of Rattle's compiler, and **tested** |
-| `free` drops the value unless a reader still has it | Only **tested**. The contract says nothing if `free` gives nothing back |
+| Nothing is parked at a node whose value nobody uses, so no freed handle is left behind there | **Proven**: [`IsLocked`](rattle/ffi_runtime/specs/Nodes.antt), an invariant of the node |
+| A free during a use parks the handle, the last use to end drops its value, and `free` drops the value unless a reader or a hold still has it | Only **tested**, with LeakSanitizer, also where a `free` and a release race. The contract says nothing if `free` gives nothing back |
 | C gets the right status and value from moves, closes, borrows, holds, loans, views and 4 threads | **Tested** at `-O0` with AddressSanitizer, and at `-O3` |
 | A call ends, and a node of the pool is empty | **Not proven**. The second is looked at when it runs |
 
@@ -5382,7 +5384,7 @@ path = "rattle/rbsp"
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
 
-**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
+**[`rattle_lower::mono`](rattle-lower/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-lower/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-lower/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
 
 ### The package of a crate
 

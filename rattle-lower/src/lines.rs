@@ -2,7 +2,7 @@
 //!
 //! No proof covers any of it. What isn't known isn't there, and a reader says so in place of a guess.
 
-use crate::proof::{hash_of, is_hash, read};
+use rattle_ir::proof::{hash_of, is_hash, read};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
@@ -14,7 +14,7 @@ type Result<T> = std::result::Result<T, String>;
 pub const LINES: &str = "lines.sha256";
 
 /// What a program and the names in it were made of. Another proof or an edit of a comment changes them.
-const MADE_OF: [&str; 2] = [crate::proof::PACKAGE, "sources.sha256"];
+const MADE_OF: [&str; 2] = [rattle_ir::proof::PACKAGE, "sources.sha256"];
 
 /// Where one function is written.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub struct Written {
     pub line: Option<usize>,
     /// The parameters. There is none at all if they aren't known.
     pub parameters: Vec<Parameter>,
-    /// The line of each statement, as [`crate::marks::numbers`] counts them.
+    /// The line of each statement, as [`rattle_ir::marks::numbers`] counts them.
     pub statements: Vec<Option<usize>>,
 }
 
@@ -135,7 +135,7 @@ impl Lines {
     /// Reads the lines of the program in this folder from the store on this host. They are refused if they are of another proof or of
     /// other sources than the MIR there.
     pub fn read(folder: &Path) -> Result<Lines> {
-        Lines::read_from(&crate::proof::store()?, folder)
+        Lines::read_from(&rattle_ir::proof::store()?, folder)
     }
 
     /// The same from another store.
@@ -244,7 +244,7 @@ pub fn committed(folder: &Path) -> Result<String> {
 
 /// The hashes that the folder has of what the lines are of.
 fn made_of(folder: &Path) -> Result<String> {
-    let hashes = read(&folder.join(crate::proof::HASH))?;
+    let hashes = read(&folder.join(rattle_ir::proof::HASH))?;
     let mut text = String::new();
     for name in MADE_OF {
         let mut all = hashes.lines();

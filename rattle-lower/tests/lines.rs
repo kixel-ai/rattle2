@@ -1,6 +1,6 @@
 //! Where each statement is written, by what `rattle/lines` wrote, and the store that keeps it.
 
-use rattle_ir::lines::{LINES, Lines, Parameter, Written, hash_file};
+use rattle_lower::lines::{LINES, Lines, Parameter, Written, hash_file};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;

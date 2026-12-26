@@ -9,12 +9,12 @@ use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
-use rattle_ir::mono::{MonoSignature, Scope};
 use rattle_ir::syntax::*;
-use rattle_ir::typed::facts::{ADDRESS, Facts, Sum};
-use rattle_ir::typed::flow::Flow;
-use rattle_ir::typed::vars::{Target, Var};
 use rattle_ir::types::{Id, Result, Type, lookup};
+use rattle_lower::mono::{MonoSignature, Scope};
+use rattle_typed::facts::{ADDRESS, Facts, Sum};
+use rattle_typed::flow::Flow;
+use rattle_typed::vars::{Target, Var};
 use std::collections::HashMap;
 use std::rc::Rc;
 

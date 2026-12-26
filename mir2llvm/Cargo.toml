@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 rattle-ir = { workspace = true }
+rattle-lower = { workspace = true }
 
 [dev-dependencies]
 rattle-fixtures = { workspace = true }

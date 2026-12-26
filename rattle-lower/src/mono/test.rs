@@ -1,9 +1,9 @@
 //! What of a program is lowered, and what each call, constant and table there leads to.
 
 use super::*;
-use crate::parse::parse;
-use crate::syntax::Rvalue;
-use crate::types::{Type, Types};
+use rattle_ir::parse::parse;
+use rattle_ir::syntax::Rvalue;
+use rattle_ir::types::{Type, Types};
 
 /// Lowers the program from `c::f` on, and gives that function's unit to `test`.
 fn lowered(mir: &str, request: Request, test: impl FnOnce(&LoweredUnit, MonoFuncId)) {
@@ -23,7 +23,7 @@ fn lowered(mir: &str, request: Request, test: impl FnOnce(&LoweredUnit, MonoFunc
 fn calls(unit: &LoweredUnit, id: MonoFuncId) -> Vec<Result<CallTarget>> {
     let own = &unit.program[id];
     let mut all = Vec::new();
-    crate::marks::walk(own.source.body.as_ref().expect("a body"), &mut |it| {
+    rattle_ir::marks::walk(own.source.body.as_ref().expect("a body"), &mut |it| {
         if let Statement::Call(_, callee, _)
         | Statement::Assign(_, Rvalue::FunctionPointer(callee)) = it
         {
@@ -250,12 +250,12 @@ fn types_that_backends_ask_for() {
         let fields = types.variants(pair).expect("its fields");
         assert_eq!(fields, [[types.known.u8, types.known.u32]]);
         for (ty, size) in [(array, 16), (pair, 8), (types.known.usize, 8)] {
-            let layout = unit.layouts.get(ty, crate::layout::Width::Bits64);
+            let layout = unit.layouts.get(ty, rattle_ir::layout::Width::Bits64);
             assert_eq!(layout.expect("a layout").size, size);
         }
         let narrow = unit
             .layouts
-            .get(types.known.usize, crate::layout::Width::Bits32);
+            .get(types.known.usize, rattle_ir::layout::Width::Bits32);
         assert_eq!(narrow.expect("a layout").size, 4);
         let error = find(Type::Array(types.known.bool, 3)).expect_err("nothing has it");
         assert_eq!(error, "the program has no type [bool; 3]");

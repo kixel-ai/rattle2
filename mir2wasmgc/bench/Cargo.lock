@@ -7,7 +7,14 @@ name = "bench"
 version = "0.0.0"
 dependencies = [
  "moq_auth",
+ "moq_json",
+ "moq_msf",
+ "moq_mux_core",
+ "moq_route",
+ "moq_track",
  "moq_wire",
+ "qmux",
+ "slab",
 ]
 
 [[package]]
@@ -119,6 +126,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_json"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_msf"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_route"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_track"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
@@ -132,6 +174,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qmux"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -220,6 +269,13 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "slab"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

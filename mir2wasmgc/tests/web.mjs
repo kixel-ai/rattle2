@@ -2,13 +2,14 @@
 // results have names, when to copy a Copy value, and how to spell a value in JSON.
 import { Values, bytesOf, hexOf, isHidden, isOption, replay } from "./replay.mjs";
 
-class Web extends Values {
+export class Web extends Values {
 	constructor(api, description) {
 		super(api, description);
 		this.copy = new Set(description.copy);
 		// Exercise the typed method for each recorded call, including methods
 		// whose owner has a qualified name in a joined package.
 		this.calls = new Map();
+		this.functions = new Map(description.functions.map((fn) => [fn.export.split("::")[0] + "." + fn.call, fn]));
 		const visit = (entries, parent) => {
 			for (const [name, entry] of Object.entries(entries)) {
 				if (!Array.isArray(entry)) visit(entry, parent[name]);
@@ -25,6 +26,14 @@ class Web extends Values {
 			for (const v of t.enum ?? (t.struct ? [t.struct] : [])) this.build.set(v.make, { of, tag: v.name });
 		});
 		this.next = 16384;
+	}
+
+	// Generated differential cases use the same JSON convention as recordings.
+	invoke(crate, call, args, wanted) {
+		const fn = this.functions.get(crate + "." + call);
+		this.next = 16384;
+		const given = args.map((arg, i) => this.argument(fn.parameters[i], arg).given[0]);
+		return this.show(fn.result, this.call(fn.export, ...given), wanted);
 	}
 
 	script(fn, bytes) {

@@ -1,0 +1,1289 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What makes a value of an object, and an object of a value.
+
+use crate::classes;
+use cpython_values::error::unexpected;
+use cpython_values::number::*;
+use cpython_glue::Cell;
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
+use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
+use cpython_glue::protocols::{chosen, member};
+use cpython_glue::view::Exporter;
+use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised};
+use ffi_runtime::call::{self, Taken, Text};
+use ffi_runtime::cross::{Borrow, Loan, Nearby, Packed, Writing};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+use boundary_pyraw::*;
+
+/// What nothing has an instance for any more.
+pub fn end(python: Python<'_>, it: Value) {
+    match it {
+        Value::Exporter_(it) => it.end(python),
+        Value::Column(_) => {}
+        Value::Acked(_) => {}
+        Value::Address(_) => {}
+        Value::Stamp(_) => {}
+        Value::Weight(_) => {}
+        Value::Sample(_) => {}
+        Value::Scale(_) => {}
+        Value::Wide(_) => {}
+        Value::Code(_) => {}
+        Value::Signal(_) => {}
+        Value::Only(_) => {}
+        Value::NoCode(_) => {}
+        Value::Journal(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::JournalRef(it) => it.end(python),
+        Value::Route(it) => ffi_free::free(it),
+        Value::RouteRef(it) => it.end(python),
+        Value::Event(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::EventRef(it) => it.end(python),
+        Value::Counter(it) => cpython::detached(python, move || ffi_free::free_alone(it)),
+        Value::Reader(it) => it.end(python),
+        Value::Vault(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::VaultRef(it) => it.end(python),
+        Value::Bag(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::BagRef(it) => it.end(python),
+        Value::Slip(it) => it.end(python),
+        Value::Shelf(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::ShelfRef(it) => it.end(python),
+        Value::Kind(it) => ffi_free::free(it),
+        Value::KindRef(it) => it.end(python),
+        Value::Message(it) => ffi_free::free(it),
+        Value::MessageRef(it) => it.end(python),
+        Value::Noisy(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::NoisyRef(it) => it.end(python),
+        Value::Vec_tuple_u16_bool(it) => ffi_free::free(it),
+        Value::Vec_tuple_u16_boolRef(it) => it.end(python),
+        Value::Bytes(it) => ffi_free::free(it),
+        Value::BytesRef(it) => it.end(python),
+        Value::BytesMut(it) => it.end(python),
+        Value::String(it) => ffi_free::free(it),
+        Value::StringRef(it) => it.end(python),
+        Value::Vec_u32(it) => ffi_free::free(it),
+        Value::Vec_u32Ref(it) => it.end(python),
+        Value::Vec_Sample(it) => ffi_free::free(it),
+        Value::Vec_SampleRef(it) => it.end(python),
+        Value::Vec_Acked(it) => ffi_free::free(it),
+        Value::Vec_AckedRef(it) => it.end(python),
+        Value::Vec_Stamp(it) => ffi_free::free(it),
+        Value::Vec_StampRef(it) => it.end(python),
+        Value::Vec_Shelf(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::Vec_ShelfRef(it) => it.end(python),
+        Value::Vec_String(it) => ffi_free::free(it),
+        Value::Vec_StringRef(it) => it.end(python),
+        Value::Vec_Wide(it) => ffi_free::free(it),
+        Value::Vec_WideRef(it) => it.end(python),
+    }
+}
+
+/// A new instance.
+pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
+    let class = match class.get(python) {
+        Ok(it) => it,
+        Err(raised) => {
+            end(python, it);
+            return Err(raised);
+        }
+    };
+    let [mut slot] = std::slot::empty_array();
+    slot.put(it);
+    match store(python, class, &mut slot, size_of::<Value>()) {
+        Ok(object) => Ok(object),
+        Err(raised) => {
+            end(python, slot.take());
+            Err(raised)
+        }
+    }
+}
+
+/// What has to stay for a borrow of this instance: of one that borrows itself, what lent it.
+pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
+    match value(object) {
+        Some(Value::JournalRef(it)) => again(python, it.lender()),
+        Some(Value::RouteRef(it)) => again(python, it.lender()),
+        Some(Value::EventRef(it)) => again(python, it.lender()),
+        Some(Value::VaultRef(it)) => again(python, it.lender()),
+        Some(Value::BagRef(it)) => again(python, it.lender()),
+        Some(Value::ShelfRef(it)) => again(python, it.lender()),
+        Some(Value::KindRef(it)) => again(python, it.lender()),
+        Some(Value::MessageRef(it)) => again(python, it.lender()),
+        Some(Value::NoisyRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_tuple_u16_boolRef(it)) => again(python, it.lender()),
+        Some(Value::BytesRef(it)) => again(python, it.lender()),
+        Some(Value::BytesMut(it)) => again(python, it.lender()),
+        Some(Value::StringRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_u32Ref(it)) => again(python, it.lender()),
+        Some(Value::Vec_SampleRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_AckedRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_StampRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_ShelfRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_StringRef(it)) => again(python, it.lender()),
+        Some(Value::Vec_WideRef(it)) => again(python, it.lender()),
+        _ => Some(Py_NewRef(python, object)),
+    }
+}
+
+/// Whether this shows memory of ours to which nobody can write through it.
+pub fn is_frozen(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Exporter_(it)) => it.is_frozen(),
+        _ => false,
+    }
+}
+
+/// A `memoryview` of what this shows.
+pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
+}
+
+pub fn give_Refused(python: Python<'_>, value: boundary::crossing::Refused) -> Result<Owned, Raised> {
+    member(python, &classes::Refused_members, match value { boundary::crossing::Refused::Short => 0, boundary::crossing::Refused::Unknown => 1, })
+}
+
+pub fn take_Refused(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::crossing::Refused, Raised> {
+    match chosen(python, object, &classes::Refused, "Refused", at)? {
+        3 => Ok(boundary::crossing::Refused::Short), 7 => Ok(boundary::crossing::Refused::Unknown), 
+        _ => Err(unexpected(python, at, "Refused", object)),
+    }
+}
+
+pub fn give_Fault(python: Python<'_>, value: parcel::Fault) -> Result<Owned, Raised> {
+    member(python, &classes::Fault_members, match value { parcel::Fault::Unpaid => 0, parcel::Fault::Heavy => 1, })
+}
+
+pub fn take_Fault(python: Python<'_>, object: &Object, at: &str) -> Result<parcel::Fault, Raised> {
+    match chosen(python, object, &classes::Fault, "Fault", at)? {
+        2 => Ok(parcel::Fault::Unpaid), 5 => Ok(parcel::Fault::Heavy), 
+        _ => Err(unexpected(python, at, "Fault", object)),
+    }
+}
+
+pub fn is_Column(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Column(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Column(python: Python<'_>, value: boundary::Column) -> Result<Owned, Raised> {
+    made(python, &classes::Column, Value::Column(value))
+}
+
+pub fn take_Column(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::Column, Raised> {
+    match value(object) {
+        Some(Value::Column(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Column", object)),
+    }
+}
+
+pub fn is_Acked(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Acked(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Acked(python: Python<'_>, value: boundary::crossing::Acked) -> Result<Owned, Raised> {
+    made(python, &classes::Acked, Value::Acked(value))
+}
+
+pub fn take_Acked(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::crossing::Acked, Raised> {
+    match value(object) {
+        Some(Value::Acked(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Acked", object)),
+    }
+}
+
+pub fn is_Address(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Address(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Address(python: Python<'_>, value: boundary::owned::Address) -> Result<Owned, Raised> {
+    made(python, &classes::Address, Value::Address(value))
+}
+
+pub fn take_Address(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::owned::Address, Raised> {
+    match value(object) {
+        Some(Value::Address(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Address", object)),
+    }
+}
+
+pub fn is_Stamp(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Stamp(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Stamp(python: Python<'_>, value: parcel::Stamp) -> Result<Owned, Raised> {
+    made(python, &classes::Stamp, Value::Stamp(value))
+}
+
+pub fn take_Stamp(python: Python<'_>, object: &Object, at: &str) -> Result<parcel::Stamp, Raised> {
+    match value(object) {
+        Some(Value::Stamp(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Stamp", object)),
+    }
+}
+
+pub fn is_Weight(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Weight(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Weight(python: Python<'_>, value: parcel::Weight) -> Result<Owned, Raised> {
+    made(python, &classes::Weight, Value::Weight(value))
+}
+
+pub fn take_Weight(python: Python<'_>, object: &Object, at: &str) -> Result<parcel::Weight, Raised> {
+    match value(object) {
+        Some(Value::Weight(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Weight", object)),
+    }
+}
+
+pub fn is_Sample(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Sample(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Sample(python: Python<'_>, value: boundary::values::Sample) -> Result<Owned, Raised> {
+    made(python, &classes::Sample, Value::Sample(value))
+}
+
+pub fn take_Sample(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::values::Sample, Raised> {
+    match value(object) {
+        Some(Value::Sample(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Sample", object)),
+    }
+}
+
+pub fn is_Scale(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Scale(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Scale(python: Python<'_>, value: boundary::values::Scale) -> Result<Owned, Raised> {
+    made(python, &classes::Scale, Value::Scale(value))
+}
+
+pub fn take_Scale(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::values::Scale, Raised> {
+    match value(object) {
+        Some(Value::Scale(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Scale", object)),
+    }
+}
+
+pub fn is_Wide(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Wide(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Wide(python: Python<'_>, value: boundary::values::Wide) -> Result<Owned, Raised> {
+    made(python, &classes::Wide, Value::Wide(value))
+}
+
+pub fn take_Wide(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::values::Wide, Raised> {
+    match value(object) {
+        Some(Value::Wide(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Wide", object)),
+    }
+}
+
+pub fn is_Code(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Code(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Code(python: Python<'_>, value: boundary::values::Code) -> Result<Owned, Raised> {
+    made(python, &classes::Code, Value::Code(value))
+}
+
+pub fn take_Code(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::values::Code, Raised> {
+    match value(object) {
+        Some(Value::Code(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Code", object)),
+    }
+}
+
+pub fn is_Signal(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Signal(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Signal(python: Python<'_>, value: boundary::crossing::Signal) -> Result<Owned, Raised> {
+    made(python, &classes::Signal, Value::Signal(value))
+}
+
+pub fn take_Signal(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::crossing::Signal, Raised> {
+    match value(object) {
+        Some(Value::Signal(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Signal", object)),
+    }
+}
+
+pub fn is_Only(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Only(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Only(python: Python<'_>, value: boundary::crossing::Only) -> Result<Owned, Raised> {
+    made(python, &classes::Only, Value::Only(value))
+}
+
+pub fn take_Only(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::crossing::Only, Raised> {
+    match value(object) {
+        Some(Value::Only(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Only", object)),
+    }
+}
+
+pub fn is_NoCode(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::NoCode(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_NoCode(python: Python<'_>, value: boundary::values::NoCode) -> Result<Owned, Raised> {
+    made(python, &classes::NoCode, Value::NoCode(value))
+}
+
+pub fn take_NoCode(python: Python<'_>, object: &Object, at: &str) -> Result<boundary::values::NoCode, Raised> {
+    match value(object) {
+        Some(Value::NoCode(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "NoCode", object)),
+    }
+}
+
+pub fn own_Journal<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::owned::Journal>, Raised> {
+    match value(object) {
+        Some(Value::Journal(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Journal", object)),
+    }
+}
+
+pub fn taken_Journal<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::owned::Journal>, Raised> {
+    take(python, what, own_Journal(python, object, at)?)
+}
+
+pub fn give_Journal(python: Python<'_>, value: boundary::owned::Journal) -> Result<Owned, Raised> {
+    made(python, &classes::Journal, Value::Journal(call::handle(value)))
+}
+
+pub fn is_Journal(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Journal(..)) => true,
+        Some(Value::JournalRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Journal(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::owned::Journal>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Journal(it)) => call::share(it),
+        Some(Value::JournalRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Journal or JournalRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_JournalRef(python: Python<'_>, borrow: Packed<boundary::owned::Journal>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::JournalRef, Value::JournalRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Route<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::aliases::Route>, Raised> {
+    match value(object) {
+        Some(Value::Route(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Route", object)),
+    }
+}
+
+pub fn taken_Route<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::aliases::Route>, Raised> {
+    take(python, what, own_Route(python, object, at)?)
+}
+
+pub fn give_Route(python: Python<'_>, value: boundary::aliases::Route) -> Result<Owned, Raised> {
+    made(python, &classes::Route, Value::Route(call::handle(value)))
+}
+
+pub fn is_Route(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Route(..)) => true,
+        Some(Value::RouteRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Route(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::aliases::Route>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Route(it)) => call::share(it),
+        Some(Value::RouteRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Route or RouteRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_RouteRef(python: Python<'_>, borrow: Packed<boundary::aliases::Route>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::RouteRef, Value::RouteRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Event<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::crossing::Event>, Raised> {
+    match value(object) {
+        Some(Value::Event(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Event", object)),
+    }
+}
+
+pub fn taken_Event<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::crossing::Event>, Raised> {
+    take(python, what, own_Event(python, object, at)?)
+}
+
+pub fn give_Event(python: Python<'_>, value: boundary::crossing::Event) -> Result<Owned, Raised> {
+    made(python, &classes::Event, Value::Event(call::handle(value)))
+}
+
+pub fn is_Event(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Event(..)) => true,
+        Some(Value::EventRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Event(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::crossing::Event>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Event(it)) => call::share(it),
+        Some(Value::EventRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Event or EventRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_EventRef(python: Python<'_>, borrow: Packed<boundary::crossing::Event>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::EventRef, Value::EventRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Counter<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<Exclusive<boundary::owned::Counter>>, Raised> {
+    match value(object) {
+        Some(Value::Counter(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Counter", object)),
+    }
+}
+
+pub fn taken_Counter<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, Exclusive<boundary::owned::Counter>>, Raised> {
+    take(python, what, own_Counter(python, object, at)?)
+}
+
+pub fn give_Counter(python: Python<'_>, value: boundary::owned::Counter) -> Result<Owned, Raised> {
+    made(python, &classes::Counter, Value::Counter(call::handle(Exclusive::new(value))))
+}
+
+pub fn is_Counter(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Counter(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn is_Reader(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Reader(..)) => true,
+        _ => false,
+    }
+}
+
+/// The value of its parts.
+pub fn join_Reader<'a>(rest: Reader_rest, items: &'a [u8]) -> boundary::owned::Reader<'a> {
+    match rest {
+        Reader_rest {} => boundary::owned::Reader::from_parts(items),
+    }
+}
+
+/// The parts of a value.
+pub fn split_Reader<'a>(value: boundary::owned::Reader<'a>) -> (Reader_rest, &'a [u8]) {
+    match value {
+        whole => (Reader_rest {}, boundary::owned::Reader::into_parts(whole)),
+    }
+}
+
+pub fn own_Reader<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Kept<u8, Reader_rest>, Raised> {
+    match value(object) {
+        Some(Value::Reader(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Reader", object)),
+    }
+}
+
+pub fn read_Reader<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, u8, Reader_rest>, Raised> {
+    checked(python, what, own_Reader(python, object, at)?.share())
+}
+
+pub fn taken_Reader<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Reader_rest>, Raised> {
+    checked(python, what, own_Reader(python, object, at)?.take())
+}
+
+pub fn give_Reader(python: Python<'_>, parts: Parts<u8, Reader_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Reader, Value::Reader(Kept::new(parts, lender)))
+}
+
+pub fn own_Vault<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::owned::Vault>, Raised> {
+    match value(object) {
+        Some(Value::Vault(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vault", object)),
+    }
+}
+
+pub fn taken_Vault<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::owned::Vault>, Raised> {
+    take(python, what, own_Vault(python, object, at)?)
+}
+
+pub fn give_Vault(python: Python<'_>, value: boundary::owned::Vault) -> Result<Owned, Raised> {
+    made(python, &classes::Vault, Value::Vault(call::handle(value)))
+}
+
+pub fn is_Vault(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vault(..)) => true,
+        Some(Value::VaultRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vault(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::owned::Vault>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vault(it)) => call::share(it),
+        Some(Value::VaultRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Vault or VaultRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_VaultRef(python: Python<'_>, borrow: Packed<boundary::owned::Vault>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::VaultRef, Value::VaultRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Bag<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<parcel::Bag>, Raised> {
+    match value(object) {
+        Some(Value::Bag(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Bag", object)),
+    }
+}
+
+pub fn taken_Bag<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, parcel::Bag>, Raised> {
+    take(python, what, own_Bag(python, object, at)?)
+}
+
+pub fn give_Bag(python: Python<'_>, value: parcel::Bag) -> Result<Owned, Raised> {
+    made(python, &classes::Bag, Value::Bag(call::handle(value)))
+}
+
+pub fn is_Bag(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Bag(..)) => true,
+        Some(Value::BagRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Bag(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<parcel::Bag>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Bag(it)) => call::share(it),
+        Some(Value::BagRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Bag or BagRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_BagRef(python: Python<'_>, borrow: Packed<parcel::Bag>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BagRef, Value::BagRef(Lent::new(borrow, lender)))
+}
+
+pub fn is_Slip(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Slip(..)) => true,
+        _ => false,
+    }
+}
+
+/// The value of its parts.
+pub fn join_Slip<'a>(rest: Slip_rest, items: &'a [u8]) -> parcel::Slip<'a> {
+    match rest {
+        Slip_rest::Blank => parcel::Slip::Blank,
+        Slip_rest::Written { stamp: f_stamp } => parcel::Slip::Written { stamp: f_stamp, to: items },
+    }
+}
+
+/// The parts of a value.
+pub fn split_Slip<'a>(value: parcel::Slip<'a>) -> (Slip_rest, &'a [u8]) {
+    match value {
+        parcel::Slip::Blank => (Slip_rest::Blank, &[]),
+        parcel::Slip::Written { stamp: f_stamp, to: items } => (Slip_rest::Written { stamp: f_stamp }, items),
+    }
+}
+
+pub fn own_Slip<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Kept<u8, Slip_rest>, Raised> {
+    match value(object) {
+        Some(Value::Slip(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Slip", object)),
+    }
+}
+
+pub fn read_Slip<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Sharing<'a, u8, Slip_rest>, Raised> {
+    checked(python, what, own_Slip(python, object, at)?.share())
+}
+
+pub fn taken_Slip<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Keeping<'a, u8, Slip_rest>, Raised> {
+    checked(python, what, own_Slip(python, object, at)?.take())
+}
+
+pub fn give_Slip(python: Python<'_>, parts: Parts<u8, Slip_rest>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Slip, Value::Slip(Kept::new(parts, lender)))
+}
+
+pub fn own_Shelf<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::values::Shelf>, Raised> {
+    match value(object) {
+        Some(Value::Shelf(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Shelf", object)),
+    }
+}
+
+pub fn taken_Shelf<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::values::Shelf>, Raised> {
+    take(python, what, own_Shelf(python, object, at)?)
+}
+
+pub fn give_Shelf(python: Python<'_>, value: boundary::values::Shelf) -> Result<Owned, Raised> {
+    made(python, &classes::Shelf, Value::Shelf(call::handle(value)))
+}
+
+pub fn is_Shelf(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Shelf(..)) => true,
+        Some(Value::ShelfRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Shelf(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::values::Shelf>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Shelf(it)) => call::share(it),
+        Some(Value::ShelfRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Shelf or ShelfRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_ShelfRef(python: Python<'_>, borrow: Packed<boundary::values::Shelf>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::ShelfRef, Value::ShelfRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Kind<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::values::Kind>, Raised> {
+    match value(object) {
+        Some(Value::Kind(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Kind", object)),
+    }
+}
+
+pub fn taken_Kind<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::values::Kind>, Raised> {
+    take(python, what, own_Kind(python, object, at)?)
+}
+
+pub fn give_Kind(python: Python<'_>, value: boundary::values::Kind) -> Result<Owned, Raised> {
+    made(python, &classes::Kind, Value::Kind(call::handle(value)))
+}
+
+pub fn is_Kind(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Kind(..)) => true,
+        Some(Value::KindRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Kind(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::values::Kind>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Kind(it)) => call::share(it),
+        Some(Value::KindRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Kind or KindRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_KindRef(python: Python<'_>, borrow: Packed<boundary::values::Kind>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::KindRef, Value::KindRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Message<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::values::Message>, Raised> {
+    match value(object) {
+        Some(Value::Message(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Message", object)),
+    }
+}
+
+pub fn taken_Message<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::values::Message>, Raised> {
+    take(python, what, own_Message(python, object, at)?)
+}
+
+pub fn give_Message(python: Python<'_>, value: boundary::values::Message) -> Result<Owned, Raised> {
+    made(python, &classes::Message, Value::Message(call::handle(value)))
+}
+
+pub fn is_Message(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Message(..)) => true,
+        Some(Value::MessageRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Message(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::values::Message>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Message(it)) => call::share(it),
+        Some(Value::MessageRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Message or MessageRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_MessageRef(python: Python<'_>, borrow: Packed<boundary::values::Message>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::MessageRef, Value::MessageRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Noisy<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<boundary::values::Noisy>, Raised> {
+    match value(object) {
+        Some(Value::Noisy(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Noisy", object)),
+    }
+}
+
+pub fn taken_Noisy<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, boundary::values::Noisy>, Raised> {
+    take(python, what, own_Noisy(python, object, at)?)
+}
+
+pub fn give_Noisy(python: Python<'_>, value: boundary::values::Noisy) -> Result<Owned, Raised> {
+    made(python, &classes::Noisy, Value::Noisy(call::handle(value)))
+}
+
+pub fn is_Noisy(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Noisy(..)) => true,
+        Some(Value::NoisyRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Noisy(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<boundary::values::Noisy>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Noisy(it)) => call::share(it),
+        Some(Value::NoisyRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Noisy or NoisyRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_NoisyRef(python: Python<'_>, borrow: Packed<boundary::values::Noisy>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::NoisyRef, Value::NoisyRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_tuple_u16_bool<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<(u16, bool, )>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_tuple_u16_bool(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_tuple_u16_bool", object)),
+    }
+}
+
+pub fn taken_Vec_tuple_u16_bool<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<(u16, bool, )>>, Raised> {
+    take(python, what, own_Vec_tuple_u16_bool(python, object, at)?)
+}
+
+pub fn give_Vec_tuple_u16_bool(python: Python<'_>, value: std::vec::Vec<(u16, bool, )>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_tuple_u16_bool, Value::Vec_tuple_u16_bool(call::handle(value)))
+}
+
+pub fn is_Vec_tuple_u16_bool(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_tuple_u16_bool(..)) => true,
+        Some(Value::Vec_tuple_u16_boolRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_tuple_u16_bool(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<(u16, bool, )>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_tuple_u16_bool(it)) => Slice::whole(it),
+        Some(Value::Vec_tuple_u16_boolRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_tuple_u16_bool or Vec_tuple_u16_boolRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_tuple_u16_boolRef(python: Python<'_>, borrow: Borrow<(u16, bool, )>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_tuple_u16_boolRef, Value::Vec_tuple_u16_boolRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Bytes<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u8>>, Raised> {
+    match value(object) {
+        Some(Value::Bytes(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Bytes", object)),
+    }
+}
+
+pub fn taken_Bytes<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u8>>, Raised> {
+    take(python, what, own_Bytes(python, object, at)?)
+}
+
+pub fn give_Bytes(python: Python<'_>, value: std::vec::Vec<u8>) -> Result<Owned, Raised> {
+    made(python, &classes::Bytes, Value::Bytes(call::handle(value)))
+}
+
+pub fn is_Bytes(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Bytes(..)) => true,
+        Some(Value::BytesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u8>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Bytes(it)) => Slice::whole(it),
+        Some(Value::BytesRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Bytes or BytesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_BytesRef(python: Python<'_>, borrow: Borrow<u8>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesRef, Value::BytesRef(Lent::new(borrow, lender)))
+}
+
+pub fn is_BytesMut(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::BytesMut(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn write_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Writing, Raised> {
+    match value(object) {
+        Some(Value::BytesMut(it)) => checked(python, what, it.begin()),
+        _ => Err(unexpected(python, at, "BytesMut", object)),
+    }
+}
+
+pub fn give_BytesMut(python: Python<'_>, borrow: Loan, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesMut, Value::BytesMut(Lent::new(borrow, lender)))
+}
+
+pub fn own_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::string::String>, Raised> {
+    match value(object) {
+        Some(Value::String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "String", object)),
+    }
+}
+
+pub fn taken_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::string::String>, Raised> {
+    take(python, what, own_String(python, object, at)?)
+}
+
+pub fn give_String(python: Python<'_>, value: std::string::String) -> Result<Owned, Raised> {
+    made(python, &classes::String, Value::String(call::handle(value)))
+}
+
+pub fn is_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::String(..)) => true,
+        Some(Value::StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Str, Raised> {
+    let begun = match value(object) {
+        Some(Value::String(it)) => Str::whole(it),
+        Some(Value::StringRef(it)) => Str::part(it),
+        _ => return Err(unexpected(python, at, "String or StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_StringRef(python: Python<'_>, borrow: Text, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::StringRef, Value::StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_u32<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u32>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_u32(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_u32", object)),
+    }
+}
+
+pub fn taken_Vec_u32<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u32>>, Raised> {
+    take(python, what, own_Vec_u32(python, object, at)?)
+}
+
+pub fn give_Vec_u32(python: Python<'_>, value: std::vec::Vec<u32>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_u32, Value::Vec_u32(call::handle(value)))
+}
+
+pub fn is_Vec_u32(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_u32(..)) => true,
+        Some(Value::Vec_u32Ref(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_u32(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u32>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_u32(it)) => Slice::whole(it),
+        Some(Value::Vec_u32Ref(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_u32 or Vec_u32Ref", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_u32Ref(python: Python<'_>, borrow: Borrow<u32>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_u32Ref, Value::Vec_u32Ref(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Sample<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<boundary::values::Sample>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Sample(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Sample", object)),
+    }
+}
+
+pub fn taken_Vec_Sample<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<boundary::values::Sample>>, Raised> {
+    take(python, what, own_Vec_Sample(python, object, at)?)
+}
+
+pub fn give_Vec_Sample(python: Python<'_>, value: std::vec::Vec<boundary::values::Sample>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Sample, Value::Vec_Sample(call::handle(value)))
+}
+
+pub fn is_Vec_Sample(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Sample(..)) => true,
+        Some(Value::Vec_SampleRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Sample(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<boundary::values::Sample>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Sample(it)) => Slice::whole(it),
+        Some(Value::Vec_SampleRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Sample or Vec_SampleRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_SampleRef(python: Python<'_>, borrow: Borrow<boundary::values::Sample>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_SampleRef, Value::Vec_SampleRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Acked<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<boundary::crossing::Acked>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Acked(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Acked", object)),
+    }
+}
+
+pub fn taken_Vec_Acked<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<boundary::crossing::Acked>>, Raised> {
+    take(python, what, own_Vec_Acked(python, object, at)?)
+}
+
+pub fn give_Vec_Acked(python: Python<'_>, value: std::vec::Vec<boundary::crossing::Acked>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Acked, Value::Vec_Acked(call::handle(value)))
+}
+
+pub fn is_Vec_Acked(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Acked(..)) => true,
+        Some(Value::Vec_AckedRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Acked(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<boundary::crossing::Acked>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Acked(it)) => Slice::whole(it),
+        Some(Value::Vec_AckedRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Acked or Vec_AckedRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_AckedRef(python: Python<'_>, borrow: Borrow<boundary::crossing::Acked>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_AckedRef, Value::Vec_AckedRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Stamp<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<parcel::Stamp>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Stamp(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Stamp", object)),
+    }
+}
+
+pub fn taken_Vec_Stamp<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<parcel::Stamp>>, Raised> {
+    take(python, what, own_Vec_Stamp(python, object, at)?)
+}
+
+pub fn give_Vec_Stamp(python: Python<'_>, value: std::vec::Vec<parcel::Stamp>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Stamp, Value::Vec_Stamp(call::handle(value)))
+}
+
+pub fn is_Vec_Stamp(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Stamp(..)) => true,
+        Some(Value::Vec_StampRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Stamp(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<parcel::Stamp>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Stamp(it)) => Slice::whole(it),
+        Some(Value::Vec_StampRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Stamp or Vec_StampRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_StampRef(python: Python<'_>, borrow: Borrow<parcel::Stamp>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_StampRef, Value::Vec_StampRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Shelf<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<boundary::values::Shelf>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Shelf(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Shelf", object)),
+    }
+}
+
+pub fn taken_Vec_Shelf<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<boundary::values::Shelf>>, Raised> {
+    take(python, what, own_Vec_Shelf(python, object, at)?)
+}
+
+pub fn give_Vec_Shelf(python: Python<'_>, value: std::vec::Vec<boundary::values::Shelf>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Shelf, Value::Vec_Shelf(call::handle(value)))
+}
+
+pub fn is_Vec_Shelf(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Shelf(..)) => true,
+        Some(Value::Vec_ShelfRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Shelf(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<boundary::values::Shelf>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Shelf(it)) => Slice::whole(it),
+        Some(Value::Vec_ShelfRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Shelf or Vec_ShelfRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_ShelfRef(python: Python<'_>, borrow: Borrow<boundary::values::Shelf>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_ShelfRef, Value::Vec_ShelfRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_String<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<std::string::String>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_String(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_String", object)),
+    }
+}
+
+pub fn taken_Vec_String<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<std::string::String>>, Raised> {
+    take(python, what, own_Vec_String(python, object, at)?)
+}
+
+pub fn give_Vec_String(python: Python<'_>, value: std::vec::Vec<std::string::String>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_String, Value::Vec_String(call::handle(value)))
+}
+
+pub fn is_Vec_String(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_String(..)) => true,
+        Some(Value::Vec_StringRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_String(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<std::string::String>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_String(it)) => Slice::whole(it),
+        Some(Value::Vec_StringRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_String or Vec_StringRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_StringRef(python: Python<'_>, borrow: Borrow<std::string::String>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_StringRef, Value::Vec_StringRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Vec_Wide<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<boundary::values::Wide>>, Raised> {
+    match value(object) {
+        Some(Value::Vec_Wide(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Vec_Wide", object)),
+    }
+}
+
+pub fn taken_Vec_Wide<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<boundary::values::Wide>>, Raised> {
+    take(python, what, own_Vec_Wide(python, object, at)?)
+}
+
+pub fn give_Vec_Wide(python: Python<'_>, value: std::vec::Vec<boundary::values::Wide>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_Wide, Value::Vec_Wide(call::handle(value)))
+}
+
+pub fn is_Vec_Wide(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Vec_Wide(..)) => true,
+        Some(Value::Vec_WideRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Vec_Wide(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<boundary::values::Wide>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Vec_Wide(it)) => Slice::whole(it),
+        Some(Value::Vec_WideRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Vec_Wide or Vec_WideRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_Vec_WideRef(python: Python<'_>, borrow: Borrow<boundary::values::Wide>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::Vec_WideRef, Value::Vec_WideRef(Lent::new(borrow, lender)))
+}
+
+pub fn take_tuple_0(python: Python<'_>, object: &Object, at: &str) -> Result<[u16; 3], Raised> {
+    check_tuple(python, object, 3, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u16(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u16(python, it, at)?;
+    let it = item(python, object, 2, at)?;
+    let f2 = take_u16(python, it, at)?;
+    Ok([f0, f1, f2])
+}
+
+pub fn give_tuple_0(python: Python<'_>, value: [u16; 3]) -> Result<Owned, Raised> {
+    let [f0, f1, f2] = value;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u16(python, f0))?; let it = put(python, it, 1, give_u16(python, f1))?; let it = put(python, it, 2, give_u16(python, f2))?; Ok(it) }
+}
+
+pub fn take_tuple_1(python: Python<'_>, object: &Object, at: &str) -> Result<[u8; 2], Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u8(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u8(python, it, at)?;
+    Ok([f0, f1])
+}
+
+pub fn give_tuple_1(python: Python<'_>, value: [u8; 2]) -> Result<Owned, Raised> {
+    let [f0, f1] = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u8(python, f0))?; let it = put(python, it, 1, give_u8(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_2(python: Python<'_>, object: &Object, at: &str) -> Result<(u8, u8, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u8(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u8(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_2(python: Python<'_>, value: (u8, u8, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u8(python, f0))?; let it = put(python, it, 1, give_u8(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_3(python: Python<'_>, object: &Object, at: &str) -> Result<(u16, bool, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u16(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_bool(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_3(python: Python<'_>, value: (u16, bool, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u16(python, f0))?; let it = put(python, it, 1, give_bool(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_4(python: Python<'_>, object: &Object, at: &str) -> Result<(u8, bool, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u8(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_bool(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_4(python: Python<'_>, value: (u8, bool, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u8(python, f0))?; let it = put(python, it, 1, give_bool(python, f1))?; Ok(it) }
+}
+
+pub fn take_tuple_5(python: Python<'_>, object: &Object, at: &str) -> Result<[u8; 4], Raised> {
+    check_tuple(python, object, 4, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u8(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_u8(python, it, at)?;
+    let it = item(python, object, 2, at)?;
+    let f2 = take_u8(python, it, at)?;
+    let it = item(python, object, 3, at)?;
+    let f3 = take_u8(python, it, at)?;
+    Ok([f0, f1, f2, f3])
+}
+
+pub fn give_tuple_5(python: Python<'_>, value: [u8; 4]) -> Result<Owned, Raised> {
+    let [f0, f1, f2, f3] = value;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, give_u8(python, f0))?; let it = put(python, it, 1, give_u8(python, f1))?; let it = put(python, it, 2, give_u8(python, f2))?; let it = put(python, it, 3, give_u8(python, f3))?; Ok(it) }
+}
+
+pub fn take_tuple_6(python: Python<'_>, object: &Object, at: &str) -> Result<(u16, boundary::Column, ), Raised> {
+    check_tuple(python, object, 2, at)?;
+    let it = item(python, object, 0, at)?;
+    let f0 = take_u16(python, it, at)?;
+    let it = item(python, object, 1, at)?;
+    let f1 = take_Column(python, it, at)?;
+    Ok((f0, f1,))
+}
+
+pub fn give_tuple_6(python: Python<'_>, value: (u16, boundary::Column, )) -> Result<Owned, Raised> {
+    let (f0, f1,) = value;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u16(python, f0))?; let it = put(python, it, 1, give_Column(python, f1))?; Ok(it) }
+}
+

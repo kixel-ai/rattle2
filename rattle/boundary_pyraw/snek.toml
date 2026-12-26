@@ -1,0 +1,9 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "boundary",
+  "cpython_glue",
+  "cpython_raw",
+  "ffi_runtime",
+  "history",
+  "parcel",
+]

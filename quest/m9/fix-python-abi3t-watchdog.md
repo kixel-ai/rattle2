@@ -16,7 +16,7 @@
 
 ## Related
 
-- [Write Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - migrates the Python extension tested by `snek-ffi/python/test.py`
+- [Write Python's extension in Rattle](https://github.com/kixel-ai/rattle2/pull/427) - migrates the Python extension tested by `snek-ffi/python/test.py`
 
 ## Hosts
 

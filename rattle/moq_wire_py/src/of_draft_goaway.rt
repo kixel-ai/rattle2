@@ -1,0 +1,138 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f757_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftGoaway(python, this, "DraftGoaway.__repr__", "DraftGoaway.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f758_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "DraftGoaway.from_fields", &["uri", "timeout", "request_id"], given, names)?;
+    let a1 = take_u64(python, o1, "DraftGoaway.from_fields() argument 'timeout'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "DraftGoaway.from_fields() argument 'request_id'")?) };
+    let a0 = taken_String(python, o0, "DraftGoaway.from_fields", "DraftGoaway.from_fields() argument 'uri'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftGoaway { uri: a0, timeout: a1, request_id: a2 };
+        given
+    };
+    give_DraftGoaway(python, given)
+}
+
+pub fn f759_get_uri(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftGoaway(python, this, "DraftGoaway.get_uri", "DraftGoaway.get_uri() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.uri.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f760_get_timeout(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftGoaway(python, this, "DraftGoaway.get_timeout", "DraftGoaway.get_timeout() argument 'self'")?;
+    let given = {
+        let given = own.get().timeout.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f761_get_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftGoaway(python, this, "DraftGoaway.get_request_id", "DraftGoaway.get_request_id() argument 'self'")?;
+    let given = {
+        let given = own.get().request_id.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f762_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftGoaway(python, this, "DraftGoaway.into_fields", "DraftGoaway.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::DraftGoaway { uri: f0, timeout: f1, request_id: f2 } = own; (f0, f1, f2,) };
+        given
+    };
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; Ok(it) }
+}
+
+pub fn f763_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftGoaway(python, this, "DraftGoaway.clone", "DraftGoaway.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_DraftGoaway(python, given)
+}
+
+pub fn f764_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DraftGoaway(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_DraftGoaway(python, this, "DraftGoaway.__eq__", "DraftGoaway.__eq__() argument 'self'")?;
+    let a0 = match read_DraftGoaway(python, o0, "DraftGoaway.__eq__", "DraftGoaway.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f765_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_DraftGoaway(python, this, "DraftGoaway.__hash__", "DraftGoaway.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f765_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f765_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_DraftGoaway(python, this, "DraftGoaway.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "DraftGoaway.free", status)),
+    }
+    give_unit(python, ())
+}
+

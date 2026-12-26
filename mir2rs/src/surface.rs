@@ -28,6 +28,7 @@ fn only_a_parameter(surface: &Surface) -> String {
 }
 
 /// What a public type of the crate is in Rust.
+#[derive(Clone)]
 pub enum Kind {
     /// Rust can only pass its values on. If all its fields are public, this is why it isn't a [`Value`].
     Opaque(Option<String>),
@@ -35,6 +36,7 @@ pub enum Kind {
 }
 
 /// A struct or an enum with nothing to hide. Rust has one of its own, with the same variants and fields.
+#[derive(Clone)]
 pub struct Value {
     /// The one variant of a struct has no name.
     pub variants: Vec<(String, Form, Vec<Part>)>,
@@ -43,6 +45,7 @@ pub struct Value {
     pub traits: Traits,
 }
 
+#[derive(Clone)]
 pub struct Part {
     pub name: String,
     pub docs: Vec<String>,

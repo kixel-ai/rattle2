@@ -1,16 +1,14 @@
-"""What calls from Python cost in `snek ffi`'s bindings, and in rust2's if it is there: `measure.py count`, with ffi/copies.c
-preloaded, or `measure.py time`. rust2 has all crates in one package, and a prefix for most. Each line starts from Python's own
+"""What calls from Python cost in `snek ffi`'s bindings, and in rust2's if RUST2 is the folder with those: `measure.py count`, with
+ffi/copies.c preloaded, or `measure.py time`. rust2 has all crates in one module, and a prefix for most. Each line starts from Python's own
 values and looks at what it gets, so that both do the same: rust2 converts in the call, and here each conversion is one."""
 
 import ctypes
+import os
 import sys
 import time
 from types import SimpleNamespace
 
-import moq_auth
-import moq_mux_core
-import moq_wire
-import slab
+from rattle2_moq import auth, mux, slab, wire
 
 SIZE = 1200
 
@@ -43,9 +41,9 @@ def pusher(cache, push):
     return state, run
 
 
-def snek(payload):
+def snek(payload, wire, slab, auth, mux):
     """The names of the calls, with what they run."""
-    wire, mux, view = moq_wire, moq_mux_core, moq_wire.Bytes.view
+    view = wire.Bytes.view
     lite, Kind, Message = wire.Version.LITE07, wire.Kind, wire.Message
 
     def group():
@@ -72,7 +70,7 @@ def snek(payload):
     mp4, unit = fragment(payload), b"\0\0\0\1\x65" + payload[5:]
     scale = mux.Timescale.new(90_000)
     video = mux.Track.new(scale, True, mux.Defaults.new(0, 0, 0))
-    text = moq_auth.String.view
+    text = auth.String.view
 
     def frames():
         frame = mux.fragment_frames(mux.Bytes.view(mp4), None, video).get(0)
@@ -85,12 +83,12 @@ def snek(payload):
         return range.get_start(), range.get_end(), found.get_error()
 
     def names(*all):
-        made = moq_auth.Vec_String.new(len(all))
+        made = auth.Vec_String.new(len(all))
         for it in all:
             made.push(text(it).clone())
         return made
 
-    claims = moq_auth.Claims.from_fields(text("customer/room").clone(), names("camera"), names(""))
+    claims = auth.Claims.from_fields(text("customer/room").clone(), names("camera"), names(""))
 
     def authorize():
         granted = claims.clone().authorize(text("customer/room"))
@@ -178,13 +176,27 @@ class Prefixed:
         return getattr(self.module, prefix + name)
 
 
-def bindings(payload):
-    all = {"`snek ffi`": snek(payload)}
+def rust2(folder):
+    """Its module, which has the name of our package."""
+    is_ours = lambda name: name.split(".")[0] == "rattle2_moq"
+    ours = {name: sys.modules.pop(name) for name in list(sys.modules) if is_ours(name)}
+    sys.path.insert(0, folder)
     try:
-        import rattle2_moq as moq
-    except ImportError:
-        return all
-    return all | {"rust2": converting(payload, moq, moq, Prefixed(moq, "auth"), Prefixed(moq, "mux"))}
+        import rattle2_moq as theirs
+    finally:
+        sys.path.remove(folder)
+        for name in filter(is_ours, list(sys.modules)):
+            del sys.modules[name]
+        sys.modules.update(ours)
+    return theirs
+
+
+def bindings(payload):
+    all = {"`snek ffi`": snek(payload, wire, slab, auth, mux)}
+    if folder := os.environ.get("RUST2"):
+        moq = rust2(folder)
+        all["rust2"] = converting(payload, moq, moq, Prefixed(moq, "auth"), Prefixed(moq, "mux"))
+    return all
 
 
 def copies(run, size):

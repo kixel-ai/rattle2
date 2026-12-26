@@ -1,6 +1,6 @@
 // What C may do with handles, borrows, loans and threads, over the functions of this crate, and what it may not.
 //
-// It follows `snek-ffi/replay/handles.c` and `snek-std/tests/runtime`.
+// It follows `snek-ffi/replay/handles.c`.
 
 #include <pthread.h>
 #include <sched.h>

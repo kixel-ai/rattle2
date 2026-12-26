@@ -1,0 +1,99 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f285_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Edge(python, this, "wire_Edge.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f286_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_Edge(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_wire_Edge(python, this, "wire_Edge.__eq__() argument 'self'")?;
+    let a0 = take_wire_Edge(python, o0, "wire_Edge.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f287_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_wire_Edge(python, this, "wire_Edge.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f287_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f287_hash_of(python, this))
+}
+
+pub fn f288_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Edge(python, this, "wire_Edge.which() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_lite::Edge::Unknown => 0, moq_lite::Edge::Empty => 1, moq_lite::Edge::Largest { .. } => 2, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::wire_Edge_Kind_members, given)
+}
+
+pub fn f289_new_unknown(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_lite::Edge::Unknown;
+        given
+    };
+    give_wire_Edge(python, given)
+}
+
+pub fn f290_new_empty(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_lite::Edge::Empty;
+        given
+    };
+    give_wire_Edge(python, given)
+}
+
+pub fn f291_new_largest(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_Edge.new_largest", &["value"], given, names)?;
+    let a0 = take_wire_Largest(python, o0, "wire_Edge.new_largest() argument 'value'")?;
+    let given = {
+        let given = moq_lite::Edge::Largest { 0: a0 };
+        given
+    };
+    give_wire_Edge(python, given)
+}
+
+pub fn f292_get_largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Edge(python, this, "wire_Edge.get_largest() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_lite::Edge::Largest { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_Largest(python, it) }
+}
+

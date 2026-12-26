@@ -1,0 +1,88 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f29_live(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::live();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f30_ticket(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ticket", &["number"], given, names)?;
+    let a0 = take_u64(python, o0, "ticket() argument 'number'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::ticket(a0);
+        given
+    });
+    give_Ticket(python, given)
+}
+
+pub fn f31_below(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "below", &["count"], given, names)?;
+    let a0 = take_usize(python, o0, "below() argument 'count'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::lists::below(a0);
+        given
+    });
+    give_Vec_isize(python, given)
+}
+
+pub fn f32_exporter(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "exporter", &["items", "number"], given, names)?;
+    let a1 = take_u8(python, o1, "exporter() argument 'number'")?;
+    let a0 = read_Vec_usize(python, o0, "exporter", "exporter() argument 'items'")?;
+    let given = cpython::detached(python, move || {
+        let mut rest = None;
+        let some = &mut rest;
+        let (a0, lent) = a0.lend(move |it| {
+                let (rest, items) = split_Exporter(waits::lists::exporter(it, a1));
+                *some = Some(rest);
+                items
+            });
+        let made = kept::parts(lent, rest);
+        a0.end();
+        made
+    });
+    let given = checked(python, "exporter", given)?;
+    give_Exporter(python, given, keeper(python, o0))
+}
+
+pub fn f33_is_level(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "is_level", &["one", "other"], given, names)?;
+    let a0 = read_Exporter(python, o0, "is_level", "is_level() argument 'one'")?;
+    let a1 = match read_Exporter(python, o1, "is_level", "is_level() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let ka0 = join_Exporter(a0.parts.rest.clone(), a0.parts.items.get());
+        let ka1 = join_Exporter(a1.parts.rest.clone(), a1.parts.items.get());
+        let given = waits::lists::is_level(&ka0, &ka1);
+        a0.end();
+        a1.end();
+        given
+    });
+    give_bool(python, given)
+}
+

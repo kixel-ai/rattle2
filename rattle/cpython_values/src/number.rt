@@ -1,0 +1,345 @@
+//! Python's own numbers, `bool`, text, tuples and `None`, as Rattle takes and gives them.
+
+use crate::error::{raise_known, unexpected};
+use crate::typed::{self, unsigned};
+use core::num::MaybeNan;
+use core::num::casts::FloatCast;
+use cpython_raw::{
+    Known, Object, Owned, PyErr_Clear, PyFloat_AsDouble, PyFloat_FromDouble, PyIndex_Check, PyLong_AsLongLongAndOverflow,
+    PyLong_FromLongLong, PyLong_FromUnsignedLongLong, PyNumber_And, PyNumber_Index, PyNumber_Lshift, PyNumber_Or, PyNumber_Rshift,
+    PyTuple_New, PyTuple_SetItem, PyTuple_Size, PyType_GetFlags, Py_DecRef, Py_NewRef, Python, Raised,
+    mir2llvm_py_is, mir2llvm_py_is_float, mir2llvm_py_known, mir2llvm_py_type,
+};
+
+/// The bits of a class's flags that say what each class below one of CPython's own has.
+const LONG: u64 = 0x100_0000;
+const TUPLE: u64 = 0x400_0000;
+const TEXT: u64 = 0x1000_0000;
+
+#[inline]
+fn has(object: &Object, flag: u64) -> bool {
+    PyType_GetFlags(mir2llvm_py_type(object)) & flag != 0
+}
+
+#[inline]
+pub fn is_none(object: &Object) -> bool {
+    mir2llvm_py_is(object, mir2llvm_py_known(Known::None))
+}
+
+/// Another reference to one of CPython's own objects.
+#[inline]
+pub fn known(python: Python<'_>, which: Known) -> Owned {
+    Py_NewRef(python, mir2llvm_py_known(which))
+}
+
+#[inline]
+pub fn give_unit(python: Python<'_>, _value: ()) -> Result<Owned, Raised> {
+    Ok(known(python, Known::None))
+}
+
+pub fn take_unit(python: Python<'_>, object: &Object, at: &str) -> Result<(), Raised> {
+    if is_none(object) { Ok(()) } else { Err(unexpected(python, at, "None", object)) }
+}
+
+#[inline]
+pub fn give_bool(python: Python<'_>, value: bool) -> Result<Owned, Raised> {
+    Ok(known(python, if value { Known::True } else { Known::False }))
+}
+
+pub fn take_bool(python: Python<'_>, object: &Object, at: &str) -> Result<bool, Raised> {
+    if mir2llvm_py_is(object, mir2llvm_py_known(Known::True)) {
+        Ok(true)
+    } else if mir2llvm_py_is(object, mir2llvm_py_known(Known::False)) {
+        Ok(false)
+    } else {
+        Err(unexpected(python, at, "bool", object))
+    }
+}
+
+/// The bytes of the text of a `str`, which that keeps as UTF-8 for as long as it lives. One with half of a surrogate pair has none.
+pub fn utf8<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a [u8], Raised> {
+    if !has(object, TEXT) {
+        return Err(unexpected(python, at, "str", object));
+    }
+    match typed::text(python, object) {
+        Some(bytes) => Ok(bytes),
+        None => match typed::raised(python) {
+            Some(raised) => Err(raised),
+            None => Err(raise_known(python, Known::TypeError, "a str has no text")),
+        },
+    }
+}
+
+/// The same as text, which looks at all of it.
+pub fn text<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a str, Raised> {
+    match std::str::from_utf8(utf8(python, object, at)?) {
+        Ok(it) => Ok(it),
+        // CPython never gives this.
+        Err(_) => Err(not_utf8(python)),
+    }
+}
+
+/// Raises for bytes of CPython's that it says are UTF-8.
+#[cold]
+pub fn not_utf8(python: Python<'_>) -> Raised {
+    raise_known(python, Known::TypeError, "a str has other text than UTF-8")
+}
+
+#[cold]
+fn unfit(python: Python<'_>, at: &str, kind: &str) -> Raised {
+    raise_known(python, Known::OverflowError, &format!("{at} doesn't fit {kind}"))
+}
+
+/// An `int`, of one or of what has `__index__`.
+fn whole(python: Python<'_>, object: &Object, at: &str) -> Result<Owned, Raised> {
+    if has(object, LONG) {
+        Ok(Py_NewRef(python, object))
+    } else if PyIndex_Check(object) != 0 {
+        PyNumber_Index(python, object)
+    } else {
+        Err(unexpected(python, at, "int", object))
+    }
+}
+
+/// What an `int` is, unless 64 bits with or without a sign lack it.
+fn narrow(python: Python<'_>, object: &Object) -> Option<i128> {
+    let mut overflow = 0;
+    let number = PyLong_AsLongLongAndOverflow(python, object, &mut overflow);
+    if overflow == 0 {
+        return Some(number as i128);
+    }
+    if overflow < 0 {
+        return None;
+    }
+    match unsigned(python, object) {
+        Ok(it) => Some(it as i128),
+        Err(raised) => {
+            PyErr_Clear(python, raised);
+            None
+        }
+    }
+}
+
+fn integer(python: Python<'_>, object: &Object, at: &str) -> Result<Option<i128>, Raised> {
+    if has(object, LONG) {
+        return Ok(narrow(python, object));
+    }
+    let own = whole(python, object, at)?;
+    let number = narrow(python, own.as_object());
+    Py_DecRef(python, own);
+    Ok(number)
+}
+
+macro_rules! integers {
+    ($($T:ident $take:ident $give:ident $make:ident $Wide:ident;)*) => {$(
+        pub fn $take(python: Python<'_>, object: &Object, at: &str) -> Result<$T, Raised> {
+            let number = integer(python, object, at)?;
+            let fits = match number {
+                None => None,
+                Some(it) => <$T>::try_from(it).ok(),
+            };
+            match fits {
+                Some(it) => Ok(it),
+                None => Err(unfit(python, at, stringify!($T))),
+            }
+        }
+
+        #[inline]
+        pub fn $give(python: Python<'_>, value: $T) -> Result<Owned, Raised> {
+            $make(python, value as $Wide)
+        }
+    )*};
+}
+
+integers! {
+    u8 take_u8 give_u8 PyLong_FromUnsignedLongLong u64;
+    u16 take_u16 give_u16 PyLong_FromUnsignedLongLong u64;
+    u32 take_u32 give_u32 PyLong_FromUnsignedLongLong u64;
+    u64 take_u64 give_u64 PyLong_FromUnsignedLongLong u64;
+    usize take_usize give_usize PyLong_FromUnsignedLongLong u64;
+    i8 take_i8 give_i8 PyLong_FromLongLong i64;
+    i16 take_i16 give_i16 PyLong_FromLongLong i64;
+    i32 take_i32 give_i32 PyLong_FromLongLong i64;
+    i64 take_i64 give_i64 PyLong_FromLongLong i64;
+    isize take_isize give_isize PyLong_FromLongLong i64;
+}
+
+#[derive(Clone, Copy, Drop)]
+enum Step {
+    Lshift,
+    Rshift,
+    And,
+    Or,
+}
+
+/// Does one step of arithmetic with a number of 64 bits, and gives the left side back.
+fn step(python: Python<'_>, left: Owned, with: Step, right: u64) -> Result<Owned, Raised> {
+    let made = match PyLong_FromUnsignedLongLong(python, right) {
+        Err(raised) => Err(raised),
+        Ok(right) => {
+            let (a, b) = (left.as_object(), right.as_object());
+            let made = match with {
+                Step::Lshift => PyNumber_Lshift(python, a, b),
+                Step::Rshift => PyNumber_Rshift(python, a, b),
+                Step::And => PyNumber_And(python, a, b),
+                Step::Or => PyNumber_Or(python, a, b),
+            };
+            Py_DecRef(python, right);
+            made
+        }
+    };
+    Py_DecRef(python, left);
+    made
+}
+
+pub fn give_u128(python: Python<'_>, value: u128) -> Result<Owned, Raised> {
+    let (high, low) = ((value >> 64) as u64, (value & 0xffff_ffff_ffff_ffff) as u64);
+    let made = PyLong_FromUnsignedLongLong(python, high)?;
+    let made = step(python, made, Step::Lshift, 64)?;
+    step(python, made, Step::Or, low)
+}
+
+pub fn give_i128(python: Python<'_>, value: i128) -> Result<Owned, Raised> {
+    let bits = value.cast_unsigned();
+    let (high, low) = ((bits >> 64) as u64, (bits & 0xffff_ffff_ffff_ffff) as u64);
+    let made = PyLong_FromLongLong(python, high.cast_signed())?;
+    let made = step(python, made, Step::Lshift, 64)?;
+    step(python, made, Step::Or, low)
+}
+
+/// The number's lowest 64 bits, and the rest of it, unless that has more than 64 with or without a sign.
+fn halves(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, Option<i128>), Raised> {
+    let own = whole(python, object, at)?;
+    let again = Py_NewRef(python, own.as_object());
+    let low = match step(python, own, Step::And, 0xffff_ffff_ffff_ffff) {
+        Err(raised) => {
+            Py_DecRef(python, again);
+            return Err(raised);
+        }
+        Ok(it) => {
+            let low = unsigned(python, it.as_object());
+            Py_DecRef(python, it);
+            low
+        }
+    };
+    let low = match low {
+        Err(raised) => {
+            Py_DecRef(python, again);
+            return Err(raised);
+        }
+        Ok(it) => it,
+    };
+    let rest = step(python, again, Step::Rshift, 64)?;
+    let high = narrow(python, rest.as_object());
+    Py_DecRef(python, rest);
+    Ok((low, high))
+}
+
+pub fn take_u128(python: Python<'_>, object: &Object, at: &str) -> Result<u128, Raised> {
+    let (low, high) = halves(python, object, at)?;
+    let high = match high {
+        None => None,
+        Some(it) => u64::try_from(it).ok(),
+    };
+    match high {
+        Some(high) => Ok((high as u128) << 64 | low as u128),
+        None => Err(unfit(python, at, "u128")),
+    }
+}
+
+pub fn take_i128(python: Python<'_>, object: &Object, at: &str) -> Result<i128, Raised> {
+    let (low, high) = halves(python, object, at)?;
+    let high = match high {
+        None => None,
+        Some(it) => i64::try_from(it).ok(),
+    };
+    match high {
+        Some(high) => Ok(((high.cast_unsigned() as u128) << 64 | low as u128).cast_signed()),
+        None => Err(unfit(python, at, "i128")),
+    }
+}
+
+/// An index of a list of `len` items.
+pub fn index(python: Python<'_>, object: &Object, len: usize, at: &str) -> Result<usize, Raised>
+    ensures { elim result [ Ok it ↦ it < len | Err _ ↦ ⊤ ] }
+{
+    let index = take_usize(python, object, at)?;
+    if index < len {
+        return Ok(index);
+    }
+    Err(raise_known(python, Known::IndexError, &format!("{at} is {index}, and there are {len} items")))
+}
+
+#[inline]
+pub fn give_f64(python: Python<'_>, value: MaybeNan<f64>) -> Result<Owned, Raised> {
+    PyFloat_FromDouble(python, value)
+}
+
+pub fn take_f64(python: Python<'_>, object: &Object, at: &str) -> Result<MaybeNan<f64>, Raised> {
+    if mir2llvm_py_is_float(object) {
+        Ok(PyFloat_AsDouble(python, object))
+    } else {
+        Err(unexpected(python, at, "float", object))
+    }
+}
+
+#[inline]
+pub fn give_f32(python: Python<'_>, value: MaybeNan<f32>) -> Result<Owned, Raised> {
+    PyFloat_FromDouble(python, value.cast())
+}
+
+/// Python's `float` has 64 bits. One that an `f32` hasn't is refused, as only the caller knows how to round it.
+pub fn take_f32(python: Python<'_>, object: &Object, at: &str) -> Result<MaybeNan<f32>, Raised> {
+    let wide = take_f64(python, object, at)?;
+    let value: MaybeNan<f32> = wide.cast();
+    let again: MaybeNan<f64> = value.cast();
+    if again == wide || wide.is_nan() { Ok(value) } else { Err(unfit(python, at, "f32")) }
+}
+
+/// A tuple for so many items, each of which [`put`] has to give it before anyone else sees it.
+pub fn tuple(python: Python<'_>, len: isize) -> Result<Owned, Raised> {
+    PyTuple_New(python, len)
+}
+
+/// Gives a new tuple its item at `at`. If that failed, there is no tuple. Whoever made the item did so with no exception set, and so
+/// after this gave the tuple back for the one before it.
+pub fn put(python: Python<'_>, tuple: Owned, at: isize, item: Result<Owned, Raised>) -> Result<Owned, Raised> {
+    let done = match item {
+        Err(raised) => Err(raised),
+        Ok(it) => PyTuple_SetItem(python, tuple.as_object(), at, it).finish(),
+    };
+    match done {
+        Ok(()) => Ok(tuple),
+        Err(raised) => {
+            Py_DecRef(python, tuple);
+            Err(raised)
+        }
+    }
+}
+
+/// Refuses all but a tuple of so many items.
+pub fn check_tuple(python: Python<'_>, object: &Object, len: usize, at: &str) -> Result<(), Raised> {
+    if has(object, TUPLE) {
+        match PyTuple_Size(python, object).finish() {
+            Ok(own) if own == len => return Ok(()),
+            Ok(_) => {}
+            Err(raised) => return Err(raised),
+        }
+    }
+    Err(unexpected(python, at, &format!("a tuple of {len}"), object))
+}
+
+/// An item of a tuple, which that keeps.
+pub fn item<'a>(python: Python<'_>, tuple: &'a Object, n: usize, at: &str) -> Result<&'a Object, Raised> {
+    let found = match isize::try_from(n) {
+        Ok(n) => typed::tuple_item(python, tuple, n),
+        Err(_) => None,
+    };
+    match found {
+        Some(it) => Ok(it),
+        None => match typed::raised(python) {
+            Some(raised) => Err(raised),
+            None => Err(raise_known(python, Known::IndexError, &format!("{at} lacks an item"))),
+        },
+    }
+}

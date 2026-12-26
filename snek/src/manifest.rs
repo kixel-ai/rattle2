@@ -326,6 +326,13 @@ pub struct C {
     /// lacks any other name is refused.
     #[serde(default)]
     pub host: BTreeSet<String>,
+    /// The tables of an extension of CPython's, whose functions are among the exports. `snek c --python ABI` makes it, and finds by
+    /// itself what is CPython's.
+    #[cfg(feature = "llvm")]
+    pub python: Option<mir2llvm::python::Extension>,
+    /// Keep accepting the same manifest when the LLVM backend is not built.
+    #[cfg(not(feature = "llvm"))]
+    pub python: Option<toml::Value>,
     /// The functions that Rattle's interpreter runs, for the tests to compare.
     #[serde(default)]
     pub interpreted: Vec<String>,
@@ -417,6 +424,12 @@ pub struct Ffi {
     /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
     #[serde(default)]
     pub refused_by_c: Vec<String>,
+    /// Those that Python doesn't get either, as it has no value for one of their arguments.
+    #[serde(default)]
+    pub refused_by_python: Vec<String>,
+    /// The number `T` for each type that borrows a `&[T]` in a private field, and has a public `from_parts` and `into_parts` of that.
+    #[serde(default)]
+    pub parts: BTreeMap<String, String>,
     /// Whether some export may panic. If not, the proof of the C functions shows that none does.
     #[serde(default)]
     pub may_panic: bool,

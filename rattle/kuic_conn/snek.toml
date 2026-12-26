@@ -22,7 +22,6 @@ deps = [
   "kuic_resend",
   "kuic_route",
   "kuic_send",
-  "kuic_sent",
   "kuic_settings",
   "kuic_spaces",
   "kuic_stream_state",

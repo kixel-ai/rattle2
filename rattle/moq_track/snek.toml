@@ -1,5 +1,4 @@
 deps = [
-  "record",
   "track_datagrams",
   "track_demand",
   "track_engine",
@@ -7,6 +6,7 @@ deps = [
   "track_parts",
   "track_subscriber",
 ]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

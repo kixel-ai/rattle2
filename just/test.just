@@ -38,6 +38,11 @@ fmt-check *files:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test the native program that decides for `snek` where `SNEK_RUNNER` names it, also with all of `just test-prove` and `just test-external`.
+[group('test')]
+test-runner: toolchain
+    quest gate rattle/test_runner.sh rattle/test.sh rattle/test_external.sh
+
 # Test an executable of `snek` in a repository with none of our scripts, as others use it: this checkout's, or `nix build .#snek`'s.
 [group('test')]
 test-standalone snek="":

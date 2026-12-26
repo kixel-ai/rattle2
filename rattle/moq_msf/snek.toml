@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net"]
+deps = ["kixel_net"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

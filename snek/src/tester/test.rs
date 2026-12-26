@@ -2,6 +2,7 @@ use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
 use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -72,6 +73,55 @@ fn written(text: &str) -> Written {
         digests,
         ..Written::default()
     }
+}
+
+fn rust_files(root: &Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, files);
+        } else if path.extension().is_some_and(|it| it == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn embedded_rattle_paths(root: &Path) -> BTreeSet<String> {
+    let mut files = Vec::new();
+    for crate_root in [
+        "mir2rs",
+        "mir2rs-rt",
+        "rattle-ir",
+        "rattle-lower",
+        "rattle-typed",
+        "record",
+        "snek",
+    ] {
+        rust_files(&root.join(crate_root), &mut files);
+    }
+    let mut paths = BTreeSet::new();
+    for file in files {
+        let text = fs::read_to_string(file).unwrap();
+        let mut rest = text.as_str();
+        while let Some(start) = ["include_str!", "include_bytes!"]
+            .into_iter()
+            .filter_map(|macro_name| rest.find(macro_name).map(|at| (at, macro_name)))
+            .min_by_key(|it| it.0)
+        {
+            rest = &rest[start.0 + start.1.len()..];
+            let statement = rest.split_once(';').map_or(rest, |it| it.0);
+            if let Some(path) = statement.find("rattle/").map(|at| {
+                statement[at..]
+                    .split('"')
+                    .next()
+                    .expect("the embedded path has a closing quote")
+            }) {
+                paths.insert(path.to_owned());
+            }
+            rest = rest.split_once(';').map_or("", |it| it.1);
+        }
+    }
+    paths
 }
 
 struct Keys {
@@ -414,15 +464,21 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
+        let is_named = |file: &str| {
+            has(file)
+                || file.starts_with("flake.") && has("flake.*")
+                || Path::new(file)
+                    .ancestors()
+                    .any(|it| has(&format!("{}/**", it.display())))
+        };
+        if name == "tools" {
+            // Keep every Rattle file embedded by a crate in this task in its cache key.
+            for path in embedded_rattle_paths(&root) {
+                assert!(is_named(&path), "{name} lacks {path}");
+            }
+        }
         // What is bundled in `snek` is part of it.
         if has("snek/**") || has("snek/src/**") {
-            let is_named = |file: &str| {
-                has(file)
-                    || file.starts_with("flake.") && has("flake.*")
-                    || Path::new(file)
-                        .ancestors()
-                        .any(|it| has(&format!("{}/**", it.display())))
-            };
             for file in crate::bundle::names().chain(["snek/build.rs"]) {
                 assert!(is_named(file), "{name} lacks {file}");
             }

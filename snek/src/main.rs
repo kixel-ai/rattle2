@@ -1579,14 +1579,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Policy::Reuse
             };
             let mut ran = host.run(&chains, &mode, policy, answers);
-            if use_checked && ran.as_ref().is_ok_and(|it| it.0.ok) {
-                host.mark_checked()?;
-            }
             tidy(&host.store, limits);
             if let Ok((outcome, _)) = &mut ran {
                 outcome.notes.extend(left_out);
             }
             let done = finish(ran?, chosen.json, raw)?;
+            if use_checked && done == ExitCode::SUCCESS {
+                host.mark_checked()?;
+            }
             if upload && done == ExitCode::SUCCESS {
                 let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();
                 release(&host, &programs)?;

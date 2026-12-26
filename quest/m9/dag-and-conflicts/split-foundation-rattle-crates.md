@@ -35,5 +35,3 @@ Implementation:
 
 - linux - requires Rattle on x86-64 Linux to prove new library crates, re-prove dependents, refresh `mir/`, and upload MIR
 - x86_64
-
-## Related

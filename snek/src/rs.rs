@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub mod bench;
-pub mod cache;
+pub(crate) use crate::rs_cache as cache;
+#[cfg(test)]
+#[path = "rs/cache/test.rs"]
+mod cache_test;
 pub mod inspect;
 mod package;
 #[cfg(test)]

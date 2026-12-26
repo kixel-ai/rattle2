@@ -17,3 +17,5 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

@@ -66,7 +66,19 @@ fn members(more: &[&str]) -> BTreeSet<String> {
 fn crates(name: &str) -> Vec<String> {
     let mut all = all(&host("x86_64", "linux")).into_iter();
     let target = all.find(|it| it.name == name).unwrap();
-    let found = target.crates(&manifest(), &members(&[])).unwrap();
+    let tools = ["snek", "mir2rs"]
+        .into_iter()
+        .map(ToString::to_string)
+        .collect();
+    let all_members = members(&[]);
+    let without: BTreeSet<_> = if ["wasm32", "armv7"].contains(&target.name) {
+        ["stand-ins"].into_iter().map(ToString::to_string).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let found = target
+        .crates_with_tools(&manifest(), &all_members, &tools, &without)
+        .unwrap();
     found.into_iter().collect()
 }
 
@@ -122,13 +134,32 @@ fn a_crate_that_only_a_file_knows_is_an_error() {
 
 #[test]
 fn few_crates_run_on_32_bits_and_the_others_have_to_build() {
-    let crates = members(&RUN_ON_32_BITS);
+    let run_names = [
+        "boundary",
+        "h264_transform",
+        "kongest",
+        "kuic_base",
+        "moq_auth",
+        "moq_mux_core",
+        "moq_mux_fmp4",
+        "moq_wire",
+        "rbsp",
+        "slab",
+        "wire_simd",
+    ];
+    let crates = members(&run_names);
+    let run: BTreeSet<_> = run_names.into_iter().map(ToString::to_string).collect();
     for target in all(&host("x86_64", "linux")) {
-        let built = target.only_built(&crates).unwrap();
+        let run_here = if ["wasm32", "armv7"].contains(&target.name) {
+            &run
+        } else {
+            &BTreeSet::new()
+        };
+        let built = target.only_built(&crates, run_here).unwrap();
         if ["wasm32", "armv7"].contains(&target.name) {
             assert_eq!(built, members(&[]), "{}", target.name);
             // One that isn't tested there can't be among those that run.
-            let error = target.only_built(&members(&[])).unwrap_err();
+            let error = target.only_built(&members(&[]), &run).unwrap_err();
             assert!(error.to_string().contains("`boundary`"), "{error}");
         } else {
             assert_eq!(built, BTreeSet::new(), "{}", target.name);
@@ -167,7 +198,6 @@ fn a_key_has_how_a_target_tests_and_not_which_crates() {
     same.is_chosen = true;
     same.without = &["plain"];
     same.only = &["plain"];
-    same.run = &["plain"];
     same.refuses = Some("plain");
     assert_eq!(same.settings(), settings);
     let others: [fn(&mut Target); 11] = [

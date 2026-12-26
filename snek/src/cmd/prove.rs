@@ -1,0 +1,124 @@
+//! The `snek prove` command.
+
+use super::super::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run(
+    chosen: Chosen,
+    no_cache: bool,
+    recheck: bool,
+    write: bool,
+    affected: bool,
+    upload: bool,
+    check: bool,
+    executable: bool,
+    o3: bool,
+    tests: bool,
+    unproved: bool,
+    foreign: bool,
+    image: Option<PathBuf>,
+    axiom: Vec<String>,
+    out: Option<PathBuf>,
+    raw: bool,
+    limits: Limits,
+) -> Result<ExitCode> {
+    let mut host = Host::open()?;
+    let has_out = out.is_some();
+    if let Some(out) = out {
+        host.out = out;
+    }
+    let level = match o3 {
+        true => Some(Level::O3),
+        false => executable.then_some(Level::Default),
+    };
+    let mode = match (tests, unproved, image) {
+        (_, _, Some(image)) => {
+            let image =
+                fs::read(&image).with_context(|| format!("can't read {}", image.display()))?;
+            Mode::Joined {
+                image: host.store.add_bytes(&image)?,
+                axioms: (!unproved).then_some(axiom),
+            }
+        }
+        (true, ..) => Mode::Tests,
+        (_, true, _) => Mode::Unproved,
+        _ if foreign => Mode::Foreign,
+        _ => Mode::Prove { executable: level },
+    };
+    let answers = match (write, check) {
+        (true, _) => Answers::Write,
+        (_, true) => Answers::Check,
+        _ => Answers::Skip,
+    };
+    let is_plain = !chosen.json && !raw && !has_out;
+    let is_of_all = chosen.crates.is_empty()
+        && answers == Answers::Check
+        && mode == (Mode::Prove { executable: None });
+    let tree = (is_of_all && is_plain && host.runner.is_none())
+        .then(|| Tree::of(&host).ok())
+        .flatten();
+    let checked = cache()?.join(checked::FOLDER);
+    if let Some(tree) = &tree
+        && !no_cache
+        && !recheck
+        && let Some(said) = tree.said(&checked, SystemTime::now())
+        && host.has_kept()
+    {
+        println!(
+            "nothing changed since this host checked all of this, which said the following; --recheck does it again, and also writes .tmp/proofs"
+        );
+        print!("{said}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut left_out = Vec::new();
+    let chains = if chosen.crates.is_empty() {
+        ensure!(
+            mode == (Mode::Prove { executable: None }),
+            "say which crate"
+        );
+        let (chains, foreign) = host.without_images(host.all()?)?;
+        left_out = foreign;
+        chains
+    } else if affected {
+        let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
+        let chains = folders.iter().map(|it| host.chain(it));
+        chains.collect::<Result<_>>()?
+    } else {
+        let folders = match mode {
+            Mode::Prove { executable: None } => Folders::Each,
+            Mode::Tests => Folders::Tests,
+            _ => Folders::Chain,
+        };
+        let chains = host.crates().chains(&chosen.crates, folders)?;
+        ensure!(
+            answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
+            "--write and --check need programs that we translate, and one of these has no {} in its snek.toml",
+            repo::TRANSLATED
+        );
+        chains
+    };
+    let policy = if no_cache {
+        Policy::Afresh
+    } else {
+        Policy::Reuse
+    };
+    let mut ran = host.run(&chains, &mode, policy, answers);
+    tidy(&host.store, limits);
+    if let Ok((outcome, _)) = &mut ran {
+        outcome.notes.extend(left_out);
+    }
+    let ran = ran?;
+    let said = ran.0.text(&ran.1);
+    let done = finish(ran, chosen.json, raw)?;
+    if let Some(tree) = tree
+        && done == ExitCode::SUCCESS
+        && Tree::of(&host).ok().as_ref() == Some(&tree)
+    {
+        tree.passed(&checked, &said)?;
+    }
+    if upload && done == ExitCode::SUCCESS {
+        let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();
+        release(&host, &programs)?;
+    }
+    Ok(done)
+}

@@ -639,7 +639,7 @@ impl Sources<'_> {
                 // `just record` picks inputs with it.
                 "cases.py",
                 "LICENSE",
-                mir2llvm::AXIOMS,
+                rattle_lower::binding::AXIOMS,
                 rattle_lower::lines::LINES,
             ]
             .contains(&part)

@@ -25,3 +25,5 @@ libc = "0.2"
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

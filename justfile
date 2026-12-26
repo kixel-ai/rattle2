@@ -11,7 +11,7 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
-# Format all that `just ci` wants formatted, as flake.nix lists it.
+# Format all that `just ci` wants formatted, as nix/fmt.nix lists it.
 [group('core')]
 fix:
     quest fmt

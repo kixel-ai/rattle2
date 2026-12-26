@@ -12,35 +12,44 @@
 )]
 
 mod affected;
+mod binding;
 mod bundle;
+#[cfg(feature = "llvm")]
 mod c;
 mod chains;
 mod checked;
+mod cmd;
 mod cores;
 mod drive;
 mod elsewhere;
 mod external;
+#[cfg(feature = "ffi")]
 mod ffi;
-mod http;
 mod image;
+#[cfg(feature = "wasmgc")]
 mod js;
 mod lines;
 mod lookup;
+#[cfg(feature = "rs")]
 mod measure;
+mod measure_core;
 mod mir;
 mod misses;
 mod older;
 mod oracle;
 mod repo;
 mod report;
+#[cfg(feature = "rs")]
 mod rs;
+#[path = "rs/cache.rs"]
+mod rs_cache;
 mod runner;
 mod sandbox;
 mod seen;
 mod store;
 #[cfg(test)]
 mod test;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "rs"))]
 mod tester;
 mod toolchain;
 #[cfg(unix)]
@@ -234,26 +243,23 @@ enum Task {
         #[arg(long)]
         target: Option<Target>,
     },
-    /// Get the MIR that this host lacks over HTTPS, so that it can build and test the Rust. This proves nothing
+    /// Get the MIR that this host lacks from GitHub, so that it can build and test the Rust. This proves nothing
     ///
-    /// Fails if Git has it of other sources than these, or if the store lacks it. Without a CRATE, gets that of all programs
+    /// Fails if Git has it of other sources than these, or if no release has it. Without a CRATE, gets that of all programs
     /// that we translate.
     Fetch {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
     },
-    /// Upload the MIR that this host proved, for others to fetch
+    /// Upload the MIR that this host proved to GitHub, for others to fetch
     ///
     /// Never replaces any. Without a CRATE, uploads that of all programs that we translate.
     Upload {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
-        /// Check public availability without credentials
+        /// Only fail if a release lacks some
         #[arg(long)]
         check: bool,
-        /// Copy all committed MIR, line maps and the pinned stdlib from GitHub Releases to mir_url
-        #[arg(long, conflicts_with_all = ["check", "crates"])]
-        backfill: bool,
     },
     /// Find where each statement of a program is written, for `snek c --debug`, and write the hash of that to its lines.sha256. This proves nothing
     ///
@@ -264,7 +270,7 @@ enum Task {
     },
     /// Look into the package of a program that we translate, which has the hash that Git has
     #[command(subcommand)]
-    Inspect(Inspect),
+    Inspect(cmd::inspect::Inspect),
     /// List the programs that we translate, or the folders of the crates that this one is proved with, its own last
     List {
         #[arg(value_name = "CRATE")]
@@ -296,7 +302,7 @@ enum Task {
     },
     /// Get the pinned Rattle and its proven standard library to ~/.cache/rattle2, unless they are there
     ///
-    /// That is 450 MB over public HTTPS. Only x86-64 Linux runs them.
+    /// That is 450 MB, from GitHub after `gh auth login`. Only x86-64 Linux runs them.
     Toolchain {
         /// Print where Nix's store has the /usr that they run on instead, and have Nix build that if it isn't there
         #[arg(long)]
@@ -313,83 +319,39 @@ enum Task {
     /// host is the tests in debug and in release, and those of each set of vector registers. asan finds overflows and leaks,
     /// tsan data races, and miri undefined behavior and leaks. wasm32 and armv7 have 32 bits. interp has Rattle's own interpreter
     /// give again the answers that all of these compare with, and needs the toolchain.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "rs"))]
     Test(tester::Words),
     /// Measure how fast programs that we translate are, as Rattle's own x86-64 binaries
     ///
     /// Runs each function that the interpreter runs, over its recorded inputs, and fails unless it gives the interpreter's
     /// answers. Counts instructions in Valgrind, the same on each host. A speed is measured, and never proven.
+    #[cfg(feature = "rs")]
     Bench(measure::Bench),
     /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
     /// `mir2rs` makes of MIR
     ///
     /// That Rust is tested, and no proof covers it.
+    #[cfg(feature = "rs")]
     Rs {
         #[command(subcommand)]
         task: rs::Task,
     },
     /// Compile proven crates into one WebAssembly GC package. The translation and glue are only tested.
+    #[cfg(feature = "wasmgc")]
     Js(js::Task),
     /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
     ///
     /// They are tested, and no proof covers them.
+    #[cfg(feature = "ffi")]
     Ffi(ffi::Task),
     /// Make a shared and a static library that C calls, of the MIR of proven crates, by LLVM and with no Rust
     ///
     /// Needs the shell that `just c` opens. It is tested, and no proof covers it.
+    #[cfg(feature = "llvm")]
     C(c::Task),
     /// Tidy the cache that all checkouts of this host share
     #[command(subcommand)]
-    Cache(Cache),
-}
-
-#[derive(Subcommand)]
-enum Inspect {
-    /// Print its MIR as text, which the package only has as JSON
-    ///
-    /// That is all of it, or these functions and the types that they name.
-    Mir {
-        #[arg(value_name = "CRATE")]
-        program: String,
-        #[arg(value_name = "FUNCTION")]
-        functions: Vec<String>,
-    },
-    /// List the functions in the MIR of these crates, or of all, that Rattle has proved only for pointers of 64 bits
-    ///
-    /// Those are the ones with a `usize` or `isize` constant that a word of 32 bits can't hold as it stands, or with an atomic of
-    /// 64 bits. It fails if those of the standard library aren't the ones that the catalog lists for it, which only a new Rattle
-    /// changes. It writes no file.
-    Wide {
-        /// What `just stdlib32` found of the library, in place of what this repository has
-        #[arg(long, value_name = "FILE")]
-        catalog: Option<PathBuf>,
-        #[arg(value_name = "CRATE")]
-        programs: Vec<String>,
-    },
-}
-
-#[derive(Subcommand)]
-enum Cache {
-    /// Delete what is older than --cache-days or over --cache-gb, but nothing that a run uses right now
-    ///
-    /// A deleted step runs again when something needs it. Runs that add to the cache do the same at their end.
-    Prune {
-        /// Only say what it would delete
-        #[arg(long)]
-        dry_run: bool,
-        /// Print everything as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// Read all that the cache has, and fail if some of it isn't what a step wrote
-    ///
-    /// `status` believes that a file which nothing wrote to since a run read it is still whole, and this doesn't. What is damaged
-    /// proves nothing: the next run that needs it makes it again.
-    Verify {
-        /// Print everything as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Cache(cmd::cache::Cache),
 }
 
 #[derive(Args)]
@@ -570,7 +532,11 @@ impl Host {
             && !c.imports.is_empty()
         {
             // Without one, the comparison says what belongs there.
-            let path = self.repo.root.join(folder).join(mir2llvm::AXIOMS);
+            let path = self
+                .repo
+                .root
+                .join(folder)
+                .join(rattle_lower::binding::AXIOMS);
             let list = if path.exists() {
                 fs::read(path)?
             } else {
@@ -1122,7 +1088,9 @@ impl Host {
                 let package =
                     Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
                 if let Some(c) = c {
-                    c::check(&own, c, &package.interface)?;
+                    let binding = binding::of(c);
+                    rattle_lower::binding::check_axioms(&own, &binding, &package.interface)
+                        .map_err(|it| anyhow::anyhow!(it))?;
                 }
                 if !wanted.shown.is_empty() {
                     let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;
@@ -1319,7 +1287,7 @@ fn fetch(words: &[String]) -> Result<()> {
         stale.is_empty(),
         "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `snek prove --write {stale}` proves them, and `snek upload {stale}` uploads it{endings}"
     );
-    let releases = Releases::of(manifest.root());
+    let releases = Releases::of(&manifest.root().repository);
     for kind in mir::Kind::ALL {
         let named = committed(&repo, &manifest, &folders, kind)?;
         let fetched = releases.fetch(&named, &Mirs::new(&cache()?, kind))?;
@@ -1334,24 +1302,20 @@ fn fetch(words: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn upload(words: &[String], is_check: bool, backfill: bool) -> Result<ExitCode> {
-    if is_check || backfill {
+fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
+    if is_check {
         let repo = Repo::find()?;
         let manifest = repo.manifest()?;
-        let releases = Releases::of(manifest.root());
+        let releases = Releases::of(&manifest.root().repository);
         let folders = kept(&manifest, words)?;
         for kind in mir::Kind::ALL {
             let named = committed(&repo, &manifest, &folders, kind)?;
-            if backfill {
-                let copied = releases.backfill(&named, kind)?;
-                println!("copied the {} of {} programs", kind.shown(), copied.len());
-                continue;
-            }
             releases.check(&named, kind)?;
-            println!("the store has the {} of all {}", kind.shown(), named.len());
-        }
-        if backfill {
-            toolchain::backfill(&Repo::pins(manifest.root(), &caches()?)?)?;
+            println!(
+                "the releases have the {} of all {}",
+                kind.shown(),
+                named.len()
+            );
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -1370,7 +1334,7 @@ fn upload(words: &[String], is_check: bool, backfill: bool) -> Result<ExitCode> 
 
 /// Uploads what Git has the hashes of for these programs, which a run here just proved.
 fn release(host: &Host, folders: &[String]) -> Result<()> {
-    let releases = Releases::of(host.manifest.root());
+    let releases = Releases::of(&host.manifest.root().repository);
     for (kind, mirs) in [
         (mir::Kind::Mir, &host.mirs),
         (mir::Kind::Lines, &host.lines),
@@ -1381,7 +1345,7 @@ fn release(host: &Host, folders: &[String]) -> Result<()> {
         if !uploaded.is_empty() {
             println!("uploaded the {shown} of {}", uploaded.join(" "));
         } else if !named.is_empty() {
-            println!("the store has the {shown} of all {}", named.len());
+            println!("the releases have the {shown} of all {}", named.len());
         }
     }
     Ok(())
@@ -1472,7 +1436,7 @@ fn finish(
 }
 
 /// Has Rattle's interpreter run what the tests compare with, as `prove --check` does.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "rs"))]
 fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     ensure!(words.cargo.is_empty(), "Rattle's interpreter runs no Cargo");
     let host = Host::open()?;
@@ -1503,30 +1467,7 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
 fn run(cli: Cli) -> Result<ExitCode> {
     let limits = cli.keep.limits();
     match cli.command {
-        Task::Check { chosen, only, raw } => {
-            let host = Host::open()?;
-            let chains = if chosen.crates.is_empty() {
-                let (lines, _) = host.standings(&[], Some(Target::Mir))?;
-                let proven = |it: &Chain| {
-                    let folder = it
-                        .folders
-                        .last()
-                        .and_then(|it| it.strip_prefix(&host.repo.root).ok());
-                    lines.iter().any(|line| {
-                        line.standing.is_good() && folder == Some(Path::new(&line.folder))
-                    })
-                };
-                host.all()?.into_iter().filter(|it| !proven(it)).collect()
-            } else {
-                host.crates().chains(&chosen.crates, Folders::Each)?
-            };
-            let mut ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
-            if let Ok((outcome, _)) = &mut ran {
-                misses::explain(&host, &chains, outcome);
-            }
-            tidy(&host.store, limits);
-            finish(ran?, chosen.json, raw)
-        }
+        Task::Check { chosen, only, raw } => cmd::check::run(chosen, only, raw, limits),
         Task::Prove {
             chosen,
             no_cache,
@@ -1544,283 +1485,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
             axiom,
             out,
             raw,
-        } => {
-            let mut host = Host::open()?;
-            let has_out = out.is_some();
-            if let Some(out) = out {
-                host.out = out;
-            }
-            let level = match o3 {
-                true => Some(Level::O3),
-                false => executable.then_some(Level::Default),
-            };
-            let mode = match (tests, unproved, image) {
-                (_, _, Some(image)) => {
-                    let image = fs::read(&image)
-                        .with_context(|| format!("can't read {}", image.display()))?;
-                    Mode::Joined {
-                        image: host.store.add_bytes(&image)?,
-                        axioms: (!unproved).then_some(axiom),
-                    }
-                }
-                (true, ..) => Mode::Tests,
-                (_, true, _) => Mode::Unproved,
-                _ if foreign => Mode::Foreign,
-                _ => Mode::Prove { executable: level },
-            };
-            let answers = match (write, check) {
-                (true, _) => Answers::Write,
-                (_, true) => Answers::Check,
-                _ => Answers::Skip,
-            };
-            // Those want what only a whole run gives.
-            let is_plain = !chosen.json && !raw && !has_out;
-            let is_of_all = chosen.crates.is_empty()
-                && answers == Answers::Check
-                && mode == Mode::Prove { executable: None };
-            // The native runner is part of the proof decision, so its plan must run even when Rust's
-            // whole-tree result is cached.
-            let tree = (is_of_all && is_plain && host.runner.is_none())
-                .then(|| Tree::of(&host).ok())
-                .flatten();
-            let checked = cache()?.join(checked::FOLDER);
-            if let Some(tree) = &tree
-                && !no_cache
-                && !recheck
-                && let Some(said) = tree.said(&checked, SystemTime::now())
-                && host.has_kept()
-            {
-                println!(
-                    "nothing changed since this host checked all of this, which said the following; --recheck does it again, and also writes .tmp/proofs"
-                );
-                print!("{said}");
-                return Ok(ExitCode::SUCCESS);
-            }
-            let mut left_out = Vec::new();
-            let chains = if chosen.crates.is_empty() {
-                ensure!(mode == Mode::Prove { executable: None }, "say which crate");
-                let (chains, foreign) = host.without_images(host.all()?)?;
-                left_out = foreign;
-                chains
-            } else if affected {
-                let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
-                let chains = folders.iter().map(|it| host.chain(it));
-                chains.collect::<Result<_>>()?
-            } else {
-                // Every other mode is about the last crate alone.
-                let folders = match mode {
-                    Mode::Prove { executable: None } => Folders::Each,
-                    Mode::Tests => Folders::Tests,
-                    _ => Folders::Chain,
-                };
-                let chains = host.crates().chains(&chosen.crates, folders)?;
-                ensure!(
-                    answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
-                    "--write and --check need programs that we translate, and one of these has no {} in its snek.toml",
-                    repo::TRANSLATED
-                );
-                chains
-            };
-            let policy = if no_cache {
-                Policy::Afresh
-            } else {
-                Policy::Reuse
-            };
-            let mut ran = host.run(&chains, &mode, policy, answers);
-            tidy(&host.store, limits);
-            if let Ok((outcome, _)) = &mut ran {
-                outcome.notes.extend(left_out);
-            }
-            let ran = ran?;
-            let said = ran.0.text(&ran.1);
-            let done = finish(ran, chosen.json, raw)?;
-            // An edit during the run may be in what it proved, or not.
-            if let Some(tree) = tree
-                && done == ExitCode::SUCCESS
-                && Tree::of(&host).ok().as_ref() == Some(&tree)
-            {
-                tree.passed(&checked, &said)?;
-            }
-            if upload && done == ExitCode::SUCCESS {
-                let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();
-                release(&host, &programs)?;
-            }
-            Ok(done)
-        }
+        } => cmd::prove::run(
+            chosen, no_cache, recheck, write, affected, upload, check, executable, o3, tests,
+            unproved, foreign, image, axiom, out, raw, limits,
+        ),
         Task::Lookup(it) => lookup::run(&it),
-        Task::Status { chosen, target } if !can_prove() => {
-            elsewhere::status(&chosen, target)?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Status { chosen, target } => {
-            let host = Host::with(Repo::find()?, Policy::OnlyLook)?;
-            let (lines, folders) = host.standings(&chosen.crates, target)?;
-            let text = if chosen.json {
-                json(&lines)?
-            } else {
-                report::ledger(&lines, &folders)
-            };
-            println!("{}", text.trim_end());
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Cache(Cache::Prune {
-            dry_run,
-            json: is_json,
-        }) => {
-            let now = SystemTime::now();
-            let mut done = store::collect(&cache()?, limits, now, dry_run)?;
-            let rust = rs::cache::Cache::new(&cache()?).collect(limits, now, dry_run)?;
-            done.copies = done.copies.saturating_add(rust.files);
-            done.freed = done.freed.saturating_add(rust.freed);
-            done.left = done.left.saturating_add(rust.left);
-            if is_json {
-                println!("{}", json(&done)?);
-            } else {
-                let megabytes = |it: u64| it.div_ceil(1_000_000);
-                println!(
-                    "{} {} steps and {} files with {} MB, and {} MB are left",
-                    if dry_run { "would delete" } else { "deleted" },
-                    done.entries,
-                    done.objects.saturating_add(done.copies),
-                    megabytes(done.freed),
-                    megabytes(done.left)
-                );
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Cache(Cache::Verify { json: is_json }) => {
-            let done = Store::open(&cache()?, SystemTime::now())?.verify()?;
-            if is_json {
-                println!("{}", json(&done)?);
-            } else {
-                for it in &done.damaged {
-                    println!("damaged {it}");
-                }
-                let files = done.objects.saturating_add(done.copies);
-                println!("read {} steps and {files} files", done.entries);
-            }
-            Ok(ExitCode::from(u8::from(!done.damaged.is_empty())))
-        }
-        Task::Explain { chosen, target } => {
-            let repo = Repo::find()?;
-            let manifest = repo.manifest()?;
-            let folders = manifest.crates().map(|it| repo.path(it));
-            let folders: BTreeMap<_, _> = folders.map(|it| (name_of(&it).to_owned(), it)).collect();
-            let mut asked = Vec::new();
-            for word in &chosen.crates {
-                asked.push(if word.contains('/') {
-                    let folder =
-                        fs::canonicalize(word).with_context(|| format!("no folder {word}"))?;
-                    let folder = folder
-                        .strip_prefix(fs::canonicalize(&repo.root)?)
-                        .context("only crates of this checkout have records")?;
-                    folder.display().to_string()
-                } else {
-                    repo.path(manifest.folder(word)?)
-                });
-            }
-            let is_all = asked.is_empty();
-            if is_all {
-                asked.extend(folders.values().cloned());
-            }
-            let mut found = Vec::new();
-            for folder in asked {
-                let before = found.len();
-                for it in Target::ALL
-                    .into_iter()
-                    .filter(|it| target.is_none_or(|only| *it == only))
-                {
-                    if let Some(record) = repo.record(&folder, it)? {
-                        found.push(Explained {
-                            folder: folder.clone(),
-                            target: it,
-                            record,
-                        });
-                    }
-                }
-                ensure!(
-                    is_all || found.len() > before,
-                    "nothing ran here for {folder}"
-                );
-            }
-            if chosen.json {
-                println!("{}", json(&found)?);
-            } else {
-                for it in &found {
-                    print!(
-                        "{}",
-                        report::explain(&it.folder, it.target, &it.record, &folders)
-                    );
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
-        Task::Upload {
-            crates,
-            check,
-            backfill,
-        } => upload(&crates, check, backfill),
+        Task::Status { chosen, target } => cmd::status::run(chosen, target),
+        Task::Cache(command) => cmd::cache::run(command, limits),
+        Task::Explain { chosen, target } => cmd::explain::run(chosen, target),
+        Task::Fetch { crates } => cmd::fetch::run(crates),
+        Task::Upload { crates, check } => cmd::upload::run(crates, check),
         Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
-        Task::Inspect(Inspect::Mir { program, functions }) => {
-            let repo = Repo::find()?;
-            let manifest = repo.manifest()?;
-            let bytes = mir_of(&repo, &manifest, &program)?;
-            let text = pkg::text(&bytes, &functions).map_err(|it| anyhow::anyhow!(it))?;
-            std::io::stdout().write_all(text.as_bytes())?;
-            Ok(ExitCode::SUCCESS)
+        Task::Inspect(cmd::inspect::Inspect::Mir { program, functions }) => {
+            cmd::inspect::mir(program, functions)
         }
-        Task::Inspect(Inspect::Wide { catalog, programs }) => {
-            let repo = Repo::find()?;
-            let manifest = repo.manifest()?;
-            let catalog = catalog.unwrap_or_else(|| repo.root.join(wide::CATALOG));
-            let text = fs::read_to_string(&catalog)
-                .with_context(|| format!("can't read {}", catalog.display()))?;
-            let catalog = wide::Catalog::read(&text)?;
-            let programs = match programs.is_empty() {
-                true => manifest.programs().map(|it| it.0.to_owned()).collect(),
-                false => programs,
-            };
-            for name in programs {
-                let bytes = mir_of(&repo, &manifest, &name)?;
-                let program = pkg::program(&bytes).map_err(|it| anyhow::anyhow!(it))?;
-                let found = catalog.check(&program);
-                print!(
-                    "{}",
-                    found.with_context(|| format!("in {name}"))?.text(&name)
-                );
-            }
-            Ok(ExitCode::SUCCESS)
+        Task::Inspect(cmd::inspect::Inspect::Wide { catalog, programs }) => {
+            cmd::inspect::wide(catalog, programs)
         }
-        Task::List { program } => {
-            let manifest = Repo::find()?.manifest()?;
-            let lines: Vec<_> = match program {
-                Some(it) => manifest
-                    .chain(manifest.folder(&it)?)
-                    .context("it is a crate")?,
-                None => manifest.programs().map(|it| it.0.to_owned()).collect(),
-            };
-            println!("{}", lines.join("\n"));
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Toolchain { root } => {
-            if root {
-                println!("{}", toolchain::root(&caches()?)?);
-            } else {
-                let manifest = Repo::find()?.manifest()?;
-                toolchain::fetch(&Repo::pins(manifest.root(), &caches()?)?)?;
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Task::Pins { name } => {
-            let manifest = Repo::find()?.manifest()?;
-            match name {
-                Some(it) => println!("{}", manifest.root().pin(&it)?),
-                None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        #[cfg(unix)]
+        Task::List { program } => cmd::host::list(program),
+        Task::Toolchain { root } => cmd::host::toolchain(root),
+        Task::Pins { name } => cmd::host::pins(name),
+        #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {
             words.check()?;
             let interpreted = if words.is_interpreted() {
@@ -1845,14 +1530,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Drift { crates } => {
             oracle::drift(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
         }
-        Task::Upstream { harness } => {
-            let repo = Repo::find()?;
-            let manifest = repo.manifest()?;
-            let is_known = manifest.sources(&harness)?.is_some();
-            anyhow::ensure!(is_known, "no snek.toml says what {harness} builds");
-            upstream::prepare(&repo.root, &manifest, &harness)?;
-            Ok(ExitCode::SUCCESS)
-        }
+        Task::Upstream { harness } => cmd::host::upstream(harness),
+        #[cfg(feature = "rs")]
         Task::Bench(words) => {
             let host = Host::open()?;
             let done = measure::run(&host, &words);
@@ -1865,9 +1544,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(feature = "rs")]
         Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
+        #[cfg(feature = "wasmgc")]
         Task::Js(task) => js::run(task).map(|()| ExitCode::SUCCESS),
+        #[cfg(feature = "llvm")]
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
+        #[cfg(feature = "ffi")]
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
 }

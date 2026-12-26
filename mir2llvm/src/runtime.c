@@ -130,16 +130,66 @@ static void yield(void) { sched_yield(); }
 #elif defined(__APPLE__)
 
 // From `os/os_sync_wait_on_address.h`, which macOS 14.4 and iOS 17.4 have.
-int os_sync_wait_on_address(void *address, uint64_t value, size_t size, uint32_t flags);
-int os_sync_wait_on_address_with_timeout(void *address, uint64_t value, size_t size, uint32_t flags, uint32_t clock,
+__attribute__((weak_import)) int os_sync_wait_on_address(void *address, uint64_t value, size_t size, uint32_t flags);
+__attribute__((weak_import)) int os_sync_wait_on_address_with_timeout(void *address, uint64_t value, size_t size, uint32_t flags, uint32_t clock,
                                          uint64_t nanoseconds);
-int os_sync_wake_by_address_any(void *address, size_t size, uint32_t flags);
-int os_sync_wake_by_address_all(void *address, size_t size, uint32_t flags);
+__attribute__((weak_import)) int os_sync_wake_by_address_any(void *address, size_t size, uint32_t flags);
+__attribute__((weak_import)) int os_sync_wake_by_address_all(void *address, size_t size, uint32_t flags);
 int sched_yield(void);
 #define MACH_ABSOLUTE_TIME 32
 
+// Before then, one dispatch semaphore per sleeper. A wake takes the same lock as
+// the check and registration, so it can't miss a sleeper between them. Only the
+// sleeper removes its stack entry, after a signal or a timeout (possibly both).
+void *dispatch_semaphore_create(long value);
+long dispatch_semaphore_wait(void *sem, uint64_t deadline);
+long dispatch_semaphore_signal(void *sem);
+uint64_t dispatch_time(uint64_t when, int64_t delta);
+void dispatch_release(void *object);
+void os_unfair_lock_lock(uint32_t *lock);
+void os_unfair_lock_unlock(uint32_t *lock);
+
+static uint32_t lock; // OS_UNFAIR_LOCK_INIT
+static struct sleeper {
+  struct sleeper *next;
+  uint32_t *word;
+  void *sem;
+  bool signalled;
+} *sleepers;
+
+static bool has_futex(void) {
+#ifdef MIR2LLVM_OLD_APPLE
+  return false;
+#else
+  return os_sync_wait_on_address && os_sync_wait_on_address_with_timeout &&
+         os_sync_wake_by_address_any && os_sync_wake_by_address_all;
+#endif
+}
+
+static void park(uint32_t *word, uint32_t expected, const uint64_t *nanoseconds) {
+  uint64_t deadline = UINT64_MAX; // DISPATCH_TIME_FOREVER
+  if (nanoseconds && *nanoseconds <= INT64_MAX) deadline = dispatch_time(0, (int64_t)*nanoseconds);
+  struct sleeper me = {NULL, word, dispatch_semaphore_create(0), false};
+  if (me.sem == NULL) abort();
+  os_unfair_lock_lock(&lock);
+  if (__atomic_load_n(word, __ATOMIC_RELAXED) == expected) {
+    me.next = sleepers;
+    sleepers = &me;
+    os_unfair_lock_unlock(&lock);
+    dispatch_semaphore_wait(me.sem, deadline);
+    os_unfair_lock_lock(&lock);
+    struct sleeper **link = &sleepers;
+    while (*link != &me) link = &(*link)->next;
+    *link = me.next;
+  }
+  os_unfair_lock_unlock(&lock);
+  dispatch_release(me.sem);
+}
+
 static void sleep_on(uint32_t *word, uint32_t expected, const uint64_t *nanoseconds) {
-  if (nanoseconds == NULL) {
+  if (!has_futex()) {
+    park(word, expected, nanoseconds);
+  } else if (nanoseconds == NULL) {
     os_sync_wait_on_address(word, expected, sizeof *word, 0);
   } else {
     os_sync_wait_on_address_with_timeout(word, expected, sizeof *word, 0, MACH_ABSOLUTE_TIME, *nanoseconds);
@@ -147,6 +197,17 @@ static void sleep_on(uint32_t *word, uint32_t expected, const uint64_t *nanoseco
 }
 
 static void wake_from(uint32_t *word, uint32_t count) {
+  if (!has_futex()) {
+    os_unfair_lock_lock(&lock);
+    for (struct sleeper *it = sleepers; it && count; it = it->next) {
+      if (it->word != word || it->signalled) continue;
+      it->signalled = true;
+      dispatch_semaphore_signal(it->sem);
+      count--;
+    }
+    os_unfair_lock_unlock(&lock);
+    return;
+  }
   // A wake of more sleepers than asked is one of those that come for no reason.
   if (count == 1) {
     os_sync_wake_by_address_any(word, sizeof *word, 0);

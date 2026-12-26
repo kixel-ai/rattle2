@@ -1,4 +1,5 @@
-interpreter_cases  0
-interpreter_cases 01 0
-interpreter_cases 7f 0
-interpreter_cases ff 0
+interpreter_cases  8013442887783756338
+interpreter_cases 01 12580239378995184494
+interpreter_cases 7f 14312427713560727156
+interpreter_cases 80 18041259902243914548
+interpreter_cases ff 11593354282872642291

@@ -41,7 +41,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 pub walks-share-returns-clause-goes {𝓁} : walks-share-returns-clause-goes-goal {𝓁}
 walks-share-returns-clause-goes known =
     let of = known.args.object.now.node.now in
-    let (fresh, answered) = began known.share-shared.result.0 known.share-shared.ensures.value in
+    let (fresh, answered) = began known.share-shared.result.0 known.share-shared.ensures.began in
     (fresh, goes {of = of} {event = shares fresh} known.ranges.walk-invariant.fits known.requires.0 refl refl answered)
 
 pub walks-hold-returns-clause-goes {𝓁} : walks-hold-returns-clause-goes-goal {𝓁}

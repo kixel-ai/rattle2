@@ -10,7 +10,7 @@ ghost { from native.List use length };
 use crate::gate::{Status, unseen};
 use crate::handle::Handle;
 use crate::lend::{Entered, Lend};
-use crate::object::{Object, Shared};
+use crate::object::{Object, Passing, Shared};
 use crate::part::Part;
 use crate::refs::{Ref, Using};
 use std::marker::Unconditional;
@@ -183,6 +183,17 @@ pub struct Single<T: 'static> {
     ghost one: { length held.part.value ≡ 1 },
 }
 
+impl<T: 'static> Single<T> {
+    #[inline]
+    #[total]
+    fn get(&self) -> &T {
+        match self.held.get() {
+            [it] => it,
+            _ => unreachable!(),
+        }
+    }
+}
+
 /// A use of one.
 pub enum Nearby<T: 'static> {
     Whole(Shared<T>),
@@ -248,8 +259,92 @@ impl<T: Sync + 'static> Near<T> {
                 let (held, _) = lent.again().open().hold(unseen());
                 match held {
                     Err(status) => Err(status),
-                    Ok(held) => single(held),
+                    Ok(held) => match single(held) {
+                        Err(status) => Err(status),
+                        Ok(single) => Ok(Nearby::Lent(single)),
+                    },
                 }
+            }
+        }
+    }
+}
+
+impl<T: Sync + 'static> Near<T> {
+    /// Lends a part of the value in one use, whose lock is taken once. `part` may only do what reading a field does, as it runs
+    /// meanwhile.
+    #[inline]
+    #[partial]
+    pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(&mut self, part: F) -> Result<Borrow<V>, Status>
+        requires { specs.cross.IsThere self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => match handle.object().lend(part) {
+                Err(status) => Err(status),
+                Ok(lent) => Ok(Borrow::new(lent)),
+            },
+            Near::Lent(_) => match self.begin() {
+                Err(status) => Err(status),
+                Ok(own) => {
+                    let (own, lent) = own.lend(part);
+                    own.end();
+                    Ok(lent)
+                }
+            },
+        }
+    }
+}
+
+/// A use of one that ends with its call, and lends nothing.
+pub enum Passed<'a, T: 'static> {
+    Whole(Passing<'a, T>),
+    Lent(Single<T>),
+}
+
+impl<T: Sync + 'static> Near<T> {
+    /// The same for a use that lends nothing, which takes no lock while others like it go on or went on last.
+    #[inline]
+    #[partial]
+    pub fn pass(&mut self) -> Result<Passed<'_, T>, Status>
+        requires { specs.cross.IsThere self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => match handle.object().pass() {
+                Err(status) => Err(status),
+                Ok(passing) => Ok(Passed::Whole(passing)),
+            },
+            Near::Lent(lent) => {
+                let (held, _) = lent.again().open().hold(unseen());
+                match held {
+                    Err(status) => Err(status),
+                    Ok(held) => match single(held) {
+                        Ok(single) => Ok(Passed::Lent(single)),
+                        Err(status) => Err(status),
+                    },
+                }
+            }
+        }
+    }
+}
+
+impl<'a, T: 'static> Passed<'a, T> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &T {
+        match self {
+            Passed::Whole(passing) => passing.get(),
+            Passed::Lent(single) => single.get(),
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        match self {
+            Passed::Whole(passing) => passing.end(),
+            Passed::Lent(Single { held }) => {
+                held.end(unseen());
             }
         }
     }
@@ -258,13 +353,13 @@ impl<T: Sync + 'static> Near<T> {
 /// Whoever lent one value lent a list of one.
 #[inline]
 #[partial]
-fn single<T: 'static>(held: Using<T>) -> Result<Nearby<T>, Status> {
+fn single<T: 'static>(held: Using<T>) -> Result<Single<T>, Status> {
     let is_one = match held.get() {
         [_] => true,
         _ => false,
     };
     if is_one {
-        return Ok(Nearby::Lent(Single { held }));
+        return Ok(Single { held });
     }
     held.end(unseen());
     Err(Status::Outlived)
@@ -276,10 +371,7 @@ impl<T: Sync + 'static> Nearby<T> {
     pub fn get(&self) -> &T {
         match self {
             Nearby::Whole(shared) => shared.get(),
-            Nearby::Lent(single) => match single.held.get() {
-                [it] => it,
-                _ => unreachable!(),
-            },
+            Nearby::Lent(single) => single.get(),
         }
     }
 

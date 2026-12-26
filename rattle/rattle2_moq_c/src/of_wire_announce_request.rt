@@ -25,7 +25,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_debug(c_self: &mut rattle2_moq_wi
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -58,15 +58,13 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_get_prefix(c_self: &mut rattle2_m
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.prefix.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.prefix.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -75,7 +73,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_get_exclude_hop(c_self: &mut ratt
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -111,7 +109,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_clone(c_self: &mut rattle2_moq_wi
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -128,7 +126,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_eq(c_self: &mut rattle2_moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -136,7 +134,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_eq(c_self: &mut rattle2_moq_wire_
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -155,7 +153,7 @@ pub unsafe fn rattle2_moq_wire_AnnounceRequest_hash(c_self: &mut rattle2_moq_wir
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

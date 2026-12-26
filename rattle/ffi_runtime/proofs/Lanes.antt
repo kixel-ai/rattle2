@@ -1,0 +1,255 @@
+-- What each step on a `Lane`'s word does to what the word says, which is no more than laws of the logic.
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.core.specs.Cells.Counting {𝓁} use fnumbered, halved_times
+from Rattle.core.specs.Lemmas.Threads.Counting {𝓁} use all_back, count_down, count_up, new_counter, none_out
+from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use name_is_taken, parts, same_now
+from Rattle.ffi_runtime.specs.Lane use
+    IsOpen, Lending, Shuts, count_kind, in_lane, lends_all, life_in, nested, nobody, stands, uses_stand
+from Rattle.ffi_runtime.specs.Life use a_piece, as_now, atom_in, counter_in, going_on, in_part, is_going_on, lasting
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Derived {𝓁} use never
+from RattleAssertions.Quantifiers use exists
+from RattleAssertions.Shares use whole
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula {𝓁} use Formula, fshared, ftrue, fvariable, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome, ftruth
+from RattleOwnership.Meaning {𝓁} use mean, shared
+from RattleOwnership.Model use Model, left_of, number, number_of, right_of
+from RattleOwnership.Name {𝓁} use Name
+from RattleOwnership.References use pointer_from
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleSep.Derived {𝓁} use anything
+from RattleSep.Ghost {𝓁} use change
+from RattleSep.Obtaining use learn
+from RattleSep.Script {𝓁} use refute
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    add_emp, alone, along, assoc, assoc', comm, first, forget, itself, mono, same, second, under, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
+from RattleSpecs.Proofs.SepScript {𝓁} use basic, begin, by, entailed, exact, finish, from, have, update, ◌>>=◌, ◌>>◌
+from RattleTypes.Alive {𝓁} use atom_ends, dead_by_atom
+from RattleTypes.Rules.Borrows {𝓁} use ghost, lend, outlives, take_back
+from RattleTypes.Rules.Loans {𝓁} use new_atom
+from RattleTypes.Rules.Ownership {𝓁} use shared_included, shared_twice
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same_count : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+same_count m n e = grind only e
+
+pub differs : (m n : ℕ) → (m ≡ n → ⊥) → eqb m n ≡ false
+differs m n differ =
+    (elim (eqb m n)
+      as (λ b. eqb m n ≡ b → eqb m n ≡ false) [
+        | true ↦ λ e. absurd (differ (same_count m n e))
+        | false ↦ λ e. e
+      ])
+      refl
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  -- ---- What stands
+
+  pub begins_to_stand : (atom counter life k : ℕ) (T : Name) (m : Model) (p : Pointer)
+      → mean (fnumbered (in_part life atom counter) counter k) ∗ shared T (lasting atom) m p
+        ⇛ exists λ α.
+          mean (is_going_on α whole ⋆ nested α life (as_now atom counter) k) ∗ shared T (lasting α) m p
+  begins_to_stand atom counter life k T m p = by do
+    begin [ "piece", "shared" ]
+    have [ "piece" ] [ "atom", "name", "key" ] (assoc _ _ _)
+    let share = halved_times (suc k)
+    update [] [ "new" ] (ghost _ new_atom)
+    α ← obtain "new" itself
+    update [ "atom" ] [ "borrow", "lender" ] (lend _ (lasting α) (is_going_on atom share))
+    update [ "borrow" ] [ "included" ] (outlives _ (lasting α) atom λ _. share)
+    have [ "included", "shared" ] [ "shared" ] (shared_included _ _ _ _ _)
+    have [ "new", "lender", "name", "key" ] [ "stands" ] itself
+    finish [ "stands", "shared" ] (choosing _ α itself)
+
+  pub ends_standing : (α life : ℕ) (now : Model) (k : ℕ)
+      → mean (is_going_on α whole ⋆ nested α life now k)
+        ⇛ mean (fnumbered (in_part life (atom_in now) (counter_in now)) (counter_in now) k)
+  ends_standing α life now k = by do
+    begin [ "new", "lender", "name", "key" ]
+    update [ "new" ] [ "dead" ] (basic (atom_ends _ ⨾ under (dead_by_atom _ [])))
+    update [ "lender", "dead" ] [ "atom", "_" ]
+        (take_back _ 0 (lasting α) (is_going_on (atom_in now) (halved_times (suc k))))
+    finish [ "atom", "name", "key" ] (assoc' _ _ _)
+
+  -- ---- What the word says
+
+  mod _ (T : Name) (m : Model) where
+    limit : ℕ
+    limit = 4294967296
+
+    pub says_uses : (w uses : ℕ)
+        → (w ≡ 0 → ⊥) → (w ≡ 2 → ⊥) → uses ≡ (w - 1) / 2
+        → in_lane T m w ≡ (ftruth (w < 4294967296) ⋆ uses_stand T m uses)
+    says_uses zero _ some _ _ = absurd (some refl)
+    says_uses (suc n) uses _ standing is =
+        ap (λ b. cond b (nobody m) (ftruth (suc n < 4294967296) ⋆ uses_stand T m (n / 2)))
+          (differs n 1 λ e. standing (ap suc e))
+        ∙ ap (λ u. ftruth (suc n < 4294967296) ⋆ uses_stand T m u) (let half : n / 2 ≡ uses = omega only is in half)
+
+    -- The value is lent while this piece is out, and here is where.
+    abbrev pub rides : Formula
+    rides =
+        fsome (ℕ × ℕ × Model) λ z.
+          a_piece (life_in m) z.0 z.1 ⋆ fshared T (lasting z.0) z.2 (pointer_from (right_of (right_of m)))
+
+    abbrev pub stood : Formula
+    stood = fsome Model λ s. ftruth (life_in (right_of s) ≡ life_in (right_of m)) ⋆ stands s
+
+    one_more : (uses : ℕ) → mean (uses_stand T m uses) ⊢ mean (uses_stand T m (suc uses)) ∗ mean rides
+    one_more uses = for_each λ z. by do
+      from [ "count", "nested", "shared" ]
+      have [ "count" ] [ "count", "piece" ] (
+          count_up (parts (life_in m) z.atom z.counter) z.counter uses)
+      have [ "shared" ] [ "shared", "copy" ] (shared_twice _ _ _ _)
+      have [ "count", "nested", "shared" ] [ "all" ] (choosing _ z itself)
+      exact [ "all", "piece", "copy" ] (mono itself (choosing _ (z.atom, z.counter, z.value) itself))
+
+    one_less : (uses atom counter : ℕ)
+        → mean (uses_stand T m uses) ∗ mean (a_piece (life_in m) atom counter)
+          ⊢ exists λ (z : (left : ℕ) × (suc left ≡ uses)). mean (uses_stand T m z.0)
+    one_less uses atom counter = by do
+      from [ "all", "piece" ]
+      z ← obtain "all" itself
+      have [ "all" ] [ "count", "rest" ] itself
+      same ← learn [ "count", "piece" ] (same_now (life_in m) z.atom z.counter uses atom counter)
+      have [ "count", "piece" ] [ "count" ] (
+          mono itself (along (λ (n : Model). mean (a_piece (life_in m) (atom_in n) (counter_in n))) same)
+          ⨾ count_down (parts (life_in m) z.atom z.counter) z.counter uses)
+      left ← obtain "count" itself
+      exact [ "count", "rest" ] (choosing _ left (choosing _ z itself))
+
+    none_left : mean (uses_stand T m 0) ⊢ mean (nobody m) ∗ mean stood
+    none_left = for_each λ z. by do
+      from [ "count", "nested", "_" ]
+      have [ "count" ] [ "atom", "name" ] (all_back (parts (life_in m) z.atom z.counter) z.counter)
+      have [ "name" ] [ "nobody" ] (choosing _ (as_now z.atom z.counter) itself)
+      have [ "atom", "nested" ] [ "stood" ] (
+          choosing _
+            (Model.pair (number z.atom) (Model.pair (left_of (right_of m)) (Model.pair z.now (number z.piece))))
+            (add_emp ⨾ mono (give refl) itself))
+      exact [ "nobody", "stood" ] itself
+
+    -- `none_left` for a word of 1.
+    last : mean (in_lane T m 1) ⊢ mean (nobody m) ∗ mean stood
+    last = second _ ⨾ none_left
+
+    -- ---- The steps
+
+    pub begins : (seen : ℕ) → IsOpen seen → mean (in_lane T m seen) ⊢ mean (in_lane T m (seen + 2)) ∗ mean rides
+    begins seen (odd, below) =
+        along mean (says_uses seen ((seen - 1) / 2) (omega only odd) (omega only odd) refl)
+        ⨾ mono (for_each λ _. give (omega only below)) (one_more ((seen - 1) / 2))
+        ⨾ assoc' _ _ _
+        ⨾ mono (along mean (sym (says_uses (seen + 2) (suc ((seen - 1) / 2)) (omega only odd) (omega only odd) (omega only odd)))) itself
+
+    abbrev pub gets_if : Bool → Formula
+    gets_if last = cond last stood ftrue
+
+    pub ends : (old atom counter : ℕ)
+        → mean (in_lane T m old) ∗ mean (a_piece (life_in m) atom counter)
+          ⊢ mean (in_lane T m ((old + 4294967294) % 4294967296)) ∗ mean (gets_if (eqb old 4))
+    ends old atom counter = elim (ℕ_discrete old 0) [
+      | yes e ↦ none (sym (ap (in_lane T m) e))
+      | no some ↦ elim (ℕ_discrete old 2) [
+        | yes e ↦ none (sym (ap (in_lane T m) e))
+        | no standing ↦ by do
+          from [ "all", "piece" ]
+          have [ "all" ] [ "is", "all" ] (along mean (says_uses old ((old - 1) / 2) some standing refl))
+          below ← obtain "is" itself
+          have [ "all", "piece" ] [ "all" ] (one_less ((old - 1) / 2) atom counter)
+          left ← obtain "all" itself
+          exact [ "all" ] (rest some standing below left.0 left.1)
+      ]
+    ]
+      where
+        none : nobody m ≡ in_lane T m old
+            → mean (in_lane T m old) ∗ mean (a_piece (life_in m) atom counter)
+              ⊢ mean (in_lane T m ((old + 4294967294) % 4294967296)) ∗ mean (gets_if (eqb old 4))
+        none is =
+            mono (along mean (sym is)) itself
+            ⨾ by do
+              from [ "name", "piece" ]
+              last ← obtain "name" itself
+              refute [ "name", "piece" ] (
+                  name_is_taken (life_in m) (life_in m) atom counter last ⨾ for_each λ differ. absurd (differ refl))
+        rest : (old ≡ 0 → ⊥) → (old ≡ 2 → ⊥) → old < 4294967296 → (left : ℕ) → suc left ≡ (old - 1) / 2
+            → mean (uses_stand T m left)
+              ⊢ mean (in_lane T m ((old + 4294967294) % 4294967296)) ∗ mean (gets_if (eqb old 4))
+        rest some standing below left is = elim (ℕ_discrete old 4) [
+          | yes e ↦
+              along (λ n. mean (uses_stand T m n)) (omega only (e, is))
+              ⨾ none_left
+              ⨾ along
+                  (λ n. mean (in_lane T m ((n + 4294967294) % 4294967296)) ∗ mean (gets_if (eqb n 4)))
+                  (sym e)
+          | no more ↦
+              add_emp
+              ⨾ mono (give omega) itself
+              ⨾ along mean (sym (
+                  says_uses ((old + 4294967294) % 4294967296) left omega omega omega))
+              ⨾ alone
+              ⨾ mono itself (along (λ b. mean (gets_if b)) (sym (differs old 4 more)))
+        ]
+
+    pub shuts : (seen next : ℕ) → Shuts seen next
+        → mean (in_lane T m seen) ⊢ mean (in_lane T m next) ∗ mean (gets_if (eqb seen 1))
+    shuts seen next (inl (one, none)) =
+        along (λ n. mean (in_lane T m n)) one
+        ⨾ last
+        ⨾ mono (along (λ n. mean (in_lane T m n)) (sym none)) (along (λ n. mean (gets_if (eqb n 1))) (sym one))
+    shuts seen next (inr (inl (none, two))) =
+        along (λ n. mean (in_lane T m n)) none
+        ⨾ alone
+        ⨾ mono (along (λ n. mean (in_lane T m n)) (sym two)) (along (λ n. mean (gets_if (eqb n 1))) (sym none))
+    shuts seen next (inr (inr (is_open, more))) = elim (ℕ_discrete seen 1) [
+      | yes one ↦
+          along (λ n. mean (in_lane T m n)) one
+          ⨾ last
+          ⨾ mono (let two : 2 ≡ next = omega only (one, more) in along (λ n. mean (in_lane T m n)) two)
+              (along (λ n. mean (gets_if (eqb n 1))) (sym one))
+      | no others ↦
+          along mean (says_uses seen ((seen - 1) / 2) (omega only is_open) (omega only is_open) refl)
+          ⨾ mono (for_each λ _. give (omega only (is_open, more))) itself
+          ⨾ along mean (sym (
+              says_uses next ((seen - 1) / 2) (omega only (is_open, more)) (omega only (is_open, more, others))
+                (omega only (is_open, more))))
+          ⨾ alone
+          ⨾ mono itself (along (λ b. mean (gets_if b)) (sym (differs seen 1 others)))
+    ]
+
+    pub opens : (s : Model) (value : Model)
+        → life_in (right_of s) ≡ life_in (right_of m)
+        → mean (in_lane T m 0)
+          ∗ mean (stands s ⋆ fshared T (lasting (number_of (left_of s))) value (pointer_from (right_of (right_of m))))
+          ⇛ mean (in_lane T m 1) ∗ emp
+    opens s value same = by do
+      begin [ "name", "stands", "shared" ]
+      have [ "stands" ] [ "atom", "nested" ] itself
+      last ← obtain "name" itself
+      update [] [ "keys" ] (new_counter _)
+      counter ← obtain "keys" itself
+      let atom = number_of (left_of s)
+      update [ "name" ] [ "name" ] (basic (change _ (life_in m) last (as_now atom counter)))
+      have [ "atom", "name", "keys" ] [ "count" ] (
+          assoc' _ _ _ ⨾ none_out (in_part (life_in m) atom counter) counter)
+      let now = left_of (right_of (right_of s))
+      let k = number_of (right_of (right_of (right_of s)))
+      have [ "nested" ] [ "nested" ] (along (λ life. mean (nested atom life now k)) same)
+      finish [ "count", "nested", "shared" ] (
+          choosing _ (record { atom = atom; counter = counter; now = now; piece = k; value = value }) itself
+          ⨾ add_emp
+          ⨾ mono (give omega) itself
+          ⨾ alone)

@@ -1,0 +1,131 @@
+-- What the types of `lane.rt` own: a piece of a lifetime that is lent for another one, and an atomic that counts who has that.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.core.specs.Cells.Counting {0} use halved_times
+from Rattle.core.specs.Threads.Atomic use definition_marked, only_latest
+from Rattle.core.specs.Threads.AtomicWord use AtomicInvariant, Kind, only_updates, unsigned
+from Rattle.ffi_runtime.specs.Kept use HoldsPlace, Place, holding
+from Rattle.ffi_runtime.specs.Life use atom_in, as_now, counter_in, going_on, is_going_on, lasting
+from RattleAssertions.Shares use whole
+from RattleLanguage.Syntax use u32
+from RattleLanguage.Types use Concrete, Declarations
+pub from RattleLanguage.Value use Pointer
+from RattleLanguage.Value use Value
+from RattleOwnership.Builtin use freadable
+from RattleOwnership.Formula use Definition, Formula, flender, fshared, ftrue, fvariable, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome, ftruth
+from RattleOwnership.Formula.Forms use ffalse
+from RattleOwnership.Model use Model, left_of, number_of, right_of
+from RattleOwnership.Name use Name, concrete_of
+from RattleOwnership.References use HasBlock, pointer_from, pointer_model
+from RattleOwnership.Values use type_size
+from RattleSpecs.Ambient use fkey
+from native.Bool use eqb
+from std.Bool use cond
+from std.Logic use ◌⊎◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+-- The name of the lifetime that a piece is of, and which lifetime the piece is lent for.
+pub record Standing : Type 0 where
+  pub life : ℕ
+  pub atom : ℕ
+
+pub record Lane : Type 0 where
+  -- The name of the lifetimes that uses through this have pieces of.
+  pub name : ℕ
+  -- That of the lifetimes of the value.
+  pub life : ℕ
+  -- Where the value is.
+  pub at : Pointer
+
+-- What a contract sees of one doesn't name the value's type.
+abbrev pub Lanes : Type 0 → Type 0
+Lanes _ = Lane
+
+abbrev pub Addresses : Type 0 → Type 0
+Addresses _ = Pointer
+
+abbrev pub address_of : Model → Pointer
+address_of = pointer_from
+
+abbrev pub life_in : Model → ℕ
+life_in m = number_of (left_of m)
+
+-- The rest is which piece it is, which no contract needs.
+abbrev pub standing_of : Model → Standing
+standing_of m = record { life = life_in (right_of m); atom = number_of (left_of m) }
+
+abbrev pub lane_of : Model → Lane
+lane_of m = record { name = life_in m; life = life_in (right_of m); at = pointer_from (right_of (right_of m)) }
+
+-- Uses may begin, and one more can be counted.
+abbrev pub IsOpen : ℕ → Type 0
+IsOpen n = (n % 2 ≡ 1) × (n + 3 < 4294967296)
+
+-- An owner shuts the lane for a while, once no other use goes on. Whoever frees the handle shuts it for good.
+abbrev pub Shuts : (seen next : ℕ) → Type 0
+Shuts seen next = ((seen ≡ 1) × (next ≡ 0)) ⊎ (((seen ≡ 0) × (next ≡ 2)) ⊎ (IsOpen seen × (next ≡ seen + 1)))
+
+-- For which lifetime the value is lent, the ghost name of the count of its pieces, which piece stands, and the value's model.
+pub record Lending : Type 0 where
+  pub atom : ℕ
+  pub counter : ℕ
+  pub now : Model
+  pub piece : ℕ
+  pub value : Model
+
+instance abbrev pub count_kind : Kind
+count_kind = unsigned u32
+
+mod _ {𝓁} where
+  -- The piece k of the life that goes on under this name, whose share of the atom comes back once the other lifetime is over.
+  abbrev pub nested : (atom life : ℕ) → (now : Model) → (k : ℕ) → Formula {𝓁}
+  nested atom life now k =
+      let share = halved_times (suc k) in
+      flender 0 (lasting atom) (is_going_on (atom_in now) share)
+      ⋆ fvariable life share (as_now (atom_in now) (counter_in now))
+      ⋆ fkey (counter_in now) 0 k
+
+  abbrev pub stands : Model → Formula {𝓁}
+  stands m =
+      is_going_on (number_of (left_of m)) whole
+      ⋆ nested (number_of (left_of m)) (life_in (right_of m)) (left_of (right_of (right_of m)))
+          (number_of (right_of (right_of (right_of m))))
+
+  abbrev pub standing_definition : Definition {𝓁}
+  standing_definition = record { owned = λ m _. stands m; lent = λ _ _ _. ffalse; pinned = none; }
+
+mod _ ⦃D : Declarations⦄ where
+  abbrev pub IsAddress : (value : Concrete) → Model → Pointer → Type 0
+  IsAddress c m p = (m ≡ pointer_model p) × HasBlock p × ¬ (type_size c ≡ 0)
+
+mod _ {𝓁} ⦃D : Declarations⦄ where
+  abbrev pub address_definition : Concrete → Name {𝓁} → Definition {𝓁}
+  address_definition self T = record {
+    owned = λ m v. fsome (HoldsPlace self v) λ z. ftruth (IsAddress (concrete_of T) m z.0.0);
+    lent = λ κ m l. fsome ((z : Place) × IsAddress (concrete_of T) m z.0) λ z. freadable self κ l (holding self z.0.0);
+    pinned = none;
+  }
+
+  abbrev pub lends_all : Name {𝓁} → (m : Model) → (uses : ℕ) → Lending → Formula {𝓁}
+  lends_all T m uses z =
+      going_on (life_in m) z.atom z.counter uses
+      ⋆ nested z.atom (life_in (right_of m)) z.now z.piece
+      ⋆ fshared T (lasting z.atom) z.value (pointer_from (right_of (right_of m)))
+
+  abbrev pub nobody : Model → Formula {𝓁}
+  nobody m = fsome Model λ last. fvariable (life_in m) whole last
+
+  abbrev pub uses_stand : Name {𝓁} → Model → (uses : ℕ) → Formula {𝓁}
+  uses_stand T m uses = fsome Lending (lends_all T m uses)
+
+  -- What the word says about who has what.
+  abbrev pub in_lane : Name {𝓁} → Model → ℕ → Formula {𝓁}
+  in_lane T m zero = nobody m
+  in_lane T m (suc n) = cond (eqb n 1) (nobody m) (ftruth (suc n < 4294967296) ⋆ uses_stand T m (n / 2))
+
+  abbrev pub lane_holds : Name {𝓁} → Model → AtomicInvariant {𝓁}
+  lane_holds T m = only_latest only_updates (in_lane T m)
+
+  abbrev pub lane_definition : Concrete → Name {𝓁} → Definition {𝓁}
+  lane_definition self T = definition_marked self (lane_holds T)

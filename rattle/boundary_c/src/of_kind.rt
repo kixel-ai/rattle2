@@ -25,7 +25,7 @@ pub unsafe fn boundary_Kind_debug(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -41,7 +41,7 @@ pub unsafe fn boundary_Kind_which(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Kind_Kind::Plain;
@@ -79,23 +79,21 @@ pub unsafe fn boundary_Kind_get_tagged(c_self: &mut boundary_Kind_ref, c_status:
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match it { boundary::values::Kind::Tagged { 0: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return boundary_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match it { boundary::values::Kind::Tagged { 0: it, .. } => Some(it.as_str()), _ => None } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return boundary_String_ref { lent: Text::none() }; }
     boundary_String_ref { lent: lent }
 }
@@ -139,23 +137,21 @@ pub unsafe fn boundary_Kind_get_levels_levels(c_self: &mut boundary_Kind_ref, c_
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { boundary::values::Kind::Levels { levels: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return boundary_Vec_u32_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { boundary::values::Kind::Levels { levels: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return boundary_Vec_u32_ref { lent: Borrow::none() }; }
     boundary_Vec_u32_ref { lent: lent }
 }
@@ -164,7 +160,7 @@ pub unsafe fn boundary_Kind_get_levels_pair(c_self: &mut boundary_Kind_ref, c_st
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_option_tuple_u8_bool::None;
@@ -208,7 +204,7 @@ pub unsafe fn boundary_Kind_clone(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;

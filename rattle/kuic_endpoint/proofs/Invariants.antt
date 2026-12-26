@@ -5,8 +5,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.kuic_endpoint.crate.given use packets-reset-given
 from RattleGenerated.Prelude use length, ⊤, ◌-◌
 
-abbrev pub packets-reset {𝓁} : packets-reset-given {𝓁, _}
-packets-reset = record {
+abbrev pub packets-reset {𝓁} : (g : _) → packets-reset-given {𝓁, _} g
+packets-reset g = record {
   padding = λ _. ⊤;
   padding-measure = λ now. now.len - length now.out;
 }

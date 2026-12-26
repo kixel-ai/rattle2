@@ -2,22 +2,23 @@
 
 use crate::types::{Ids, Refused};
 use kuic_crypto::Chance;
+use crate::provider::Provider;
 use kuic_fields::ConnectionId;
 use kuic_numbers::Random;
 use kuic_tokens::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
 
-pub fn word(chance: &mut Chance) -> u64 {
-    chance.random_to(u64::MAX)
+pub fn word<P: Provider>(chance: &mut P) -> Option<u64> {
+    chance.draw(u64::MAX)
 }
 
-fn half(chance: &mut Chance) -> u32 {
-    (word(chance) % (1 << 32)) as u32
+fn half<P: Provider>(chance: &mut P) -> Option<u32> {
+    Some((word(chance)? % (1 << 32)) as u32)
 }
 
 /// 16 bytes, as a number.
 pub fn nonce(chance: &mut Chance) -> u128 {
-    let low = word(chance);
-    (word(chance) as u128) << 64 | low as u128
+    let low = chance.random_to(u64::MAX);
+    (chance.random_to(u64::MAX) as u128) << 64 | low as u128
 }
 
 #[derive(Drop)]
@@ -50,21 +51,21 @@ impl Generator {
     }
 
     /// Makes one of 1 to 4 random numbers. Another connection may have it already.
-    pub fn generate(&self, chance: &mut Chance) -> ConnectionId {
-        match self {
+    pub fn generate<P: Provider>(&self, chance: &mut P) -> Option<ConnectionId> {
+        Some(match self {
             Generator::Random { it, is_sharded } => {
                 let mut bytes = [0; 20];
-                bytes[..8].copy_from_slice(&word(chance).to_le_bytes());
-                bytes[8..16].copy_from_slice(&word(chance).to_le_bytes());
-                bytes[16..].copy_from_slice(&half(chance).to_le_bytes());
-                let stride = if *is_sharded { half(chance) } else { 0 };
+                bytes[..8].copy_from_slice(&word(chance)?.to_le_bytes());
+                bytes[8..16].copy_from_slice(&word(chance)?.to_le_bytes());
+                bytes[16..].copy_from_slice(&half(chance)?.to_le_bytes());
+                let stride = if *is_sharded { half(chance)? } else { 0 };
                 it.generate_cid(bytes, stride)
             }
             Generator::Keyed(it) => {
-                let [a, b, c, d, e, _, _, _] = word(chance).to_le_bytes();
+                let [a, b, c, d, e, _, _, _] = word(chance)?.to_le_bytes();
                 it.generate_cid([a, b, c, d, e])
             }
-        }
+        })
     }
 
     pub fn validate(&self, id: &ConnectionId) -> bool {

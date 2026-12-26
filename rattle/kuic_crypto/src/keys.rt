@@ -231,7 +231,7 @@ fn reveal(secret: u64, path: PathId, number: u64, packet: &[u8], header_len: usi
 }
 
 impl OpenKey for Opener {
-    ghost opens = { λ key path number header_len packet. specs.opens key path number header_len packet };
+    ghost opens = { λ key path number header_len packet answer. answer ≡ specs.opens key path number header_len packet };
 
     #[inline]
     fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {

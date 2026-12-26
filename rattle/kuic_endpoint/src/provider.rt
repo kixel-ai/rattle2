@@ -1,0 +1,87 @@
+//! The operations that need endpoint secrets. A failed draw, signature, or
+//! seal produces no packet. Only the translated implementation uses table IDs.
+
+use crate::ids::nonce;
+use crate::packets;
+use crate::secret::Keeper;
+use crate::types::Server;
+use kio::clock::Wall;
+use kuic_crypto::Chance;
+use kuic_fields::{ConnectionId, ResetToken};
+use kuic_frame::Close;
+use kuic_numbers::Random;
+use kuic_packet::PartialDecode;
+use kuic_tokens::{IncomingToken, InvalidRetryToken, Payload, Token, TokenPolicy, reset_token};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+ghost { use Rattle.kuic_frame.specs as frame_specs };
+
+pub trait Provider {
+    fn draw(&mut self, high: u64) -> Option<u64>
+        ensures { (n : _) → result ≡ Some n → n ≤ high };
+
+    fn authentic(&self, dst: &ConnectionId, decode: PartialDecode, packet: &mut [u8]) -> bool
+        requires { (length packet.old ≡ decode.len) × (0 < decode.len) };
+
+    fn check(&mut self, config: &Server, dst: ConnectionId, token: &[u8], remote: SocketAddr, now: Wall)
+        -> Result<IncomingToken, InvalidRetryToken>;
+
+    fn seal(&mut self, payload: Payload) -> Option<Vec<u8>>;
+    fn tag(&self, dst: &ConnectionId, packet: &[u8]) -> Option<[u8; 16]>;
+    fn reset(&self, id: &ConnectionId) -> Option<ResetToken>;
+
+    fn close(&self, out: &mut Vec<u8>, initial: &ConnectionId, to: ConnectionId, from: ConnectionId, close: &Close<'_>)
+        requires { length (frame_specs.reason close.now) < 2 ^ 62 };
+}
+
+#[derive(Drop)]
+pub(crate) struct Table {
+    pub keeper: Keeper,
+    pub chance: Chance,
+}
+
+impl Provider for Table {
+    fn draw(&mut self, high: u64) -> Option<u64> {
+        Some(self.chance.random_to(high))
+    }
+
+    fn authentic(&self, dst: &ConnectionId, decode: PartialDecode, packet: &mut [u8]) -> bool {
+        let Some(keys) = self.keeper.secret.server_keys(dst) else { return false };
+        packets::authentic(decode, packet, &keys.show, &keys.open)
+    }
+
+    fn check(&mut self, config: &Server, dst: ConnectionId, token: &[u8], remote: SocketAddr, now: Wall)
+        -> Result<IncomingToken, InvalidRetryToken>
+    {
+        let policy = TokenPolicy {
+            key: &self.keeper.secret,
+            retry_lifetime: Duration::from_nanos(config.retry_lifetime),
+            validation_lifetime: Duration::from_nanos(config.token_lifetime),
+            log: &self.keeper,
+        };
+        let checked = IncomingToken::check(&policy, dst, token, remote, now)?;
+        if checked.validated && checked.retry_src_cid.is_none() {
+            self.keeper.note(token);
+        }
+        Ok(checked)
+    }
+
+    fn seal(&mut self, payload: Payload) -> Option<Vec<u8>> {
+        Some(Token { payload, nonce: nonce(&mut self.chance) }.encode(&self.keeper.secret))
+    }
+
+    fn tag(&self, dst: &ConnectionId, packet: &[u8]) -> Option<[u8; 16]> {
+        Some(self.keeper.secret.retry_tag(dst, packet))
+    }
+
+    fn reset(&self, id: &ConnectionId) -> Option<ResetToken> {
+        Some(reset_token(&self.keeper.secret, id))
+    }
+
+    fn close(&self, out: &mut Vec<u8>, initial: &ConnectionId, to: ConnectionId, from: ConnectionId, close: &Close<'_>) {
+        let Some(keys) = self.keeper.secret.server_keys(initial) else { return out.clear() };
+        let mut seal = keys.seal;
+        packets::close(out, &keys.hide, &mut seal, to, from, close);
+    }
+}

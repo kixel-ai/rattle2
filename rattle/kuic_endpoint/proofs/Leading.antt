@@ -7,7 +7,7 @@ from Rattle.kuic_endpoint.specs use name_in
 from Rattle.kuic_tables.specs.Routes use at
 from std.Path use ap, sym, ◌∙◌
 
-pub endpoint-impl-Endpoint-retire-returns-clause-gone {𝓁} : needs.endpoint-impl-Endpoint-retire-returns-clause-gone-goal {𝓁}
-endpoint-impl-Endpoint-retire-returns-clause-gone known _ name is =
+pub endpoint-impl-Router-retire-returns-clause-gone {𝓁} : needs.endpoint-impl-Router-retire-returns-clause-gone-goal {𝓁}
+endpoint-impl-Router-retire-returns-clause-gone known _ name is =
     ap (λ e. at e.members.routes.names name) known.end-self ∙ known.retire.ensures.gone known.if-not-retire.is name
       (ap (name_in known.args.self.old.members known.args.number) (sym known.in-Some.is ∙ known.owner-owner.ensures.value) ∙ is)

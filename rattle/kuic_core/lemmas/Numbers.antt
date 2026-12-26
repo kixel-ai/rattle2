@@ -258,7 +258,7 @@ mod _ {C O : Type 0} where
        counted_moves (context now id left side phase confirmed highest role) old new keys keys_ counted moves)
 
 -- A packet of the peer's came, whatever became of it.
-pub comes_left : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived)
+pub comes_left : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived)
     (id : ℕ) (phase : state-Phase Unit) (confirmed left : Bool) (old new : Opened C O) (datagram : datagram-Sealed) (step : open-Step)
     → Comes opens reading arrived old new datagram step → NoneNew old.keys new.keys
     → Timed old.path → Watched phase confirmed left old.path → Fresh id old.keys old.path.spaces → Counted old.path.tracked old.path.spaces

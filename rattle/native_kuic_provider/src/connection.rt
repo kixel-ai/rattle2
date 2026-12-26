@@ -1,0 +1,270 @@
+//! Specialize the same connection as the Rust export. Keep the linear
+//! connection private so no caller can use a step that failed to draw.
+
+use crate::{Keeper, Session};
+use kio::clock::{Instant, Wall};
+use kuic_connection::edge::{arrival, connect, parameters};
+use kuic_connection::types::{Arrived, Config};
+use kuic_crypto::{Control, Controls};
+use kuic_endpoint::types::Begun;
+use kuic_fields::{ConnectionId, PathId, Side};
+use kuic_frame::{Code, TransportError};
+use kuic_frames_out::Tokens;
+use kuic_handshake::Session as Handshake;
+use kuic_keys::{LevelKeys, Limits, NextKeys, PacketKeys};
+use kuic_numbers::Random;
+use kuic_packet::SpaceId;
+use kuic_params::TransportParameters;
+use kuic_tokens::{Issued, Payload};
+use kuic_varint::varint::VarInt;
+use native_crypto::{HidingKey, Identity, Keys, OpeningKey, SealingKey, foreign};
+use std::net::{IpAddr, SocketAddr};
+use std::slot::{self, Slot};
+
+ghost { from Rattle.core.specs.Unsafe.Slot use IsFull };
+
+type Level = LevelKeys<HidingKey, SealingKey, OpeningKey>;
+type Pair = PacketKeys<SealingKey, OpeningKey>;
+
+fn level(keys: Keys) -> Level
+    requires { keys.seal.sent ≡ [] }
+    ensures { result.packet.seal.sent ≡ [] }
+{
+    let Keys { hide, show, seal, open, seals, failures } = keys;
+    LevelKeys { hide, show, packet: PacketKeys { seal, open, limits: Limits { seals, failures } } }
+}
+
+/// The core retires its session on every exit, including invalid settings.
+struct Tls {
+    session: Slot<Session>,
+    active: bool,
+    ghost full: { active ≡ true → IsFull session },
+    side: Side,
+    failed: bool,
+    level: u8,
+}
+
+impl Drop for Tls {
+    fn drop(&mut self) {
+        if self.active {
+            self.active = false;
+            self.session.take().end();
+        }
+    }
+}
+
+impl NextKeys<SealingKey, OpeningKey> for Tls {
+    fn next_keys(&mut self) -> Option<Pair> {
+        if !self.active { return None; }
+        let Some(keys) = self.session.get_mut().next_keys() else {
+            self.failed = true;
+            return None;
+        };
+        Some(PacketKeys { seal: keys.seal, open: keys.open, limits: Limits { seals: keys.seals, failures: keys.failures } })
+    }
+}
+
+fn failure() -> TransportError {
+    TransportError::new(Code::INTERNAL_ERROR, "native TLS provider failed")
+}
+
+impl Handshake<HidingKey, SealingKey, OpeningKey> for Tls {
+    // A foreign check can answer either way. The core still checks both IDs,
+    // ordering and the presence of a token before acting on a positive answer.
+    ghost is_right = { λ _ _ _ _. ⊤ };
+
+    fn initial_keys(&mut self, dst: &ConnectionId, side: Side) -> Option<Level> {
+        if self.active && side == self.side {
+            if let Some(keys) = self.session.get().initial_keys(dst.as_slice()) {
+                return Some(level(keys));
+            }
+        }
+        self.failed = true;
+        None
+    }
+
+    fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError> {
+        let level = match space { SpaceId::Initial => 0, SpaceId::Handshake => 1, SpaceId::Data => 2 };
+        if !self.active { return Err(failure()); }
+        let session = self.session.get_mut();
+        match session.read(level, bytes) {
+            Ok(known) => Ok(known),
+            Err(code) => match VarInt::from_u64(code) {
+                Ok(code) => Err(TransportError::new(Code::from(code), "TLS rejected the flight")),
+                Err(_) => Err(failure()),
+            },
+        }
+    }
+
+    fn write(&mut self, out: &mut Vec<u8>) -> Result<Option<Level>, TransportError> {
+        if !self.active { return Err(failure()); }
+        let session = self.session.get_mut();
+        let Some(flight) = session.write() else { return Err(failure()) };
+        out.extend_from_copies(&flight.bytes);
+        let Some(keys) = flight.keys else { return Ok(None) };
+        if !matches!((self.level, flight.level), (0, 1) | (1, 2)) { return Err(failure()); }
+        self.level = flight.level;
+        Ok(Some(level(keys)))
+    }
+
+    fn is_handshaking(&self) -> bool {
+        self.active && self.session.get().is_handshaking()
+    }
+
+    fn params(&self) -> Result<Option<TransportParameters>, TransportError> {
+        if !self.active { return Err(failure()); }
+        let session = self.session.get();
+        let Some(bytes) = session.params() else { return Ok(None) };
+        match TransportParameters::read(self.side, bytes) {
+            Ok(params) => Ok(Some(params)),
+            Err(error) => Err(error.error()),
+        }
+    }
+
+    fn is_retry(&self, dst: &ConnectionId, packet: &[u8]) -> bool {
+        self.active && self.session.get().is_retry(dst.as_slice(), packet)
+    }
+
+    fn confirmed(&mut self) {
+        if !self.active || !self.session.get_mut().confirmed() { self.failed = true; }
+    }
+}
+
+#[derive(Drop)]
+struct Entropy {
+    failed: bool,
+}
+
+impl Random for Entropy {
+    fn random_to(&mut self, high: u64) -> u64 {
+        let mut value = 0;
+        if !self.failed && foreign::random(high, &mut value) { return value; }
+        // The core finishes this step. No output or further step is allowed.
+        self.failed = true;
+        0
+    }
+}
+
+#[derive(Drop)]
+struct Tickets {
+    ip: IpAddr,
+    sealed: Vec<Vec<u8>>,
+}
+
+impl Tokens for Tickets {
+    fn issue(&mut self, remote: SocketAddr, index: usize) -> Option<Vec<u8>> {
+        if self.ip != remote.ip() { return None; }
+        self.sealed.get(index).cloned()
+    }
+}
+
+type Core = kuic_conn::Connection<Control, HidingKey, SealingKey, OpeningKey, Tls, Entropy, Tickets, Controls>;
+
+pub struct Connection {
+    core: Core,
+}
+
+impl Connection {
+    pub fn new(identity: &Identity, keeper: &Keeper, begun: Begun, config: &Config, wall: u64) -> Option<Connection> {
+        let start = begun.start;
+        let params = parameters(config, &begun.says).ok()?;
+        let ip = kuic_connection::edge::remote_ip(start.remote);
+        let mut sealed = Vec::new();
+        'tokens: for _ in 0..start.tokens {
+            sealed.push(keeper.seal_token(Payload::Validation { ip, issued: Issued::at(Wall::from_nanos(wall)) })?);
+        }
+        let session = Session::new(identity, start.is_server, &params)?;
+        let side = if start.is_server { Side::Server } else { Side::Client };
+        let [session] = slot::from_array([session]);
+        let tls = Tls { session, active: true, side, failed: false, level: 0 };
+        let tickets = Tickets { ip, sealed };
+        let core = match connect(start, config, tls, Entropy { failed: false }, tickets) {
+            Ok(core) => core,
+            Err(_) => return None,
+        };
+        let it = Connection { core };
+        if it.provider_ok() && !it.is_closed() { Some(it) } else { it.end(); None }
+    }
+
+    fn provider_ok(&self) -> bool {
+        !self.core.random().failed && !self.core.session().failed
+    }
+
+    pub fn receive(&mut self, packet: &mut [u8], arrived: Arrived) -> bool {
+        if !self.provider_ok() { return false; }
+        self.core.on_datagram(PathId(arrived.path), packet, arrival(arrived));
+        self.provider_ok()
+    }
+
+    pub fn transmit(&mut self, now: u64, out: &mut Vec<u8>) -> Result<Option<kuic_conn::Sent>, ()> {
+        out.clear();
+        if !self.provider_ok() { return Err(()); }
+        let sent = self.core.transmit(Instant::from_nanos(now), 1, out);
+        if !self.provider_ok() { out.clear(); return Err(()); }
+        Ok(sent)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.core.core().is_closed()
+    }
+
+    pub fn lost(&self) -> Option<&kuic_life::Lost> {
+        self.core.lost()
+    }
+
+    pub fn close(&mut self, now: u64, code: VarInt, reason: Vec<u8>) -> bool {
+        if !self.provider_ok() { return false; }
+        self.core.close(Instant::from_nanos(now), code, reason);
+        self.provider_ok()
+    }
+
+    pub fn on_new_ids(&mut self, path: PathId, asked: u32, ids: &[kuic_resend::IssuedCid], now: u64) -> bool {
+        if !self.provider_ok() { return false; }
+        self.core.on_new_ids(path, asked, ids, Instant::from_nanos(now));
+        self.provider_ok()
+    }
+
+    pub fn stats(&self) -> &kuic_conn::Stats {
+        self.core.stats()
+    }
+
+    pub fn next_timeout(&self) -> Option<u64> {
+        if !self.provider_ok() { return None; }
+        Some(self.core.next_timeout()?.to_nanos())
+    }
+
+    pub fn tick(&mut self, now: u64) -> bool {
+        if !self.provider_ok() { return false; }
+        if let Some(due) = self.next_timeout() {
+            if due <= now { self.core.on_timeout(Instant::from_nanos(now)); }
+        }
+        self.provider_ok()
+    }
+
+    pub fn confirmed(&self) -> bool {
+        self.provider_ok() && self.core.core().is_confirmed()
+    }
+
+    pub fn update(&mut self) -> bool {
+        self.provider_ok() && self.core.update_keys() && self.provider_ok()
+    }
+
+    pub fn send(&mut self, bytes: Vec<u8>) -> bool {
+        self.provider_ok() && self.core.send_datagram(bytes, None, 0) == Some(true)
+    }
+
+    pub fn read(&mut self) -> Option<Vec<u8>> {
+        if !self.provider_ok() { return None; }
+        self.core.streams_mut().0.receive_datagram().ok()?
+    }
+
+    pub fn next_event(&mut self) -> Option<kuic_conn::Event> {
+        if !self.provider_ok() { return None; }
+        self.core.next_event()
+    }
+
+    pub fn end(self) {
+        let Connection { core } = self;
+        core.retire();
+    }
+}

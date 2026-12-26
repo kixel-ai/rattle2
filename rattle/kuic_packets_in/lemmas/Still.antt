@@ -40,7 +40,7 @@ repeats_sent old new space number there =
     at_each (λ it. elim it [ Some it ↦ Some it.sent | None ↦ None ]) (λ before after. after ≡ before) old new space (Repeats number)
       (λ before after changes. ap (λ it. Some it.sent) changes.1) (λ it. refl) there
 
-mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived) where
   rests_same : (old new : State C O) → new.path ≡ old.path → Rests old new
   unfolding SameDates SameSent
   rests_same old new same =

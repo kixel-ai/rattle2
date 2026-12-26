@@ -127,7 +127,7 @@ fn is_good(key: u8, packet: &[u8], end: usize) -> bool
 }
 
 impl OpenKey for Opener {
-    ghost opens = { λ key path number header_len packet. specs.opens key.secret path number header_len packet };
+    ghost opens = { λ key path number header_len packet answer. answer ≡ specs.opens key.secret path number header_len packet };
 
     fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
         if packet.len() - header_len < 3 {
@@ -179,9 +179,9 @@ impl Session {
 }
 
 impl NextKeys<Seal, Opener> for Session {
-    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+    fn next_keys(&mut self) -> Option<PacketKeys<Seal, Opener>> {
         let keys = self.keys(self.secret);
         self.secret = self.secret.wrapping_add(1);
-        keys
+        Some(keys)
     }
 }

@@ -93,7 +93,7 @@ Gave (Step.Data packet) took = took ≡ Some (SpaceId.Data, packet.contents.abou
 Gave Step.Early took = took ≢ None
 Gave _ took = ⊤
 
-mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived) where
   abbrev pub Goes : (old new : State C O) → Step → Type 0
   Goes old new step = (took : Option (SpaceId × ℕ)) × Went old.path.spaces new.path.spaces took × Gave step took
 

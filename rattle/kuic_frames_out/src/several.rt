@@ -184,5 +184,5 @@ pub fn drop_stale(others: &Others<'_>, ids: &[Named<'_>], remote: SocketAddr, pe
         }
     }
     pending.keep_retired(&kept);
-    pending.new_tokens.retain(|it| is_reached(*it, remote, Some(others)));
+    pending.new_tokens.retain(|it| is_reached(it.0, remote, Some(others)));
 }

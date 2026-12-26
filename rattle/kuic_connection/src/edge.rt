@@ -13,7 +13,12 @@ use crate::convert::{self, Conn};
 use crate::types::{Address, Arrived, Change, Config, Congestion, Fail, Id, Invalid, Lease, Limits, Lost, Mark, Open, Path, PathFail, PathFrames, PathState, Preferred, Progress, Report, Says, Start, Stats, Toys, Transmit};
 use crate::types::{AddressDiscovery, End, Event, Ip, Wake};
 use kio::clock::Instant;
-use kuic_crypto::{Chance, Draw, Handle, Tickets, Tls, Toy};
+use kuic_crypto::{Chance, Control, Controls, Draw, Handle, Tickets, Tls, Toy};
+use kuic_frames_out::Tokens;
+use kuic_handshake::Session;
+use kuic_keys::OpenKey;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey};
 use kuic_fields::{ConnectionId, Dir, PathId, PathStatus, ResetToken, Side, StreamId};
 use kuic_packets_in as packets_in;
 use kuic_params::{Order, PreferredAddress, TransportParameters};
@@ -182,11 +187,20 @@ struct Brings {
 
 /// Starts a connection, if its settings are valid.
 fn start(from: Start, config: &Config, brings: Brings) -> Result<Connection, Invalid> {
+    let Brings { session, random, tickets } = brings;
+    let [slot] = slot::from_array([connect(from, config, session, random, tickets)?]);
+    Ok(Connection { slot, is_open: true })
+}
+
+/// Validate the same settings and build the same core with either provider.
+pub fn connect<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop>(
+    from: Start, config: &Config, session: N, random: R, tickets: T,
+) -> Result<kuic_conn::Connection<Control, H, S, O, N, R, T, Controls>, Invalid> {
     let controls = convert::controls(config.congestion);
     let has_paths = config.max_paths.is_some();
     let config = convert::settings_of(config, &from.ours, from.is_server)?;
     // Two paths have packets of the same number, so keys that ignore the path would use a nonce twice.
-    if has_paths && !brings.session.multipath() {
+    if has_paths && !session.multipath() {
         return Err(Invalid::Paths);
     }
     if from.token.len() as u64 >= 1 << 62 {
@@ -212,9 +226,7 @@ fn start(from: Start, config: &Config, brings: Brings) -> Result<Connection, Inv
         grease: from.grease,
         tokens: from.tokens as usize,
     };
-    let Brings { session, random, tickets } = brings;
-    let [slot] = slot::from_array([Conn::new(start, config, session, random, tickets, controls)]);
-    Ok(Connection { slot, is_open: true })
+    Ok(kuic_conn::Connection::new(start, config, session, random, tickets, controls))
 }
 
 impl Connection {
@@ -254,20 +266,8 @@ impl Connection {
     /// Takes a datagram that came to one of our IDs, and decrypts it in place. Drop one before that is longer than we said that we take.
     pub fn receive(&mut self, bytes: &mut [u8], arrived: Arrived) {
         let Some(it) = self.it_mut() else { return };
-        let mark = match arrived.mark {
-            Some(Mark::Ect0) => Some(packets_in::Mark::Ect0),
-            Some(Mark::Ect1) => Some(packets_in::Mark::Ect1),
-            Some(Mark::Ce) => Some(packets_in::Mark::Ce),
-            None => None,
-        };
         let path = PathId(arrived.path);
-        let arrived = packets_in::Arrived {
-            remote: convert::remote(arrived.remote),
-            local: convert::local(arrived.local),
-            mark,
-            at: Instant::from_nanos(arrived.at),
-            stamp: convert::instant(arrived.stamp),
-        };
+        let arrived = arrival(arrived);
         it.on_datagram(path, bytes, arrived);
     }
 
@@ -767,4 +767,24 @@ impl Connection {
             Err(fail) => Err(convert::send_fail(fail)),
         }
     }
+}
+
+pub fn arrival(arrived: Arrived) -> packets_in::Arrived {
+    let mark = match arrived.mark {
+        Some(Mark::Ect0) => Some(packets_in::Mark::Ect0),
+        Some(Mark::Ect1) => Some(packets_in::Mark::Ect1),
+        Some(Mark::Ce) => Some(packets_in::Mark::Ce),
+        None => None,
+    };
+    packets_in::Arrived {
+        remote: convert::remote(arrived.remote),
+        local: convert::local(arrived.local),
+        mark,
+        at: Instant::from_nanos(arrived.at),
+        stamp: convert::instant(arrived.stamp),
+    }
+}
+
+pub fn remote_ip(address: Address) -> std::net::IpAddr {
+    convert::remote(address).ip()
 }

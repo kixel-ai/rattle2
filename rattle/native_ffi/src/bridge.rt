@@ -1,0 +1,195 @@
+//! In-memory, single-path QUIC v1 in the linked image. A nonzero status
+//! identifies the stage that failed. No stand-in or numeric provider ID.
+
+use kuic_conn::Event;
+use kuic_connection::edge::defaults;
+use kuic_connection::types::{Address, Arrived, Config, Ip};
+use kuic_endpoint::endpoint::{server_settings, settings};
+use kuic_endpoint::types::{Ids, Taken};
+use kuic_life::Lost;
+use kuic_varint::varint::VarInt;
+use native_crypto::Identity;
+use native_kuic_provider::Keeper;
+use native_kuic_provider::connection::Connection;
+use native_kuic_provider::endpoint::Endpoint;
+
+const WALL: u64 = 1_000_000_000;
+const MS: u64 = 1_000_000;
+// The 16-byte nonce and 16-byte tag alone force this batch across the initial MTU.
+const TICKETS: u32 = 1200 / 32 + 1;
+
+#[total]
+fn from(server: bool, at: u64) -> Arrived {
+    let remote = Address { ip: Ip::V4([127, 0, 0, 1]), port: if server { 443 } else { 5555 }, scope: 0 };
+    Arrived { remote, path: 0, local: None, mark: None, stamp: None, at }
+}
+
+#[total]
+fn host(server: bool) -> Option<Endpoint> {
+    let mut config = settings(Ids::Random { len: 8, shard: None });
+    if server {
+        let mut settings = server_settings();
+        settings.tokens = TICKETS;
+        config.server = Some(settings);
+    }
+    let byte = if server { 1 } else { 2 };
+    let keeper = Keeper::new(&[byte; 64], &[byte; 32], TICKETS as usize + 1)?;
+    Endpoint::new(keeper, config)
+}
+
+#[total]
+fn dial(identity: &Identity, client: &mut Endpoint, config: &Config, token: Vec<u8>) -> Option<(u64, Connection)> {
+    let mut begun = client.router.dial(&mut client.keeper, from(true, 0).remote, 0).ok()?;
+    let id = begun.id;
+    begun.start.token = token;
+    let Some(conn) = Connection::new(identity, &client.keeper, begun, config, WALL) else {
+        client.router.end(id);
+        return None;
+    };
+    Some((id, conn))
+}
+
+/// Each new dial uses fresh Initial keys. Only the first may redeem this NEW_TOKEN.
+#[total]
+fn redeem(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint, config: &Config, token: Vec<u8>, valid: bool) -> bool {
+    let Some((id, mut conn)) = dial(identity, client, config, token) else { return false };
+    let mut packet = Vec::new();
+    let sent = conn.transmit(0, &mut packet);
+    conn.end();
+    if !client.router.end(id) || !matches!(sent, Ok(Some(_))) { return false; }
+    let mut out = Vec::new();
+    let Taken::Attempt(id) = server.router.handle(&mut server.keeper, &packet, &from(false, MS), WALL, &mut out) else { return false };
+    let Some(attempt) = server.router.attempt(id) else { return false };
+    server.router.ignore(id) && attempt.is_validated == valid
+}
+
+#[total]
+fn deliver(sender: &mut Connection, endpoint: &mut Endpoint, id: u64, receiver: &mut Connection, arrived: Arrived) -> bool {
+    let mut packet = Vec::new();
+    if !sender.tick(arrived.at) { return false; }
+    let before = sender.stats().frames_sent.new_token;
+    match sender.transmit(arrived.at, &mut packet) {
+        Err(_) => false,
+        Ok(None) => true,
+        Ok(Some(_)) => {
+            // Lose the first packet with NEW_TOKEN. It must be possible to
+            // issue the frames again when loss recovery asks for them.
+            if before == 0 && sender.stats().frames_sent.new_token != 0 { return true; }
+            let mut out = Vec::new();
+            let route = endpoint.router.handle(&mut endpoint.keeper, &packet, &arrived, WALL, &mut out);
+            route == Taken::Connection(id, 0) && receiver.receive(&mut packet, arrived)
+        }
+    }
+}
+
+#[total]
+fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoint, sid: u64, b: &mut Connection, stale: &mut [u8]) -> u8 {
+    // Return a protected reply so the first phase is acknowledged before the update.
+    'turns: for step in 3..150u64 {
+        if step == 50 {
+            if !a.confirmed() || !b.confirmed() { return 20; }
+            // The post-Retry Initial still routes, but its keys have been retired.
+            let arrived = from(false, step * MS);
+            let mut out = Vec::new();
+            if server.router.handle(&mut server.keeper, stale, &arrived, WALL, &mut out) != Taken::Connection(sid, 0) { return 46; }
+            let crypto = b.stats().frames_received.crypto;
+            if !b.receive(stale, arrived) || b.stats().frames_received.crypto != crypto || b.is_closed() { return 47; }
+            if !a.send(b"before".to_vec()) { return 21; }
+        }
+        if step == 60 {
+            let Some(bytes) = b.read() else { return 22 };
+            if bytes != b"before" { return 23; }
+            if !b.send(b"reply".to_vec()) { return 38; }
+        }
+        if step == 100 {
+            let Some(reply) = a.read() else { return 39 };
+            if reply != b"reply" { return 40; }
+            if !a.update() { return 36; }
+            if a.update() { return 37; }
+            if !a.send(b"after".to_vec()) { return 24; }
+        }
+        let now = step * MS;
+        if !deliver(b, client, cid, a, from(true, now)) { return 25; }
+        if !deliver(a, server, sid, b, from(false, now)) { return 26; }
+    }
+    let Some(bytes) = b.read() else { return 27 };
+    if bytes != b"after" { return 28; }
+    if b.stats().frames_sent.new_token <= TICKETS as u64 { return 41; }
+    let now = 150 * MS;
+    if !a.close(now, VarInt::from(7u32), b"done".to_vec()) || !a.is_closed() { return 42; }
+    if !deliver(a, server, sid, b, from(false, now)) || !b.is_closed() { return 43; }
+    let Some(Lost::ApplicationClosed { code, reason }) = b.lost() else { return 44 };
+    if *code != VarInt::from(7u32) || reason.as_slice() != b"done" { return 45; }
+    0
+}
+
+#[total]
+fn retry(identity: &Identity, client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoint, config: &Config) -> u8 {
+    let mut packet = Vec::new();
+    let mut out = Vec::new();
+    if !matches!(a.transmit(0, &mut packet), Ok(Some(_))) { return 10; }
+    let mut bad = packet.clone();
+    let Some(last) = bad.last_mut() else { return 11 };
+    *last ^= 1;
+    let arrived = from(false, MS);
+    if server.router.handle(&mut server.keeper, &bad, &arrived, WALL, &mut out) != Taken::Nothing { return 11; }
+    let Taken::Attempt(id) = server.router.handle(&mut server.keeper, &packet, &arrived, WALL, &mut out) else { return 12 };
+    if !server.router.retry(&mut server.keeper, id, WALL, &mut out) { return 13; }
+    let mut forged = out.clone();
+    // Damage the token just before the tag. Accepting this Retry would
+    // echo the wrong token and fail the validation check below.
+    let Some((_, tail)) = forged.split_last_chunk_mut::<17>() else { return 14 };
+    tail[0] ^= 1;
+    if !a.receive(&mut forged, from(true, MS)) || !a.receive(&mut out, from(true, MS)) { return 14; }
+    if !a.tick(2 * MS) || !matches!(a.transmit(2 * MS, &mut packet), Ok(Some(_))) { return 15; }
+    let Taken::Attempt(sid) = server.router.handle(&mut server.keeper, &packet, &from(false, 2 * MS), WALL, &mut out) else { return 16 };
+    let Ok((begun, mut first)) = server.router.accept(&mut server.keeper, sid, 2 * MS, &mut out) else { return 17 };
+    if !begun.start.is_validated || begun.says.retry.is_none() { return 18; }
+    let Some(mut b) = Connection::new(identity, &server.keeper, begun, config, WALL) else { return 19 };
+    let status = if b.receive(&mut first.bytes, first.arrived) && server.router.confirm(sid).is_some() {
+        talk(client, cid, a, server, sid, &mut b, &mut packet)
+    } else { 29 };
+    b.end();
+    if !server.router.end(sid) { return 30; }
+    status
+}
+
+#[total]
+fn run(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint) -> u8 {
+    let mut config = defaults();
+    config.mtu_discovery = false;
+    config.datagram_receive_buffer = Some(65536);
+    let Some((id, mut a)) = dial(identity, client, &config, Vec::new()) else { return 9 };
+    let status = retry(identity, client, id, &mut a, server, &config);
+    let mut tickets = Vec::new();
+    // A single path also has a reset token and a request for more IDs.
+    'events: for _ in 0..TICKETS + 2 {
+        match a.next_event() {
+            Some(Event::Token(bytes)) => tickets.push(bytes),
+            None => break,
+            _ => {}
+        }
+    }
+    a.end();
+    if !client.router.end(id) { return 31; }
+    if status != 0 { return status; }
+    if tickets.len() != TICKETS as usize { return 32; }
+    let Some(token) = tickets.pop() else { return 32 };
+    if !redeem(identity, client, server, &config, token.clone(), true) { return 33; }
+    if !redeem(identity, client, server, &config, token, false) { return 34; }
+    'redeem: for other in tickets {
+        if !redeem(identity, client, server, &config, other, true) { return 48; }
+    }
+    if client.router.sizes().owners != 0 || server.router.sizes().owners != 0 { return 35; }
+    0
+}
+
+#[total]
+pub fn check(identity: &Identity) -> u8 {
+    let Some(mut client) = host(false) else { return 8 };
+    let Some(mut server) = host(true) else { client.end(); return 8 };
+    let status = run(identity, &mut client, &mut server);
+    client.end();
+    server.end();
+    status
+}

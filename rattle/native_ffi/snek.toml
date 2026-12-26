@@ -1,4 +1,13 @@
-deps = ["native_crypto", "native_kuic_provider", "native_udp"]
+deps = [
+  "kuic_conn",
+  "kuic_connection",
+  "kuic_endpoint",
+  "kuic_life",
+  "kuic_varint",
+  "native_crypto",
+  "native_kuic_provider",
+  "native_udp",
+]
 
 # The program is proven only if what it assumes of this code holds. An edit of any of it makes that proof stale.
 [foreign]

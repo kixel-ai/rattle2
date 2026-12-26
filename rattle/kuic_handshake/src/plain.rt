@@ -64,7 +64,11 @@ pub fn refuses_version(asked: &Asked, header: &Header, versions: &[u8]) -> bool
 /// Takes a Retry, if the client has to (RFC 9000, section 17.2.5): it's the first answer, it answers our Initial, it has a token and an
 /// ID that is new, and its tag is right. `packet` is all of it, and `header_len` where its token starts.
 pub fn retry<H, S: PacketKey, O, N: Session<H, S, O>>(asked: &Asked, header: &Header, packet: &[u8], header_len: usize, session: &N) -> Option<Retry>
-    ensures { result ≢ None ↔ specs.Retries asked.now header.now packet.now header_len (N-Session.is_right session.now) }
+    ensures { result ≢ None → specs.Retries asked.now header.now packet.now header_len }
+    ensures checked {
+        specs.Retries asked.now header.now packet.now header_len →
+          N-Session.is_right session.now asked.now.dst_cid packet.now (elim result [ None ↦ false | Some _ ↦ true ])
+    }
     ensures says { elim result [ Some it ↦ specs.Says header.now packet.now header_len it | None ↦ ⊤ ] }
 {
     let Header::Retry { dst_cid, src_cid, .. } = header else { return None };

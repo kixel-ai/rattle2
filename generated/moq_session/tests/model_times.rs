@@ -2,10 +2,6 @@
 //!
 //! Only in release builds, as it takes 7 times as long in debug.
 #![cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
 
 #[expect(dead_code, reason = "the other programs use the rest")]
 mod model;
@@ -128,12 +124,12 @@ fn a_track_of_datagrams_comes_as_it_comes() {
         passes(
             scene,
             vec![
-                Box::new(|it, is_quiet| is_quiet && it.outcome == Some(Ended::Complete)),
-                Box::new(|it, _| it.owed.is_empty()),
-                Box::new(|it, _| it.owed == [0]),
-                Box::new(|it, _| it.owed == [0, 0]),
+                Goal::Quiet(Box::new(|it| it.outcome == Some(Ended::Complete))),
+                Goal::State(Box::new(|it| it.owed.is_empty())),
+                Goal::State(Box::new(|it| it.owed == [0])),
+                Goal::State(Box::new(|it| it.owed == [0, 0])),
                 // Only of two datagrams can the later one come first.
-                Box::new(move |it, _| scene.later == 1 || it.owed == [1, 0]),
+                Goal::State(Box::new(move |it| scene.later == 1 || it.owed == [1, 0])),
             ],
         );
     }

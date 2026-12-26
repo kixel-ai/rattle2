@@ -48,6 +48,7 @@ export type I64 = bigint & { readonly __i64: unique symbol };
 export type U128 = bigint & { readonly __u128: unique symbol };
 export type I128 = bigint & { readonly __i128: unique symbol };
 export interface Owned { [Symbol.dispose](): void }
+/** The binding validates raw offsets and sizes before returning exact, unsigned values. */
 export interface Region { readonly at: U53; readonly length: U53; readonly bytes: Uint8Array }
 export type Field = Owned | null | boolean | number | bigint;
 "#;
@@ -156,7 +157,8 @@ fn qualified(full: &str) -> String {
     let path = full
         .replace("()", "unit")
         .replace('(', "Tuple_")
-        .replace('[', "Slice_");
+        .replace('[', "Slice_")
+        .replace('&', "Ref_");
     let words = path
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .filter(|s| !s.is_empty())

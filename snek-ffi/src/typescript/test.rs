@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn paths_ignore_generic_arguments_and_tuple_members() {
     assert_eq!(parts("Result<foo::Bar, baz::Error>"), ("types", "Result"));
+    assert_ne!(qualified("Option<&m::T>"), qualified("Option<m::T>"));
     assert_ne!(qualified("Option<[u8]>"), qualified("Option<u8>"));
     assert_eq!(parts("Option<foo::Bar>"), ("types", "Option"));
     assert_eq!(parts("foo::Map<bar::Key>"), ("foo", "Map"));

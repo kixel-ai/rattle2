@@ -4,7 +4,19 @@ import type { Api, U53, U64 } from "./index.mjs";
 export function exercise(api: Api, names: string[]) {
 	const { String: text, Vec_String: Vec, Vec_u8, Tuple_String_String: Tuple,
 		Option_u64: Option, Result_unit_moq_auth_decide_Refused: Result } = api.types;
+	for (const invalid of [() => api.reserve(0.5), () => api.region(-1, 1), () => api.region(0, 0.5)]) {
+		try {
+			invalid();
+		} catch (error) {
+			if (error instanceof RangeError) continue;
+			throw error;
+		}
+		throw new Error("accepted invalid region");
+	}
 	const reserved = api.reserve(3);
+	const length: U53 = reserved.length;
+	const at: U53 = reserved.at;
+	if (length !== 3 || !Number.isSafeInteger(at)) throw new Error("invalid reserved range");
 	const encoder = new TextEncoder();
 	reserved.bytes.set(encoder.encode("b/c"));
 	const copied = api.copy(encoder.encode("a"));

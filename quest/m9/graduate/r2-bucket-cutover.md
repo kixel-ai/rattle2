@@ -12,10 +12,6 @@ Infrastructure is provisioned and verified (2026-12-25): Cloudflare R2 bucket `m
 - Update root [`snek.toml`](/snek.toml) to use `https://mir.moq.dev` and remove the old `gh release` `mir-0`..`mir-f` upload/download code from [`snek/src/mir.rs`](/snek/src/mir.rs) and `snek toolchain` (keep existing GitHub Release assets intact so old commits stay buildable).
 - Verify `snek upload --check` passes on x86-64 Linux and `snek fetch` + `just ci` pass on a clean cache without `gh` credentials.
 
-## Required
-
-- [Fetch MIR and stdlib over unauthenticated HTTPS with Cloudflare R2 upload](/quest/m9/graduate/mir-https-r2.md) - implements the HTTPS fetch and R2 upload client in `snek`
-
 ## Hosts
 
 - linux - x86-64 Linux verifies proofs and backfills MIR to R2

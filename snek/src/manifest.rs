@@ -62,6 +62,8 @@ pub struct Root {
     pub targets: Vec<Runner>,
     /// The repository on GitHub whose releases have the standard library and the MIR.
     pub repository: String,
+    /// Public HTTPS base for MIR, line maps and the pinned standard library.
+    pub mir_url: Option<String>,
     /// What proves all crates.
     pub rattle: Rattle,
     /// What the ports are from, by name.

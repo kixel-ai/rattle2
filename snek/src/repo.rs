@@ -38,6 +38,7 @@ pub struct Pins {
     /// The release that has the standard library, and its repository.
     pub release: String,
     pub repository: String,
+    pub mir_url: Option<String>,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
     /// All of them, as assignments for the scripts.
@@ -219,6 +220,7 @@ impl Repo {
             stdlib_hash: stdlib.sha256.to_string(),
             release: stdlib.release.clone(),
             repository: root.stdlib_repository().to_owned(),
+            mir_url: root.mir_url.clone(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),
             shell: shell
@@ -249,6 +251,9 @@ impl Repo {
             let stdlib = stdlib.context("ours has one")?;
             stdlib.entry("repository").or_insert(repository);
             own.insert("rattle".to_owned(), rattle);
+        }
+        if let Some(url) = own.get("mir_url").and_then(toml::Value::as_str) {
+            crate::http::base(url).context("invalid mir_url in snek.toml")?;
         }
         let read = own.try_into();
         read.map_err(|it: toml::de::Error| anyhow!("{}: {it}", file.display()))

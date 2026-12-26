@@ -640,21 +640,20 @@ impl Host {
         let mut lines = Vec::new();
         for (folder, target, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let mut standing = ledger::standing(&session, aim, None);
+            let mut settled = ledger::standing(&session, aim, None);
             // What the last run showed says nothing more of one that holds, and takes a while to read.
-            if !standing.is_good()
+            if settled.as_ref().is_ok_and(|it| !it.is_good())
                 && let Some(record) = self.repo.record(&folder, target)?
             {
-                standing = ledger::standing(&session, aim, Some(&record));
+                settled = ledger::standing(&session, aim, Some(&record));
             }
-            let standing = self.named(&folder, standing)?;
+            let settled = match settled {
+                Ok(it) => Ok(self.named(&folder, it)?),
+                Err(why) => Err(why),
+            };
             // Nobody tested most crates.
-            if standing != Standing::Unknown || target == Target::Mir {
-                lines.push(Line {
-                    folder,
-                    target: Some(target),
-                    standing,
-                });
+            if settled != Ok(Standing::Unknown) || target == Target::Mir {
+                lines.push(Line::new(folder, Some(target), settled));
             }
         }
         Ok((lines, folders))
@@ -793,15 +792,20 @@ impl Host {
                 Kind::Test => goals::of_tests(&text),
                 _ => goals::parse(&text),
             };
-            if broken.is_none() && report.problems.is_empty() && report.unparsed.is_empty() {
-                report
-                    .unparsed
-                    .push("it failed and printed nothing".to_owned());
+            if broken.is_none() && report.problems.is_empty() {
+                let status = printed.statuses.get(&id);
+                let status = *status.context("a step that refused has a status")?;
+                let ended = report::ended(&step.name(), status, &step.command);
+                report.unparsed.push(ended);
             }
             report::move_outside(&mut report, &folders);
             let log = report::log(&self.repo, &step.name(), &text)?;
+            // A plan's crate with its tests has its own name.
+            let tested = step.crate_name.strip_suffix("-tests");
             outcome.failures.push(Failure {
                 step: step.name(),
+                crate_name: tested.unwrap_or(&step.crate_name).to_owned(),
+                has_tests: tested.is_some(),
                 broken,
                 report,
                 log,
@@ -812,7 +816,12 @@ impl Host {
         let mut recorded = BTreeMap::new();
         for aim in plan.aims() {
             let target = ledger::target_of(&aim.claim);
-            let standing = self.named(&aim.folder, ledger::settle(&session, aim))?;
+            let settled = match ledger::settle(&session, aim) {
+                Ok(it) => Ok(self.named(&aim.folder, it)?),
+                Err(why) => Err(why),
+            };
+            let line = Line::new(aim.folder.clone(), target, settled);
+            let standing = &line.standing;
             // A sandbox that didn't work says nothing about the crate.
             let is_clear = !aim
                 .needs
@@ -838,11 +847,7 @@ impl Host {
                 }
             }
             outcome.ok &= standing.is_good();
-            outcome.crates.push(Line {
-                folder: aim.folder.clone(),
-                target,
-                standing,
-            });
+            outcome.crates.push(line);
         }
         for ((_, target), (_, aim, was)) in recorded {
             self.remember(&session, aim, target, was, policy == Policy::Afresh)?;
@@ -936,13 +941,16 @@ impl Host {
             .aims()
             .iter()
             .filter(|it| it.folder == folder);
-        let mut printed = aims.filter_map(|it| match &it.claim {
-            Claim::Answered { printed, ran } => {
-                (ledger::settle(session, it) == Standing::Answered).then_some((printed, ran))
+        let mut found = None;
+        for it in aims {
+            if let Claim::Answered { printed, ran } = &it.claim
+                && ledger::settle(session, it)? == Standing::Answered
+            {
+                found = Some((printed, ran));
+                break;
             }
-            _ => None,
-        });
-        let Some((printed, ran)) = printed.next() else {
+        }
+        let Some((printed, ran)) = found else {
             return Ok(());
         };
         let read = |(step, path): &(StepId, String)| -> Result<String> {

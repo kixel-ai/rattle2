@@ -47,14 +47,16 @@ impl Tree {
             Ok(())
         })?;
         for foreign in manifest.crates().filter_map(|it| manifest.foreign(it)) {
-            for path in foreign.sources.iter().chain([&foreign.image]) {
-                paths.extend(repo.listed(path)?);
-            }
+            paths.extend(repo.listed_in(foreign.sources.iter().chain([&foreign.image]))?);
         }
 
         let toolchain = &host.toolchain;
         let mut parts: Vec<Vec<u8>> = vec![
-            b"snek checked 1".to_vec(),
+            b"snek checked 2".to_vec(),
+            host.runner
+                .as_ref()
+                .map(|it| it.digest.as_bytes().to_vec())
+                .unwrap_or_default(),
             hash(&File::open(OWN).context("can't read the running snek")?)?
                 .as_bytes()
                 .to_vec(),

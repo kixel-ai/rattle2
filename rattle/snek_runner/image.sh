@@ -8,6 +8,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck disable=SC2016 # The inner Bash expands them.
 rattle/sandbox.sh --offline --read-proofs bash -euc '
-	"$1" -std=c23 -O2 -Wall -Wextra -Werror -pthread -o /tmp/image /ours/snek_runner/process.c /proofs/snek_runner.foreign/imports.o
+	gcc -std=c23 -O2 -Wall -Wextra -Werror -pthread -o /tmp/image /ours/snek_runner/process.c /proofs/snek_runner.foreign/imports.o
 	cat /tmp/image
-' bash "$(command -v cc)" >"$1"
+' >"$1"

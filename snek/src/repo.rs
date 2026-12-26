@@ -319,15 +319,15 @@ impl Repo {
         reader: Reader<'_>,
     ) -> Result<(Foreign, Vec<String>)> {
         let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
-        for path in declared.sources.iter().chain([&declared.image]) {
-            let mut found = BTreeMap::new();
-            for file in self.listed(path)? {
-                read_into(&self.root, &file, reader, &mut found)?;
-            }
-            if found.is_empty() {
+        // A status visits every foreign program. Ask Git once per program, as the runner does.
+        let paths = declared.sources.iter().chain([&declared.image]);
+        for file in self.listed_in(paths.clone())? {
+            read_into(&self.root, &file, reader, &mut sources)?;
+        }
+        for path in paths {
+            if !sources.keys().any(|file| Path::new(file).starts_with(path)) {
                 missing.push(path.clone());
             }
-            sources.append(&mut found);
         }
         let axioms = format!("{}/{}", self.path(folder), declared.axioms);
         let list = match fs::read(self.root.join(&axioms)) {
@@ -349,10 +349,18 @@ impl Repo {
 
     /// The files below this path that Git knows or would add. It still knows one that was just deleted, which isn't here.
     pub fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+        self.listed_in([path])
+    }
+
+    pub fn listed_in(
+        &self,
+        paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+    ) -> Result<BTreeSet<String>> {
         let listed = output(
             Command::new("git")
                 .args(["--literal-pathspecs", "ls-files", "-coz"])
-                .args(["--exclude-standard", "--", path])
+                .args(["--exclude-standard", "--"])
+                .args(paths)
                 .current_dir(&self.root),
         )?;
         let files = listed.split_terminator('\0');
@@ -747,7 +755,8 @@ fn find(
 ) -> Result<()> {
     let folder = &repo.folder(name);
     let file = folder.join("snek.toml");
-    if file.is_file() {
+    let is_crate = file.is_file();
+    if is_crate {
         let entry: Entry = read_toml(&file)?;
         ensure!(
             entry.program_deps.is_empty() || folder.join("src/main.rt").is_file(),
@@ -758,7 +767,7 @@ fn find(
     }
     // Without this, nobody would notice that a new crate is never proved.
     ensure!(
-        file.exists() || !folder.join("proofs").exists(),
+        is_crate || !folder.join("proofs").exists(),
         "{} has proofs and no snek.toml",
         repo.path(name)
     );
@@ -771,7 +780,7 @@ fn find(
         }
         let own = entry.file_name();
         let is_inside = |it: &str| PARTS.contains(&it) || it == "target";
-        let Some(own) = own.to_str().filter(|it| !(file.is_file() && is_inside(it))) else {
+        let Some(own) = own.to_str().filter(|it| !(is_crate && is_inside(it))) else {
             continue;
         };
         let inside = format!("{name}/{own}");

@@ -87,6 +87,7 @@ pub fn run(
     compiler: &mut Compiler,
     sender: &Sender<Event>,
     events: &Receiver<Event>,
+    damage: &mut [Option<Vec<u8>>],
 ) -> Result<(), String> {
     let mut ended: HashMap<usize, (u8, Vec<Entry>, Vec<u8>)> = HashMap::new();
     let mut busy = 0_usize;
@@ -148,7 +149,7 @@ pub fn run(
                     let is_whole = from.flag()?;
                     let why = from.text()?;
                     busy -= 1;
-                    look(schedule, run, id, is_whole, why)?;
+                    look(schedule, run, id, is_whole, why, damage)?;
                 }
                 WANT => {
                     let id = from.number()?;
@@ -211,7 +212,7 @@ fn is_reusable(schedule: &Schedule, id: usize) -> bool {
 }
 
 /// Takes what the cache has for a step.
-fn look(schedule: &mut Schedule, run: &Run, id: usize, is_whole: bool, why: String) -> Result<(), String> {
+fn look(schedule: &mut Schedule, run: &Run, id: usize, is_whole: bool, why: String, damaged: &mut [Option<Vec<u8>>]) -> Result<(), String> {
     let key = key(schedule, id)?;
     let mut damage = why;
     let mut found = None;
@@ -235,8 +236,15 @@ fn look(schedule: &mut Schedule, run: &Run, id: usize, is_whole: bool, why: Stri
         }
         None => Found::Nothing,
     };
-    if schedule.found(id, found).is_none() {
+    let full = matches!(found, Found::Whole(_));
+    let Some(mark) = schedule.found(id, found) else {
         return Err(format!("snek answers about step {id}, which nobody asked for"));
+    };
+    if full && !matches!(mark, snek_schedule::schedule::Mark::Reused) {
+        damage = String::from("it lacks an output");
+    }
+    if !damage.is_empty() {
+        damaged[id] = Some(damage.into_bytes());
     }
     out.send()
 }

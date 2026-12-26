@@ -301,7 +301,7 @@ enum Task {
         #[arg(value_name = "FOLDER")]
         harness: String,
     },
-    /// Get the pinned Rattle and its proven standard library to ~/.cache/rattle2, unless they are there
+    /// Get the pinned Rattle and its proven standard library, and bootstrap the native runner on x86-64 Linux
     ///
     /// That is 450 MB over public HTTPS. Only x86-64 Linux runs them.
     Toolchain {
@@ -436,12 +436,12 @@ impl Host {
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&caches, &pins, &store)?;
-        let runner = Program::open(&repo, &store, &sandbox)?;
+        let runner = Program::open(&repo, &store, &sandbox, &pins, policy == Policy::OnlyLook)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
         let compiler = match (&runner, policy) {
             // It hashes that itself, and refuses to do anything if this isn't what it gets. `drive_here` does without it.
+            (_, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
             (Some(_), _) => pins.compiler,
-            (None, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
             (None, _) => hash(&compiler)?,
         };
         ensure!(
@@ -653,6 +653,9 @@ impl Host {
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
+        if self.runner.as_ref().is_some_and(|it| it.reuse_status) {
+            asks.status(&known, &self.logic);
+        }
         let session = Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
         let record = |aim: &Aim| {
             let target = ledger::target_of(&aim.claim);
@@ -743,12 +746,16 @@ impl Host {
         answers: Answers,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
-        let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
+        // Only a run that checks or publishes translated MIR needs Git's full file listing.
+        let mut sources = (answers != Answers::Skip)
+            .then(|| self.repo.sources())
+            .transpose()?;
+        let mut befores = Vec::new();
         let mut asks = Asks::default();
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
-            let printing = match &chain.program {
-                Some(folder) if answers != Answers::Skip => {
+            let printing = match (&chain.program, &mut sources) {
+                (Some(folder), Some(sources)) => {
                     let wanted = repo::wanted(&self.manifest, folder)?;
                     let cases = self.repo.cases(folder)?;
                     let mut inputs = BTreeMap::new();
@@ -817,8 +824,11 @@ impl Host {
         let toolchain = self.toolchain.clone();
         let session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
         let action = Action::of(mode);
-        let (session, printed, verdicts) =
-            self.drive(session, action, &asks, &folders, |_| Ok(None))?;
+        let record = |aim: &Aim| {
+            let target = ledger::target_of(&aim.claim);
+            target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
+        };
+        let (session, printed, verdicts) = self.drive(session, action, &asks, &folders, record)?;
         if let Some(it) = &verdicts {
             it.refuse_wrong(&plan)?;
         }
@@ -921,9 +931,9 @@ impl Host {
                     let rank = self.is_usual(&plan, aim);
                     let best = recorded
                         .entry((aim.folder.as_str(), target))
-                        .or_insert((rank, aim, was));
+                        .or_insert((rank, at, aim, was));
                     if rank && !best.0 {
-                        *best = (rank, aim, was);
+                        *best = (rank, at, aim, was);
                     }
                 }
             }
@@ -931,8 +941,14 @@ impl Host {
             outcome.crates.push(line);
         }
         let recorded: Vec<_> = recorded.into_iter().collect();
-        let remembered = parallel(&recorded, |((_, target), (_, aim, was))| {
-            self.remember(&session, aim, *target, *was, policy == Policy::Afresh)
+        let remembered = parallel(&recorded, |((_, target), (_, at, aim, was))| {
+            self.remember(
+                &session,
+                aim,
+                *target,
+                *was,
+                verdicts.as_ref().map(|it| (it, *at)),
+            )
         });
         remembered.into_iter().collect::<Result<()>>()?;
         // Two crates of one name go to one place, which the last gets.
@@ -950,6 +966,9 @@ impl Host {
             self.copy_out(&older, *digest, &self.out.join(name), !name.contains('.'))
         });
         copied.into_iter().collect::<Result<()>>()?;
+        if answers == Answers::Skip {
+            return Ok((outcome, folders));
+        }
         let mut sources = self.repo.sources()?;
         let mut programs = Vec::with_capacity(befores.len());
         for before in befores {
@@ -968,7 +987,7 @@ impl Host {
         }
         outcome.ok &= outcome.differs.is_empty();
         // They are of the MIR that Git has now.
-        if outcome.ok && answers != Answers::Skip {
+        if outcome.ok {
             let kept = chains.iter().filter_map(|it| it.program.as_deref());
             for folder in kept.filter(|it| lines::path(&self.repo, it).exists()) {
                 lines::keep(self, folder, answers, &mut outcome)?;
@@ -1001,14 +1020,27 @@ impl Host {
         aim: &Aim,
         target: Target,
         was: Was,
-        is_afresh: bool,
+        runner: Option<(&Verdicts, usize)>,
     ) -> Result<()> {
-        let last = self.repo.record(&aim.folder, target)?;
+        let last = match runner {
+            Some(_) => None,
+            None => self.repo.record(&aim.folder, target)?,
+        };
         let only = match &aim.claim {
             Claim::Trial { only } => only.clone(),
             _ => Vec::new(),
         };
-        let record = explain::record(session, aim, was, only, last.as_ref(), is_afresh);
+        let mut record = explain::record(
+            session,
+            aim,
+            was,
+            only,
+            last.as_ref(),
+            session.policy() == Policy::Afresh,
+        );
+        if let Some((verdicts, at)) = runner {
+            verdicts.explain(at, &mut record)?;
+        }
         self.repo.set_record(&aim.folder, target, &record)
     }
 

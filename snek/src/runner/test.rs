@@ -9,7 +9,7 @@ use std::sync::MutexGuard;
 use tempfile::TempDir;
 
 const PROVE: Mode = Mode::Prove { executable: None };
-const NEEDS: &str = "SNEK_RUNNER has to name the runner; rattle/test_runner.sh does";
+const NEEDS: &str = "the native runner is required";
 
 /// A library that is a program too, and a program that uses it. Rattle needs neither of the spare files, which are of the
 /// library as they are no source.
@@ -45,11 +45,11 @@ struct World {
 
 impl World {
     fn new(inner: &str) -> Self {
-        assert!(find().expect("a program").is_some(), "{NEEDS}");
         let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let disk = tempfile::tempdir().expect("a folder");
         write(disk.path(), inner);
         let host = Host::open().expect("the toolchain");
+        assert!(host.runner.is_some(), "{NEEDS}");
         World { host, disk, _turn }
     }
 
@@ -250,4 +250,18 @@ fn a_trial_is_no_proof() {
         trials += 1;
     }
     assert!(trials > 0);
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn confirmation_checks_the_saved_states_and_the_pin() {
+    let mut world = World::new(TWO);
+    let runner = world.host.runner.as_mut().expect(NEEDS);
+    let mut toolchain = world.host.toolchain.clone();
+    runner.confirm(&toolchain).expect("the pinned compiler");
+    toolchain.compiler = Digest::of(b"a different compiler");
+    assert!(runner.confirm(&toolchain).is_err());
+    // Corrupt the last hint, leaving both the compiler and its expected hash alone.
+    *runner.host.0.last_mut().unwrap() ^= 1;
+    assert!(runner.confirm(&world.host.toolchain).is_err());
 }

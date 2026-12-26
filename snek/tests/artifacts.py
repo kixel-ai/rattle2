@@ -116,6 +116,8 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     objects[path] = data
 
     # A tiny toolchain whose archive digest covers the compressed bytes.
+    # Its four-byte compiler cannot build a runner. The standalone test uses the real one.
+    environment["SNEK_RUNNER"] = "rust"
     tar = io.BytesIO()
     with tarfile.open(fileobj=tar, mode="w") as archive:
         info = tarfile.TarInfo("stdlib/rattle")

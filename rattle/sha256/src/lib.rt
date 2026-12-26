@@ -42,16 +42,7 @@ pub fn sha256(message: Vec<u8>) -> [u8; 32]
     }
     padded.extend_from_copies(&(length as u64).wrapping_mul(8).to_be_bytes());
 
-    let mut state = State {
-        a: 0x6a09e667,
-        b: 0xbb67ae85,
-        c: 0x3c6ef372,
-        d: 0xa54ff53a,
-        e: 0x510e527f,
-        f: 0x9b05688c,
-        g: 0x1f83d9ab,
-        h: 0x5be0cd19,
-    };
+    let mut state = initial();
     let count = padded.len() / 64;
     let mut n = 0;
     'blocks: while n < count {
@@ -62,7 +53,24 @@ pub fn sha256(message: Vec<u8>) -> [u8; 32]
     bytes(state)
 }
 
-fn compress(state: State, block: &[u8; 64]) -> State
+/// The starting state for a run of whole blocks.
+pub fn initial() -> State
+    ensures { result ≡ specs.initial }
+{
+    State {
+        a: 0x6a09e667,
+        b: 0xbb67ae85,
+        c: 0x3c6ef372,
+        d: 0xa54ff53a,
+        e: 0x510e527f,
+        f: 0x9b05688c,
+        g: 0x1f83d9ab,
+        h: 0x5be0cd19,
+    }
+}
+
+/// Advance the state by one whole block.
+pub fn compress(state: State, block: &[u8; 64]) -> State
     ensures { result ≡ specs.compress state block.now }
 {
     let words = schedule(block);
@@ -132,7 +140,8 @@ fn round(it: State, k: u32, word: u32) -> State
     }
 }
 
-fn bytes(it: State) -> [u8; 32]
+/// The eight words in digest order.
+pub fn bytes(it: State) -> [u8; 32]
     ensures { result ≡ specs.bytes it }
 {
     let [a0, a1, a2, a3] = it.a.to_be_bytes();

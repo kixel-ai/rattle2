@@ -54,7 +54,7 @@ pub(crate) fn run(
     let is_of_all = chosen.crates.is_empty()
         && answers == Answers::Check
         && mode == (Mode::Prove { executable: None });
-    let tree = (is_of_all && is_plain && host.runner.is_none())
+    let tree = (is_of_all && is_plain)
         .then(|| Tree::of(&host).ok())
         .flatten();
     let checked = cache()?.join(checked::FOLDER);
@@ -64,6 +64,9 @@ pub(crate) fn run(
         && let Some(said) = tree.said(&checked, SystemTime::now())
         && host.has_kept()
     {
+        if let Some(runner) = &host.runner {
+            runner.confirm(&host.toolchain)?;
+        }
         println!(
             "nothing changed since this host checked all of this, which said the following; --recheck does it again, and also writes .tmp/proofs"
         );

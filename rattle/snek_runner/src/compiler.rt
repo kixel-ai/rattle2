@@ -1,0 +1,62 @@
+//! Check the compiler's SHA-256 in parallel. Setup saved the intermediate states after equal runs of whole blocks. They need no
+//! trust: the first worker starts at the standard IV, each must end where the next started, and the last must reach the pin.
+
+use sha256::{State, bytes, compress};
+use snek_key::request::Digest;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::thread;
+
+pub fn hash(path: String, hints: Vec<Digest>) -> Result<Digest, String> {
+    let size = std::fs::metadata(&path).map_err(|it| format!("can't read {path}: {it}"))?.len() as usize;
+    let width = size / 64 / (hints.len() + 1) * 64;
+    let mut workers = Vec::new();
+    let mut state = sha256::initial();
+    let mut start = 0;
+    'parts: for &hint in &hints {
+        let path = path.clone();
+        workers.push(thread::spawn(move || part(&path, start, width, state, None)));
+        state = from_bytes(hint);
+        start += width;
+    }
+    let last = part(&path, start, size - start, state, Some(size))?;
+    'check: for (worker, hint) in workers.into_iter().zip(hints) {
+        let Ok(it) = worker.join() else { return Err(String::from("the thread that hashes the compiler panicked")) };
+        if it? != hint {
+            return Err(String::from("the compiler isn't the pinned one, or its saved SHA-256 states changed"));
+        }
+    }
+    Ok(last)
+}
+
+fn from_bytes(hint: Digest) -> State {
+    let mut words = [0_u32; 8];
+    'words: for (word, bytes) in words.iter_mut().zip(hint.chunks_exact(4)) {
+        *word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    }
+    let [a, b, c, d, e, f, g, h] = words;
+    State { a, b, c, d, e, f, g, h }
+}
+
+fn part(path: &str, start: usize, count: usize, mut state: State, last: Option<usize>) -> Result<Digest, String> {
+    let failed = |it| format!("can't read {path}: {it}");
+    let mut file = File::open(path).map_err(failed)?;
+    file.seek(SeekFrom::Start(start as u64)).map_err(failed)?;
+    let mut data = Vec::with_capacity(count + 128);
+    data.resize(count, 0_u8);
+    file.read_exact(&mut data).map_err(failed)?;
+    if let Some(size) = last {
+        if file.read(&mut [0_u8]).map_err(failed)? != 0 {
+            return Err(String::from("the compiler grew while it was read"));
+        }
+        data.push(0x80);
+        data.resize(data.len() + (119 - size % 64) % 64, 0);
+        data.extend_from_slice(&(size as u64).wrapping_mul(8).to_be_bytes());
+    }
+    'blocks: for block in data.chunks_exact(64) {
+        let mut one = [0_u8; 64];
+        one.copy_from_slice(block);
+        state = compress(state, &one);
+    }
+    Ok(bytes(state))
+}

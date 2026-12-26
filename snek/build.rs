@@ -10,7 +10,7 @@ use std::path::Path;
 use std::{env, fs, io};
 
 /// Files and folders, by their paths in this repository.
-const BUNDLED: [&str; 21] = [
+const BUNDLED: &[&str] = &[
     // A step of a proof sees these, or what they compile.
     "rattle/corpus/join",
     "rattle/interpret",
@@ -29,6 +29,17 @@ const BUNDLED: [&str; 21] = [
     "rattle/cpython_values",
     "rattle/history",
     "rattle/record",
+    // The native runner, including what links it. Setup proves this copy even in a repository with crates of the same names.
+    "rattle/sha256",
+    "rattle/snek_key",
+    "rattle/snek_ledger",
+    "rattle/snek_plan",
+    "rattle/snek_builds",
+    "rattle/snek_schedule",
+    "rattle/snek_standing",
+    "rattle/snek_runner",
+    "rattle/sandbox.sh",
+    "rattle/snek.sh",
     // The pins, and what Nix makes the sandbox's /usr of.
     "flake.lock",
     "flake.nix",
@@ -41,7 +52,7 @@ fn main() -> io::Result<()> {
     let own = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets it");
     let root = Path::new(&own).parent().expect("it is in the repository");
     let mut table = "&[\n".to_owned();
-    for path in BUNDLED {
+    for &path in BUNDLED {
         println!("cargo::rerun-if-changed={}", root.join(path).display());
         add(root, path, &mut table)?;
     }
@@ -70,8 +81,9 @@ fn add(root: &Path, path: &str, table: &mut String) -> io::Result<()> {
             names.push(name.into_string().expect("our names are UTF-8"));
         }
         names.sort();
-        // Python's own, which no step reads.
-        names.retain(|it| it != "__pycache__");
+        // Python's own and the results of a translation, which no step of a proof reads.
+        names
+            .retain(|it| it != "__pycache__" && !(it == "mir" && path.starts_with("rattle/snek_")));
         for name in names {
             add(root, &format!("{path}/{name}"), table)?;
         }

@@ -33,6 +33,7 @@ mod oracle;
 mod repo;
 mod report;
 mod rs;
+mod runner;
 mod sandbox;
 mod seen;
 mod store;
@@ -57,6 +58,7 @@ use older::Older;
 use rattle_ir::pkg::{self, Package};
 use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
+use runner::{Action, Asks, Program, Runner, Verdicts};
 use sandbox::Sandbox;
 use seen::Seen;
 use serde::Serialize;
@@ -434,6 +436,8 @@ struct Host {
     /// The hashes of this checkout's files, for looks.
     seen: Seen,
     sandbox: Sandbox,
+    /// What decides instead of this, if it is there.
+    runner: Option<Program>,
     toolchain: Toolchain,
     logic: Logic,
     tools: Tools,
@@ -465,10 +469,13 @@ impl Host {
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&caches, &pins, &store)?;
+        let runner = Program::open(&repo, &store, &sandbox)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
-        let compiler = match policy {
-            Policy::OnlyLook => repo::looked(&compiler, &seen)?,
-            _ => hash(&compiler)?,
+        let compiler = match (&runner, policy) {
+            // It hashes that itself, and refuses to do anything if this isn't what it gets. `drive_here` does without it.
+            (Some(_), _) => pins.compiler,
+            (None, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
+            (None, _) => hash(&compiler)?,
         };
         ensure!(
             compiler == pins.compiler,
@@ -493,6 +500,7 @@ impl Host {
             store,
             seen,
             sandbox,
+            runner,
             toolchain,
         })
     }
@@ -639,6 +647,7 @@ impl Host {
         let (mut plan, mut wanted) = (Plan::new(), Vec::new());
         let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
         let mut known = self.crates().read_all(&chains, reader)?;
+        let mut asks = Asks::default();
         for chain in &chains {
             let crates = self.crates().read(chain, &mut known, reader)?;
             let Some(last) = crates.last() else { continue };
@@ -669,29 +678,35 @@ impl Host {
                     &crates
                 };
                 plan.add(inputs, &mode, &self.logic, &self.tools, None)?;
+                asks.note(&plan, &crates, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
-        let toolchain = self.toolchain.clone();
-        let mut session = Session::new(&plan, toolchain, Policy::OnlyLook, drive::JOBS);
-        drive::run(
-            &mut session,
-            &self.repo,
-            &self.store,
-            &self.sandbox,
-            &folders,
-        );
+        let session = Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
+        let record = |aim: &Aim| {
+            let target = ledger::target_of(&aim.claim);
+            target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
+        };
+        let (session, _, verdicts) =
+            self.drive(session, Action::Status, &asks, &folders, record)?;
+        if let Some(it) = &verdicts {
+            it.refuse_wrong(&plan)?;
+        }
         // Without it, the next look reads those files again.
         let _ = self.seen.save(|_| true);
         let mut lines = Vec::new();
-        for (folder, target, aim) in wanted {
-            let aim = plan.aims().get(aim).context("every plan has an aim")?;
+        for (folder, target, at) in wanted {
+            let aim = plan.aims().get(at).context("every plan has an aim")?;
             let mut settled = ledger::standing(&session, aim, None);
             // What the last run showed says nothing more of one that holds, and takes a while to read.
             if settled.as_ref().is_ok_and(|it| !it.is_good())
                 && let Some(record) = self.repo.record(&folder, target)?
             {
                 settled = ledger::standing(&session, aim, Some(&record));
+            }
+            // Compare the MIR verdict before adding the conditions of a C library's imports.
+            if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
+                it.agree(&plan, at, standing)?;
             }
             let settled = match settled {
                 Ok(it) => Ok(self.named(&folder, it)?),
@@ -705,6 +720,50 @@ impl Host {
         Ok((lines, folders))
     }
 
+    /// Runs what this session wants: with the runner, which also says what it shows of each claim, if there is one for this host.
+    fn drive<'p>(
+        &self,
+        mut session: Session<'p>,
+        action: Action,
+        asks: &Asks,
+        folders: &BTreeMap<String, String>,
+        record: impl FnMut(&Aim) -> Result<Option<Record>>,
+    ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
+        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
+        let Some(program) = &self.runner else {
+            let printed = drive::run(&mut session, repo, store, sandbox, folders);
+            return Ok((session, printed, None));
+        };
+        let runner = Runner {
+            program,
+            action,
+            crates: self.crates(),
+            store,
+            sandbox,
+            folders,
+        };
+        let (printed, verdicts) = runner.run(&mut session, &self.toolchain, asks, record)?;
+        Ok((session, printed, Some(verdicts)))
+    }
+
+    /// Runs what this session wants without the runner, for what claims nothing of a crate. What it makes may be of use to a proof.
+    fn drive_here(
+        &self,
+        session: &mut Session<'_>,
+        folders: &BTreeMap<String, String>,
+    ) -> Result<drive::Printed> {
+        if self.runner.is_some() {
+            let pins = Repo::pins(self.manifest.root(), &caches()?)?;
+            ensure!(
+                hash(&pins.stdlib.join("rattle"))? == self.toolchain.compiler,
+                "the compiler in {} isn't the pinned one",
+                pins.stdlib.display()
+            );
+        }
+        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
+        Ok(drive::run(session, repo, store, sandbox, folders))
+    }
+
     fn run(
         &self,
         chains: &[Chain],
@@ -714,6 +773,7 @@ impl Host {
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
         let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
+        let mut asks = Asks::default();
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
@@ -772,6 +832,7 @@ impl Host {
                 _ => mode.clone(),
             };
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
+            asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
         }
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         let mut older = Older::default();
@@ -783,14 +844,13 @@ impl Host {
         }
 
         let toolchain = self.toolchain.clone();
-        let mut session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
-        let printed = drive::run(
-            &mut session,
-            &self.repo,
-            &self.store,
-            &self.sandbox,
-            &folders,
-        );
+        let session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
+        let action = Action::of(mode);
+        let (session, printed, verdicts) =
+            self.drive(session, action, &asks, &folders, |_| Ok(None))?;
+        if let Some(it) = &verdicts {
+            it.refuse_wrong(&plan)?;
+        }
         let mut outcome = Outcome {
             ok: true,
             is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
@@ -860,9 +920,13 @@ impl Host {
         }
         // Of the aims that are about one crate, the record is of the one that `status` would ask about.
         let mut recorded = BTreeMap::new();
-        for aim in plan.aims() {
+        for (at, aim) in plan.aims().iter().enumerate() {
             let target = ledger::target_of(&aim.claim);
-            let settled = match ledger::settle(&session, aim) {
+            let settled = ledger::settle(&session, aim);
+            if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
+                it.agree(&plan, at, standing)?;
+            }
+            let settled = match settled {
                 Ok(it) => Ok(self.named(&aim.folder, it)?),
                 Err(why) => Err(why),
             };
@@ -1506,7 +1570,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let is_of_all = chosen.crates.is_empty()
                 && answers == Answers::Check
                 && mode == Mode::Prove { executable: None };
-            let tree = (is_of_all && is_plain)
+            // The native runner is part of the proof decision, so its plan must run even when Rust's
+            // whole-tree result is cached.
+            let tree = (is_of_all && is_plain && host.runner.is_none())
                 .then(|| Tree::of(&host).ok())
                 .flatten();
             let checked = cache()?.join(checked::FOLDER);

@@ -1,6 +1,6 @@
 //! The calls in `mir/calls.txt`. The tests in `generated/h264_mc_spike` compile this same file as Rust.
 
-use crate::{Block, Write, chroma, luma, scalar_chroma, scalar_luma};
+use crate::{Block, Write, chroma, chroma_pair, luma, scalar_chroma, scalar_luma};
 use record::{Log, Show, call, shown};
 
 struct Here;
@@ -27,5 +27,9 @@ pub fn script() -> String {
     call!(log, chroma(&mut dst, &src, block, 3, 5, Write::Put); dst);
     call!(log, scalar_chroma(&mut dst, &src, block, 0, 4, Write::Average); dst);
     call!(log, chroma(&mut dst, &src, block, 8, 0, Write::Put); dst);
+    let mut cr = [100u8; 19];
+    call!(log, chroma_pair(&mut dst, &mut cr, &src, &src[7..], block, 3, 5, Write::Average); dst, cr);
+    // One sample too few, for the second plane only.
+    call!(log, chroma_pair(&mut dst, &mut cr[1..], &src, &src, block, 3, 5, Write::Put));
     log.into_text()
 }

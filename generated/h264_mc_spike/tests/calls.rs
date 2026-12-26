@@ -1,6 +1,6 @@
 //! Replays the calls that Rattle's interpreter recorded, and compares each.
 
-use h264_mc_spike::{Block, Write, chroma, luma, scalar_chroma, scalar_luma};
+use h264_mc_spike::{Block, Write, chroma, chroma_pair, luma, scalar_chroma, scalar_luma};
 
 #[path = "../../../rattle/h264_mc_spike/src/calls.rt"]
 #[rustfmt::skip]

@@ -1,0 +1,25 @@
+//! Why something can't be read.
+
+/// Why something can't be read.
+#[derive(Clone, Copy)]
+pub enum Error {
+    /// It ends too early.
+    Truncated,
+    /// It has a value that the standard reserves or rules out.
+    Invalid,
+    /// It is AAC of a kind that this doesn't decode.
+    Unsupported,
+    /// It is longer than any that makes sense.
+    TooLong,
+    /// The stream would change its rate or its channels.
+    Changed,
+}
+
+impl From<rbsp::Error> for Error {
+    fn from(error: rbsp::Error) -> Error {
+        match error {
+            rbsp::Error::Budget => Error::TooLong,
+            _ => Error::Truncated,
+        }
+    }
+}

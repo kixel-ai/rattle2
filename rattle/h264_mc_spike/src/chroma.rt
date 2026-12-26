@@ -1,10 +1,10 @@
-//! Blocks of chroma.
+//! Blocks of chroma: of one plane, or of both at once, with Cb's samples in the first half of a vector and Cr's in the second.
 
 ghost { from native.List use get_or };
 
 use crate::rows::write;
 use crate::{Block, Write};
-use core::slice::copy_chunk_at;
+use core::slice::{chunk_at_mut, copy_chunk_at};
 use std::simd::{LaneCount, SupportedLaneCount, prelude::*};
 
 #[inline(always)]
@@ -111,5 +111,174 @@ where
     match write {
         Write::Put => filtered::<W>(dst, src, block, across, down, false),
         Write::Average => filtered::<W>(dst, src, block, across, down, true),
+    }
+}
+
+/// `row` of both planes, side by side.
+#[inline(always)]
+fn joined<const W: usize, const D: usize>(cb: &[u8], cr: &[u8], at: usize) -> Simd<u16, D>
+where
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (at + W ≤ length cb.now) × (at + W ≤ length cr.now) }
+    ensures { result ≡ specs.lanes D (λ i. get_or (specs.plane W cb.now cr.now i) (at + specs.column W i) 0) }
+{
+    let mut both = [0; D];
+    *chunk_at_mut::<u8, W>(&mut both, 0) = copy_chunk_at(cb, at);
+    *chunk_at_mut::<u8, W>(&mut both, W) = copy_chunk_at(cr, at);
+    Simd::from_array(both).cast()
+}
+
+/// Writes a row of each plane, or its means with what is there.
+#[inline(always)]
+fn write_both<const W: usize, const D: usize>(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    to: usize,
+    samples: Simd<u8, D>,
+    average: bool,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (to + W ≤ length cb_dst.old) × (to + W ≤ length cr_dst.old) }
+    ensures lengths { (length cb_dst.new ≡ length cb_dst.old) × (length cr_dst.new ≡ length cr_dst.old) }
+    ensures is {
+        (cb cr : ℕ → ℕ) → (from : ℕ) → ((i : ℕ) → cb i < 256) → ((i : ℕ) → cr i < 256)
+        → samples ≡ specs.lanes D (λ i. specs.plane W cb cr i (from + specs.column W i))
+        → (cb_dst.new ≡ specs.filled average cb W cb_dst.old to from) × (cr_dst.new ≡ specs.filled average cr W cr_dst.old to from)
+    }
+{
+    let both = samples.to_array();
+    write(cb_dst, to, Simd::from_array(copy_chunk_at::<u8, W>(&both, 0)), average);
+    write(cr_dst, to, Simd::from_array(copy_chunk_at::<u8, W>(&both, W)), average);
+}
+
+/// `line` for both planes.
+#[inline(always)]
+fn one_axis<const W: usize, const D: usize>(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    cb: &[u8],
+    cr: &[u8],
+    block: Block,
+    next: usize,
+    part: u8,
+    average: bool,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (0 < block.height) }
+    requires { specs.Fits W 1 cb_dst.old cb.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { specs.Fits W 1 cr_dst.old cr.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (next ≡ 1 ⊎ next ≡ block.src_stride) × (part < 8) }
+    ensures cb { cb_dst.new ≡ specs.painted average (specs.along part next cb.now) W block.dst_stride block.src_stride block.height cb_dst.old 0 block.at }
+    ensures cr { cr_dst.new ≡ specs.painted average (specs.along part next cr.now) W block.dst_stride block.src_stride block.height cr_dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let (near, far) = (Simd::splat(8 - part).cast::<u16>(), Simd::splat(part).cast::<u16>());
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        let sums = joined::<W, D>(cb, cr, from) * near + joined::<W, D>(cb, cr, from + next) * far;
+        write_both::<W, D>(cb_dst, cr_dst, to, ((sums + Simd::splat(4)) >> Simd::splat(3)).cast(), average);
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+/// `both` for both planes.
+#[inline(always)]
+fn across_and_down<const W: usize, const D: usize>(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    cb: &[u8],
+    cr: &[u8],
+    block: Block,
+    across: u8,
+    down: u8,
+    average: bool,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (0 < block.height) }
+    requires { specs.Fits W 1 cb_dst.old cb.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { specs.Fits W 1 cr_dst.old cr.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures cb { cb_dst.new ≡ specs.painted average (specs.eighth across down cb.now block.src_stride) W block.dst_stride block.src_stride block.height cb_dst.old 0 block.at }
+    ensures cr { cr_dst.new ≡ specs.painted average (specs.eighth across down cr.now block.src_stride) W block.dst_stride block.src_stride block.height cr_dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let a = Simd::splat((8 - across) * (8 - down)).cast::<u16>();
+    let b = Simd::splat(across * (8 - down)).cast::<u16>();
+    let c = Simd::splat((8 - across) * down).cast::<u16>();
+    let d = Simd::splat(across * down).cast::<u16>();
+    let (mut near, mut far) = (joined::<W, D>(cb, cr, at), joined::<W, D>(cb, cr, at + 1));
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        from += src_stride;
+        let (below, beyond) = (joined::<W, D>(cb, cr, from), joined::<W, D>(cb, cr, from + 1));
+        let sums = near * a + far * b + below * c + beyond * d;
+        write_both::<W, D>(cb_dst, cr_dst, to, ((sums + Simd::splat(32)) >> Simd::splat(6)).cast(), average);
+        near = below;
+        far = beyond;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+#[inline(always)]
+fn filtered_both<const W: usize, const D: usize>(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    cb: &[u8],
+    cr: &[u8],
+    block: Block,
+    across: u8,
+    down: u8,
+    average: bool,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (0 < block.height) }
+    requires { specs.Fits W 1 cb_dst.old cb.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { specs.Fits W 1 cr_dst.old cr.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures cb { cb_dst.new ≡ specs.painted average (specs.eighth across down cb.now block.src_stride) W block.dst_stride block.src_stride block.height cb_dst.old 0 block.at }
+    ensures cr { cr_dst.new ≡ specs.painted average (specs.eighth across down cr.now block.src_stride) W block.dst_stride block.src_stride block.height cr_dst.old 0 block.at }
+{
+    if across == 0 && down == 0 {
+        whole::<W>(cb_dst, cb, block, average);
+        whole::<W>(cr_dst, cr, block, average);
+    } else if down == 0 {
+        one_axis::<W, D>(cb_dst, cr_dst, cb, cr, block, 1, across, average)
+    } else if across == 0 {
+        one_axis::<W, D>(cb_dst, cr_dst, cb, cr, block, block.src_stride, down, average)
+    } else {
+        across_and_down::<W, D>(cb_dst, cr_dst, cb, cr, block, across, down, average)
+    }
+}
+
+/// `put` for both planes, in vectors of `D` lanes, which are twice `W`.
+pub fn put_both<const W: usize, const D: usize>(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    cb: &[u8],
+    cr: &[u8],
+    block: Block,
+    across: u8,
+    down: u8,
+    write: Write,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    LaneCount<D>: SupportedLaneCount,
+    requires { (D ≡ W + W) × (0 < block.height) }
+    requires { specs.Fits W 1 cb_dst.old cb.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { specs.Fits W 1 cr_dst.old cr.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures cb { cb_dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down cb.now block.src_stride) W block.dst_stride block.src_stride block.height cb_dst.old 0 block.at }
+    ensures cr { cr_dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down cr.now block.src_stride) W block.dst_stride block.src_stride block.height cr_dst.old 0 block.at }
+{
+    match write {
+        Write::Put => filtered_both::<W, D>(cb_dst, cr_dst, cb, cr, block, across, down, false),
+        Write::Average => filtered_both::<W, D>(cb_dst, cr_dst, cb, cr, block, across, down, true),
     }
 }

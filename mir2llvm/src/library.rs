@@ -5,9 +5,9 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
+use crate::{AXIOMS, Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
 use rattle_ir::interface::Interface;
-use rattle_ir::lines::Lines;
+use rattle_ir::lines::{LINES, Lines};
 use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub struct Library<'t> {
     /// `libNAME` is the start of its files' names, but on Windows, where that is `NAME`.
     pub name: &'t str,
     /// What [`translate`](crate::translate) gave for each crate.
-    pub modules: Vec<String>,
+    pub modules: Vec<Module>,
     /// More C files that are part of it, such as those with what the crates call.
     pub sources: Vec<PathBuf>,
     /// The names of all that it exports.
@@ -40,10 +40,13 @@ pub struct Library<'t> {
 
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
-pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<String> {
+pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
     let package = proof::package(folder)?;
     check_axioms(folder, binding, &package.interface)?;
-    let lines = options.has_debug.then(|| Lines::read(folder)).transpose()?;
+    // A report does without them, and most crates have none.
+    let has_lines = options.has_simd_report && folder.join(LINES).exists();
+    let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
+    let lines = lines.transpose()?;
     let request = Request {
         binding: Some(binding),
         interface: Some(&package.interface),
@@ -106,8 +109,8 @@ impl Library<'_> {
         let run = |command: &mut Command| run_within(command, self.limit);
 
         let mut parts = Vec::new();
-        for (index, text) in self.modules.iter().enumerate() {
-            let module = save(work.join(format!("module{index}.ll")), text)?;
+        for (index, own) in self.modules.iter().enumerate() {
+            let module = save(work.join(format!("module{index}.ll")), &own.text)?;
             let passes = tools::pipeline(self.level, options);
             if passes.is_empty() {
                 parts.push(module);
@@ -118,7 +121,7 @@ impl Library<'_> {
             parts.push(output);
         }
         let mut sources = vec![save(work.join("runtime.c"), RUNTIME)?];
-        if self.modules.iter().any(|it| is_wide(it)) {
+        if self.modules.iter().any(|it| it.needs_wide) {
             sources.push(save(work.join("wide.c"), WIDE)?);
         }
         let headers = match options.has_debug {
@@ -388,11 +391,4 @@ const WINDOWS_NAMES: [&str; 2] = ["__chkstk", "_fltused"];
 /// What a program is linked with to call this DLL. The static library has the name without `.dll`.
 fn import(shared: &Path) -> PathBuf {
     shared.with_extension("dll.lib")
-}
-
-/// Whether LLVM may call a function of [`WIDE`] for this module.
-fn is_wide(module: &str) -> bool {
-    let operators = ["div ", "rem ", "itofp "];
-    let mut lines = module.lines().filter(|it| it.contains(" i128 "));
-    lines.any(|line| operators.iter().any(|it| line.contains(it)))
 }

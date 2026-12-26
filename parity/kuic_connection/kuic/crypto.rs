@@ -236,8 +236,12 @@ pub(crate) struct Rng {
     tickets: u8,
     /// How many packets came to the connection since it closed, which only has its random numbers to itself.
     late: u64,
-    /// Our first number in the key phase of now, or one below it that no packet has.
-    pub(in crate::connection) phase_start: u64,
+    /// The next number of each path when the key phase of now started, for which others start with 0.
+    starts: Vec<(u32, u64)>,
+    /// The peer acknowledged a packet of this phase.
+    pub(in crate::connection) is_phase_heard: bool,
+    /// The path that the last datagrams left on.
+    pub(in crate::connection) sent_on: u32,
     /// How many bytes of the datagram that comes next belong to packets that were skipped.
     pub(in crate::connection) skipped: usize,
 }
@@ -249,9 +253,22 @@ impl Rng {
             draw: Draw(u64::from_le_bytes(first)),
             tickets: u8::MAX,
             late: 0,
-            phase_start: 0,
+            starts: Vec::new(),
+            is_phase_heard: false,
+            sent_on: 0,
             skipped: 0,
         }
+    }
+
+    pub(in crate::connection) fn start_phase(&mut self, starts: Vec<(u32, u64)>) {
+        self.starts = starts;
+        self.is_phase_heard = false;
+    }
+
+    /// The peer acknowledged this 1-RTT packet of a path.
+    pub(in crate::connection) fn on_acked(&mut self, path: u32, number: u64) {
+        let start = self.starts.iter().find(|it| it.0 == path);
+        self.is_phase_heard |= start.is_none_or(|it| it.1 <= number);
     }
 
     /// Whether the closed connection answers this packet, as `rattle/kuic_life/src/answers.rt` has it.

@@ -8,6 +8,8 @@
 //! - [`dial`](Endpoint::dial) starts a connection, and [`dialed`](Endpoint::dialed) ends it again if that fails.
 //! - Take the events of a connection from [`next_event`](Endpoint::next_event), which does the endpoint's part of each.
 //!
+//! A connection has one path here. One whose settings allow several is refused, as nothing would lead to the IDs of the others.
+//!
 //! No number is used twice, so what comes late, for a connection that is gone, does nothing.
 
 use crate::ids::{Generator, nonce, word};
@@ -147,6 +149,14 @@ fn start(config: Settings, keeper: Keeper, chance: Chance) -> Result<Endpoint, R
         members: Members::new(seeds, limits),
         held: 0,
     })
+}
+
+/// Refuses a connection that may have several paths.
+fn single(made: Result<Connection, Invalid>) -> Result<Connection, Invalid> {
+    match made {
+        Ok(it) if it.allows_paths() => Err(Invalid::Paths),
+        made => made,
+    }
 }
 
 impl Endpoint {
@@ -444,7 +454,7 @@ impl Endpoint {
     /// Else, the attempt is over, and what is in `out` is for its address, if anything is.
     pub fn join(&mut self, id: u64, made: Result<Connection, Invalid>, first: Datagram, out: &mut Vec<u8>) -> Result<Connection, Unmade> {
         out.clear();
-        let mut it = match made {
+        let mut it = match single(made) {
             Ok(it) => it,
             Err(why) => {
                 self.refuse(id, out);
@@ -554,6 +564,7 @@ impl Endpoint {
 
     /// Passes on what `Connection::new` made of what [`dial`](Self::dial) began. If that failed, nothing leads there any more.
     pub fn dialed(&mut self, id: u64, made: Result<Connection, Invalid>) -> Result<Connection, Invalid> {
+        let made = single(made);
         if made.is_err() {
             self.end(id);
         }
@@ -565,14 +576,16 @@ impl Endpoint {
     pub fn next_event(&mut self, id: u64, of: &mut Connection, now: u64) -> Option<Event> {
         let event = of.next_event()?;
         match &event {
-            Event::NeedIds(count) => {
+            Event::NeedIds(0, count) => {
                 let ids = self.new_ids(id, *count);
                 // Ours are never too long.
-                _ = of.add_ids(*count, ids, now);
+                _ = of.add_ids(0, *count, ids, now);
             }
-            Event::Retired(number) => _ = self.retire(id, *number),
-            Event::ResetToken(remote, token) => self.set_reset_token(id, *remote, *token),
+            Event::Retired(0, number) => _ = self.retire(id, *number),
+            Event::ResetToken(0, remote, token) => self.set_reset_token(id, *remote, *token),
             Event::Drained => _ = self.end(id),
+            // Only a connection that `join` and `dialed` refuse has other paths.
+            Event::NeedIds(..) | Event::Retired(..) | Event::ResetToken(..) | Event::ForgetToken(_) | Event::PathGone(_) => {}
             Event::Token(_) | Event::Report(_) | Event::Draining => {}
         }
         Some(event)

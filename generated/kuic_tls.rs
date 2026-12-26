@@ -8,7 +8,7 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::quic::{self, KeyChange, Space, Suite, Version};
 use rustls::{ClientConfig, RootCertStore, ServerConfig, Side};
-use stand_ins::provider::{self, HeaderKey, Level, PacketKey, Packets, Session};
+use stand_ins::provider::{self, HeaderKey, Level, PacketKey, Packets, RetryCheck, Session};
 
 struct Header(Box<dyn quic::HeaderProtectionKey>);
 
@@ -39,16 +39,21 @@ impl PacketKey for Key {
         self.0.tag_len() as u8
     }
 
-    fn seal(&self, _path: u32, number: u64, packet: &mut [u8], header_len: usize) {
+    fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) {
         let (header, rest) = packet.split_at_mut(header_len);
         let (payload, end) = rest.split_at_mut(rest.len() - self.0.tag_len());
-        let tag = self.0.encrypt_in_place(number, header, payload);
+        let tag = self
+            .0
+            .encrypt_in_place_for_path(path, number, header, payload);
         end.copy_from_slice(tag.expect("a packet is never too long").as_ref());
     }
 
-    fn open(&self, _path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
+    fn open(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
         let (header, payload) = packet.split_at_mut(header_len);
-        let opened = self.0.decrypt_in_place(number, header, payload).ok()?;
+        let opened = self
+            .0
+            .decrypt_in_place_for_path(path, number, header, payload)
+            .ok()?;
         Some(opened.len())
     }
 }
@@ -75,6 +80,8 @@ struct Tls {
     /// For the Initial packets.
     suite: Suite,
     next: Option<quic::Secrets>,
+    /// Whether it says that several paths may share its keys.
+    multipath: bool,
 }
 
 impl Session for Tls {
@@ -124,10 +131,16 @@ impl Session for Tls {
         self.tls.quic_transport_parameters().map(<[u8]>::to_vec)
     }
 
-    fn is_retry(&self, dst_cid: &[u8], packet: &[u8]) -> bool {
-        packet
-            .split_last_chunk()
-            .is_some_and(|(packet, tag)| retry_tag(dst_cid, packet) == *tag)
+    fn multipath(&self) -> bool {
+        self.multipath
+    }
+
+    fn retry_check(&self) -> RetryCheck {
+        |dst_cid, packet| {
+            packet
+                .split_last_chunk()
+                .is_some_and(|(packet, tag)| retry_tag(dst_cid, packet) == *tag)
+        }
     }
 }
 
@@ -183,11 +196,12 @@ pub fn suite(provider: &CryptoProvider) -> Suite {
         .expect("the suite of Initial packets")
 }
 
-/// A client's session, or a server's, which says this of itself.
+/// A client's session, or a server's, which says this of itself. Its keys take the path into the nonce, but it only says so with `multipath`.
 pub fn session(
     provider: &CryptoProvider,
     of: Result<&Arc<ClientConfig>, &Arc<ServerConfig>>,
     says: Vec<u8>,
+    multipath: bool,
 ) -> u64 {
     let tls = match of {
         Err(server) => {
@@ -202,6 +216,7 @@ pub fn session(
         tls: tls.expect("a session"),
         suite: suite(provider),
         next: None,
+        multipath,
     }))
 }
 

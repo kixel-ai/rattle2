@@ -4,6 +4,7 @@ use crate::llvm;
 use crate::module::{Module, Report};
 use mir2llvm::{Facts, Options, Request, Target};
 use rattle_ir::interface::Interface;
+use rattle_ir::lines::Lines;
 use rattle_ir::pkg::Package;
 use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
@@ -14,6 +15,8 @@ pub struct Subject {
     interface: Option<Interface>,
     stand_ins: Vec<String>,
     exports: Vec<String>,
+    /// Where each statement is written, for messages. Most crates have none.
+    lines: Option<Lines>,
 }
 
 impl Subject {
@@ -47,6 +50,8 @@ impl Subject {
                 .map(|it| it.0.clone())
                 .collect(),
             exports,
+            // Nothing that is checked depends on them.
+            lines: Lines::read(folder).ok(),
         };
         for it in untranslated {
             if own.translate(std::slice::from_ref(it)).is_ok() {
@@ -66,6 +71,7 @@ impl Subject {
             interface: None,
             stand_ins: Vec::new(),
             exports,
+            lines: None,
         })
     }
 
@@ -82,7 +88,7 @@ impl Subject {
             facts: Facts::ALL,
             ..Options::default()
         };
-        mir2llvm::translate(&self.program, &request, &options)
+        mir2llvm::translate(&self.program, &request, &options).map(|it| it.text)
     }
 
     /// Translates it, and goes through all of both.
@@ -92,7 +98,11 @@ impl Subject {
             let wrong: Vec<&String> = self.exports.iter().filter(is_wrong).collect();
             format!("{why}\nthese exports have no translation: {wrong:?}")
         })?;
-        walk(&self.program, &module, &self.exports)
+        let mut reports = walk(&self.program, &module, &self.exports)?;
+        if let Some(lines) = &self.lines {
+            reports.iter_mut().for_each(|it| it.add_lines(lines));
+        }
+        Ok(reports)
     }
 }
 

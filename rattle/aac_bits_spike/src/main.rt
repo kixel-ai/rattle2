@@ -1,0 +1,21 @@
+//! What an AAC decoder reads first of a stranger's bytes, from ISO/IEC 14496-3: the `AudioSpecificConfig` (1.6.2.1), an ADTS
+//! header (1.A.2), and the Huffman codes of spectral lines (4.6.3). It is a spike, with no decoder around it.
+//!
+//! Whatever the bytes, every function ends, and none panics, overflows or reads out of bounds. That a value is the one that was
+//! sent is only tested.
+
+#![never_panics]
+#![total]
+
+pub mod adts;
+mod cases;
+pub mod config;
+pub mod error;
+pub mod huffman;
+mod tables;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    let all = cases::config_cases(&[0x12, 0x10]) != 0 && cases::adts_cases(&[0xff, 0xf1]) != 0;
+    if all && cases::spectral_cases(&[1, 4, 0]) != 0 { 0 } else { 1 }
+}

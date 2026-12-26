@@ -295,16 +295,12 @@ pub fn target_of(claim: &Claim) -> Option<Target> {
 pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
     let (mut failed, mut blocked, mut is_missing) = (Vec::new(), Vec::new(), false);
     for id in &aim.needs {
-        let name = session
-            .plan()
-            .step(*id)
-            .map(|it| it.name())
-            .unwrap_or_default();
+        let name = || session.plan().step(*id).map(Step::name).unwrap_or_default();
         match session.state(*id) {
             State::Passed(_) | State::Reused(_) => {}
-            State::Refused | State::Broken(_) => failed.push(name),
+            State::Refused | State::Broken(_) => failed.push(name()),
             State::Missing => is_missing = true,
-            _ => blocked.push(name),
+            _ => blocked.push(name()),
         }
     }
     if is_missing {

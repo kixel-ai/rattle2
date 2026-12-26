@@ -119,6 +119,11 @@ impl Retransmits {
         self.retire_cids.pop()
     }
 
+    /// Drops the retirements of all but these paths.
+    pub fn keep_retired(&mut self, paths: &[PathId]) {
+        self.retire_cids.retain(|it| paths.iter().any(|path| path.0 == it.0.0));
+    }
+
     /// How many of the peer's connection IDs are to be retired.
     pub fn retired(&self) -> usize
         ensures { result ≡ length self.now.retire_cids }

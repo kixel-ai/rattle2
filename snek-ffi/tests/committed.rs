@@ -198,6 +198,10 @@ fn glue() {
                 "{} is left over",
                 path.display()
             );
+            // CPython's own functions take the place of these, and `mir2llvm` refuses what only they may call.
+            if path.file_name().is_some_and(|it| it == "models.rt") {
+                continue;
+            }
             let text = fs::read_to_string(&path).expect("a source");
             for (number, line) in text.lines().enumerate() {
                 let is_said = [

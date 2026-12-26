@@ -198,7 +198,7 @@ def test_holds():
     """What a value keeps borrowed is refused to others until that drops, and lives as long."""
     journal = journal_of(7, 8)
     reader = journal.reader()
-    refuses("borrowed by what Journal.reader() returned: free() that first", lambda: journal.push(9), journal.finish, journal.bytes_mut)
+    refuses("by what another call returned", lambda: journal.push(9), journal.finish, journal.bytes_mut)
     assert journal.bytes().copy() == b"\7\10"
     del reader
     journal.push(9)
@@ -264,7 +264,7 @@ def test_reads():
         assert view.readonly and view == b"bytes" and hash(view) == hash(b"bytes") and view[1:3] == b"yt"
         with Raises(TypeError, "read-only"):
             view[0] = 1
-        refuses("or by a memoryview: release() that first", data.as_mut, lambda: boundary.cut(data, 1), data.free)
+        refuses("or by a memoryview: free() or release() that first", data.as_mut, lambda: boundary.cut(data, 1), data.free)
         # Reading beside it is fine.
         assert data.copy() == b"bytes" and len(data) == 5
         part = view[1:]
@@ -311,7 +311,7 @@ def test_views():
     writes, theirs = place.write(), bytes_of(b"theirs", slab).read()
     released = memoryview(b"released")
     released.release()
-    many = bytearray(b"array"), memoryview(bytearray(b"array")).toreadonly(), writes, writes.toreadonly(), theirs, memoryview(b"gaps")[::2]
+    many = memoryview(bytearray(b"array")).toreadonly(), writes, writes.toreadonly(), theirs, memoryview(b"gaps")[::2]
     for wrong in many:
         with Raises(TypeError, "copy it with bytes()"):
             boundary.Bytes.view(wrong)
@@ -320,7 +320,7 @@ def test_views():
         boundary.Vec_u32.view(b"four")
     with Raises(ValueError, "released"):
         boundary.Bytes.view(released)
-    for wrong in "text", [1, 2], None, 3:
+    for wrong in bytearray(b"array"), "text", [1, 2], None, 3:
         with Raises(TypeError, "view() argument must be bytes or memoryview, not"):
             boundary.Bytes.view(wrong)
     text = boundary.String.view("n\u00e9")

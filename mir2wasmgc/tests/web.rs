@@ -32,13 +32,13 @@ fn package_writes_typescript_declarations() {
     assert!(folder.path().join("index.d.mts").exists());
     fs::write(
         folder.path().join("consumer.ts"),
-        r#"import type { Api, ClaimsFields } from "./index.d.mts";
+        r#"import type { Api } from "./index.d.mts";
 declare const api: Api;
 const reserved = api.reserve(4);
 const copied = api.copy(new Uint8Array([1, 2]));
 reserved.bytes; copied.bytes;
 api.end();
-const claims = api.moq_auth.Claims.make({} as ClaimsFields);
+const claims = api.moq_auth.Claims.make({ root: api.types.String.make("demo"), publish: api.types.Vec.make([]), subscribe: api.types.Vec.make([]) });
 claims[Symbol.dispose]();
 const newMethod = api.moq_mux_core.Edit["new"];
 api.moq_auth.claims(reserved);

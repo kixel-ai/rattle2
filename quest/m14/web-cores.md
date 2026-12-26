@@ -36,4 +36,6 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`.
 
 - Completed: The shared generator emits branded scalars, named handle/struct/enum wrappers, and crate and owner namespaces. The WasmGC runtime exposes those namespaces while retaining the checked low-level call for replay tooling.
 - Completed: `ffi/test.sh typescript`, `just track-js`, `just qmux-js`, the WasmGC web replay and headless Chromium runner exercise the recorded corpus. Whole-script traces for `moq_track` and `moq_route` remain encoded as fixed-width state words and are checked against each recorded answer.
-- Completed: `just gc-bench` records the Node, Bun and Chromium report card and the whole-crate versus `messages::read` size comparison in `README.md`. Issue #173 remains open pending an application-specific player export set.
+- Completed: `just gc-bench` records the Node, Bun and Chromium report card for its four measured benchmark crates and the whole-crate versus `messages::read` size comparison in `README.md`. Issue #173 remains open pending an application-specific player export set.
+- Waiting: `parity/js/compare.ts` compares the recorded rattle2-moq corpus with moq/js in Node. The WasmGC package has not yet been put on that same moq/js corpus in Bun and Chromium, so no drop-in replacement claim is made.
+- Waiting: the seven web-core crates without gc-bench caller corpora have no V8 or JavaScriptCore timings. README names them explicitly instead of filling the report card with estimates.

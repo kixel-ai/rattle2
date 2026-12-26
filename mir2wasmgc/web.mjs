@@ -31,11 +31,11 @@ export async function instantiate(wasm, json) {
 	let trapped = false;
 
 	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
-	function region(offset, length, isTemporary = false) {
+	function region(offset, length, isTemporary = false, internal = false) {
 		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
 			throw new RangeError("invalid byte range");
 		const at = base + offset;
-		if (at < scratch && !isTemporary) throw new RangeError("region overlaps allocator-managed memory");
+		if (at < scratch && !isTemporary && !internal) throw new RangeError("region overlaps allocator-managed memory");
 		const end = at + length;
 		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
 		const more = end - own.memory.buffer.byteLength;
@@ -46,7 +46,7 @@ export async function instantiate(wasm, json) {
 			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
 		});
 		regions.set(token, { at, end, length });
-		if (!isTemporary) explicitEnd = Math.max(explicitEnd, end);
+		if (!isTemporary && !internal) explicitEnd = Math.max(explicitEnd, end);
 		if (isTemporary) temporary.add(token);
 		return token;
 	}
@@ -61,7 +61,7 @@ export async function instantiate(wasm, json) {
 		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
 		reserved = Math.ceil(end / 16) * 16;
 		scratch = Math.max(scratch, reserved);
-		return region(at - base, length);
+		return region(at - base, length, false, true);
 	}
 
 	function copy(bytes) {
@@ -245,12 +245,19 @@ export async function instantiate(wasm, json) {
 		return { tag: variant.name, fields };
 	}
 
-	function namedType(index) {
-		const base = String(names[index] ?? "Value").split("::").at(-1).split("<", 1)[0].replace(/^impl-/, "").replace(/[^A-Za-z0-9_]/g, "_") || "Value";
-		const prior = names.slice(0, index).map((name, at) => String(name ?? "Value").split("::").at(-1).split("<", 1)[0].replace(/^impl-/, "").replace(/[^A-Za-z0-9_]/g, "_") || "Value").filter((name) => name === base).length;
-		return prior ? `${base}_${index}` : base;
+	function aggregateBase(index) {
+		const full = String(names[index] ?? "Value").replace(/^&(?:mut )?/, "");
+		const bare = full.split("<", 1)[0];
+		return bare.split("::").at(-1)?.replace(/^impl-/, "").replace(/[^A-Za-z0-9_]/g, "_") || "Value";
 	}
-
+	function namedType(index) {
+		const base = aggregateBase(index);
+		const all = types.map((type, at) => type?.struct || type?.enum || type?.vec || type?.string || type?.slice || type?.text ? aggregateBase(at) : null);
+		if (all.filter((name) => name === base).length > 1) {
+			return String(names[index] ?? "Value").replace(/^&(?:mut )?/, "").replace(/[^A-Za-z0-9_]/g, "_");
+		}
+		return base;
+	}
 	function typedMake(of, tag, fields) {
 		const t = types[of];
 		const variant = t?.enum?.find((it) => it.name === tag) ?? (tag === "" && t?.struct);
@@ -327,15 +334,21 @@ export async function instantiate(wasm, json) {
 	}
 	for (let index = 0; index < types.length; index++) {
 		const type = types[index];
-		if (!type?.struct && !type?.enum) continue;
+		if (!type?.struct && !type?.enum && !type?.vec && !type?.string && !type?.slice && !type?.text) continue;
 		const full = String(names[index] ?? "crate::Value");
-		const crate = full.split("::")[0] ?? "crate";
+		const crate = type.struct || type.enum
+			? (full.split("<", 1)[0].includes("::") ? (full.split("::")[0] ?? "crate") : "types")
+			: "types";
 		const root = namespaces.get(crate) ?? {};
 		const owner = namedType(index);
 		const target = root[owner] ??= {};
 		if (type.struct) target.make = (fields) => typedMake(index, "", fields);
-		else target.make = (tag, fields) => typedMake(index, tag, fields);
-		target.split = typedSplit;
+		else if (type.enum) target.make = (tag, fields) => typedMake(index, tag, fields);
+		else {
+			target.make = (values) => copyIn(index, typeof values === "string" ? new TextEncoder().encode(values) : values);
+			target.split = (value) => copyOut(value);
+		}
+		if (type.struct || type.enum) target.split = typedSplit;
 		namespaces.set(crate, root);
 	}
 	for (const [name, value] of namespaces) {

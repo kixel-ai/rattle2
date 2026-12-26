@@ -46,6 +46,15 @@ pub fn generate(description: &Value) -> Result<String, String> {
                     "export interface {name}Fields {{\n{}\n}}\n",
                     fields(structure)
                 ));
+                out.push_str(&format!(
+                    "export interface {name}InputFields {{\n{}\n}}\n",
+                    input_fields(
+                        structure,
+                        types,
+                        &type_names,
+                        description["memories"].as_array()
+                    )
+                ));
             }
             if let Some(variants) = ty.get("enum").and_then(Value::as_array) {
                 for variant in variants {
@@ -54,8 +63,17 @@ pub fn generate(description: &Value) -> Result<String, String> {
                         "export interface {name}_{variant_name}Fields {{\n{}\n}}\n",
                         fields(variant)
                     ));
+                    out.push_str(&format!(
+                        "export interface {name}_{variant_name}InputFields {{\n{}\n}}\n",
+                        input_fields(
+                            variant,
+                            types,
+                            &type_names,
+                            description["memories"].as_array()
+                        )
+                    ));
                 }
-                let variants = variants
+                let output_fields = variants
                     .iter()
                     .map(|variant| {
                         let variant_name =
@@ -65,9 +83,41 @@ pub fn generate(description: &Value) -> Result<String, String> {
                     .collect::<Vec<_>>();
                 out.push_str(&format!(
                     "export type {name}Fields = {}\n",
-                    variants.join(" | ")
+                    output_fields.join(" | ")
+                ));
+                let inputs = variants
+                    .iter()
+                    .map(|variant| {
+                        let variant_name =
+                            identifier(variant["name"].as_str().unwrap_or("Variant"));
+                        format!("{name}_{variant_name}InputFields")
+                    })
+                    .collect::<Vec<_>>();
+                let split = variants
+                    .iter()
+                    .map(|variant| {
+                        let variant_name = variant["name"].as_str().unwrap_or("Variant");
+                        let field_name = identifier(variant_name);
+                        format!("{{ readonly tag: \"{variant_name}\"; readonly fields: {name}_{field_name}Fields }}")
+                    })
+                    .collect::<Vec<_>>();
+                out.push_str(&format!(
+                    "export type {name}InputFields = {}\n",
+                    inputs.join(" | ")
+                ));
+                out.push_str(&format!(
+                    "export type {name}Split = {}\n",
+                    split.join(" | ")
                 ));
             }
+        }
+        if ty.get("text").is_some()
+            || ty.get("string").is_some()
+            || ty.get("slice").is_some()
+            || ty.get("vec").is_some()
+        {
+            let name = &type_names[index];
+            out.push_str(&format!("export interface {name} extends Owned {{ readonly __type{index}: unique symbol }}\n"));
         }
     }
     out.push_str("\nexport interface Api {\n");
@@ -116,26 +166,48 @@ pub fn generate(description: &Value) -> Result<String, String> {
             .push(format!("      \"{method}\"({parameters}): T{result};"));
     }
     for (index, ty) in types.iter().enumerate() {
-        if ty.get("struct").is_none() && ty.get("enum").is_none() {
+        if ty.get("struct").is_none()
+            && ty.get("enum").is_none()
+            && ty.get("text").is_none()
+            && ty.get("string").is_none()
+            && ty.get("slice").is_none()
+            && ty.get("vec").is_none()
+        {
             continue;
         }
         let full = names.get(index).and_then(Value::as_str).unwrap_or("Value");
-        let crate_name = full.split("::").next().unwrap_or("crate");
+        let crate_name = if ty.get("struct").is_some() || ty.get("enum").is_some() {
+            full.split('<')
+                .next()
+                .unwrap_or(full)
+                .split("::")
+                .next()
+                .unwrap_or("crate")
+        } else {
+            "types"
+        };
         let owner = type_names[index].clone();
-        let fields = format!("{owner}Fields");
         let aggregate = if ty.get("struct").is_some() {
             vec![
-                format!("      make(fields: {fields}): {owner};"),
+                format!("      make(fields: {owner}InputFields): {owner};"),
                 format!(
-                    "      split(value: {owner}): {{ readonly tag: \"\"; readonly fields: {fields} }};"
+                    "      split(value: {owner}): {{ readonly tag: \"\"; readonly fields: {owner}Fields }};"
                 ),
             ]
+        } else if ty.get("enum").is_some() {
+            let variants = ty["enum"].as_array().ok_or("enum is not an array")?;
+            let mut methods = Vec::new();
+            for variant in variants {
+                let variant_name = variant["name"].as_str().unwrap_or("Variant");
+                let field_name = identifier(variant_name);
+                methods.push(format!("      make(tag: \"{variant_name}\", fields: {owner}_{field_name}InputFields): {owner};"));
+            }
+            methods.push(format!("      split(value: {owner}): {owner}Split;"));
+            methods
         } else {
             vec![
-                format!("      make(tag: string, fields: {fields}): {owner};"),
-                format!(
-                    "      split(value: {owner}): {{ readonly tag: string; readonly fields: {fields} }};"
-                ),
+                format!("      make(values: Iterable<unknown>): {owner};"),
+                format!("      split(value: {owner}): unknown[];"),
             ]
         };
         crates
@@ -171,7 +243,7 @@ pub fn generate(description: &Value) -> Result<String, String> {
 pub fn generate_api(api: &Api) -> Result<String, String> {
     let mut out = String::from("/** Generated from snek-ffi::ir::Api. */\n");
     out.push_str(PRELUDE);
-    out.push('\n');
+    out.push_str("\nexport interface Region extends Uint8Region {}\n\n");
     for (index, record) in api.records.iter().enumerate() {
         let name = ir_type_name(&record.path);
         out.push_str(&format!("export interface {name} {{\n"));
@@ -210,8 +282,10 @@ pub fn generate_api(api: &Api) -> Result<String, String> {
             out.push_str("}\n");
         }
     }
-    let mut crates: std::collections::BTreeMap<String, Vec<String>> =
-        std::collections::BTreeMap::new();
+    let mut crates: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, Vec<String>>,
+    > = std::collections::BTreeMap::new();
     for (owner, function) in api.all() {
         let crate_name = function.path.first().map(String::as_str).unwrap_or("crate");
         let mut params = Vec::new();
@@ -231,28 +305,34 @@ pub fn generate_api(api: &Api) -> Result<String, String> {
             .as_ref()
             .and_then(|ty| api.path(ty))
             .map(|path| ir_type_name(path));
-        let line = if let Some(target) = target {
-            format!(
-                "    readonly {target}: {{ \"{method}\"({}): {}; }};\n",
+        let owner = target.unwrap_or_default();
+        crates
+            .entry(crate_name.to_owned())
+            .or_default()
+            .entry(owner)
+            .or_default()
+            .push(format!(
+                "      \"{method}\"({}): {};",
                 params.join(", "),
                 ir_type(api, &function.ok)
-            )
-        } else {
-            format!(
-                "    \"{method}\"({}): {};\n",
-                params.join(", "),
-                ir_type(api, &function.ok)
-            )
-        };
-        crates.entry(crate_name.to_owned()).or_default().push(line);
+            ));
     }
     out.push_str("\nexport interface Api {\n  region(offset: number, length: number): Region;\n  reserve(length: number): Region;\n  copy(bytes: Uint8Array): Region;\n  end(): void;\n");
-    for (crate_name, methods) in crates {
-        out.push_str(&format!(
-            "  readonly {}: {{\n{}  }};\n",
-            identifier(&crate_name),
-            methods.join("")
-        ));
+    for (crate_name, owners) in crates {
+        out.push_str(&format!("  readonly {}: {{\n", identifier(&crate_name),));
+        for (owner, methods) in owners {
+            if owner.is_empty() {
+                out.push_str(&methods.join("\n"));
+                out.push('\n');
+            } else {
+                out.push_str(&format!(
+                    "    readonly {}: {{\n{}\n    }};\n",
+                    identifier(&owner),
+                    methods.join("\n")
+                ));
+            }
+        }
+        out.push_str("  };\n");
     }
     out.push_str("}\n");
     Ok(out)
@@ -319,6 +399,35 @@ fn fields(variant: &Value) -> String {
                         .map(identifier)
                         .unwrap_or_else(|| format!("_{i}"));
                     Some(format!("  readonly \"{name}\": T{of};"))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn input_fields(
+    variant: &Value,
+    types: &[Value],
+    type_names: &[String],
+    memories: Option<&Vec<Value>>,
+) -> String {
+    variant["members"]
+        .as_array()
+        .map(|members| {
+            members
+                .iter()
+                .enumerate()
+                .filter_map(|(i, member)| {
+                    let of = member["of"].as_u64()? as usize;
+                    let name = member["name"]
+                        .as_str()
+                        .map(identifier)
+                        .unwrap_or_else(|| format!("_{i}"));
+                    Some(format!(
+                        "  readonly \"{name}\": {};",
+                        parameter_type(&types[of], of, types, type_names, memories)
+                    ))
                 })
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -395,7 +504,13 @@ fn type_name(
         }
         .into();
     }
-    if ty.get("struct").is_some() || ty.get("enum").is_some() {
+    if ty.get("struct").is_some()
+        || ty.get("enum").is_some()
+        || ty.get("text").is_some()
+        || ty.get("string").is_some()
+        || ty.get("slice").is_some()
+        || ty.get("vec").is_some()
+    {
         return type_names[index].clone();
     }
     if let Some(reference) = ty.get("reference").and_then(Value::as_u64)
@@ -404,13 +519,7 @@ fn type_name(
     {
         return format!("T{of}");
     }
-    if ty.get("text").is_some()
-        || ty.get("string").is_some()
-        || ty.get("slice").is_some()
-        || ty.get("vec").is_some()
-        || ty.get("reference").is_some()
-        || ty.get("hidden").is_some()
-    {
+    if ty.get("reference").is_some() || ty.get("hidden").is_some() {
         return "Owned".into();
     }
     "Owned".into()
@@ -421,12 +530,27 @@ fn unique_type_names(types: &[Value], names: &[Value]) -> Vec<String> {
     types
         .iter()
         .enumerate()
-        .map(|(index, _)| {
-            let base = named(names.get(index).and_then(Value::as_str).unwrap_or("Value"));
+        .map(|(index, ty)| {
+            let named_type = ty.get("struct").is_some()
+                || ty.get("enum").is_some()
+                || ty.get("text").is_some()
+                || ty.get("string").is_some()
+                || ty.get("slice").is_some()
+                || ty.get("vec").is_some();
+            if !named_type {
+                return format!("T{index}");
+            }
+            let full = names
+                .get(index)
+                .and_then(Value::as_str)
+                .unwrap_or("Value")
+                .trim_start_matches('&')
+                .trim_start_matches("mut ");
+            let base = named(full);
             if used.insert(base.clone()) {
                 base
             } else {
-                format!("{base}_{index}")
+                identifier(&full.replace("::", "_"))
             }
         })
         .collect()
@@ -454,7 +578,8 @@ pub fn identifier(name: &str) -> String {
 
 #[cfg(test)]
 mod test {
-    use super::{PRELUDE, generate};
+    use super::{PRELUDE, generate, generate_api};
+    use crate::ir::Api;
     #[test]
     fn brands_are_stable() {
         assert!(PRELUDE.contains("U53") && PRELUDE.contains("U128"));
@@ -468,6 +593,13 @@ mod test {
             output.contains("readonly moq_auth")
                 && output.contains("readonly Claims")
                 && output.contains("validate")
+        );
+    }
+    #[test]
+    fn native_generator_has_shared_prelude() {
+        let output = generate_api(&Api::default()).unwrap();
+        assert!(
+            output.contains("export interface Region") && output.contains("export interface Api")
         );
     }
 }

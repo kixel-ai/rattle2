@@ -10,11 +10,11 @@ class Web extends Values {
 		this.types.forEach((t, of) => {
 			for (const v of t.enum ?? (t.struct ? [t.struct] : [])) this.build.set(v.make, { of, tag: v.name });
 		});
-		this.next = 0;
+		this.next = 16384;
 	}
 
 	script(fn, bytes) {
-		const region = this.own.region(0, bytes.length);
+		const region = this.own.region(this.next, bytes.length);
 		region.bytes.set(bytes);
 		return this.own.call(fn.export, region);
 	}
@@ -29,7 +29,7 @@ class Web extends Values {
 	}
 
 	call(path, ...args) {
-		this.next = 0;
+		this.next = 16384;
 		return [this.own.call(path, ...args)];
 	}
 
@@ -140,7 +140,7 @@ async function aliases(api, description, motion, host) {
 	const values = new Web(api, description);
 	const args = row.args.map((arg, i) => values.argument(fn.parameters[i], arg).given[0]);
 	const [dst, src, ...rest] = args;
-	const overlap = api.region(dst.bytes.length - 1, src.bytes.length);
+	const overlap = api.region(16384 + dst.bytes.length - 1, src.bytes.length);
 	refuses(() => api.call(fn.export, dst, overlap, ...rest), "overlapping slice");
 	assert(hexOf(dst.bytes) === row.args[0], "overlap wrote output");
 	assert(api.call(fn.export, ...args) === row.result && hexOf(dst.bytes) === row.after[0], "adjacent loans");
@@ -149,6 +149,12 @@ async function aliases(api, description, motion, host) {
 
 function shared(api, description) {
 	assert(typeof api.moq_auth?.Claims?.validate === "function", "caller-facing namespace");
+	const reserved = api.reserve(4);
+	reserved.bytes.set([1, 2, 3, 4]);
+	const copied = api.copy(new Uint8Array([5, 6]));
+	assert(hexOf(reserved.bytes) === "01020304" && hexOf(copied.bytes) === "0506", "reserved and copied regions");
+	api.end();
+	assert(hexOf(reserved.bytes) === "01020304", "reserved region survives end");
 	const slab = (method, ...args) => api.call("slab::store::impl-StreamSlab::" + method, ...args);
 	const store = slab("new", 8, 2);
 	const tail = api.split(slab("tail", store, 2)).fields[0];
@@ -162,14 +168,14 @@ function shared(api, description) {
 	refuses(() => slab("get", store, piece), "moved handle");
 
 	const pattern = description.functions.find((it) => it.call === "read_pattern");
-	const invalid = api.region(0, 2);
+	const invalid = api.region(4096, 2);
 	invalid.bytes.set([0xc0, 0x80]);
 	refuses(() => api.call(pattern.export, invalid));
 	const vector = description.names.indexOf("Vec<String>");
 	const string = description.memories[description.types[vector].vec.memory].of;
 	refuses(() => api.copyIn(string, invalid.bytes));
 	const text = (s) => api.copyIn(string, new TextEncoder().encode(s));
-	const bytes = api.region(0, 4);
+	const bytes = api.region(8192, 4);
 	bytes.bytes.set(new TextEncoder().encode("a/**"));
 	const result = api.split(api.call(pattern.export, bytes));
 	assert(result.tag === "Ok", "pattern");
@@ -186,6 +192,12 @@ function shared(api, description) {
 	const typed = api.moq_auth.Claims.make({ root: text("demo"), publish: api.copyIn(vector, []), subscribe: api.copyIn(vector, []) });
 	const typedParts = api.moq_auth.Claims.split(typed);
 	assert(typedParts.tag === "" && typedParts.fields.root, "typed aggregate namespace");
+	const option = api.types[Object.keys(api.types).find((name) => name.startsWith("Option"))];
+	const none = option.make("None", {});
+	assert(option.split(none).tag === "None", "typed Option namespace");
+	const resultType = api.types[Object.keys(api.types).find((name) => name.startsWith("Result"))];
+	const ok = resultType.make("Ok", { _0: null });
+	assert(resultType.split(ok).tag === "Ok", "typed Result namespace");
 	const validate = description.functions.find((it) => it.call === "Claims::validate");
 	assert(api.split(api.call(validate.export, arg)).tag === "Ok", "authorization of moved paths");
 }

@@ -26,6 +26,12 @@ pub struct Description {
     pub functions: Vec<Described>,
     pub types: Vec<Is>,
     pub memories: Vec<Memory>,
+    /// Indexed like types. Private fields and invariants make a type opaque to the binding.
+    pub names: Vec<String>,
+    pub opaque: Vec<usize>,
+    pub copy: Vec<usize>,
+    pub borrowed: Vec<usize>,
+    pub writable: Vec<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -118,6 +124,14 @@ fn differs(surface: &Surface) -> String {
         "`{}` in the source is another type in its MIR",
         surface.rust()
     )
+}
+
+pub fn borrowed(surface: &Surface) -> bool {
+    match surface {
+        Surface::Named { lifetimes, .. } => !lifetimes.is_empty(),
+        Surface::Reference { .. } | Surface::Str { .. } | Surface::Slice { .. } => true,
+        _ => surface.parts().into_iter().any(borrowed),
+    }
 }
 
 impl<'i> Describer<'i> {
@@ -330,6 +344,31 @@ impl<'i> Describer<'i> {
         let number = self.description.types.len();
         self.types.insert(own, number);
         self.description.types.push(Is::Hidden);
+        self.description.names.push(host::key(surface));
+        if let Surface::Named { path, .. } = surface {
+            let shape = self.interface.types.get(path);
+            if emitter.host_memory && shape.is_some_and(|it| it.is_linear()) {
+                return Err(format!("no web binding for linear type `{path}`"));
+            }
+            if shape.is_none_or(|it| {
+                it.has_owns
+                    || !it.ghosts.is_empty()
+                    || it.fields.iter().any(|field| !field.is_public)
+                    || it.variants.iter().flatten().any(|v| !v.ghosts.is_empty())
+            }) {
+                self.description.opaque.push(number);
+            }
+            if shape.is_some_and(|it| it.derives.iter().any(|d| d == "Copy")) {
+                self.description.copy.push(number);
+            }
+        }
+        if matches!(surface, Surface::Slice { element, is_mut: true, .. } if matches!(&**element, Surface::Scalar(name) if name == "u8"))
+        {
+            self.description.writable.push(number);
+        }
+        if borrowed(surface) {
+            self.description.borrowed.push(number);
+        }
         let is = self.is(emitter, surface, ty, vars)?;
         self.description.types[number] = is;
         Ok(number)
@@ -381,7 +420,9 @@ impl<'i> Describer<'i> {
             _ => match host::children(emitter, self.interface, surface, ty)? {
                 // Such as one that is no NaN, which is of another crate.
                 Children::None => match emitter.info(ty)?.map(|it| it.1.shape.clone()) {
-                    Some(Shape::Leaf(Leaf::Float(Format::F32))) => Is::Single,
+                    Some(Shape::Leaf(Leaf::Float(Format::F32))) if !emitter.host_memory => {
+                        Is::Single
+                    }
                     _ => Is::Hidden,
                 },
                 Children::Struct(fields) => {

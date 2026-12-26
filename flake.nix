@@ -298,6 +298,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # snek js uses the wasm-opt pinned by flake.lock.
+              pkgs.binaryen
               # Runs WebAssembly GC tests and bundles benchmark inputs.
               pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''

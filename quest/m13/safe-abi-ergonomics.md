@@ -4,7 +4,7 @@
 
 Eliminate repetitive consumer wrapper types across `kodecs` and `moq` crates by extending `rattle-ir`'s canonical `ExportSchema` and `mir2rs`'s safe Rust boundary to accept zero-copy `&[T; N]` / `&mut [T; N]`, `&T` / `&mut T` on primitive scalars, `core::num::NonZero<T>`, and `core::ops::Range<T>`.
 
-Non-goals: adding wildcard or non-mangled `[rs].exports` selector syntax (which spans `snek/src/plan.rs`, `rattle/mirtext`, `snek/src/answers.rs`, and `mir2js/src/config.rs`, and where wildcards weaken explicit export opt-in), allowing hidden allocations or copies behind `&Struct` for structs containing nested `Vec<NonExactStruct>` (keep refused per `AGENTS.md`'s explicit-cost rule), or exporting functions with unchecked `requires` contracts.
+Non-goals: adding wildcard or non-mangled `[rs].exports` selector syntax (which spans `snek/src/plan.rs`, `rattle/mirtext`, `snek/src/answers.rs`, and `mir2wasmgc/src/config.rs`, and where wildcards weaken explicit export opt-in), allowing hidden allocations or copies behind `&Struct` for structs containing nested `Vec<NonExactStruct>` (keep refused per `AGENTS.md`'s explicit-cost rule), or exporting functions with unchecked `requires` contracts.
 
 ## Plan
 

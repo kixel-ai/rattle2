@@ -132,7 +132,6 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
-| [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [as below](#straight-to-typescript), against Rattle's interpreter and `mir2rs` |
 | [`mir2wasmgc`](#straight-to-webassembly-gc), a prototype, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [as below](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 
 | [A package for crates.io](#a-proven-crate-on-cratesio) that `snek rs materialize` fills answers as Rattle's interpreter does, and builds without `snek` | **Tested**, [as below](#a-proven-crate-on-cratesio). No proof covers the Rust in it |
@@ -140,7 +139,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2js`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested, but for one step: SMT solvers [check what `mir2llvm` writes](#each-function-against-its-mir) for nine crates against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2wasmgc`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested, but for one step: SMT solvers [check what `mir2llvm` writes](#each-function-against-its-mir) for nine crates against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -510,7 +509,7 @@ On wasm32, in wasmtime, and on armv7, in QEMU, `just ci` **runs the tests of 11 
 
 ### Recorded cases
 
-Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript, WebAssembly, C, C++, Go and Python all read it.
+Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript (by rust2), WebAssembly, C, C++, Go and Python all read it.
 
 ```
 lite_cases 010700 31 oracle miri
@@ -1457,7 +1456,7 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
 - What only QUIC needs isn't there, as retransmission, limits on the rate, and to quiesce. [QUIC's streams](#quic-streams) have it.
 
-We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).
+We haven't compared speeds, and [nothing gives it to the web yet](quest/m14/web-cores.md).
 
 ## QUIC streams
 
@@ -2529,7 +2528,7 @@ rattle2_moq_wire_read(version, kind, chunk, &read, &read_error, &status);       
 
 The 33,480 calls that TypeScript and Python make no longer go through C. They vary what the crates compute, which is the same MIR, and not how a value crosses. A few errors are in no recorded call, so nothing checks their numbers in C but [the shared generator's tests](snek-ffi/test.sh).
 
-**How large it is** is [above](#other-languages-without-rust2). Most of it is a C function for each getter, constructor, comparison, hash and text for debugging of each type, and an app that links the static library only gets those that it calls. There is no `.wasm` of it any more, as `mir2llvm` has no such target. [`mir2js`](mir2js) and [`mir2wasmgc`](mir2wasmgc) are for a browser.
+**How large it is** is [above](#other-languages-without-rust2). Most of it is a C function for each getter, constructor, comparison, hash and text for debugging of each type, and an app that links the static library only gets those that it calls. There is no `.wasm` of it any more, as `mir2llvm` has no such target. [`mir2wasmgc`](mir2wasmgc) is for a browser.
 
 ### Go
 
@@ -3840,175 +3839,64 @@ So the question of whether a compiler in Rattle can be proven right is answered:
 
 ## Straight to TypeScript
 
-`just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), [`moq_json`](#json-tracks), [`moq_msf`](#msf-catalogs), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**
+**We had this and deleted it**, for [WebAssembly GC](#straight-to-webassembly-gc). [`mir2js`](https://github.com/kixel-ai/rattle2/tree/264951c51/mir2js) translated a crate's MIR to strict TypeScript, with no WebAssembly, and all of [MoQ's cores](#moqs-cores-in-typescript). Its output was only tested, against Rattle's interpreter and `mir2rs`, and nothing shipped it. No command here writes a web package until [`snek js` is back on `mir2wasmgc`](quest/m14/mir2wasmgc-backend.md), and until then `moq_json` and `moq_msf` have no translation for the web.
 
-It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what [`rattle/js_std`](rattle/js_std/src/main.rt) exports of Rattle's `Vec` and `String`.
+**Why it went:** it was good for small code and bad for MoQ's cores.
 
-```ts
-import { cut } from "./boundary/index.ts";
-import { type Vec, Vec_u8_from_js, Vec_u8_push, Vec_u8_to_js } from "./js_std/index.ts";
+- **Small code was small, and fast enough.** `varint` and `comb` took 37% and 18% of the bytes of `mir2rs`'s WebAssembly. Reading a varint was no slower than handwritten JavaScript, though three times slower than WebAssembly.
+- **Large crates were neither.** `moq_wire` and `moq_auth` were twice as large as from `mir2wasmgc` or more, and took 17 times as long or more, [as measured](#sizes-and-times). `moq_route` was [14.7 MB of TypeScript](https://github.com/kixel-ai/rattle2/issues/390) before a bundler had it.
+- **Loops over samples were far off:** `comb` took 5 times as long as WebAssembly in V8, and [a filterbank of AAC](#on-the-web) 240 times.
+- **Its boundary had holes.** An export trusted what it got: [a slice could overlap a `&mut`, and a `&str` could be no UTF-8](https://github.com/kixel-ai/rattle2/issues/370). The proof takes both for granted. `mir2wasmgc` [has to close them too](quest/m14/mir2wasmgc-backend.md).
 
-const all: Vec<"u8"> = Vec_u8_from_js(Uint8Array.of(1, 2)); // a copy, which you ask for
-Vec_u8_push(all, 3);
-const [isCut, rest] = cut(all, 1); // boundary takes js_std's Vec as it is, and gives one
-if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)); // 1, [1], [2, 3]
-```
+**What it taught us**, for whoever writes a backend for memory with types:
 
-| | How we know |
-|---|---|
-| The MIR does what its contracts say, `js_std`'s too | **Proven** by Rattle |
-| The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/js_std/mir/calls.txt) and each input. In Node a debug build does too, which also checks what `mir2js` took for granted. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) and [about ranges](mir2js/tests/run/bounds.mir) |
-| A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by [one program](mir2js/tests/packages.ts) in all three engines. No proof is about the conversions |
-| Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
-| It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
-| `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
-| `mirtext`, TypeScript, the bundler and the engine | Trusted |
+- **MIR's pointers have no type.** [What finds one](rattle-typed) was made for `mir2js`, and `mir2wasmgc` uses it.
+- **A block has slots of one type**, so a map's node needs one for its keys and one for its values. [Twelve functions of MIR](rattle-typed/src/instead.mir) stand in for Rattle's own, and only tests say that they keep the contracts of those.
+- **64-bit integers were the cost.** JavaScript has no fast one, so each operator looked at both sides, unless the MIR said that the number stays below 2^53. Those ranges made `comb` 3.5 times as fast and reading a varint twice, and left hashing at 280 ns in place of 12.
+- **Functions that give several values** did so in a new array, which is most of what a map's call took.
+- **One runtime for all packages** let a `Vec` go from one into another as it was, and five crates on one page took 6% less by it.
 
-- **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
-- **Rattle's `Vec`, `String`, `Box`, `Rc`, `Arc`, `BTreeMap` and `BTreeSet` are translated too,** as `mir2rs` does it, so their proofs count here as well. By hand are only:
-  - the heap below them, and one function that skips ahead in ASCII text, which answers that it skipped nothing.
-  - [twelve functions of MIR](rattle-typed/src/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
-- **An atomic is a plain slot,** since a module has one thread. Whatever waits for another thread is refused.
-- **A vector is an array of its lanes, and an operator a loop over them.** That is 10 to 20 times slower than a loop over the bytes, so nothing is won by it here. Up to 16 lanes are an array literal, which is 1.5 times as fast as a typed array in V8 and half as fast in Bun. More are a typed array.
-- **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,490 by that.
-- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless [the MIR says](mir2js/src/bounds.rs) that they are always plain. Then it is JavaScript's own:
-  - Integers of up to 32 bits and constants, whatever they are cast to.
-  - The length of a slice or a `Vec`, since no JavaScript array has more. One of a type without size, such as `()`, can be longer. The output looks at each length that a caller gives or that it reads from memory, and throws past 2^48.
-  - An index that the program has used, since Rattle proved that it is in the block.
-  - A difference that Rattle proved not to wrap, and what a test leaves, such as `i` where `i < n` holds.
-  - The result of an operator on those, if their ranges leave it no room for 2^53, and what every caller gives a function.
-  - Anything else goes to the runtime. A debug build checks each range.
-- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
-- **An export converts nothing, and its types don't say where that matters:**
-  - Text in a `&str` is its UTF-8 bytes, which `RattleString_as_str` gives.
-  - An integer of 2^53 or more has to be the object of limbs, which `u64_from_js` makes of a `bigint`. A plain number that large is accepted too, and then compares as less than every such object.
-  - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
-  - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
-- **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
-- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. Nor does it take a function that its crate only declares, as [the definition that the program has may be a model](rattle/c_abi_models). JavaScript proves nothing, so it gets no export with a `requires` or a linear type. There is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
-- **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So [`msf.mjs`](mir2js/tests/msf.mjs) and [`json.mjs`](mir2js/tests/json.mjs) take the same steps by the exports, and have to give what the interpreter gave.
-- **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. [A test](mir2js/tests/text.mjs) counts them.
+### MoQ's cores in TypeScript
 
-### Rattle's values in JavaScript
+Whole packages, minified and gzipped, with their runtime, [as measured then](https://github.com/kixel-ai/rattle2/commit/c16d2c8a99f5f8f8eaea7fcb184a0598331bfb50):
 
-- **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`, or a `VecRefMut` or a `RattleStringRefMut` if Rattle's is a `&mut`. TypeScript refuses a change through one of the first two. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
-- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number and for `String`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
-- **Each package has those of any other `Vec` that its exports take or give,** translated from Rattle's own like the rest: `Vec_Shelf_push`, `Vec_Tuple2_u16_bool_push`, `Vec_Vec_u8_push`. The struct may be another crate's. If two packages have a `Vec` of the same one, it goes from one into the other. Each has its own copy of the functions, 240 to 1,260 gzipped bytes of a whole package. TypeScript tells two structs of one name apart by their whole path, as in `Vec<"track_demand::demand::Range">`, and so do the functions' names in a package that has both. A `Vec` of anything but numbers, `String`, structs, enums, and an `Option`, a `Result`, a tuple, an array or a `Vec` of those is refused, by name. So is one of a generic struct.
-- **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
-- **A call throws if it borrows one `Vec` or `String` twice,** and one of the two as a `&mut`, before any of Rattle's code runs. So it does if one is an element of the other, or in one. It doesn't see one that is deeper, such as in a `Vec` of a `Vec`, nor a slice or a `&str`, which is an array, a start and a length. This is only tested.
-- **Each conversion is a call that you write:**
-
-| Call | What it costs |
-|---|---|
-| `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array |
-| `Vec_u8_from_js_owned(array)` | Nothing. The array is the `Vec`'s from then on |
-| `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now, and writing there changes that |
-| `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
-| `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
-
-- A `Vec` of floats takes no NaN. A float of Rattle's can be one, but JavaScript may change its bits, and strict arithmetic may not give one. Nothing looks at what you write to a view.
-- A `String` has no view, by its type or with a cast, as a write there could leave it with what is no UTF-8.
-- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit: if two of them share a third crate's struct, nothing checks that both have the same version of it.
-- A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
-
-### MoQ's cores and their maps
-
-These are whole packages, minified and gzipped, with the runtime and `js_std`. A page that calls less gets less.
-
-| | Exports | Calls and inputs that are compared | Bytes | without its maps |
-|---|---|---|---|---|
-| `slab` | 37 | 53 and 406 | 29,793 | |
-| `moq_mux_core` | 74 | 138 and 4,720 | 54,856 | 41,367 |
-| `moq_auth` | 47 | 106 and 12,930 | 107,807 | 98,666 |
-| `moq_track` | 82 | 108 and 4,470 | 239,837 | 187,400 |
-| `qmux` | 54 | 924 inputs of 2 exports | 275,137 | 191,162 |
-| `moq_wire` | 44 | 467 and 39,776 | 602,271 | 538,507 |
-| `moq_route` | 60 | 235 and 1,000 | 782,692 | 367,283 |
-
-- **The interpreter recorded no single calls of `qmux`,** only two scripts. The other 52 exports pass `tsc`, and nothing has called them yet.
-- **The functions for a `Vec` of a struct, such as `Vec_Range_push`, are only type-checked** in these packages. They are translated from the same MIR as `Vec_u8_push`, which is compared with the interpreter, and [tests](mir2js/tests/packages.ts) call those of `boundary`.
-- **Not compared with `moq/js` yet,** nor timed.
-- **We kept Rattle's own `BTreeMap`,** and didn't replace it by the B-tree that rust2 has for TypeScript. [`collections`](rattle/collections/src/maps.rt) has the same scripts on both. With 1,000 entries, `mir2js/bench/maps.py` gives, in nanoseconds for each entry:
-
-| Rattle's / rust2's | insert | look up | two ranges | iterate | remove |
-|---|---|---|---|---|---|
-| V8, keys are `u64` | 1,088 / 142 | 675 / 95 | 2,982 / 340 | 111 / 20 | 900 / 105 |
-| V8, `(i64, u64)` | 1,080 / 196 | 762 / 164 | 3,074 / 479 | 112 / 31 | 887 / 175 |
-| V8, `String` | 1,930 / 502 | 1,426 / 488 | 5,315 / 1,261 | 391 / 43 | 1,542 / 514 |
-| Bun, `u64` | 2,361 / 159 | 996 / 114 | 5,391 / 310 | 126 / 17 | 1,657 / 130 |
-| Bun, `(i64, u64)` | 2,089 / 204 | 851 / 183 | 4,207 / 446 | 131 / 20 | 1,208 / 184 |
-| Bun, `String` | 4,114 / 384 | 2,505 / 383 | 9,526 / 803 | 466 / 32 | 3,132 / 378 |
-
-- So Rattle's is 3 to 18 times slower, but a call takes microseconds, and a client makes few of them for a frame. rust2's is at its best here, with keys and values as JavaScript has them. It would need a function of ours for each of the 72 that these crates call, for keys, references, iterators and drops as Rattle has them, and every one to trust.
-- The time goes to many small functions that give several values in an array, as in all other code here. The bytes go to one copy of the map for each layout of a key and a value, of which `moq_route` has 74.
-
-### How fast and how large
-
-`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). These are the ranges of five short runs, each of which gives its fastest sample, with a load of 5 on 24 threads.
-
-| In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
+| | Exports | Bytes | without its maps |
 |---|---|---|---|
-| `varint` reads a number | 28 to 29 ns | 10 ns | 34 ns |
-| `varint` reads one and gives what is left | 26 to 29 ns | 11 to 12 ns | 32 to 35 ns |
-| `varint` says how long a number is | 22 to 23 ns | 9 ns | 6 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 278 to 286 ns | 11 to 12 ns | |
-| `comb` filters 960 samples | 4.7 µs | 0.86 µs | |
+| `slab` | 37 | 29,793 | |
+| `moq_mux_core` | 74 | 54,856 | 41,367 |
+| `moq_auth` | 47 | 107,807 | 98,666 |
+| `moq_track` | 82 | 239,837 | 187,400 |
+| `qmux` | 54 | 275,137 | 191,162 |
+| `moq_wire` | 44 | 602,271 | 538,507 |
+| `moq_route` | 60 | 782,692 | 367,283 |
 
-| In Bun | `mir2js` | WebAssembly | `moq/js` |
-|---|---|---|---|
-| `varint` reads a number | 27 to 31 ns | 12 ns | 48 to 52 ns |
-| `varint` reads one and gives what is left | 28 to 32 ns | 12 to 13 ns | 48 to 52 ns |
-| `varint` says how long a number is | 23 to 25 ns | 10 to 11 ns | 5 to 6 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 306 to 321 ns | 12 ns | |
-| `comb` filters 960 samples | 5.9 to 6.6 µs | 0.89 to 0.90 µs | |
-
-| Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
-|---|---|---|---|
-| `varint` | 5,208 | 14,255 | |
-| `varint` without the function that hashes | 3,408 | | 1,065 |
-| `comb` | 2,641 | 14,562 | |
-| `spike` | 1,340 | refused | |
-| what `boundary` exports | 29,237 | | |
-| what `kuic_base` exports, with a `BTreeMap` | 37,972 | | |
-| those five on one page | 66,944 | | |
-| `js_std`: bytes and text, from JavaScript and back | 1,018 | | |
-| all of `js_std` | 9,070 | | |
-
-- Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
-- `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
-- **What ranges won,** timed side by side with [the spike](https://github.com/kixel-ai/rattle2/pull/185): in V8, `comb` takes 4.7 µs instead of 16.5, reading a varint 26 ns instead of 54, and hashing 280 instead of 338. Bun gains 13 to 36%. Nothing got slower. What is left in `varint` is real 64-bit arithmetic.
-- **What sharing costs a page with one crate:** `boundary` grew by 2,718 bytes (10%) and `kuic_base` by 1,004 (7%). Of that, 2,003 and 834 bytes are the functions for a `Vec` of their structs, which a bundler drops if the page doesn't call them. The rest is what makes and opens the classes. `comb` grew by 49 bytes for its ranges, and `varint` and `spike` shrank. It costs no time.
-- **What it saves:** the five crates together take 6% less than before, as they have one `Vec`.
-
-**Is it worth going on?** Yes for protocol code, and no for loops over samples:
-
-- **Size** is why. `varint` takes 37% of what it does as WebAssembly and `comb` 18%, and both load like any other module.
-- **Speed** is enough for messages and headers. Reading a varint is no slower than handwritten JavaScript, in V8 and in Bun. WebAssembly is three times faster still.
-- `comb` is 5 times slower than WebAssembly in V8, so a codec stays there.
+Rattle's own `BTreeMap` was 3 to 18 times slower there than the B-tree that rust2 has for TypeScript, and `moq_route` had 74 copies of it, one for each layout of a key and a value.
 
 ## Straight to WebAssembly GC
 
 [`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
-**Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
+**Why it won:** beside `mir2js`, MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What `mir2js` was ahead at is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and took 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, of `collections` but two and of `moq_mux_core` but four, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](mir2wasmgc/tests/programs.rs) and [programs about memory](mir2js/tests/run/memory.mir) |
+| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, of `collections` but two and of `moq_mux_core` but four, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](mir2wasmgc/tests/programs.rs) and [programs about memory](mir2wasmgc/tests/run/memory.mir) |
 | So does a module that a host only gives arrays, and one without the destructors that only free memory | **Tested**, on the same |
 | `instead.mir` does what Rattle's own functions do, and `wasm-opt` changes nothing | **Tested**, the latter only [as it is timed](mir2wasmgc/bench/run.py), on the answers of what it times |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2wasmgc/tests/refuse.rs) |
 | `mirtext` and the engine | Trusted |
 
-- **`moq_mux_core` showed a mistake** that the other crates didn't: a struct whose one field is an enum without fields always got the first variant. It is fixed, and [a test](mir2js/tests/run/memory.mir) of both web backends has it. The four exports that are refused, `Edit::decode`, `Offset::shift`, `times` and `times_cases`, do arithmetic on `i128`.
+- **`moq_mux_core` showed a mistake** that the other crates didn't: a struct whose one field is an enum without fields always got the first variant. It is fixed, and [a test](mir2wasmgc/tests/run/memory.mir) has it. The four exports that are refused, `Edit::decode`, `Offset::shift`, `times` and `times_cases`, do arithmetic on `i128`.
 - **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where [`Lender`](mir2wasmgc/glue.mjs) copies it, or where a host has reserved room and wrote it in place. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
 - **A slice is on one of the two.** A function that has one from the host and one of its own in the same place, as `moq_wire` does with `ietf`'s, gets a copy of the host's, and copies a `&mut` one back.
 - **Lengths:** Rattle proves an index less than a length of 64 bits, and WebAssembly's arrays count in 32. So a longer allocation than 2^31 - 1 fails, as Rattle lets one, and a longer slice from a host traps.
 - **A NaN loses the bits that say which it is,** once a program looks at them.
 - **It refuses** `HashMap`, whose table has two types in one block, `CompareExchange` and with it `Arc::get_mut`, `Wait` and `Wake`, addresses as numbers, comparisons and fills of anything but bytes, `dyn`, pointers to functions, thread locals, arithmetic on `i128` and some of it on `u128`, a float's remainder, `mul_add`, and vectors of any size but 16 to 64 bytes.
 
-`just gc-bench` measures these on an ARM server that others share, and stops if any two answers differ. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
+### Sizes and times
+
+`just gc-bench` compares it with `mir2rs` and with the handwritten varints of [`moq/js`](https://github.com/moq-dev/moq/tree/main/js/net), and stops if any two answers differ. The tables here are what led to the pick, on an ARM server that others share. [This commit](https://github.com/kixel-ai/rattle2/commit/7fa5952876265cce643dd431fda313fd9f997c3e) measured them, and [this one](https://github.com/kixel-ai/rattle2/commit/86f5a355c811945b57133aef05fe9436be759d47) `moq_auth` and `moq_wire` again, while `mir2js` was still there to compare with. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
 
 | | `mir2js` | `mir2rs`, `-Oz` / `-O3` | V0 | V1 | V0, `-Oz` / `-O3` | V1, `-Oz` / `-O3` | pure V1, `-O3` |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -4046,15 +3934,15 @@ Bytes from a `Uint8Array` into a module, in ns:
 
 ### Through streams and WebCodecs
 
-A web page gets a payload from the browser and gives it back, which JavaScript does without a copy of its own. `just gc-bench web` times that, in [handwritten loops](mir2wasmgc/bench/web.mjs) that differ only in who has the bytes:
+A web page gets a payload from the browser and gives it back, which JavaScript does without a copy of its own. `just gc-bench web` times that, now beside `moq/js`'s varints. The tables here are beside `mir2js`, as [measured for the pick](https://github.com/kixel-ai/rattle2/commit/df24fcbe240c1cf63e052090c8328353343dd08d), in [handwritten loops](mir2wasmgc/bench/web.mjs) that differ only in who has the bytes:
 
 - **Whole:** lend the module all bytes, which `Lender` copies.
 - **Header:** lend it only the header. The payload stays in JavaScript.
 - **In place:** the bytes are in room that the host [reserved](mir2wasmgc/glue.mjs) in the module's memory. To publish, `copyTo` writes there, and a `WritableStream` gets a view of it.
 
-To receive frames, each stream's chunk is copied once to a buffer that is used again, and an `EncodedVideoChunk` is made right from there. That buffer is JavaScript's for `mir2js` and header, and the module's for in place. Whole makes a new buffer for a payload that two chunks have parts of.
+To receive frames, each stream's chunk is copied once to a buffer that is used again, and an `EncodedVideoChunk` is made right from there. That buffer was JavaScript's for `mir2js`, as it is for header, and the module's for in place. Whole makes a new buffer for a payload that two chunks have parts of.
 
-**All of this is only tested and measured.** Rattle proves the MIR of the crates, and nothing of either translator, the glue, the engine or the web's APIs. What the loops call are [a few functions](mir2wasmgc/bench/frames.mir) of handwritten MIR around the crates' own, and nothing proves those. The benchmark stops if any variant gives other bytes than it should.
+**All of this is only tested and measured.** Rattle proves the MIR of the crates, and nothing of the translator, the glue, the engine or the web's APIs. What the loops call are [a few functions](mir2wasmgc/bench/frames.mir) of handwritten MIR around the crates' own, and nothing proves those. The benchmark stops if any variant gives other bytes than it should.
 
 Chromium, µs for a frame, as the median of three runs. The range is beside the quickest way that any loop had with `mir2js` in the same run:
 
@@ -4101,12 +3989,13 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | Scan 256 kB | 3,699 / 889 | 0.24 (0.24 to 0.24) | 2,414 / 968 | 0.40 (0.38 to 0.43) |
 
 - **Receiving is a tie, and all else is faster.** In place takes 0.98 to 1.03 of `mir2js`'s time to receive frames, and 0.78 to 0.97 to publish them. The most it loses is 4 µs of the 201 for a keyframe of 256 kB.
+- **Beside handwritten JavaScript it is a bit behind.** With the varints of `moq/js` in the quickest of these loops, on a shared desktop at a load of 26 to 48 on 32 threads, in place takes 1.00 to 1.11 of the time in Chromium, 1.05 to 1.42 in Node, and 1.08 to 1.99 in Bun, where audio is worst, at about 0.1 µs a frame.
 - **In place and header are about as fast.** On audio and datagrams in place is 4 to 10% quicker, as nothing is lent. On video neither is, so a binding may leave payloads in JavaScript if that is simpler.
 - **A new buffer for each payload is what costs,** with either translator and with no codec at all: receiving 64 or 256 kB then takes 37 to 39% longer. Handing that buffer to the browser with `transfer` wins it back, and WebAssembly's memory can't be handed over. Reading into one buffer (BYOB) wins back about half.
 - **Bun is where receiving small frames is slower**, by 0.12 µs for audio and 0.13 for 8 kB. At 50 frames of audio a second that is 6 µs of each second. Header is slower yet there.
 - **Lending a payload whole is what to avoid.** To publish 256 kB it takes 20 times as long, as the module copies the payload byte by byte into an array of the garbage collector's: it has a slice of its own in the same place, [as above](#straight-to-webassembly-gc).
 - **The browser is most of a frame.** An `EncodedVideoChunk` copies its data, which takes 0.5 µs for 16 B, 4 for 8 kB, 20 for 64 kB and 80 for 256 kB, from either memory. A `set` into the module takes 12 ns, 0.1 µs, 0.7 and 3.0.
-- **Small messages are where `mir2js` is slow:** 2 to 5 times. Its `messages::read` gives 390 values for one message, in 17 to 33 µs, and `mir2wasmgc`'s 34, in 0.2 to 0.6. A call that gives three numbers is faster in `mir2js`, at 36 to 49 ns in place of 65 to 153.
+- **Small messages are where `mir2js` was slow:** 2 to 5 times. Its `messages::read` gave 390 values for one message, in 17 to 33 µs, and `mir2wasmgc`'s 34, in 0.2 to 0.6. A call that gives three numbers was faster in `mir2js`, at 36 to 49 ns in place of 65 to 153.
 - **A scan needs every byte**, so no header helps. `moq_mux_core` finds Annex B units four times as fast in WebAssembly as in TypeScript, 2.5 times in Bun.
 - **What these numbers aren't of:** the streams are the browser's own but local, with chunks of 37 B to 64 kB, so no QUIC and no WebTransport is in them. The chunks are never decoded. Others used the server, and a p99 has their noise. V8 says its heap's size to 0.1 MB, so small figures are rough. The modules are V1 after `wasm-opt -O3`.
 
@@ -4742,7 +4631,7 @@ They were written from ISO/IEC 14496-3 and `oxideav-aac` (MIT), which the tables
 | That a config, a header or a line is read as the standard says, and that any sample is right | **Tested** only. No contract speaks of it |
 | The parsers read what oxideav-aac 0.2.0 does | **Tested** by `just parity aac_bits_spike`, on 100,000 random inputs of each kind once, and 20,000 by itself. It has a model of what ours refuses on purpose, as below |
 | The filterbanks give the standard's sums | **Tested**, beside [those sums in `f64`](generated/aac_dsp_spike/tests/reference.rs) and `just parity aac_dsp_spike`, as [below](#how-exact-the-samples-are) |
-| All targets give the same bits | **Tested**: what Rattle's interpreter answered comes out in debug, release, AddressSanitizer, wasm32 and armv7, with SSE2, AVX2, NEON, `simd128` and no vectors, and on a real Neoverse V3. TypeScript gives the bits of WebAssembly on ten calls. To that end nothing fuses a multiplication and an addition |
+| All targets give the same bits | **Tested**: what Rattle's interpreter answered comes out in debug, release, AddressSanitizer, wasm32 and armv7, with SSE2, AVX2, NEON, `simd128` and no vectors, and on a real Neoverse V3. `mir2wasmgc` gives the bits of `mir2rs`'s WebAssembly on the parsers' calls. To that end nothing fuses a multiplication and an addition |
 
 Miri takes some of the inputs. Rattle refused each of nine mistakes that we planted in bounds and checks. Of a wrong sample it would say nothing: a wrong phase in the first draft was proven too, and only the sums in `f64` found it.
 
@@ -4783,9 +4672,9 @@ Nanoseconds a call, which for the filterbanks is a frame of a channel:
 
 #### On the web
 
-[`just aac-web`](parity/aac/web.py) weighs and times what each backend makes. Bytes are after gzip, and nanoseconds in Node:
+[`just aac-web`](parity/aac/web.py) weighs and times what each backend makes. Bytes are after gzip, and nanoseconds in Node, [as the spike measured them](https://github.com/kixel-ai/rattle2/commit/bbcd7c6a12b7c1066acd64890be48066fbf4cc34) while [`mir2js`](#straight-to-typescript) was still there:
 
-| | [`mir2rs`](mir2rs), `simd128` | Scalar | [`mir2js`](#straight-to-typescript) | [`mir2wasmgc`](mir2wasmgc) |
+| | [`mir2rs`](mir2rs), `simd128` | Scalar | `mir2js` | [`mir2wasmgc`](mir2wasmgc) |
 |---|---|---|---|---|
 | Both crates | 38,177 | 43,306 | 64,759 | Refused |
 | The parsers | 13,259 | 13,005 | 13,638 | 7,991 |
@@ -4798,11 +4687,11 @@ Both crates are 75,942 bytes of WebAssembly before gzip, or 69,853 at `-Oz`. `@m
 
 #### What the backends refuse or do badly
 
-- **`mir2js` takes 540 to 640 times as long as `simd128` for a filterbank**, and 240 to 260 times as long as scalar WebAssembly. A vector is a JavaScript array of lanes, and each operation makes another. The three filterbanks of a stereo HE-AAC stream would take about 35% of a core in Node, by these numbers. It is no way to ship them, and for the parsers it takes 30 times as long.
-- **`mir2js` has no translation for a shuffle or `swizzle`.** We write an array of the lanes instead, of which LLVM makes the same shuffles: the instructions on x86-64 stayed within 1.5%.
+- **`mir2js` took 540 to 640 times as long as `simd128` for a filterbank**, and 240 to 260 times as long as scalar WebAssembly. A vector was a JavaScript array of lanes, and each operation made another. The three filterbanks of a stereo HE-AAC stream would take about 35% of a core in Node, by these numbers. It was no way to ship them, and for the parsers it took 30 times as long.
+- **`mir2js` had no translation for a shuffle or `swizzle`.** We write an array of the lanes instead, of which LLVM makes the same shuffles: the instructions on x86-64 stayed within 1.5%.
 - **`mir2wasmgc` refuses a vector of an array of `f32`.** WebAssembly has no load of a vector from an array of the garbage collector's, so it could only go lane by lane. With linear memory, it also refuses a store of `[i16; 4]` into a slice that the host lends, so the parsers have to be `pure`, and the host copies the bytes.
 - **`mir2rs` refused no operation on `f32` or `Simd`, and no table of `f32`.** It refuses to export a function that takes `&[f32; 1024]`. So ours take slices, and compare their lengths once a call. It also refused a type that a private module has and another one exports.
-- **A caller owns all memory**: the overlap, the output, planar or interleaved, and one scratch that all channels share. `swole` counts no allocation in a call. That was as easy as in Rust: `&mut` of several slices and a struct needs nothing in the proof but that lengths stay. In TypeScript, each slice is three arguments and the scratch an array of arrays.
+- **A caller owns all memory**: the overlap, the output, planar or interleaved, and one scratch that all channels share. `swole` counts no allocation in a call. That was as easy as in Rust: `&mut` of several slices and a struct needs nothing in the proof but that lengths stay.
 
 #### What the proofs cost
 
@@ -4812,7 +4701,7 @@ Without tables and cases, the parsers have 600 lines, [31 of proof](rattle/aac_b
 
 **We recommend a go for `kodecs-aac` in Rattle, through `mir2rs` in browsers too.** The maintainer decides, in [kodecs#556](https://github.com/moq-dev/kodecs/issues/556). The proof is cheap where a decoder is most exposed, in the parser. The filterbanks are exact enough and fast enough: stereo HE-AAC needs about 26 µs of them for 43 ms of sound with `simd128`. Under these conditions:
 
-- WebAssembly from `mir2rs` ships, and `mir2js` and `mir2wasmgc` don't.
+- WebAssembly from `mir2rs` ships, and that of `mir2wasmgc` doesn't.
 - What makes the sound right is tested against `f64` and the vectors of ISO/IEC 14496-26, as no proof covers it. The README of that crate has to say so.
 - What the spike left out is measured as it is written, first SBR's envelopes and high bands and parametric stereo's filters: they are the largest part, and nothing here says what they cost.
 
@@ -5362,7 +5251,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 **`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](#cpythons-rules-as-types), and the types that only C knows what is in. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
 
-**`[js]` is for a crate of which `just js` makes [TypeScript](#straight-to-typescript)**. It exports what `[rs]` does but for what `refused` lists. Only [the shared `js_std`](rattle/js_std/snek.toml) and [`collections`](rattle/collections/snek.toml), a test, have `[js]` without `[rs]`. Its `exports` have a function each, with its name in JavaScript, and `[js.vec]` has the generic functions of a `Vec` and the elements to translate them for.
+**`[js]` is for a crate that is only a test of [`mir2wasmgc`](#straight-to-webassembly-gc)**, and [`collections`](rattle/collections/snek.toml) is the one there is. It has no `[rs]`, `[c]` or `[foreign]` beside it. Its `exports` have a function each, with its name in JavaScript, and `calls` names the function that prints a line for each call in `mir/calls.txt`. The exports of any other crate are those of its `[rs]`.
 
 **`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
@@ -5384,7 +5273,7 @@ path = "rattle/rbsp"
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
 
-**[`rattle_lower::mono`](rattle-lower/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-lower/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-lower/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
+**[`rattle_lower::mono`](rattle-lower/src/mono.rs) lowers a whole program once, and `mir2llvm` writes what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-lower/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-lower/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them, and `mir2llvm` does not. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
 
 ### The package of a crate
 
@@ -5519,8 +5408,7 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
-just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike, with js_std beside it (--debug adds checks)
-just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
+just gc-bench                   # compare the WebAssembly GC of mir2wasmgc with mir2rs's and with moq/js (web: MoQ's loops through streams and WebCodecs)
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter

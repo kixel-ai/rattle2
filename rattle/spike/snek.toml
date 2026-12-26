@@ -15,6 +15,3 @@ calls = "spike::recorded"
 
 # What the README shows.
 shown = ["spike::impl-Rect::width", "spike::route", "spike::sum"]
-
-# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
-[js]

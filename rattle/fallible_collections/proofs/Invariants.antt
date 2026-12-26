@@ -6,6 +6,7 @@ from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.core.specs.Unsafe.Slot use AreFull, contents
 from Rattle.core.specs.Unsafe.Slot.Owning use decode
 from Rattle.fallible_collections.crate.given {𝓁} use deque-FallibleDeque-is_parametric-goal, deque-empty-given, map-close-given, map-empty-given, map-free_cells-given, map-grown-given, map-search-given
+from Rattle.fallible_collections.crate.proofs.Cells use AreTaken
 from Rattle.fallible_collections.crate.proofs.Probes use IsPast, IsShifting
 from Rattle.fallible_collections.specs.Maps use IsTableOf, hash_by, name, tag
 from Rattle.fallible_collections.specs.Rings use AreVacant
@@ -98,9 +99,7 @@ map-empty g = record {
   entries = λ now.
       let slots = now.slots.old in
       let before = now.args.slots.old in
-      (length slots ≡ length before) × now.at ≤ length before
-      × ((i : ℕ) → i < now.at → get_elem? slots i ≡ some (some none))
-      × ((i : ℕ) → now.at ≤ i → get_elem? slots i ≡ get_elem? before i)
+      AreTaken before slots now.at
       × ((i : ℕ) (entry : _) → i < now.at → get_elem? before i ≡ some (some (some entry))
           → g.K-Drop.dropped entry.key × g.V-Drop.dropped entry.value);
   entries-measure = λ now. length now.slots - now.at;
@@ -114,9 +113,7 @@ map-grown g = record {
       let before = now.args.slots.old in
       let had = contents before in
       let made = contents now.made in
-      (length slots ≡ length before) × now.at ≤ length before
-      × ((i : ℕ) → i < now.at → get_elem? slots i ≡ some (some none))
-      × ((i : ℕ) → now.at ≤ i → get_elem? slots i ≡ get_elem? before i)
+      AreTaken before slots now.at
       × AreFull now.made × IsPowerOfTwo (length now.made) × now.needed < length now.made
       × IsTableOf g.K-MapKey.bytes now.seeds made
       × (size made + size (contents slots) ≡ now.len)

@@ -12,6 +12,9 @@ from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+pub unsome : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+unsome is = grind only is
+
 mod _ {A : Type 0} where
   pub is_whole : (slots : List (Option A)) → AreFull slots → slots ≡ filled (contents slots)
   is_whole [] _ = refl
@@ -61,3 +64,33 @@ mod _ {A : Type 0} where
         | inl below ↦ each i below ∙ sym (is_filled_at _ i x (at_replicate count i x below))
         | inr past ↦ grind only (lengths, past, size, get_elem?-eq-none)
       ]
+
+-- Slots whose entries are taken from the first one on.
+mod _ {E : Type 0} (before slots : List (Option (Option E))) (at : ℕ) where
+  abbrev pub AreTaken : Type 0
+  AreTaken =
+      (length slots ≡ length before) × at ≤ length before
+      × ((i : ℕ) → i < at → get_elem? slots i ≡ some (some none))
+      × ((i : ℕ) → at ≤ i → get_elem? slots i ≡ get_elem? before i)
+
+  pub taken_full : AreFull before → AreTaken → AreFull slots
+  taken_full full (_, _, early, late) i is =
+      let cases : (i < at) ⊎ (at ≤ i) = omega in
+      elim cases [
+        | inl below ↦ absurd (grind only (early i below, is))
+        | inr past ↦ full i (sym (late i past) ∙ is)
+      ]
+
+pub take_next : {E : Type 0} (before slots new : List (Option (Option E))) (at : ℕ) → AreTaken before slots at → at < length slots
+    → new ≡ set slots at (some none) → AreTaken before new (at + 1)
+take_next before slots new at (size, _, early, late) below is =
+    (grind only (lengths, is, size), omega (size, below),
+      λ i early_i. elim (same_or_not i at) [
+        | inl here ↦ ap (λ l. get_elem? l i) is ∙ ap (get_elem? (set slots at (some none))) here ∙ at_set_same slots at (some none) below
+        | inr other ↦ ap (λ l. get_elem? l i) is ∙ at_set_other slots at i (some none) other ∙ early i (omega (early_i, other))
+      ],
+      λ i late_i. ap (λ l. get_elem? l i) is ∙ at_set_other slots at i (some none) (λ e. omega (e, late_i)) ∙ late i (omega late_i))
+
+pub all_taken : {E : Type 0} (before slots : List (Option (Option E))) (at : ℕ) → AreTaken before slots at → length slots ≤ at
+    → slots ≡ filled (vacant (length before))
+all_taken before slots at (size, _, early, _) done = all_have slots (length before) none size λ i below. early i (omega (below, size, done))

@@ -520,8 +520,12 @@ paths = [
   "stand-ins/**",
 ]
 after = ["mir"]
-# Without what has it leave engines out, as other hosts take its pass.
-run = "env -u MIR2JS_ENGINE cargo test -p mir2js"
+# Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
+run = """
+# Other hosts reuse this pass, so run every engine even if local tests use only Node.
+env -u MIR2JS_ENGINE cargo test -p mir2js --no-run
+(cd mir2js/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 env -u MIR2JS_ENGINE cargo test --no-fail-fast -p mir2js
+"""
 
 # The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
 # Rust gives, and that it refuses the rest by name.
@@ -552,8 +556,12 @@ paths = [
   "rust-toolchain.toml",
 ]
 after = ["mir"]
-# Without what has it leave engines out, as other hosts take its pass.
-run = "env -u MIR2WASMGC_FAST cargo test -p mir2wasmgc"
+# Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
+run = """
+# Other hosts reuse this pass, so run every engine even if local tests use only Node.
+env -u MIR2WASMGC_FAST cargo test -p mir2wasmgc --no-run
+(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 env -u MIR2WASMGC_FAST cargo test --no-fail-fast -p mir2wasmgc
+"""
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]

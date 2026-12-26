@@ -5,6 +5,7 @@ mod run;
 use mir2wasmgc::{Options, Source};
 use rattle_ir::parse::parse;
 use run::KINDS;
+use run::engines::at_once;
 use run::oracle::{CALLS_OF_MEMORY, Case, IN_MEMORY, MEMORY, answers, caller, operators};
 use serde_json::json;
 
@@ -17,12 +18,14 @@ fn translate(mir: &str, entries: &[&str], options: Options) -> Result<Vec<u8>, S
 fn compare(mir: &str, entries: &[&str], calls: &str, own: &[&str]) {
     let folder = tempfile::tempdir().expect("a folder");
     let answers = answers(mir, entries, calls, folder.path());
-    let mut modules = Vec::new();
-    for (at, options) in KINDS.into_iter().enumerate() {
+    let write = |(at, options)| {
         let file = folder.path().join(format!("{at}.wasm"));
         std::fs::write(&file, translate(mir, own, options).expect("a module")).expect("a file");
-        modules.push(file);
-    }
+        file
+    };
+    let write = &write;
+    let kinds = KINDS.into_iter().enumerate();
+    let modules = at_once(kinds.map(|it| move || write(it)).collect());
     let given = json!({ "modules": modules, "answers": answers }).to_string();
     for (engine, seen) in run::engines()
         .iter()

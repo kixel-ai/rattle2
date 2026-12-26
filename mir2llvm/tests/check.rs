@@ -9,6 +9,7 @@ mod kit;
 
 use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
+use kit::tools::Runtimes;
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Binding, Facts, Module, Options, Request, Target};
@@ -19,7 +20,7 @@ use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 type Result<T> = std::result::Result<T, String>;
@@ -31,6 +32,7 @@ struct Replay {
     exports: Vec<String>,
     /// Their programs, each after its place in the subject's.
     tests: Vec<(usize, PathBuf)>,
+    runtimes: Arc<Runtimes>,
 }
 
 /// One way to make an object.
@@ -91,17 +93,18 @@ fn check() -> Result<()> {
         picked.clear();
     }
     let folder = root.join(".tmp/mir2llvm");
-    let replays = prepare(root, &folder, &picked)?;
+    let runtimes = Arc::new(Runtimes::new(folder.join("runtime")));
+    let replays = prepare(root, &folder, &picked, &runtimes)?;
     let mut jobs: Vec<Job> = Vec::new();
     if has(&parts, "c") || has(&parts, "gate") {
-        jobs.extend(foreign(root));
+        jobs.extend(foreign(root, &runtimes));
         jobs.extend(ships(root));
     }
     if ["lines", "c", "gate"].iter().any(|it| has(&parts, it)) {
         jobs.extend(traces(root));
     }
     if has(&parts, "gate") {
-        jobs.extend(gate(&replays));
+        jobs.extend(gate(&replays, &runtimes));
     }
     for (part, of) in [
         ("answers", answers as fn(&Replay) -> Vec<Job>),
@@ -115,6 +118,8 @@ fn check() -> Result<()> {
     // The gate has some of the others.
     let mut seen = BTreeSet::new();
     jobs.retain(|it| seen.insert(it.name.clone()));
+    // The last crates are the largest. What takes longest starts first, so that no lane waits for it at the end.
+    jobs.reverse();
     run_all(&folder, jobs)
 }
 
@@ -147,26 +152,43 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
 }
 
 /// Writes and builds the packages. Each links to a library whose functions do nothing, in whose place the variants go.
-fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Vec<Replay>> {
+fn prepare(
+    root: &Path,
+    folder: &Path,
+    picked: &[&'static Subject],
+    runtimes: &Arc<Runtimes>,
+) -> Result<Vec<Replay>> {
     let mut replays = Vec::new();
     if picked.is_empty() {
         return Ok(replays);
     }
-    for &subject in picked {
-        let mut own = Crate::read(&root.join("rattle").join(subject.name))?;
-        // Rust's modules can't stand in here, and Rattle's own crates give the same answers.
-        own.stand_ins.clear();
-        let package = folder.join(subject.name);
-        let exports = replay::write(&own, subject, root, &package)?;
-        let library = package.join("lib");
-        std::fs::create_dir_all(&library).map_err(|it| it.to_string())?;
-        stub(&exports, &library)?;
-        replays.push(Replay {
-            subject,
-            own,
-            exports,
-            tests: Vec::new(),
+    // They take seconds to read and translate, and none needs another.
+    let packages = std::thread::scope(|scope| {
+        let all = picked.iter().map(|&subject| {
+            scope.spawn(move || -> Result<Replay> {
+                let mut own = Crate::read(&root.join("rattle").join(subject.name))?;
+                // Rust's modules can't stand in here, and Rattle's own crates give the same answers.
+                own.stand_ins.clear();
+                let package = folder.join(subject.name);
+                let exports = replay::write(&own, subject, root, &package)?;
+                let library = package.join("lib");
+                std::fs::create_dir_all(&library).map_err(|it| it.to_string())?;
+                stub(&exports, &library)?;
+                Ok(Replay {
+                    subject,
+                    own,
+                    exports,
+                    tests: Vec::new(),
+                    runtimes: Arc::clone(runtimes),
+                })
+            })
         });
+        let all: Vec<_> = all.collect();
+        let joined = all.into_iter().map(|it| it.join());
+        joined.collect::<std::thread::Result<Vec<_>>>()
+    });
+    for it in packages.map_err(|_| "a thread that writes a package panicked")? {
+        replays.push(it?);
     }
     let members: Vec<String> = SUBJECTS.iter().map(|it| format!("{:?}", it.name)).collect();
     let present = members.iter().filter(|it| {
@@ -241,18 +263,14 @@ fn stub(exports: &[String], folder: &Path) -> Result<()> {
 }
 
 /// Makes the library of one variant in this folder.
-fn make(
-    own: &Crate,
-    exports: &[String],
-    options: &Options,
-    level: u32,
-    folder: &Path,
-) -> Result<()> {
+fn make(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
+    let options = &variant.options;
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let module = folder.join("module.ll");
-    std::fs::write(&module, own.translate(exports, options)?).map_err(|it| it.to_string())?;
-    let object = tools::object(&module, level, options)?;
-    let runtime = tools::runtime(folder, options.target, options.is_sanitized)?;
+    std::fs::write(&module, replay.own.translate(&replay.exports, options)?)
+        .map_err(|it| it.to_string())?;
+    let object = tools::object(&module, variant.level, options)?;
+    let runtime = replay.runtimes.get(options.target, options.is_sanitized)?;
     tools::link(folder, &[object, runtime], options)
 }
 
@@ -269,7 +287,7 @@ fn run_all(folder: &Path, jobs: Vec<Job>) -> Result<()> {
     let count = jobs.len();
     let next = Mutex::new(jobs.into_iter());
     let failed = Mutex::new(Vec::new());
-    let lanes = std::thread::available_parallelism().map_or(2, |it| (it.get() / 4).clamp(2, 8));
+    let lanes = std::thread::available_parallelism().map_or(2, |it| (it.get() / 2).clamp(2, 24));
     std::thread::scope(|scope| {
         for _ in 0..lanes {
             scope.spawn(|| {
@@ -299,13 +317,7 @@ fn run_all(folder: &Path, jobs: Vec<Job>) -> Result<()> {
 
 /// Makes a variant and runs the crate's tests with it.
 fn replay(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
-    make(
-        &replay.own,
-        &replay.exports,
-        &variant.options,
-        variant.level,
-        folder,
-    )?;
+    make(replay, variant, folder)?;
     for (_, test) in &replay.tests {
         let mut command = Command::new(test);
         command.args(["--test-threads", "2"]);
@@ -333,12 +345,12 @@ fn job<'t>(it: &'t Replay, variant: Variant) -> Job<'t> {
 
 /// What `just ci` runs. Each crate is run without optimizations, where the program tests each fact and AddressSanitizer looks at
 /// each access and for leaks, and most also at `-O3`, where LLVM is told the facts.
-fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
+fn gate<'t>(replays: &'t [Replay], runtimes: &'t Runtimes) -> Vec<Job<'t>> {
     let mut jobs = vec![Job {
         name: "small".into(),
         run: Box::new(|folder| {
-            small(folder, false)?;
-            small(&folder.join("debug"), true).map(|_| String::new())
+            small(folder, false, runtimes)?;
+            small(&folder.join("debug"), true, runtimes).map(|_| String::new())
         }),
     }];
     for variant in [
@@ -348,13 +360,13 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
     ] {
         jobs.push(Job {
             name: format!("stops-{}", variant.name),
-            run: Box::new(move |folder| stops(folder, &variant)),
+            run: Box::new(move |folder| stops(folder, &variant, runtimes)),
         });
     }
     for level in [0, 3] {
         jobs.push(Job {
             name: format!("pointers-O{level}"),
-            run: Box::new(move |folder| pointers(folder, level).map(|_| String::new())),
+            run: Box::new(move |folder| pointers(folder, level, runtimes).map(|_| String::new())),
         });
     }
     jobs.push(Job {
@@ -375,11 +387,11 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
 }
 
 /// What C and we have to say to each other: random functions on every target, and a library that a C program calls.
-fn foreign(root: &Path) -> Vec<Job<'_>> {
+fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
     let all = || Variant::new("all", 3, Facts::ALL);
     let mut jobs = vec![Job {
         name: "crossings".into(),
-        run: Box::new(crossings),
+        run: Box::new(|folder| crossings(folder, runtimes)),
     }];
     for variant in [tested(), all()] {
         jobs.push(Job {
@@ -771,7 +783,7 @@ fn targets(replay: &Replay) -> Vec<Job<'_>> {
                 let text = replay.own.translate(&replay.exports, &options)?;
                 std::fs::write(&module, text).map_err(|it| it.to_string())?;
                 tools::object(&module, 3, &options)?;
-                tools::runtime(folder, target, false)?;
+                replay.runtimes.get(target, false)?;
                 Ok(" (only compiled)".into())
             }),
         })
@@ -779,7 +791,7 @@ fn targets(replay: &Replay) -> Vec<Job<'_>> {
 }
 
 /// Compares how our functions are called with what `clang` makes of the same C, on each target, and runs them here.
-fn crossings(folder: &Path) -> Result<String> {
+fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let cases = cases::Cases::new(1, cases::COUNT);
     let (mir, interface, binding) = (cases.mir(), cases.interface(), cases.binding());
@@ -837,11 +849,7 @@ fn crossings(folder: &Path) -> Result<String> {
             clang.arg("-fsanitize=address");
         }
         clang.arg(tools::object(&module, level, &options)?);
-        clang.arg(tools::runtime(
-            folder,
-            options.target,
-            options.is_sanitized,
-        )?);
+        clang.arg(runtimes.get(options.target, options.is_sanitized)?);
         tools::run(clang.arg("-lm").arg("-o").arg(&program))?;
         tools::run(&mut Command::new(&program))?;
     }
@@ -853,7 +861,7 @@ fn crossings(folder: &Path) -> Result<String> {
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
-fn small(folder: &Path, has_debug: bool) -> Result<()> {
+fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
@@ -885,13 +893,13 @@ fn small(folder: &Path, has_debug: bool) -> Result<()> {
     std::fs::write(&source, include_str!("small.c")).map_err(|it| it.to_string())?;
     let mut clang = tools::clang(options.target);
     clang.arg(&source).arg(tools::object(&module, 3, &options)?);
-    clang.arg(tools::runtime(folder, options.target, false)?);
+    clang.arg(runtimes.get(options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program)).map(|_| ())
 }
 
 /// Runs what `stops.c` has to say about `stops.mir`: what C may not pass ends the process, and an allocation that can't work fails.
-fn stops(folder: &Path, variant: &Variant) -> Result<String> {
+fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = &variant.options;
     let lent = |name: &str, ty: &str| {
@@ -954,11 +962,7 @@ fn stops(folder: &Path, variant: &Variant) -> Result<String> {
     clang
         .arg(&source)
         .arg(tools::object(&module, variant.level, options)?);
-    clang.arg(tools::runtime(
-        folder,
-        options.target,
-        options.is_sanitized,
-    )?);
+    clang.arg(runtimes.get(options.target, options.is_sanitized)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program))?;
     let mut cases = vec![("slice", ""), ("lent", ""), ("passed", "")];
@@ -978,7 +982,7 @@ fn stops(folder: &Path, variant: &Variant) -> Result<String> {
 
 /// Compares each atomic on an address with what Rattle's interpreter gave for the same MIR. No source of Rattle makes one, so it was run on
 /// MIR that was put together by hand, once, at the pinned commit.
-fn pointers(folder: &Path, level: u32) -> Result<()> {
+fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
@@ -1002,7 +1006,7 @@ fn pointers(folder: &Path, level: u32) -> Result<()> {
     clang
         .arg(&source)
         .arg(tools::object(&module, level, &options)?);
-    clang.arg(tools::runtime(folder, options.target, false)?);
+    clang.arg(runtimes.get(options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(Command::new(&program).arg(&answers)).map(|_| ())
 }

@@ -3,8 +3,9 @@
 mod run;
 
 use comb::{Comb, Fade, Filter, Tapset, Window, comb, fade, filter, filter_in_place, filter_into};
-use mir2js::{Exports, Output, Source};
+use mir2js::{Exports, Source};
 use record::{Log, Show, call, shown};
+use run::engines::{Engine, at_once};
 use run::{Left, source};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -40,25 +41,19 @@ impl Random {
     }
 }
 
-/// Has both kinds of a crate's TypeScript answer the lines in `CRATE/mir`, in each engine. The debug kind also checks what the
+/// Has both kinds of a crate's TypeScript answer the lines in `CRATE/mir`, all at once. The debug kind also checks what the
 /// translator took for granted, which is the same in any engine, so only one runs that.
 #[track_caller]
-fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, &Output)) -> Left {
-    let folder = tempfile::tempdir().expect("a folder");
-    let mut left = Left::default();
-    for is_debug in [false, true] {
-        let folder = folder.path().join(is_debug.to_string());
-        let output = run::packages(Some(own), is_debug, &folder);
-        let module = folder.join(&own.name);
-        check(&module, &output);
-        let engines = if is_debug {
-            &run::ENGINES[..1]
-        } else {
-            run::engines()
-        };
-        left = run::replays(&module, crate_, cases, engines);
-    }
-    left
+fn replays(name: &str, crate_: &Path, cases: &[String], engines: &[Engine]) -> Left {
+    let run = |is_debug: bool| {
+        let engines = if is_debug { &[Engine::Node] } else { engines };
+        run::replays(&run::package(name, is_debug), crate_, cases, engines)
+    };
+    let run = &run;
+    let both = at_once([false, true].map(|it| move || run(it)).into());
+    let [release, debug] = both.try_into().expect("two");
+    assert_eq!(release, debug, "{name}");
+    release
 }
 
 /// All that the interpreter did.
@@ -66,10 +61,7 @@ fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, 
 fn agrees_with_the_interpreter(name: &str) {
     let own = Source::read(&source(name)).expect("its proof");
     let cases = run::cases(name, &own);
-    let left = replays(&own, &source(name), &cases, |module, output| {
-        run::check_types(module, "index.ts");
-        run::refuse_casts(&output.packages[1].files);
-    });
+    let left = replays(name, &source(name), &cases, &Engine::ALL);
     let refused: Vec<String> = own
         .exports
         .refused
@@ -92,8 +84,7 @@ fn agrees_with_the_interpreter(name: &str) {
     }
 }
 
-/// Random bytes, which these functions of `mir2rs`'s Rust answer. The TypeScript is what `agrees_with_the_interpreter` checks the
-/// types of.
+/// Random bytes, which these functions of `mir2rs`'s Rust answer.
 #[track_caller]
 fn agrees_with_rust(name: &str, functions: &[Cases], count: usize) {
     let mut random = Random(functions.len() as u64);
@@ -109,13 +100,15 @@ fn agrees_with_rust(name: &str, functions: &[Cases], count: usize) {
         cases.push(format!("{function}={function}"));
     }
     run::write(folder.path(), &[("mir/cases.txt".into(), text)]);
-    let own = Source::read(&source(name)).expect("its proof");
-    let left = replays(&own, folder.path(), &cases, |_, _| {});
+    let engines = [Engine::Node, Engine::Bun];
+    let left = replays(name, folder.path(), &cases, &engines);
     assert!(left.skipped.is_empty(), "{left:?}");
 }
 
 macro_rules! interpreted {
     ($($name:ident)*) => {
+        const INTERPRETED: &[&str] = &[$(stringify!($name)),*];
+
         mod interpreted {
             $(#[test] fn $name() { super::agrees_with_the_interpreter(stringify!($name)); })*
         }
@@ -123,6 +116,19 @@ macro_rules! interpreted {
 }
 interpreted! {
     boundary collections comb kuic_base moq_auth moq_json moq_msf moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
+}
+
+/// One `tsc` for each kind, as those of the crates would mostly read what others have read.
+#[test]
+fn types_of_all_crates() {
+    let check = |is_debug: bool| {
+        let write = |name: &'static str| move || run::package(name, is_debug);
+        at_once(INTERPRETED.iter().map(|it| write(it)).collect());
+        let files = INTERPRETED.iter().map(|it| format!("{it}/index.ts"));
+        run::check_types(&run::workspace(is_debug), &files.collect::<Vec<_>>());
+    };
+    let check = &check;
+    at_once([false, true].map(|it| move || check(it)).into());
 }
 
 mod random {
@@ -240,11 +246,9 @@ mod random {
         assert!(calls.matches("filter_in_place").count() > 50);
         let folder = tempfile::tempdir().expect("a folder");
         run::write(folder.path(), &[("mir/calls.txt".into(), calls)]);
-        let own = Source::read(&source("comb")).expect("its proof");
-        assert_eq!(
-            replays(&own, folder.path(), &[], |_, _| {}),
-            Left::default()
-        );
+        let engines = [Engine::Node, Engine::Bun];
+        let left = replays("comb", folder.path(), &[], &engines);
+        assert_eq!(left, Left::default());
     }
 }
 

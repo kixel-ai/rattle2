@@ -5,6 +5,8 @@ mod run;
 
 use mir2js::{Exports, Source, generate};
 use rattle_ir::syntax::{Operand, Rvalue, Statement, Ty};
+use run::engines::{Engine, succeeds};
+use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
@@ -18,7 +20,7 @@ fn bundled(folder: &Path, is_debug: bool) {
     run::packages(Some(&boundary()), is_debug, folder);
     let program = run::here().join("tests/packages.ts");
     std::fs::copy(program, folder.join("packages.ts")).expect("a file");
-    run::succeeds(&mut bundle(folder));
+    succeeds(&mut bundle(folder));
 }
 
 fn bundle(folder: &Path) -> Command {
@@ -32,24 +34,26 @@ fn bundle(folder: &Path) -> Command {
 
 /// What `packages.ts` says of itself, in which no check may fail.
 #[track_caller]
-fn passed(seen: &serde_json::Value) {
+fn passed(seen: &Value) {
     let failed = seen["failed"].as_array().expect("a list");
     let failed: Vec<_> = failed.iter().filter_map(|it| it.as_str()).collect();
     assert!(failed.is_empty(), "these are wrong:\n{}", failed.join("\n"));
     assert!(seen["count"].as_u64() > Some(5), "{seen}");
 }
 
+/// The engines for what is built for release, or with checks.
+fn engines(is_debug: bool) -> &'static [Engine] {
+    &Engine::ALL[..if is_debug { 2 } else { 3 }]
+}
+
 /// All that the interpreter did with a `Vec` of each element and with a `String`.
 #[test]
 fn agrees_with_the_interpreter() {
-    let folder = tempfile::tempdir().expect("a folder");
     for is_debug in [false, true] {
-        let folder = folder.path().join(is_debug.to_string());
-        let output = run::packages(None, is_debug, &folder);
-        let module = folder.join(run::LIBRARY);
-        run::check_types(&module, "index.ts");
-        run::refuse_casts(&output.packages[0].files);
-        let left = run::replays(&module, &run::source(run::LIBRARY), &[], run::engines());
+        let module = run::package(run::LIBRARY, is_debug);
+        run::check_types(&module, &["index.ts".into()]);
+        let crate_ = run::source(run::LIBRARY);
+        let left = run::replays(&module, &crate_, &[], engines(is_debug));
         assert_eq!(left, run::Left::default());
     }
 }
@@ -60,15 +64,9 @@ fn between_packages() {
     for is_debug in [false, true] {
         let folder = tempfile::tempdir().expect("a folder");
         bundled(folder.path(), is_debug);
-        run::check_types(folder.path(), "packages.ts");
-        for engine in run::engines() {
-            let mut command = Command::new(engine[0]);
-            // Bun has no use for the word that has it run a file.
-            command.args(engine[1..].iter().filter(|it| **it != "run"));
-            let program =
-                "import('./packages.js').then((it) => console.log(JSON.stringify(it.run())))";
-            command.current_dir(folder.path()).args(["-e", program]);
-            passed(&serde_json::from_str(&run::succeeds(&mut command)).expect("JSON"));
+        run::check_types(folder.path(), &["packages.ts".into()]);
+        for engine in run::selected(engines(is_debug)) {
+            passed(&engine.main(&folder.path().join("packages.js"), &[]));
         }
     }
 }
@@ -79,71 +77,8 @@ fn text_keeps_no_memory() {
     let folder = tempfile::tempdir().expect("a folder");
     run::packages(None, false, folder.path());
     let node: &[&str] = &[run::ENGINES[0], &["--expose-gc"]].concat();
-    for engine in [node, run::ENGINES[1]]
-        .into_iter()
-        .take(run::engines().len())
-    {
+    for engine in run::selected(&[node, run::ENGINES[1]]) {
         run::script(engine, "text.mjs", &[folder.path()]);
-    }
-}
-
-/// All of the above and each crate's calls once more, in headless Chromium.
-#[test]
-fn in_chromium() {
-    if run::engines().len() < run::ENGINES.len() {
-        eprintln!("not run, as MIR2JS_ENGINE asks for Node alone");
-        return;
-    }
-    let folder = tempfile::tempdir().expect("a folder");
-    let names = [
-        "js_std",
-        "boundary",
-        "collections",
-        "comb",
-        "kuic_base",
-        "moq_auth",
-        "moq_json",
-        "moq_msf",
-        "moq_mux_core",
-        "moq_route",
-        "moq_track",
-        "moq_wire",
-        "qmux",
-        "slab",
-        "spike",
-        "varint",
-    ];
-    let (mut first, mut words) = (None, Vec::new());
-    for name in names {
-        let own = (name != run::LIBRARY).then(|| Source::read(&run::source(name)));
-        let own = own.transpose().expect("its proof");
-        let mut output = run::packages(own.as_ref(), false, folder.path());
-        let library = output.packages.swap_remove(0).files;
-        // One is enough for all of them, as each comes with the same.
-        assert!(
-            library == *first.get_or_insert_with(|| library.clone()),
-            "{name}"
-        );
-        let cases = own.map_or(Vec::new(), |it| run::cases(name, &it));
-        words.push([vec![name.to_string()], cases].concat().join(","));
-    }
-    let program = run::here().join("tests/packages.ts");
-    std::fs::copy(program, folder.path().join("packages.ts")).expect("a file");
-    run::succeeds(&mut bundle(folder.path()));
-
-    let mut command = Command::new("node");
-    command
-        .arg("--disable-warning=ExperimentalWarning")
-        .arg(run::here().join("tests/browser.mjs"))
-        .arg(folder.path())
-        .arg(run::here().join("../rattle"))
-        .args(words);
-    let printed = run::succeeds(&mut command);
-    let seen: serde_json::Value = serde_json::from_str(&printed).expect("JSON");
-    assert!(seen["failed"].is_null(), "{seen}");
-    passed(&seen["packages"]);
-    for name in names {
-        run::compared(&seen[name]);
     }
 }
 
@@ -184,7 +119,7 @@ fn a_function_with_a_caller_elsewhere() {
     .collect();
     let crate_ = folder.path().join("crate");
     run::write(&crate_, &[("mir/calls.txt".into(), calls)]);
-    let left = run::replays(&folder.path().join("c"), &crate_, &[], run::engines());
+    let left = run::replays(&folder.path().join("c"), &crate_, &[], &Engine::ALL[..2]);
     assert_eq!(left, run::Left::default());
 }
 
@@ -261,9 +196,9 @@ fn a_vec_of_anything() {
         run::packages(Some(&it), false, folder.path());
     }
     std::fs::write(folder.path().join("own.ts"), OF_ANYTHING).expect("a file");
-    run::check_types(folder.path(), "own.ts");
+    run::check_types(folder.path(), &["own.ts".into()]);
     let program = folder.path().join("own.ts");
-    for engine in run::engines() {
+    for engine in run::selected(&run::ENGINES) {
         let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
         assert_eq!(printed, "[8,[1,2,1],[1,7],[1,1,[5,6]],\"function\"]\n");
     }
@@ -374,8 +309,8 @@ fn no_call_borrows_a_value_twice() {
         run::packages(Some(&own), is_debug, folder.path());
         let program = folder.path().join("own.ts");
         std::fs::write(&program, BORROWS).expect("a file");
-        run::check_types(folder.path(), "own.ts");
-        for engine in run::engines() {
+        run::check_types(folder.path(), &["own.ts".into()]);
+        for engine in run::selected(&run::ENGINES) {
             let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
             assert_eq!(printed, wanted);
         }
@@ -408,7 +343,7 @@ fn another_library_is_refused() {
         run::packages(Some(&own), false, folder.path());
         let text = format!("export * from \"./{}/index.ts\";\n", own.name);
         std::fs::write(folder.path().join("packages.ts"), text).expect("a file");
-        run::succeeds(&mut bundle(folder.path()));
+        succeeds(&mut bundle(folder.path()));
         run::packages(None, true, folder.path());
         let output = bundle(folder.path()).output().expect("it starts");
         let errors = String::from_utf8_lossy(&output.stderr);

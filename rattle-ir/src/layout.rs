@@ -11,7 +11,7 @@ const MAX_BYTES: u64 = 1 << 46;
 /// Rattle's default `--max-type-depth`.
 const MAX_DEPTH: usize = 128;
 
-/// How large a pointer is. Everything else about a layout is the same on each target that we translate for.
+/// How large a pointer is, by which a layout tells our targets apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Width {
     Bits32,
@@ -24,6 +24,18 @@ impl Width {
             Width::Bits32 => 4,
             Width::Bits64 => 8,
         }
+    }
+
+    /// The most that an integer is aligned to: `int_max_align` in `Target.antt`. Rattle has a row only for x86-64. For wasm32
+    /// and armv7, which have 32 bits here, we take the same.
+    fn int_max_align(self) -> u64 {
+        match self {
+            Width::Bits32 | Width::Bits64 => 16,
+        }
+    }
+
+    fn int_align(self, size: u64) -> u64 {
+        size.min(self.int_max_align())
     }
 }
 
@@ -64,6 +76,13 @@ impl Layout {
             tag: (0, 0),
             tags: Vec::new(),
             untagged: None,
+        }
+    }
+
+    fn int(size: u64, width: Width) -> Layout {
+        Layout {
+            align: width.int_align(size),
+            ..Layout::scalar(size)
         }
     }
 
@@ -228,7 +247,7 @@ struct Plan {
 }
 
 /// The fewest bytes that hold the discriminants, widened over any padding that would follow.
-fn tag_size(cases: &[Case], discriminants: &[i64]) -> u64 {
+fn tag_size(cases: &[Case], discriminants: &[i64], width: Width) -> u64 {
     let room = cases
         .iter()
         .map(|case| {
@@ -249,21 +268,21 @@ fn tag_size(cases: &[Case], discriminants: &[i64]) -> u64 {
         })
     };
     let narrowest = [1, 2, 4].into_iter().find(fits).unwrap_or(8);
-    if room <= 16 {
+    if room <= 16 && width.int_align(room) == room {
         narrowest.max(room.min(8))
     } else {
         narrowest
     }
 }
 
-fn with_tag_in_front(cases: &[Case], size: Option<u64>, cases_align: u64) -> Plan {
+fn with_tag_in_front(cases: &[Case], size: Option<u64>, cases_align: u64, width: Width) -> Plan {
     let discriminants: Vec<i64> = cases
         .iter()
         .filter(|it| !it.has_no_values())
         .map(|it| it.discriminant)
         .collect();
-    let size = size.unwrap_or_else(|| tag_size(cases, &discriminants));
-    let align = size.max(cases_align);
+    let size = size.unwrap_or_else(|| tag_size(cases, &discriminants, width));
+    let align = width.int_align(size).max(cases_align);
     let number = |it: i64| (it as i128).rem_euclid(numbers(size) as i128) as u128;
     let end = cases.iter().map(|it| it.place(size).1).fold(size, u64::max);
     let used: Vec<u128> = discriminants.iter().map(|&it| number(it)).collect();
@@ -337,10 +356,10 @@ fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Option<Plan> {
     })
 }
 
-fn plan(repr: &Repr, cases: &[Case]) -> Plan {
+fn plan(repr: &Repr, cases: &[Case], width: Width) -> Plan {
     let cases_align = cases.iter().map(|it| it.align).fold(1, u64::max);
     if let Some(tag) = repr.tag {
-        return with_tag_in_front(cases, Some(u64::from(tag.bits()) / 8), cases_align);
+        return with_tag_in_front(cases, Some(u64::from(tag.bits()) / 8), cases_align, width);
     }
     let mut present = cases.iter().filter(|it| it.is_present());
     let only = present.next();
@@ -356,7 +375,7 @@ fn plan(repr: &Repr, cases: &[Case]) -> Plan {
             niche: only.map_or(Niche::default(), |it| it.niche),
         };
     }
-    let plain = with_tag_in_front(cases, None, cases_align);
+    let plain = with_tag_in_front(cases, None, cases_align, width);
     match with_tag_in_niche(cases, cases_align) {
         Some(other)
             if other.size < plain.size
@@ -387,11 +406,14 @@ impl Types<'_> {
             Type::Usize | Type::Isize => Layout::scalar(pointer),
             Type::RawPointer => Layout::scalar(pointer).with_niche(0, 0),
             Type::NonNull => Layout::scalar(pointer).with_niche(0, 1),
-            Type::Int(int) => Layout::scalar(u64::from(int.bits()) / 8),
-            Type::Float(format) | Type::MaybeNan(format) => Layout::scalar(match format {
-                crate::syntax::Format::F32 => 4,
-                crate::syntax::Format::F64 => 8,
-            }),
+            Type::Int(int) => Layout::int(u64::from(int.bits()) / 8, width),
+            Type::Float(format) | Type::MaybeNan(format) => {
+                let size = match format {
+                    crate::syntax::Format::F32 => 4,
+                    crate::syntax::Format::F64 => 8,
+                };
+                Layout::int(size, width)
+            }
             Type::Array(element, len) => {
                 let element = self.layout_within(element, width, depth + 1)?;
                 let size = element.size.checked_mul(len);
@@ -410,10 +432,15 @@ impl Types<'_> {
             // It lies in memory as an array does, but is aligned to its size.
             Type::Simd(lane, count) => {
                 let lane = self.layout_within(lane, width, depth + 1)?;
+                let size = lane.size.checked_mul(count);
+                // A vector is aligned to its size, which has to be a power of two for that.
+                let size = size.filter(|it| count.is_power_of_two() && it.is_power_of_two());
+                let Some(size) = size else {
+                    return Err(format!("no layout for the vector {}", self.name(id)));
+                };
                 Layout {
-                    align: lane.size * count,
                     niche: lane.niche,
-                    ..Layout::scalar(lane.size * count)
+                    ..Layout::scalar(size)
                 }
             }
             Type::MaybeUninit(inner) => {
@@ -466,7 +493,7 @@ impl Types<'_> {
                 .collect();
             cases.push(Case::new(repr, index, fields?));
         }
-        let plan = plan(repr, &cases);
+        let plan = plan(repr, &cases, width);
         let mut used: Vec<u128> = plan.tags.iter().flatten().copied().collect();
         used.sort();
         if used.windows(2).any(|it| it[0] == it[1]) {

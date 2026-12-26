@@ -24,7 +24,7 @@ Steps once [moq-dev/moq#13783](https://github.com/moq-dev/moq/issues/13783) land
 
 ## Required
 
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md) - supplies the caller-facing web API and parity output `js/auth` uses
+- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - supplies the caller-facing web API and parity output `js/auth` uses
 
 ## Related
 

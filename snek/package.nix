@@ -35,7 +35,6 @@ in
         ../Cargo.lock
         ../flake.lock
         ../flake.nix
-        ../mir2js
         ../mir2llvm
         ../mir2rs
         # Its hash is in `snek`, once there.
@@ -50,7 +49,6 @@ in
         ../rattle/history
         ../rattle/interpret
         ../rattle/interpret.sh
-        ../rattle/js_std
         ../rattle/lines
         ../rattle/mirtext
         ../rattle/print.sh

@@ -190,7 +190,7 @@ pub struct Entry {
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
     pub c: Option<C>,
-    /// What TypeScript is made of its MIR, if any is.
+    /// Exports and replay data for a WebAssembly GC test crate.
     pub js: Option<Js>,
     /// What `snek ffi` leaves out of its bindings, if they lack any export.
     pub ffi: Option<Ffi>,
@@ -414,54 +414,15 @@ pub struct Ffi {
     pub may_panic: bool,
 }
 
-/// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`
-/// library reads this too.
+/// A program kept only for WebAssembly GC tests.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Js {
-    /// The exports that `mir2js` has no translation for. Its tests say why.
-    #[serde(default)]
-    pub refused: Vec<String>,
     /// The functions that JavaScript can call, each with its name there.
     #[serde(default)]
     pub exports: BTreeMap<String, String>,
-    /// Those of a `Vec`, which JavaScript can call for each of some elements.
-    #[serde(default)]
-    pub vec: JsVec,
     /// The function that calls each export and prints a line for each call.
     pub calls: Option<String>,
-}
-
-/// The generic functions of a `Vec` that JavaScript can call, and the elements that each is translated for.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct JsVec {
-    /// The functions for any element. A package has these for the elements that are its own types.
-    #[serde(default)]
-    pub any: Vec<String>,
-    /// Those for elements that are `Copy`.
-    #[serde(default)]
-    pub copy: Vec<String>,
-    /// Those for elements that aren't, which a crate's own types have too.
-    #[serde(default)]
-    pub other: Vec<String>,
-    /// The elements that are `Copy`.
-    #[serde(default)]
-    pub copied: Vec<String>,
-    /// The other elements.
-    #[serde(default)]
-    pub moved: Vec<String>,
-}
-
-impl Js {
-    /// The functions whose MIR is printed for it alone.
-    pub fn functions(&self) -> Vec<String> {
-        let JsVec {
-            any, copy, other, ..
-        } = &self.vec;
-        let vec = any.iter().chain(copy).chain(other);
-        self.exports.keys().chain(vec).cloned().collect()
-    }
 }
 
 /// All of them, checked.
@@ -508,7 +469,7 @@ pub enum Error {
     ForeignRs(String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
-    /// Nothing says what JavaScript can call of this crate, or two tables do.
+    /// A web test crate needs exports of its own and no other target.
     BadJs(String),
     /// The root's `[external]` has a crate of this name, about which it says this.
     BadExternal(String, String),
@@ -580,7 +541,7 @@ impl fmt::Display for Error {
             }
             Error::BadJs(it) => write!(
                 f,
-                "`{it}` needs its exports either in [rs] or in [js], and `calls` where they are"
+                "`{it}` needs exports in [js] and no [rs], [c] or [foreign]"
             ),
             Error::Unknown(it, known) => {
                 write!(
@@ -808,14 +769,13 @@ impl Manifest {
                 let mut sources = c.sources.iter();
                 sources.try_for_each(|it| check_path(folder, it))?;
             }
-            if let Some(js) = &entry.js {
-                let has_own = !js.functions().is_empty();
-                if has_own == entry.rs.is_some()
-                    || has_own && (entry.c.is_some() || entry.foreign.is_some())
-                    || !has_own && js.calls.is_some()
-                {
-                    return Err(Error::BadJs(folder.clone()));
-                }
+            if let Some(js) = &entry.js
+                && (js.exports.is_empty()
+                    || entry.rs.is_some()
+                    || entry.c.is_some()
+                    || entry.foreign.is_some())
+            {
+                return Err(Error::BadJs(folder.clone()));
             }
             if let Some(oracle) = &entry.oracle {
                 oracle.check(folder, &manifest.root)?;
@@ -962,12 +922,10 @@ impl Manifest {
         })
     }
 
-    /// The programs whose MIR we keep, by the names that a user has for them, with their folders: those, and the ones that only
-    /// a library of LLVM or TypeScript is made of.
+    /// The programs whose MIR we keep for Rust, LLVM or WebAssembly GC, by name and folder.
     pub fn kept(&self) -> impl Iterator<Item = (&str, &str)> {
         let others = self.crates.iter();
-        let others =
-            others.filter(|(_, it)| it.rs.is_none() && (it.c.is_some() || it.js.is_some()));
+        let others = others.filter(|(_, it)| it.c.is_some() || it.js.is_some());
         self.programs()
             .chain(others.map(|(folder, _)| (name_of(folder), folder.as_str())))
     }
@@ -1050,7 +1008,7 @@ impl Manifest {
         let Some(rs) = self.rs(folder) else {
             let js = self.js(folder)?;
             return Some(Wanted {
-                exports: js.functions(),
+                exports: js.exports.keys().cloned().collect(),
                 calls: js.calls.clone(),
                 ..Wanted::default()
             });
@@ -1078,7 +1036,7 @@ impl Manifest {
         self.crates.get(folder)?.c.as_ref()
     }
 
-    /// The TypeScript of this folder's crate, if any is made of it.
+    /// The exports of a program kept only for WebAssembly GC tests.
     pub fn js(&self, folder: &str) -> Option<&Js> {
         self.crates.get(folder)?.js.as_ref()
     }

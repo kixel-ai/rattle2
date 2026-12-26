@@ -4,9 +4,7 @@ use rattle_ir::interface::Interface;
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
-use rattle_ir::surface::Surface;
-use rattle_ir::syntax::Int;
-use rattle_ir::types::{Type, Types};
+use rattle_ir::types::Types;
 use rattle_lower::binding::Binding;
 use rattle_lower::export::{
     Crossing, ExportId, ExportSchema, ExportedType, ExportedTypeId, Exposure, Module, Structure,
@@ -42,6 +40,14 @@ derive "Copy"
 field "guard" "Guard" public
 field "1" "u64" public
 }
+public_type c::Closed {
+derive "Drop"
+field "secrets" "Vec<c::Secret>" private
+}
+public_type c::Open {
+derive "Drop"
+field "secrets" "Vec<c::Secret>" public
+}
 "#;
 
 const MIR: &str = r#"
@@ -49,6 +55,10 @@ type c::Level { variant() variant(u8) variant() discriminants [-3, 7, 8] tag i8 
 type c::Guard { variant(u32) }
 type c::Secret { variant(u32) }
 type c::Buffer { term t0 = u8 term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
+type c::Closed { term t0 = c::Secret term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
+type c::Open { term t0 = c::Secret term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
 type c::Pair { term t0 = c::Guard variant(t0, u64) }
 type alloc::alloc::Global { variant() }
@@ -84,12 +94,8 @@ fn unit<T>(
         interface: &interface,
     }];
     let mut schema = ExportSchema::new(modules, None, &[]);
-    let id = schema.add(&mut types, "c::f", &[], None).expect("c::f");
-    let entries: Vec<_> = schema
-        .destructors()
-        .into_iter()
-        .map(|it| (it.into(), Vec::new()))
-        .collect();
+    let id = schema.add(&mut types, "c::f", &[]).expect("c::f");
+    let entries = [("c::impl-Drop-for-Buffer::drop".into(), Vec::new())];
     let request = Request {
         entries: &entries,
         ..Request::default()
@@ -171,8 +177,6 @@ fn what_threads_and_callers_can_do() {
         // Its destructor wakes a thread.
         assert_eq!(described(unit, id, 2).only_frees, Some(false));
         assert_eq!(described(unit, id, 0).only_frees, None);
-        let own = unit.exports.destructors().into_iter().collect::<Vec<_>>();
-        assert_eq!(own, ["c::impl-Drop-for-Buffer::drop"]);
     });
 }
 
@@ -229,40 +233,6 @@ fn which_module_has_an_item() {
     assert!(homes("other::Early").is_empty());
 }
 
-/// The signature of a function of a `Vec` has only a `T`, and what that is says who has to drop it.
-#[test]
-fn an_element_that_somebody_drops() {
-    let mir = r#"fn c::push<t0>(_0: non_null, _1: t0) -> unit { return 0:unit }
-        type alloc::string::String { variant(raw_pointer, usize) }"#;
-    let text = "public_fn c::push {\ngeneric \"T\"\nparameter all \"&mut Vec<T>\"\nparameter it \"T\"\nresult \"()\"\n}\n";
-    let program = parse(mir).expect("MIR");
-    let interface = rattle_fixtures::interface("c", text).expect("an interface");
-    let modules = vec![Module {
-        name: None,
-        of: "c",
-        interface: &interface,
-    }];
-    let mut types = Types::new(&program);
-    let mut schema = ExportSchema::new(modules, None, &[]);
-    let string = Type::Named("alloc::string::String".into(), Vec::new());
-    for (element, ty, own) in [
-        (Surface::String, string, Crossing::Handle),
-        (
-            Surface::Scalar("u32".into()),
-            Type::Int(Int::U32),
-            Crossing::Plain,
-        ),
-    ] {
-        let ty = types.intern(ty);
-        let id = schema
-            .add(&mut types, "c::push", &[ty], Some(&element))
-            .expect("c::push");
-        let found = schema.function(id).parameters.iter().map(|it| it.crossing);
-        let found: Vec<_> = found.collect();
-        assert_eq!(found, [Crossing::Borrow { is_mut: true }, own]);
-    }
-}
-
 fn checked(parameters: &[(&str, &str)], lines: &str) -> Result<(), String> {
     unit(parameters, lines, |unit, id| unit.exports.check_safe(id))
 }
@@ -298,6 +268,26 @@ fn a_linear_type() {
             "{it:?}: {error}"
         );
     }
+}
+
+/// Without a word of the crate that has it, a type may be linear. Whoever has it in a private field answers for it.
+#[test]
+fn a_type_without_a_shape() {
+    for it in [
+        ("c::Secret", r#""Secret" "c::Secret""#),
+        ("non_null", r#""&Secret" "c::Secret""#),
+        ("c::Open", r#""Open" "c::Open""#),
+    ] {
+        let error = checked(&[it], "").expect_err(it.1);
+        let message = "no translation for its `Secret`: nothing says what it is";
+        assert!(error.contains(message), "{it:?}: {error}");
+    }
+    let closed = ("c::Closed", r#""Closed" "c::Closed""#);
+    assert_eq!(checked(&[BUFFER, closed], ""), Ok(()));
+    // The same type is still refused where a caller can reach it too.
+    let reached = ("c::Secret", r#""Secret" "c::Secret""#);
+    checked(&[reached, closed], "").expect_err("the first");
+    checked(&[closed, reached], "").expect_err("the second");
 }
 
 /// What no other language can have is an error where it is, and the rest of the function is still there.
@@ -359,7 +349,7 @@ fn a_proven_crate() {
     assert!(paths.len() > 20, "{paths:?}");
     let mut ids = Vec::new();
     for path in &paths {
-        ids.push(schema.add(&mut types, path, &[], None).expect(path));
+        ids.push(schema.add(&mut types, path, &[]).expect(path));
     }
     let unit = lower(types, schema, &Request::default());
     for (id, path) in ids.into_iter().zip(paths) {

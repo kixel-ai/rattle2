@@ -41,8 +41,6 @@ grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
 [ "$(head -n 1 "$work/log" | grep -cE '^[0-9a-f]{64}$')" = 1 ] || fail "it has no hash of its translator"
 # It names the program behind a wrapper such as Nix's, which has to say the same.
 "$(sed -n 2p "$work/log")" rs translator-digest | diff - "$work/log" >&2 || fail "it names another snek"
-run js spike --out "$work/js"
-[ -d "$work/js/js_std" ] && [ -d "$work/js/spike" ] || fail "no TypeScript"
 # The C functions are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
 run fetch slab slab_c
 run ffi slab --lang c,python --out "$work/ffi"

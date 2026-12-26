@@ -32,9 +32,6 @@ const HOME: &str = "rattle";
 /// calls, and what the C functions of `snek ffi` need.
 pub const CRATES: [&str; 5] = ["ffi_free", "ffi_parked", "ffi_runtime", "history", "record"];
 
-/// The crate whose TypeScript all other packages of `snek js` import.
-pub const JS_STD: &str = "js_std";
-
 /// The folders of programs that no proof covers, whose names no crate can have.
 const PROGRAMS: [&str; 4] = ["corpus/join", "interpret", "lines", "mirtext"];
 
@@ -150,11 +147,6 @@ pub fn unpack_crate(folder: &str, to: &Path) -> Result<PathBuf> {
     let path = format!("{HOME}/{folder}");
     unpack(&path, to)?;
     Ok(to.join(path))
-}
-
-/// Writes [`JS_STD`] below this folder, and says where.
-pub fn unpack_js_std(to: &Path) -> Result<PathBuf> {
-    unpack_crate(JS_STD, to)
 }
 
 /// The folder of the runtime `snek-std` or `snek-python`: the repository's own, or the one that `snek` brings.

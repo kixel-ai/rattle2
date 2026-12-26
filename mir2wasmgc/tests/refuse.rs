@@ -298,6 +298,37 @@ fn export(mir: &str, interface: &str) -> Result<(), String> {
     mir2wasmgc::generate(&own, Options::default()).map(|_| ())
 }
 
+/// `instead.mir` has functions in place of some of Rattle's, and was written for just those.
+#[test]
+fn another_version_of_what_ours_stands_for() {
+    let interface = "public_fn c::f {\nparameter x \"u32\"\nresult \"u32\"\n}\n";
+    let of_block = "std::collections::btree_map::block::impl-Block-K-V::";
+    for (item, path) in [
+        (
+            "fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit { return 0:unit }".into(),
+            "core::mem::swap",
+        ),
+        // One that nothing here knows of may look into a block.
+        (
+            format!("fn \"{of_block}look\"() -> unit {{ return 0:unit }}"),
+            "look",
+        ),
+        (
+            "type std::collections::btree_map::block::Block<t0, t1> { variant(non_null, usize) }"
+                .into(),
+            "Block",
+        ),
+    ] {
+        let mir = format!("fn c::f(_0: u32) -> u32 {{ return _0 }}\n{item}");
+        let error = export(&mir, interface).expect_err(path);
+        let is_named = error.contains(&format!("{path} is "));
+        assert!(
+            is_named && error.contains("`instead.mir` isn't written for"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn what_a_function_asks_of_a_caller() {
     let mir = "fn c::f(_0: u32) -> u32 { return _0 }";

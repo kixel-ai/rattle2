@@ -76,8 +76,49 @@
             };
           }
           // lib.optionalAttrs isLinux {
-            # The /usr that Rattle sees, which expects an ordinary Linux. `snek` has this flake in it, to have Nix build that.
+            # The /usr that Rattle's sandboxes show, as Rattle expects an ordinary Linux. The key of each proof has its path, so it
+            # has only what steps run, and nothing whose own build takes `curl`, `git` or Cargo: an update of those would make
+            # every proof stale. That rules out `buildFHSEnv`, whose builder is in Rust, and which adds `shadow`, and the
+            # full `util-linux`. `snek` has this flake in it, to have Nix build that.
             rattle-root =
+              let
+                usr = pkgs.buildEnv {
+                  name = "rattle-usr";
+                  paths = with pkgs; [
+                    bash
+                    coreutils
+                    diffutils
+                    findutils
+                    gawk
+                    gcc
+                    glibc.bin
+                    glibc.out
+                    gnugrep
+                    gnused
+                    gnutar
+                    gzip
+                    python3
+                    stdenv.cc.cc.lib
+                    util-linuxMinimal
+                    util-linuxMinimal.lib
+                    which
+                    zlib
+                  ];
+                  pathsToLink = [
+                    "/bin"
+                    "/include"
+                    "/lib"
+                    "/libexec"
+                  ];
+                };
+              in
+              pkgs.runCommandLocal "rattle-root" { } ''
+                mkdir -p "$out/usr"
+                ln -s ${usr}/{bin,include,lib,libexec} "$out/usr"
+                ln -s lib "$out/usr/lib64"
+              '';
+            # What `rattle/sandbox.sh --build` shows instead, with what it takes to download Rattle's dependencies and build it.
+            rattle-bootstrap-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";
                 targetPkgs =

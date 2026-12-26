@@ -68,3 +68,11 @@ h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
 h264-decoder = "e42b779facce8d9442ea578d11028d198cffe6a3"
 parsers = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
+
+# An AAC decoder in safe Rust (MIT), of which the release 0.2.0 is this commit.
+[upstream.oxideav]
+url = "https://github.com/OxideAV/oxideav-aac"
+
+[upstream.oxideav.pins]
+# What the spikes of AAC's kernels are compared with, and run inside.
+aac = "18f9487887472a32294334b8bd391d8666bf6c57"

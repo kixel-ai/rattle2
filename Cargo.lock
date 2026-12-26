@@ -3,6 +3,24 @@
 version = 4
 
 [[package]]
+name = "aac_bits_spike"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "aac_dsp_spike"
+version = "0.0.0"
+dependencies = [
+ "aac_dsp_spike",
+ "mir2rs",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1203,7 +1221,6 @@ name = "rattle-fixtures"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
- "syn 3.0.10",
 ]
 
 [[package]]

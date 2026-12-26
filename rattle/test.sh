@@ -113,7 +113,7 @@ sandboxes() {
 }
 sandboxes "without a root" 1
 sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/rattle-root-*[0-9a-f]
 sandboxes "whose root is gone" 2
 
 # Those of `snek` and of our scripts that start together on a host without the loader's cache share one, which none replaces.

@@ -35,6 +35,9 @@ pub struct Task {
     /// Write beside it what a debugger and a crash report need, by the lines that `snek fetch` gets of each crate
     #[arg(long)]
     debug: bool,
+    /// Say which vector operations go lane by lane, and why, with their lines for a crate that has a lines.sha256
+    #[arg(long)]
+    simd_report: bool,
     /// Have AddressSanitizer look at each access, for tests on this host
     #[arg(long, conflicts_with = "targets")]
     sanitize: bool,
@@ -91,6 +94,7 @@ fn build(
         facts: Facts::ALL,
         has_debug: task.debug,
         is_sanitized: task.sanitize,
+        has_simd_report: task.simd_report,
         ..Options::default()
     };
     let mut library = Library {
@@ -108,9 +112,16 @@ fn build(
         let folder = repo.folder(folder);
         let binding = binding(c);
         let module = library::module(&folder, &binding, &options);
-        library
-            .modules
-            .push(module.map_err(|it| anyhow!("{program}: {it}"))?);
+        let module = module.map_err(|it| anyhow!("{program}: {it}"))?;
+        if task.simd_report {
+            let count = module.scalarized.len();
+            println!(
+                "{program} for {}: {count} vector operations go lane by lane",
+                target.name()
+            );
+            module.scalarized.iter().for_each(|it| println!("  {it}"));
+        }
+        library.modules.push(module);
         library
             .sources
             .extend(c.sources.iter().map(|it| folder.join(it)));

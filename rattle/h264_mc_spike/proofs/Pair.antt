@@ -1,0 +1,185 @@
+-- Both planes of chroma in one vector, whose lanes are each what `Chroma` proves of a single plane's.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Pair ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.h264_mc_spike.crate.needs use chroma-across_and_down-rows-preserved-goal, chroma-joined-returns-goal, chroma-one_axis-rows-preserved-goal,
+    chroma-write_both-returns-clause-is-goal
+from Rattle.h264_mc_spike.specs use along, column, eighth, filled, lanes, plane
+from Rattle.h264_mc_spike.crate.proofs.Chroma use along-small, along16, eighth-small, four, kept, product
+from Rattle.h264_mc_spike.crate.proofs.Lanes use maps, same, splats, taken, zips
+from Rattle.h264_mc_spike.crate.proofs.Painted use sized
+from Rattle.h264_mc_spike.crate.proofs.Rows use sample-small
+from Rattle.h264_mc_spike.crate.proofs.Weights use weighted
+from native.Bool use ltb
+from native.List use drop, drop_of_length-le, elements, get_or, length, lengths, replicate, take
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Two halves of a vector
+
+below : {A : Type 0} (n : ℕ) {p q : ℕ → A} → ((i : ℕ) → i < n → p i ≡ q i) → lanes n p ≡ lanes n q
+below zero each = refl
+below (suc n) each = ap₂ ◌∷◌ (each 0 omega) (below n (λ i small. each (suc i) (omega small)))
+
+halves : {A : Type 0} (n m : ℕ) (f : ℕ → A) → lanes (n + m) f ≡ lanes n f ++ lanes m (λ i. f (n + i))
+halves zero m f =
+    let count : 0 + m ≡ m = omega in
+    ap (λ count. lanes count f) count ∙ same m (λ i. ap f omega)
+halves (suc n) m f =
+    let count : suc n + m ≡ suc (n + m) = omega in
+    ap (λ count. lanes count f) count
+    ∙ ap (λ it. f 0 ∷ it) (halves n m (λ i. f (suc i)) ∙ ap (λ it. lanes n (λ i. f (suc i)) ++ it) (same m (λ i. ap f omega)))
+
+-- What each lane reads of its own plane is what the two halves have.
+beside : {A B : Type 0} (n d : ℕ) (value : A → ℕ → B) (cb cr : A) → d ≡ n + n
+    → lanes d (λ i. value (plane n cb cr i) (column n i)) ≡ lanes n (value cb) ++ lanes n (value cr)
+beside {A} n d value cb cr twice =
+    ap (λ count. lanes count (λ i. value (plane n cb cr i) (column n i))) twice
+    ∙ halves n n (λ i. value (plane n cb cr i) (column n i))
+    ∙ ap₂ ◌++◌
+        (below n (λ i small. let is : ltb i n ≡ true = grind in ap (λ b. value (cond b cb cr) (cond b i (i - n))) is))
+        (same n (λ i. let is : ltb (n + i) n ≡ false = grind in
+          ap (λ b. value (cond b cb cr) (cond b (n + i) (n + i - n))) is ∙ ap (value cr) omega))
+
+front-of : (a b : List ℕ) → take (length a) (a ++ b) ≡ a
+unfolding take
+front-of [] b = refl
+front-of (x ∷ a) b = ap (λ it. x ∷ it) (front-of a b)
+
+back-of : (a b : List ℕ) → drop (length a) (a ++ b) ≡ b
+unfolding drop
+back-of [] b = refl
+back-of (x ∷ a) b = back-of a b
+
+first-half : (n : ℕ) (a b : List ℕ) → length a ≡ n → take n (drop 0 (a ++ b)) ≡ a
+unfolding drop
+first-half n a b is = ap (λ count. take count (a ++ b)) (sym is) ∙ front-of a b
+
+second-half : (n : ℕ) (a b : List ℕ) → length a ≡ n → length b ≡ n → take n (drop n (a ++ b)) ≡ b
+second-half n a b is is' =
+    ap (take n) (ap (λ count. drop count (a ++ b)) (sym is) ∙ back-of a b ∙ sym (append-nil b)) ∙ ap (λ count. take count (b ++ [])) (sym is') ∙ front-of b []
+
+-- Writing the halves of a buffer one by one leaves nothing of what was there.
+laid : (n : ℕ) (a b before middle after : List ℕ) → length a ≡ n → length b ≡ n → length before ≡ n + n
+    → middle ≡ take 0 before ++ a ++ drop (0 + n) before → after ≡ take n middle ++ b ++ drop (n + n) middle → after ≡ a ++ b
+laid n a b before middle after a' b' before' m m' = 
+    let one : middle ≡ a ++ drop n before = grind (elements, lengths, m) in
+    let front : take n middle ≡ a = ap (take n) one ∙ ap (λ count. take count (a ++ drop n before)) (sym a') ∙ front-of a (drop n before) in
+    let rest : drop (n + n) middle ≡ [] = grind (lengths, one, drop_of_length-le middle) in
+    m' ∙ ap₂ (λ x y. x ++ b ++ y) front rest ∙ append-nil (a ++ b)
+
+plane-small : (n : ℕ) (cb cr : List ℕ) → ((at : ℕ) → get_or cb at 0 < 256) → ((at : ℕ) → get_or cr at 0 < 256)
+    → (i at : ℕ) → get_or (plane n cb cr i) at 0 < 256
+plane-small n cb cr p q i at = go (ltb i n)
+  where
+    go : (b : Bool) → get_or (cond b cb cr) at 0 < 256
+    go true = p at
+    go false = q at
+
+-- A filter of the lane's plane is the lane's one of two filters.
+inside : {A B : Type 0} (n : ℕ) (f : A → B) (cb cr : A) (i : ℕ) → f (plane n cb cr i) ≡ plane n (f cb) (f cr) i
+inside n f cb cr i = go (ltb i n)
+  where
+    go : (b : Bool) → f (cond b cb cr) ≡ cond b (f cb) (f cr)
+    go true = refl
+    go false = refl
+
+pub chroma-joined-returns {𝓁} : chroma-joined-returns-goal {𝓁}
+chroma-joined-returns g known = 
+    let cb = known.args.cb.now in
+    let cr = known.args.cr.now in
+    let at = known.args.at in
+    let (twice, in-cb, in-cr) = known.requires in
+    let a = known.copy_chunk_at-chunk_at_mut in
+    let b = known.copy_chunk_at-chunk_at_mut-2 in
+    let zeros : length (replicate g.D 0) ≡ g.W + g.W = grind (lengths, twice) in
+    let one = known.chunk_at_mut.ensures.after (ap length known.end-value ∙ a.range-length)
+      ∙ ap (λ it. take 0 (replicate g.D 0) ++ it ++ drop (0 + g.W) (replicate g.D 0)) known.end-value in
+    let two = known.chunk_at_mut-2.ensures.after (ap length known.end-value-2 ∙ b.range-length)
+      ∙ ap (λ it. take g.W known.borrow-chunk_at_mut.new ++ it ++ drop (g.W + g.W) known.borrow-chunk_at_mut.new) known.end-value-2 in
+    let all = known.from_array.ensures.value ∙ laid g.W a.result b.result _ _ _ a.range-length b.range-length zeros one two
+      ∙ ap₂ ◌++◌ (a.ensures.value ∙ taken g.W at cb in-cb) (b.ensures.value ∙ taken g.W at cr in-cr)
+      ∙ sym (beside g.W g.D (λ src i. get_or src (at + i) 0) cb cr twice) in
+    let small = plane-small g.W cb cr (sample-small cb known.ranges.cb-items) (sample-small cr known.ranges.cr-items) in
+    known.cast.ensures.value ∙ maps g.D all ∙ same g.D (λ i. let one = small i (at + column g.W i) in mod-eq_of_lt (omega one))
+
+pub chroma-write_both-returns-clause-is {𝓁} : chroma-write_both-returns-clause-is-goal {𝓁}
+chroma-write_both-returns-clause-is g known cb cr from cb-small cr-small samples =
+    let all : known.to_array-both.result ≡ lanes g.W (λ i. cb (from + i)) ++ lanes g.W (λ i. cr (from + i)) =
+      known.to_array-both.ensures.value ∙ samples ∙ beside g.W g.D (λ f i. f (from + i)) cb cr known.requires.0 in
+    (known.end-cb_dst ∙ known.write.ensures.is cb from cb-small
+        (known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value ∙ ap (λ it. take g.W (drop 0 it)) all
+          ∙ first-half g.W _ _ (sized g.W (λ i. cb (from + i)))),
+      known.end-cr_dst ∙ known.write-2.ensures.is cr from cr-small
+        (known.from_array-2.ensures.value ∙ known.copy_chunk_at-2.ensures.value ∙ ap (λ it. take g.W (drop g.W it)) all
+          ∙ second-half g.W _ _ (sized g.W (λ i. cb (from + i))) (sized g.W (λ i. cr (from + i)))))
+
+pub chroma-one_axis-rows-preserved {𝓁} : chroma-one_axis-rows-preserved-goal {𝓁}
+chroma-one_axis-rows-preserved g known =
+    let cb = known.args.cb.now in
+    let cr = known.args.cr.now in
+    let cb-small = sample-small cb known.ranges.cb-items in
+    let cr-small = sample-small cr known.ranges.cr-items in
+    let small = plane-small g.W cb cr cb-small cr-small in
+    let part = known.args.part in
+    let next = known.args.next in
+    let part8 = known.requires.unnamed-4.1 in
+    let from = known.rows.from in
+    let near = known.cast.ensures.value ∙ maps g.D (known.splat.ensures.value ∙ splats g.D (8 - part)) in
+    let far = known.cast-2.ensures.value ∙ maps g.D (known.splat-2.ensures.value ∙ splats g.D part) in
+    let sums = known.add-sums.ensures.value ∙ zips g.D (known.mul.ensures.value ∙ zips g.D known.joined.ensures.value near)
+      (known.mul-2.ensures.value ∙ zips g.D known.joined-2.ensures.value far) in
+    let written = known.write_both.ensures.is (along part next cb) (along part next cr) from
+        (along-small part next cb cb-small part8) (along-small part next cr cr-small part8)
+        (known.cast-3.ensures.value ∙ maps g.D (known.shr.ensures.value
+            ∙ zips g.D (known.add.ensures.value ∙ zips g.D sums (known.splat-3.ensures.value ∙ splats g.D 4)) (known.splat-4.ensures.value ∙ splats g.D 3))
+          ∙ same g.D (λ i. let own = plane g.W cb cr i in let at = column g.W i in
+              let moved : from + next + at ≡ from + at + next = omega in
+              along16 (get_or own (from + at) 0) (get_or own (from + next + at) 0) part (small i _) (small i _) part8
+              ∙ ap (λ it. ((8 - part) * get_or own (from + at) 0 + part * get_or own it 0 + 4) / 8) moved
+              ∙ ap (λ f. f (from + at)) (inside g.W (along part next) cb cr i))) in
+    grind (written.0, written.1)
+
+pub chroma-across_and_down-rows-preserved {𝓁} : chroma-across_and_down-rows-preserved-goal {𝓁}
+chroma-across_and_down-rows-preserved g known =
+    let cb = known.args.cb.now in
+    let cr = known.args.cr.now in
+    let cb-small = sample-small cb known.ranges.cb-items in
+    let cr-small = sample-small cr known.ranges.cr-items in
+    let small = plane-small g.W cb cr cb-small cr-small in
+    let x = known.args.across in
+    let y = known.args.down in
+    let (x8, y8) = known.requires.unnamed-4 in
+    let from = known.rows.from in
+    let stride = known.args.block.src_stride in
+    let value : List ℕ → ℕ → ℕ = λ src. eighth x y src stride in
+    let (_, _, near, far, _, _) = known.rows.invariant in
+    let a = known.cast-a.ensures.value ∙ maps g.D (known.splat.ensures.value ∙ splats g.D ((8 - x) * (8 - y)))
+      ∙ same g.D (λ _. kept ((8 - x) * (8 - y)) (product (8 - x) (8 - y) omega omega)) in
+    let b = known.cast-b.ensures.value ∙ maps g.D (known.splat-2.ensures.value ∙ splats g.D (x * (8 - y)))
+      ∙ same g.D (λ _. kept (x * (8 - y)) (product x (8 - y) (omega x8) omega)) in
+    let c = known.cast-c.ensures.value ∙ maps g.D (known.splat-3.ensures.value ∙ splats g.D ((8 - x) * y))
+      ∙ same g.D (λ _. kept ((8 - x) * y) (product (8 - x) y omega (omega y8))) in
+    let d = known.cast-d.ensures.value ∙ maps g.D (known.splat-4.ensures.value ∙ splats g.D (x * y))
+      ∙ same g.D (λ _. kept (x * y) (product x y (omega x8) (omega y8))) in
+    let top = known.add.ensures.value ∙ zips g.D (known.mul.ensures.value ∙ zips g.D near a) (known.mul-2.ensures.value ∙ zips g.D far b) in
+    let three = known.add-2.ensures.value ∙ zips g.D top (known.mul-3.ensures.value ∙ zips g.D known.joined-3.ensures.value c) in
+    let sums = known.add-sums.ensures.value ∙ zips g.D three (known.mul-4.ensures.value ∙ zips g.D known.joined-4.ensures.value d) in
+    let written = known.write_both.ensures.is (value cb) (value cr) from
+        (eighth-small x y cb stride cb-small x8 y8) (eighth-small x y cr stride cr-small x8 y8)
+        (known.cast.ensures.value ∙ maps g.D (known.shr.ensures.value
+            ∙ zips g.D (known.add-3.ensures.value ∙ zips g.D sums (known.splat-5.ensures.value ∙ splats g.D 32)) (known.splat-6.ensures.value ∙ splats g.D 6))
+          ∙ same g.D (λ i. let own = plane g.W cb cr i in let at = column g.W i in
+            four _ _ _ _ _ _ _ _ (weighted x y (get_or own (from + at) 0) (get_or own (from + 1 + at) 0) (get_or own (known.from.result + at) 0)
+              (get_or own (known.from.result + 1 + at) 0) x8 y8 (small i _) (small i _) (small i _) (small i _))
+            ∙ (let q : from + 1 + at ≡ from + at + 1 = omega in
+               let r : known.from.result + at ≡ from + at + stride = omega known.from.is in
+               let s : known.from.result + 1 + at ≡ from + at + stride + 1 = omega known.from.is in
+               λ j. ((8 - x) * (8 - y) * get_or own (from + at) 0 + x * (8 - y) * get_or own (q j) 0 + (8 - x) * y * get_or own (r j) 0
+                 + x * y * get_or own (s j) 0 + 32) / 64)
+            ∙ ap (λ f. f (from + at)) (inside g.W value cb cr i))) in
+    grind (written.0, written.1, known.joined-3.ensures.value, known.joined-4.ensures.value)

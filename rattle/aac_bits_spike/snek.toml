@@ -1,0 +1,35 @@
+deps = ["rbsp"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7"]
+# What safe Rust can call.
+exports = [
+  "aac_bits_spike::config::parse_config",
+  "aac_bits_spike::config::impl-Config::accepts",
+  "aac_bits_spike::adts::parse_adts",
+  "aac_bits_spike::adts::impl-Header::config",
+  "aac_bits_spike::huffman::spectral",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = [
+  "aac_bits_spike::cases::config_cases",
+  "aac_bits_spike::cases::adts_cases",
+  "aac_bits_spike::cases::spectral_cases",
+]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/aac"
+name = "spectral"
+pairs = [["*/port]", "*/oxideav]"]]
+
+# What it is compared with. It is no port of that.
+[oracle]
+harness = "parity/aac"
+checkout = "oxideav.aac"
+count = 20000
+
+# The TypeScript that `snek js` makes of its MIR.
+[js]

@@ -38,5 +38,4 @@ Implementation:
 
 ## Related
 
-- [Fuse clamp-narrow and rounding-average SIMD ops in mir2rs and add dual-plane H.264 chroma](/quest/m9/consumer-seams/h264-mc-simd-fusion.md) - earlier `m9` SIMD fusion work
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - graduated `kodecs` crates benefit directly once updated to the new `snek`

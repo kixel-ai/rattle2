@@ -166,7 +166,7 @@ pub fn root(caches: &Path) -> Result<String> {
     let roots = caches.join("rattle2/roots");
     fs::create_dir_all(&roots)?;
     // Nix remembers this path as what keeps the root from its garbage collection, so no other link may lead to it.
-    let link = fs::canonicalize(&roots)?.join(format!("flake-{}", flake()?));
+    let link = fs::canonicalize(&roots)?.join(format!("rattle-root-{}", flake()?));
     if !link.exists() {
         let lock = File::create(link.with_extension("lock"))?;
         lock.lock()?;

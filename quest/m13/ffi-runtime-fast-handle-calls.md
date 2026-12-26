@@ -17,7 +17,7 @@ Decided 2026-12-25:
 Implementation:
 
 - **Atomic uncontended shared-reader fast path ([`rattle/ffi_runtime/src/gate.rt`](/rattle/ffi_runtime/src/gate.rt), [`rattle/ffi_runtime/src/node.rt`](/rattle/ffi_runtime/src/node.rt), [`rattle/ffi_runtime/src/object.rt`](/rattle/ffi_runtime/src/object.rt)):**
-  - For a scoped `&` borrow that ends within the C call, track active shared readers via an atomic counter beside the node's lock and fall back to acquiring the mutex only when an exclusive user or waiter is present, keeping the proven exclusion/epoch invariants intact.
+  - For a scoped `&` borrow that ends within the C call, track active shared readers via an atomic counter beside the node's lock and fall back to acquiring the mutex only when an exclusive user or waiter is present, or a freed handle is parked: whoever ends the last use has to take that along under the lock, or its value leaks, keeping the proven exclusion/epoch invariants intact.
 - **Single-lock `Copy` field getters (`rattle/ffi_runtime/src/call.rt`, [`snek-ffi`](/snek-ffi)):**
   - Let generated `Copy` field getters read the field under the check lock (or atomic fast path) in a single critical section instead of locking to begin and locking again to end.
 - **C-stack hold room replacing `Box` ([`rattle/ffi_runtime/src/loan.rt`](/rattle/ffi_runtime/src/loan.rt), `snek-ffi/src/rattle.rs`, [`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs), [`snek-ffi/src/cpp.rs`](/snek-ffi/src/cpp.rs), [`snek-ffi/src/go.rs`](/snek-ffi/src/go.rs), [`snek-std/include/snek/std.hpp`](/snek-std/include/snek/std.hpp)):**

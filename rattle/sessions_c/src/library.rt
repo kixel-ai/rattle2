@@ -20,7 +20,7 @@ use std::boxed::Box;
 pub unsafe fn sessions_contract() -> u64
     requires { ⊤ }
 {
-    0x9ec660edcd35116d
+    0xcc65d9381e39db9d
 }
 
 pub unsafe fn sessions_status_message(status: i32) -> *const u8

@@ -1,12 +1,5 @@
-deps = [
-  "kio",
-  "kixel_net",
-  "moq_coding",
-  "moq_framing",
-  "moq_ietf",
-  "moq_lite",
-  "record",
-]
+deps = ["kio", "kixel_net", "moq_coding", "moq_framing", "moq_ietf", "moq_lite"]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

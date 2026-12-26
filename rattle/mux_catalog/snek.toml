@@ -6,6 +6,4 @@ deps = [
   "mux_order",
   "mux_scale",
   "mux_timing",
-  "mux_write",
-  "rangemap",
 ]

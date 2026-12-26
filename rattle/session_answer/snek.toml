@@ -3,7 +3,6 @@ deps = [
   "moq_coding",
   "moq_lite",
   "kixel_route",
-  "kixel_relay",
   "kixel_node",
   "moq_net",
   "lite_parts",

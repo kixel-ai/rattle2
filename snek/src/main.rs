@@ -622,7 +622,18 @@ impl Host {
                     },
                     _ => continue,
                 };
-                plan.add(&crates, &mode, &self.logic, &self.tools, None)?;
+                let tests;
+                let inputs = if mode == Mode::Tests
+                    && let Some(folder) = chain.folders.last().and_then(|it| self.crates().ours(it))
+                    && last.files.contains_key("src/main.rt")
+                {
+                    let library = self.crates().library_chain(folder)?;
+                    tests = self.crates().read(&library, &mut known, reader)?;
+                    &tests
+                } else {
+                    &crates
+                };
+                plan.add(inputs, &mode, &self.logic, &self.tools, None)?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
@@ -875,7 +886,11 @@ impl Host {
     /// Whether an aim's crate is proved with just those that its name brings.
     fn is_usual(&self, plan: &Plan, aim: &Aim) -> bool {
         let folder = self.repo.inside(&aim.folder).unwrap_or(&aim.folder);
-        let Some(below) = self.manifest.below(folder) else {
+        let below = match aim.claim {
+            Claim::Tested { .. } => self.manifest.library_below(folder),
+            _ => self.manifest.below(folder),
+        };
+        let Some(below) = below else {
             return false;
         };
         let steps = aim.needs.iter().filter_map(|it| plan.step(*it));
@@ -1390,6 +1405,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 // Every other mode is about the last crate alone.
                 let folders = match mode {
                     Mode::Prove { executable: None } => Folders::Each,
+                    Mode::Tests => Folders::Tests,
                     _ => Folders::Chain,
                 };
                 let chains = host.crates().chains(&chosen.crates, folders)?;

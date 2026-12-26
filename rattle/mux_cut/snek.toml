@@ -1,4 +1,4 @@
-deps = ["moq_mux_core", "mux_timing", "mux_write", "rangemap"]
+deps = ["moq_mux_core", "mux_timing", "mux_write"]
 
 # What it is a port of.
 [oracle.files."moq.mux"]

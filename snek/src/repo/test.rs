@@ -605,3 +605,29 @@ fn a_crates_own_manifest_is_no_root() {
     let refused = Repo::above(&repo.folder("p")).err().unwrap().to_string();
     assert!(refused.contains("names its `repository`"), "{refused}");
 }
+
+#[test]
+fn only_the_program_hashes_its_program_deps() {
+    let (_folder, repo) = program();
+    let dual = repo.folder("a").join("snek.toml");
+    let own = || {
+        repo.sources()
+            .unwrap()
+            .of(&repo.manifest().unwrap(), "a")
+            .unwrap()
+    };
+    let before = own();
+    let downstream = sources_of_p(&repo);
+    fs::write(&dual, "program-deps = ['record']").unwrap();
+    let after = own();
+    assert_ne!(before.lines().next(), after.lines().next());
+    assert!(after.contains("  rattle/record/src/lib.rt\n"));
+    assert!(!downstream.contains("  rattle/record/"));
+    assert_eq!(sources_of_p(&repo), downstream);
+    fs::remove_file(repo.folder("a").join("src/main.rt")).unwrap();
+    let error = repo.manifest().unwrap_err().to_string();
+    assert!(
+        error.contains("program-deps") && error.contains("src/main.rt"),
+        "{error}"
+    );
+}

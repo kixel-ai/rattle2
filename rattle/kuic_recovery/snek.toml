@@ -14,7 +14,6 @@ deps = [
   "kuic_probe",
   "kuic_spaces",
   "kuic_paths",
-  "kuic_seal",
   "kuic_keys",
 ]
 

@@ -659,7 +659,11 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     ];
     for it in chain {
         parts.push(it.clone());
-        parts.push(manifest.declared(it).unwrap_or_default().join(" "));
+        if it == folder {
+            parts.push(chain.join(" "));
+        } else {
+            parts.push(manifest.library_declared(it).unwrap_or_default().join(" "));
+        }
         parts.extend(manifest.outside(it).map(|it| it.from.place()));
     }
     if let Ok(it) = wanted(manifest, folder) {
@@ -695,7 +699,13 @@ fn find(
     let folder = &repo.folder(name);
     let file = folder.join("snek.toml");
     if file.is_file() {
-        found.push((name.to_owned(), read_toml(&file)?));
+        let entry: Entry = read_toml(&file)?;
+        ensure!(
+            entry.program_deps.is_empty() || folder.join("src/main.rt").is_file(),
+            "{} has program-deps but no src/main.rt",
+            repo.path(name)
+        );
+        found.push((name.to_owned(), entry));
     }
     // Without this, nobody would notice that a new crate is never proved.
     ensure!(

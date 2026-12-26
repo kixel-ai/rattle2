@@ -1,4 +1,5 @@
-deps = ["rangemap", "record"]
+deps = ["rangemap"]
+program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

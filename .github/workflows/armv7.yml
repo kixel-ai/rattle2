@@ -1,0 +1,30 @@
+name: ARMv7 native
+
+# Runs the native armv7 test target on the Raspberry Pi (`public-aarch32`) without QEMU.
+# Starts workflow_dispatch-only so `kixel-ai/dotfiles#1620` can admit
+# `kixel-ai/rattle2/.github/workflows/armv7.yml@refs/heads/main` to the `public-aarch32`
+# runner group before `quest/m9/drop-qemu-arm-emulation.md` enables push and schedule triggers.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: armv7-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  armv7:
+    name: armv7
+    if: github.repository == 'kixel-ai/rattle2' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, public-aarch32]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse to run until native armv7 drops QEMU
+        run: |
+          echo "::error::Native armv7 execution lands in quest/m9/drop-qemu-arm-emulation.md; do not dispatch until snek drops qemu-arm." >&2
+          exit 1

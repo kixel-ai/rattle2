@@ -30,6 +30,7 @@ Parked: parked/m16/native-quic-relay @ c59ce96b3ce60f5f635f40bfd8fe12b70a335352 
 
 ## Related
 
+- [Pure-Rattle fallible_collections crate (FallibleDeque and seeded FallibleMap)](/quest/m16/fallible-collections.md) - replaces `VecDeque`/`HashMap` on hot paths for full `fallible_allocations` OOM-abort freedom without forking Rattle
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort
 
 ## Hosts

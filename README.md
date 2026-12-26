@@ -3911,18 +3911,22 @@ just fetch moq_auth moq_route
 just js moq_auth moq_route --out .tmp/web
 ```
 
-Keep the three files together as trusted code. Import `instantiate` from [`index.mjs`](mir2wasmgc/web.mjs) and pass it the bytes of `index.wasm` and the **text** of `index.json`. The JSON describes each export by full MIR path, except the moved `slab_store` functions retain their historical `slab::store` facade paths, its parameters and result by type number, and the fields and variants of each type. This is the low-level binding. The raw Wasm exports include unchecked constructors for its own use.
+Deploy or roll back the whole directory so `index.wasm`, `index.json`, `index.mjs`, `index.d.ts` and `index.d.mts` come from one trusted build. Import `instantiate` from [`index.mjs`](mir2wasmgc/web.mjs) and pass it the bytes of `index.wasm` and the **text** of `index.json`. TypeScript's NodeNext resolver uses `index.d.mts` for that import. The JSON describes each export by full MIR path, its parameters and result by type number, and the fields and variants of each type. The moved `slab_store` functions retain their historical `slab::store` facade paths. The raw Wasm exports include unchecked constructors for its own use.
 
 - `call(path, ...args)` takes numbers, bigints for 64 and 128 bits, booleans, `null` for unit, and handles. `make(type, tag, ...fields)` takes fields in declaration order, with an empty tag for a struct. `split(handle)` consumes a value and gives its tag and fields. Only the crate can construct a type with private fields or an invariant.
 - An argument by value consumes the handle. `duplicate` makes another only for a `Copy` type. Conflicting uses of an object or byte range in one call throw before entering the crate. Using the owner again in a way that ends a loan invalidates the borrowed result. A trap retires the instance.
 - `region(offset, length)` gives a byte range in host memory. Get its `.bytes` again after growing that memory. Pass the region to lend bytes or text. The binding checks UTF-8 for text. Static data and returned slices stay on the GC heap. `copyIn(type, items)` and `copyOut(handle)` convert lists, including UTF-8 bytes for strings. `copyInto(handle, bytes)` writes a returned mutable byte slice.
+
+The [shared generator](snek-ffi/src/typescript.rs) writes the declarations and the dispatch table in `index.json` from the same tree. Calls such as `api.moq_auth.Claims.validate` share a namespace with helpers such as `Claims.make` and `Claims.split`. Generic types, tuples and lists live under `api.types`. Use the declarations of the selected package for their names, since two layouts can have the same source name. The [compiled consumer](mir2wasmgc/tests/consumer.mts) shows how to construct a list of owned strings, split a tagged result and dispose of a handle. `String.make` encodes text to UTF-8 and `String.split` decodes it. Both copy.
+
+`reserve(length)` gives a persistent region. `copy(bytes)` gives a temporary one that expires at `end()`. Discard any views of temporary bytes before calling `end()`. Accessing the expired region throws, but an earlier `Uint8Array` view can still write to reused storage.
 
 **Why it won:** beside `mir2js`, MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What `mir2js` was ahead at is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and took 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| Each [package](mir2wasmgc/src/package.rs) gives the interpreter's recorded answers after `wasm-opt -O3` (Binaryen 133, pinned by `flake.lock`) | **Tested** in Node, Bun and headless Chromium, [separately and together](mir2wasmgc/tests/web.rs). `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab` and `moq_track` have single calls and scripts. `qmux`, `moq_json` and `moq_msf` have scripts only, so individual exports lack direct coverage there |
+| Each [package](mir2wasmgc/src/package.rs) gives the interpreter's recorded answers after `wasm-opt -O3` (Binaryen 133, pinned by `flake.lock`) | **Tested** in Node, Bun and headless Chromium, [separately and together](mir2wasmgc/tests/web.rs). `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track` and `qmux` have single calls and scripts. `moq_json` and `moq_msf` have scripts only, so individual exports lack direct coverage there |
 | The [binding](mir2wasmgc/web.mjs) checks borrows, moves, and UTF-8 | **Tested** in the same engines, including [refusals and cross-crate calls](mir2wasmgc/tests/web.mjs). Rattle's proof ends at MIR. The translator, glue, optimizer and engines are only tested |
 | Hybrid and pure modules with and without redundant destructors agree with the interpreter | **Tested** on the [recordings](mir2wasmgc/tests/crates.rs) of `varint`, `comb`, `collections`, `moq_auth`, `moq_wire` and `moq_mux_core`. Random [operator and memory tests](mir2wasmgc/tests/programs.rs) compare with `mir2rs` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2wasmgc/tests/refuse.rs) |
@@ -3937,7 +3941,25 @@ Keep the three files together as trusted code. Import `instantiate` from [`index
 
 ### Sizes and times
 
-`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. At this revision the module is 3,277,984 bytes. The three files together take 1,339,257 bytes with `gzip -9n` on each.
+`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. The Wasm is 3,278,111 bytes, or 1,311,410 bytes with `gzip -9n`. With `index.json` and `index.mjs`, the three runtime files total 1,347,876 bytes compressed separately. The two identical declaration files add 30,053 bytes each. The table uses the same compression for the Wasm of each crate built separately.
+
+| crate | gzipped Wasm bytes |
+|---|---:|
+| `moq_wire` | 280,564 |
+| `moq_auth` | 54,854 |
+| `moq_route` | 631,432 |
+| `moq_mux_core` | 31,704 |
+| `slab` | 16,736 |
+| `moq_track` | 159,869 |
+| `qmux` | 166,687 |
+| `moq_json` | 15,788 |
+| `moq_msf` | 33,041 |
+
+Only `moq_auth` and `moq_wire` of these nine have timings in `just gc-bench`. The harness also measures `varint` and `comb`. The seven cores still missing a timing corpus are `moq_route`, `moq_mux_core`, `slab`, `moq_track`, `qmux`, `moq_json` and `moq_msf`. None of the nine is ready to replace `moq/js` until its application-specific inputs and engine performance are covered.
+
+In one run of `nix develop --command quest gate just gc-bench` with the pinned MIR and Binaryen 133, the median for `gc V1 -O3` on `moq_wire` was 3.90 ms in Node, 4.02 ms in Bun (JavaScriptCore) and 3.49 ms in Chromium, versus 0.91 ms, 0.84 ms and 0.80 ms for the `mir2rs` Rust baseline. The scalar varint path was 24.4–28.2 ns for WasmGC and 63.3–113.8 ns for `moq/js` in Node, with the same comparison repeated in Bun and Chromium.
+
+The shipped-size check distinguishes a whole crate from one selected export. At `gc V1 -O3`, raw optimized `moq_wire` Wasm is 250,598 gzipped bytes for the recorded export set, 277,927 bytes for all exports, and 48,740 bytes for the single `moq_wire::messages::read` export. That export still includes all message kinds in its implementation, so it is not a player-message subset. Issue [#173](https://github.com/kixel-ai/rattle2/issues/173) remains open until a production player export set is reviewed. The benchmark's package table includes its 415-byte optimized glue. These raw figures do not include an application bundler.
 
 `just gc-bench` compares it with `mir2rs` and with the handwritten varints of [`moq/js`](https://github.com/moq-dev/moq/tree/main/js/net), and stops if any two answers differ. The tables here are what led to the pick, on an ARM server that others share. [This commit](https://github.com/kixel-ai/rattle2/commit/7fa5952876265cce643dd431fda313fd9f997c3e) measured them, and [this one](https://github.com/kixel-ai/rattle2/commit/86f5a355c811945b57133aef05fe9436be759d47) `moq_auth` and `moq_wire` again, while `mir2js` was still there to compare with. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
 
@@ -4568,7 +4590,7 @@ Not ported: the JSON of `.info` and `end`.
 
 ## kodecs' parsers
 
-Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
+Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`d640172`](https://github.com/moq-dev/kodecs/tree/d640172b92d25071eb54654c1d228330b40d1583) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
 
 | Claim | How we know |
 |---|---|
@@ -5425,9 +5447,9 @@ cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_di
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of [each crate's package](#the-package-of-a-crate), and `~/.cache/snek/mir` has the package itself. [Beside it](rattle/spike/mir/rpkg.sha256) are the hashes of the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash or an answer differs from what Git has. `just mir` writes these files, for a named crate also those of each program that uses it and has the MIR of other sources, and `just upload` or `just mir --upload` uploads the package to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
+Git has the SHA-256 hash of [each crate's package](#the-package-of-a-crate), and `~/.cache/snek/mir` has the package itself. [Beside it](rattle/spike/mir/rpkg.sha256) are the hashes of the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash or an answer differs from what Git has. `just mir` writes these files, for a named crate also those of each program that uses it and has the MIR of other sources, and `just upload` or `just mir --upload` uploads the package to `https://mir.moq.dev` (`SNEK_R2_ENDPOINT`, `SNEK_R2_BUCKET`, `SNEK_R2_ACCESS_KEY_ID`, and `SNEK_R2_SECRET_ACCESS_KEY`), where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if the store lacks it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
-Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
+Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands. Comparing against a pre-cutover commit (`--base`) reuses the current checkout's `mir_url`, so packages older than the backfilled set must be cached locally.
 
 **It is quick enough to run before every push.** What `snek prove --check` of 30 programs costs, in seconds of CPU time, once each on an x86-64 host with other work:
 
@@ -5453,15 +5475,15 @@ The interpreter costs the most, so each function that it runs is a step of its o
 `snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root:
 
 ```toml
-repository = "moq-dev/kodecs" # GitHub Releases when mir_url is absent
-# mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
-# crates_dir = "rattle"       # the folder with the crates, each with a snek.toml of its own
-# skipped = ["old"]           # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
+repository = "moq-dev/kodecs"
+mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
+# crates_dir = "rattle"         # the folder with the crates, each with a snek.toml of its own
+# skipped = ["old"]             # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
 ```
 
-- **Public downloads** use `curl` over HTTPS. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
-- **Publishing** without `mir_url` still uses `gh`. With `mir_url`, `snek upload` checks public availability with HEAD and creates missing keys using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing. To migrate, set `mir_url` locally, run `snek upload --backfill` to copy every committed package, line map and the pinned stdlib from GitHub Releases, then run `snek upload --check` before committing the URL. Backfill verifies the pinned hashes and proves nothing.
-- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from `mir_url` or our public releases and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **Public downloads** use `curl` over HTTPS from `mir_url`. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
+- **Publishing** checks public availability at `mir_url` with HEAD and creates missing keys in Cloudflare R2 using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing.
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets `stdlib-<sha256>.tar.zst` from `mir_url` and checks each hash. A `[rattle]` in that file takes its place. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for the C functions of `snek ffi`, and `snek-std` and `snek-python` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for C refuse one of the others that isn't.
 - **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/rattle2#llvm` has them.
 - **`snek ffi CRATE --lang python`** also writes the Cargo package with the crate's Rust where no `generated/CRATE` has it, as here. `cargo build` in `.tmp/ffi/CRATE/python` makes the extension.

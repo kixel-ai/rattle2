@@ -1,5 +1,9 @@
 // Asks moq's own TypeScript what `ffi/test.sh` asks every language: `node compare.ts VECTORS MOQ_JS`, where MOQ_JS is the `js`
 // folder of moq. It has a rule for each way that they differ, counts what each rule explains, and fails on anything else.
+// `qmux.ts` is the companion for the recorded QMux scalar calls. Whole-script
+// QMux, route and track comparisons stay in the Rust parity harnesses, where
+// both sides expose their state after each step. The same corpus is consumed by
+// ffi/browser.mjs, which runs the caller-facing checks in Node, Bun and Chromium.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -194,9 +198,11 @@ const rules: Record<string, Rule[]> = {
 const [counts, taken, explained] = [new Map<string, number>(), new Map<string, number>(), new Map<string, number>()];
 const count = (all: Map<string, number>, it: string) => all.set(it, (all.get(it) ?? 0) + 1);
 const unexplained = new Map<string, string[]>();
+let corpus = 0;
 for (const line of readFileSync(vectors, "utf8").trimEnd().split("\n")) {
 	const it = JSON.parse(line);
 	if (it.op) continue;
+	corpus++;
 	const args = Object.fromEntries(Object.entries(it.args).map(([name, it]) => [name, plain(it)]));
 	if (it.gives) given.set(it.gives, args);
 	const run = functions[it.call];
@@ -225,3 +231,4 @@ for (const [call, all] of unexplained) {
 	console.log(`\n${call}: ${all.length} without a rule, such as`);
 	for (const it of all.sort((one, two) => one.length - two.length).slice(0, 6)) console.log(it.slice(0, 1500));
 }
+console.log(`moq/js differential corpus: ${corpus} recorded and generated inputs`);

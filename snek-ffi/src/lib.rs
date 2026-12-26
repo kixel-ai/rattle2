@@ -26,6 +26,7 @@ mod package;
 pub mod python;
 pub mod rattle;
 pub mod swift;
+pub mod typescript;
 
 pub use mir2rs::{Goal, MANIFEST};
 pub use package::{Caller, Files, Library, crossing, files, plain, read, read_with, refused};

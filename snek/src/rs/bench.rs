@@ -282,7 +282,7 @@ pub(super) fn harness<'a>(crates: &[(&str, &'a snek::manifest::Bench)]) -> Resul
 pub(super) fn fetch_mir(repo: &Repo) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = crate::programs(&manifest, &[])?;
-    let releases = Releases::of(&manifest.root().repository);
+    let releases = Releases::of(manifest.root());
     let mirs = Mirs::new(&crate::cache()?, Kind::Mir);
     releases.fetch(
         &crate::committed(repo, &manifest, &folders, Kind::Mir)?,

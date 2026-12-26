@@ -3,14 +3,15 @@
 #
 # Has `snek ffi` write the Python package of each library, a crate in rattle/ or `ffi`, and LLVM make the extension of each for ABI,
 # `abi3` or `abi3t`, of the functions that Rattle proved: those have to be in rattle/ as `snek ffi` writes them now, which a test in
-# snek-ffi/tests/committed.rs compares. OUT is then a folder for PYTHONPATH. With SANITIZE=1, AddressSanitizer looks at all that they do.
+# snek-ffi/tests/committed.rs compares. OUT is then a folder for PYTHONPATH. With SANITIZE=1,
+# AddressSanitizer looks at all that they do. LEVEL is how far LLVM optimizes them, 3 unless it is set.
 set -euo pipefail
 
 out=$(realpath "$1") abi=$2
 shift 2
 cd "$(dirname "$0")/../.."
-flags=()
-[ -z "${SANITIZE:-}" ] || flags=(--sanitize --level 1)
+flags=(--level "${LEVEL:-3}")
+[ -z "${SANITIZE:-}" ] || flags+=(--sanitize)
 extension=so
 [ "$(uname)" != Darwin ] || extension=dylib
 

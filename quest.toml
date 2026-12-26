@@ -175,6 +175,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -236,6 +240,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -293,6 +301,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -344,6 +356,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -360,7 +376,7 @@ after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans-standing" cargo test -p parity --test standing'
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
-# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that C uses `ffi_runtime` as `ffi_cases` lends it, that
+# calls a library of `c_abi` as `clang` would and CPython those of `cpython_bytes` and `cpython_cases`, that C uses `ffi_runtime` as `ffi_cases` lends it, that
 # the runtime works here, that each target's library is as its packagers want it, and that debuggers get the right lines of it. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
@@ -392,7 +408,13 @@ paths = [
   "rattle/c_abi_models/lines.sha256",
   "rattle/c_abi_models/mir/**",
   "rattle/c_abi_models/snek.toml",
+  "rattle/boundary_py/imports.axioms",
+  "rattle/boundary_py/mir/**",
+  "rattle/boundary_py/snek.toml",
   "rattle/cpython_bytes/src/**",
+  "rattle/cpython_cases/imports.axioms",
+  "rattle/cpython_cases/mir/**",
+  "rattle/cpython_cases/snek.toml",
   "rattle/cpython_models/imports.axioms",
   "rattle/cpython_models/mir/**",
   "rattle/cpython_models/snek.toml",
@@ -472,7 +494,7 @@ cargo test -p mir2llvm-tv --no-run
 nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET_DIR/debug/mir2llvm-tv"'
 """
 
-# That each `api.json` is of its crate's MIR and the C functions in rattle/ are what `snek ffi` writes now, what a leaf call is, and the runtime of Python's glue.
+# That each `api.json` is of its crate's MIR and the functions for C and CPython in rattle/ are what `snek ffi` writes now, and what a leaf call is.
 [tests.snek-ffi]
 tier = "gate"
 paths = [
@@ -490,6 +512,8 @@ paths = [
   "rattle/*/mir/**",
   "rattle/*/src/**",
   "rattle/*_c/**",
+  "rattle/*_py/**",
+  "rattle/*_pyraw/**",
   "rattle/*_raw/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
@@ -527,6 +551,10 @@ paths = [
   "snek/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -579,6 +607,10 @@ paths = [
   "snek/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -618,6 +650,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -754,6 +790,10 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -769,30 +809,29 @@ paths = [
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test'
 
-# What three proven crates export, called from three versions of CPython with AddressSanitizer.
+# What four proven crates and `ffi`'s library export, called from three versions of CPython with AddressSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
+  "ffi/library.toml",
   "flake.*",
-  "generated/*/Cargo.toml",
-  "generated/build.rs",
-  "generated/lib.rs",
-  "generated/boundary/**",
-  "generated/moq_wire/**",
-  "generated/slab/**",
-  "generated/spike/**",
+  "mir2llvm/**",
   "mir2rs/**",
   "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
+  "rattle/**/src/lib.rt",
+  "rattle/*_py/**",
+  "rattle/*_pyraw/**",
   "rattle/boundary/mir/**",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_mux_core/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
-  "rattle/snek.sh",
-  "rattle/spike/mir/**",
+  "rattle/waits/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
   "snek.toml",
@@ -800,6 +839,10 @@ paths = [
   "stand-ins/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
@@ -816,7 +859,6 @@ after = ["snek", "mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/debug/examples/replay"
-export SNEK_FFI_BIND="$PWD/.tmp/targets/setup/debug/examples/bind"
 snek-ffi/python/test.sh
 '''
 
@@ -827,6 +869,7 @@ paths = [
   "*/Cargo.toml",
   "Cargo.*",
   "ffi/**",
+  "flake.*",
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
@@ -834,28 +877,35 @@ paths = [
   "generated/moq_mux_core/**",
   "generated/moq_wire/**",
   "generated/slab/**",
+  "mir2llvm/**",
   "mir2rs/**",
   "mir2rs-rt/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "rattle-ir/**",
+  "rattle-lower/**",
+  "rattle/**/snek.toml",
+  "rattle/**/src/lib.rt",
+  "rattle/cpython*/**",
+  "rattle/ffi_*/**",
+  "rattle/history/**",
   "rattle/moq_auth/mir/**",
-  "rattle/moq_auth/snek.toml",
   "rattle/moq_auth/src/cases.rt",
   "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/mir/**",
-  "rattle/moq_mux_core/snek.toml",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/moq_wire/mir/**",
-  "rattle/moq_wire/snek.toml",
+  "rattle/rattle2_moq_py/**",
+  "rattle/rattle2_moq_pyraw/**",
   "rattle/slab/mir/**",
-  "rattle/slab/snek.toml",
   "record/**",
   "rust-toolchain.toml",
-  "snek-ffi/*/Cargo.toml",
+  "snek-ffi/**",
+  "snek.toml",
+  "snek/**",
 ]
-after = ["mir"]
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/ffi" ffi/test.sh'
+after = ["snek", "mir"]
+run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" CARGO_TARGET_DIR="$PWD/.tmp/targets/ffi" ffi/test.sh'
 
 # Reads every quest and root file it links.
 [tests.quest-check]

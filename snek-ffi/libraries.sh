@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# libraries.sh [moq | sessions | python]...
+# libraries.sh [moq | sessions]...
 #
 # Calls two libraries of several proven crates from C and C++. In each, a value of one crate goes into a function of another. Of
 # `ffi`'s, it also makes each call that Rattle's interpreter recorded of a function that the library has, and calls all of them, from
 # Go too. All of it runs with AddressSanitizer.
 #
-# With arguments, it runs only those: `ffi`'s, the other one, or that Python is refused.
+# With arguments, it runs only those: `ffi`'s, or the other one. snek-ffi/python/test.sh and ffi/test.sh call `ffi`'s from Python.
 set -euo pipefail
 
-known=(moq sessions python)
+known=(moq sessions)
 for it in "$@"; do
 	[[ " ${known[*]} " = *" $it "* ]] || { echo "there is no \`$it\`, only ${known[*]}" >&2 && exit 2; }
 done
@@ -44,22 +44,9 @@ go() {
 	cp snek-ffi/go/{go.mod,replay_test.go} ffi/library_test.go "$out/go/"
 	go_agrees ffi
 }
-# A library of several crates gets one Python package with a module for each
-# crate.  Keep this smoke test here because it exercises the same package
-# layout as the C/C++/Go library checks.
-python() {
-	"$snek" ffi ffi --lang python --out "$out/python"
-	local package="$out/python/python/rattle2_moq"
-	for module in moq_wire slab moq_auth moq_mux_core; do
-		test -f "$package/$module/__init__.py"
-		test -f "$package/$module/__init__.pyi"
-	done
-}
-
 all=()
 ! wants moq || all+=("by_hand test.c ffi/test.c" "by_hand test.cpp ffi/test.cpp" "replay calls.c ffi rattle" "replay calls.cpp ffi rattle" go)
 ! wants sessions || all+=("by_hand sessions.c $sessions/test.c" "by_hand sessions.cpp $sessions/test.cpp")
-! wants python || all+=(python)
 failed=0 jobs=()
 for it in "${all[@]}"; do
 	$it &

@@ -76,7 +76,17 @@ pub(crate) fn place(engine: &Engine, track: Id, scale: Option<Timescale>, span: 
         From::Oldest if next == 0 && !is_over => return if span.is_oldest() { Start::At(0) } else { Start::Wait },
         From::Oldest => engine.lowest(track),
         From::Group(key) => Some(key),
-        From::Time(at) => Some(at_time(engine, track, at)),
+        From::Time(at) => {
+            let key = at_time(engine, track, at);
+            // With no predecessor left, the requested time can be past the range's end.
+            // A group starting before that end may still arrive and contain the time.
+            if !is_over && next < span.end() && key >= span.end() && engine.containing(track, at).is_none()
+                && skip(engine, track, next, span.end()) < span.end()
+            {
+                return Start::Wait;
+            }
+            Some(key)
+        }
         // By the media, or if that has no times, by when the groups came.
         From::Live(min) if scale.is_some() && min != Duration::ZERO => {
             let back = patience(Some(min), scale).media;

@@ -1109,6 +1109,7 @@ fn a_late_group_is_named_around_what_has_a_name() {
     }
 }
 
+/// After group 6 aborts, the last frame of 4 puts the live join at the exclusive end.
 #[test]
 fn shrunk_time_rule_7_is_valid() {
     assert_ne!(
@@ -1120,26 +1121,30 @@ fn shrunk_time_rule_7_is_valid() {
     );
 }
 
+/// Once 6 and 3 abort, group 2 has no successor to expire it.
 #[test]
 fn shrunk_time_rule_35_is_valid() {
     assert_ne!(
         time_cases(&[
-            59, 26, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 137, 0, 97, 0, 152, 5, 31, 100, 129, 87, 9
+            59, 26, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 137, 0, 97, 0, 152, 5, 31, 100, 129,
+            87, 9
         ]),
         0
     );
 }
 
+/// The age of group 0 names its whole span, even where another range starts.
 #[test]
 fn shrunk_time_rule_37_is_valid() {
     assert_ne!(
         time_cases(&[
-            49, 0, 104, 0, 0, 0, 0, 0, 0, 0, 105, 139, 0, 39, 16, 0, 0, 152, 245
+            49, 0, 104, 0, 0, 0, 0, 0, 0, 105, 139, 0, 39, 16, 0, 0, 152, 245
         ]),
         0
     );
 }
 
+/// OLD for 2..4 precedes the arrival of group 1, which ends at 4.
 #[test]
 fn shrunk_time_rule_63_is_valid() {
     assert_ne!(
@@ -1148,6 +1153,7 @@ fn shrunk_time_rule_63_is_valid() {
     );
 }
 
+/// The skip after group 2 still needs a verdict when that group expires.
 #[test]
 fn shrunk_time_rule_86_is_valid() {
     assert_ne!(
@@ -1156,17 +1162,19 @@ fn shrunk_time_rule_86_is_valid() {
     );
 }
 
+/// A new group below Position(10, 0) could still contain Time(10).
 #[test]
 fn shrunk_serve_rule_9_is_valid() {
     assert_ne!(
         serve_cases(&[
-            0, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 152, 0, 0, 116, 169, 120, 0, 106, 0, 0, 0,
-            51, 139
+            0, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 152, 0, 0, 116, 169, 120, 0, 106, 0, 0,
+            0, 51, 139
         ]),
         0
     );
 }
 
+/// Aborting 5 and 4 leaves 3 as the latest group.
 #[test]
 fn shrunk_serve_rule_37_is_valid() {
     assert_ne!(
@@ -1177,11 +1185,50 @@ fn shrunk_serve_rule_37_is_valid() {
     );
 }
 
+/// A draining slice regains latest-only priority when its successor aborts.
 #[test]
 fn shrunk_serve_rule_70_is_valid() {
     assert_ne!(
         serve_cases(&[
             16, 17, 16, 0, 0, 0, 8, 0, 0, 104, 60, 1, 0, 147, 81, 0, 0, 0, 212, 113, 88, 0, 33, 68
+        ]),
+        0
+    );
+}
+
+/// A stale run that reaches a declared gap must stop before the SKIP.
+#[test]
+fn shrunk_time_skip_interrupts_a_stale_run() {
+    assert_ne!(
+        time_cases(&[
+            12, 242, 69, 86, 144, 104, 133, 212, 156, 95, 180, 63, 62, 194, 5, 18, 90, 192, 69, 60,
+            101, 200, 55, 159, 33, 24, 135, 91, 244, 17
+        ]),
+        0
+    );
+}
+
+/// The old groups were evicted and all remaining starts were explicitly skipped.
+#[test]
+fn shrunk_serve_empty_cache_before_a_declared_skip() {
+    assert_ne!(
+        serve_cases(&[
+            0, 21, 0, 0, 0, 0, 244, 0, 45, 255, 81, 0, 25, 0, 0, 222, 0, 22, 90, 0, 0, 0, 0, 84,
+            225, 0, 0, 0, 0, 0, 0, 56, 0, 5, 222, 11
+        ]),
+        0
+    );
+}
+
+/// A wider update asks for an existing group after OLD named part of its eventual span.
+#[test]
+fn shrunk_time_widening_after_old() {
+    assert_ne!(
+        time_cases(&[
+            134, 0, 40, 18, 0, 0, 143, 175, 0, 165, 0, 0, 136, 172, 0, 100, 130, 0, 104, 0, 0, 0,
+            0, 0, 89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 216, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 51, 140
         ]),
         0
     );

@@ -40,7 +40,7 @@ pub(crate) const ORDER_SLACK: usize = 16;
 pub enum Event {
     /// Ask the source for this group, and answer with `begin` or `refuse`.
     Fetch { track: Id, key: u64 },
-    /// This group is gone. `passed` is when a later one came, or `u64::MAX`.
+    /// This group is gone. `passed` preserves a successor's arrival on cache eviction only, otherwise `u64::MAX`.
     Evicted { track: Id, key: u64, passed: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Id, bytes: u64 },
@@ -864,7 +864,9 @@ impl Engine {
                 it.latest = None;
             }
         }
-        self.let_go(track, key, id);
+        // An aborted group leaves no arrival to trim. Its outstanding streams can still
+        // consult the track, and a successor that also aborts must stop aging them.
+        self.let_go_at(track, key, id, u64::MAX);
         Some((track, key))
     }
 
@@ -883,7 +885,11 @@ impl Engine {
     /// Ends a group that its track's map doesn't have any more.
     #[total]
     pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
-        let passed = self.passed(track, key);
+        self.let_go_at(track, key, id, self.passed(track, key));
+    }
+
+    #[total]
+    fn let_go_at(&mut self, track: Id, key: u64, id: Id, passed: u64) {
         if let Some(cached) = self.groups.take(id) {
             if let Some(it) = self.tracks.get_mut(track) {
                 if key.saturating_add(1) == it.line.next() {

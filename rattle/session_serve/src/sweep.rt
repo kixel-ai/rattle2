@@ -96,6 +96,8 @@ impl Publication {
             if let Some((first, to)) = self.account.missing(first, to) {
                 if self.kind.is_timed {
                     if let Some(end) = self.spoken_for(engine, first) {
+                        // If the preceding group expires instead of opening, revisit its gap too.
+                        self.has_waiting = true;
                         at = end;
                         continue;
                     }
@@ -190,7 +192,25 @@ impl Publication {
                 None => first,
             };
             let (limit, until) = self.ranges.patience(first);
-            let to = to.min(until);
+            let mut to = to.min(until);
+            // A permanent gap may have waited for a group in this very run. Name the
+            // group first, then let name_holes give the gap its own verdict.
+            if self.kind.is_timed {
+                if let Some(hole) = engine.hole(self.track, first) {
+                    if hole.from > first {
+                        to = to.min(hole.from - 1);
+                    } else {
+                        // A declared gap can still have held groups in it.
+                        let here = engine.group_in(self.track, first, hole.end.saturating_sub(1), demand::Order::Ascending);
+                        let next = here.unwrap_or(hole.end);
+                        if next > first {
+                            left = Some(next);
+                            continue;
+                        }
+                        to = first;
+                    }
+                }
+            }
             // A group goes with all of its time.
             let to = match engine.newest(self.track, to) {
                 Some(group) if self.kind.is_timed && group.key >= first => to.max(engine.closes(self.track, group.key).unwrap_or(0).saturating_sub(1)),

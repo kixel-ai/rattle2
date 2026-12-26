@@ -386,7 +386,9 @@ impl Scene {
                 break;
             }
             let Ok(msg) = SubscribeResponse::decode(&mut r, VERSION) else { return Err(102) };
-            self.audit.hear(&msg)?;
+            let cache_empty = matches!(&msg, SubscribeResponse::Start(it) if it.start.is_none())
+                && self.end.it().is_some_and(|it| it.engine.edge(self.source.id()).is_none());
+            self.audit.hear(&msg, cache_empty)?;
         }
         self.peeked = bytes.len();
         Ok(())

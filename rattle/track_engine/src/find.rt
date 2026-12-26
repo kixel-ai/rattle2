@@ -163,6 +163,15 @@ impl Engine {
     pub fn edge(&self, track: Id) -> Option<u64> {
         let newest = self.group_in(track, 0, u64::MAX, Order::Descending)?;
         let it = self.tracks.get(track)?;
+        // A group that arrived below an aborted one may have frames but no entry in the
+        // timestamp index. Its last frame still advances the live edge.
+        if let Some(id) = it.line.get(newest) {
+            if let Some(cached) = self.groups.get(id) {
+                if cached.group.started().is_some() {
+                    return Some(newest.max(cached.group.latest()));
+                }
+            }
+        }
         let Some(started) = it.came.newest(u64::MAX) else { return Some(newest) };
         let Some(id) = it.line.get(started) else { return Some(newest) };
         match self.groups.get(id) {

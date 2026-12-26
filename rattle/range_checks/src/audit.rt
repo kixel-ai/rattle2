@@ -42,6 +42,8 @@ struct Wish {
 /// Before which frame a stream stops, or `u64::MAX`.
 #[derive(Clone, Copy)]
 struct Stop {
+    /// Verdicts before this stream opened may belong to an earlier range.
+    named_before: usize,
     /// The frame that the stream starts with.
     first: u64,
     now: u64,
@@ -71,7 +73,8 @@ pub struct Audit {
     open: BTreeMap<u64, Stop>,
     /// Those that a GROUP_END covers.
     covered: BTreeSet<u64>,
-    named: BTreeSet<u64>,
+    /// Order of the DROP, SKIP and OLD verdicts, starting at zero.
+    named: BTreeMap<u64, usize>,
     /// Those of them that were said never to come.
     passed_over: BTreeSet<u64>,
     /// Those whose streams were cut, so that a name has to follow.
@@ -102,7 +105,7 @@ impl Audit {
             sent: BTreeMap::new(),
             open: BTreeMap::new(),
             covered: BTreeSet::new(),
-            named: BTreeSet::new(),
+            named: BTreeMap::new(),
             passed_over: BTreeSet::new(),
             owed: BTreeSet::new(),
             now: 0,
@@ -344,9 +347,9 @@ impl Audit {
 
     // ---- What the peer hears on the subscription's stream
 
-    pub fn hear(&mut self, msg: &SubscribeResponse) -> Result<(), u64> {
+    pub fn hear(&mut self, msg: &SubscribeResponse, cache_empty: bool) -> Result<(), u64> {
         match msg {
-            SubscribeResponse::Start(it) => self.hear_start(it),
+            SubscribeResponse::Start(it) => self.hear_start(it, cache_empty),
             SubscribeResponse::End(it) => {
                 if self.end.is_some() {
                     return Err(20);
@@ -364,7 +367,7 @@ impl Audit {
         }
     }
 
-    fn hear_start(&mut self, msg: &SubscribeStart) -> Result<(), u64> {
+    fn hear_start(&mut self, msg: &SubscribeStart, cache_empty: bool) -> Result<(), u64> {
         let Ok(id) = usize::try_from(msg.id) else { return Err(1) };
         let Some(it) = self.asked.get(id) else { return Err(2) };
         if it.answer.is_some() {
@@ -413,7 +416,11 @@ impl Audit {
                 start
             }
             None => {
-                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key));
+                // An evicted prefix followed by a declared skip can exhaust a bounded
+                // range. Require an empty cache and still check every never-seen start.
+                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| {
+                    self.is_gone(key) || self.is_lossy && cache_empty && self.shown.contains_key(&key)
+                });
                 if !is_settled && low < end {
                     return Err(9);
                 }
@@ -480,7 +487,8 @@ impl Audit {
         'keys: for key in groups.start..groups.end {
             let is_skip = matches!(why, Why::Skip);
             // A GROUP_END may cover what is skipped as well.
-            if !self.named.insert(key) || !is_skip && self.covered.contains(&key) {
+            let order = self.named.len();
+            if self.named.insert(key, order).is_some() || !is_skip && self.covered.contains(&key) {
                 return Err(32);
             }
             if is_skip {
@@ -552,7 +560,7 @@ impl Audit {
 
     /// A group gets a stream, which is so urgent.
     pub fn open(&mut self, key: u64, rank: Rank) -> Result<(), u64> {
-        if self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key) {
+        if self.sent.contains_key(&key) || self.named.contains_key(&key) || self.covered.contains(&key) {
             return Err(40);
         }
         if !self.is_here(key) && !self.is_lossy {
@@ -573,13 +581,13 @@ impl Audit {
         self.sent.insert(key, rank);
         let stop = self.stop(key).unwrap_or(u64::MAX);
         let was_finished = matches!(self.shown.get(&key), Some(it) if it.is_finished);
-        self.open.insert(key, Stop { first: self.first(key), now: stop, reached: u64::MAX, gone: 0, was_finished });
+        self.open.insert(key, Stop { named_before: self.named.len(), first: self.first(key), now: stop, reached: u64::MAX, gone: 0, was_finished });
         Ok(())
     }
 
     /// Whether a group could go out, and the peer was told nothing of it.
     fn is_waiting(&self, key: u64) -> bool {
-        self.is_here(key) && !self.sent.contains_key(&key) && !self.named.contains(&key)
+        self.is_here(key) && !self.sent.contains_key(&key) && !self.named.contains_key(&key)
     }
 
     /// From which frame on its stream has a group.
@@ -657,8 +665,11 @@ impl Audit {
             _ => return Err(62),
         }
         'keys: for key in key.saturating_add(1)..end.min(self.next.saturating_add(1000)) {
-            // One that was lost before may be in there, and so may those that another range heard of before this group was wanted.
-            let is_named = self.named.contains(&key) && !self.passed_over.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
+            // Lite-07 SUBSCRIBE_DROP limits each start to one DROP/SKIP/OLD. Out-of-order
+            // arrival or a wider SUBSCRIBE_UPDATE can then open a group across that gap.
+            // Its GROUP_END must still report the group's true span.
+            let is_named = self.named.get(&key).is_some_and(|order| *order >= stop.named_before)
+                && !self.passed_over.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
             if self.is_here(key) || is_named || !self.covered.insert(key) {
                 return Err(63);
             }
@@ -739,7 +750,7 @@ impl Audit {
         }
         let reach = self.shown.values().filter_map(|it| if it.is_lost { None } else { it.end }).max().unwrap_or(0);
         'gone: for key in 0..self.next.max(reach) {
-            let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
+            let is_told = self.sent.contains_key(&key) || self.named.contains_key(&key) || self.covered.contains(&key);
             if !is_told && self.is_gone(key) && !self.is_undecided(key) && self.asked.iter().any(|it| it.covers(key)) {
                 return Err(86);
             }
@@ -797,7 +808,7 @@ impl Audit {
             // A publisher that forgot the group before it can't tell that it is in there.
             let Some(from) = (if self.is_lossy { answer } else { it.from }) else { continue };
             'keys: for key in from..it.end().min(self.next) {
-                if !self.sent.contains_key(&key) && !self.covered.contains(&key) && !self.named.contains(&key) {
+                if !self.sent.contains_key(&key) && !self.covered.contains(&key) && !self.named.contains_key(&key) {
                     return Err(93);
                 }
             }

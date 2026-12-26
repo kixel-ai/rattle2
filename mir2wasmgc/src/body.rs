@@ -171,7 +171,7 @@ impl Body<'_, '_, '_> {
     }
 
     fn is_double(&self, ty: Id) -> bool {
-        matches!(self.emitter.types.get(ty), Type::Int(Int::U128))
+        matches!(self.emitter.types.get(ty), Type::Int(Int::U128 | Int::I128))
     }
 
     fn same(&self, found: Id, expected: Id) -> Result<()> {
@@ -1311,6 +1311,42 @@ impl Body<'_, '_, '_> {
             Rvalue::Operand(operand) => self.operand(operand)?,
             Rvalue::Unary(op, ty, operand) => {
                 let value = self.operand_as(*ty, operand)?;
+                if matches!(self.emitter.types.get(value.ty), Type::Int(Int::I128))
+                    && *op == Unary::Neg
+                {
+                    let mut parts = value.parts.clone();
+                    if self.is_final {
+                        let zero = vec![Expr::I64(0); 2];
+                        parts = ops::double(
+                            self.emitter,
+                            &mut self.code,
+                            Binary::Sub(Mode::Strict),
+                            true,
+                            zero,
+                            value.codes().concat(),
+                        )?
+                        .into_iter()
+                        .map(|it| Val::code(vec![it]))
+                        .collect();
+                    }
+                    return Ok(Value::new(value.ty, Vec::new(), parts));
+                }
+                if self.is_double(value.ty) && *op == Unary::SwapBytes {
+                    let mut parts = value.parts;
+                    parts.reverse();
+                    if self.is_final {
+                        for it in &mut parts {
+                            it.code = vec![ops::unary(
+                                self.emitter,
+                                &mut self.code,
+                                *op,
+                                Leaf::Int(Int::U64),
+                                it.code[0].clone(),
+                            )?];
+                        }
+                    }
+                    return Ok(Value::new(value.ty, Vec::new(), parts));
+                }
                 let leaf = self.leaf(value.ty)?;
                 let result = match op {
                     Unary::IsNan => self.intern(Type::Bool),
@@ -1456,14 +1492,18 @@ impl Body<'_, '_, '_> {
             _ => self.float_or(ty, hint)?,
         };
         if self.is_double(a.ty) {
+            let signed = matches!(self.emitter.types.get(a.ty), Type::Int(Int::I128));
             let (left, right) = (a.codes().concat(), b.codes().concat());
             let count = if self.is_double(result) { 2 } else { 1 };
             let mut all = vec![Vec::new(); count];
             let by = match op {
-                Binary::Shl(_) | Binary::Shr(_) => Some(self.integer(b.ty)?),
+                Binary::Shl(_) | Binary::Shr(_) if !signed => Some(self.integer(b.ty)?),
                 _ if b.ty == a.ty => None,
                 _ => {
-                    let error = format!("no translation for the operator `{op:?}` on `u128`");
+                    let error = format!(
+                        "no translation for the operator `{op:?}` on `{}`",
+                        self.name(a.ty)
+                    );
                     return Err(error);
                 }
             };
@@ -1473,7 +1513,7 @@ impl Body<'_, '_, '_> {
                         let by = (int, b.one());
                         ops::double_shift(self.emitter, &mut self.code, op, left, by)?
                     }
-                    None => ops::double(self.emitter, &mut self.code, op, left, right)?,
+                    None => ops::double(self.emitter, &mut self.code, op, signed, left, right)?,
                 };
                 all = own.into_iter().map(|it| vec![it]).collect();
             }
@@ -1495,8 +1535,8 @@ impl Body<'_, '_, '_> {
         let is_from = self.is_double(value.ty);
         if self.is_double(to) {
             let is_kept = matches!(kind, Cast::Exact | Cast::Truncating);
-            if is_from {
-                return Ok(value);
+            if is_from && is_kept {
+                return Ok(Value { ty: to, ..value });
             }
             let int = match self.leaf(value.ty)? {
                 Leaf::Int(int) if is_kept => int,
@@ -1965,6 +2005,38 @@ impl Body<'_, '_, '_> {
                 let at = self.at(at.clone(), named[0])?;
                 self.store(&at, value)?;
                 self.emitter.nothing(unit)?
+            }
+            (Intrinsic::CompareExchange(_), [at, expected, value])
+                if self.is_pointer(at.ty)
+                    && named.len() == 1
+                    && expected.ty == named[0]
+                    && value.ty == named[0] =>
+            {
+                let at = self.at(at.clone(), named[0])?;
+                let leaf = self.leaf(named[0])?;
+                if !matches!(leaf, Leaf::Int(_) | Leaf::Bool) {
+                    return Err(format!(
+                        "no translation for CompareExchange on {}",
+                        self.name(named[0])
+                    ));
+                }
+                let mut old = self.load(&at)?;
+                if self.is_final {
+                    old.parts[0].code = vec![self.code.hold(leaf.value(), old.one())];
+                }
+                let new = self.made(named[0], |own| {
+                    let same = ops::binary(
+                        own.emitter,
+                        &mut own.code,
+                        Binary::Eq,
+                        (leaf, leaf),
+                        old.one(),
+                        expected.one(),
+                    )?;
+                    Ok(Expr::op(I::Select, [value.one(), old.one(), same]))
+                })?;
+                self.store(&at, &new)?;
+                old
             }
             (Intrinsic::Fetch(..) | Intrinsic::Swap(_), [at, value])
                 if self.is_pointer(at.ty) && named.len() == 1 && value.ty == named[0] =>

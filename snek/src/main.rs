@@ -244,9 +244,9 @@ enum Task {
         #[arg(long)]
         target: Option<Target>,
     },
-    /// Get the MIR that this host lacks from GitHub, so that it can build and test the Rust. This proves nothing
+    /// Get the MIR that this host lacks over HTTPS, so that it can build and test the Rust. This proves nothing
     ///
-    /// Fails if Git has it of other sources than these, or if no release has it. Without a CRATE, gets that of all programs
+    /// Fails if Git has it of other sources than these, or if the store lacks it. Without a CRATE, gets that of all programs
     /// that we translate.
     Fetch {
         #[arg(value_name = "CRATE")]
@@ -258,7 +258,7 @@ enum Task {
     Upload {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
-        /// Only fail if a release lacks some
+        /// Check public availability without credentials
         #[arg(long)]
         check: bool,
         /// Copy all committed MIR, line maps and the pinned stdlib from GitHub Releases to mir_url
@@ -306,7 +306,7 @@ enum Task {
     },
     /// Get the pinned Rattle and its proven standard library to ~/.cache/rattle2, unless they are there
     ///
-    /// That is 450 MB, from GitHub after `gh auth login`. Only x86-64 Linux runs them.
+    /// That is 450 MB over public HTTPS. Only x86-64 Linux runs them.
     Toolchain {
         /// Print where Nix's store has the /usr that they run on instead, and have Nix build that if it isn't there
         #[arg(long)]
@@ -1320,11 +1320,7 @@ fn upload(words: &[String], is_check: bool, backfill: bool) -> Result<ExitCode> 
                 continue;
             }
             releases.check(&named, kind)?;
-            println!(
-                "the releases have the {} of all {}",
-                kind.shown(),
-                named.len()
-            );
+            println!("the store has the {} of all {}", kind.shown(), named.len());
         }
         if backfill {
             toolchain::backfill(&Repo::pins(manifest.root(), &caches()?)?)?;
@@ -1357,7 +1353,7 @@ fn release(host: &Host, folders: &[String]) -> Result<()> {
         if !uploaded.is_empty() {
             println!("uploaded the {shown} of {}", uploaded.join(" "));
         } else if !named.is_empty() {
-            println!("the releases have the {shown} of all {}", named.len());
+            println!("the store has the {shown} of all {}", named.len());
         }
     }
     Ok(())

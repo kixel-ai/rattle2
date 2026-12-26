@@ -6,7 +6,7 @@ use alloc::string::ToString;
 const METADATA: &str = r#"{
   "workspace_root": "/w", "workspace_members": ["app#1", "low#1", "mir2rs#1", "record#1"],
   "packages": [
-    {"id": "app#1", "name": "app", "version": "0.0.0", "manifest_path": "/w/app/Cargo.toml"},
+    {"id": "app#1", "name": "app", "version": "0.0.0", "manifest_path": "/w/app/Cargo.toml", "metadata": {"snek": {"inputs": ["generated/sorted.rs"]}}},
     {"id": "low#1", "name": "low", "version": "0.0.0", "manifest_path": "/w/generated/low/Cargo.toml", "metadata": {"snek": {"inputs": ["generated/sorted.rs"]}}},
     {"id": "mir2rs#1", "name": "mir2rs", "version": "0.0.0", "manifest_path": "/w/mir2rs/Cargo.toml", "metadata": {"snek": {"inputs": ["rattle/boundary/mir/rpkg.sha256", "rattle/boundary/snek.toml", "rattle/loudness/mir/rpkg.sha256", "rattle/loudness/snek.toml", "rattle/rbsp/mir/rpkg.sha256", "rattle/rbsp/snek.toml", "rattle/slab/mir/rpkg.sha256", "rattle/slab/snek.toml"]}}},
     {"id": "record#1", "name": "record", "version": "0.0.0", "manifest_path": "/w/record/Cargo.toml"},

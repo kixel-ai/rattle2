@@ -1108,3 +1108,81 @@ fn a_late_group_is_named_around_what_has_a_name() {
         assert_ne!(time_cases(script), 0, "{script:?}");
     }
 }
+
+#[test]
+fn shrunk_time_rule_7_is_valid() {
+    assert_ne!(
+        time_cases(&[
+            0, 16, 186, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 136, 116, 0, 245,
+            193, 120, 0, 57, 148, 6
+        ]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_time_rule_35_is_valid() {
+    assert_ne!(
+        time_cases(&[
+            59, 26, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 137, 0, 97, 0, 152, 5, 31, 100, 129, 87, 9
+        ]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_time_rule_37_is_valid() {
+    assert_ne!(
+        time_cases(&[
+            49, 0, 104, 0, 0, 0, 0, 0, 0, 0, 105, 139, 0, 39, 16, 0, 0, 152, 245
+        ]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_time_rule_63_is_valid() {
+    assert_ne!(
+        time_cases(&[0, 0, 49, 24, 58, 0, 84, 13, 0, 0, 200, 181, 247]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_time_rule_86_is_valid() {
+    assert_ne!(
+        time_cases(&[0, 122, 67, 0, 107, 249, 134, 0, 0, 4, 0, 0, 183, 27, 222]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_serve_rule_9_is_valid() {
+    assert_ne!(
+        serve_cases(&[
+            0, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 152, 0, 0, 116, 169, 120, 0, 106, 0, 0, 0,
+            51, 139
+        ]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_serve_rule_37_is_valid() {
+    assert_ne!(
+        serve_cases(&[
+            42, 92, 193, 74, 0, 36, 29, 0, 4, 0, 0, 0, 0, 37, 4, 244, 1, 119, 27
+        ]),
+        0
+    );
+}
+
+#[test]
+fn shrunk_serve_rule_70_is_valid() {
+    assert_ne!(
+        serve_cases(&[
+            16, 17, 16, 0, 0, 0, 8, 0, 0, 104, 60, 1, 0, 147, 81, 0, 0, 0, 212, 113, 88, 0, 33, 68
+        ]),
+        0
+    );
+}

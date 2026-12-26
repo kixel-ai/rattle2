@@ -19,8 +19,9 @@ fn checkout() -> (TempDir, PathBuf) {
          [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
         "0".repeat(40)
     );
-    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\"]\n\
-                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n";
+    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\", \"serde\"]\n\
+                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n\
+                [[package]]\nname = \"serde\"\nversion = \"0.0.0\"\n";
     for (path, text) in [
         (
             "Cargo.toml",
@@ -32,7 +33,7 @@ fn checkout() -> (TempDir, PathBuf) {
             "app/Cargo.toml",
             &package(
                 "app",
-                "[dependencies]\nlow = { path = \"../generated/low\" }\n",
+                "[dependencies]\nlow = { path = \"../generated/low\" }\nserde = { path = \"../external/serde\" }\n",
             ),
         ),
         ("app/src/lib.rs", ""),
@@ -41,6 +42,8 @@ fn checkout() -> (TempDir, PathBuf) {
         ("generated/lib.rs", ""),
         ("generated/low/Cargo.toml", &package("low", "")),
         ("generated/low/src/lib.rs", ""),
+        ("external/serde/Cargo.toml", &package("serde", "")),
+        ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
@@ -577,6 +580,18 @@ fn profile_keys_only_include_relevant_packages() {
     )
     .unwrap();
     assert_ne!(keys.of("app"), original, "a dependency package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.serde]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(
+        keys.of("app"),
+        changed,
+        "an external dependency package profile"
+    );
     let changed = keys.of("app");
     fs::write(
         root.join("Cargo.toml"),

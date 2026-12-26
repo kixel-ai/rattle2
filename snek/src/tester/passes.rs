@@ -129,9 +129,19 @@ impl Passes {
             }
         }
         let what = [name].into_iter().chain(what.iter().copied());
+        let other_names: Vec<_> = closure
+            .others
+            .iter()
+            .map(|it| {
+                checkout
+                    .workspace
+                    .dependency_name(it)
+                    .with_context(|| format!("Cargo metadata has no package for dependency `{it}`"))
+            })
+            .collect::<Result<_>>()?;
         let profiles = self.profile_parts(
             closure.own.iter().map(String::as_str),
-            closure.others.iter().map(String::as_str),
+            other_names.iter().copied(),
         );
         let others = closure.others.into_iter();
         Ok(self.key(&[
@@ -166,7 +176,7 @@ impl Passes {
         others: impl Iterator<Item = &'a str>,
     ) -> Vec<Vec<u8>> {
         let mut packages: std::collections::BTreeSet<_> = own.collect();
-        packages.extend(others.filter_map(|it| it.split('#').next()));
+        packages.extend(others);
         self.profiles
             .iter()
             .filter(|(name, _)| {

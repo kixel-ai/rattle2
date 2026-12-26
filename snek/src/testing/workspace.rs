@@ -162,6 +162,13 @@ impl Workspace {
         (self.members.get(name)? == id).then_some(name)
     }
 
+    /// The package name in Cargo's formatted dependency ID, such as
+    /// `registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0 ["std"]`.
+    pub fn dependency_name(&self, formatted: &str) -> Option<&str> {
+        let id = formatted.split_once(' ').map_or(formatted, |(id, _)| id);
+        self.names.get(id).map(String::as_str)
+    }
+
     /// What Cargo calls a crate of ours.
     pub fn spec(&self, name: &str) -> Result<&str, Error> {
         let spec = self.specs.get(name).map(String::as_str);

@@ -71,27 +71,26 @@ impl Scratch {
             .read(true)
             .write(true)
             .open(lock_path)?;
-        let same_process = self
+        let mut active = self
             .active
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(name);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let same_process = active.contains(name);
         if same_process {
+            drop(active);
             lock.lock()?;
             Ok(CargoDir {
                 folder,
                 _lock: Some(lock),
             })
         } else if lock.try_lock().is_ok() {
-            self.active
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(name.to_owned());
+            active.insert(name.to_owned());
             Ok(CargoDir {
                 folder,
                 _lock: Some(lock),
             })
         } else {
+            drop(active);
             let folder = tempfile::tempdir_in(&self.folder)?.keep();
             Ok(CargoDir {
                 folder,

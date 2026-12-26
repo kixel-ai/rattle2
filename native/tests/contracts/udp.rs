@@ -483,6 +483,130 @@ fn threads(calls: &mut Calls) {
     }
 }
 
+/// The C as it is, for pointers that no slice has.
+mod c {
+    use super::Entry;
+
+    unsafe extern "C" {
+        pub fn rattle2_udp_send(
+            socket: i32,
+            is_v6: bool,
+            entries: *const Entry,
+            count: usize,
+            bytes: *const u8,
+            length: usize,
+        ) -> i32;
+        pub fn rattle2_udp_receive(
+            socket: i32,
+            entries: *mut Entry,
+            count: usize,
+            bytes: *mut u8,
+            length: usize,
+        ) -> i32;
+        /// What `receive` reads the kernel's control messages with. `rattle_native::udp` leaves it out, as only this calls it.
+        pub fn rattle2_udp_read_control(entry: *mut Entry, message: *mut libc::msghdr);
+    }
+}
+
+/// A control message's level, type and value.
+type Control<'a> = (i32, i32, &'a [u8]);
+
+/// What the C reads from control messages. All bytes that no value has are ones, so one
+/// that is read past its end shows.
+fn read_control(messages: &[Control]) -> (u32, u16) {
+    let mut control = [u64::MAX; 16];
+    let mut used = 0;
+    for &(level, kind, value) in messages {
+        let len = u32::try_from(value.len()).expect("few");
+        // SAFETY: these only add up numbers.
+        let (space, cmsg_len) = unsafe { (libc::CMSG_SPACE(len), libc::CMSG_LEN(len)) };
+        assert!(used + space as usize <= size_of_val(&control));
+        // SAFETY: the header and its value are within the array, and aligned, as each space is a multiple of 8.
+        unsafe {
+            let header = control.as_mut_ptr().byte_add(used).cast::<libc::cmsghdr>();
+            (*header).cmsg_level = level;
+            (*header).cmsg_type = kind;
+            (*header).cmsg_len = cmsg_len as _;
+            libc::CMSG_DATA(header).copy_from_nonoverlapping(value.as_ptr(), value.len());
+        }
+        used += space as usize;
+    }
+    // SAFETY: all of its fields may be zero.
+    let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+    message.msg_control = control.as_mut_ptr().cast();
+    message.msg_controllen = used as _;
+    let mut entry = Entry::default();
+    // SAFETY: both outlive the call, and the control messages are within the array.
+    unsafe { c::rattle2_udp_read_control(&raw mut entry, &raw mut message) };
+    (entry.ecn, entry.segment)
+}
+
+/// Each control message counts only if it has its whole value.
+#[test]
+fn control_messages() {
+    fn tos(value: &[u8]) -> Control<'_> {
+        (libc::IPPROTO_IP, libc::IP_TOS, value)
+    }
+    fn class(value: &[u8]) -> Control<'_> {
+        (libc::IPPROTO_IPV6, libc::IPV6_TCLASS, value)
+    }
+    fn gro(value: &[u8]) -> Control<'_> {
+        (libc::IPPROTO_UDP, libc::UDP_GRO, value)
+    }
+    let (two, size) = (2i32.to_ne_bytes(), 1200i32.to_ne_bytes());
+
+    assert_eq!(read_control(&[]), (0, 0));
+    assert_eq!(read_control(&[tos(&[0xfe])]), (2, 0));
+    assert_eq!(read_control(&[class(&two)]), (2, 0));
+    assert_eq!(read_control(&[gro(&size)]), (0, 1200));
+    assert_eq!(read_control(&[gro(&size), tos(&[1])]), (1, 1200));
+    assert_eq!(read_control(&[class(&two), gro(&size)]), (2, 1200));
+
+    assert_eq!(read_control(&[tos(&[])]), (0, 0));
+    for len in 0..4 {
+        assert_eq!(read_control(&[class(&two[..len])]), (0, 0), "{len}");
+        assert_eq!(read_control(&[gro(&size[..len])]), (0, 0), "{len}");
+        // The next one still counts.
+        let both = [gro(&size[..len]), tos(&[3])];
+        assert_eq!(read_control(&both), (3, 0), "{len}");
+    }
+    // A type means something only at its own level.
+    assert_eq!(
+        read_control(&[(libc::SOL_SOCKET, libc::UDP_GRO, &size)]),
+        (0, 0)
+    );
+}
+
+/// No bytes may be a null pointer in C, and then only an empty datagram fits.
+#[test]
+fn null_is_no_bytes() {
+    use std::ptr::{null, null_mut};
+    let (from, to, port) = pair(false, false);
+    let (sender, receiver) = (from.as_raw_fd(), to.as_raw_fd());
+    let mut entry = row(1, 0, MAPPED, port)[0];
+    let long = Entry { len: 1, ..entry };
+    // SAFETY: each call gets one entry and no bytes, or nothing at all.
+    unsafe {
+        assert_eq!(
+            c::rattle2_udp_send(sender, false, &long, 1, null(), 0),
+            -libc::EINVAL
+        );
+        assert_eq!(c::rattle2_udp_send(sender, false, null(), 0, null(), 0), 0);
+        assert_eq!(
+            c::rattle2_udp_receive(receiver, null_mut(), 0, null_mut(), 0),
+            0
+        );
+        assert_eq!(c::rattle2_udp_send(sender, false, &entry, 1, null(), 0), 1);
+        wait(&to);
+        assert_eq!(
+            c::rattle2_udp_receive(receiver, &mut entry, 1, null_mut(), 0),
+            1
+        );
+    }
+    let sent_from = from.local_addr().expect("it is bound").port();
+    assert_eq!((entry.len, entry.port), (0, sent_from));
+}
+
 #[test]
 fn contracts_hold() {
     let mut calls = Calls::default();

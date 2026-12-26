@@ -69,8 +69,8 @@ impl Locked {
 }
 
 impl Early {
-    /// The packet, to read its frames now. A packet has to have some.
-    pub fn read(&self) -> Result<DataPacket<'_>, TransportError>
+    /// The packet, to read its frames now. A packet has to have some. `multipath` says that both ends allow several paths.
+    pub fn read(&self, multipath: bool) -> Result<DataPacket<'_>, TransportError>
         ensures {
             elim result [
                 Ok it ↦ (it.contents.about ≡ self.now.about) × (it.contents.frames.rest.now ≡ self.now.payload)
@@ -79,7 +79,7 @@ impl Early {
             ]
         }
     {
-        let frames = Frames::new(&self.payload, false)?;
+        let frames = Frames::new(&self.payload, multipath)?;
         Ok(DataPacket { contents: Contents::new(self.about, frames) })
     }
 }

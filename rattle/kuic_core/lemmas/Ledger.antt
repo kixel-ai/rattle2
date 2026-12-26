@@ -1,0 +1,66 @@
+-- When the numbers of paths that were never opened stay unused.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.kuic_core.specs.Ledger use Unopened, is_among, is_spent
+from Rattle.kuic_core.types use ledger-Ledger
+from Rattle.kuic_fields.types use id-PathId
+from Rattle.kuic_keys.specs use Keys, NoneNew, sent as sealed
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from RattleGenerated.Prelude use Bool, List, Some, [], eqb, false, leb, length, max, not, refl, true, ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, set
+from std.Path use subst, sym
+
+pub unopened_new : {O : Type 0} (ledger : ledger-Ledger) (keys : Keys O) → ((space : SpaceId) → sealed keys space ≡ []) → Unopened ledger keys
+unfolding Unopened
+unopened_new ledger keys none path space free = subst (λ all. next all path ≡ 0) (sym (none space)) refl
+
+pub unopened_keys : {O : Type 0} (ledger : ledger-Ledger) (keys keys_ : Keys O) → Unopened ledger keys → NoneNew keys keys_ → Unopened ledger keys_
+unfolding Unopened
+unopened_keys ledger keys keys_ unopened none path space free = omega (unopened path space free, none space path)
+
+pub unopened_ledger : {O : Type 0} (old new : ledger-Ledger) (keys : Keys O) → Unopened old keys → ((path : ℕ) → is_spent old path ≡ true → is_spent new path ≡ true) → Unopened new keys
+unfolding Unopened
+unopened_ledger old new keys unopened more path space free = unopened path space (by (is_spent old path) refl)
+  where
+    by : (was : Bool) → is_spent old path ≡ was → is_spent old path ≡ false
+    by false was = was
+    by true was = absurd (grind only (more path was, free))
+
+pub among_push : (unused : List id-PathId) (it : id-PathId) (path : ℕ) → is_among (unused ++ [ it ]) path ≡ (is_among unused path || eqb it.field-0 path)
+among_push [] it path = grind
+among_push (first ∷ rest) it path = grind only (among_push rest it path)
+
+-- The next number may be used from now on, which changes nothing of what is spent.
+pub raised : (through : ℕ) (unused : List id-PathId) (path : ℕ)
+    → is_spent (record { through = through + 1; unused = unused ++ [ record { field-0 = through + 1 } ] }) path ≡ is_spent (record { through = through; unused = unused }) path
+raised through unused path = grind (among_push unused (record { field-0 = through + 1 }) path)
+
+pub raised_to : (old new : ledger-Ledger) → new.through ≡ old.through + 1 → new.unused ≡ old.unused ++ [ record { field-0 = old.through + 1 } ] → (path : ℕ) → is_spent new path ≡ is_spent old path
+raised_to old new through unused path =
+    let is : new ≡ record { through = old.through + 1; unused = old.unused ++ [ record { field-0 = old.through + 1 } ] } = grind only (through, unused) in
+    subst (λ it. is_spent it path ≡ is_spent old path) (sym is) (raised old.through old.unused path)
+
+-- ---- Walks along a list
+
+-- What holds before `i`, once `i` has it too.
+pub below_set : {A : Type 0} (P : A → Type 0) (all : List A) (i : ℕ) (it : A) → ((j : ℕ) (x : A) → j < i → get_elem? all j ≡ Some x → P x) → P it
+    → (j : ℕ) (x : A) → j < i + 1 → get_elem? (set all i it) j ≡ Some x → P x
+below_set P [] i it before here j x under at = absurd (grind only (at))
+below_set P (first ∷ rest) zero it before here zero x under at = let is : it ≡ x = grind only (at) in subst P is here
+below_set P (first ∷ rest) zero it before here (suc j) x under at = absurd (omega (under))
+below_set P (first ∷ rest) (suc i) it before here zero x under at = before zero x omega at
+below_set P (first ∷ rest) (suc i) it before here (suc j) x under at = below_set P rest i it (λ j x less at. before (suc j) x (omega (less)) at) here j x (omega (under)) at
+
+-- What holds from `i` on, once `i` changed.
+pub above_set : {A : Type 0} (P : A → Type 0) (all : List A) (i : ℕ) (it : A) → ((j : ℕ) (x : A) → i ≤ j → get_elem? all j ≡ Some x → P x)
+    → (j : ℕ) (x : A) → i + 1 ≤ j → get_elem? (set all i it) j ≡ Some x → P x
+above_set P [] i it after j x over at = absurd (grind only (at))
+above_set P (first ∷ rest) zero it after zero x over at = absurd (omega (over))
+above_set P (first ∷ rest) zero it after (suc j) x over at = after (suc j) x omega at
+above_set P (first ∷ rest) (suc i) it after zero x over at = absurd (omega (over))
+above_set P (first ∷ rest) (suc i) it after (suc j) x over at = above_set P rest i it (λ j x less at. after (suc j) x (omega (less)) at) j x (omega (over)) at
+
+pub under_length : {A : Type 0} (all : List A) (i : ℕ) (it : A) → get_elem? all i ≡ Some it → i < length all
+under_length [] i it at = absurd (grind only (at))
+under_length (first ∷ rest) zero it at = omega
+under_length (first ∷ rest) (suc i) it at = omega (under_length rest i it at)

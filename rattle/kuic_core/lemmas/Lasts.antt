@@ -2,7 +2,11 @@
 mod Lasts {𝓁} where
 
 from Prim.Native.Nat use ℕ
-from Rattle.kuic_core.specs.Calls use Lasts
+from Rattle.kuic_core.specs.Books {𝓁} use gone, held
+from Rattle.kuic_core.specs.Calls use Books, Lasts, LastsHere
+from Rattle.kuic_core.specs.Ledger use is_spent
+from Rattle.kuic_core.specs.State {𝓁} use Continues
+from Rattle.kuic_core.types {𝓁} use core-Core
 from Rattle.kuic_life.specs.Lemmas.Life use stays, stays_refl, stays_then
 from Rattle.kuic_life.specs.Life use Stays
 from Rattle.kuic_life.types use life-Life
@@ -10,7 +14,7 @@ from Rattle.kuic_numbers.specs use seen
 from Rattle.kuic_numbers.types use dedup-Dedup as Dedup
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Lemmas.Once {𝓁} use comes_goes, went_remembers
-from Rattle.kuic_packets_in.specs.Once use Remembers, Went
+from Rattle.kuic_packets_in.specs.Once use Remembers, Went, is_gone
 from Rattle.kuic_packets_in.specs.Open {𝓁} use Comes, State
 from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
@@ -23,17 +27,17 @@ from Rattle.kuic_paths.types {𝓁} use path-Path
 from Rattle.kuic_keys.specs use Keys
 from Rattle.kuic_loss.types use timer-Context
 from Rattle.kuic_timing.specs use rank
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, inl, refl, true, ◌≡◌
-from std.Path use ap, sym, ◌∙◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, eqb, false, inl, refl, true, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 known : (n : ℕ) → Option Dedup → Bool
 known n it = elim it [ Some dedup ↦ seen dedup n | None ↦ true ]
 
 -- Whether a number came, by what the space knows of them.
-gone : (it : spaces-Spaces) (space : SpaceId) (n : ℕ)
+gone_known : (it : spaces-Spaces) (space : SpaceId) (n : ℕ)
     → elim (numbers_at it space) [ Some it ↦ seen it.dedup n | None ↦ true ] ≡ known n (came it space)
 unfolding known
-gone it space n = by (numbers_at it space)
+gone_known it space n = by (numbers_at it space)
   where
     by : (numbers : Option numbers-NumberSpace) → elim numbers [ Some it ↦ seen it.dedup n | None ↦ true ]
         ≡ known n (elim numbers [ Some it ↦ Some it.dedup | None ↦ None ])
@@ -42,25 +46,25 @@ gone it space n = by (numbers_at it space)
 
 pub came_remembers : (old new : spaces-Spaces) → ((space : SpaceId) → came new space ≡ came old space) → Remembers old new
 came_remembers old new same space n was =
-    gone new space n ∙ ap (known n) (same space) ∙ sym (gone old space n) ∙ was
+    gone_known new space n ∙ ap (known n) (same space) ∙ sym (gone_known old space n) ∙ was
 
-pub lasts : (old new : life-Life) (before after : spaces-Spaces) → Stays old new → Remembers before after → Lasts old new before after
-unfolding Lasts
-lasts old new before after stays remembers = (stays, remembers)
+pub here : (old new : life-Life) (before after : spaces-Spaces) → Stays old new → Remembers before after → LastsHere old new before after
+unfolding LastsHere
+here old new before after stays remembers = (stays, remembers)
 
-pub lasts_refl : (life : life-Life) (spaces : spaces-Spaces) → Lasts life life spaces spaces
-lasts_refl life spaces = lasts life life spaces spaces (stays_refl life) (λ space n was. was)
+pub here_refl : (life : life-Life) (spaces : spaces-Spaces) → LastsHere life life spaces spaces
+here_refl life spaces = here life life spaces spaces (stays_refl life) (λ space n was. was)
 
-pub lasts_then : (one two three : life-Life) (before mid after : spaces-Spaces) → Lasts one two before mid → Lasts two three mid after → Lasts one three before after
-unfolding Lasts
-lasts_then one two three before mid after (stays, kept) (stays_, kept_) =
+pub here_then : (one two three : life-Life) (before mid after : spaces-Spaces) → LastsHere one two before mid → LastsHere two three mid after → LastsHere one three before after
+unfolding LastsHere
+here_then one two three before mid after (stays, kept) (stays_, kept_) =
     (stays_then one two three stays stays_, λ space n was. kept_ space n (kept space n was))
 
-pub lasts_stays : (old new : life-Life) (spaces : spaces-Spaces) → Stays old new → Lasts old new spaces spaces
-lasts_stays old new spaces stays = lasts old new spaces spaces stays (λ space n was. was)
+pub here_stays : (old new : life-Life) (spaces : spaces-Spaces) → Stays old new → LastsHere old new spaces spaces
+here_stays old new spaces stays = here old new spaces spaces stays (λ space n was. was)
 
-pub lasts_numbers : (old new : life-Life) (before after : spaces-Spaces) → Stays old new → SameNumbers before after → Lasts old new before after
-lasts_numbers old new before after stays same = lasts old new before after stays (came_remembers before after (λ space. same_numbers_came before after space same))
+pub here_numbers : (old new : life-Life) (before after : spaces-Spaces) → Stays old new → SameNumbers before after → LastsHere old new before after
+here_numbers old new before after stays same = here old new before after stays (came_remembers before after (λ space. same_numbers_came before after space same))
 
 -- Wherever the path is by now, no space took a number.
 pub keeps_numbers : (old new : flight-Outstanding) (before after : spaces-Spaces) → Keeps old new before after → SameNumbers before after
@@ -75,16 +79,53 @@ pub stays_before : (old mid new : life-Life) → Stays mid new → rank mid.stat
 stays_before old mid new second phase lost close = stays_then old mid new (stays old mid (omega (phase)) (λ _. (lost, inl close))) second
 
 -- A packet of the peer's came, whatever became of it.
-pub lasts_comes : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) (life life_ : life-Life)
+pub here_comes : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) (life life_ : life-Life)
     (old new : State C O) (sealed : datagram-Sealed) (step : open-Step) → Comes opens reading arrived old new sealed step → Stays life life_
-    → Lasts life life_ old.path.spaces new.path.spaces
-lasts_comes opens reading arrived life life_ old new sealed step comes later =
+    → LastsHere life life_ old.path.spaces new.path.spaces
+here_comes opens reading arrived life life_ old new sealed step comes later =
     let (took, went, _) = comes_goes opens reading arrived old new sealed step comes in
-    lasts life life_ old.path.spaces new.path.spaces later (went_remembers old.path.spaces new.path.spaces took went)
+    here life life_ old.path.spaces new.path.spaces later (went_remembers old.path.spaces new.path.spaces took went)
 
 -- Packets of ours went out.
-pub lasts_moves : {C O : Type 0} (context : timer-Context) (life life_ : life-Life) (old new : path-Path C) (keys keys_ : Keys O)
-    → Moves context (state old keys None) (state new keys_ None) → Stays life life_ → Lasts life life_ old.spaces new.spaces
+pub here_moves : {C O : Type 0} (context : timer-Context) (life life_ : life-Life) (old new : path-Path C) (keys keys_ : Keys O)
+    → Moves context (state old keys None) (state new keys_ None) → Stays life life_ → LastsHere life life_ old.spaces new.spaces
 unfolding Moves
-lasts_moves context life life_ old new keys keys_ moves later =
-    lasts life life_ old.spaces new.spaces later (came_remembers old.spaces new.spaces moves.3)
+here_moves context life life_ old new keys keys_ moves later =
+    here life life_ old.spaces new.spaces later (came_remembers old.spaces new.spaces moves.3)
+
+-- ---- The same of every path
+
+pub lasts_refl : (life : life-Life) (books : Books) → Lasts life life books books
+unfolding Lasts
+lasts_refl life books = (stays_refl life, λ path space n was. was)
+
+pub lasts_then : (one two three : life-Life) (before mid after : Books) → Lasts one two before mid → Lasts two three mid after → Lasts one three before after
+unfolding Lasts
+lasts_then one two three before mid after (stays, kept) (stays_, kept_) =
+    (stays_then one two three stays stays_, λ path space n was. kept_ path space n (kept path space n was))
+
+pub lasts_stays : (old new : life-Life) (books : Books) → Stays old new → Lasts old new books books
+unfolding Lasts
+lasts_stays old new books stays = (stays, λ path space n was. was)
+
+-- The connection closed, and then more happened.
+pub lasts_after : (one two three : life-Life) (before after : Books) → Stays one two → Lasts two three before after → Lasts one three before after
+unfolding Lasts
+lasts_after one two three before after stays (stays_, kept) = (stays_then one two three stays stays_, kept)
+
+-- What lasts on the path in use lasts on all, if they're the same paths.
+pub lasts_here : {C H S O : Type 0} (old new : core-Core C H S O) → LastsHere old.life new.life old.route.path.spaces new.route.path.spaces → new.route.id ≡ old.route.id
+    → new.others ≡ old.others → new.ledger ≡ old.ledger → Continues old new
+unfolding Lasts LastsHere gone
+lasts_here old new (stays, kept) id others ledger = (stays, λ path space n was.
+    subst (λ others. gone new.route others new.ledger path space n ≡ true) (sym others)
+      (subst (λ ledger. gone new.route old.others ledger path space n ≡ true) (sym ledger) (by path space n was)))
+  where
+    by : (path : ℕ) (space : SpaceId) (n : ℕ) → gone old.route old.others old.ledger path space n ≡ true → gone new.route old.others old.ledger path space n ≡ true
+    by path space n was = subst (λ at. cond (eqb at path) (is_gone new.route.path.spaces space n) (held old.others (is_spent old.ledger path) path space n) ≡ true) (sym (ap (λ it. it.field-0) id))
+        (go (eqb old.route.id.field-0 path) was)
+      where
+        go : (is : Bool) → cond is (is_gone old.route.path.spaces space n) (held old.others (is_spent old.ledger path) path space n) ≡ true
+            → cond is (is_gone new.route.path.spaces space n) (held old.others (is_spent old.ledger path) path space n) ≡ true
+        go true was = kept space n was
+        go false was = was

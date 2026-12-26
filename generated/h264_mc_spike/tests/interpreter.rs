@@ -1,7 +1,7 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote, and with the real kodecs-h264,
 //! which `just record h264_mc_spike` wrote.
 
-use h264_mc_spike::{Block, Write, chroma, luma, scalar_chroma, scalar_luma};
+use h264_mc_spike::{Block, Write, chroma, chroma_pair, luma, scalar_chroma, scalar_luma};
 
 /// Rattle's own source, which here calls only the safe functions.
 #[path = "../../../rattle/h264_mc_spike/src/cases.rt"]

@@ -4,8 +4,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_plan.types use steps-LIB_ROOT as LIB, steps-MAIN_ROOT as MAIN
+from Rattle.snek_standing.specs.Comments use code
 from Rattle.snek_standing.specs.Modules use
-    AreFollowed, AreOfProgram, HasBoth, IsOnlyOfProgram, IsStart, Names, Reached, code, find, find_from, first_mark, followed, is_left,
+    AreFollowed, AreOfProgram, HasBoth, IsOnlyOfProgram, IsStart, Names, Reached, find, find_from, first_mark, followed, is_left,
     is_source, lefts, named, mentions, nones, root
 from Rattle.snek_standing.types use Done, Left, Open, Other, modules-Mark as Mark, modules-RT as RT, modules-Read as Read
 from RattleGenerated.Prelude use None, Option, Some

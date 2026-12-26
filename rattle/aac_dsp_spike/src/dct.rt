@@ -1,0 +1,101 @@
+//! The type-IV cosine transform, `scale · Σ from[k] cos(π/n (j + ½)(k + ½))`, by a complex FFT of half as many points. The rest
+//! of this crate folds and unfolds what goes through it.
+
+use crate::fft::{Points, fft16, fft32, fft64, fft512};
+use crate::lanes::{evens, load, odds_reversed, reversed, store, woven};
+use crate::tables::{COS_32, COS_64, COS_128, COS_1024, SIN_32, SIN_64, SIN_128, SIN_1024};
+use std::simd::prelude::*;
+
+/// Takes the even inputs as real parts and the odd ones, from the last back, as imaginary parts, and turns each.
+#[inline]
+fn turn_in(from: &[f32], cos: &[f32], sin: &[f32], scale: f32, re: &mut [f32], im: &mut [f32])
+    requires {
+        (length from.now ≡ 2 * length re.old) × (length cos.now ≡ length re.old) × (length sin.now ≡ length re.old)
+        × (length im.old ≡ length re.old)
+    }
+    ensures { (length re.new ≡ length re.old) × (length im.new ≡ length im.old) }
+{
+    let scale = f32x8::splat(scale);
+    let count = re.len();
+    let mut at = 0;
+    'points: while count - at >= 8 {
+        let even = evens(load(from, 2 * at), load(from, 2 * at + 8)) * scale;
+        let end = 2 * (count - at);
+        let odd = odds_reversed(load(from, end - 16), load(from, end - 8)) * scale;
+        let (cos, sin) = (load(cos, at), load(sin, at));
+        store(re, at, even * cos + odd * sin);
+        store(im, at, odd * cos - even * sin);
+        at += 8;
+    }
+}
+
+/// Turns each point of the transform again, and gives its real part to an even output and its imaginary one to an odd one.
+#[inline]
+fn turn_out(re: &[f32], im: &[f32], cos: &[f32], sin: &[f32], to: &mut [f32])
+    requires {
+        (length to.old ≡ 2 * length re.now) × (length cos.now ≡ length re.now) × (length sin.now ≡ length re.now)
+        × (length im.now ≡ length re.now)
+    }
+    ensures { length to.new ≡ length to.old }
+{
+    let count = re.len();
+    let (mut at, mut end) = (0, count);
+    // A block from the front and one from the back at a time, as each has the other's odd outputs.
+    'points: while end - at >= 16 {
+        end -= 8;
+        let (front_re, front_im) = turned(re, im, cos, sin, at);
+        let (back_re, back_im) = turned(re, im, cos, sin, end);
+        let (low, high) = woven(front_re, reversed(back_im));
+        store(to, 2 * at, low);
+        store(to, 2 * at + 8, high);
+        let (low, high) = woven(back_re, reversed(front_im));
+        store(to, 2 * end, low);
+        store(to, 2 * end + 8, high);
+        at += 8;
+    }
+}
+
+/// The real part, and the imaginary one with its sign changed.
+#[inline(always)]
+fn turned(re: &[f32], im: &[f32], cos: &[f32], sin: &[f32], at: usize) -> (f32x8, f32x8)
+    requires { (at + 8 ≤ length re.now) × (at + 8 ≤ length im.now) × (at + 8 ≤ length cos.now) × (at + 8 ≤ length sin.now) }
+{
+    let (re, im, cos, sin) = (load(re, at), load(im, at), load(cos, at), load(sin, at));
+    (re * cos + im * sin, re * sin - im * cos)
+}
+
+pub fn dct1024(from: &[f32], scale: f32, points: &mut Points<512>, to: &mut [f32])
+    requires { (length from.now ≡ 1024) × (length to.old ≡ 1024) }
+    ensures { length to.new ≡ length to.old }
+{
+    turn_in(from, &COS_1024, &SIN_1024, scale, &mut points.re, &mut points.im);
+    fft512(points);
+    turn_out(&points.next_re, &points.next_im, &COS_1024, &SIN_1024, to);
+}
+
+pub fn dct128(from: &[f32], scale: f32, points: &mut Points<64>, to: &mut [f32])
+    requires { (length from.now ≡ 128) × (length to.old ≡ 128) }
+    ensures { length to.new ≡ length to.old }
+{
+    turn_in(from, &COS_128, &SIN_128, scale, &mut points.re, &mut points.im);
+    fft64(points);
+    turn_out(&points.next_re, &points.next_im, &COS_128, &SIN_128, to);
+}
+
+pub fn dct64(from: &[f32], scale: f32, points: &mut Points<32>, to: &mut [f32])
+    requires { (length from.now ≡ 64) × (length to.old ≡ 64) }
+    ensures { length to.new ≡ length to.old }
+{
+    turn_in(from, &COS_64, &SIN_64, scale, &mut points.re, &mut points.im);
+    fft32(points);
+    turn_out(&points.next_re, &points.next_im, &COS_64, &SIN_64, to);
+}
+
+pub fn dct32(from: &[f32], scale: f32, points: &mut Points<16>, to: &mut [f32])
+    requires { (length from.now ≡ 32) × (length to.old ≡ 32) }
+    ensures { length to.new ≡ length to.old }
+{
+    turn_in(from, &COS_32, &SIN_32, scale, &mut points.re, &mut points.im);
+    fft16(points);
+    turn_out(&points.re, &points.im, &COS_32, &SIN_32, to);
+}

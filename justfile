@@ -138,9 +138,9 @@ js-bench:
     rattle/snek.sh upstream parity/wire
     quest gate mir2js/bench/run.py
 
-# Compare the WebAssembly GC of `mir2wasmgc` with that TypeScript and with the WebAssembly of mir2rs: how large each is, how fast, and what a copy of bytes costs.
-gc-bench:
-    nix shell nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py
+# Compare the WebAssembly GC of `mir2wasmgc` with that TypeScript and with the WebAssembly of mir2rs: how large each is, how fast, and what a copy of bytes costs. With `web`, time MoQ's receive and publish loops through streams and WebCodecs instead.
+gc-bench *web:
+    nix shell nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py {{ web }}
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 [group('core')]
@@ -371,6 +371,17 @@ worker-measure *args:
 [group('parity')]
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Decode conformance streams of AAC, which it downloads, with oxideav-aac's own kernels and with ours in it, and with FFmpeg.
+[group('parity')]
+aac-vectors:
+    rattle/snek.sh upstream parity/aac
+    quest gate parity/aac/vectors.sh
+
+# Weigh and time AAC's kernels as TypeScript and as WebAssembly, in Node and Bun.
+[group('bench')]
+aac-web:
+    nix shell --inputs-from . nixpkgs#binaryen --command quest gate parity/aac/web.py
 
 # Test the translated CABAC engine inside kodecs-h264, also on all of its conformance streams (debug, release or asan).
 [group('parity')]

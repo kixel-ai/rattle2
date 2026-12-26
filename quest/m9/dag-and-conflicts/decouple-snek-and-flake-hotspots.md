@@ -4,7 +4,7 @@
 
 Eliminate the remaining code-level conflict magnets and cross-subsystem rebuild/cache-invalidation cascades in `snek` and Nix: replace fixed-length hardcoded arrays in [`snek/src/testing/targets.rs`](/snek/src/testing/targets.rs) and [`snek/src/testing/workspace.rs`](/snek/src/testing/workspace.rs) (`TOOLS`, `RUN_ON_32_BITS`, `READ_BY_TRANSLATOR`), split [`snek/src/main.rs`](/snek/src/main.rs) into per-command modules, gate `snek`'s four `-O3` codegen backends behind default-on Cargo features so core prover commands build without backend dependencies, narrow [`snek/src/tester/passes.rs`](/snek/src/tester/passes.rs) `DECIDING` so UI/process tweaks stop wiping all ~780 cached passes, and split [`flake.nix`](/flake.nix) into modular `nix/*.nix` files so unrelated shell/formatter edits stop busting [`snek/src/sandbox.rs`](/snek/src/sandbox.rs) and 13 gate tasks.
 
-Non-goals: breaking single-binary external `snek` distribution (owned by [`snek-standalone`](/quest/m9/graduate/snek-standalone.md)), changing `snek status` / `Session::next` scaling (owned by [`snek-scale-status`](/quest/m9/snek-scale-status.md)), or decoupling `rattle/steps.py` (which has near-zero churn and would force a 63-MIR refresh for negligible return).
+Non-goals: breaking single-binary external `snek` distribution (owned by [`snek-standalone`](/quest/m9/graduate/snek-standalone.md)), changing `snek status` / `Session::next` scaling (owned by `snek-scale-status`), splitting `packages.rattle-root` from `rattle-bootstrap-root` (owned by `rattle-root-and-llvm-gate`), or decoupling `rattle/steps.py` (which has near-zero churn and would force a 63-MIR refresh for negligible return).
 
 ## Plan
 
@@ -44,6 +44,5 @@ Implementation:
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - complementary `snek` performance work
 - [Run snek alone in any repository, from Nix or a release](/quest/m9/graduate/snek-standalone.md) - default Cargo features preserve single-binary `snek` packaging
 - [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - complementary `snek test` caching and `mir2rs-rt` extraction

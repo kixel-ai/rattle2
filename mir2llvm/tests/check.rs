@@ -12,7 +12,7 @@ use kit::replay::{self, SUBJECTS, Subject};
 use kit::tools::Runtimes;
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{Binding, Facts, Module, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::pkg::Package;
@@ -353,6 +353,26 @@ fn gate<'t>(replays: &'t [Replay], runtimes: &'t Runtimes) -> Vec<Job<'t>> {
             small(&folder.join("debug"), true, runtimes).map(|_| String::new())
         }),
     }];
+    for variant in [
+        tested(),
+        Variant::new("all", 2, Facts::ALL),
+        Variant::new("all", 3, Facts::ALL),
+    ] {
+        jobs.push(Job {
+            name: format!("stops-{}", variant.name),
+            run: Box::new(move |folder| stops(folder, &variant, runtimes)),
+        });
+    }
+    for level in [0, 3] {
+        jobs.push(Job {
+            name: format!("pointers-O{level}"),
+            run: Box::new(move |folder| pointers(folder, level, runtimes).map(|_| String::new())),
+        });
+    }
+    jobs.push(Job {
+        name: "pshufb".into(),
+        run: Box::new(shuffles),
+    });
     for it in replays {
         jobs.push(job(it, tested()));
         if it.subject.is_optimized {
@@ -601,7 +621,7 @@ fn bound(
     own: &Path,
     options: &Options,
     changes: impl Fn(&mut Foreign),
-) -> Result<(String, Interface, Foreign)> {
+) -> Result<(Module, Interface, Foreign)> {
     let mut foreign = kit::foreign(own)?;
     let Package { program, interface } = proof::package(own)?;
     library::check_axioms(own, &foreign.binding, &interface)?;
@@ -660,7 +680,7 @@ fn header(root: &Path, folder: &Path, changes: impl Fn(&mut Foreign)) -> Result<
     clang.args(["-S", "-emit-llvm", "-O0", "-o", "-", "-isystem"]);
     clang.arg(include.trim()).arg(&source);
     let theirs = cases::signatures(&tools::run(&mut clang)?, |it| names.contains(it));
-    let ours = cases::signatures(&module, |it| names.contains(it));
+    let ours = cases::signatures(&module.text, |it| names.contains(it));
     for it in &names {
         let (Some(own), Some(header)) = (ours.get(*it), theirs.get(*it)) else {
             return Err(format!("{it} isn't declared in both"));
@@ -849,7 +869,7 @@ fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
         has_debug,
         ..Options::default()
     };
-    let exports = ["small::exclusive", "small::steps"].map(String::from);
+    let exports = ["small::exclusive", "small::steps", "small::through"].map(String::from);
     // The table that this function gets last has it written twice, and with debug information its parameters too.
     let steps = Written {
         file: "small.rt".into(),
@@ -876,4 +896,155 @@ fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
     clang.arg(runtimes.get(options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program)).map(|_| ())
+}
+
+/// Runs what `stops.c` has to say about `stops.mir`: what C may not pass ends the process, and an allocation that can't work fails.
+fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let options = &variant.options;
+    let lent = |name: &str, ty: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter it \"{ty}\" \"stops::Lent\"\nresult \"usize\"\n}}\n"
+        )
+    };
+    let shift = |name: &str, amount: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter high \"u32\"\nparameter low \"u32\"\nparameter amount \"{amount}\"\nresult \"u32\"\n}}\n"
+        )
+    };
+    let room = |name: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter heap \"&u8\"\nparameter size \"usize\"\nresult \"bool\"\n}}\n"
+        )
+    };
+    let text = [
+        "public_fn stops::slice {\nparameter it \"&[u32]\"\nresult \"usize\"\n}\n".to_string(),
+        lent("lent", "&Lent"),
+        lent("passed", "Lent"),
+        shift("left", "u64"),
+        shift("right", "i32"),
+        room("has_room"),
+        room("has_zeros"),
+        "public_type stops::Lent {\nfield \"a\" \"u8\" private\n}\n".to_string(),
+    ];
+    let interface = rattle_fixtures::interface("stops", &text.concat())?;
+    let names = [
+        "slice",
+        "lent",
+        "passed",
+        "left",
+        "right",
+        "has_room",
+        "has_zeros",
+    ];
+    let binding = Binding {
+        exports: names
+            .map(|it| (format!("stops::{it}"), it.to_string()))
+            .into(),
+        borrows: ["stops::Lent".to_string()].into(),
+        ..Binding::default()
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    let module = folder.join("module.ll");
+    let text = kit::translate(include_str!("stops.mir"), &request, options)?;
+    std::fs::write(&module, text).map_err(|it| it.to_string())?;
+    let (source, program) = (folder.join("stops.c"), folder.join("stops"));
+    std::fs::write(&source, include_str!("stops.c")).map_err(|it| it.to_string())?;
+    let mut clang = tools::clang(options.target);
+    clang.args(["-std=c23", "-Wall", "-Wextra", "-Werror"]);
+    if options.is_sanitized {
+        clang.arg("-fsanitize=address");
+    }
+    clang
+        .arg(&source)
+        .arg(tools::object(&module, variant.level, options)?);
+    clang.arg(runtimes.get(options.target, options.is_sanitized)?);
+    tools::run(clang.arg("-o").arg(&program))?;
+    tools::run(&mut Command::new(&program))?;
+    let mut cases = vec![("slice", ""), ("lent", ""), ("passed", "")];
+    if options.is_checked {
+        let shifts = ["left", "left-wide", "right", "right-negative"];
+        cases.extend(shifts.map(|it| (it, "a fact doesn't hold")));
+    }
+    for (case, message) in &cases {
+        match tools::run(Command::new(&program).arg(case)) {
+            Ok(_) => return Err(format!("`{case}` goes on")),
+            Err(error) if error.contains("SIGABRT") && error.contains(message) => {}
+            Err(error) => return Err(format!("`{case}` ends in another way: {error}")),
+        }
+    }
+    Ok(format!(" ({} stop)", cases.len()))
+}
+
+/// Compares each atomic on an address with what Rattle's interpreter gave for the same MIR. No source of Rattle makes one, so it was run on
+/// MIR that was put together by hand, once, at the pinned commit.
+fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let options = Options {
+        target: tools::host(),
+        facts: Facts::ALL,
+        ..Options::default()
+    };
+    let names = ["add", "sub", "and", "or", "xor", "nand", "min", "max"];
+    let exports = names.map(|it| format!("pointers::{it}"));
+    let request = Request {
+        exports: &exports,
+        ..Request::default()
+    };
+    let module = folder.join("module.ll");
+    let text = kit::translate(include_str!("pointers.mir"), &request, &options)?;
+    std::fs::write(&module, text).map_err(|it| it.to_string())?;
+    let (source, answers) = (folder.join("pointers.c"), folder.join("pointers.txt"));
+    std::fs::write(&source, include_str!("pointers.c")).map_err(|it| it.to_string())?;
+    std::fs::write(&answers, include_str!("pointers.txt")).map_err(|it| it.to_string())?;
+    let program = folder.join("pointers");
+    let mut clang = tools::clang(options.target);
+    clang
+        .arg(&source)
+        .arg(tools::object(&module, level, &options)?);
+    clang.arg(runtimes.get(options.target, false)?);
+    tools::run(clang.arg("-o").arg(&program))?;
+    tools::run(Command::new(&program).arg(&answers)).map(|_| ())
+}
+
+/// LLVM stops at a `pshufb` for a processor that it takes to have none, so it has to agree with us on who has one.
+fn shuffles(folder: &Path) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 {
+        term t0 = simd [u8; 16] let _2: t0 let _3: t0
+        _2 = load *(_0: t0) _3 = load *(_1: t0) _2 = vector swizzle _2, _3 store *(_0: t0) = _2 return 0:u32 }";
+    let request = Request {
+        exports: &["t::f".to_string()],
+        ..Request::default()
+    };
+    let all = [
+        ("x86-64-v2", ""),
+        ("core2", ""),
+        ("haswell", ""),
+        ("skylake", ""),
+        ("znver4", ""),
+        ("", "+ssse3"),
+        ("x86-64", "+avx2"),
+        ("haswell", "-ssse3,+avx"),
+    ];
+    for (index, (cpu, features)) in all.into_iter().enumerate() {
+        let options = Options {
+            target: Target::LinuxX64,
+            cpu: cpu.into(),
+            features: features.into(),
+            ..Options::default()
+        };
+        let text = kit::translate(mir, &request, &options)?;
+        if !text.contains("@llvm.x86.ssse3.pshuf.b.128(") {
+            return Err(format!("`{cpu}` with `{features}` has no `pshufb`"));
+        }
+        let module = folder.join(format!("module{index}.ll"));
+        std::fs::write(&module, text).map_err(|it| it.to_string())?;
+        tools::object(&module, 3, &options)?;
+    }
+    Ok(" (only compiled)".into())
 }

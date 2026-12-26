@@ -13,7 +13,7 @@ from Rattle.kuic_sent.specs {𝓁} use Drains, SameFlight
 from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use same_drains
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
 from Rattle.kuic_timing.specs use rank
-from RattleGenerated.Prelude use Bool, None, Option, false, inl, inr, leb, refl, true, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, None, Option, false, inl, inr, leb, refl, true, ◌||◌, ◌≡◌, ◌≤◌
 from std.Path use subst, sym, ◌∙◌
 
 mod _ (closed confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding) where
@@ -59,14 +59,29 @@ pub watches_closed : (confirmed : Bool) (deadline : Option clock-Instant) (valid
 unfolding Arms Watches
 watches_closed confirmed deadline validated received total tracked context is_closed is_confirmed none = inl is_closed
 
-pub watches_stays : (old new : life-Life) (confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
-    → Watches (leb 2 (rank old.state.phase)) confirmed deadline validated received total tracked → Stays old new
-    → Watches (leb 2 (rank new.state.phase)) confirmed deadline validated received total tracked
+pub watches_stays : (old new : life-Life) (confirmed left : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
+    → Watches (leb 2 (rank old.state.phase) || left) confirmed deadline validated received total tracked → Stays old new
+    → Watches (leb 2 (rank new.state.phase) || left) confirmed deadline validated received total tracked
 unfolding Stays
-watches_stays old new confirmed deadline validated received total tracked watches (later, _) = by (leb 2 (rank new.state.phase)) refl
+watches_stays old new confirmed left deadline validated received total tracked watches (later, _) = by (leb 2 (rank new.state.phase)) refl
   where
-    by : (closed : Bool) → leb 2 (rank new.state.phase) ≡ closed → Watches closed confirmed deadline validated received total tracked
+    by : (closed : Bool) → leb 2 (rank new.state.phase) ≡ closed → Watches (closed || left) confirmed deadline validated received total tracked
     by true is = watches_closed confirmed deadline validated received total tracked
     by false is =
       let before : leb 2 (rank old.state.phase) ≡ false = grind only (is, later) in
-      subst (λ closed. Watches closed confirmed deadline validated received total tracked) before watches
+      subst (λ closed. Watches (closed || left) confirmed deadline validated received total tracked) before watches
+
+-- Nor does an abandoned path.
+pub watches_left : (closed confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
+    → Watches (closed || true) confirmed deadline validated received total tracked
+watches_left true = watches_closed
+watches_left false = watches_closed
+
+-- What stays right by any context does so by the one of now.
+pub watches_by : (closed confirmed : Bool) (old new : Option clock-Instant) (validated validated_ : Bool) (received received_ total total_ : ℕ) (tracked tracked_ : flight-Outstanding)
+    → Watches closed confirmed old validated received total tracked
+    → ((context : timer-Context) → Arms context old validated received total tracked → Arms context new validated_ received_ total_ tracked_)
+    → Watches closed confirmed new validated_ received_ total_ tracked_
+unfolding Watches
+watches_by closed confirmed old new validated validated_ received received_ total total_ tracked tracked_ watches armed context is_closed is_confirmed =
+    armed context (watches context is_closed is_confirmed)

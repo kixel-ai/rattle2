@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Transmit
+
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_packets_out.specs.Lemmas.Gate use
     spends, spends_between, spends_covered, spends_first, spends_keep_alive, spends_last, spends_none, spends_then

@@ -5,7 +5,7 @@ from Rattle.kuic_fields.types use id-PathId, stream-Side
 from Rattle.kuic_keys.specs use Keys, sent
 from Rattle.kuic_life.specs use Stays
 from Rattle.kuic_life.types use life-Life
-from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_loss.types use timer-Context, timer-Role
 from Rattle.kuic_packet.specs.Nonces use next
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs use Remembers
@@ -13,18 +13,33 @@ from Rattle.kuic_spaces.specs use next_of
 from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use rank
 from Rattle.kuic_timing.types use state-Phase
-from RattleGenerated.Prelude use Bool, leb, ◌≤◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, leb, true, ⊤, ◌||◌, ◌≡◌, ◌≤◌
 
-abbrev pub context : (now : clock-Instant) → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → timer-Context
-context now path side phase confirmed highest =
-    record { now = now; path = path; side = side; closed = leb 2 (rank phase); confirmed = confirmed; highest = highest }
+-- `left` says that the path is abandoned, on which nothing is sent any more than on a closed connection.
+abbrev pub context : (now : clock-Instant) → (path : id-PathId) (left : Bool) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (role : timer-Role) → timer-Context
+context now path left side phase confirmed highest role =
+    record { now = now; path = path; side = side; closed = leb 2 (rank phase) || left; confirmed = confirmed; highest = highest; role = role }
 
 -- No key sealed a number that the path is still to send.
 unfoldable pub Fresh : {O : Type 0} → (path : ℕ) → Keys O → spaces-Spaces → Type 0
 Fresh path keys spaces = (space : SpaceId) → next (sent keys space) path ≤ next_of spaces space
 
--- What lasts:
+-- Whoever waits until `a` is there by `b`.
+abbrev pub Until : (a b : Option clock-Instant) → Type 0
+Until a None = ⊤
+Until None (Some b) = ⊥
+Until (Some a) (Some b) = a.nanos ≤ b.nanos
+
+-- Which numbers of each path can't be taken any more.
+abbrev pub Books : Type 0
+Books = (path : ℕ) → SpaceId → (n : ℕ) → Bool
+
+-- What lasts on the path in use:
 -- 1. A connection that is closed stays so, for the same reason.
 -- 2. A number of the peer's that came isn't taken again.
-unfoldable pub Lasts : (old new : life-Life) (before after : spaces-Spaces) → Type 0
-Lasts old new before after = Stays old new × Remembers before after
+unfoldable pub LastsHere : (old new : life-Life) (before after : spaces-Spaces) → Type 0
+LastsHere old new before after = Stays old new × Remembers before after
+
+-- The same of every path that there was, is or will be.
+unfoldable pub Lasts : (old new : life-Life) (before after : Books) → Type 0
+Lasts old new before after = Stays old new × ((path : ℕ) (space : SpaceId) (n : ℕ) → before path space n ≡ true → after path space n ≡ true)

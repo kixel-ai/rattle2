@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.h264_mc_spike.crate.given as given
-from Rattle.h264_mc_spike.specs use Fits, along, averages, eighth, filled, lanes, mean, painted, quarter
+from Rattle.h264_mc_spike.specs use Fits, along, averages, column, eighth, filled, lanes, mean, painted, plane, quarter
 from native.List use get_or, length
 from std.Bool use Bool
 from std.List use List
@@ -56,6 +56,29 @@ abbrev pub chroma-whole {𝓁} : (g : _) → given.chroma-whole-given {𝓁, _} 
 chroma-whole g = record {
   rows = λ now. Rows g.W 1 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
     × Paints now.average (λ at. get_or now.src.now at 0) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub chroma-one_axis {𝓁} : (g : _) → given.chroma-one_axis-given {𝓁, _} g
+chroma-one_axis g = record {
+  rows = λ now. Rows g.W 1 now.cb_dst.old now.args.cb_dst.old now.cb.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Rows g.W 1 now.cr_dst.old now.args.cr_dst.old now.cr.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Paints now.average (along now.part now.next now.cb.now) g.W now.dst_stride now.src_stride now.cb_dst.old now.to now.from now.left now.args.cb_dst.old now.at now.height
+    × Paints now.average (along now.part now.next now.cr.now) g.W now.dst_stride now.src_stride now.cr_dst.old now.to now.from now.left now.args.cr_dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+-- Both planes' samples from there on, side by side.
+abbrev pub Beside : (count width : ℕ) (both : List ℕ) (cb cr : List ℕ) (at : ℕ) → Type 0
+Beside count width both cb cr at = both ≡ lanes count (λ i. get_or (plane width cb cr i) (at + column width i) 0)
+
+abbrev pub chroma-across_and_down {𝓁} : (g : _) → given.chroma-across_and_down-given {𝓁, _} g
+chroma-across_and_down g = record {
+  rows = λ now. Rows g.W 1 now.cb_dst.old now.args.cb_dst.old now.cb.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Rows g.W 1 now.cr_dst.old now.args.cr_dst.old now.cr.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Beside g.D g.W now.near now.cb.now now.cr.now now.from × Beside g.D g.W now.far now.cb.now now.cr.now (now.from + 1)
+    × Paints now.average (eighth now.across now.down now.cb.now now.src_stride) g.W now.dst_stride now.src_stride now.cb_dst.old now.to now.from now.left now.args.cb_dst.old now.at now.height
+    × Paints now.average (eighth now.across now.down now.cr.now now.src_stride) g.W now.dst_stride now.src_stride now.cr_dst.old now.to now.from now.left now.args.cr_dst.old now.at now.height;
   rows-measure = λ now. now.left;
 }
 

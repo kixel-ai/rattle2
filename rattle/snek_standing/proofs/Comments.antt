@@ -1,0 +1,94 @@
+-- The goals of `src/comments.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Comments ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.snek_ledger.specs.Commands use Text
+use Rattle.snek_standing.crate.needs as needs
+from Rattle.snek_standing.specs.Comments use begins, code_from, depth, has, hashes, in_block, is_comment, next
+from Rattle.snek_standing.types use
+    Block, Escaped, Line, Opening, Plain, Quoted, Raw, Second, comments-HASH as HASH, comments-Place as Place
+from RattleGenerated.Prelude use Some
+from native.Bool use eqb
+from native.List use drop, drop_of_length-le, get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- has
+
+has_there : (text : Text) (at byte one : ℕ) → get_elem? text at ≡ Some one → has text at byte ≡ eqb one byte
+has_there [] _ _ _ never = absurd (grind_qf only never)
+has_there (first ∷ _) zero byte one is = let same : first ≡ one = grind_qf only is in ap (λ it. eqb it byte) same
+has_there (_ ∷ rest) (suc at) byte one is = has_there rest at byte one is
+
+has_none : (text : Text) (at byte : ℕ) → length text ≤ at → has text at byte ≡ false
+has_none [] _ _ _ = refl
+has_none (_ ∷ _) zero _ never = absurd (omega only never)
+has_none (_ ∷ rest) (suc at) byte long = has_none rest at byte (omega only long)
+
+pub comments-has-returns {𝓁} : needs.comments-has-returns-goal {𝓁}
+comments-has-returns known =
+    let text = known.args.text.now in let at = known.args.at in let byte = known.args.byte in
+    elim known.if-at-len.branch [
+      | inl way ↦ way.value-is ∙ sym (has_there text at byte way.element-text.value way.element-text.is)
+      | inr way ↦ way.value-is ∙ sym (has_none text at byte omega)
+    ]
+
+-- ---- hashes
+
+pub comments-hashes-hashes-preserved {𝓁} : needs.comments-hashes-hashes-preserved-goal {𝓁}
+comments-hashes-hashes-preserved known =
+    let text = known.args.text.now in let i = known.hashes.i in let rest = drop (i + 1) text in
+    let one = known.element-text.value in
+    let is : eqb one HASH ≡ true = grind only known.if-text-eq35.is in
+    let more : hashes (drop i text) ≡ suc (hashes rest) =
+      ap hashes (drop_next text i known.element-text.is) ∙ ap (λ it. cond it (suc (hashes rest)) 0) is in
+    rw known.i.is (omega (known.hashes.invariant.0, more), omega)
+
+pub comments-hashes-returns {𝓁} : needs.comments-hashes-returns-goal {𝓁}
+comments-hashes-returns known =
+    let text = known.args.text.now in let i = known.hashes.i in
+    let none : hashes (drop i text) ≡ 0 = elim known.not-then-i-len.branch [
+      | inl way ↦ ap hashes (drop_of_length-le text {i = i} omega)
+      | inr way ↦
+        let one = way.element-text.value in
+        let isnt : eqb one HASH ≡ false = grind only way.if-text-eq35.is in
+        ap hashes (drop_next text i way.element-text.is) ∙ ap (λ it. cond it (suc (hashes (drop (i + 1) text))) 0) isnt
+    ] in
+    omega (known.hashes.invariant.0, none)
+
+-- ---- code
+
+-- Each byte opens one more comment at most.
+one_deeper : (place : Place) (first : ℕ) (rest : Text) → depth (next place first rest) ≤ depth place + 1
+one_deeper Plain first rest = grind_qf
+one_deeper Line first _ = grind_qf
+one_deeper (Second it) _ _ = grind_qf
+one_deeper (Block it) first rest = grind_qf
+one_deeper (Quoted quote) first _ = grind_qf
+one_deeper (Escaped _) _ _ = omega
+one_deeper (Opening _) first _ = grind_qf
+one_deeper (Raw count) first rest = grind_qf
+
+pub comments-code-bytes-preserved {𝓁} : needs.comments-code-bytes-preserved-goal {𝓁}
+comments-code-bytes-preserved known =
+    let text = known.args.text.now in let i = known.bytes.i in let one = known.element-text.value in let rest = drop (i + 1) text in
+    let was = known.bytes.place in let now = known.next-place.result in
+    let is : next was one rest ≡ now = ap (next was one) (sym known.index.ensures.value) ∙ sym known.next-place.ensures.value in
+    let hidden : known.is_comment.result ≡ is_comment now = known.is_comment.ensures.value in
+    let out : known.if-not-is_comment.out ≡ known.bytes.out ++ cond (is_comment now) [] [ one ] = elim known.if-not-is_comment.branch [
+      | inl way ↦
+        way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is ∙ hidden)
+      | inr way ↦
+        way.out-is ∙ sym (append-nil known.bytes.out)
+          ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is ∙ hidden)
+    ] in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (λ it. known.bytes.out ++ code_from was it) (drop_next text i known.element-text.is)
+        ∙ ap (λ it. known.bytes.out ++ (cond (is_comment it) [] [ one ] ++ code_from it rest)) is
+        ∙ sym (append_assoc known.bytes.out (cond (is_comment now) [] [ one ]) (code_from now rest)) ∙ ap (λ it. it ++ code_from now rest) (sym out),
+        omega,
+        omega (one_deeper was one rest, ap depth is, known.bytes.invariant.2))

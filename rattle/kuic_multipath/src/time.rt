@@ -1,0 +1,170 @@
+//! What comes due on the paths.
+
+use kongest::Controller;
+use kio::clock::Instant;
+use kuic_core::Core;
+use kuic_frame::{Code, TransportError};
+use kuic_keys::OpenKey;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_route::moves::{Controllers, patience};
+use kuic_route::{Closing, Idle, Reason, Silence};
+use kuic_timing::{PathTimer, earlier};
+
+use crate::carry::check_frequency;
+use crate::many::{Env, Many, all};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+fn is_due(at: Option<Instant>, now: Instant) -> bool {
+    match at {
+        Some(at) => at.to_nanos() <= now.to_nanos(),
+        None => false,
+    }
+}
+
+impl Many {
+    /// Does all that is due on each path, the lowest first. If the connection has to end, this says why.
+    pub fn on_timeout<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        'paths: for path in all(core) {
+            let is_due = match core.path(path) {
+                Some(it) => is_due(earlier(it.path.next_timeout(), it.next_timeout()), env.now),
+                None => false,
+            };
+            if is_due && self.go(core, path) {
+                if let Err(error) = self.timers(core, env) {
+                    self.home(core);
+                    return Err(error);
+                }
+                self.stage(core, env);
+            }
+        }
+        self.home(core);
+        Ok(())
+    }
+
+    /// The timers of the path in use that any path has.
+    fn timers<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.on_loss_timer(core, env);
+        self.on_validation_timer(core, env)?;
+        core.on_timeout(PathTimer::KeepAlive, env.now, &mut env.shared, &mut env.around);
+        core.on_timeout(PathTimer::MaxAckDelay, env.now, &mut env.shared, &mut env.around);
+        Ok(())
+    }
+
+    fn on_loss_timer<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let fired = core.on_timeout(PathTimer::LossDetection, env.now, &mut env.shared, &mut env.around);
+        if !fired.is_due {
+            return;
+        }
+        if fired.shrank {
+            self.shrink(core, env);
+        }
+        self.requeue_lost(core);
+        if fired.silent {
+            self.on_silent(core, env);
+            // Whether another could take over decides from when the next one counts.
+            core.arm(env.now, env.shared.frequency);
+        }
+        check_frequency(core, env);
+    }
+
+    fn on_validation_timer<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let fired = core.on_timeout(PathTimer::PathValidation, env.now, &mut env.shared, &mut env.around);
+        if fired.shrank {
+            self.shrink(core, env);
+        }
+        match fired.validation {
+            Some(Silence::Small) => self.on_validated(core, env),
+            Some(Silence::Back) => {
+                self.requeue_lost(core);
+                self.report(core);
+                self.on_path_up(core, env);
+            }
+            Some(Silence::Failed) => self.on_failed(core, env)?,
+            Some(Silence::Stays) | None => {}
+        }
+        Ok(())
+    }
+
+    /// The address of the path in use is the peer's, and carries what it has to.
+    pub(crate) fn on_validated<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.report_address(core, env);
+        self.report(core);
+        self.on_path_up(core, env);
+    }
+
+    /// The address of the path in use never answered. It's asked on while no other path was heard for as long, as an abandon would not get
+    /// through either.
+    fn on_failed<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if !core.has_other() {
+            return Err(TransportError::new(Code::NO_VIABLE_PATH, "no path validated"));
+        }
+        let window = patience(&core.route().path, env.shared.frequency.max_ack_delay_for_pto());
+        if core.can_leave(Some(env.now.saturating_sub(window))) {
+            self.abandon(core, env, Reason::ValidationFailed, Code::PATH_UNSTABLE_OR_POOR);
+            return Ok(());
+        }
+        core.ask_again(env.now, env.shared.frequency);
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            if path.0 != at.0 && self.go(core, path) && core.sends() {
+                core.ping();
+            }
+        }
+        self.go(core, at);
+        env.wake();
+        Ok(())
+    }
+
+    /// The pacer, the idle timeout and the end of the path in use.
+    fn stage<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let now = env.now;
+        let validation = core.route().path.timers.get(PathTimer::PathValidation);
+        let abandoned = core.route().abandoned;
+        let Some(more) = core.more_mut() else { return };
+        if is_due(more.pacing, now) {
+            more.pacing = None;
+        }
+        let is_idle = match more.idle {
+            Idle::At(at) => abandoned.is_none() && is_due(Some(at), now),
+            _ => false,
+        };
+        if is_idle {
+            // An address that nothing is known of may have longer to answer.
+            if let Some(at) = validation && at.to_nanos() > now.to_nanos() {
+                more.idle = Idle::At(at);
+                return;
+            }
+            more.idle = Idle::Expired;
+            self.on_idle(core, env);
+            return;
+        }
+        if let Some((_, Closing::Draining(at))) = abandoned && is_due(Some(at), now) {
+            let path = core.route().id;
+            self.discard(core, env, path);
+        }
+    }
+}

@@ -1,10 +1,13 @@
 //! Checks what `mir2llvm` writes for the crates of `coverage.toml`, which has to list each function that isn't validated:
-//! `nix develop .#tv --command cargo run -p mir2llvm-tv -- [--report FILE] [CRATE]...`
+//! `nix develop .#tv --command cargo run -p mir2llvm-tv -- [--report FILE] [--dump-smt FOLDER] [CRATE]...`
+//!
+//! `--report` writes a line for each function that is fine, and one for each thing that is wrong with another: what it is, the crate,
+//! LLVM's name, MIR's path, why, where, and its file in the folder of `--dump-smt`, with tabs between them. `--dump-smt` writes each
+//! goal that isn't proved to a file of its own for `z3` or `bitwuzla`.
 
 use mir2llvm_tv::subject::Subject;
 use mir2llvm_tv::verdict::{self, Kind, Verdict};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -67,7 +70,7 @@ fn entries(root: &Path) -> Result<Vec<Entry>> {
 }
 
 /// Whether all that isn't validated is on the list, and nothing else is.
-fn compare(entry: &Entry, verdicts: &[Verdict]) -> bool {
+fn compare(entry: &Entry, verdicts: &[Verdict], has_files: bool) -> bool {
     let mut is_fine = true;
     let mut found = BTreeSet::new();
     let mut counts: BTreeMap<Kind, usize> = BTreeMap::new();
@@ -79,7 +82,16 @@ fn compare(entry: &Entry, verdicts: &[Verdict]) -> bool {
         let key = (it.kind, it.path.clone());
         if !entry.others.contains(&key) {
             is_fine = false;
-            println!("  {:?}: {} {}: {}", it.kind, it.name, it.path, it.why);
+            println!("  {:?}: {} {}", it.kind, it.name, it.path);
+            for it in &it.findings {
+                println!("    {:?}: {}", it.kind, it.why);
+                if let Some(place) = &it.place {
+                    println!("      at {place}");
+                }
+                if let Some(goal) = it.goal.as_ref().filter(|_| has_files) {
+                    println!("      in {}", goal.file());
+                }
+            }
         }
         found.insert(key);
     }
@@ -95,11 +107,42 @@ fn compare(entry: &Entry, verdicts: &[Verdict]) -> bool {
     is_fine
 }
 
+/// The lines of the report for a function.
+fn rows(entry: &Entry, verdict: &Verdict, has_files: bool) -> String {
+    let row = |kind: Kind, why: &str, place: &str, file: &str| {
+        let kind = format!("{kind:?}").to_lowercase();
+        // A solver's own words may have several lines.
+        let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (name, path) = (&verdict.name, &verdict.path);
+        format!(
+            "{kind}\t{}\t{name}\t{path}\t{why}\t{place}\t{file}\n",
+            entry.path
+        )
+    };
+    if verdict.findings.is_empty() {
+        return row(verdict.kind, "", "", "");
+    }
+    let rows = verdict.findings.iter().map(|it| {
+        let place = it
+            .place
+            .as_ref()
+            .map_or_else(String::new, |it| it.to_string());
+        let goal = it.goal.as_ref().filter(|_| has_files);
+        row(
+            it.kind,
+            &it.why,
+            &place,
+            &goal.map_or_else(String::new, |it| it.file()),
+        )
+    });
+    rows.collect()
+}
+
 fn run() -> Result<bool> {
     let root = std::env::current_dir().map_err(|it| it.to_string())?;
     let root = root.ancestors().find(|it| it.join(COVERAGE).exists());
     let root = root.ok_or_else(|| format!("no folder above this has {COVERAGE}"))?;
-    let (mut report, mut wanted) = (None, BTreeSet::new());
+    let (mut report, mut folder, mut wanted) = (None, None, BTreeSet::new());
     let mut arguments = std::env::args().skip(1);
     while let Some(it) = arguments.next() {
         match it.as_str() {
@@ -107,6 +150,17 @@ fn run() -> Result<bool> {
                 report = Some(PathBuf::from(
                     arguments.next().ok_or("--report needs a file")?,
                 ));
+            }
+            "--dump-smt" => {
+                let it = arguments.next().ok_or("--dump-smt needs a folder")?;
+                let it = PathBuf::from(it);
+                // Files of an earlier run would look like this one's.
+                if std::fs::read_dir(&it).is_ok_and(|mut it| it.next().is_some()) {
+                    return Err(format!(
+                        "--dump-smt needs a new or an empty folder, not {it:?}"
+                    ));
+                }
+                folder = Some(it);
             }
             _ => _ = wanted.insert(it),
         }
@@ -143,15 +197,12 @@ fn run() -> Result<bool> {
     let mut is_fine = true;
     let mut text = String::new();
     for (entry, own) in entries.iter().zip(&verdicts) {
-        is_fine &= compare(entry, own);
-        for it in own {
-            let kind = format!("{:?}", it.kind).to_lowercase();
-            let _ = writeln!(
-                text,
-                "{kind}\t{}\t{}\t{}\t{}",
-                entry.path, it.name, it.path, it.why
-            );
-        }
+        is_fine &= compare(entry, own, folder.is_some());
+        text.extend(own.iter().map(|it| rows(entry, it, folder.is_some())));
+    }
+    if let Some(folder) = folder {
+        let count = verdict::dump(&folder, &verdicts)?;
+        println!("{count} goals that aren't proved, in {}", folder.display());
     }
     println!(
         "{} goals, {} of them different, in {walked:.1?} and {:.1?} for the solvers",

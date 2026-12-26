@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, length, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+use Rattle.aac_dsp_spike.crate.given as given
+
+abbrev pub fft-first {𝓁} : given.fft-first-given {𝓁, _}
+fft-first = record {
+  points = λ now. now.at ≤ now.quarter;
+  points-measure = λ now. now.quarter - now.at;
+}
+
+abbrev pub fft-pass {𝓁} : (g : _) → given.fft-pass-given {𝓁, _} g
+fft-pass g = record {
+  turns = λ now. now.from ≤ now.quarter;
+  points = λ now. now.at ≤ now.span;
+  points-measure = λ now. now.span - now.at;
+}
+
+abbrev pub fft-last {𝓁} : given.fft-last-given {𝓁, _}
+fft-last = record {
+  points = λ now. now.at ≤ now.half;
+  points-measure = λ now. now.half - now.at;
+}
+
+abbrev pub dct-turn_in {𝓁} : given.dct-turn_in-given {𝓁, _}
+dct-turn_in = record {
+  points = λ now. now.at ≤ now.count;
+  points-measure = λ now. now.count - now.at;
+}
+
+abbrev pub dct-turn_out {𝓁} : given.dct-turn_out-given {𝓁, _}
+dct-turn_out = record {
+  points = λ now. (now.at ≤ now.end) × (now.end ≤ now.count);
+  points-measure = λ now. now.end - now.at;
+}
+
+abbrev pub planes-interleave {𝓁} : given.planes-interleave-given {𝓁, _}
+planes-interleave = record {
+  samples = λ now. now.at ≤ 1024 × (now.at % 8 ≡ 0);
+  samples-measure = λ now. 1024 - now.at;
+}
+
+abbrev pub filterbank-rise {𝓁} : given.filterbank-rise-given {𝓁, _}
+filterbank-rise = record {
+  samples = λ now. (now.near ≤ now.far) × (now.far ≤ length now.window.now) × (now.near + now.far ≡ length now.window.now);
+  samples-measure = λ now. now.far - now.near;
+}
+
+abbrev pub filterbank-fold_rise {𝓁} : given.filterbank-fold_rise-given {𝓁, _}
+filterbank-fold_rise = record {
+  samples = λ now. (now.near ≤ now.far) × (now.far ≤ length now.window.now) × (now.near + now.far ≡ length now.window.now);
+  samples-measure = λ now. now.far - now.near;
+}
+
+abbrev pub filterbank-fall {𝓁} : given.filterbank-fall-given {𝓁, _}
+filterbank-fall = record {
+  samples = λ now. now.near ≤ now.half;
+  samples-measure = λ now. now.half - now.near;
+}
+
+abbrev pub filterbank-fold_fall {𝓁} : given.filterbank-fold_fall-given {𝓁, _}
+filterbank-fold_fall = record {
+  samples = λ now. now.near ≤ now.half;
+  samples-measure = λ now. now.half - now.near;
+}
+
+abbrev pub filterbank-synthesize {𝓁} : given.filterbank-synthesize-given {𝓁, _}
+filterbank-synthesize = record {
+  flat = λ now. (576 ≤ now.at) × (now.at ≤ 1024) × (now.at % 8 ≡ 0);
+  flat-measure = λ now. 1024 - now.at;
+  flat_end = λ now. now.at ≤ 448 × (now.at % 8 ≡ 0);
+  flat_end-measure = λ now. 448 - now.at;
+}
+
+abbrev pub filterbank-synthesize_short {𝓁} : given.filterbank-synthesize_short-given {𝓁, _}
+filterbank-synthesize_short = record {
+  windows = λ now. now.at ≤ 1024 × (now.at % 128 ≡ 0);
+  windows-measure = λ now. 1024 - now.at;
+  samples = λ now. now.at ≤ 576 × (now.at % 8 ≡ 0);
+  samples-measure = λ now. 576 - now.at;
+}
+
+abbrev pub filterbank-analyze {𝓁} : given.filterbank-analyze-given {𝓁, _}
+filterbank-analyze = record {
+  flat = λ now. (576 ≤ now.at) × (now.at ≤ 1024) × (now.at % 8 ≡ 0);
+  flat-measure = λ now. 1024 - now.at;
+  flat_end = λ now. now.at ≤ 448 × (now.at % 8 ≡ 0);
+  flat_end-measure = λ now. 448 - now.at;
+}
+
+abbrev pub filterbank-analyze_short {𝓁} : given.filterbank-analyze_short-given {𝓁, _}
+filterbank-analyze_short = record {
+  windows = λ now. now.at ≤ 1024 × (now.at % 128 ≡ 0);
+  windows-measure = λ now. 1024 - now.at;
+  samples = λ now. now.at ≤ 576 × (now.at % 8 ≡ 0);
+  samples-measure = λ now. 576 - now.at;
+}
+
+abbrev pub qmf-copy {𝓁} : given.qmf-copy-given {𝓁, _}
+qmf-copy = record {
+  samples = λ now. now.done ≤ now.count;
+  samples-measure = λ now. now.count - now.done;
+}
+
+abbrev pub qmf-split {𝓁} : given.qmf-split-given {𝓁, _}
+qmf-split = record {
+  slots = λ now. now.slot ≤ now.count × (now.slot % 32 ≡ 0);
+  slots-measure = λ now. now.count - now.slot;
+  taps = λ now. now.at ≤ 32 × (now.at % 8 ≡ 0);
+  taps-measure = λ now. 32 - now.at;
+  bands = λ now. now.at ≤ 32 × (now.at % 8 ≡ 0);
+  bands-measure = λ now. 32 - now.at;
+}
+
+abbrev pub qmf-join {𝓁} : given.qmf-join-given {𝓁, _}
+qmf-join = record {
+  slots = λ now. now.slot ≤ now.count × (now.slot % 64 ≡ 0);
+  slots-measure = λ now. now.count - now.slot;
+  bands = λ now. now.at ≤ 64 × (now.at % 8 ≡ 0);
+  bands-measure = λ now. 64 - now.at;
+  halves = λ now. now.at ≤ 64 × (now.at % 8 ≡ 0);
+  halves-measure = λ now. 64 - now.at;
+  taps = λ now. now.at ≤ 64 × (now.at % 8 ≡ 0);
+  taps-measure = λ now. 64 - now.at;
+}

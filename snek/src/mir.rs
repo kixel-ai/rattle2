@@ -433,8 +433,7 @@ impl Releases<'_> {
             let work = tempfile::tempdir()?;
             let path = work.path().join(&key);
             prepare(digest, &path)?;
-            http::put(&key, &path)?;
-            Ok(true)
+            http::put(&key, &path)
         })
     }
 

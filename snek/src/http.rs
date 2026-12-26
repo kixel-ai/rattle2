@@ -75,7 +75,8 @@ pub fn get(url: &str, to: &Path) -> Result<()> {
 }
 
 /// Sign only against the endpoint from the environment, never a URL supplied by a checkout or a redirect.
-pub fn put(key: &str, file: &Path) -> Result<()> {
+/// Returns whether this write created the key.
+pub fn put(key: &str, file: &Path) -> Result<bool> {
     let required = |name: &str| {
         std::env::var(name)
             .ok()
@@ -133,6 +134,10 @@ pub fn put(key: &str, file: &Path) -> Result<()> {
     );
     sent?;
     let status = std::str::from_utf8(&done.stdout)?.parse::<u16>()?;
-    ensure!(status == 200, "PUT {key} returned HTTP {status}");
-    Ok(())
+    match status {
+        200 => Ok(true),
+        // The create-only condition found an existing object, even though the public HEAD saw a miss.
+        412 => Ok(false),
+        _ => bail!("PUT {key} returned HTTP {status}"),
+    }
 }

@@ -1,5 +1,6 @@
 """Public reads, GitHub migration and a create-only S3 endpoint, all on loopback."""
 
+from compression.zstd import compress as packed
 import hashlib
 import hmac
 import io
@@ -16,10 +17,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def packed(data):
-    return subprocess.run(["zstd", "-q", "-c"], input=data, stdout=subprocess.PIPE, check=True).stdout
 
 
 def check_signature(request, body):
@@ -53,9 +50,11 @@ class Stub(BaseHTTPRequestHandler):
             check_signature(self, data)
             assert self.path.startswith("/bucket/")
             target = self.path.replace("/bucket/", "/public/")
-            assert target not in objects
-            objects[target] = data
-            code = 200
+            if target in objects:
+                code = 412
+            else:
+                objects[target] = data
+                code = 200
         else:
             assert "Authorization" not in self.headers
             if parallel and self.command == "GET" and self.path.endswith(".rpkg.zst"):
@@ -182,4 +181,12 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     calls.clear()
     run("upload", "--backfill")
     assert sorted(calls) == [("HEAD", path) for path in sorted(expected)]
+    # The public edge can still miss an object created by another publisher.
+    errors["/public/" + key] = 404
+    errors[stdlib] = 404
+    calls.clear()
+    run("upload", "--backfill", write=True)
+    assert sorted(path for method, path in calls if method == "PUT") == [
+        "/bucket/" + key, "/bucket/" + Path(stdlib).name]
+    assert all(objects[path] == data for path, data in expected.items())
     server.shutdown()

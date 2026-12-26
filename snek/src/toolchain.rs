@@ -115,8 +115,9 @@ pub fn backfill(pins: &Pins) -> Result<()> {
         let path = work.path().join(&key);
         http::get(&github(pins), &path)?;
         verify(&path, pins)?;
-        http::put(&key, &path)?;
-        println!("copied {key}");
+        if http::put(&key, &path)? {
+            println!("copied {key}");
+        }
     }
     Ok(())
 }

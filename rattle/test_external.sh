@@ -21,6 +21,7 @@ mkdir -p "$work/cache" "$work/ours/rattle" "$work/github"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 cp snek.toml "$work/ours"
 cp snek/src/mir/gh.sh "$work/github/gh"
+ln -s gh "$work/github/curl"
 chmod +x "$work/github/gh"
 echo uploaded >"$work/github/state"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/ours PATH=$work/github:$PATH

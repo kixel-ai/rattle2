@@ -5079,7 +5079,16 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 - **Ruled out, and tested**: a copy with another byte, or one that was cut off, by a crash for example, is never used. It is made again, or its step runs again if the compressed file is damaged too. A copy that someone deletes or replaces after a run's check changes nothing for that run, whose link is to the file that it checked.
 - **Trusted**: that nobody writes into that file itself after the check. It is read-only, and no sandbox can write to it, but you can, and so can all that runs as you. That was so before too, but now all runs that go on share the file.
 
-**`just status` believes the times of a file.** It runs nothing, so it doesn't read again what a run wrote or read whole, if the file's device, inode, size, `mtime`, `ctime` and mode are as they were then. `~/.cache/snek/seen` has those of the objects in the cache, and `.tmp/snek/seen` those of the compiler and of a checkout's files.
+**`snek prove --check` of everything takes the last pass of the same files.** It keeps what a run said that passed in `~/.cache/snek/checked`, for a day, by the hash of all that decides it: the running `snek`, the toolchain and the sandbox, each file in `rattle/`, and what foreign code is built from. It reads all of those again each time, and never takes another host's pass. `--recheck` or `RATTLE2_NO_CACHE=1` checks each file in the cache again, as any edit does. A pass that is taken leaves `.tmp/proofs` as it was. Wall time, as the median of three runs in turn on a busy host with 32 threads, before and after:
+
+| | Before | After |
+|---|---|---|
+| `snek prove --check`, nothing changed | 6.5 s | 0.31 s |
+| The same with `--recheck` | 6.5 s | 2.4 s |
+| `snek prove --check` after an edit of `thiserror`, whose proof takes 0.9 s of it | 7.2 s | 2.1 s |
+| `snek fetch` with nothing to get | 0.45 s | 0.08 s |
+
+**`just status` believes the times of a file.** It runs nothing, so it doesn't read again what a run wrote or read whole, if the file's device, inode, size, `mtime`, `ctime` and mode are as they were then. `~/.cache/snek/seen` has those of the objects in the cache, and `.tmp/snek/seen` those of the compiler and of a checkout's files. `just fetch` does the same with the MIR in `~/.cache/snek/mir`, whose bytes each use of it still checks.
 
 - **Ruled out, and tested**: any write to a file, a chmod, or another file in its place has it read again, also if its size and `mtime` stay the same.
 - **Trusted, by `status` alone**: that a file whose times didn't change has the bytes that it had. A disk that loses a bit shows only when a run reads that file, or in `rattle/snek.sh cache verify`, which reads all that the cache has. No proof goes by times: `just prove` and all that writes MIR check the hash.

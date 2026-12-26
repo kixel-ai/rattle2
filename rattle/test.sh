@@ -2,13 +2,17 @@
 # Tests `snek` with the pinned Rattle, on small crates in a checkout and a cache of their own: what holds is proven, once for
 # all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
 set -euo pipefail
+# `just ci --no-cache` sets it.
+unset RATTLE2_NO_CACHE
 
 cd "$(dirname "$0")/.."
 here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
-snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
+# A build beside this one can replace that file, and `snek` takes no pass of another one.
+snek=$work/snek
+cp "${CARGO_TARGET_DIR:-target}/debug/snek" "$snek"
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -296,6 +300,55 @@ rm -r "$beside" && cp -r "$work/beside" "$beside"
 cp "$work/lines" "$lines"
 sed -i 1d "$double"
 "$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
+
+# The same files again take that pass and say what it said, until something asks for more, another file is there, or the MIR is gone.
+checked='nothing changed since this host checked all of this'
+again() { "$snek" prove --check "$@" >"$work/log" 2>&1 || fail "--check $* again"; }
+again
+says "$checked"
+says 'rattle/test_shipped: proven'
+again --recheck
+silent "$checked"
+RATTLE2_NO_CACHE=1 again
+silent "$checked"
+again --json
+silent "$checked"
+again --no-cache
+silent "$checked"
+says ', 0 reused'
+again
+says "$checked"
+rm "$package"
+again
+silent "$checked"
+cmp "$package" "$work/package" || fail "--check left no package"
+again
+says "$checked"
+echo 'fn wrong() -> u8 ensures { result ≡ 1 } { 0 }' >rattle/test_double/src/wrong.rt
+echo 'mod wrong;' >>"$double"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check took the pass of other files"; fi
+silent "$checked"
+rm rattle/test_double/src/wrong.rt
+sed -i '$d' "$double"
+again
+says "$checked"
+# Of a program that shows nothing, the package is only compared by its hash.
+sed -i '/^shown/d' rattle/test_shipped/snek.toml
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write of what shows nothing"
+again
+silent "$checked"
+for file in rpkg.sha256 sources.sha256; do
+	cp "$beside/$file" "$work/$file"
+	sed -i '1s/^[0-9a-f]*/'"$(printf '0%.0s' {1..64})"'/' "$beside/$file"
+	if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed another $file"; fi
+	says "DIFFERS rattle/test_shipped/mir/$file"
+	cp "$work/$file" "$beside/$file"
+done
+cp "$work/snek.toml" rattle/test_shipped/snek.toml
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+cp "$work/lines" "$lines"
+again
+says "$checked"
 
 # What a step makes decides what runs above it, and not what was edited.
 sed -i '1i // A comment.' "$double"

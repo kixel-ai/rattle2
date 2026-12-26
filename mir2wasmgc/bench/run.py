@@ -101,13 +101,16 @@ def moq_js(name):
     return found
 
 
-def player_read():
-    """The production player entrypoint, kept separate to measure issue #173's tree-shaking question."""
-    path = OUT / "moq-wire-player-read.wasm"
+def player_sizes():
+    """The seven lite-07 kinds need the same two exports. Kind is a runtime argument."""
     program = REPO / os.environ.get("CARGO_TARGET_DIR", "target") / "release/examples/translate"
-    run(program, REPO / "rattle/moq_wire", path, "hybrid", "opt", "only=moq_wire::messages::read")
-    optimize(path, "-O3", path)
-    return path
+    sizes = {}
+    for name, exports in (("all", []), ("read", ["read"]), ("player", ["read", "write"])):
+        folder = OUT / f"wire-{name}"
+        run(program, REPO / "rattle/moq_wire", folder, "package", *(f"only=moq_wire::messages::{it}" for it in exports))
+        files = [folder / f"index.{ext}" for ext in ("wasm", "mjs", "json")]
+        sizes[name] = {"wasm": gzipped(files[0]), "runtime": gzipped(*files)}
+    return sizes
 
 
 def rust(crate, profile):
@@ -269,7 +272,7 @@ def main():
     run("bun", "build", "--minify", "--format=esm", f"--outfile={glue}", HERE.parent / "glue.mjs")
     micro = OUT / "micro.wasm"
     run("wasm-as", *(f"--enable-{it}" for it in FEATURES), HERE / "micro.wat", "-o", micro)
-    crates = ["varint", "comb", "moq_auth", "moq_wire", "moq_route", "moq_mux_core", "slab", "moq_track", "qmux", "moq_json", "moq_msf"]
+    crates = ["comb", *CASES]
     with ThreadPoolExecutor(8) as pool:
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in crates for kind in KINDS}
         ours |= {("collections", kind): pool.submit(translate, "collections", kind) for kind in TIMED}
@@ -279,7 +282,7 @@ def main():
         ours, whole, natives = ({key: it.result() for key, it in all.items()} for all in (ours, whole, natives))
         moq = moq.result()
 
-    player = player_read()
+    player = player_sizes()
 
     # With what puts bytes into a module. That of Rust needs the same, and JavaScript nothing.
     sizes = {}
@@ -297,8 +300,7 @@ def main():
     for crate, own in sizes.items():
         for kind, it in own.items():
             print(f"  {crate:9} {kind:12} {it['same exports']:8} {it.get('all', ''):8}")
-    sizes["moq_wire player read"] = {"gc V1 -O3": {"same exports": gzipped(player, glue)}}
-    print(f"  moq_wire player read {sizes['moq_wire player read']['gc V1 -O3']['same exports']:8} (issue #173 remains open until this subset is reviewed)")
+    print("moq_wire packages, gzipped Wasm and all three runtime files:", player)
 
     work = {}
     for crate in [*crates, "collections"]:
@@ -308,13 +310,13 @@ def main():
         files |= {kind: ours[crate, kind] for kind in TIMED}
         files = {kind: str(it) for kind, it in files.items()}
         work[crate] = {"files": files, "mir": str(REPO / "rattle" / crate / "mir"), "functions": CASES.get(crate, [])}
-    argument = json.dumps({"glue": str(glue), "crates": work, "micro": str(micro)})
+    argument = json.dumps({"glue": str(glue), "crates": work, "micro": str(micro), "player": str(OUT / "wire-player")})
     print("load average", *os.getloadavg(), flush=True)
     with ThreadPoolExecutor() as pool:
         all_ = {engine: pool.submit(run, *command, HERE / "bench.mjs", argument) for engine, command in ENGINES.items()}
         times = {engine: json.loads(it.result()) for engine, it in all_.items()}
     print("load average", *os.getloadavg())
-    (OUT / "found.json").write_text(json.dumps({"sizes": sizes, "times": times}, indent=1))
+    (OUT / "found.json").write_text(json.dumps({"sizes": sizes, "times": times, "wire": player}, indent=1))
 
     for engine, found in times.items():
         print(f"{engine}: nanoseconds, and for moq the geometric mean of each function's time beside mir2rs's")
@@ -325,7 +327,7 @@ def main():
                 for kind in kinds:
                     total = sum(it["given"][kind] for it in functions.values()) / 1e6
                     beside = mean([it["given"][kind] / it["given"]["rust -O3"] for it in functions.values()])
-                    print(f"  {crate:11} {'all cases':16} {kind:12} {total:9.2f} ms {beside:6.2f}x")
+                    print(f"  {crate:11} {'every fifth':16} {kind:12} {total:9.2f} ms {beside:6.2f}x")
                 continue
             for function, ways in functions.items():
                 for way, kinds in ways.items():

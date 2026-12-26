@@ -4,6 +4,7 @@
 // kind, the folder with its cases and their functions, and the module of micro.wat. The modules of a crate take turns, and each
 // number is the least of a few samples, since whatever else the host does only adds to one. All have to give the same.
 
+import { Web } from "../tests/web.mjs";
 import { Values } from "../tests/replay.mjs";
 
 const SAMPLES = 7;
@@ -19,7 +20,7 @@ const spin = (call, count) => {
 };
 
 /** The nanoseconds of a call of each, which take turns. */
-function timed(runs) {
+export function timed(runs) {
 	const counts = {};
 	for (const [name, call] of Object.entries(runs)) {
 		// Until the engine has compiled it as well as it does.
@@ -162,6 +163,7 @@ async function cases(all, host, { mir, functions }) {
 	const found = {};
 	for (const name of functions) {
 		const own = rows.filter((it) => it[0] === name);
+		if (!own.length) throw new Error("no cases for " + name);
 		const inputs = own.map((it) => Uint8Array.from(it[1].match(/../g) ?? [], (it) => Number.parseInt(it, 16)));
 		const some = inputs.filter((_, it) => it % 5 === 0);
 		const runs = {};
@@ -255,8 +257,30 @@ async function collections(all, host, files) {
 	return found;
 }
 
+// Exercise the reduced package. Goaway has the same framing in the
+// lite-05 recording and lite-07, which the round trip here checks.
+async function playerMessages(folder, host, mir) {
+	const { instantiate } = await host.load(folder + "/index.mjs");
+	const json = await host.text(folder + "/index.json");
+	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const web = new Web(api, JSON.parse(json));
+	const missing = new Set(["Setup", "Announce", "Subscribe", "Group", "Datagram", "Tracks", "Goaway"]);
+	for (const line of (await host.text(mir + "/calls.txt")).trimEnd().split("\n")) {
+		const { call, args, result } = JSON.parse(line);
+		if (call !== "read" || !result.Ok) continue;
+		const [version, kind, bytes] = args;
+		if (!missing.has(kind) || (version !== "Lite07" && kind !== "Goaway")) continue;
+		const read = web.invoke("moq_wire", "read", ["Lite07", kind, bytes]);
+		const write = web.invoke("moq_wire", "write", ["Lite07", result.Ok.message]);
+		if (JSON.stringify(read) !== JSON.stringify(result) || write.Ok !== bytes) throw new Error(line);
+		missing.delete(kind);
+	}
+	if (missing.size) throw new Error("missing player messages " + [...missing]);
+}
+
 export async function main([json], host) {
-	const { glue, crates, micro: file } = JSON.parse(json);
+	const { glue, crates, micro: file, player } = JSON.parse(json);
+	await playerMessages(player, host, crates.moq_wire.mir);
 	const { Lender } = await host.load(glue);
 	const found = { micro: await micro(file, host, Lender) };
 	for (const [name, { files, ...rest }] of Object.entries(crates)) {

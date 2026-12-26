@@ -1,3 +1,4 @@
+//! With `package`, OUT is a directory with the optimized web binding for the selected exports.
 //! Writes a crate's module: `translate CRATE_FOLDER OUT [pure] [opt] [names] [described] [with=MIR] [only=PATH]...`. `described`
 //! also writes `OUT.json`, and functions for a test to make each value. `with` adds a file of MIR that calls the crate's, whose lines
 //! that start with `//` are comments, and `only` then names functions of any of it.
@@ -39,6 +40,9 @@ fn main() -> Result<(), String> {
     }
     if !only.is_empty() {
         source.exports = only;
+    }
+    if has("package") {
+        return mir2wasmgc::package(vec![source], Path::new(out));
     }
     if has("described") {
         let (module, json) = describe(&source, options)?;

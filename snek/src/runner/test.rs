@@ -5,22 +5,24 @@ use super::*;
 use crate::Host;
 use snek::session::State;
 use std::fs;
+use std::sync::MutexGuard;
 use tempfile::TempDir;
 
 const PROVE: Mode = Mode::Prove { executable: None };
 const NEEDS: &str = "SNEK_RUNNER has to name the runner; rattle/test_runner.sh does";
 
-/// A library that is a program too, and a program that uses it. Rattle needs neither of the spare files.
+/// A library that is a program too, and a program that uses it. Rattle needs neither of the spare files, which are of the
+/// library as they are no source.
 fn write(folder: &Path, inner: &str) {
     let auto = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n";
     let files = [
         ("low/src/lib.rt", "pub mod inner;\n"),
         ("low/src/inner.rt", inner),
         ("low/src/main.rt", "fn main() -> u8 { 0 }\n"),
-        ("low/specs/Spare.antt", ""),
+        ("low/src/spare.txt", ""),
         ("low/proofs/Lib.antt", auto),
         ("top/src/main.rt", "fn main() -> u8 { low::inner::two() }\n"),
-        ("top/specs/Spare.antt", ""),
+        ("top/src/spare.txt", ""),
         ("top/proofs/Lib.antt", auto),
     ];
     for (path, text) in files {
@@ -32,18 +34,23 @@ fn write(folder: &Path, inner: &str) {
 
 const TWO: &str = "pub fn two() -> u8 { 2 }\n";
 
+/// One at a time, as a process that another test starts can hold a new copy of the runner open, and then nothing may run it.
+static TURN: Mutex<()> = Mutex::new(());
+
 struct World {
     host: Host,
     disk: TempDir,
+    _turn: MutexGuard<'static, ()>,
 }
 
 impl World {
     fn new(inner: &str) -> Self {
         assert!(find().expect("a program").is_some(), "{NEEDS}");
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let disk = tempfile::tempdir().expect("a folder");
         write(disk.path(), inner);
         let host = Host::open().expect("the toolchain");
-        World { host, disk }
+        World { host, disk, _turn }
     }
 
     /// The first so many crates, as an honest planner reads them.
@@ -75,7 +82,11 @@ impl World {
         let session = Session::weighted(plan, toolchain, policy, drive::BUDGET, drive::weight);
         let folders = BTreeMap::new();
         let done = self.host.drive(session, action, asks, &folders, |_| Ok(None));
-        let (session, _, verdicts) = done.expect("an answer");
+        let (session, printed, verdicts) = done.expect("an answer");
+        // What `cargo test` shows of one that fails.
+        for (id, text) in &printed.texts {
+            println!("{}: {text}", plan.step(*id).expect("a step").name());
+        }
         let last = plan.aims().last().expect("a claim");
         let has_passed = |it: &StepId| {
             matches!(session.state(*it), State::Passed(_) | State::Reused(_))
@@ -117,13 +128,13 @@ type Lie = (&'static str, fn(&World, &mut [Crate]));
 fn a_plan_for_other_crates_is_wrong() {
     let lies: [Lie; 5] = [
         ("omits a file of the library", |_, it| {
-            it[0].files.remove("specs/Spare.antt").expect("a file");
+            it[0].files.remove("src/spare.txt").expect("a file");
         }),
         ("omits a file of the program", |_, it| {
-            it[1].files.remove("specs/Spare.antt").expect("a file");
+            it[1].files.remove("src/spare.txt").expect("a file");
         }),
         ("says that only the program has a file", |_, it| {
-            assert!(it[0].of_program.insert("specs/Spare.antt".to_owned()));
+            assert!(it[0].of_program.insert("src/spare.txt".to_owned()));
         }),
         ("swaps a hash of the library", |world, it| {
             let other = world.host.store.add_bytes(b"pub fn two() -> u8 { 3 }\n");

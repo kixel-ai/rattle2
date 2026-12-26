@@ -39,7 +39,14 @@ pub fn package(sources: Vec<Source>, out: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(out).map_err(io)?;
     fs::copy(wasm, out.join("index.wasm")).map_err(io)?;
+    let declarations: crate::describe::Description =
+        serde_json::from_str(&description).map_err(|error| error.to_string())?;
     fs::write(out.join("index.json"), description).map_err(io)?;
+    fs::write(
+        out.join("index.d.ts"),
+        crate::typescript::generate(&declarations),
+    )
+    .map_err(io)?;
     fs::write(out.join("index.mjs"), include_str!("../web.mjs")).map_err(io)?;
     Ok(())
 }

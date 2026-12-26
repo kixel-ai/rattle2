@@ -3901,7 +3901,7 @@ Keep the three files together as trusted code. Import `instantiate` from [`index
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| Each [package](mir2wasmgc/src/package.rs) gives the interpreter's recorded answers after `wasm-opt -O3` (Binaryen 133, pinned by `flake.lock`) | **Tested** in Node, Bun and headless Chromium, [separately and together](mir2wasmgc/tests/web.rs). `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab` and `moq_track` have single calls and scripts. `qmux`, `moq_json` and `moq_msf` have scripts only, so individual exports lack direct coverage there |
+| Each [package](mir2wasmgc/src/package.rs) gives the interpreter's recorded answers after `wasm-opt -O3` (Binaryen 133, pinned by `flake.lock`) | **Tested** in Node, Bun and headless Chromium, [separately and together](mir2wasmgc/tests/web.rs). `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track` and `qmux` have single calls and scripts. `moq_json` and `moq_msf` have scripts only, so individual exports lack direct coverage there |
 | The [binding](mir2wasmgc/web.mjs) checks borrows, moves, and UTF-8 | **Tested** in the same engines, including [refusals and cross-crate calls](mir2wasmgc/tests/web.mjs). Rattle's proof ends at MIR. The translator, glue, optimizer and engines are only tested |
 | Hybrid and pure modules with and without redundant destructors agree with the interpreter | **Tested** on the [recordings](mir2wasmgc/tests/crates.rs) of `varint`, `comb`, `collections`, `moq_auth`, `moq_wire` and `moq_mux_core`. Random [operator and memory tests](mir2wasmgc/tests/programs.rs) compare with `mir2rs` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2wasmgc/tests/refuse.rs) |
@@ -3916,7 +3916,21 @@ Keep the three files together as trusted code. Import `instantiate` from [`index
 
 ### Sizes and times
 
-`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. At this revision the module is 3,277,984 bytes. The three files together take 1,339,257 bytes with `gzip -9n` on each.
+`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. At this revision the Wasm is 3,277,984 bytes and 1,311,446 bytes with `gzip -9`. `index.json`, `index.mjs` and the generated declarations make the four files 1,351,732 bytes when each is gzipped at level 9. The individual optimized Wasm modules are below. These are shipped bytes before any application bundler tree-shaking.
+
+| crate | gzipped Wasm bytes |
+|---|---:|
+| `moq_wire` | 280,575 |
+| `moq_auth` | 54,865 |
+| `moq_route` | 631,443 |
+| `moq_mux_core` | 31,715 |
+| `slab` | 16,691 |
+| `moq_track` | 159,880 |
+| `qmux` | 166,698 |
+| `moq_json` | 15,799 |
+| `moq_msf` | 33,052 |
+
+The nine-crate number is a whole-package measurement. It does not claim that one function or one player message can be tree-shaken from a package. `moq_wire::read` remains unsplit because this measurement is of the selected backend and no separate player-message package was requested by the current exports. This leaves issue [#173](https://github.com/kixel-ai/rattle2/issues/173) open for a follow-up measurement.
 
 `just gc-bench` compares it with `mir2rs` and with the handwritten varints of [`moq/js`](https://github.com/moq-dev/moq/tree/main/js/net), and stops if any two answers differ. The tables here are what led to the pick, on an ARM server that others share. [This commit](https://github.com/kixel-ai/rattle2/commit/7fa5952876265cce643dd431fda313fd9f997c3e) measured them, and [this one](https://github.com/kixel-ai/rattle2/commit/86f5a355c811945b57133aef05fe9436be759d47) `moq_auth` and `moq_wire` again, while `mir2js` was still there to compare with. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
 

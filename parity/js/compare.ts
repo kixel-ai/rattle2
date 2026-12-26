@@ -1,5 +1,8 @@
 // Asks moq's own TypeScript what `ffi/test.sh` asks every language: `node compare.ts VECTORS MOQ_JS`, where MOQ_JS is the `js`
 // folder of moq. It has a rule for each way that they differ, counts what each rule explains, and fails on anything else.
+// `qmux.ts` is the companion for the recorded QMux scalar calls. Whole-script
+// QMux, route and track comparisons stay in the Rust parity harnesses, where
+// both sides expose their state after each step.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";

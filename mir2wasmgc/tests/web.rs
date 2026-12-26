@@ -18,6 +18,16 @@ const WEB: [&str; 9] = [
     "moq_msf",
 ];
 
+#[test]
+fn package_writes_typescript_declarations() {
+    let folder = tempfile::tempdir().unwrap();
+    let own = Source::read(&source("moq_auth")).unwrap();
+    mir2wasmgc::package(vec![own], folder.path()).unwrap();
+    let declarations = fs::read_to_string(folder.path().join("index.d.ts")).unwrap();
+    assert!(declarations.contains("U53") && declarations.contains("U128"));
+    assert!(declarations.contains("[Symbol.dispose]") && declarations.contains("reserve"));
+}
+
 fn check(names: &[&str]) {
     let folder = tempfile::tempdir().unwrap();
     let mut crates = Vec::new();
@@ -36,9 +46,9 @@ fn check(names: &[&str]) {
             .map(|it| it.rsplit("::").next().unwrap())
             .collect();
         let scripts = fs::read_to_string(path.join("mir/cases.txt")).unwrap();
-        // These three have whole scripts only. Each script calls the crate internally.
+        // These two have whole scripts only. Each script calls the crate internally.
         let (calls, uncalled) = match name {
-            "qmux" | "moq_json" | "moq_msf" => {
+            "moq_json" | "moq_msf" => {
                 assert!(
                     !path.join("mir/calls.txt").exists(),
                     "also check the new single calls"

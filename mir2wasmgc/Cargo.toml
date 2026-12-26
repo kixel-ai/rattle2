@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+snek-ffi = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-typed = { workspace = true }
 serde = { workspace = true }

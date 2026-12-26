@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { agree } from "./test.ts";
 
 const vectors = readFileSync(process.argv[2]);
@@ -53,13 +54,28 @@ chromium.stderr.on("data", (it) => (noise += it));
 chromium.on("error", fail);
 chromium.on("exit", (code) => fail(new Error(`Chromium ended with ${code}:\n${noise}`)));
 
+const bunCode = `import { readFileSync } from "node:fs";
+const { agree } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "test.ts")).href)});
+try { console.log("agrees on " + await agree(readFileSync(${JSON.stringify(process.argv[2])}, "utf8"))); }
+catch (error) { console.error(error.stack ?? error); process.exitCode = 1; }`;
+const bun = spawn("bun", ["--eval", bunCode], { stdio: ["ignore", "pipe", "pipe"] });
+let bunText = "";
+bun.stdout.on("data", (it) => (bunText += it));
+let bunNoise = "";
+bun.stderr.on("data", (it) => (bunNoise += it));
+const bunDone = once(bun, "exit").then(([code]) => {
+	if (code !== 0) throw new Error(`Bun ended with ${code}:\n${bunNoise}`);
+	return bunText.trim();
+});
+
 try {
 	const node = await agree(vectors.toString()).then((it) => `agrees on ${it}`, (it) => `fails: ${it.stack ?? it}`);
-	const answers = { Node: node, Chromium: await said };
+	const answers = { Node: node, Bun: await bunDone, Chromium: await said };
 	for (const [where, it] of Object.entries(answers)) console.log(`TypeScript in ${where} ${it}`);
 	if (Object.values(answers).some((it) => !it.startsWith("agrees"))) process.exitCode = 1;
 } finally {
 	if (chromium.exitCode === null && chromium.kill()) await once(chromium, "exit");
+	if (bun.exitCode === null && bun.kill()) await once(bun, "exit");
 	server.close();
 	rmSync(profile, { recursive: true, force: true });
 }

@@ -1,4 +1,5 @@
 deps = [
+  "record",
   "kio",
   "kuic_base",
   "kuic_fields",
@@ -72,6 +73,7 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["qmux::script::pair_cases", "qmux::script::wire_cases"]
+calls = "qmux::recorded"
 
 # What `snek rs bench` compares it with.
 [[rs.benches]]

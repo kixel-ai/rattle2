@@ -1,0 +1,103 @@
+//! Exercise the host API one call at a time, including the handshake bytes.
+use crate::edge::{Cause, Config, End, Endpoint, Fail, Lease, Limits, Progress, Stats, VarInt, Version, Wake};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Endpoint, VarInt }
+shown! { enum Version { QMux00, QMux01, QMux02 } }
+shown! { struct Config { version, is_server, max_streams, receive_window, stream_receive_window, send_window, ping_interval,
+    send_fairness, idle_timeout, max_record_size, max_datagram_frame_size, datagram_receive_buffer, datagram_send_buffer,
+    handshake_timeout, rtt_interval, jitter } }
+shown! { struct Limits { max_streams, receive_window, stream_receive_window, send_window, ping_interval } }
+shown! { enum Cause { Transport { code, frame, reason }, ConnectionClosed { code, frame, reason },
+    ApplicationClosed { code, reason }, LocallyClosed { code, reason }, Reset, HandshakeTimeout, TimedOut } }
+shown! { enum Fail { ConnectionLost, Closed, Stopped(code), Reset(code), Truncated(code), Evicted, TooLarge, Unsupported, NoGroup } }
+shown! { enum End { Finished, Stopped(code), Reset(code) } }
+shown! { enum Wake { Read(id), Write(id), End(id), Acked(id), Accept(uni), Open(uni), Datagram, Stale, Transmit, Connected, Closed } }
+shown! { struct Lease { len, fin } }
+shown! { struct Progress { offset, acked, sent } }
+shown! { struct Stats { receive_window, available, peak, held, evicted, held_by_readers, held_by_evicted, stalls, stalled } }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    log.gives("window");
+    let window = call!(log, VarInt::from_u32(16384));
+    log.gives("zero");
+    let Some(zero) = call!(log, VarInt::new(0)) else { return log.into_text() };
+    call!(log, VarInt::get(log.object("window", window)));
+    call!(log, VarInt::new(u64::MAX));
+    let config = Config {
+        version: Version::QMux02, is_server: false,
+        max_streams: log.object("window", window), receive_window: log.object("window", window),
+        stream_receive_window: log.object("window", window), send_window: 16384, ping_interval: None,
+        send_fairness: true, idle_timeout: None, max_record_size: log.object("window", window),
+        max_datagram_frame_size: None, datagram_receive_buffer: 0, datagram_send_buffer: 0,
+        handshake_timeout: None, rtt_interval: None, jitter: 0,
+    };
+    log.gives("client");
+    let Some(mut client) = call!(log, Endpoint::new(config, None, 0)) else { return log.into_text() };
+    drive(&mut log, &mut client, zero);
+    log.into_text()
+}
+
+fn drive(log: &mut Log<Here>, client: &mut Endpoint, zero: VarInt) {
+    call!(log, Endpoint::set_backpressured(log.object("client", &mut *client), false));
+    call!(log, Endpoint::transmit(log.object("client", &mut *client), 1));
+    call!(log, Endpoint::transmitted(log.object("client", &mut *client)));
+    call!(log, Endpoint::timeout(log.object("client", &*client)));
+    call!(log, Endpoint::handle_timeout(log.object("client", &mut *client), 2));
+    call!(log, Endpoint::next_wake(log.object("client", &mut *client)));
+    let limits = Limits { max_streams: None, receive_window: None, stream_receive_window: None, send_window: Some(2048), ping_interval: None };
+    call!(log, Endpoint::set_limits(log.object("client", &mut *client), limits));
+    let _ = call!(log, Endpoint::connected(log.object("client", &mut *client)));
+    call!(log, Endpoint::is_established(log.object("client", &*client)));
+    call!(log, Endpoint::protocol(log.object("client", &*client)));
+    call!(log, Endpoint::rtt(log.object("client", &*client)));
+    call!(log, Endpoint::is_stale(log.object("client", &*client)));
+    call!(log, Endpoint::stale_changed(log.object("client", &mut *client), false));
+    call!(log, Endpoint::resets_at(log.object("client", &*client)));
+    call!(log, Endpoint::max_datagram_size(log.object("client", &*client)));
+    let _ = call!(log, Endpoint::send_datagram(log.object("client", &mut *client), &[1, 2], None, 1));
+    let _ = call!(log, Endpoint::receive_datagram(log.object("client", &mut *client)));
+    streams(log, client, zero);
+    call!(log, Endpoint::stats(log.object("client", &*client)));
+    call!(log, Endpoint::close(log.object("client", &mut *client), log.object("zero", zero), &[4]));
+    log.gives("code");
+    if let Some(Cause::LocallyClosed { code, .. }) = call!(log, Endpoint::cause(log.object("client", &*client))) {
+        call!(log, VarInt::get(log.object("code", code)));
+    }
+    call!(log, Endpoint::handle_record(log.object("client", &mut *client), &[255], 3));
+    call!(log, Endpoint::handle_violation(log.object("client", &mut *client), log.object("zero", zero), "late"));
+    call!(log, Endpoint::transport_closed(log.object("client", &mut *client)));
+    call!(log, Endpoint::is_closed(log.object("client", &*client)));
+    call!(log, Endpoint::closed(log.object("client", &mut *client)));
+    call!(log, Endpoint::is_drained(log.object("client", &*client)));
+}
+
+fn streams(log: &mut Log<Here>, client: &mut Endpoint, zero: VarInt) {
+    let group = call!(log, Endpoint::open_group(log.object("client", &mut *client), 1));
+    call!(log, Endpoint::set_group_priority(log.object("client", &mut *client), group, -1));
+    log.gives("opened");
+    let _ = call!(log, Endpoint::open(log.object("client", &mut *client), false, Some(group), 0));
+    log.gives("accepted");
+    let _ = call!(log, Endpoint::accept(log.object("client", &mut *client), true));
+    let _ = call!(log, Endpoint::set_priority(log.object("client", &mut *client), log.object("zero", zero), -5));
+    call!(log, Endpoint::set_read_priority(log.object("client", &mut *client), log.object("zero", zero), -6));
+    let _ = call!(log, Endpoint::set_stream_window(log.object("client", &mut *client), log.object("zero", zero), 200));
+    let _ = call!(log, Endpoint::set_group(log.object("client", &mut *client), log.object("zero", zero), Some(group)));
+    let _ = call!(log, Endpoint::write(log.object("client", &mut *client), log.object("zero", zero), &[5, 6]));
+    let _ = call!(log, Endpoint::finish(log.object("client", &mut *client), log.object("zero", zero)));
+    let _ = call!(log, Endpoint::progress(log.object("client", &*client), log.object("zero", zero)));
+    let _ = call!(log, Endpoint::acked(log.object("client", &mut *client), log.object("zero", zero), 2));
+    let _ = call!(log, Endpoint::ended(log.object("client", &mut *client), log.object("zero", zero)));
+    let _ = call!(log, Endpoint::lease(log.object("client", &mut *client), log.object("zero", zero), 3));
+    let _ = call!(log, Endpoint::leased(log.object("client", &*client), log.object("zero", zero)));
+    call!(log, Endpoint::restore(log.object("client", &mut *client), log.object("zero", zero), 0, None));
+    call!(log, Endpoint::give_back(log.object("client", &mut *client), log.object("zero", zero), 0, None));
+    let _ = call!(log, Endpoint::stop(log.object("client", &mut *client), log.object("zero", zero), log.object("zero", zero)));
+    let _ = call!(log, Endpoint::received_reset(log.object("client", &mut *client), log.object("zero", zero)));
+    let _ = call!(log, Endpoint::reset(log.object("client", &mut *client), log.object("zero", zero), 0, log.object("zero", zero)));
+    call!(log, Endpoint::release(log.object("client", &mut *client), log.object("zero", zero)));
+    call!(log, Endpoint::close_group(log.object("client", &mut *client), group));
+}

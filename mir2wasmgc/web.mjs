@@ -2,7 +2,7 @@
 // No raw exports, Wasm values or mutable descriptions escape the instance.
 export async function instantiate(wasm, json) {
 	if (typeof json !== "string") throw new TypeError("expected index.json as text");
-	const { functions, types, memories, opaque, copy, borrowed, writable } = JSON.parse(json);
+	const { functions, types, memories, opaque, copy: copyTypes, borrowed, writable } = JSON.parse(json);
 	const { instance } = await WebAssembly.instantiate(wasm);
 	const own = instance.exports;
 	const exports = new Map();
@@ -15,6 +15,7 @@ export async function instantiate(wasm, json) {
 	const regions = new WeakMap();
 	const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 	const base = own.heap.value >>> 0;
+	let reserved = base;
 	let trapped = false;
 
 	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
@@ -27,11 +28,33 @@ export async function instantiate(wasm, json) {
 		const more = end - own.memory.buffer.byteLength;
 		if (more > 0) own.memory.grow(Math.ceil(more / 65536));
 		const token = Object.freeze({
+			at,
+			length,
 			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
 		});
 		regions.set(token, { at, end, length });
 		return token;
 	}
+
+	function reserve(length) {
+		if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("invalid reserved length");
+		const at = reserved;
+		const end = at + length;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const missing = end - own.memory.buffer.byteLength;
+		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
+		reserved = (end + 15) & ~15;
+		return region(at - base, length);
+	}
+
+	function copy(bytes) {
+		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+		const target = reserve(bytes.byteLength);
+		target.bytes.set(bytes);
+		return target;
+	}
+
+	function end() { reserved = base; }
 
 	function invoke(name, ...args) {
 		if (trapped) throw new Error("instance trapped");
@@ -56,7 +79,18 @@ export async function instantiate(wasm, json) {
 			const n = bits === 64 ? values[0] : BigInt.asUintN(64, values[0]) | (values[1] << 64n);
 			return signed ? BigInt.asIntN(bits, n) : BigInt.asUintN(bits, n);
 		}
-		const token = Object.freeze(Object.create(null));
+		const token = Object.create(null);
+		Object.defineProperty(token, Symbol.dispose, {
+			enumerable: false,
+			value() {
+				const item = handles.get(token);
+				if (item) {
+					if (item.loan) item.loan.ended = true;
+					handles.delete(token);
+				}
+			},
+		});
+		Object.freeze(token);
 		handles.set(token, { of, values, loans: borrowed.includes(of) ? loans : [], readOnly });
 		return token;
 	}
@@ -70,7 +104,7 @@ export async function instantiate(wasm, json) {
 
 	function duplicate(token) {
 		const item = get(token);
-		if (!copy.includes(item.of)) throw new TypeError("type is not Copy");
+		if (!copyTypes.includes(item.of)) throw new TypeError("type is not Copy");
 		return wrap(item.of, item.values, item.loans, item.readOnly);
 	}
 
@@ -238,5 +272,10 @@ export async function instantiate(wasm, json) {
 		bytes.forEach((byte, i) => invoke(memory.store, ...pointer, i, byte));
 	}
 
-	return { region, call, make, split, duplicate, copyIn, copyOut, copyInto };
+	const api = { region, reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto };
+	for (const fn of functions) {
+		const name = fn.call.replaceAll(/[^A-Za-z0-9_]/g, "_");
+		api[name] = (...args) => call(fn.export, ...args);
+	}
+	return api;
 }

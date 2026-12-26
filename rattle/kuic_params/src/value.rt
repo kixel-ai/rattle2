@@ -2,9 +2,9 @@
 
 use crate::slot::{Kind, Slot};
 use crate::Error;
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, Field, MAX_CID_SIZE, PathId, ResetToken};
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// Who tells the other its address (draft-ietf-quic-address-discovery-01).

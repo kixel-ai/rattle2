@@ -8,7 +8,7 @@ from Rattle.kuic_ack.specs.Lemmas.Timestamps use
     earlier_at, earlier_next, stamps_first, stamps_more, times_first, times_more, times_none
 from Rattle.kuic_ack.specs.Timestamps use IsBack, Stamps, Times, back
 from Rattle.kuic_base.specs.Lemmas.Ranges use at_all
-from Rattle.kuic_base.specs.Varints use ReadsVarint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint
 from Rattle.kuic_fields.specs.Lemmas.Lists use split_is
 from native.List use get_elem?, length
 from std.List use List, [], append-nil, append_assoc, ◌++◌

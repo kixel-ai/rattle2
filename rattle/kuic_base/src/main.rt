@@ -7,12 +7,12 @@
 mod api;
 pub mod array_range_set;
 mod calls;
-pub mod coding;
+pub use kuic_varint::coding;
 pub mod plain;
 pub mod range_set;
 pub mod script;
 pub mod store;
-pub mod varint;
+pub use kuic_varint::varint;
 
 /// Prints `mir/calls.txt`.
 #[unconfined]

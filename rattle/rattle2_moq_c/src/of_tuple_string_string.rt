@@ -50,15 +50,13 @@ pub unsafe fn rattle2_moq_Tuple_String_String_get_0(c_self: &mut rattle2_moq_Tup
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.0.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.0.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -67,15 +65,13 @@ pub unsafe fn rattle2_moq_Tuple_String_String_get_1(c_self: &mut rattle2_moq_Tup
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.1.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.1.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -103,7 +99,7 @@ pub unsafe fn rattle2_moq_Tuple_String_String_clone(c_self: &mut rattle2_moq_Tup
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -120,7 +116,7 @@ pub unsafe fn rattle2_moq_Tuple_String_String_eq(c_self: &mut rattle2_moq_Tuple_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -128,7 +124,7 @@ pub unsafe fn rattle2_moq_Tuple_String_String_eq(c_self: &mut rattle2_moq_Tuple_
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -147,7 +143,7 @@ pub unsafe fn rattle2_moq_Tuple_String_String_hash(c_self: &mut rattle2_moq_Tupl
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -1,0 +1,6 @@
+deps = []
+
+# What it is a port of.
+[oracle.files."moq.net"]
+"rs/moq-net/src/model/frame/safe.rs" = "7a2dfd4dda300356a5bca605d2c02b9da54308e5"
+"rs/moq-net/src/model/frame/segment.rs" = "114de209c596dec6e217e7580bd5d1375b4e3ba2"

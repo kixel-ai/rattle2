@@ -2,7 +2,7 @@
 
 use kio::clock::Instant;
 use kuic_base::array_range_set::ArrayRangeSet;
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
 
 /// Notes bytes, and how many there are.

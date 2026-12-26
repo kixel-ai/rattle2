@@ -52,8 +52,8 @@ from Rattle.kuic_buffer.crate.proofs.Stream use
 from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, cut, end_of, last_end, skip, total
 from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
 from Rattle.kuic_buffer.types use pieces-Chunk
-from Rattle.slab.specs use Accounts, Follows, Held, Unmoved, content
-from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.slab_store.specs use Accounts, Follows, Held, Unmoved, content
+from Rattle.slab_store.types use store-Slab, store-SliceRef, store-StreamSlab
 from RattleOwnership.References use MutValue, RefValue
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌,

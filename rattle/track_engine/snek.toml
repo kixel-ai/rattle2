@@ -1,6 +1,6 @@
 deps = [
   "rangemap",
-  "slab",
+  "slab_store",
   "track_demand",
   "track_late",
   "track_ledger",

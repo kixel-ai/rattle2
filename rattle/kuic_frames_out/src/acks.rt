@@ -3,12 +3,12 @@
 use kio::clock::Instant;
 use kuic_ack::EcnCounts;
 use kuic_base::array_range_set::ArrayRangeSet;
-use kuic_base::varint::VarInt;
 use kuic_fields::PathId;
 use kuic_frame::ack;
 use kuic_numbers::{Arrivals, PendingAcks};
 use kuic_packet::SpaceId;
 use kuic_spaces::NumberSpace;
+use kuic_varint::varint::VarInt;
 
 /// The `ack_delay_exponent` of this end, which is the default.
 const DELAY_EXPONENT: u32 = 3;

@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.kuic_ack.specs.Blocks use Walks, blocks, newest, newest_first
 from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
 from Rattle.kuic_base.specs.Sets use Intervals
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_fields.specs.Fields use prefixed
 from Rattle.kuic_frame.types use
     Application, Connection, ack-Ack as Ack, close-ApplicationClose as ApplicationClose, close-Close as Close,

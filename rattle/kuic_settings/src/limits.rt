@@ -1,6 +1,6 @@
 //! Flow control windows, stream counts, caps on bitrates, and when to ask if the peer is there.
 
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::num::NonZeroU64;
 use std::time::Duration;
 

@@ -25,15 +25,13 @@ pub unsafe fn sessions_Bytes_as_ref(c_self: Option<&sessions_Bytes>, c_status: O
     panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
 {
     let Some(c_self) = c_self else { missing() };
-    let own = match call::share(&c_self.handle) {
+    let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return sessions_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(|it| it.as_slice());
-    own.end();
     sessions_Bytes_ref { lent }
 }
 

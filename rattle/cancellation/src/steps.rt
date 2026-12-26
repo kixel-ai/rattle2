@@ -2,7 +2,7 @@
 
 use crate::pieces::keep;
 use crate::stream::{End, Stream};
-use slab::store::{SliceRef, StreamSlab};
+use slab_store::store::{SliceRef, StreamSlab};
 
 #[derive(Clone, Copy)]
 pub enum Step {

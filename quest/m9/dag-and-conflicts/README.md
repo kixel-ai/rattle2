@@ -8,7 +8,7 @@ Non-goals: duplicating `README.md` splitting (owned by [`split-readme-and-catalo
 
 ## Plan
 
-All five child quests are independently landable in parallel with zero cross-child blockers and explicit landing-order compatibility with open `m9` PRs. Shared verification rules:
+The child quests are independently landable in parallel with zero cross-child blockers and explicit landing-order compatibility with open `m9` PRs. Shared verification rules:
 
 - Run `just ci` before pushing (and `just mir --upload` on x86-64 Linux whenever Rattle crate graphs or manifests change).
 - **Proven vs tested:** Rattle crate splits (`slab_store`, `kuic_varint`) and `program-deps` manifest changes are **proven** up to 64-bit MIR by Rattle's sandboxed prover. All Rust crate splits (`rattle-ir`/`rattle-typed`/`rattle-lower`), `snek` CLI/registry refactors, `just` modules, fast-path recipes, and Nix module splits are **tested** only, never claimed proven.

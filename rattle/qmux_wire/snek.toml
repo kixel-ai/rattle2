@@ -1,4 +1,4 @@
-deps = ["kio", "kuic_base", "kuic_fields", "kuic_frame", "kuic_params"]
+deps = ["kio", "kuic_varint", "kuic_fields", "kuic_frame", "kuic_params"]
 
 # What it is a port of.
 [oracle.files."moq.qmux"]

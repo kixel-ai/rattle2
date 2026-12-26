@@ -8,9 +8,9 @@ use crate::control::{
 use crate::data::{Crypto, Datagram, NewToken, Stream};
 use crate::error::{Code, TransportError};
 use crate::kind::{self, FrameType};
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, Error, Field, PathStatus, StreamId, take_rest};
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// One thing that a peer says.

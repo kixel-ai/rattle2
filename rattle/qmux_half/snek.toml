@@ -1,5 +1,6 @@
 deps = [
   "kuic_base",
+  "kuic_varint",
   "kuic_buffer",
   "kuic_fields",
   "kuic_frame",

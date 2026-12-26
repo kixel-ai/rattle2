@@ -9,6 +9,7 @@ pub mod exclusive;
 pub mod gate;
 pub mod handle;
 pub mod kept;
+pub mod lane;
 pub mod laws;
 pub mod lend;
 pub mod life;

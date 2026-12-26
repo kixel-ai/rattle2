@@ -1,9 +1,9 @@
 //! Writes the bytes of streams, and datagrams, in the order that is planned for them.
 
 use crate::outbound::Outbound;
-use kuic_base::varint::VarInt;
 use kuic_fields::StreamId;
 use kuic_frame::{Datagram, StreamMeta};
+use kuic_varint::varint::VarInt;
 use qmux_half::Chunk;
 use qmux_order::{Next, Waits};
 

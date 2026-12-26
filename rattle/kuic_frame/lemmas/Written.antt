@@ -4,7 +4,7 @@ from Rattle.kuic_ack.specs.Blocks use blocks, newest, newest_first
 from Rattle.kuic_ack.specs.Lemmas.Blocks use few, from_zero, newest_first_length, written_newest, written_walk
 from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
 from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_frame.specs.Frames use
     AckReads, Counted, Reads, ack_fields, counts, stream_header, stream_type
 from Rattle.kuic_frame.types use ack-Ack as Ack, data-Stream as Stream, data-StreamMeta as StreamMeta, frame-Frame as Frame

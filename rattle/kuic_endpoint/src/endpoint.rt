@@ -20,7 +20,6 @@ use crate::resets::Resets;
 use crate::secret::{Keeper, Secret};
 use crate::types::{Attempt, Begun, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD, Refused, Server, Settings, Sizes, Taken, Unmade};
 use kio::clock::Wall;
-use kuic_base::varint::VarInt;
 use kuic_connection::edge::Connection;
 use kuic_connection::types::{Address, Arrived, Event, Id, Invalid, Ip, Lost, Preferred, Says, Start};
 use kuic_crypto::{Chance, Draw, Handle};
@@ -33,6 +32,7 @@ use kuic_packet::{FixedLength, Header, PacketError, PartialDecode, Protected, VE
 use kuic_tables::attempts::Limits;
 use kuic_tables::members::Members;
 use kuic_tokens::{IncomingToken, Issued, Payload, Token, TokenPolicy, reset_token};
+use kuic_varint::varint::VarInt;
 use moq_dial::names::Seeds;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;

@@ -2,7 +2,8 @@
 from Prim.Native.Nat use ℕ
 from Rattle.ffi_runtime.specs.Block use Spot
 from Rattle.ffi_runtime.specs.Handles use Shelves
-from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Kept use Stays
+from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Nodes use Names
 from Rattle.ffi_runtime.specs.Objects use Loans
@@ -22,7 +23,7 @@ mod _ (T : Type 0) where
   Reading = cross-Reading T Piece Names Part
 
   abbrev pub Near : Type 0
-  Near = cross-Near T Shelves Spot Stays Term ℕ ℕ Piece Loans Names Part
+  Near = cross-Near T Shelves Spot Stays Stays Addresses Lanes ℕ ℕ Piece Loans Names Part
 
 abbrev pub Loan : Type 0
 Loan = cross-Loan Names

@@ -2,7 +2,7 @@
 
 use crate::pieces::Pieces;
 use kuic_base::range_set::RangeSet;
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::ops::Range;
 
 ghost { from native.List use get_elem? };

@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::{Controller, Init};
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::Datagram;
 use kuic_keys::{Keyring, OpenKey};
@@ -18,6 +17,7 @@ use kuic_route::{Around, Ids, Route, Silence};
 use kuic_settings::Config;
 use kuic_timing::ack_frequency::Limits;
 use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
 
 use crate::all::{stop, stop_all};

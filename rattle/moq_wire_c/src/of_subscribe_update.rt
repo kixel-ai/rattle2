@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_debug(c_self: &mut moq_wire_SubscribeUpda
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -58,7 +58,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_get_wanted_group(c_self: &mut moq_wire_Su
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -75,7 +75,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_get_priority(c_self: &mut moq_wire_Subscr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -92,7 +92,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_get_max_delay(c_self: &mut moq_wire_Subsc
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -109,15 +109,13 @@ pub unsafe fn moq_wire_SubscribeUpdate_get_ranges(c_self: &mut moq_wire_Subscrib
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.ranges)) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_RangeEdit_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| from_ref(&it.ranges));
-    own.end();
     moq_wire_RangeEdit_ref { lent: lent.near() }
 }
 
@@ -126,7 +124,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_get_order(c_self: &mut moq_wire_Subscribe
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Order::Ascending;
@@ -168,7 +166,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_clone(c_self: &mut moq_wire_SubscribeUpda
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -185,7 +183,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_eq(c_self: &mut moq_wire_SubscribeUpdate_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -193,7 +191,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_eq(c_self: &mut moq_wire_SubscribeUpdate_
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -212,7 +210,7 @@ pub unsafe fn moq_wire_SubscribeUpdate_hash(c_self: &mut moq_wire_SubscribeUpdat
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

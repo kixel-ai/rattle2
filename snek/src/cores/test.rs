@@ -22,7 +22,7 @@ exit 1
 "#;
 
 /// Runs two functions at once with this many cores, one of which is this one. Says how each ended.
-fn interpret(count: usize, function: &str) -> [(bool, String); 2] {
+fn interpret(count: usize, function: &str, cases: &str) -> [(bool, String); 2] {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("limit"), count.to_string()).unwrap();
     let cores = Cores::new(count).unwrap();
@@ -33,8 +33,7 @@ fn interpret(count: usize, function: &str) -> [(bool, String); 2] {
     let runs = ["p::f", function].map(|function| {
         let own = tempfile::tempdir_in(folder.path()).unwrap().keep();
         fs::write(own.join("interpret.sh"), INTERPRET).unwrap();
-        let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
-        fs::write(own.join("cases"), &cases).unwrap();
+        fs::write(own.join("cases"), cases).unwrap();
         let mut command = cores.lend("bash").unwrap();
         command
             .args(["-c", &script, "interpret.sh", "slice", function, "cases"])
@@ -59,18 +58,29 @@ fn interpret(count: usize, function: &str) -> [(bool, String); 2] {
 
 #[test]
 fn all_functions_share_the_cores() {
+    let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
     for count in [1, 3] {
-        for (is_whole, said) in interpret(count, "p::g") {
+        for (is_whole, said) in interpret(count, "p::g", &cases) {
             assert!(is_whole, "{said}");
-            let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
             assert!(said == cases, "{said}");
         }
     }
 }
 
 #[test]
+fn short_and_empty_cases_are_split_safely() {
+    for cases in ["1f\n7e\n00121c0e10\n", "00\n", "", "1f\n7e\n00121c0e10"] {
+        for (is_whole, said) in interpret(1, "p::g", cases) {
+            assert!(is_whole, "{said}");
+            assert_eq!(said, cases);
+        }
+    }
+}
+
+#[test]
 fn an_interpreter_that_fails_gives_its_core_back() {
-    let [(is_whole, said), (failed, _)] = interpret(2, "p::fails");
+    let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
+    let [(is_whole, said), (failed, _)] = interpret(2, "p::fails", &cases);
     assert!(is_whole, "{said}");
     assert!(!failed);
 }

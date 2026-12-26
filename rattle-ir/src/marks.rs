@@ -28,7 +28,7 @@ pub fn walk(body: &[Statement], visit: &mut impl FnMut(&Statement)) {
 }
 
 /// Those inside of it.
-pub(crate) fn bodies(statement: &Statement) -> Vec<&[Statement]> {
+pub fn bodies(statement: &Statement) -> Vec<&[Statement]> {
     match statement {
         Statement::Storage(_, _, body) | Statement::Block(body) | Statement::Loop(body) => {
             vec![body]

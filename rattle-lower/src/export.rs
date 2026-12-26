@@ -5,17 +5,17 @@
 //!
 //! Only tests check this. Rattle's proof ends at the MIR.
 
-use crate::arms::Instance;
 use crate::binding::Binding;
-use crate::interface::{
-    self, Access, DYN, Interface, MUT_DYN, MUT_SLICE, SLICE, STR, STRING, Shape, Signature, VEC,
-};
 use crate::mono::effects::{EffectFlags, EffectTable};
 use crate::mono::{MonoFuncId, MonoProgram, MonoTypeId};
-use crate::surface::Surface;
-use crate::syntax::Format;
-use crate::typed::written::{check, id_of, whole};
-use crate::types::{Id, Result, Type, Types};
+use rattle_ir::arms::Instance;
+use rattle_ir::interface::{
+    self, Access, DYN, Interface, MUT_DYN, MUT_SLICE, SLICE, STR, STRING, Shape, Signature, VEC,
+};
+use rattle_ir::surface::Surface;
+use rattle_ir::syntax::Format;
+use rattle_ir::types::{Id, Result, Type, Types};
+use rattle_ir::written::{check, id_of, whole};
 use std::collections::{BTreeSet, HashMap};
 
 const BOX: &str = "alloc::boxed::Box";

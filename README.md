@@ -337,6 +337,7 @@ Some of its rules guard against Rust's own undefined behavior:
 - A Rattle `Relaxed` atomic promises more than Rust's, so it becomes `Acquire`, `Release` or `AcqRel`.
 - Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
 - MIR may point anywhere as long as it doesn't read there, so an address is a `wrapping_add`. An `add` counted no fewer instructions.
+- Rattle proved that each float fits the integer it is cast to, so on 64-bit machines it is `to_int_unchecked`. Debug and 32-bit builds check it first and abort.
 - Only a variable that might be read before it is written starts as zeros. `rustc` refuses the others if we are wrong.
 
 ### Size
@@ -412,7 +413,7 @@ message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
 ```
 
-- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
@@ -2401,7 +2402,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 - **A type of numbers alone is a plain value**, which the language copies as its own.
 - **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
 - **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
-- **`==` and a hash** are there where Rattle derives both. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
+- **`==` and a hash** are there where Rattle derives the `==`, but no hash if the crate writes its own. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
 - **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps. So link all crates that an app uses into [one library](#a-library-of-several-crates).
 
 | Claim | How we know |
@@ -2554,7 +2555,7 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 - **A `TRef` is a borrow**, which needs no `Free`, and keeps its lender from the garbage collector. It blocks nothing: a call that changes the lender ends it, and each later use returns `ErrOutlived`. Only during a `Read` does such a call return `ErrBorrowed`.
 - **An `error` is only a call that Rattle's borrow checker would refuse**, and which did nothing: `ErrFreed`, `ErrExclusive`, `ErrBorrowed` or `ErrOutlived`. It never waits. What the crate itself returns as an error is in the `Result[T, E]`, a value.
 - **`Copy`** makes a value of Go's own of text, bytes and lists of numbers, and `Read` looks at them where they lie. Only the function given to it may use the bytes, and only those of a `BytesMut` may be written to. Go can't check either, nor that what `Bytes_View` borrows stays as it is.
-- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal` and `Hash`, and can't be the key of a `map`.
+- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` unless their crate has its own, and can't be the key of a `map`.
 - **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
 
 **None of the Go is proven**, only [the C functions that it calls](#other-languages-without-rust2). [The tests](snek-ffi/go/) are part of [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:

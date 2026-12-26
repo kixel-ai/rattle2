@@ -881,7 +881,7 @@ impl Emitter<'_, '_> {
             }
             Type::MaybeUninit(_) => {
                 let layouts = self.layouts(id)?;
-                blob(&layouts, self.has_pointer(id)?)
+                blob(&layouts, self.has_pointer(id)?)?
             }
             Type::Simd(..) | Type::Named(..) => {
                 let (number, is_new) = self.named.number(&id);
@@ -963,7 +963,7 @@ impl Emitter<'_, '_> {
             return Ok(format!("{text}}}\nconst _: () = {{ {checks} }};\n"));
         }
 
-        let blob = blob(&layouts, self.has_pointer(id)?);
+        let blob = blob(&layouts, self.has_pointer(id)?)?;
         let mut text = format!(
             "#[derive(Clone, Copy)]\n#[repr(transparent)]\npub struct {name}({blob});\nconst _: () = {{ {check} }};\n\nimpl {name} {{\n"
         );
@@ -1010,15 +1010,26 @@ fn by_width(narrow: &str, wide: &str) -> String {
     }
 }
 
+/// The alignment of the last of `large_units!` in `rt.rs`.
+const MAX_BLOB_ALIGN: u64 = 4096;
+
 /// Bytes of a type's size and alignment. LLVM has to see a pointer as one, and copies integers better.
-fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> String {
+fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> Result<String> {
     let [narrow, wide] = layouts;
+    let most = narrow.align.max(wide.align);
+    if most > MAX_BLOB_ALIGN {
+        return Err(format!(
+            "no translation for bytes that are aligned to {most}, which is more than {MAX_BLOB_ALIGN}"
+        ));
+    }
     let align = number(narrow.align, wide.align);
     let count = number(narrow.size / narrow.align, wide.size / wide.align);
     if layouts.iter().all(|it| it.align == 1 && it.size == 2) {
-        return "rt::TwoBytes".to_owned();
+        return Ok("rt::TwoBytes".to_owned());
     }
-    format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>")
+    Ok(format!(
+        "rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>"
+    ))
 }
 
 /// Whether an aligned value has its tag at an address that suits an integer of the tag's size. One that is made of a

@@ -2,37 +2,21 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_plan.types use crates-SRC as SRC, steps-LIB_ROOT as LIB, steps-MAIN_ROOT as MAIN
+from Rattle.snek_standing.specs.Comments use code
 from Rattle.snek_standing.specs.Names use starts
 from Rattle.snek_standing.specs.Words use from_word, goes_on, has_word, is_letter, name_of
 from Rattle.snek_standing.types use
-    Done, Left, Open, Other, modules-MOD as MOD, modules-Mark as Mark, modules-RT as RT, modules-Read as Read, names-NEWLINE as NEWLINE,
-    words-SLASH as SLASH
+    Done, Left, Open, Other, modules-MOD as MOD, modules-Mark as Mark, modules-RT as RT, modules-Read as Read
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Logic use ◌↔◌
 from std.Path use ◌≡◌
 
 -- ---- What a source names
-
-abbrev pub opens : ℕ → Text → Bool
-opens _ [] = false
-opens first (next ∷ _) = eqb first SLASH && eqb next SLASH
-
--- Whether this byte is in a comment, where what is before it on its line is or isn't.
-abbrev pub hides : Bool → ℕ → Text → Bool
-hides is_comment first rest = cond (eqb first NEWLINE) false (is_comment || opens first rest)
-
-abbrev pub code_from : Bool → Text → Text
-code_from _ [] = []
-code_from is_comment (first ∷ rest) = cond (hides is_comment first rest) [] [ first ] ++ code_from (hides is_comment first rest) rest
-
--- A text without its comments, each from `//` to the end of its line.
-abbrev pub code : Text → Text
-code text = code_from false text
 
 -- The name without the `.rt` that it ends in.
 abbrev pub stem : Text → Text

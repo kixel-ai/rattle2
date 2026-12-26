@@ -15,6 +15,53 @@ fn joined(axiom: Option<&str>) -> Mode {
     }
 }
 
+/// Runs the step that compares a verdict's axioms with the committed ones, on these files.
+fn compares(committed: Option<&str>, listed: &str) -> Result<(), String> {
+    let plan = plan(&[library("a"), program("b")], &Mode::Linked(foreign()));
+    let step = step(&plan, "b.axioms");
+    let folder = tempfile::tempdir().unwrap();
+    let (ours, theirs) = (folder.path().join("ours"), folder.path().join("theirs"));
+    if let Some(it) = committed {
+        std::fs::write(&ours, it).unwrap();
+    }
+    std::fs::write(&theirs, listed).unwrap();
+    let (program, words) = step.command.split_first().unwrap();
+    let (script, _paths) = words.split_at(words.len() - 2);
+    let mut command = std::process::Command::new(program);
+    let output = command.args(script).args([ours, theirs]).output().unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn only_the_committed_axioms_pass() {
+    let listed = "head\n\naxiom a::f\n    pub fn f();\n";
+    let committed = "head\n\naxiom a::f\n    // Why: it does.\n    pub fn f();\n";
+    // One that has nothing but a reason has no axiom.
+    let reason = "    // Why: it does.\n";
+    for (ours, theirs) in [
+        (committed, listed),
+        (listed, listed),
+        ("", ""),
+        (reason, ""),
+    ] {
+        assert_eq!(compares(Some(ours), theirs), Ok(()));
+    }
+    for (ours, theirs) in [
+        (Some(committed), "head\n"),
+        (Some("head\n"), listed),
+        (None, listed),
+        (None, ""),
+    ] {
+        let said = compares(ours, theirs).unwrap_err();
+        assert!(said.contains("rests on other axioms"), "{said}");
+    }
+    // It says what is new, so that someone can commit that.
+    assert!(compares(None, listed).unwrap_err().contains("> axiom a::f"));
+}
+
 #[test]
 fn a_verdict_takes_only_the_axioms_that_it_was_given() {
     let axioms = |mode: &Mode| {

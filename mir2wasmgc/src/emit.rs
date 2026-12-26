@@ -1139,7 +1139,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let parts = Vec::new();
             return Ok(Value::new(ty, vars, parts));
         };
-        if let Shape::Leaf(Leaf::Tag(_)) = info.shape {
+        // A struct of just such an enum has its shape, but the value of its field.
+        if form.is_enum && matches!(info.shape, Shape::Leaf(Leaf::Tag(_))) {
             let code = vec![Expr::I32(variant as i32)];
             return Ok(Value {
                 ty,

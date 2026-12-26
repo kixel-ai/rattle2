@@ -79,6 +79,8 @@ fn both_say_the_same_of_the_sources_here() {
     let (mut foreign, mut of_program) = (0, 0);
     for folder in entries().keys() {
         let said = same(&files(folder));
+        // They only declare functions of Rattle's own, for a program to have the bodies.
+        assert!(said.is_foreign || !["c_abi_raw", "cpython_raw"].contains(&folder.as_str()));
         foreign += usize::from(said.is_foreign);
         of_program += usize::from(!said.of_program.is_empty());
     }
@@ -105,9 +107,10 @@ const PATHS: [&str; 17] = [
     "src/lib.rt/a.rt",
 ];
 /// What stands before, between and after the words that count.
-const AROUND: [&str; 17] = [
+const AROUND: [&str; 33] = [
     "", " ", "\n", "\t", ";", "/", "//", "// ", "\u{e9}", "_", "x", "9", "\r\n", "\u{b}", "\u{c}",
-    "\u{a0}", "\"",
+    "\u{a0}", "\"", "\"", "\"//\"", "'", "'\"'", "'\\''", "'\u{e9}'", "'a", "\\", "/*", "*/",
+    "/*/", "*", "r\"", "r#\"", "\"#", "#",
 ];
 const WORDS: [&str; 16] = [
     "mod",
@@ -133,7 +136,21 @@ fn text(random: &mut Random) -> Vec<u8> {
     let mut text = String::new();
     for _ in 0..random.below(5) {
         if random.below(3) == 0 {
-            let start = pick(&["", "pub ", "// ", "_", "/"], random);
+            let start = pick(
+                &[
+                    "",
+                    "pub ",
+                    "// ",
+                    "_",
+                    "/",
+                    "\"https://a\"; ",
+                    "/* a */ ",
+                    "/* ",
+                    "r#\"//\"#; ",
+                    "'\"'; ",
+                ],
+                random,
+            );
             let name = pick(&["a", "b", "c", "ab", "mod", "c_1", "main"], random);
             text.push_str(&format!("{start}mod {name};\n"));
         } else {
@@ -190,6 +207,33 @@ fn made_up_sources_say_the_same_to_both() {
         }
     }
     assert!(seen.values().all(|it| *it > 100), "{seen:?}");
+}
+
+/// Every text of a few bytes that count, before a module.
+#[test]
+fn every_short_start_says_the_same_to_both() {
+    const BYTES: [&str; 9] = ["/", "*", "\"", "'", "\\", "#", "r", "\n", "\u{e9}"];
+    let mut starts = vec![String::new()];
+    for from in [0, 1, 10, 91, 820] {
+        let longer = starts[from..].iter();
+        let longer = longer.flat_map(|it| BYTES.map(|byte| format!("{it}{byte}")));
+        let longer: Vec<_> = longer.collect();
+        starts.extend(longer);
+    }
+    assert_eq!(starts.len(), 66_430);
+    let root = |it: &String| format!("{it}; mod a;\n\"; mod b;\n*/ mod c;").into_bytes();
+    let mut kinds = BTreeSet::new();
+    for start in &starts {
+        let modules = ["src/main.rt", "src/a.rt", "src/b.rt", "src/c.rt"];
+        let mut files = Files::from(modules.map(|it| (it.to_owned(), Vec::new())));
+        files.insert("src/lib.rt".to_owned(), root(start));
+        let list: Vec<_> = files.iter().collect();
+        let marked = asked(&list).into_iter().zip(&list).filter(|it| it.0.1);
+        let of_program: BTreeSet<_> = marked.map(|it| it.1.0.clone()).collect();
+        assert_eq!(of_program, modules::of_program(&files), "{start:?}");
+        kinds.insert(of_program);
+    }
+    assert!(kinds.len() > 3, "{kinds:?}");
 }
 
 #[test]

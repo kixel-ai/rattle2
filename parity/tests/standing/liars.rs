@@ -79,6 +79,20 @@ fn an_honest_plan_is_believed() {
     assert!(said.starts_with("conditional [\"low\"]"), "{said}");
 }
 
+/// The verdict of a program refuses each function that no crate has a body for, so one that passes has them all.
+#[test]
+fn a_program_that_has_the_bodies_is_proven() {
+    let disk = crates("unsafe extern \"Rattle\" { fn f(); }");
+    assert!(disk[0].is_foreign);
+    let plan = planned(&disk, &PROVE);
+    let said = verdict(&plan, &disk, &PROVE);
+    assert!(said.starts_with("proven"), "{said}");
+    assert!(
+        plan.steps()
+            .all(|it| !it.1.command.contains(&"--axiom".to_owned()))
+    );
+}
+
 type Lie = (&'static str, fn(&mut [Crate]));
 
 #[test]
@@ -136,6 +150,7 @@ fn a_foreign_declaration_can_not_be_hidden() {
     for inner in [
         "unsafe extern \"C\" { fn f(); }",
         "extern{}",
+        "unsafe extern \"Rattle\" { fn f(); }",
         "extern\u{b}\"Rattle\" {}",
         "extern\u{e9}",
         "// extern",

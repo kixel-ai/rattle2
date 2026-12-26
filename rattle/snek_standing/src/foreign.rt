@@ -1,33 +1,22 @@
-//! Whether a source declares code that isn't Rattle's, by its bytes alone. Who plans a crate can't deny it then.
+//! Whether a source declares functions that its crate has no proof of, by its bytes alone. Who plans a crate can't deny it then.
 
-use crate::words::{goes_on, trimmed};
+use crate::words::has_word;
 
-/// Rust's keyword for a function of another language. It is spelled out, since this very file would seem to declare one with the word.
+/// Rust's keyword for such a function. It is spelled out, since this very file would seem to declare one with the word.
 pub const EXTERN: [u8; 6] = [b'e', b'x', b't', b'e', b'r', b'n'];
-/// What comes after it for a function of Rattle's own.
-pub const OURS: [u8; 8] = *b"\"Rattle\"";
 
-/// Whether a source has that keyword where it isn't clearly for Rattle's own. It may be in a comment, and then the crate only seems to
-/// rest on more than it does.
+/// Whether a source has that keyword. It is one for C, for Rust and for Rattle too: a library's proof takes the contract of each such
+/// function as given, whoever has its body, and it may be one that no body can keep. Only the verdict of a program shows which bodies are
+/// proven. The keyword may be in a comment, and then the crate only seems to rest on more than it does.
 pub fn declares_foreign(text: &[u8]) -> bool
     ensures { result ≡ specs.declares_foreign text.now }
 {
     let mut i = 0;
     'bytes: while i < text.len() {
-        let rest = &text[i..];
-        if rest.starts_with(&EXTERN) {
-            if is_foreign(&rest[EXTERN.len()..]) {
-                return true;
-            }
+        if has_word(&text[i..], &EXTERN) {
+            return true;
         }
         i += 1;
     }
     false
-}
-
-/// Whether what comes after the keyword can make it that of another language.
-fn is_foreign(after: &[u8]) -> bool
-    ensures { result ≡ specs.is_foreign after.now }
-{
-    if goes_on(after) { false } else { !trimmed(after).starts_with(&OURS) }
 }

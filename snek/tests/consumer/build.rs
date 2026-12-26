@@ -13,6 +13,12 @@ fn main() {
     }
     println!("cargo::rerun-if-changed=snek.toml");
     println!("cargo::rerun-if-changed=mir/rpkg.sha256");
+    // Another `snek` may write other Rust.
+    let folders = env::var_os("PATH").unwrap_or_default();
+    let mut found = env::split_paths(&folders).map(|it| it.join("snek"));
+    if let Some(snek) = found.find(|it| it.is_file()) {
+        println!("cargo::rerun-if-changed={}", snek.display());
+    }
     let name = here.file_name().unwrap().to_str().unwrap();
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("generated");
     let mut snek = Command::new("snek");

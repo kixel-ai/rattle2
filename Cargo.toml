@@ -52,7 +52,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 bytes = "1"
 getrandom = "0.4"
-klaw = "0.7"
+klaw = "0.8"
 loom = "0.7"
 rand = { version = "0.10.5", default-features = false }
 rand_pcg = "0.10.3"

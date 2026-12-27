@@ -1311,8 +1311,8 @@ impl Fair for World {
 
 /// What a run may reach along the way or only once nothing more can happen.
 pub enum Goal {
-    State(Box<dyn Fn(&World) -> bool>),
-    Quiet(Box<dyn Fn(&World) -> bool>),
+    State(Box<dyn Fn(&World) -> bool + Sync>),
+    Quiet(Box<dyn Fn(&World) -> bool + Sync>),
 }
 
 pub fn live(scene: Scene) -> Result<Stats, Error<Trace<World>>> {

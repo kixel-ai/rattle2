@@ -218,6 +218,8 @@ impl Consumer {
         let status = self.run(Command::new("git").args(["status", "--porcelain"]), true);
         assert!(!status.contains("generated"), "{status}");
 
+        self.materialized_checks();
+
         // A build here takes it, until what it is of changes.
         self.run(Command::new("cargo").arg("check"), true);
         let manifest = read(&self.package(), "snek.toml");
@@ -243,6 +245,20 @@ impl Consumer {
         self.run(cargo.args(["package", "--allow-dirty"]), true);
         assert!(self.package().join("target/package").exists());
         self.snek(&["rs", "materialize"], true);
+    }
+
+    fn materialized_checks(&self) {
+        self.run(
+            Command::new("cargo").args(["clippy", "--offline", "--", "-D", "warnings"]),
+            true,
+        );
+        self.run(
+            Command::new("cargo")
+                .args(["check", "--offline"])
+                .env_remove("CARGO_ENCODED_RUSTFLAGS")
+                .env("RUSTFLAGS", "--cfg mir2rs_scalar"),
+            true,
+        );
     }
 }
 
@@ -382,6 +398,14 @@ fn moq_auth_is_the_same_in_a_checkout_and_in_a_package() {
     ];
     let uses = ["kio", "paths", "kixel_net", "record"];
     Consumer::new("moq_auth", &uses, &functions).both_ways();
+}
+
+#[test]
+#[cfg(feature = "rs")]
+fn an_avx2_package_is_warning_free_without_workspace_cfgs() {
+    let it = Consumer::new("rbsp", &[], &[]);
+    it.snek(&["rs", "materialize"], true);
+    it.materialized_checks();
 }
 
 /// None of these builds a package.

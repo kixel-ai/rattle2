@@ -247,6 +247,7 @@ pub fn three_way<T: PartialOrd>(left: T, right: T) -> i8 {
 
 #[inline]
 #[allow(
+    unknown_lints,
     clippy::manual_isolate_lowest_one,
     reason = "keep Rust 1.91 compatibility"
 )]

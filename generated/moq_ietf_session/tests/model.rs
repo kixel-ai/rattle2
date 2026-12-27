@@ -639,8 +639,8 @@ impl Fair for World {
 }
 
 enum Goal {
-    State(&'static str, Box<dyn Fn(&World) -> bool>),
-    Quiet(&'static str, Box<dyn Fn(&World) -> bool>),
+    State(&'static str, Box<dyn Fn(&World) -> bool + Sync>),
+    Quiet(&'static str, Box<dyn Fn(&World) -> bool + Sync>),
 }
 
 fn live(scene: Scene, goals: Vec<Goal>) -> Result<Stats, Error<Trace<World>>> {

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_ietf_session.crate.given use
-    hear-impl-Session-cancel_groups-given, hear-impl-Session-comes_twice-given, hear-impl-Session-recv_message-given, hear-impl-Session-unpark-given,
+    hear-impl-Session-cancel_groups-given, hear-impl-Session-comes_twice-given, hear-impl-Session-recv_message-given, hear-impl-Session-tell_asked-given, hear-impl-Session-unpark-given,
     session-impl-Session-advance-given, session-impl-Session-close-given, session-impl-Session-end-given,
     session-impl-Session-evicted-given, session-impl-Session-is_asking-given,
     session-impl-Session-is_quiet-given, names-impl-Session-tell_listeners-given,
@@ -24,6 +24,9 @@ hear-impl-Session-comes_twice = record { streams = λ _. 0 ≤ 0; }
 
 abbrev pub hear-impl-Session-unpark {𝓁} : hear-impl-Session-unpark-given {𝓁, _}
 hear-impl-Session-unpark = record { parked = λ _. 0 ≤ 0; }
+
+abbrev pub hear-impl-Session-tell_asked {𝓁} : hear-impl-Session-tell_asked-given {𝓁, _}
+hear-impl-Session-tell_asked = record { streams = λ _. 0 ≤ 0; }
 
 abbrev pub hear-impl-Session-recv_message {𝓁} : hear-impl-Session-recv_message-given {𝓁, _}
 hear-impl-Session-recv_message = record {

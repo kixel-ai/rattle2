@@ -2,13 +2,13 @@
 
 use crate::abi::Abi;
 use crate::collect::{Sources, collect};
-use crate::ir::Api;
+use crate::ir::{Api, Form};
 use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{header, rattle};
 use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -98,14 +98,20 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
         let (mut api, mut sources) = collect(&source, caller)?;
-        let all = manifest(folder)?;
-        for path in all.parts.keys() {
-            if !sources.types.values().any(|it| it == path) {
-                return Err(format!("`parts` has {path}, which no export has"));
+        let (parts, poll, may_panic) = if folder.join(mir2rs::MANIFEST).exists() {
+            let (parts, may_panic) = library_ffi(&source, &api, &sources)?;
+            (parts, manifest(folder)?.poll, may_panic)
+        } else {
+            let all = manifest(folder)?;
+            for path in all.parts.keys() {
+                if !sources.types.values().any(|it| it == path) {
+                    return Err(format!("`parts` has {path}, which no export has"));
+                }
             }
-        }
-        sources.parts = all.parts;
-        sources.poll = all.poll;
+            (all.parts, all.poll, all.may_panic)
+        };
+        sources.parts = parts;
+        sources.poll = poll;
         api.of_rattle(matches!(caller, Caller::C | Caller::JavaScript));
         // Kotlin data classes provide their own hashCode. Never request a synthetic Rust hash from JNI.
         if caller == Caller::Kotlin {
@@ -124,10 +130,100 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             name: source.name.clone(),
             api,
             sources,
-            may_panic: all.may_panic,
+            may_panic,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))
+}
+
+/// The `[ffi]` declarations of a multi-crate library, with the listed crates' declarations taking
+/// their metadata from the folders that `mir2rs` resolved for the manifest.
+fn library_ffi(
+    source: &mir2rs::Library,
+    api: &Api,
+    sources: &Sources,
+) -> Result<(BTreeMap<String, String>, bool)> {
+    let mut all = BTreeMap::new();
+    let mut owners: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
+    let mut may_panic = false;
+    let listed: BTreeSet<&str> = source.modules.iter().map(|it| it.of.as_str()).collect();
+    for (crate_name, crate_folder) in &source.crate_folders {
+        if !listed.contains(crate_name.as_str()) {
+            continue;
+        }
+        let path = crate_folder.join("snek.toml");
+        let ffi = manifest(crate_folder)?;
+        may_panic |= ffi.may_panic;
+        merge_parts(&mut all, &mut owners, crate_name, &path, ffi.parts)?;
+    }
+
+    // A borrowed object represented by a hidden or container form needs its owning crate's
+    // private-field metadata. Such a crate may be a transitive dependency and therefore absent
+    // from `library.toml`.
+    let mut unlisted = BTreeSet::new();
+    for object in &api.objects {
+        if object.lifetimes == 0 || matches!(&object.form, Form::Struct(_) | Form::Enum(_)) {
+            continue;
+        }
+        let Some(path) = sources.types.get(&object.path) else {
+            continue;
+        };
+        let crate_name = path.split("::").next().unwrap_or_default();
+        if !listed.contains(crate_name) {
+            unlisted.insert((crate_name.to_string(), path.clone()));
+        }
+    }
+    for (crate_name, type_path) in unlisted {
+        let Some(crate_folder) = source.crate_folders.get(&crate_name) else {
+            return Err(format!(
+                "borrowed private-field type `{type_path}` belongs to unlisted crate `{crate_name}`; its `{crate_name}/snek.toml` metadata source is not unambiguous"
+            ));
+        };
+        let metadata = crate_folder.join("snek.toml");
+        let ffi = manifest(crate_folder)?;
+        merge_parts(&mut all, &mut owners, &crate_name, &metadata, ffi.parts)?;
+        if !all.contains_key(&type_path) {
+            return Err(format!(
+                "borrowed private-field type `{type_path}` belongs to unlisted crate `{crate_name}`, but its `{}` has no matching `ffi.parts` declaration",
+                metadata.display()
+            ));
+        }
+    }
+
+    // A library may intentionally export only part of a crate. Keep declarations for exported
+    // types and ignore declarations for omitted types. Single-crate mode remains strict above.
+    all.retain(|path, _| sources.types.values().any(|it| it == path));
+    Ok((all, may_panic))
+}
+
+fn merge_parts(
+    all: &mut BTreeMap<String, String>,
+    owners: &mut BTreeMap<String, (String, PathBuf)>,
+    crate_name: &str,
+    metadata: &Path,
+    parts: BTreeMap<String, String>,
+) -> Result<()> {
+    for (path, value) in parts {
+        if let Some(previous) = all.get(&path)
+            && previous != &value
+        {
+            let Some((other_crate, other_metadata)) = owners.get(&path) else {
+                return Err(format!(
+                    "conflicting `parts` declarations for `{path}` have no recorded owner"
+                ));
+            };
+            return Err(format!(
+                "conflicting `parts` declarations for `{path}`: crate `{other_crate}` ({}) declares `{previous}`, but crate `{crate_name}` ({}) declares `{value}`",
+                other_metadata.display(),
+                metadata.display()
+            ));
+        }
+        all.insert(path.clone(), value);
+        owners
+            .entry(path)
+            .or_insert_with(|| (crate_name.to_string(), metadata.to_path_buf()));
+    }
+    Ok(())
 }
 
 impl Library {

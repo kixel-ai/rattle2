@@ -594,9 +594,8 @@ impl Engine {
         let landed = it.line.land(key, id, now, &mut self.woken);
         if !matches!(landed, Landed::Refused) {
             it.line.fold(now, it.grace, &mut self.woken);
-            if it.looks_back && !matches!(landed, Landed::Newest { .. }) {
-                it.looks_back = false;
-                it.line.wake(&mut self.woken);
+            if !matches!(landed, Landed::Newest { .. }) {
+                it.look_back(&mut self.woken);
             }
             if matches!(landed, Landed::Late) {
                 it.holes.came(key);

@@ -64,3 +64,9 @@ fn a_known_group_moves_where_a_time_starts() {
 fn an_answer_without_a_group_says_no_start() {
     plays(10);
 }
+
+/// A subscription of an older version has one range, so it is refused at once, and not when the ranges change.
+#[test]
+fn an_old_version_is_refused() {
+    plays(11);
+}

@@ -11,7 +11,7 @@ use rattle_ir::pkg::Package;
 use rattle_ir::proof::{self, HASH, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -51,6 +51,9 @@ pub struct Library {
     pub interface: Interface,
     /// The crates, as MIR names them, whose proofs these are.
     pub crates: Vec<String>,
+    /// The resolved folders of the crates listed by a `library.toml`, and of unlisted dependencies
+    /// whose names resolve uniquely.
+    pub crate_folders: BTreeMap<String, PathBuf>,
     pub modules: Vec<Module>,
     /// The Rust module that takes the place of a Rattle crate.
     pub stand_ins: BTreeMap<String, String>,
@@ -96,6 +99,9 @@ impl Library {
             program,
             interface,
             crates: vec![name.to_string()],
+            crate_folders: [(name.to_string(), folder.to_path_buf())]
+                .into_iter()
+                .collect(),
             modules: vec![Module {
                 name: None,
                 of: name.to_string(),
@@ -117,8 +123,10 @@ impl Library {
         let rattle = config::rattle(&here)?;
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
+        let mut crate_folders = BTreeMap::new();
         for it in &manifest.crates {
             let folder = config::named(&rattle, &it.of)?;
+            crate_folders.insert(it.of.clone(), folder.clone());
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
@@ -131,6 +139,20 @@ impl Library {
             configs.push(own);
         }
         let mut library = library.ok_or("none of its crates has a proof")?;
+        let paths = library
+            .interface
+            .functions
+            .keys()
+            .chain(library.interface.types.keys());
+        for path in paths {
+            let name = crate_of(path).to_string();
+            if !crate_folders.contains_key(&name)
+                && let Ok(folder) = config::named(&rattle, &name)
+            {
+                crate_folders.insert(name, folder);
+            }
+        }
+        library.crate_folders = crate_folders;
         library.modules = modules(&manifest.name, &manifest.crates, &configs)?;
         for it in &library.modules {
             let start = format!("{}::", it.of);
@@ -163,6 +185,7 @@ impl Library {
         self.program.join(more.program)?;
         self.interface.join(more.interface)?;
         self.crates.extend(more.crates);
+        self.crate_folders.extend(more.crate_folders);
         self.avx2 |= more.avx2;
         Ok(self)
     }

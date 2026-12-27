@@ -264,7 +264,7 @@ pub(crate) fn move_bits_scalar<const DEPOSIT: bool>(bits: u128, mut mask: u128) 
         if bits & from != 0 {
             result |= to;
         }
-        mask &= mask - 1;
+        mask = rest;
         packed <<= 1;
     }
     result

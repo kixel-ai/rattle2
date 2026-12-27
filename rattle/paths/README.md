@@ -1,5 +1,11 @@
 # Path boundaries
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| In [`paths`](#path-boundaries), forward iteration and auth agree on escaped separators and the aligned suffix. Reverse iteration has a safety guarantee only | **Proven** by Rattle, about its MIR |
+<!-- /proven -->
+
 The source is from [moq](https://github.com/moq-dev/moq/tree/a7571453301a395b9f9d45cf73c890f397159cdc/rs),
 `kixel-net/src/path/parts.rs` and `moq-auth/src/path/strip.rs`.
 The native Rattle crate omits the Rust test module, adds contracts and names

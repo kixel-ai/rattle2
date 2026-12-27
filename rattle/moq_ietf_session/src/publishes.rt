@@ -57,7 +57,7 @@ impl Session {
         if self.is_closed || wish.end == Some(0) {
             return false;
         }
-        let Some(request) = self.peer_requests.get(&id.serial()).copied() else { return false };
+        let Some(request) = self.peer_requests.get(&id.serial()).map(|it| it.request) else { return false };
         let Some(stream) = self.streams.get_mut(id) else { return false };
         let (role, is_taken) = match stream.role.take() {
             Role::Offered(it) => match it.take(request, track, wish) {

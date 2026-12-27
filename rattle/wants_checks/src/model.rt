@@ -271,7 +271,8 @@ pub fn wants_cases(bytes: &[u8]) -> u64 {
         came.push(is_in);
     }
     let mut wants = wishes(&mut script);
-    let Some(mut asked) = Asked::open(Version::Lite07, 3, wants.as_slice(), cover) else {
+    let Ok(asked) = Asked::open(Version::Lite07, 3, wants.as_slice(), cover) else { return 37 };
+    let Some(mut asked) = asked else {
         'keys: for key in 0..KEYS {
             let is_wanted = wants.iter().any(|it| matches!(first(&it.range), Some(from) if from <= key) && key < last(&it.range));
             if is_wanted && !is_in(&came, key) {

@@ -244,11 +244,6 @@ pub fn generate(
 /// The names and the text of the files of a library's Rust.
 pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
     let output = own.emit(goal)?;
-    // Its own tests turn this feature on, and nobody else should.
-    let sets = match own.avx2 {
-        true => "#[cfg(feature = \"sets\")]\npub use simd::allow_avx2;\n",
-        false => "",
-    };
     let library = "// Written by mir2rs. Don't edit it.\n\
          // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n\
          mod api;\nmod mir;\n\
@@ -256,17 +251,22 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
          mod rt;\n\
          #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
          mod simd;\n\npub use api::*;\n"
-        .to_owned()
-        + sets;
+        .to_owned();
     // Each module has its own.
     let uses = match own.modules[..] {
         [Module { name: None, .. }] => "use crate::mir::{self, *};\nuse crate::rt;\n\n",
         _ => "",
     };
+    // Its own tests turn this feature on, and nobody else should. It is here for the lints, as only a module around this `cfg` can
+    // allow that a crate doesn't declare it.
+    let sets = match own.avx2 {
+        true => "\n#[cfg(feature = \"sets\")]\npub use crate::simd::allow_avx2;\n",
+        false => "",
+    };
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\n{uses}{}",
+        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\n{uses}{}\n{sets}",
         output.library.trim_end()
-    ) + "\n";
+    );
     let [(rt, rt_text), (simd, simd_text)] = runtime();
     Ok([
         ("api.rs", api),

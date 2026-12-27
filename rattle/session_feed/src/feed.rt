@@ -349,9 +349,15 @@ impl Feed {
             None => {
                 let asked = match on.own.wants.first() {
                     // The caller hears what the peer says even of a range without groups.
-                    Some(range) if !on.own.is_followed => Some(Asked::new(VERSION, name.unwrap_or(0), &[Wanted::new(*range)], Cover::new())),
+                    Some(range) if !on.own.is_followed => {
+                        match Asked::new(VERSION, name.unwrap_or(0), &[Wanted::new(*range)], Cover::new()) {
+                            Ok(it) => Ok(Some(it)),
+                            Err(error) => Err(error),
+                        }
+                    }
                     _ => Asked::open(VERSION, name.unwrap_or(0), wants.as_slice(), self.known(engine)),
                 };
+                let Ok(asked) = asked else { return Some(Turn::Over(Outcome::Refused(StreamError::NotSupported.to_code()))) };
                 if let Some(mut asked) = asked {
                     if name.is_none() {
                         return Some(Turn::Wait { is_new: true });

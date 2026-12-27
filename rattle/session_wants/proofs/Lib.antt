@@ -6,9 +6,9 @@ from Rattle.session_wants.crate.proofs.Covers use
     In-at, Met-base, Met-more, Met-next, asks_any-append, in_any-append, places_any-append, takes_any-append, takes_any-insert, takes_any-join, takes_any-new, takes_any-set
 from Rattle.session_wants.crate.needs use
     asked-impl-Asked-edit-returns-then-is_empty-goal, asked-impl-Asked-edit-wants-preserved-2-goal,
-    asked-impl-Asked-edit-wants-preserved-goal, asked-impl-Asked-open-returns-goal, fit-fit-gaps-preserved-goal, fit-gather-all-preserved-goal, fit-put-returns-goal
+    asked-impl-Asked-edit-wants-preserved-goal, fit-fit-gaps-preserved-goal, fit-gather-all-preserved-goal, fit-put-returns-goal
 from Rattle.moq_lite.types use ranges-Range
-from Rattle.session_wants.specs use Began, Met, asks_any, has, owes, places_any, takes, takes_any, wants_any
+from Rattle.session_wants.specs use Began, Met, has, places_any, takes_any
 from Rattle.session_wants.types use asked-Want
 from Rattle.std.specs.Lemmas.Lookups use with_maps
 from std.Path use subst
@@ -40,20 +40,6 @@ fit-gather-all-preserved known key has = elim known.after-kinds.branch [
         | inr other ↦ grind
         ]
     ]
-
-pub asked-impl-Asked-open-returns {𝓁} : asked-impl-Asked-open-returns-goal {𝓁}
-asked-impl-Asked-open-returns known key wanted =
-    let found : (has known.args.cover key || takes_any known.wants.placed key) ≡ true = grind (known.wants.invariant.0 key wanted) in
-    let bound = known.wants.invariant.1 key in
-    let fits : takes_any known.wants.placed key ≡ true → takes_any known.if-len-gt64.placed key ≡ true =
-      λ is. elim known.if-len-gt64.branch [
-        | inl way ↦ grind (way.fit-placed.ensures.value key is, way.placed-is)
-        | inr way ↦ grind (is, way.placed-is)
-        ]
-    in elim known.if-is_empty.branch [
-      | inl way ↦ grind (found, fits, way.if-is_empty.is, way.value-is, known.is_empty.ensures.value)
-      | inr way ↦ grind (found, bound, fits, way.value-is, way.as_slice.ensures.value, way.new.ensures.is, way.new.ensures.asks key)
-      ]
 
 pub asked-impl-Asked-edit-wants-preserved {𝓁} : asked-impl-Asked-edit-wants-preserved-goal {𝓁}
 asked-impl-Asked-edit-wants-preserved known want is_in =

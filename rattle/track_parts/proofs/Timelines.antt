@@ -13,10 +13,10 @@ from Rattle.track_parts.crate.needs use
     timeline-impl-Timeline-fold_old-gaps-preserved-goal,
     timeline-impl-Timeline-fold_old-gaps-preserved-2-goal,
     timeline-impl-Timeline-finish-gaps-init-goal,
-    timeline-impl-Timeline-land-invariant_of-self-goal,
+    timeline-impl-Timeline-land-invariant_of-self-then-key-next-goal,
     timeline-impl-Timeline-abandon-invariant_of-self-goal,
     timeline-impl-Timeline-cancel_late-invariant_of-self-goal,
-    timeline-impl-Timeline-land-invariant_of-self-2-goal,
+    timeline-impl-Timeline-land-invariant_of-self-3-goal,
     timeline-impl-Timeline-land-invariant_of-self-then-first-key-goal,
     timeline-impl-Timeline-land-prove-2-goal,
     timeline-impl-Timeline-land-prove-goal,
@@ -263,8 +263,8 @@ timeline-impl-Timeline-close_gaps-gaps-preserved-2 known =
 
 -- ---- `finish` and `land`
 
-pub timeline-impl-Timeline-land-invariant_of-self {𝓁} : timeline-impl-Timeline-land-invariant_of-self-goal {𝓁}
-timeline-impl-Timeline-land-invariant_of-self known =
+pub timeline-impl-Timeline-land-invariant_of-self-then-key-next {𝓁} : timeline-impl-Timeline-land-invariant_of-self-then-key-next-goal {𝓁}
+timeline-impl-Timeline-land-invariant_of-self-then-key-next known =
     let now = known.borrow-lower.new in
     let held = known.ranges-returned-self-2.self-invariant in
     let is = known.insert.ensures.value.1.1 in
@@ -390,8 +390,8 @@ pub timeline-impl-Timeline-land-invariant_of-self-then-first-key {𝓁} : timeli
 timeline-impl-Timeline-land-invariant_of-self-then-first-key known =
     let all = known.prove-2 in record { landed = all.0; behind = all.1; apart = all.2; above = all.3; }
 
-pub timeline-impl-Timeline-land-invariant_of-self-2 {𝓁} : timeline-impl-Timeline-land-invariant_of-self-2-goal {𝓁}
-timeline-impl-Timeline-land-invariant_of-self-2 known =
+pub timeline-impl-Timeline-land-invariant_of-self-3 {𝓁} : timeline-impl-Timeline-land-invariant_of-self-3-goal {𝓁}
+timeline-impl-Timeline-land-invariant_of-self-3 known =
     let all = known.prove-2 in
     elim known.after-match-ahead.branch [
       | inl some ↦

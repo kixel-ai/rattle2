@@ -1,5 +1,11 @@
 # MoQ over native QUIC
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| [`native_moq`](#how-we-know) runs MoQ sessions over native QUIC with real TLS | **Tested** in the native-ffi integration run |
+<!-- /proven -->
+
 [`native_moq`](.) is an endpoint for [programs that Rattle's own compiler makes](../native_ffi/README.md#foreign-calls), whose connections speak MoQ. A [`Host`](src/host.rt) owns all of it: the [router](../kuic_endpoint/README.md#an-endpoint-for-rust) with its connection IDs, the [keys](../native_kuic_provider), and for each connection its TLS, its streams, its buffers, a [`Driver`](../moq_quic/README.md#moq-over-quic) and a [session](../moq_session/README.md#sessions). It has no IO and no clock.
 
 ```rust

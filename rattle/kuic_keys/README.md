@@ -1,5 +1,11 @@
 # The keys of a connection
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| [`kuic_keys`](#the-keys-of-a-connection) never seals two packets with the same nonce under one key and respects the provider’s packet limit | **Proven** by Rattle, about its MIR |
+<!-- /proven -->
+
 [`kuic_keys`](.) holds every key of a connection in one linear [`Keyring`](src/keyring.rt), from the first Initial to the last key update. It ports `packet_crypto.rs` and the functions of `connection/mod.rs` that change keys, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic).
 
 ```rust

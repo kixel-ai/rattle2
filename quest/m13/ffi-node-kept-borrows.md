@@ -57,4 +57,3 @@ Define and document the cross-language borrow-lifetime contract first so Node/Bu
 ## Related
 
 - [ffi-release.md](/quest/m13/ffi-release.md) - packages Node and React Native bindings
-- [ffi-library-parts.md](/quest/m13/ffi-library-parts.md) - multi-crate `library.toml` support for `[ffi] parts`

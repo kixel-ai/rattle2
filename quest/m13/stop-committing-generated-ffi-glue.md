@@ -32,4 +32,3 @@ Decided 2026-12-27 (maintainer, `/quest-plan`, security-refined during review of
 ## Related
 
 - [Fix mir2llvm Node-API cross-target ABI, unified JS MaybeNan/f32 validation, and Go/Swift kept-borrow FFI bugs](/quest/m13/node-abi-and-js-floats.md) - touches `snek-ffi/src/rattle/node.rs`
-- [Harden docs/catalog.py axiom enforcement and move catalog out of README.md](/quest/m9/harden-docs-catalog-and-split-readme.md) - checks committed `imports.axioms` for generated FFI crates

@@ -57,7 +57,12 @@ pub struct Alone {
     /// The track that it publishes, or subscribes to.
     pub track: Track,
     pub now: u64,
+    /// The peer sent something on a stream of one direction that starts like a SETUP.
+    is_greeted: bool,
 }
+
+/// The peer's SETUP, without an option.
+pub const SETUP: [u8; 3] = [0xaf, 0, 0];
 
 /// What an endpoint calls its subscription, which it opens after its SETUP's stream.
 pub const ASKED: u64 = 1;
@@ -100,6 +105,7 @@ impl Alone {
             streams: Vec::new(),
             track,
             now: 0,
+            is_greeted: false,
         };
         it.turn();
         it
@@ -156,8 +162,17 @@ impl Alone {
         }
     }
 
-    /// Opens a stream with these bytes, and says how many of them it took.
+    /// Opens a stream with these bytes, and says how many of them it took. A SETUP goes before the first request.
     pub fn open(&mut self, is_bidi: bool, bytes: &[u8]) -> (Stream, usize) {
+        if is_bidi && !self.is_greeted {
+            self.open(false, &SETUP);
+        }
+        self.open_early(is_bidi, bytes)
+    }
+
+    /// The same, but whether there was a SETUP or not.
+    pub fn open_early(&mut self, is_bidi: bool, bytes: &[u8]) -> (Stream, usize) {
+        self.is_greeted |= !is_bidi && bytes.starts_with(&SETUP[..2]);
         let stream = self
             .end
             .accept(is_bidi)

@@ -146,7 +146,7 @@ impl Subscription {
 
     /// Tells the publisher what changed, if it may be told now. Then it uses up the request's number, and says so.
     pub fn tell(&mut self, request: RequestId) -> bool {
-        if !self.needs_update() || !self.request.is_ready() {
+        if !self.needs_update() {
             return false;
         }
         if let Resume::Owed(alias) = self.resume {
@@ -180,14 +180,17 @@ impl Subscription {
         }
     }
 
-    /// Whether a changed wish is waiting for a REQUEST_UPDATE.
-    pub fn needs_update(&self) -> bool {
+    /// Whether a changed wish is waiting for a REQUEST_UPDATE, and nothing else has to come before that. So it takes no number
+    /// while the last update has no answer.
+    pub fn needs_update(&self) -> bool
+        ensures { result ≡ true → (self.now.request.asked ≡ true) × (self.now.request.owed ≡ false) × (self.now.request.pen.pipe.ends ≡ false) }
+    {
         let is_new = match self.resume {
             Resume::Owed(_) => true,
             Resume::Asked(_) => false,
             Resume::No => self.wish != self.told && self.from.is_some(),
         };
-        is_new && self.outcome.is_none() && self.done.is_none()
+        is_new && self.outcome.is_none() && self.done.is_none() && self.request.is_ready()
     }
 
     /// The publisher serves it under this name. That was its largest object.

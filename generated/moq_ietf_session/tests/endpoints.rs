@@ -742,21 +742,181 @@ fn a_publisher_checks_its_subscriber() {
     }
 }
 
-/// A peer that reads none of the answers to its updates loses the subscription, and nothing grows.
+/// Gives this many updates to a stream whose answers nobody writes. How many it took before it reset the stream.
+fn unread(it: &mut Alone, asked: Stream, first: u8, count: u8) -> u8 {
+    for at in 0..count {
+        it.end.recv(asked, &changes(first + 2 * at, &[0]));
+        loop {
+            match it.end.next() {
+                Event::Idle => break,
+                Event::Reset(stream, _) if stream.serial() == asked.serial() => return at,
+                event => assert!(!matches!(event, Event::Close(_)), "{at}"),
+            }
+        }
+    }
+    count
+}
+
+/// We say that a peer may have 16 updates under way on a stream. One more ends that request, as the peer reads none of the
+/// answers or doesn't wait for them, and nothing grows. All else goes on.
 #[test]
 fn an_unread_answer_ends_a_subscription() {
     let mut it = Alone::publisher(0);
-    let asked = it.end.accept(true).unwrap();
-    it.end.recv(asked, &asks(0, &[0]));
-    let mut most = 0;
-    for request in 1..60 {
-        it.end.recv(asked, &changes(2 * request, &[0]));
-        // Nobody writes.
-        while !matches!(it.end.next(), Event::Idle | Event::Reset(..)) {}
-        most = most.max(it.end.held());
-    }
-    assert!(most > 0 && most <= 1024, "{most}");
+    let (other, _) = it.open(true, &asks(100, &[0]));
+    let (asked, _) = it.open(true, &asks(0, &[0]));
+    assert_eq!(unread(&mut it, asked, 2, 20), 16);
+    assert!(it.end.held() <= 1024, "{}", it.end.held());
+    it.turn();
     assert_eq!(it.closed(), None);
+    it.tell(other, &changes(102, &[0]));
+    assert!(it.said[&other.serial()].ends_with(&[7, 1, 0]));
+}
+
+/// An update is under way until all of its answer went out, so each answer makes room for one more, and a part of one doesn't.
+#[test]
+fn a_read_answer_makes_room_for_an_update() {
+    for (written, room) in [(0, 0), (2, 0), (3, 1), (5, 1), (9, 3), (48, 16)] {
+        let mut it = Alone::publisher(0);
+        let (asked, _) = it.open(true, &asks(0, &[0]));
+        assert_eq!(unread(&mut it, asked, 2, 16), 16);
+        assert_eq!(it.end.bytes(asked).len(), 48);
+        it.end.wrote(asked, written);
+        assert_eq!(unread(&mut it, asked, 34, 20), room, "{written}");
+    }
+}
+
+/// Our own updates wait for each other, so any limit of the peer's holds, and none too.
+#[test]
+fn one_update_is_under_way() {
+    let setups: [&[u8]; 3] = [&[0xaf, 0, 2, 8, 1], &[0xaf, 0, 2, 8, 0], &SETUP];
+    for setup in setups {
+        let (mut it, asked) = Alone::subscriber();
+        it.open(false, setup);
+        it.tell(asked, &accepts(7));
+        let subscribed = it.said[&ASKED].len();
+        let updates = |it: &Alone| it.said[&ASKED][subscribed..].to_vec();
+        for priority in 1..5 {
+            assert!(it.end.update(asked, priority, None));
+            it.turn();
+        }
+        let first = updates(&it);
+        assert_eq!(first.len(), 2 + usize::from(first[1]), "{first:?}");
+        it.tell(asked, &[7, 1, 0]);
+        // Only the last wish is left.
+        let both = updates(&it);
+        assert_eq!(both.len(), 2 * first.len(), "{both:?}");
+        it.tell(asked, &[7, 1, 0]);
+        assert_eq!(updates(&it), both);
+        assert_eq!(it.closed(), None);
+    }
+}
+
+/// SETUP and requests are on different streams, and any may overtake the others. So a request waits for SETUP, and is answered
+/// then, also if it came in parts or its stream ended before.
+#[test]
+fn a_request_may_overtake_setup() {
+    let ask = asks(0, &[0]);
+    for (before, is_ended, ends_late) in (0..=ask.len())
+        .flat_map(|it| [(it, false, false), (it, false, true)])
+        .chain([(ask.len(), true, false)])
+    {
+        let mut it = Alone::publisher(1);
+        let (first, taken) = it.open_early(true, &ask[..before]);
+        let (second, _) = it.open_early(true, &asks(2, &[0]));
+        if is_ended {
+            it.end.fin(first);
+            it.turn();
+        }
+        assert_eq!(taken, before);
+        assert!(it.said.len() == 1 && it.log.len() == 1, "{:?}", it.log);
+        assert!(it.end.held() > 0 && !it.end.is_quiet());
+        let setup = it.end.accept(false).unwrap();
+        assert_eq!(it.end.recv(setup, &SETUP), SETUP.len());
+        if ends_late {
+            // Nothing was done since SETUP.
+            it.end.recv(first, &ask[before..]);
+            it.end.fin(first);
+        }
+        it.turn();
+        if !is_ended && !ends_late {
+            it.tell(first, &ask[before..]);
+        }
+        for stream in [first, second] {
+            let said = it.said.get(&stream.serial());
+            assert!(said.is_some_and(|it| it[0] == 4), "{before}: {:?}", it.log);
+        }
+        assert_eq!(sent(&it), [0, 0]);
+        assert_eq!(it.closed(), None);
+    }
+}
+
+/// What doesn't fit waits with the transport, and isn't offered again before SETUP came.
+#[test]
+fn a_request_that_waits_holds_little() {
+    let mut it = Alone::publisher(0);
+    // Requests may be followed by any number of GOAWAYs, which are skipped.
+    let bytes = [
+        &asks(0, &[0])[..],
+        &[0x10, 2, 0, 0].repeat(20_000),
+        &changes(2, &[0]),
+    ]
+    .concat();
+    let (asked, taken) = it.open_early(true, &bytes);
+    assert!(taken < bytes.len() && it.end.held() <= taken);
+    assert_eq!(it.end.recv(asked, &bytes[taken..]), 0);
+    it.turn();
+    let read = format!("read {}", asked.serial());
+    assert!(!it.has(&read), "{:?}", it.log);
+    it.open(false, &SETUP);
+    assert!(it.has(&read), "{:?}", it.log);
+    it.tell(asked, &bytes[taken..]);
+    assert!(it.said[&asked.serial()].ends_with(&[7, 1, 0]));
+    assert_eq!(it.closed(), None);
+}
+
+/// A request that waits is checked once SETUP came, and one that ended before it was whole is given up.
+#[test]
+fn a_request_that_waits_is_checked() {
+    for (bytes, is_ended, code) in [
+        (&asks(1, &[0])[..], false, Some("0x4")),
+        (&[9][..], false, Some("0x3")),
+        (&asks(0, &[0])[..5], true, None),
+        (&[][..], true, None),
+    ] {
+        let mut it = Alone::publisher(0);
+        let (stream, _) = it.open_early(true, bytes);
+        if is_ended {
+            it.end.fin(stream);
+            it.turn();
+        }
+        assert_eq!(it.closed(), None);
+        it.open(false, &SETUP);
+        assert_eq!(it.closed(), code, "{bytes:?}");
+        if is_ended {
+            let reset = format!("reset {} ", stream.serial());
+            assert!(
+                it.log.iter().any(|it| it.starts_with(&reset)),
+                "{:?}",
+                it.log
+            );
+            assert!(it.end.is_quiet());
+        }
+    }
+}
+
+/// Only requests that go on have a number. The stream of one that was refused may stay open, as the peer ends its half.
+#[test]
+fn a_refused_request_frees_its_number() {
+    // An unknown track, and a filter that we can't apply.
+    let unknown = vec![3, 7, 0, 1, 1, b'a', 1, b'x', 0];
+    for refused in [unknown, asks(0, &[1, 0x25, 1, 0])] {
+        let mut it = Alone::publisher(0);
+        let (first, _) = it.open(true, &refused);
+        assert_eq!(it.said[&first.serial()][0], 5, "REQUEST_ERROR");
+        let (again, _) = it.open(true, &asks(0, &[0]));
+        assert_eq!(it.closed(), None, "{:?}", it.log);
+        assert_eq!(it.said[&again.serial()][0], 4, "SUBSCRIBE_OK");
+    }
 }
 
 /// Three subscriptions, and streams for two groups, which the first one has. One of them ends, so it is the second one's turn,

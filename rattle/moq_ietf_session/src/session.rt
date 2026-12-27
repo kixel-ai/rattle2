@@ -11,7 +11,7 @@ use ietf_namespaces::claims::Claims;
 use ietf_namespaces::desk::Desk;
 use ietf_namespaces::names::Names;
 use ietf_publish::offers::Offers;
-use ietf_requests::Ids;
+use ietf_requests::{Ids, Updates};
 use ietf_tracks::alias::Aliases;
 use ietf_tracks::publish::Publication;
 use ietf_tracks::subscribe::{Start, Subscription, Wish};
@@ -79,6 +79,14 @@ pub enum Next {
     Idle,
 }
 
+/// What is known of a request of the peer's by its stream.
+#[derive(Drop)]
+pub(crate) struct Peer {
+    /// Its number, or that of its last update.
+    pub request: u64,
+    pub updates: Updates,
+}
+
 pub struct Session {
     pub(crate) streams: Streams<Role, News>,
     /// How many groups of a subscription are open at once.
@@ -94,8 +102,8 @@ pub struct Session {
     /// We opened the connection, so our requests have even numbers, and the peer's odd ones.
     pub(crate) is_client: bool,
     pub(crate) requests: Ids,
-    /// The current request ID owned by each peer request stream. The table is bounded by stream capacity.
-    pub(crate) peer_requests: BTreeMap<u64, u64>,
+    /// The peer's requests that weren't refused, by the names of their streams. The table is bounded by stream capacity.
+    pub(crate) peer_requests: BTreeMap<u64, Peer>,
     /// The peer sent GOAWAY and will accept no new requests.
     pub(crate) peer_goaway: bool,
     /// The redirect URI and timeout from the peer's first GOAWAY. A zero timeout has no deadline.
@@ -108,7 +116,9 @@ pub struct Session {
     pub(crate) aliases: Aliases,
     /// The next name of a track for the peer.
     pub(crate) alias: u64,
+    /// The stream of the peer's SETUP came, and all of that. Its requests are only read after that.
     pub(crate) heard_setup: bool,
+    pub(crate) is_set_up: bool,
     /// The time, and when a stream goes on by itself.
     pub(crate) timers: Timers,
     closing: Option<SessionError>,
@@ -143,6 +153,7 @@ impl Session {
             aliases: Aliases::new(strays),
             alias: 0,
             heard_setup: false,
+            is_set_up: false,
             timers: Timers::new(now),
             closing: None,
             is_closed: false,
@@ -280,8 +291,8 @@ impl Session {
             subscription.discard().abandon(0);
             return None;
         }
-        self.requests.advance();
         let stream = self.add(engine, Stream::ours(Role::Subscription(subscription), Opened { is_bidi: true, priority: CONTROL, order: 0 }))?;
+        self.requests.advance();
         self.subscriptions.insert(id.0, stream);
         Some(stream)
     }
@@ -397,6 +408,7 @@ impl Session {
             aliases: _,
             alias: _,
             heard_setup: _,
+            is_set_up: _,
             timers: _,
             closing: _,
             is_closed: _,

@@ -1,5 +1,11 @@
 # QUIC receiving
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| [`kuic_packets_in`](#quic-receiving) parses arbitrary datagrams without panics, overflow or out-of-bounds reads and always ends, given a controller and cipher with those guarantees | **Proven** by Rattle, about its MIR |
+<!-- /proven -->
+
 [`kuic_packets_in`](.) takes a datagram of a path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
 
 ```rust

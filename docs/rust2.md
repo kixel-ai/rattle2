@@ -28,7 +28,7 @@ wire.write(wire.Version.LITE07, wire.Message.new_group(group)).read()  # a memor
 
 | Claim | How we know |
 |---|---|
-| None of it panics, overflows or reads out of bounds, and all of it ends | **Proven** by Rattle, about the MIR of the four crates alone. On wasm32, [that isn't a whole proof](../README.md#what-is-proven-and-what-is-only-tested) |
+| None of it panics, overflows or reads out of bounds, and all of it ends | **Proven** by Rattle, about the MIR of the four crates alone. On wasm32, [that isn't a whole proof](catalog.md) |
 | These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter and moq's own answers](../generated/moq_wire/tests/interpreter.rs). No contract says so |
 | [What a token grants](../rattle/moq_auth/README.md#authorization), and [where samples are](../rattle/moq_mux_core/README.md#media-parsers), are as those sections say | **Proven** by Rattle for `Claims::authorize`, `Scope::allows`, `Scope::authorize`, `fragment_frames` and the lists of units themselves, about their MIR |
 | TypeScript in Node and in headless Chromium, and Python, give what Rust does | **Tested** by [`ffi/test.sh`](../ffi/test.sh), on the same 24,096 reads, 640 writes, 4,000 calls to a cache that is mostly full, and 33,480 calls of 68 functions of `auth` and `mux`: the inputs recorded from moq and random ones |

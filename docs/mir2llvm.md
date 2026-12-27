@@ -331,4 +331,4 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 - **[Debug information](#lines-for-a-debugger) of local variables**, of enums and of what a pointer leads to.
 - **An iOS hardware run separate from the default `just ci` gate.** The dedicated `just platforms ios-arm64@device` run on mini's physical iPhone 12 with iOS 27.2.1 covers the runtime and its old-iOS fallback, 400 random C ABI signatures across 800 functions, `c_abi` and `wide` replay, `moq_wire` and `moq_track` replay, and backtraces.
 - **Runs on ARM64 Windows.** It is [only compiled](#every-platform) until ARM64 Windows hardware is available.
-- **Less C.** Only tests cover the runtime and the helpers for 128-bit numbers and `roundeven`. The goal is Rattle there too.
+- **Less C.** Rattle proves that the [128-bit integer helpers](../rattle/mir2llvm_wide) terminate without panicking and give the specified quotient and remainder for nonzero divisors. Tests cover the C runtime, LLVM emission, ABI wrappers, integer-to-float conversions and `roundeven`.

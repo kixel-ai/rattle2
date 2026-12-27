@@ -597,7 +597,7 @@ fn check(world: World) -> Result<Stats, Error<Trace<World>>> {
         .map(|report| report.stats)
 }
 
-type CoverGoal = (&'static str, Box<dyn Fn(&World) -> bool>);
+type CoverGoal = (&'static str, Box<dyn Fn(&World) -> bool + Sync>);
 
 fn live(checker: Checker<World>, goals: Vec<CoverGoal>) -> Result<Stats, Error<Trace<World>>> {
     let mut checker = checker.fingerprint();

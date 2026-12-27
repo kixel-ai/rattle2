@@ -49,7 +49,7 @@ pub fn script() -> String {
     call!(log, given_groups(3, 2, false));
     call!(log, late_groups(3, 5));
     // All of `settling::SCENES`, which the Rust that also compiles this file has no name for.
-    for scene in 0u64..19 {
+    for scene in 0u64..24 {
         call!(log, settled_scene(scene));
     }
     log.into_text()

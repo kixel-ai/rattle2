@@ -520,6 +520,8 @@ impl Engine {
                 self.let_go(track, key, id);
                 return self.skip_to(reader, key);
             }
+            // The track is past it, so it woke only those who wait for this one.
+            it.look_back(&mut self.woken);
             // The newest was dropped, and comes again. Once the track ended, nothing spares it any more.
             is_newest = it.line.is_open() && key.saturating_add(1) == it.line.next();
             if is_newest {

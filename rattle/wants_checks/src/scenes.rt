@@ -6,11 +6,11 @@ use moq_lite::{
     SubscribeStart, Version,
 };
 use session_parts::cover::Cover;
-use session_wants::asked::{Asked, Edit, Loss, Said, TooLarge, Want};
+use session_wants::asked::{Asked, Edit, Loss, OldVersion, Said, TooLarge, Want, Wanted};
 use std::time::Duration;
 
 /// How many scenes there are.
-pub const SCENES: u64 = 11;
+pub const SCENES: u64 = 12;
 
 /// Counts what is checked, and keeps the first that failed.
 #[derive(Drop)]
@@ -54,7 +54,10 @@ fn cover(runs: &[(u64, u64)]) -> Cover {
 }
 
 fn open(wants: &[Want], runs: &[(u64, u64)]) -> Option<Asked> {
-    Asked::open(Version::Lite07, 0, wants, cover(runs))
+    match Asked::open(Version::Lite07, 0, wants, cover(runs)) {
+        Ok(it) => it,
+        Err(OldVersion) => None,
+    }
 }
 
 fn start(id: u64, start: Option<u64>) -> SubscribeResponse {
@@ -101,7 +104,8 @@ pub fn wants_scene(number: u64) -> u64 {
         7 => reads_each_loss(&mut checks),
         8 => owes_until_the_end(&mut checks),
         9 => learns_what_there_is(&mut checks),
-        _ => knows_no_start_without_a_group(&mut checks),
+        10 => knows_no_start_without_a_group(&mut checks),
+        _ => asks_no_old_peer(&mut checks),
     }
     checks.failed
 }
@@ -121,6 +125,23 @@ fn trims_both_ends(checks: &mut Checks) {
     checks.that(matches!(&timed, Some(it) if it.ranges().as_slice() == [range(placed(0), placed(3))]));
     let whole = open(&[want(range(placed(0), Some(Anchor::Time(3))))], &[(4, 5)]);
     checks.that(matches!(&whole, Some(it) if it.ranges().as_slice() == [range(placed(0), Some(Anchor::Time(3)))]));
+}
+
+/// Before moq-lite-07 a subscription has one range without an ID. That is said at once, and also if nothing is wanted.
+fn asks_no_old_peer(checks: &mut Checks) {
+    let all = range(placed(2), placed(5));
+    'old: for version in
+        [Version::Lite01, Version::Lite02, Version::Lite03, Version::Lite04, Version::Lite05, Version::Lite06]
+    {
+        checks.that(matches!(Asked::open(version, 0, &[want(all)], Cover::new()), Err(OldVersion)));
+        checks.that(matches!(Asked::open(version, 0, &[], Cover::new()), Err(OldVersion)));
+        checks.that(matches!(Asked::new(version, 0, &[Wanted::new(all)], Cover::new()), Err(OldVersion)));
+    }
+    'new: for version in [Version::Lite07, Version::Kixel] {
+        checks.that(matches!(Asked::open(version, 0, &[want(all)], Cover::new()), Ok(Some(_))));
+        checks.that(matches!(Asked::open(version, 0, &[], Cover::new()), Ok(None)));
+        checks.that(matches!(Asked::new(version, 0, &[Wanted::new(all)], Cover::new()), Ok(_)));
+    }
 }
 
 fn asks_for_nothing(checks: &mut Checks) {

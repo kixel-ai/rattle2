@@ -225,7 +225,7 @@ fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
     let mut texts: BTreeMap<&str, String> = files.into_iter().collect();
     for (file, from, to) in [
         ("api.rs", "mir::pick!(f", "(mir::f"),
-        ("lib.rs", "#[cfg(feature = \"sets\")]\n", ""),
+        ("api.rs", "#[cfg(feature = \"sets\")]\n", ""),
     ] {
         if let Some(text) = texts.get_mut(file) {
             *text = text.replace(from, to);

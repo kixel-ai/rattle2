@@ -1,0 +1,2 @@
+# The oldest Rust of the crates that have a copy of this. A `rust-version` would also hold back the workspace's dependencies.
+msrv = "1.91"

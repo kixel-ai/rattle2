@@ -246,9 +246,7 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
     let output = own.emit(goal)?;
     // Its own tests turn this feature on, and nobody else should.
     let sets = match own.avx2 {
-        true => {
-            "#[allow(unexpected_cfgs, reason = \"the package has no `sets` feature\")]\n#[cfg(feature = \"sets\")]\npub use simd::allow_avx2;\n"
-        }
+        true => "#[cfg(feature = \"sets\")]\npub use simd::allow_avx2;\n",
         false => "",
     };
     let library = "// Written by mir2rs. Don't edit it.\n\

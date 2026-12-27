@@ -2,6 +2,7 @@
 name = "consumer"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.91"
 description = "A crate of Rattle, as Rust"
 license = "MIT"
 # It names all, since Cargo otherwise leaves out what Git ignores, such as src/generated. Of `mir`, only tests read the rest.

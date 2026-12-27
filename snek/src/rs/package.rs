@@ -119,6 +119,7 @@ pub fn verify(folder: &Path, files: &Files) -> Result<u64> {
         &["fetch"][..],
         &["check", "--offline"],
         &["test", "--offline"],
+        &["clippy", "--offline", "--", "-D", "warnings"],
     ] {
         run(Command::new("cargo")
             .args(words)
@@ -129,6 +130,14 @@ pub fn verify(folder: &Path, files: &Files) -> Result<u64> {
             .env("RUSTC_WRAPPER", "")
             .current_dir(&unpacked))?;
     }
+    run(Command::new("cargo")
+        .args(["check", "--offline"])
+        .env("RUSTFLAGS", "--cfg mir2rs_scalar")
+        .env("PATH", &path)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("CARGO_TARGET_DIR", &target)
+        .env("RUSTC_WRAPPER", "")
+        .current_dir(&unpacked))?;
     Ok(size)
 }
 

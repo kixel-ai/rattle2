@@ -260,7 +260,16 @@ fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {
 fn the_two_halves_of_bit_strings_meet_at_bit_64() {
     let top = 1u128 << 127;
     let boundary = 1u128 << 64;
-    for mask in [0, top, top | 1, boundary - 1, boundary, !0, !0 / 3] {
+    for mask in [
+        0,
+        1,
+        top,
+        top | 1,
+        boundary - 1,
+        boundary,
+        u128::MAX,
+        !0 / 3,
+    ] {
         for x in [0, 1, top, boundary, boundary - 1, !0] {
             let packed = rt::move_bits::<false>(x, mask);
             assert_eq!(packed, rt::move_bits_scalar::<false>(x, mask));

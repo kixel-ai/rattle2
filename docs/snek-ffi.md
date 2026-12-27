@@ -50,7 +50,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 
 | Claim | How we know |
 |---|---|
-| The crate's MIR has what [its section](../README.md#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, for 64 bits. That ends at the MIR: no proof covers what LLVM makes of it, or C, C++ and Go |
+| The crate's MIR has what [its section](catalog.md) says | **Proven** by Rattle, for 64 bits. That ends at the MIR: no proof covers what LLVM makes of it, or C, C++ and Go |
 | A C function calls the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does. Else it ends the process where C broke a rule that it can see, such as a null handle | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](../rattle/slab_c). No contract says what a function gives back |
 | Who may use a value that has a handle, and how long a borrow stands | **Proven** [of the runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), for any number of threads |
 | No function leaks what it takes, frees it twice or uses it after | **Checked by Rattle's compiler**, by types that are linear. No theorem states it. `unsafe` could get around it, so [a test](../snek-ffi/tests/committed.rs) looks for it in all that `snek ffi` writes: no body has any |
@@ -269,7 +269,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 
 | Claim | How we know |
 |---|---|
-| The crate's MIR has what [its section](../README.md#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle |
+| The crate's MIR has what [its section](catalog.md) says | **Proven** by Rattle |
 | A function that CPython calls uses the crate's only where its `requires` holds, stays in bounds and never overflows | **Proven** by Rattle about the MIR of [each crate that `snek ffi` writes](../rattle/slab_py), if [these 66 contracts](../rattle/slab_py/imports.axioms) hold. The generated Python glue has no separate panic-freedom theorem. No contract says what a function gives back |
 | Who may use a value, and how long a borrow stands | **Proven** [of the runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), for any number of threads |
 | A `Reader` or `Slip` keeps its lender in use across shared calls, moves and clones | **Proven** in [the runtime's MIR](../rattle/ffi_runtime/src/retained.rt) and [the glue's](../rattle/cpython_glue/src/kept.rt), under the same foreign contracts. Each instance owns a reading. Its shared-call count equals the number of outstanding linear pieces of its own lifetime. A move or exclusive call requires a zero count. A clone acquires a separate use of the same runtime lender, including its epoch. For foreign views, the lifetime of the backing object depends on CPython reference counting. |
@@ -363,7 +363,7 @@ if (chunk.tag === "Some") send(api.types.Slice_u8.bytes(chunk.fields._0)); // co
 
 | Claim | How we know |
 |---|---|
-| The crate's MIR has what [its section](../README.md#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle |
+| The crate's MIR has what [its section](catalog.md) says | **Proven** by Rattle |
 | A function that JavaScript calls uses the crate's only where its `requires` holds, stays in bounds and never overflows | **Proven** by Rattle about the MIR of [each addon](../rattle/slab_node), if [these 18 contracts](../rattle/slab_node/imports.axioms) hold. No contract says what a function gives back |
 | Who may use a value, and how long a borrow stands | **Proven** [of the runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle) |
 | An engine keeps those 18 contracts | Assumed, from the documentation of Node-API. [`mir2llvm` writes](../mir2llvm/src/node.rs) their functions over its calls. For React Native, [one C++ file](../snek-ffi/src/native/react/cpp/snek_jsi.hpp), the same for every crate, has those calls over JSI |

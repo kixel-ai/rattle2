@@ -115,7 +115,7 @@ git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
 
-# That the root README.md has what the other pages say is proven, that they say it of every translated crate, and that no link is broken.
+# That docs/catalog.md has what the other pages say is proven, that they say it of every translated crate, and that no link is broken.
 # It takes a second, on any host, and needs no MIR.
 [tests.docs]
 tier = "gate"

@@ -3,6 +3,7 @@
 <!-- proven -->
 | Claim | How we know |
 |---|---|
+| A worker of `native_relay` must complete all four [`lockdown`](#locked-down) calls in order before it reads peer data | **Proven** by Rattle about the MIR under its Linux and x86-64 models |
 | Linux refuses files, TCP connections and ports to a thread that [`lockdown`](#locked-down) locked down, but not UDP | **Tested** on Linux 6.18, [in detail](#locked-down) |
 <!-- /proven -->
 

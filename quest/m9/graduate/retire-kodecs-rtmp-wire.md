@@ -22,7 +22,7 @@ Steps once [moq-dev/kodecs#691](https://github.com/moq-dev/kodecs/pull/691) land
    - *If `rattle/kodecs_h265` is still in tree:* edit [`rattle/kodecs_h265/README.md`](/rattle/kodecs_h265/README.md) to change `<!-- proven: kodecs_rtmp_wire -->` to `<!-- proven -->`, remove RTMP rows, bullets, and links (noting `kodecs-rtmp` graduated to `moq-dev/kodecs`), and update the prose in [`README.md`](/README.md).
    - *If `retire-kodecs-h265` already landed:* remove whichever surviving RTMP README page remained and update [`README.md`](/README.md) and [`quest/README.md`](/quest/README.md) if their link target changed.
    - Remove `kodecs_rtmp_wire` from [`docs/snek-ffi.md`](/docs/snek-ffi.md) (updating the crate count prose).
-   - Run `just docs` to regenerate the [`README.md`](/README.md) catalog/index and verify all internal links (`docs/catalog.py --check`).
+   - Run `just docs` to regenerate the [`README.md`](/README.md) index and [`docs/catalog.md`](/docs/catalog.md) catalog, then verify all internal links (`docs/catalog.py --check`).
 5. **Verify:** run `just ci`, verify `snek/src/repo/test.rs::every_oracle_has_its_harness_and_answers` passes, and verify `just drift` no longer lists `kodecs_rtmp_wire`.
 
 ## Waiting

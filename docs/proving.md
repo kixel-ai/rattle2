@@ -253,16 +253,6 @@ mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
 
 What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](../snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](../.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any.
 
-## Why we don't fork Rattle
+## The Rattle compiler
 
-We tried a [fork](https://github.com/kixel-ai/rattle/compare/main...perf) with the performance fixes of 13 pull requests that Anthropic hasn't merged. It proved the same crates and gave the same MIR, but took 1 to 9% more CPU time, on a host busy with other work, so some of that may be noise:
-
-| CPU time | Anthropic's | Fork |
-|---|---|---|
-| `spike` | 11.6 s | 12.6 s |
-| `wait` and `wait_race` | 40.1 s | 40.5 s |
-| `paths` | 9.7 s | 10.1 s |
-| `kongest` | 76.2 s | 77.1 s |
-| The standard library | 2139 s | 2187 s |
-
-These are medians of 5 rounds with nothing proven yet, but one run for the standard library. After an edit of the last crate, it took 3 to 5% more. Most of the time goes to AnTT, which none of the 13 changes. So we dropped it, and trust one compiler instead of two. A faster `just prove` has to come from AnTT, or from giving it less to check.
+Upstream Rattle is frozen at `3237c149`. We maintain the compatible compiler and standard-library fork at [kixel-ai/rattle](https://github.com/kixel-ai/rattle), tracked in [m19](../quest/m19/README.md). Proofs here use the compiler and standard library pinned in `snek.toml`, currently built from `3237c149`. The earlier performance experiment with 13 patches did not speed up proofs and was dropped.

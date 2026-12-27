@@ -1,5 +1,11 @@
 # Rattle's `core` and `alloc` with pointers of 32 bits
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| The 32-bit stdlib spike does not yet produce a proven verdict | **Tested** by `just stdlib32` |
+<!-- /proven -->
+
 **The pinned `core` can't be proved for 32 bits, so `mir2rs` keeps its overflow checks on wasm32 and armv7.** Few functions are in the way, and most of our programs use none of them, but no program can get a 32-bit verdict from this Rattle.
 
 `just stdlib32` measures all of this again and rewrites [`catalog.txt`](catalog.txt), which has every name and error. It takes 20 to 30 minutes, and only a new Rattle needs it.

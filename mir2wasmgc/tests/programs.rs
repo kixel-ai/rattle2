@@ -219,6 +219,86 @@ fn memory_and_control() {
     compare(MEMORY, &IN_MEMORY, CALLS_OF_MEMORY, &own);
 }
 
+#[test]
+fn static_slices_of_empty_arrays() {
+    let mir = r#"
+        static "moq_track::x::none": t2 {
+            term t0 = u64
+            term t1 = const 0
+            term t2 = [t0; t1]
+            initial construct t2.0()
+        }
+        static "moq_track::x::empty": t1 {
+            term t0 = u64
+            term t1 = core::slice::RefSlice<t0>
+            initial construct t1.0(static "moq_track::x::none" 0, 0:usize)
+        }
+        fn first(_0: usize) -> u64 {
+            term t0 = u64
+            term t1 = core::slice::RefSlice<t0>
+            let _1: non_null
+            let _2: usize
+            let _3: non_null
+            let _4: bool
+            let _5: u64
+            _1 = static_pointer "moq_track::x::empty"
+            _2 = load *(_1: t1).0.1
+            _3 = load *(_1: t1).0.0
+            _4 = lt usize _0, _2
+            _5 = 0:u64
+            cond _4 {
+                _5 = load *(_3: t0)
+            } else {
+            }
+            return _5
+        }
+
+        static "moq_track::x::one": t2 {
+            term t0 = u64
+            term t1 = const 1
+            term t2 = [t0; t1]
+            initial construct t2.0(7:u64)
+        }
+        static "moq_track::x::one_slice": t1 {
+            term t0 = u64
+            term t1 = core::slice::RefSlice<t0>
+            initial construct t1.0(static "moq_track::x::one" 0, 1:usize)
+        }
+        fn first_one(_0: usize) -> u64 {
+            term t0 = u64
+            term t1 = core::slice::RefSlice<t0>
+            let _1: non_null
+            let _2: usize
+            let _3: non_null
+            let _4: bool
+            let _5: u64
+            _1 = static_pointer "moq_track::x::one_slice"
+            _2 = load *(_1: t1).0.1
+            _3 = load *(_1: t1).0.0
+            _4 = lt usize _0, _2
+            _5 = 0:u64
+            cond _4 {
+                _5 = load *(_3: t0)
+            } else {
+            }
+            return _5
+        }
+
+        type core::slice::RefSlice<t0> {
+            term t1 = non_null
+            variant(non_null, usize)
+        }
+    "#;
+    let entries = ["first", "first_one"];
+    let calls = r#"
+        for it in [0usize, 1, 2] {
+            println!("first {} {}", it.shown(), mir::first(it).shown());
+            println!("first_one {} {}", it.shown(), mir::first_one(it).shown());
+        }
+    "#;
+    compare(mir, &entries, calls, &entries);
+}
+
 /// Rattle proves an index less than a length of 64 bits. That stays so in 32 bits, as nothing here is longer than those count.
 #[test]
 fn no_length_is_cut_short() {

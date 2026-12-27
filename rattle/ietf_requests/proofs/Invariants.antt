@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ietf_requests.crate.given use updates-impl-Updates-wrote-given
+from RattleGenerated.Prelude use length, ◌≤◌
+
+abbrev pub updates-impl-Updates-wrote {𝓁} : updates-impl-Updates-wrote-given {𝓁, _}
+updates-impl-Updates-wrote = record {
+  answers = λ now. length now.self.old.ends ≤ length now.args.self.old.ends;
+  answers-measure = λ now. length now.self.ends;
+}

@@ -57,12 +57,14 @@ pub struct Demand {
     widths: BTreeMap<u64, u32>,
     /// Whether the sum may be another one since somebody looked.
     moved: bool,
+    /// Whether the next to look is another publisher, which has no sum yet.
+    renewed: bool,
 }
 
 impl Demand {
     #[total]
     pub fn new() -> Demand {
-        Demand { counts: BTreeMap::new(), widths: BTreeMap::new(), moved: false }
+        Demand { counts: BTreeMap::new(), widths: BTreeMap::new(), moved: false, renewed: false }
     }
 
     /// Whether nobody asks for anything.
@@ -108,25 +110,29 @@ impl Demand {
         true
     }
 
-    /// Whether `take` has something.
+    /// Whether a range came or went since the last `take` or `renew`, so that the publisher has to look. Then `take` has
+    /// something.
     #[total]
     pub fn has_moved(&self) -> bool {
         self.moved
     }
 
-    /// The next `take` has the sum in any case, as it is for another publisher.
+    /// The next `take` has the sum in any case, as it is for another publisher. That one hears of the next change too, even if
+    /// the last one never looked.
     #[total]
     pub fn renew(&mut self) {
-        self.moved = true;
+        self.moved = false;
+        self.renewed = true;
     }
 
     /// What the publisher has to send, if that may be something else than the last time.
     #[total]
     pub fn take(&mut self) -> Option<Vec<Range>> {
-        if !self.moved {
+        if !self.moved && !self.renewed {
             return None;
         }
         self.moved = false;
+        self.renewed = false;
         Some(self.sum())
     }
 

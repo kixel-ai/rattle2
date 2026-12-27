@@ -1,7 +1,7 @@
 //! What becomes of the groups that aren't here: they are on their way, are asked for again, or nobody waits for them any more.
 
 use crate::feed::{Feed, Turn};
-use moq_coding::Order;
+use moq_coding::{Order, StreamError};
 use moq_lite::{Anchor, Policy, Range};
 use session_owed::asks::Asks;
 use session_owed::judge::{Fate, judge, wanted};
@@ -10,6 +10,7 @@ use session_parts::cover::{Cover, RUNS_MAX};
 use session_tracks::wire::VERSION;
 use session_wants::asked::{Asked, Want, Wanted, Wish};
 use session_wants::range::{high, position, wired};
+use session_tracks::subscribe::Outcome;
 use std::collections::BTreeSet;
 use track_demand::demand::Start;
 use track_engine::engine::Engine;
@@ -143,7 +144,13 @@ impl Feed {
                 let _ = self.lack.insert(start, from);
             }
         }
-        if ranges.is_empty() { None } else { Some(Turn::Again(Asked::new(VERSION, name, ranges.as_slice(), Cover::new()))) }
+        if ranges.is_empty() {
+            return None;
+        }
+        Some(match Asked::new(VERSION, name, ranges.as_slice(), Cover::new()) {
+            Ok(it) => Turn::Again(it),
+            Err(_) => Turn::Over(Outcome::Refused(StreamError::NotSupported.to_code())),
+        })
     }
 
     pub(crate) fn gather_fetches(&mut self, on: &Owing<'_>, ranges: &mut Vec<Wanted>) {

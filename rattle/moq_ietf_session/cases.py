@@ -161,6 +161,10 @@ def subscribed():
 def subscribing():
     """The peer subscribes to our track, changes its mind, and stops some of what it gets."""
     talk = Talk()
+    # A request may overtake SETUP, and then waits for that.
+    is_late = random.random() < 0.2
+    if not is_late:
+        talk.send(talk.open(False), SAID)
     stream = talk.open(True)
     filters = [ALL, NEXT, LATER, since(0), since(0, 1), since(1), since(9), b"\1\1"]
     asks = {"x21": random.choice(filters)} if random.random() < 0.7 else {}
@@ -178,12 +182,16 @@ def subscribing():
     if random.random() < 0.5:
         talk.send(talk.open(True), random.choice([subscribe(8), subscribe(9), typed(0x16, 0), typed(6, 0), typed(0x50, 0)]))
     random.choice([talk.end, talk.end, talk.reset, talk.stop])(stream)
+    if is_late:
+        talk.send(talk.open(False), SAID)
     return bytes(talk.script)
 
 
 def anything():
     """Whole messages, wherever."""
     talk = Talk(random.randrange(2))
+    if random.random() < 0.6:
+        talk.send(talk.open(False), SAID)
     for _ in range(random.randrange(3, 9)):
         stream = talk.open(random.random() < 0.4) if random.random() < 0.6 or not talk.streams else random.randrange(8)
         talk.send(stream, random.choice(ANY))
@@ -272,7 +280,19 @@ print("peer_cases", talk.script.hex(), "keep")
 
 # Deliver requests out of order, then try an update with the other stream's current ID.
 talk = Talk()
+talk.send(talk.open(False), SAID)
 talk.send(talk.open(True), subscribe(4))
 second = talk.open(True)
 talk.send(second, subscribe(0) + update(2) + update(4))
+print("peer_cases", talk.script.hex(), "keep")
+
+# Two requests before SETUP, one of which ended, and then more updates than a peer may have, but each after its answer.
+talk = Talk()
+first, second = talk.open(True), talk.open(True)
+talk.send(first, subscribe(0))
+talk.send(second, subscribe(2) + update(4))
+talk.end(second)
+talk.send(talk.open(False), SAID)
+for index in range(20):
+    talk.send(first, update(6 + 2 * index))
 print("peer_cases", talk.script.hex(), "keep")

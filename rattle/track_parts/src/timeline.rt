@@ -170,14 +170,15 @@ impl Timeline {
         if key == u64::MAX || self.groups.contains_key(&key) {
             return Landed::Refused;
         }
+        if self.newest == 0 {
+            self.origin = key;
+            self.began = now;
+        }
         let next = self.tail.next();
         if key < next {
             self.close_gaps(key, key, woken);
             self.lower(key);
             self.groups.insert(key, id);
-            if self.newest == 0 {
-                self.origin = key;
-            }
             // Those up to `next` may have been skipped, and it is the newest that came.
             self.newest = self.newest.max(key + 1);
             return Landed::Late;
@@ -185,12 +186,8 @@ impl Timeline {
         let start = self.start(key);
         if next == 0 {
             self.first = Some(start.min(key));
-            self.began = now;
         }
         self.tail.land(key + 1, woken);
-        if self.newest == 0 {
-            self.origin = key;
-        }
         self.newest = key + 1;
         let mut leaves_gap = false;
         if key > start {
@@ -604,10 +601,11 @@ impl Timeline {
         if self.ends { None } else { self.tail.park(key, reader, waker) }
     }
 
-    /// Waits until any group lands, also a late one. `None` if none does any more.
+    /// Waits until any group lands. `None` if none does any more. A late one only wakes those who wait for it, so after that
+    /// the caller has to `wake` the others.
     #[total]
     pub fn park_any(&mut self, reader: u32, waker: u64) -> Option<Ticket> {
-        // Any key that can't be here does, for whatever lands wakes all who wait there.
+        // Any key that can't be here does, for a later group wakes all who wait there.
         self.tail.park(u64::MAX, reader, waker)
     }
 

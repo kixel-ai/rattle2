@@ -1,0 +1,57 @@
+//! How many updates of one request wait for their answers, which MAX_REQUEST_UPDATES limits.
+
+ghost { use Rattle.ietf_setup.types as setup };
+
+use ietf_setup::setup::MAX_REQUEST_UPDATES;
+use std::collections::VecDeque;
+
+/// The updates of a request of the peer's whose answers the transport hasn't taken whole. The peer can't have the answer to any
+/// of these, so it has at least as many under way, and one that keeps to the limit is never taken for one that doesn't.
+#[derive(Drop)]
+pub struct Updates {
+    /// Where the answer to each ends, by how many bytes went out on its stream before.
+    ends: VecDeque<u64>,
+    /// How many of these the transport took.
+    written: u64,
+    ghost bounded: { length ends ≤ setup.setup-MAX_REQUEST_UPDATES },
+}
+
+impl Updates {
+    pub fn new() -> Updates
+        ensures { result.ends ≡ [] }
+    {
+        Updates { ends: VecDeque::new(), written: 0 }
+    }
+
+    /// Whether one more is too many.
+    pub fn is_full(&self) -> bool
+        ensures { result ≡ false → length self.now.ends < setup.setup-MAX_REQUEST_UPDATES }
+        ensures full { result ≡ true → length self.now.ends ≡ setup.setup-MAX_REQUEST_UPDATES }
+    {
+        self.ends.len() as u64 >= MAX_REQUEST_UPDATES
+    }
+
+    /// Another was answered, and so many bytes of its stream wait to be written since. False if it was too many.
+    pub fn answered(&mut self, pending: usize) -> bool
+        ensures {
+            result ≡ true → length self.new.ends ≡ length self.old.ends + 1
+        }
+        ensures full { result ≡ false → self.new ≡ self.old }
+    {
+        if self.is_full() {
+            return false;
+        }
+        self.ends.push_back(self.written.saturating_add(pending as u64));
+        true
+    }
+
+    /// The transport took so many bytes of its stream.
+    pub fn wrote(&mut self, count: usize)
+        ensures { length self.new.ends ≤ length self.old.ends }
+    {
+        self.written = self.written.saturating_add(count as u64);
+        'answers: while self.ends.front().is_some_and(|end| *end <= self.written) {
+            self.ends.pop_front();
+        }
+    }
+}

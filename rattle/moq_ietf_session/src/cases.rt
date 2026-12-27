@@ -1,10 +1,15 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says less than 100 as soon as
 //! something is wrong, and that says what.
 
+use crate::session::{Action, Next, Session};
 use crate::edge::{Endpoint, Event, Group, Limits, Reader, Start, Step, Stream, Track};
 use ietf_requests::{Ids, REQUESTS_END};
 use session_checks::pair::{End, Event as Happened, Pair, write};
 use session_checks::script::{self, Script, Talk, fold, groups, limits};
+use ietf_tracks::subscribe::{Start as From, Wish};
+use kio::clock::Instant;
+use track_engine::config::Config;
+use track_engine::engine::Engine;
 
 /// What only this session says. The endpoint has the rest until `heed` reads it.
 #[derive(Clone, Copy, Drop)]
@@ -204,12 +209,23 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     }
 }
 
+/// Has the peer's SETUP come, unless the script does that. Three quarters of random ones leave it to this, as no request is read
+/// before.
+fn greet(end: &mut Endpoint, first: usize) {
+    if first / 2 % 4 > 0 {
+        if let Some(stream) = end.accept(false) {
+            end.recv(stream, &[0xaf, 0, 0]);
+        }
+    }
+}
+
 /// Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams. The first byte says
-/// who opened the connection.
+/// who opened the connection, and whether a SETUP came.
 pub fn peer_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
     let limits = Limits { streams: 48, groups: 4 };
-    let mut end = Endpoint::with_limits(1 << 16, 64, 64, script.byte() % 2 == 1, limits);
+    let first = script.byte();
+    let mut end = Endpoint::with_limits(1 << 16, 64, 64, first % 2 == 1, limits);
     let Some(source) = end.open_track() else { return 0 };
     end.publish("a", "v", source);
     if let Some(group) = end.begin(source, 0) {
@@ -218,6 +234,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
     let Some(sink) = end.open_track() else { return 0 };
     end.subscribe("b", "w", Start::Oldest, None, 0, sink);
     let Some(reader) = end.open_reader(sink, Some(0)) else { return 0 };
+    greet(&mut end, first);
     match script::peer(&mut end, &mut script, reader) {
         Ok(hash) => hash.max(100),
         Err(why) => why,
@@ -228,7 +245,8 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
 pub fn names_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
     let limits = Limits { streams: 48, groups: 4 };
-    let mut end = Endpoint::with_limits(1 << 16, 64, 64, script.byte() % 2 == 1, limits);
+    let first = script.byte();
+    let mut end = Endpoint::with_limits(1 << 16, 64, 64, first % 2 == 1, limits);
     let Some(source) = end.open_track() else { return 0 };
     if !end.publish("a", "v", source) || end.publish("a", "v", source) {
         return 0;
@@ -242,6 +260,7 @@ pub fn names_cases(bytes: &[u8]) -> u64 {
     let (Some(_), Some(_), Some(_)) = (end.list_tracks(""), end.subscribe_namespaces("b"), end.publish_namespace("a/y")) else { return 0 };
     let Some(sink) = end.open_track() else { return 0 };
     let Some(reader) = end.open_reader(sink, Some(0)) else { return 0 };
+    greet(&mut end, first);
     match script::peer(&mut end, &mut script, reader) {
         Ok(hash) => hash.max(100),
         Err(why) => why,
@@ -261,5 +280,58 @@ pub fn request_cases(bytes: &[u8]) -> u64 {
     if last.peek() != Some(REQUESTS_END - 2 + first) || !last.advance() || last.peek().is_some() || last.advance() {
         return 0;
     }
+    if !updates_with_the_last(is_client) {
+        return 0;
+    }
     100
+}
+
+/// Does all that a session asks for. False if it closed the connection.
+fn settles(session: &mut Session, engine: &mut Engine) -> bool {
+    'turns: for _ in 0..1000 {
+        match session.next(engine) {
+            Next::Idle => return true,
+            Next::Do(Action::Close(_)) => return false,
+            Next::Do(Action::Write(id)) => {
+                let count = session.bytes(engine, id).len();
+                session.wrote(engine, id, count);
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// An update may take the last number that there is. What is wanted until its answer comes needs no number yet.
+fn updates_with_the_last(is_client: bool) -> bool {
+    let mut engine = Engine::new(Config::new(1 << 16));
+    let mut session = Session::new(&mut engine, Instant::ZERO, 1, is_client, 48, 4);
+    let is_right = update_twice(&mut session, &mut engine, is_client);
+    session.close(&mut engine);
+    engine.close();
+    is_right
+}
+
+fn update_twice(session: &mut Session, engine: &mut Engine, is_client: bool) -> bool {
+    let Some(track) = engine.open_track(None, 0, true) else { return false };
+    let wish = Wish { priority: 0, end: None };
+    let Some(stream) = session.open(engine, "a", "v", From::Oldest, wish, track) else { return false };
+    if !settles(session, engine) {
+        return false;
+    }
+    // SUBSCRIBE_OK, and later REQUEST_OK.
+    session.recv(engine, stream, &[4, 2, 7, 0]);
+    session.requests = Ids::last(is_client);
+    session.update(stream, Wish { priority: 1, ..wish });
+    if !settles(session, engine) || session.requests.peek().is_some() {
+        return false;
+    }
+    session.update(stream, Wish { priority: 2, ..wish });
+    if !settles(session, engine) {
+        return false;
+    }
+    // Nor does it need one if that is what the peer was told.
+    session.update(stream, Wish { priority: 1, ..wish });
+    session.recv(engine, stream, &[7, 1, 0]);
+    settles(session, engine)
 }

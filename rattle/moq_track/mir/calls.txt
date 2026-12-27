@@ -125,3 +125,8 @@
 {"call":"settled_scene","args":["16"],"result":"0"}
 {"call":"settled_scene","args":["17"],"result":"0"}
 {"call":"settled_scene","args":["18"],"result":"0"}
+{"call":"settled_scene","args":["19"],"result":"0"}
+{"call":"settled_scene","args":["20"],"result":"0"}
+{"call":"settled_scene","args":["21"],"result":"0"}
+{"call":"settled_scene","args":["22"],"result":"0"}
+{"call":"settled_scene","args":["23"],"result":"0"}

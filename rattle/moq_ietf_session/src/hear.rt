@@ -1,8 +1,8 @@
 //! What comes into a session: streams of the peer's, their bytes and ends, wakes, and what was written.
 
-use crate::session::Session;
+use crate::session::{Peer, Session};
 use crate::stream::{Role, Stream, theirs};
-use ietf_requests::is_peer;
+use ietf_requests::{Updates, is_peer};
 use ietf_tracks::group_in::{GroupIn, Kind, head};
 use ietf_tracks::publish::{Publication, Pumped};
 use ietf_tracks::subscribe::{outcome, refused};
@@ -381,8 +381,12 @@ impl Session {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.inbox.compact();
             if taken < bytes.len() {
-                // If the application has to take something first, there is no use in offering them yet.
-                let is_held = matches!(&stream.role, Role::TrackListing(it) if stream.news.is_some() || it.is_full());
+                // If the application has to take something first, or SETUP to come, there is no use in offering them yet.
+                let is_held = match &stream.role {
+                    Role::TrackListing(it) => stream.news.is_some() || it.is_full(),
+                    Role::Asked(_) => !self.is_set_up,
+                    _ => false,
+                };
                 stream.is_waiting = is_held;
                 stream.rereads = !is_held;
             }
@@ -399,6 +403,10 @@ impl Session {
         }
         if let Role::Setup(false) = &stream.role {
             return self.hear_setup(id);
+        }
+        if matches!(stream.role, Role::Asked(_)) && !self.is_set_up {
+            // The streams may overtake each other, so this one waits for that of SETUP, with what fits in its inbox.
+            return Ok(Heard::Enough);
         }
         let mut r = Decoder::new(stream.inbox.unread(), VERSION.form());
         let kind = match r.varint() {
@@ -456,7 +464,48 @@ impl Session {
         if let Role::Setup(is_heard) = &mut stream.role {
             *is_heard = true;
         }
+        self.is_set_up = true;
+        self.tell_asked();
         Ok(Heard::More)
+    }
+
+    /// Goes on with the requests that came before SETUP.
+    fn tell_asked(&mut self) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_one = match self.streams.get(id) {
+                Some(stream) => matches!(stream.role, Role::Asked(_)),
+                None => false,
+            };
+            if is_one {
+                self.streams.touch(id);
+            }
+        }
+    }
+
+    /// Reads a request that waited for SETUP, and what followed it.
+    fn work_asked(&mut self, engine: &mut Engine, id: Id) {
+        if !self.is_set_up {
+            return;
+        }
+        self.recv_message(engine, id, &[]);
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        if stream.is_waiting {
+            stream.is_waiting = false;
+            stream.rereads = !stream.is_deaf;
+        }
+        if !stream.is_ending {
+            return;
+        }
+        // All that came before the end was read, so now the end counts.
+        stream.is_ending = false;
+        if matches!(stream.role, Role::Asked(_)) {
+            // It never asked for anything whole.
+            self.cut(id, StreamError::Cancel);
+        } else {
+            stream.is_deaf = false;
+            self.fin(engine, id);
+        }
     }
 
     /// Only a GOAWAY follows a SETUP. It drains the session of new requests.
@@ -493,7 +542,7 @@ impl Session {
             return Err(code::INVALID_REQUEST_ID);
         }
         'owners: for (_, owned) in self.peer_requests.iter() {
-            if *owned == request {
+            if owned.request == request {
                 return Err(code::INVALID_REQUEST_ID);
             }
         }
@@ -501,8 +550,29 @@ impl Session {
         if self.peer_requests.len() >= self.streams.share().saturating_mul(2) as usize {
             return Err(code::INVALID_REQUEST_ID);
         }
-        self.peer_requests.insert(id.serial(), request);
+        self.peer_requests.insert(id.serial(), Peer { request, updates: Updates::new() });
         Ok(())
+    }
+
+    /// The request of this stream is over, so its number is nobody's.
+    pub(crate) fn disown(&mut self, id: Id) {
+        self.peer_requests.remove(&id.serial());
+    }
+
+    /// Whether the peer has as many updates under way on this stream as it may, so that one more ends the request. The draft would
+    /// have it end the session, but moq-net spares the other requests too.
+    pub(crate) fn is_behind(&self, id: Id) -> bool {
+        self.peer_requests.get(&id.serial()).is_some_and(|it| it.updates.is_full())
+    }
+
+    /// An update was answered on this stream. It is under way until the transport took all of that.
+    pub(crate) fn count_answer(&mut self, id: Id) {
+        let Some(stream) = self.streams.get(id) else { return };
+        let Some(pipe) = stream.role.pipe() else { return };
+        let pending = pipe.len();
+        if let Some(it) = self.peer_requests.get_mut(&id.serial()) {
+            it.updates.answered(pending);
+        }
     }
 
     /// Replace this stream's current ID with a higher one that no other stream currently owns.
@@ -510,18 +580,20 @@ impl Session {
         if !is_peer(request, self.is_client) {
             return Err(code::INVALID_REQUEST_ID);
         }
-        let Some(previous) = self.peer_requests.get(&id.serial()).copied() else {
+        let Some(previous) = self.peer_requests.get(&id.serial()).map(|it| it.request) else {
             return Err(code::INVALID_REQUEST_ID);
         };
         if request <= previous {
             return Err(code::INVALID_REQUEST_ID);
         }
         'owners: for (_, owned) in self.peer_requests.iter() {
-            if *owned == request {
+            if owned.request == request {
                 return Err(code::INVALID_REQUEST_ID);
             }
         }
-        self.peer_requests.insert(id.serial(), request);
+        if let Some(it) = self.peer_requests.get_mut(&id.serial()) {
+            it.request = request;
+        }
         Ok(())
     }
 
@@ -578,6 +650,7 @@ impl Session {
                 let ok = SubscribeOk { track_alias: alias, largest: largest(engine, track), properties: Properties::default() };
                 if !response.is_silent() || !response.pipe().is_open() || !response.accept(&ok) {
                     stream.role.put(Role::Over(Some(response.into_pipe())));
+                    self.disown(id);
                     self.cut(id, StreamError::Internal);
                     return Ok(Heard::Enough);
                 }
@@ -603,6 +676,7 @@ impl Session {
             Role::Asked(response) => stream.role.put(Role::Over(Some(response.reject(error_code)))),
             role => stream.role.put(role),
         }
+        self.disown(id);
         self.streams.touch(id);
     }
 
@@ -624,6 +698,7 @@ impl Session {
             // The first on a PUBLISH of ours, whose number is one of ours.
             self.claim_peer(msg.request_id.0, id)?;
         }
+        let is_behind = self.is_behind(id);
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(start.saturating_add(count));
         let Role::Publication(it) = &mut stream.role else { return Ok(Heard::Enough) };
@@ -631,12 +706,14 @@ impl Session {
             // It crossed our PUBLISH_DONE, after which there is no answer.
             return Ok(Heard::More);
         }
-        if !it.update(engine, &msg) {
-            // The peer reads none of the answers.
+        if is_behind || !it.update(engine, &msg) {
+            // The peer reads none of the answers, or doesn't wait for them.
             self.withdraw(engine, id, StreamError::TooFarBehind);
             return Ok(Heard::Enough);
         }
-        if it.is_paused() {
+        let is_paused = it.is_paused();
+        self.count_answer(id);
+        if is_paused {
             self.cancel_groups(id, StreamError::Cancel);
         }
         self.streams.touch(id);
@@ -776,6 +853,8 @@ impl Session {
             }
             // It stays for as long as the session.
             Role::Setup(_) => self.fail(SessionError::ProtocolViolation),
+            // What it asked for may still wait for SETUP.
+            Role::Asked(_) if !stream.inbox.is_empty() => stream.is_ending = true,
             // It asked for nothing.
             Role::Fresh | Role::Asked(_) => self.cut(id, StreamError::Cancel),
             Role::Announcement(it) => {
@@ -912,7 +991,12 @@ impl Session {
             Role::GroupOut(it, _) => it.wrote(engine, count),
             _ => {
                 if let Some(pipe) = stream.role.pipe_mut() {
+                    let before = pipe.len();
                     pipe.wrote(count);
+                    let taken = before.saturating_sub(pipe.len());
+                    if let Some(it) = self.peer_requests.get_mut(&id.serial()) {
+                        it.updates.wrote(taken);
+                    }
                 }
             }
         }
@@ -953,11 +1037,12 @@ impl Session {
             Role::Subscription(_) => self.work_subscription(engine, id),
             Role::Parked(_, _) => self.work_parked(engine, id),
             Role::NoFill(it, _, _) => it.end(),
+            Role::Asked(_) => self.work_asked(engine, id),
             Role::Listener(_) => self.work_listener(id),
             Role::Lister(_) => self.work_lister(engine, id),
             Role::TrackListing(_) => self.work_listing(engine, id),
             // They only answer what comes.
-            Role::Over(_) | Role::Fresh | Role::Asked(_) | Role::Hello(_) | Role::Setup(_) => {}
+            Role::Over(_) | Role::Fresh | Role::Hello(_) | Role::Setup(_) => {}
             Role::Announcement(_) | Role::Announced(_) | Role::Listing(_) | Role::Proposal(_) | Role::Offered(_) => {}
         }
     }

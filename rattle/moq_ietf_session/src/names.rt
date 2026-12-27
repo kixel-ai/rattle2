@@ -108,8 +108,9 @@ impl Session {
 
     /// Opens a stream for a request with that number.
     pub(crate) fn ask(&mut self, engine: &mut Engine, role: Role) -> Option<Id> {
+        let id = self.add(engine, Stream::ours(role, Opened { is_bidi: true, priority: CONTROL, order: 0 }))?;
         self.requests.advance();
-        self.add(engine, Stream::ours(role, Opened { is_bidi: true, priority: CONTROL, order: 0 }))
+        Some(id)
     }
 
     /// Ends a request of ours, or refuses a track that the peer offered.
@@ -149,6 +150,7 @@ impl Session {
         let Some(stream) = self.streams.get_mut(id) else { return };
         let (pipe, owed) = stream.role.take().into_parts(engine);
         stream.role.put(Role::Over(pipe));
+        self.disown(id);
         self.settle_owed(owed);
     }
 
@@ -267,6 +269,7 @@ impl Session {
                 Ok(it) => Some(it),
                 Err(pipe) => {
                     stream.role.put(Role::Over(Some(pipe)));
+                    self.disown(id);
                     self.cut(id, StreamError::Cancel);
                     None
                 }
@@ -303,10 +306,12 @@ impl Session {
             Err(error) => return wrong(error),
         };
         self.claim_update(request, id)?;
+        let is_behind = self.is_behind(id);
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(start.saturating_add(count));
         if let Role::Announced(it) = &mut stream.role {
-            if it.says.agree() {
+            if !is_behind && it.says.agree() {
+                self.count_answer(id);
                 self.streams.touch(id);
                 return Ok(Heard::More);
             }
@@ -321,6 +326,7 @@ impl Session {
             role => role,
         };
         stream.role.put(role);
+        self.disown(id);
         self.streams.touch(id);
         Ok(Heard::Enough)
     }

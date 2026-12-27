@@ -211,6 +211,7 @@ fn a_slow_listener_gets_the_last_state() {
         assert!(it.end.announce(&name(at)));
     }
     assert!(!it.end.announce("b"), "there are too many");
+    it.open(false, &SETUP);
     let stream = it.end.accept(true).unwrap();
     let ask = subscribe_namespace(0, &["a"]);
     assert_eq!(it.end.recv(stream, &ask), ask.len());

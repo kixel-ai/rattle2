@@ -13,7 +13,7 @@ use track_parts::owed::Moment;
 /// Any script gives this or more if nothing is wrong, and less says which rule was broken.
 pub const WRONG: u64 = 100;
 /// How many scenes there are.
-pub const SCENES: u64 = 19;
+pub const SCENES: u64 = 24;
 
 /// What `reads` puts after the keys.
 const FINISHED: u64 = 1000;
@@ -127,7 +127,9 @@ fn is_missing(engine: &Engine, track: Id, key: u64) -> bool {
 /// Plays one, and gives the number of its first check that failed, or 0.
 #[total]
 pub fn settled_scene(number: u64) -> u64 {
-    let config = Config::new(if number == 5 || number == 17 { 4096 } else { 1 << 20 }).with_expiry(u64::MAX).with_grace(u64::MAX);
+    let budget = if number == 5 || number == 17 || number == 23 { 4096 } else { 1 << 20 };
+    let grace = if number == 21 || number == 22 { 5 } else { u64::MAX };
+    let config = Config::new(budget).with_expiry(u64::MAX).with_grace(grace);
     let mut engine = Engine::new(config);
     let mut checks = Checks { count: 0, failed: 0 };
     match engine.open_track(None, 0, true) {
@@ -163,7 +165,12 @@ fn scene(engine: &mut Engine, track: Id, number: u64, checks: &mut Checks) {
         15 => wakes_who_starts_elsewhere(engine, track, checks),
         16 => passes_what_was_given_up(engine, track, checks),
         17 => brings_nothing_back_before_the_start(engine, track, checks),
-        _ => starts_again_past_its_end(engine, track, checks),
+        18 => starts_again_past_its_end(engine, track, checks),
+        19 => tells_the_source_of_its_first_reader(engine, track, checks),
+        20 => leaves_nobody_at_the_end(engine, track, checks),
+        21 => counts_from_the_first_group(engine, track, true, checks),
+        22 => counts_from_the_first_group(engine, track, false, checks),
+        _ => hears_of_what_is_fetched(engine, track, checks),
     }
 }
 
@@ -566,6 +573,99 @@ fn starts_after_the_answer(engine: &mut Engine, track: Id, checks: &mut Checks) 
     // A range that ends at 3 has none from there on, which starts no other one there.
     engine.start_live(track, 0, 3, 3, false);
     checks.that(reads(engine, open).is_empty());
+}
+
+/// Whether the source is told to look at what readers want. Takes all events.
+#[total]
+fn is_told(engine: &mut Engine, track: Id) -> bool {
+    let mut any = false;
+    'events: for _ in 0..100 {
+        match engine.pop_event() {
+            Some(Event::Asked { track: other }) => any = any || other == track,
+            Some(_) => {}
+            None => break,
+        }
+    }
+    any
+}
+
+/// The source answers before anyone reads, and then hears of the first who does, whatever that one wants. Another that wants
+/// something else is news as well, though nobody looked yet, but the same again isn't.
+#[total]
+fn tells_the_source_of_its_first_reader(engine: &mut Engine, track: Id, checks: &mut Checks) {
+    'starts: for start in [Start::Oldest, Start::Time(3), Start::Live { min: None, max: None }] {
+        let Some(other) = engine.open_track(None, 0, true) else { return checks.that(false) };
+        engine.set_answers(other, true);
+        is_told(engine, other);
+        come(engine, other, 0, Range { start, ..ALL });
+        checks.that(is_told(engine, other));
+        come(engine, other, 0, Range { start, ..ALL });
+        checks.that(!is_told(engine, other));
+        checks.that(matches!(engine.demand(other), Some(it) if it.len() == 1));
+        engine.close_track(other);
+    }
+    // Another source hears of the next change too, though the last one never looked.
+    come(engine, track, 0, ALL);
+    is_told(engine, track);
+    engine.set_answers(track, false);
+    engine.set_answers(track, true);
+    come(engine, track, 0, Range { priority: 9, ..ALL });
+    checks.that(is_told(engine, track));
+}
+
+/// A reader that waited for the source to say where it starts waits for nothing any more once that did.
+#[total]
+fn leaves_nobody_at_the_end(engine: &mut Engine, track: Id, checks: &mut Checks) {
+    checks.that(put(engine, track, 0, 1));
+    let reader = come(engine, track, 0, live(Some(0), None));
+    checks.that(reads(engine, reader).is_empty());
+    wakes(engine);
+    engine.start_live(track, 0, u64::MAX, 5, false);
+    checks.that(wakes(engine));
+    // It didn't wait again since.
+    checks.that(put(engine, track, 5, 1));
+    checks.that(!wakes(engine));
+    checks.that(reads(engine, reader) == [5]);
+}
+
+/// The source goes on at 9 before any group is here. Whichever comes first, before that or after, what is late because of it is so
+/// since then, and not since the clock began.
+#[total]
+fn counts_from_the_first_group(engine: &mut Engine, track: Id, is_late: bool, checks: &mut Checks) {
+    // So what is late is given up in time.
+    engine.set_answers(track, false);
+    engine.advance(100);
+    engine.expect(track, 3);
+    engine.pass(track, 9);
+    if !is_late {
+        checks.that(put(engine, track, 9, 1));
+    }
+    checks.that(put(engine, track, 1, 1));
+    checks.that(is_missing(engine, track, 2) && is_missing(engine, track, 3));
+    engine.advance(104);
+    checks.that(put(engine, track, 10, 1) && is_missing(engine, track, 2));
+    engine.advance(105);
+    checks.that(put(engine, track, 11, 1) && !is_missing(engine, track, 2));
+}
+
+/// Whoever waits for any group is woken by one that was evicted and that another reader asks for.
+#[total]
+fn hears_of_what_is_fetched(engine: &mut Engine, track: Id, checks: &mut Checks) {
+    'keys: for key in 0..20 {
+        checks.that(put(engine, track, key, 512));
+    }
+    // This leaves room for one more, as an eviction would wake everybody too.
+    let Some(group) = engine.begin(track, 20) else { return checks.that(false) };
+    engine.write_frame(group, Frame { bytes: PAYLOAD.split_at(512).0, left: 0, time: Some(20) });
+    engine.abort(group);
+    checks.that(!engine.has(track, 0) && engine.has(track, 19));
+    let Some(any) = engine.open_reader(track, Some(u64::MAX), u64::MAX, 0) else { return checks.that(false) };
+    let Some(reader) = engine.open_reader(track, Some(0), u64::MAX, u64::MAX) else { return checks.that(false) };
+    checks.that(matches!(engine.wait_any(any, 7), Step::Wait(_)));
+    wakes(engine);
+    checks.that(matches!(engine.wait_any(any, 7), Step::Wait(_)));
+    checks.that(matches!(engine.poll(reader, 1), Step::Group(0)));
+    checks.that(wakes(engine));
 }
 
 // ---- Any script

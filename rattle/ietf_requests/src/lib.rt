@@ -3,5 +3,7 @@
 #![never_panics]
 
 pub mod request;
+pub mod updates;
 
 pub use request::{Ids, REQUESTS_END, is_peer};
+pub use updates::Updates;

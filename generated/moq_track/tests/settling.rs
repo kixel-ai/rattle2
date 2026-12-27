@@ -109,6 +109,33 @@ fn a_later_end_needs_another_start() {
     plays(18);
 }
 
+/// It may have said that it answers long before.
+#[test]
+fn a_source_hears_of_its_first_reader() {
+    plays(19);
+}
+
+/// Another group would wake it once more.
+#[test]
+fn a_start_leaves_no_waker_behind() {
+    plays(20);
+}
+
+#[test]
+fn a_late_first_group_opens_a_gap_of_its_time() {
+    plays(21);
+}
+
+#[test]
+fn a_first_group_past_the_start_opens_a_gap_of_its_time() {
+    plays(22);
+}
+
+#[test]
+fn a_fetched_group_wakes_who_waits_for_any() {
+    plays(23);
+}
+
 /// Random readers, groups and answers. Nobody gets a group twice, waits for one that is there, or is left waiting once all is
 /// settled. Less than 100 says which rule of `settling.rt` was broken.
 #[test]

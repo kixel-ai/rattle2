@@ -173,6 +173,7 @@ impl Engine {
                     Some(newest) if before => if self.is_next(track, newest, from) { newest } else { newest.max(from) },
                     _ => from,
                 };
+                self.untie(reader);
                 let Some(it) = self.readers.get_mut(reader) else { continue };
                 it.since = Some(since);
                 it.is_sure = true;

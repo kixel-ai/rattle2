@@ -3,6 +3,8 @@
 //! The peer owes a group while some range has it, and nothing said yet what became of it. [`Asked::look`] says so of each
 //! group, and proves it.
 
+ghost { use Rattle.moq_coding.specs as versions };
+
 use crate::fit::{RANGES_MAX, fit};
 use crate::range::{bare, high, is_placed, longer, low, max_age, retuned, trim, urgent};
 use moq_coding::coding::DecodeError;
@@ -194,6 +196,10 @@ pub enum Edit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TooLarge;
 
+/// The version is before moq-lite-07, whose subscriptions have one range and no Range IDs, so nothing here can follow one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OldVersion;
+
 #[derive(Drop)]
 pub struct Asked {
     /// Our name for it: its Subscribe ID.
@@ -211,10 +217,16 @@ pub struct Asked {
 
 impl Asked {
     /// The caller says SUBSCRIBE with these. `cover` has what it needs no more.
-    pub fn new(version: Version, id: u64, wanted: &[Wanted], cover: Cover) -> Asked
-        ensures is { (result.cover ≡ cover) × (result.end ≡ None) }
-        ensures asks { (key : ℕ) → specs.takes_any wanted.now key ≡ true → specs.in_any result.spans key ≡ true }
+    pub fn new(version: Version, id: u64, wanted: &[Wanted], cover: Cover) -> Result<Asked, OldVersion>
+        ensures old { elim result [ Ok _ ↦ versions.since_7 version ≡ true | Err _ ↦ versions.since_7 version ≡ false ] }
+        ensures is { elim result [ Ok it ↦ (it.cover ≡ cover) × (it.end ≡ None) | Err _ ↦ ⊤ ] }
+        ensures asks {
+            elim result [ Ok it ↦ (key : ℕ) → specs.takes_any wanted.now key ≡ true → specs.in_any it.spans key ≡ true | Err _ ↦ ⊤ ]
+        }
     {
+        if !version.has_ranges() {
+            return Err(OldVersion);
+        }
         let mut ranges = Vec::new();
         let mut spans = Vec::new();
         let mut next: u64 = 0;
@@ -224,16 +236,23 @@ impl Asked {
             next = next.saturating_add(1);
         }
         let ranges = LiveRanges::new(version, ranges.as_slice());
-        Asked { id, ranges, spans, cover, is_started: false, end: None }
+        Ok(Asked { id, ranges, spans, cover, is_started: false, end: None })
     }
 
     /// The same for all that is wanted and that `cover` doesn't have. `None` if that is nothing.
-    pub fn open(version: Version, id: u64, wants: &[Want], cover: Cover) -> Option<Asked>
+    pub fn open(version: Version, id: u64, wants: &[Want], cover: Cover) -> Result<Option<Asked>, OldVersion>
+        ensures old { elim result [ Ok _ ↦ versions.since_7 version ≡ true | Err _ ↦ versions.since_7 version ≡ false ] }
         ensures {
-            (key : ℕ) → specs.wants_any wants.now key ≡ true
-                → (specs.has cover key ≡ true) ⊎ elim result [ Some it ↦ specs.owes it key ≡ true | None ↦ ⊥ ]
+            elim result [
+                Ok it ↦ (key : ℕ) → specs.wants_any wants.now key ≡ true
+                    → (specs.has cover key ≡ true) ⊎ elim it [ Some it ↦ specs.owes it key ≡ true | None ↦ ⊥ ]
+                | Err _ ↦ ⊤
+            ]
         }
     {
+        if !version.has_ranges() {
+            return Err(OldVersion);
+        }
         let mut placed = Vec::new();
         'wants: for want in wants {
             if let Some(it) = place(&want.range, want.base, &cover) {
@@ -243,7 +262,10 @@ impl Asked {
         if placed.len() > RANGES_MAX {
             placed = fit(placed, RANGES_MAX);
         }
-        if placed.is_empty() { None } else { Some(Asked::new(version, id, placed.as_slice(), cover)) }
+        if placed.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Asked::new(version, id, placed.as_slice(), cover)?))
     }
 
     /// What the peer has, by Range ID.

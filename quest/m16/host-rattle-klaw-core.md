@@ -31,7 +31,7 @@ Steps:
 
 4. **Update docs and catalog to match the new in-tree layout:**
    - Add `rattle/klaw/README.md` with its `<!-- proven -->` rows (matching `AGENTS.md` crate README conventions), update [`rattle/native_klaw_handoff/README.md`](/rattle/native_klaw_handoff/README.md) and [`rattle/native_klaw_lifecycle/README.md`](/rattle/native_klaw_lifecycle/README.md) from "pinned `klaw`" to the in-tree `rattle/klaw` crate, and run `just docs` to refresh [`README.md`](/README.md) and [`docs/catalog.md`](/docs/catalog.md).
-   - Update [`quest/m16/README.md`](/quest/m16/README.md#L16), [`quest/README.md`](/quest/README.md#L29), and [`VISION.md`](/VISION.md#L7) to reflect that `rattle/klaw` is now hosted in-tree as a small verification helper alongside [`rattle/record`](/rattle/record) and [`rattle/history`](/rattle/history) while `kixel-ai/klaw` stays a focused Rust crate (keeping native-Rattle `klaw` liveness in [`VISION.md`](/VISION.md#L19)).
+   - Update [`quest/m16/README.md`](/quest/m16/README.md) (Plan bullet), [`quest/README.md`](/quest/README.md) (`m16` bullet), and [`VISION.md`](/VISION.md) (`Replace` bullet, removing `klaw` from the Rust cores to replace while keeping native-Rattle `klaw` liveness under `Bold bets`) to reflect that `rattle/klaw` is now hosted in-tree as a small verification helper alongside [`rattle/record`](/rattle/record) and [`rattle/history`](/rattle/history) while `kixel-ai/klaw` stays a focused Rust crate.
 
 5. **Verification (proven vs tested):**
    - **Proven** by Rattle: 64-bit MIR of `rattle/klaw`, `native_klaw_handoff`, and `native_klaw_lifecycle` (run `rattle/snek.sh prove klaw` and `rattle/snek.sh prove --executable native_klaw_handoff native_klaw_lifecycle`).

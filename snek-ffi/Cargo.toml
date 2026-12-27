@@ -23,6 +23,7 @@ toml = { workspace = true }
 
 [dev-dependencies]
 rattle-fixtures = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

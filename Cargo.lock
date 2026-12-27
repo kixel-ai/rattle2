@@ -1664,6 +1664,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snek-ts",
+ "tempfile",
  "toml",
 ]
 

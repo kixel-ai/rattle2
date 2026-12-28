@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -407,7 +408,9 @@ long mir2llvm_sys_statx(unsigned dir, const char *path, unsigned flags, unsigned
 }
 
 #else
+#include <signal.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 
 // Rattle expects the kernel result, including the byte count of sched_getaffinity and negative errno on failure.
 // Trailing path lengths describe the memory read by the call. Linux takes the NUL-terminated path alone.
@@ -501,7 +504,137 @@ static uint64_t device(dev_t dev) { return dev; }
 static int status_at(unsigned dir, const char *path, struct stat *s, unsigned flags) {
   return fstatat(dir, path, s, flags);
 }
+
+// A child process, for Rattle's `calls_with_children` table. No proof covers this: the table states what each call has to do.
+
+// Gives the child its three streams. A source below 3 is first moved out of the way of the others.
+static int take_streams(int streams[3]) {
+  for (int index = 0; index != 3; ++index) {
+    if (streams[index] == index || streams[index] > 2) continue;
+    streams[index] = fcntl(streams[index], F_DUPFD_CLOEXEC, 3);
+    if (streams[index] == -1) return errno;
+  }
+  for (int index = 0; index != 3; ++index) {
+    if (streams[index] != index) {
+      if (dup2(streams[index], index) == -1) return errno;
+      continue;
+    }
+    // The parent's own stream may be closed, and then so is the child's.
+    int flags = fcntl(index, F_GETFD);
+    if (flags != -1 && fcntl(index, F_SETFD, flags & ~FD_CLOEXEC) == -1) return errno;
+  }
+  return 0;
+}
+
+// Runs in the child, whose memory is a copy, so it may only make calls that are safe after a fork.
+static _Noreturn void become(const char *program, char **arguments, char **variables, int streams[3], int report) {
+  int error = take_streams(streams);
+  // The mask stays blocked until each handler is gone.
+  if (!error && signal(SIGPIPE, SIG_DFL) == SIG_ERR) error = errno;
+  sigset_t none;
+  sigemptyset(&none);
+  if (!error && sigprocmask(SIG_SETMASK, &none, NULL) == -1) error = errno;
+  if (!error) {
+    execve(program, arguments, variables);
+    error = errno;
+  }
+  (void)!write(report, &error, sizeof error);
+  _exit(127);
+}
+
+// The strings end at their zeros. Those after the first `argument_count` are the environment.
+static char **list_strings(char *strings, size_t size, unsigned argument_count, char ***variables) {
+  size_t count = 0;
+  if (size && strings[size - 1]) return errno = EINVAL, NULL;
+  for (size_t index = 0; index != size; ++index) count += !strings[index];
+  if (argument_count > count) return errno = EINVAL, NULL;
+  char **list = calloc(count + 2, sizeof *list);
+  if (!list) return NULL;
+  size_t next = 0;
+  for (size_t index = 0; index != count; ++index) {
+    list[next++] = strings;
+    strings += strlen(strings) + 1;
+    if (index + 1 == argument_count) ++next;
+  }
+  *variables = list + argument_count + 1;
+  // With no arguments, the list's first null comes before the variables.
+  if (!argument_count) {
+    memmove(list + 1, list, count * sizeof *list);
+    list[0] = NULL;
+  }
+  return list;
+}
+
+static long start_child(const char *program, char **arguments, char **variables, int streams[3]) {
+  int report[2], child = -1, error = 0;
+  if (pipe2(report, O_CLOEXEC) == -1) return -errno;
+  // The child writes to it after it has replaced its streams.
+  if (report[1] < 3) {
+    int moved = fcntl(report[1], F_DUPFD_CLOEXEC, 3);
+    if (moved == -1) error = errno;
+    close(report[1]);
+    report[1] = moved;
+    if (error) return close(report[0]), -error;
+  }
+  sigset_t all, before;
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, &before);
+  // CLONE_PIDFD marks the descriptor to close on execve. The last two arguments differ in order between targets.
+  long process = syscall(SYS_clone, 0x1000 | SIGCHLD, NULL, &child, NULL, NULL);
+  if (!process) become(program, arguments, variables, streams, report[1]);
+  if (process == -1) error = errno;
+  pthread_sigmask(SIG_SETMASK, &before, NULL);
+  close(report[1]);
+  if (process != -1) {
+    ssize_t count;
+    do count = read(report[0], &error, sizeof error);
+    while (count == -1 && errno == EINTR);
+    if (count != sizeof error) error = 0;
+    if (error) {
+      while (waitpid(process, NULL, 0) == -1 && errno == EINTR) {}
+      close(child);
+    }
+  }
+  close(report[0]);
+  return error ? -error : child;
+}
+
+long mir2llvm_sys_spawn_child(const char *program, const void *strings, size_t size, unsigned argument_count,
+                              unsigned input, unsigned output, unsigned errors, size_t program_size) {
+  (void)program_size;
+  if (input > INT_MAX || output > INT_MAX || errors > INT_MAX) return -EBADF;
+  int streams[3] = {(int)input, (int)output, (int)errors};
+  char **variables;
+  char **arguments = list_strings((char *)strings, size, argument_count, &variables);
+  if (!arguments) return -errno;
+  long child = start_child(program, arguments, variables, streams);
+  free(arguments);
+  return child;
+}
+
+enum { OF_DESCRIPTOR = 3 }; // P_PIDFD, which an older libc lacks
+
+long mir2llvm_sys_wait_child(unsigned process, unsigned is_polled) {
+  if (is_polled > 1) return -EINVAL;
+  siginfo_t info = {0};
+  if (waitid(OF_DESCRIPTOR, process, &info, WEXITED | (is_polled ? WNOHANG : 0)) == -1) return -errno;
+  if (!info.si_pid) return -EAGAIN;
+  // As wait4 packs it.
+  if (info.si_code == CLD_EXITED) return (info.si_status & 0xff) << 8;
+  return info.si_status | (info.si_code == CLD_DUMPED ? 0x80 : 0);
+}
+
+long mir2llvm_sys_kill_child(unsigned process) {
+  // Rattle's theorem assumes that a program sends itself no signal. No process is its own child, so this refuses it.
+  siginfo_t info = {0};
+  if (waitid(OF_DESCRIPTOR, process, &info, WEXITED | WNOHANG | WNOWAIT) == -1) return -errno;
+  return result(syscall(SYS_pidfd_send_signal, process, SIGKILL, NULL, 0));
+}
 #endif
+
+long mir2llvm_sys_poll(void *entries, unsigned count, unsigned timeout) {
+  return result(poll(entries, count, (int)timeout));
+}
 
 // struct stat as read by Rattle, including padding. Its buffer can have byte alignment.
 struct x86_stat {

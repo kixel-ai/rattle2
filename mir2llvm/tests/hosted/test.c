@@ -284,6 +284,99 @@ static void metadata(void) {
   assert(!mir2llvm_sys_newfstatat(CWD, "link", other, 0x100, 5) && S_ISLNK(word(other + 24)));
 }
 
+static void poll_checks(void) {
+  int ends[2];
+  assert(!pipe(ends));
+  struct pollfd entry = {ends[0], POLLIN, 0};
+  assert(!mir2llvm_sys_poll(&entry, 1, 0) && !entry.revents);
+  assert(!close(ends[1]));
+  assert(mir2llvm_sys_poll(&entry, 1, (unsigned)-1) == 1 && entry.revents);
+  assert(!close(ends[0]));
+}
+
+#ifdef __linux__
+#define SHELL "/bin/sh"
+
+static int next_descriptor(void) {
+  int fd = fcntl(2, F_DUPFD, 0);
+  assert(fd != -1 && !close(fd));
+  return fd;
+}
+
+// Runs a shell with these strings, and checks what it writes to its output and its error stream.
+static long run_shell(const char *strings, size_t size, unsigned arguments, const char *written) {
+  int ends[2];
+  assert(!mir2llvm_sys_pipe2(ends, O_CLOEXEC));
+  long child = mir2llvm_sys_spawn_child(SHELL, strings, size, arguments, 0, ends[1], ends[1], sizeof SHELL);
+  assert(child >= 0 && fcntl(child, F_GETFD) & FD_CLOEXEC);
+  assert(!close(ends[1]));
+  char text[256];
+  size_t length = 0;
+  for (long count; (count = read(ends[0], text + length, sizeof text - length));) {
+    assert(count > 0);
+    length += count;
+  }
+  if (length != strlen(written) || memcmp(text, written, length)) {
+    fprintf(stderr, "a child wrote: %.*s\n", (int)length, text);
+    abort();
+  }
+  assert(!close(ends[0]));
+  long status = mir2llvm_sys_wait_child(child, 0);
+  assert(mir2llvm_sys_wait_child(child, 0) == -ECHILD);
+  assert(mir2llvm_sys_kill_child(child) == -ECHILD);
+  assert(!close(child));
+  return status;
+}
+
+static void child_checks(void) {
+  int first = next_descriptor();
+  static const char echo[] = "sh\0-c\0echo \"$0 $1 $A\"; echo two >&2; exit 3\0x y\0z\0A=b=c";
+  assert(run_shell(echo, sizeof echo, 5, "x y z b=c\ntwo\n") == 3 << 8);
+  // A child has no descriptor but its three, an empty mask and no ignored SIGPIPE (bit 12). It uses only what every shell has built in.
+  static const char state[] = "sh\0-c\0"
+                              "for fd in 3 4 5 6 7 8 9; do [ ! -e /proc/$$/fd/$fd ] || echo has $fd; done;"
+                              "while read -r name value; do case $name in SigBlk:) echo $value;; "
+                              "SigIgn:) echo $((0x$value & 0x1000));; esac;"
+                              "done 0</proc/$$/status";
+  signal(SIGPIPE, SIG_IGN);
+  assert(run_shell(state, sizeof state, 3, "0000000000000000\n0\n") == 0);
+  signal(SIGPIPE, SIG_DFL);
+  // Swapped streams: what the child writes as 2 goes to this program's 1.
+  int ends[2];
+  assert(!mir2llvm_sys_pipe2(ends, O_CLOEXEC));
+  int kept = dup(1);
+  assert(dup2(ends[1], 1) == 1);
+  static const char swapped[] = "sh\0-c\0echo swapped >&2";
+  long child = mir2llvm_sys_spawn_child(SHELL, swapped, sizeof swapped, 3, 0, 2, 1, sizeof SHELL);
+  assert(dup2(kept, 1) == 1 && !close(kept) && !close(ends[1]));
+  char text[16];
+  assert(child >= 0 && read(ends[0], text, sizeof text) == 8 && !memcmp(text, "swapped\n", 8));
+  assert(!close(ends[0]) && !mir2llvm_sys_wait_child(child, 0) && !close(child));
+
+  static const char waits[] = "sh\0-c\0read line";
+  assert(!mir2llvm_sys_pipe2(ends, O_CLOEXEC));
+  child = mir2llvm_sys_spawn_child(SHELL, waits, sizeof waits, 3, ends[0], 1, 2, sizeof SHELL);
+  assert(child >= 0 && mir2llvm_sys_wait_child(child, 1) == -EAGAIN);
+  assert(!mir2llvm_sys_kill_child(child) && mir2llvm_sys_wait_child(child, 0) == SIGKILL);
+  assert(!close(child) && !close(ends[0]) && !close(ends[1]));
+
+  // This very process, and what is no process at all.
+  long own = syscall(SYS_pidfd_open, getpid(), 0);
+  assert(own >= 0 && mir2llvm_sys_kill_child(own) == -ECHILD && !close(own));
+  assert(mir2llvm_sys_kill_child(0) < 0 && mir2llvm_sys_kill_child(1000000) == -EBADF);
+  assert(mir2llvm_sys_wait_child(1, 2) == -EINVAL);
+
+  // Each failure leaves neither a process nor a descriptor.
+  assert(mir2llvm_sys_spawn_child("/no/such", echo, sizeof echo, 5, 0, 1, 2, 9) == -ENOENT);
+  assert(mir2llvm_sys_spawn_child("/", echo, sizeof echo, 5, 0, 1, 2, 2) == -EACCES);
+  assert(mir2llvm_sys_spawn_child(SHELL, echo, sizeof echo, 5, 0, 1000000, 2, sizeof SHELL) == -EBADF);
+  assert(mir2llvm_sys_spawn_child(SHELL, echo, sizeof echo - 1, 5, 0, 1, 2, sizeof SHELL) == -EINVAL);
+  assert(mir2llvm_sys_spawn_child(SHELL, echo, sizeof echo, 7, 0, 1, 2, sizeof SHELL) == -EINVAL);
+  assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+  assert(next_descriptor() == first);
+}
+#endif
+
 int mir2llvm_main(void) {
   const void *const *b = mir2llvm_inputs;
   const char *const *argv = b[3];
@@ -296,6 +389,10 @@ int mir2llvm_main(void) {
   io_checks();
   directory_checks();
   rename_checks();
+  poll_checks();
+#ifdef __linux__
+  child_checks();
+#endif
   struct timespec now, left = {0, 0};
   assert(!mir2llvm_sys_clock_gettime(0, &now));
   assert(!mir2llvm_sys_clock_gettime(1, &now));

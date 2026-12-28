@@ -112,6 +112,7 @@ pub fn translate_units_with_request(
 }
 
 // The scalar operands of the pinned library's raw Linux calls. The trailing path sizes belong to Rattle's contracts.
+// `poll` takes the same events on each target. The three on a child are Rattle's own, which `calls_with_children` specifies.
 const CALLS: &[(&str, &[Scalar])] = &[
     ("clock_gettime", &[U32, POINTER]),
     ("close", &[U32]),
@@ -120,6 +121,7 @@ const CALLS: &[(&str, &[Scalar])] = &[
     ("fsync", &[U32]),
     ("ftruncate", &[U32, U64]),
     ("getdents64", &[U32, POINTER, U32]),
+    ("kill_child", &[U32]),
     ("lseek", &[U32, U64, U32]),
     ("lstat", &[POINTER, POINTER, U64]),
     ("mkdir", &[POINTER, U32, U64]),
@@ -127,6 +129,7 @@ const CALLS: &[(&str, &[Scalar])] = &[
     ("newfstatat", &[U32, POINTER, POINTER, U32, U64]),
     ("openat", &[U32, POINTER, U32, U32, U64]),
     ("pipe2", &[POINTER, U32]),
+    ("poll", &[POINTER, U32, U32]),
     ("pread64", &[U32, POINTER, U64, U64]),
     ("pwrite64", &[U32, POINTER, U64, U64]),
     ("read", &[U32, POINTER, U64]),
@@ -134,11 +137,18 @@ const CALLS: &[(&str, &[Scalar])] = &[
     ("renameat2", &[U32, POINTER, U32, POINTER, U32, U64, U64]),
     ("report", &[POINTER, U64]),
     ("sched_getaffinity", &[U32, U32, POINTER]),
+    (
+        "spawn_child",
+        &[POINTER, POINTER, U64, U32, U32, U32, U32, U64],
+    ),
     ("statx", &[U32, POINTER, U32, U32, POINTER, U64]),
     ("unlinkat", &[U32, POINTER, U32, U64]),
+    ("wait_child", &[U32, U32]),
     ("write", &[U32, POINTER, U64]),
     ("writev", &[U32, POINTER, U64]),
 ];
+
+const LINUX_ONLY: &[&str] = &["kill_child", "pipe2", "spawn_child", "wait_child"];
 
 impl Body<'_, '_> {
     pub(crate) fn hosted_system_call(
@@ -147,8 +157,10 @@ impl Body<'_, '_> {
         registers: &[&str],
         scalars: &[Scalar],
     ) -> Result<String> {
-        if name == "pipe2" && self.code.options.target == Target::MacArm64 {
-            return Err("no translation for the system call `pipe2` on macOS".into());
+        if LINUX_ONLY.contains(&name) && self.code.options.target == Target::MacArm64 {
+            return Err(format!(
+                "no translation for the system call `{name}` on macOS"
+            ));
         }
         let Some((_, expected)) = CALLS.iter().find(|(it, _)| *it == name) else {
             return Err(format!("no translation for the system call `{name}`"));

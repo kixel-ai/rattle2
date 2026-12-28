@@ -31,4 +31,4 @@ nix develop --command quest gate just llvm hosted
 ```
 
 The second command runs the C ABI and pthread checks in both modes, also part of `just ci`.
-These exercise all 24 calls, including 128 filenames read through a 25-byte buffer, as well as input bounds, mapping changes and thread-local destruction.
+These exercise all 28 calls (24 on macOS, which has none of the calls on a child process), including 128 filenames read through a 25-byte buffer, as well as input bounds, mapping changes and thread-local destruction.

@@ -1,3 +1,4 @@
+pub mod Allows
 -- SHA-256 as FIPS 180-4 has it: words are numbers below 2^32, and a message is a list of bytes.
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian, rotate_right

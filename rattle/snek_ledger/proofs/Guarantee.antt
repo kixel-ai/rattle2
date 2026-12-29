@@ -1,0 +1,20 @@
+-- The confined entry point's effect and panic guarantees are checked by refl.
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Rattle.snek_ledger.contracts use main-guarantee
+from Rattle.std.specs use only_allocations
+from RattleGuarantees.Guarantee use NoIo, usual_assumptions
+from std.Bool use false
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+its_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
+  always = NoIo;
+  ensures = λ _ _. Unit {0};
+  may_panic = false;
+  total = some usual_assumptions;
+  detaches = false;
+  limit = some (only_allocations {0});
+}
+its_claim = refl

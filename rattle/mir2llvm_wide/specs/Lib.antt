@@ -1,3 +1,4 @@
+pub mod Allows
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, cond, ℕ, ℤ, leb, ltb, pos, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, true, false
 from RattleIntegers.Integer use ltb_ℤ, neg_ℤ

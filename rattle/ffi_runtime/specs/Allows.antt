@@ -1,0 +1,13 @@
+-- Runtime operations may allocate and park, but may not perform IO or spawn threads.
+-- Type-erased parking paths are called through the node and object rows.
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", unrestricted),
+  ("node", unrestricted),
+  ("object", unrestricted),
+]

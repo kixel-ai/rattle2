@@ -1,0 +1,48 @@
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("ledger::Input::impl-Drop::drop", allocations),
+  ("ledger::Ledger::impl-Drop::drop", allocations),
+  ("ledger::State::impl-Drop::drop", allocations),
+  ("ledger::Step::impl-Drop::drop", allocations),
+  ("ledger::Toolchain::impl-Drop::drop", allocations),
+  ("ledger::copies", allocations),
+  ("ledger::copy", allocations),
+  ("ledger::impl-Ledger::asked", allocations),
+  ("ledger::impl-Ledger::failed", allocations),
+  ("ledger::impl-Ledger::found", allocations),
+  ("ledger::impl-Ledger::keys", allocations),
+  ("ledger::impl-Ledger::missed", allocations),
+  ("ledger::impl-Ledger::new", allocations),
+  ("ledger::impl-Ledger::passed", allocations),
+  ("ledger::impl-Toolchain::digest", allocations),
+  ("ledger::read_all", allocations),
+  ("replay::hash", allocations),
+  ("replay::impl-Reader::aim", allocations),
+  ("replay::impl-Reader::files", allocations),
+  ("replay::impl-Reader::inputs", allocations),
+  ("replay::impl-Reader::ledger", allocations),
+  ("replay::impl-Reader::place", allocations),
+  ("replay::impl-Reader::plan", allocations),
+  ("replay::impl-Reader::text", allocations),
+  ("replay::impl-Reader::texts", allocations),
+  ("replay::number", allocations),
+  ("replay::numbers", allocations),
+  ("replay::one", allocations),
+  ("replay::replay", allocations),
+  ("replay::replayed", allocations),
+  ("replay::say", allocations),
+  ("settle::Aim::impl-Drop::drop", allocations),
+  ("settle::Claim::impl-Drop::drop", allocations),
+  ("settle::Place::impl-Drop::drop", allocations),
+  ("settle::Standing::impl-Drop::drop", allocations),
+  ("settle::marked", allocations),
+  ("settle::rests", allocations),
+  ("settle::settle", allocations),
+  ("settle::shown", allocations),
+]

@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Rattle.native_relay.contracts use main-guarantee
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+from RattleLinuxInputs.Inputs use Inputs
+
+-- The unconfined main makes no IO promise. Check only panic freedom.
+never_panics {𝓁} : (inputs : Inputs) → (main-guarantee {𝓁} inputs).may_panic ≡ false
+never_panics inputs = refl

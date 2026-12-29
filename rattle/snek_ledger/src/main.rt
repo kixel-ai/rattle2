@@ -2,6 +2,9 @@
 //! `lib.rt` is the same crate for others. Nothing ships it: [`replay`] is how it is compared with `snek`.
 
 #![total]
+#![never_panics]
+
+ghost { from Rattle.std.specs use only_allocations };
 
 pub mod command;
 pub mod ledger;
@@ -9,6 +12,8 @@ pub mod replay;
 pub mod settle;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
-fn main() -> u8 {
+fn main() -> u8
+    spec { λ run. limited_to (λ _. only_allocations) this-clauses run }
+{
     if replay::replay(&[]).is_empty() && replay::replayed(&[1, 2, 3]) != 0 { 0 } else { 1 }
 }

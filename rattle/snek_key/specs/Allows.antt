@@ -1,0 +1,15 @@
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  ("parts::frame", allocations),
+  ("parts::put", allocations),
+  ("request::Entry::impl-Drop::drop", allocations),
+  ("request::Request::impl-Drop::drop", allocations),
+  ("request::keys", allocations),
+  ("request::listed", allocations),
+]

@@ -508,17 +508,11 @@ impl Host {
             "the pinned Rattle isn't here; run `snek toolchain`"
         );
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
-        let has_hosted_records = manifest
-            .crates()
-            .any(|folder| repo.record(folder, Target::Hosted).ok().flatten().is_some());
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         #[cfg(feature = "llvm")]
-        let hosted = (hosted_requested
-            || hosted_llvm::use_hosted()
-            || has_hosted_records
-            || manifest.crates().any(|folder| manifest.hosted(folder)))
-        .then(|| hosted_llvm::Builder::new(caches.join("snek").join("hosted")))
-        .transpose()?;
+        let hosted = Some(hosted_llvm::Builder::new(
+            caches.join("snek").join("hosted"),
+        )?);
         let need_image_tools = manifest
             .crates()
             .any(|folder| manifest.foreign(folder).is_some());
@@ -748,10 +742,16 @@ impl Host {
             let mut own = self.generated([it]).into_iter();
             own.all(|it| !failed.contains_key(it))
         });
-        let (mut plan, mut wanted) = (Plan::new(), Vec::new());
+        // Only the extra hosted test records on x86 need the Rust driver. Keep the
+        // ordinary status plan intact, including an explicitly named runner on ARM64.
+        let mut regular = (
+            Plan::new().for_hosted(self.hosted_by_default()),
+            Asks::default(),
+            Vec::new(),
+        );
+        let mut hosted = (Plan::new().for_hosted(true), Asks::default(), Vec::new());
         let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
         let mut known = self.crates().read_all(&chains, reader)?;
-        let mut asks = Asks::default();
         for chain in &chains {
             let crates = self.crates().read(chain, &mut known, reader)?;
             let Some(last) = crates.last() else { continue };
@@ -790,50 +790,60 @@ impl Host {
                 } else {
                     &crates
                 };
-                plan = plan.for_hosted(*target == Target::Hosted || self.hosted_by_default());
+                let (plan, asks, wanted) = if self.tools.native_x64 && *target == Target::Hosted {
+                    &mut hosted
+                } else {
+                    &mut regular
+                };
                 plan.add(inputs, &mode, &self.logic, &self.tools, None)?;
-                asks.note(&plan, inputs, &mode, self.declared(chain).map(|it| it.1))?;
+                asks.note(plan, inputs, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
-        if self.runner.as_ref().is_some_and(|it| it.reuse_status) {
-            asks.status(&known, &self.logic);
-        }
-        let session = Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
-        let record = |aim: &Aim| {
-            let target = ledger::target_of(&aim.claim);
-            target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
-        };
-        let (session, _, verdicts) =
-            self.drive(session, Action::Status, &asks, &folders, record)?;
-        if let Some(it) = &verdicts {
-            it.refuse_wrong(&plan)?;
+        let mut lines = Vec::new();
+        for (plan, mut asks, wanted) in [regular, hosted] {
+            if wanted.is_empty() {
+                continue;
+            }
+            if self.runner.as_ref().is_some_and(|it| it.reuse_status) {
+                asks.status(&known, &self.logic);
+            }
+            let session =
+                Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
+            let record = |aim: &Aim| {
+                let target = ledger::target_of(&aim.claim);
+                target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
+            };
+            let (session, _, verdicts) =
+                self.drive(session, Action::Status, &asks, &folders, record)?;
+            if let Some(it) = &verdicts {
+                it.refuse_wrong(&plan)?;
+            }
+            for (folder, target, at) in wanted {
+                let aim = plan.aims().get(at).context("every plan has an aim")?;
+                let mut settled = ledger::standing(&session, aim, None);
+                // What the last run showed says nothing more of one that holds, and takes a while to read.
+                if settled.as_ref().is_ok_and(|it| !it.is_good())
+                    && let Some(record) = self.repo.record(&folder, target)?
+                {
+                    settled = ledger::standing(&session, aim, Some(&record));
+                }
+                // Compare the MIR verdict before adding the conditions of a C library's imports.
+                if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
+                    it.agree(&plan, at, standing)?;
+                }
+                let settled = match settled {
+                    Ok(it) => Ok(self.named(&folder, it)?),
+                    Err(why) => Err(why),
+                };
+                // Nobody tested most crates.
+                if settled != Ok(Standing::Unknown) || target == Target::Mir {
+                    lines.push(Line::new(folder, Some(target), settled));
+                }
+            }
         }
         // Without it, the next look reads those files again.
         let _ = self.seen.save(|_| true);
-        let mut lines = Vec::new();
-        for (folder, target, at) in wanted {
-            let aim = plan.aims().get(at).context("every plan has an aim")?;
-            let mut settled = ledger::standing(&session, aim, None);
-            // What the last run showed says nothing more of one that holds, and takes a while to read.
-            if settled.as_ref().is_ok_and(|it| !it.is_good())
-                && let Some(record) = self.repo.record(&folder, target)?
-            {
-                settled = ledger::standing(&session, aim, Some(&record));
-            }
-            // Compare the MIR verdict before adding the conditions of a C library's imports.
-            if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
-                it.agree(&plan, at, standing)?;
-            }
-            let settled = match settled {
-                Ok(it) => Ok(self.named(&folder, it)?),
-                Err(why) => Err(why),
-            };
-            // Nobody tested most crates.
-            if settled != Ok(Standing::Unknown) || target == Target::Mir {
-                lines.push(Line::new(folder, Some(target), settled));
-            }
-        }
         if targets.contains(&Target::Mir) {
             let unknown = unknown.iter().filter_map(|it| it.folders.last());
             let unknown = unknown.filter_map(|it| Some(self.repo.path(self.crates().ours(it)?)));
@@ -953,15 +963,56 @@ impl Host {
         policy: Policy,
         answers: Answers,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
-        let (mut known, mut plan, mut folders) = (
-            BTreeMap::new(),
-            {
-                let (allocator, allocator_digest, cgus) =
-                    hosted_codegen_config(chains.iter().any(|chain| self.hosted_chain(chain)))?;
-                Plan::new().hosted_codegen(allocator, allocator_digest, cgus)
-            },
-            BTreeMap::new(),
-        );
+        // Keep generated sources in dependency order, then partition this batch.
+        // In particular, even an explicit --hosted --check must leave [foreign]
+        // images and their axiom lists with the native runner.
+        let mut native = Vec::new();
+        let mut hosted = Vec::new();
+        for chain in chains {
+            let mut use_hosted = self.hosted_chain(chain);
+            if self.tools.native_x64 && use_hosted {
+                if self.declared(chain).is_some() {
+                    ensure!(
+                        matches!(mode, Mode::Prove { executable: None }),
+                        "--hosted cannot link a [foreign] image on x86-64 Linux"
+                    );
+                    use_hosted = false;
+                } else if matches!(mode, Mode::Prove { executable: None }) {
+                    use_hosted = answers != Answers::Skip && chain.program.is_some();
+                }
+            }
+            if use_hosted {
+                hosted.push(chain);
+            } else {
+                native.push(chain);
+            }
+        }
+        if native.is_empty() && !hosted.is_empty() {
+            return self.run_group(&hosted, mode, policy, answers, true);
+        }
+        let (mut outcome, mut folders) = self.run_group(&native, mode, policy, answers, false)?;
+        if !hosted.is_empty() {
+            let (then, own) = self.run_group(&hosted, mode, policy, answers, true)?;
+            outcome.extend(then);
+            folders.extend(own);
+        }
+        Ok((outcome, folders))
+    }
+
+    fn run_group(
+        &self,
+        chains: &[&Chain],
+        mode: &Mode,
+        policy: Policy,
+        answers: Answers,
+        hosted: bool,
+    ) -> Result<(Outcome, BTreeMap<String, String>)> {
+        let (allocator, allocator_digest, cgus) = hosted_codegen_config(hosted)?;
+        let mut plan =
+            Plan::new()
+                .for_hosted(hosted)
+                .hosted_codegen(allocator, allocator_digest, cgus);
+        let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.
         let mut sources = (answers != Answers::Skip)
             .then(|| self.repo.sources())
@@ -1041,16 +1092,6 @@ impl Host {
                     text: why.to_owned(),
                 });
             }
-            let hosted = self.hosted_chain(chain);
-            // Whole-tree --check and --write still verify native images and their axiom lists.
-            ensure!(
-                !self.tools.native_x64
-                    || !hosted
-                    || self.declared(chain).is_none()
-                    || matches!(mode, Mode::Prove { executable: None }),
-                "--hosted cannot link a [foreign] image on x86-64 Linux"
-            );
-            plan = plan.for_hosted(hosted && !matches!(own, Mode::Linked(_)));
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
         }

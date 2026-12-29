@@ -12,7 +12,7 @@ Decided 2026-12-28 (maintainer triage of [#597](https://github.com/kixel-ai/ratt
 - ✅ Split the opt-in `x86_64-linux` `snek` hosted-LLVM runner into standalone [PR #672](https://github.com/kixel-ai/snek/pull/672) (`[M]`, unblocked immediately) and narrow this quest to `[M]` Linux `io_uring` shims + dual-arch verification (owning `## Closes #597` after Part 1a `hosted-linux-sockets-and-cmsg.md` and Part 3 PR [#603](https://github.com/kixel-ai/rattle2/pull/603)) (rejected: keeping the x86-64 hosted runner blocked inside an `[L]` `io_uring` quest waiting on 0-file draft PR `kixel-ai/rattle#57`; folding `io_uring` into [`/quest/m16/native-quic-relay.md`](/quest/m16/native-quic-relay.md)).
 - ✅ Refuse `io_uring` syscalls at translation time on `Target::MacArm64` (matching `pipe2` in [`mir2llvm/src/hosted.rs`](/mir2llvm/src/hosted.rs#L237-L238) and Part 1a's Linux-only syscalls) and surface raw Linux kernel errors (`-ENOSYS`, `-EINVAL`, `-EOPNOTSUPP`) on older Linux kernels without silent emulation (rejected: runtime `-ENOSYS` stubs on macOS; userspace fallback emulation for missing `io_uring` opcodes or flags).
 
-Implementation steps once `Waiting` and `Required` clear (if `[rattle].commit` in [`snek.toml`](/snek.toml) does not yet contain [`kixel-ai/rattle#57`](https://github.com/kixel-ai/rattle/pull/57)'s merge commit: if [`kixel-ai/rattle#56`](https://github.com/kixel-ai/rattle/pull/56) is already an ancestor of `#57`'s merge commit and [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md) has not yet landed, land `lower-relaxed-atomics-and-fences.md` first; otherwise bump `[rattle]` in [`snek.toml`](/snek.toml) to `#57`'s merge commit and rebuild/upload per-arch `stdlib` bundles in this PR):
+Implementation steps once `Waiting` clears (if `[rattle].commit` in [`snek.toml`](/snek.toml) does not yet contain [`kixel-ai/rattle#57`](https://github.com/kixel-ai/rattle/pull/57)'s merge commit: if [`kixel-ai/rattle#56`](https://github.com/kixel-ai/rattle/pull/56) is already an ancestor of `#57`'s merge commit and [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md) has not yet landed, land `lower-relaxed-atomics-and-fences.md` first; otherwise bump `[rattle]` in [`snek.toml`](/snek.toml) to `#57`'s merge commit and rebuild/upload per-arch `stdlib` bundles in this PR):
 
 1. **MIR syscall dispatch & target refusal ([`mir2llvm/src/hosted.rs`](/mir2llvm/src/hosted.rs)):**
    - Add the exact MIR syscall names and scalar signatures exported by the pinned `kixel-ai/rattle` `std::os::linux::io_uring` implementation (`io_uring_setup`, `io_uring_enter`, `io_uring_register`, plus the exact ring `mmap`/`munmap` syscall(s) decided by `kixel-ai/rattle`'s `quest/m2/linux-io-uring.md` shared-ring design gate) to `CALLS`, matching Part 1a's conventions.
@@ -38,10 +38,6 @@ Implementation steps once `Waiting` and `Required` clear (if `[rattle].commit` i
 ## Waiting
 
 - kixel-ai/rattle: `quest/m2/linux-io-uring.md` ([`kixel-ai/rattle#57`](https://github.com/kixel-ai/rattle/pull/57)) lands on `kixel-ai/rattle` `main` (with its upfront MIR shared-ring design gate resolved, which makes the exact MIR syscall names and scalar signatures provisional until it lands). Check `gh pr view 57 --repo kixel-ai/rattle --json state,mergeCommit` (if `[rattle].commit` in [`snek.toml`](/snek.toml) does not yet contain that merge commit, bumping `snek.toml` and rebuilding per-arch `stdlib` bundles is part of this quest's Plan).
-
-## Related
-
-- PR #672 (Add explicit opt-in x86-64 snek hosted-LLVM runner) - provides the `--hosted` / `hosted = true` `x86_64-linux` hosted execution path for end-to-end `io_uring` verification
 
 ## Closes
 

@@ -6,6 +6,7 @@
 
 # Build output.
 target
+.wrangler/
 result
 .direnv
 __pycache__/

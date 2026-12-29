@@ -15,7 +15,7 @@ names, as in `CRATE`, and about the folder's if it names none. A verdict starts 
 - a translated crate, or one with axioms, that no `**Proven**` row is about
 - a `**Proven**` row about a crate that takes axioms and doesn't link them, or one that links those of another crate
 - a `**Proven**` row about no crate, such as in a page about a translator, which is only tested
-- a link in any page of ours to a file or a heading that isn't there
+- a link in any page of ours, or from the website in site/, to a file or a heading that isn't there
 - a root README.md that this would write differently
 """
 
@@ -32,6 +32,10 @@ HEADER = ["| Claim | How we know |", "|---|---|"]
 OTHERS = {"rattle/corpus": "third_party.tsv"}
 # Written by others: `quest`, and what we took with its licence.
 FOREIGN = re.compile(r"\.claude/|\.agents/skills/quest-|.*/third_party/")
+# Where the website, which isn't beside these files, links to one.
+SITE_LINK = re.compile(
+    r"https://(?:github\.com/kixel-ai/snek/(?:blob|tree)/main|raw\.githubusercontent\.com/kixel-ai/snek/main)/([^\s\"#)]+)(?:#([\w-]+))?"
+)
 LINK = re.compile(r"(?<!!)\]\(([^()\s]+(?:\([^()\s]*\))?[^()\s]*)\)")
 
 
@@ -351,24 +355,29 @@ class Repo:
         return "".join(parts)
 
     def check_links(self, readme, catalog):
-        """Each link of each page of ours, with README.md as it will be."""
+        """Each link of each page of ours, with README.md as it will be, and those of the website to our files."""
         pages = {it: self.text(it) for it in self.files if it.endswith(".md") and not FOREIGN.match(it)}
         pages["README.md"] = readme
         pages["docs/catalog.md"] = catalog
-        anchors = {}
+        found = []
         for page, text in sorted(pages.items()):
             for number, line in prose(text):
-                for link in links(line):
-                    if (found := target(page, link)) is None:
-                        continue
-                    path, anchor = found
-                    if path not in self.files and path not in self.folders:
-                        self.errors.append(f"{page}:{number}: {link}: Git has no such file")
-                    elif anchor and path in pages:
-                        if path not in anchors:
-                            anchors[path] = slugs(pages[path])
-                        if anchor not in anchors[path]:
-                            self.errors.append(f"{page}:{number}: {link}: no such heading")
+                found += [(page, number, link, target(page, link)) for link in links(line)]
+        for page in sorted(it for it in self.files if re.match(r"site/public/[^/]+\.(html|txt)$", it)):
+            for number, line in enumerate(self.text(page).splitlines(), 1):
+                found += [(page, number, link[0], link.groups()) for link in SITE_LINK.finditer(line)]
+        anchors = {}
+        for page, number, link, place in found:
+            if place is None:
+                continue
+            path, anchor = place
+            if path not in self.files and path not in self.folders:
+                self.errors.append(f"{page}:{number}: {link}: Git has no such file")
+            elif anchor and path in pages:
+                if path not in anchors:
+                    anchors[path] = slugs(pages[path])
+                if anchor not in anchors[path]:
+                    self.errors.append(f"{page}:{number}: {link}: no such heading")
 
 
 def main(root, check):

@@ -4,11 +4,11 @@
 
 `snek ffi` and `mir2llvm` link a proven Rattle FFI facade crate together with a companion foreign `extern "C"` Rust `staticlib` (for OS, async runtime, and hardware codec drivers such as `moq-tokio`, `moq-video`, and `moq-audio`) into one multi-platform shared/static library for all seven native languages (C, C++, Python, Kotlin, Swift, Go, Node), with audited `imports.axioms` and zero `rustc_private`.
 
-Non-goals: proving `tokio`, `moq-video`, or `moq-audio` internals in Rattle, lifting `mir2llvm`'s Android and Windows thread-local storage (TLS) restriction (split into parallel [`/quest/m18/mir2llvm-android-windows-tls.md`](/quest/m18/mir2llvm-android-windows-tls.md)), or modifying `moq-dev/moq` directly (tracked in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
+Non-goals: proving `tokio`, `moq-video`, or `moq-audio` internals in Rattle, lifting `mir2llvm`'s Android and Windows thread-local storage (TLS) restriction (split into parallel `/quest/m18/mir2llvm-android-windows-tls.md`), or modifying `moq-dev/moq` directly (tracked in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
 
 ## Plan
 
-Decided 2026-12-28 (maintainer, `/quest-plan`): ✅ split Android/Windows TLS lowering out into parallel [`/quest/m18/mir2llvm-android-windows-tls.md`](/quest/m18/mir2llvm-android-windows-tls.md) (`[S]`) and unblock this `[M]` foreign-driver linking quest immediately ahead of `retire-moq-auth` (rejected: keeping TLS and foreign-driver linking bundled in one blocked `[L]` quest).
+Decided 2026-12-28 (maintainer, `/quest-plan`): ✅ split Android/Windows TLS lowering out into parallel `/quest/m18/mir2llvm-android-windows-tls.md` (`[S]`) and unblock this `[M]` foreign-driver linking quest immediately ahead of `retire-moq-auth` (rejected: keeping TLS and foreign-driver linking bundled in one blocked `[L]` quest).
 Decided 2026-12-25: ✅ drop `moq` `0.23/ffi-exporter.md` (`rust2-ffi`) and build `snek ffi` v2 so `moq-ffi` cuts directly from UniFFI to `snek ffi` using Rattle FFI facades linked with foreign Rust `staticlib` drivers (rejected: migrating `moq-ffi` onto `rust2-ffi` in `0.23`; splitting `moq-ffi` at the sans-IO seam and rewriting platform wrappers to drive sockets/codecs separately).
 
 - **Manifest & axiom boundary (`snek.toml`, `mir2llvm`):**
@@ -24,7 +24,6 @@ Decided 2026-12-25: ✅ drop `moq` `0.23/ffi-exporter.md` (`rust2-ffi`) and buil
 
 ## Related
 
-- [Support thread-locals in mir2llvm Android and Windows shared libraries](/quest/m18/mir2llvm-android-windows-tls.md) - parallel `[S]` quest lifting `mir2llvm`'s Android/Windows TLS restriction
 - [Add proven async task runtime and C/C++ async handles in snek ffi](/quest/m18/ffi-async-runtime-and-c-cpp.md) - companion async contract for `moq-ffi`
 - [Pack the bindings for every registry, reproducibly](/docs/snek-ffi.md#packing-a-release) - provides multi-platform library linking and packaging
 - [Replace 0.23 rust2-wasm and rust2-ffi plans with rattle2](https://github.com/moq-dev/moq/issues/13782) - downstream `moq-ffi` cutover waiting on `snek ffi` v2

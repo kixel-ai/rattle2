@@ -231,6 +231,13 @@ class Catalog(unittest.TestCase):
         fine = "[a](/docs/tool.md#tool) `[b](gone)` [c](https://example.com/#d)\n```\n[e](gone)\n```\n"
         self.assertEqual(self.run_on({"quest/it.md": fine})[0], "")
 
+    def test_links_of_the_website(self):
+        blob, raw = "https://github.com/kixel-ai/snek/blob/main", "https://raw.githubusercontent.com/kixel-ai/snek/main"
+        good = f'<a href="{blob}/rattle/a/README.md#a">a</a> <a href="https://github.com/kixel-ai/snek">all</a>'
+        self.assertEqual(self.run_on({"site/public/index.html": good})[0], "")
+        self.refuses({"site/public/index.html": f'<a href="{blob}/rattle/b/README.md">b</a>'}, "index.html:1", "no such file")
+        self.refuses({"site/public/llms.txt": f"\n- [a]({raw}/rattle/a/README.md#b)"}, "llms.txt:2", "no such heading")
+
     def test_generated_catalog_links_are_checked_from_docs(self):
         said, _, _ = self.run_on(
             {"docs/tool.md": "# Tool\n\n[missing](missing.md)\n"},

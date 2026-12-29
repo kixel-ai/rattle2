@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>snek · Rattle in production</title>
+	<meta name="description" content="Rattle proves what your code does, but only compiles it for x86-64 Linux. snek takes the same proven code to every other platform and language.">
+	<meta name="theme-color" content="#5b2ee5">
+	<link rel="canonical" href="https://snek.kixel.me/">
+	<link rel="describedby" href="/llms.txt">
+	<link rel="icon" href="snek.svg">
+	<link rel="apple-touch-icon" href="touch.png">
+	<meta property="og:title" content="snek · Rattle in production">
+	<meta property="og:description" content="Rattle proves what your code does. snek takes it to every platform and language.">
+	<meta property="og:url" content="https://snek.kixel.me/">
+	<meta property="og:image" content="https://snek.kixel.me/og.png">
+	<meta property="og:image:alt" content="A lime green snake spells snek in cursive on violet, above the words Rattle in production.">
+	<meta name="twitter:card" content="summary_large_image">
+	<link rel="preload" href="fonts/Gabarito.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="stylesheet" href="style.css">
+	<script src="snek.js" defer></script>
+</head>
+<body>
+	<div class="hero">
+		<header class="wrap">
+			<a class="brand" href="/" aria-label="snek"><svg viewBox="0 0 166 130" fill="none" stroke="currentColor"><path class="tongue" d="M138 12h14l10-6.6m-10 6.6l10 6.6" stroke="var(--tongue)" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 76C20 102 40 118 68 118C96 118 116 107 116 88C116 68 96 63 76 59C54 55 40 49 40 34C40 19 57 12 80 12C98 12 114 12 130 12" stroke-width="23"/><path transform="translate(16 76)rotate(-98.7)" stroke-width="7" stroke-linecap="round" d="M6.7 -6v12M16.9 -4.2v8.5M27.1 -2v4"/><circle cx="130" cy="12" r="11.5" stroke="none" fill="currentColor"/><circle cx="129" cy="10" r="4.4" stroke="none" fill="var(--eye)"/></svg></a>
+			<a href="https://github.com/kixel-ai/snek">GitHub</a>
+		</header>
+		<main class="wrap">
+			<svg class="word" viewBox="9 0 628 266" role="img" aria-label="snek, spelled by a snake" style="--path:path('M24 218C30 242 52 254 78 254C104 254 122 243 122 225C122 206 104 201 86 197C66 192 50 187 50 172C50 157 67 150 88 150C126 150 152 160 158 198C160 212 161 226 162 240C164 259 178 259 181 240C187 194 198 150 224 150C250 150 248 186 248 218C248 240 256 254 273 254C302 254 352 214 352 178C352 160 342 150 327 150C304 150 291 174 291 202C291 232 306 254 333 254C382 254 442 128 442 58C442 30 434 14 421 14C401 14 397 48 397 82C397 142 397 192 397 240C397 260 405 260 407 242C414 194 432 150 462 150C481 150 490 160 490 173C490 189 464 195 437 195C417 195 417 214 437 215C468 217 464 254 504 254C538 254 552 234 560 212C567 192 580 182 602 182')" fill="none" stroke="currentColor"><path transform="translate(24 218)rotate(-104)" stroke-width="7" stroke-linecap="round" d="M6.7 -6v12M16.9 -4.2v8.5M27.1 -2v4"/><path class="body" pathLength="1" stroke-width="22" d="M24 218C30 242 52 254 78 254C104 254 122 243 122 225C122 206 104 201 86 197C66 192 50 187 50 172C50 157 67 150 88 150C126 150 152 160 158 198C160 212 161 226 162 240C164 259 178 259 181 240C187 194 198 150 224 150C250 150 248 186 248 218C248 240 256 254 273 254C302 254 352 214 352 178C352 160 342 150 327 150C304 150 291 174 291 202C291 232 306 254 333 254C382 254 442 128 442 58C442 30 434 14 421 14C401 14 397 48 397 82C397 142 397 192 397 240C397 260 405 260 407 242C414 194 432 150 462 150C481 150 490 160 490 173C490 189 464 195 437 195C417 195 417 214 437 215C468 217 464 254 504 254C538 254 552 234 560 212C567 192 580 182 602 182"/><g class="head" transform="translate(602 182)"><path class="tongue" d="M8 0h15l10-6.6m-10 6.6l10 6.6" stroke="var(--tongue)" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><circle r="11" stroke="none" fill="currentColor"/><circle cx="-1" cy="-2" r="4.2" stroke="none" fill="var(--eye)"/></g></svg>
+			<h1>Rattle in production.</h1>
+			<div>
+				<p><a href="https://github.com/anthropics/rattle">Rattle</a> proves what your code does, but only compiles it for <span class="whole">x86-64</span> Linux. snek takes the same proven code everywhere else.</p>
+				<div class="actions">
+					<button class="primary" type="button" data-prompt="Read https://snek.kixel.me/llms.txt, then pick the small, pure, security-critical function in this repository that would gain the most from a proof. Write it in Rattle with a contract, prove it with `snek prove`, and call it from our code through `snek ffi`, or `snek rs` from Rust and `snek js` in a browser. Say exactly what is proven, what is only tested, and what you left out.">Copy agent prompt</button>
+					<a href="https://github.com/kixel-ai/snek/blob/main/README.md#quickstart">Quickstart</a>
+				</div>
+			</div>
+		</main>
+	</div>
+	<ul class="targets" aria-label="What snek compiles for">
+		<li>Linux</li><li>macOS</li><li>Windows</li><li>iOS</li><li>Android</li><li>Web</li><li>C</li><li>C++</li><li>Go</li><li>Swift</li><li>Python</li><li>Kotlin</li><li>Node</li><li>Rust</li>
+	</ul>
+
+	<section class="rattle" id="rattle">
+		<div class="wrap split">
+			<div>
+				<h2>What’s Rattle?</h2>
+				<p class="lead">A language from Anthropic. It looks like Rust, except a function can promise what it does, and the compiler makes you prove it.</p>
+				<p>It’s a research preview, and Anthropic asks you not to use it in production. <strong>So we did it anyway.</strong></p>
+				<a class="more" href="https://github.com/anthropics/rattle">Read about Rattle</a>
+			</div>
+			<pre tabindex="0" aria-label="A function in Rattle, with its contract"><code><i>#[total]</i>
+pub fn sum(bytes: &amp;[u8]) -&gt; u64
+    <b>requires</b> { specs.total bytes.now &lt; 2 ^ 64 }
+    <b>ensures</b> { result ≡ specs.total bytes.now }
+{
+    let mut total = 0;
+    let mut i = 0;
+    while i &lt; bytes.len() {
+        total += bytes[i] as u64;
+        i += 1;
+    }
+    total
+}</code></pre>
+		</div>
+		<ul class="wrap">
+			<li>
+				<h3>Every input</h3>
+				<p>A test tries a few inputs. A proof covers all of them.</p>
+			</li>
+			<li>
+				<h3>No undefined behavior</h3>
+				<p>Whatever the input, and however the threads interleave. No panics or hangs either, if the contract says so.</p>
+			</li>
+			<li>
+				<h3>Fast because it’s proven</h3>
+				<p>An index that’s proven in bounds needs no check. Anthropic’s <a href="https://github.com/anthropics/rattle/blob/main/rattle/examples/zlib/README.md">verified zlib</a> decompresses about 1.5x as fast as libdeflate in its early benchmark.</p>
+			</li>
+			<li>
+				<h3>Made for agents</h3>
+				<p>The agent writes the code and the proof. You review the contract and its specs, and the compiler checks the rest.</p>
+			</li>
+		</ul>
+	</section>
+
+	<section class="platforms" id="platforms">
+		<div class="wrap split">
+			<div>
+				<h2>LLVM, for now.</h2>
+				<p>Rattle’s own backend is verified and targets <span class="whole">x86-64</span> Linux. If that’s where you run, use it: it’s usually faster too.</p>
+				<p>Everywhere else, snek hands the proven MIR to LLVM. That’s just to tide us over until Anthropic officially supports the rest.</p>
+				<p class="wink"><svg class="mark" viewBox="0 0 166 130" role="img" aria-label="The snek winks." fill="none" stroke="currentColor"><path class="tongue" d="M138 12h14l10-6.6m-10 6.6l10 6.6" stroke="var(--tongue)" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 76C20 102 40 118 68 118C96 118 116 107 116 88C116 68 96 63 76 59C54 55 40 49 40 34C40 19 57 12 80 12C98 12 114 12 130 12" stroke-width="23"/><path transform="translate(16 76)rotate(-98.7)" stroke-width="7" stroke-linecap="round" d="M6.7 -6v12M16.9 -4.2v8.5M27.1 -2v4"/><circle cx="130" cy="12" r="11.5" stroke="none" fill="currentColor"/><path d="M123 12q5.5-6 11 0" stroke="var(--eye)" stroke-width="3.4" stroke-linecap="round"/></svg><span>No pressure.</span></p>
+			</div>
+			<div>
+				<table>
+					<thead><tr><td></td><th scope="col">x86-64</th><th scope="col">ARM64</th></tr></thead>
+					<tbody>
+						<tr><th scope="row">Linux</th><td class="runs">runs</td><td class="runs">runs</td></tr>
+						<tr><th scope="row">macOS</th><td class="runs">runs</td><td class="runs">runs</td></tr>
+						<tr><th scope="row">Windows</th><td class="runs">runs</td><td class="builds">builds, never run</td></tr>
+						<tr><th scope="row">iOS</th><td class="none">n/a</td><td class="runs">runs</td></tr>
+						<tr><th scope="row">Android</th><td class="runs">runs, on Linux’s kernel</td><td class="runs">runs</td></tr>
+						<tr><th scope="row">Web</th><td class="runs" colspan="2">runs, as wasm32</td></tr>
+					</tbody>
+				</table>
+				<pre tabindex="0" aria-label="Command"><code>snek c slab_c --target all</code></pre>
+				<p class="note">Any host builds all nine native targets and the iOS simulator’s, with no SDK. <a href="https://github.com/kixel-ai/snek/blob/main/docs/mir2llvm.md#every-platform">What ran where</a></p>
+			</div>
+		</div>
+	</section>
+
+	<section class="languages" id="languages">
+		<div class="wrap split">
+			<div>
+				<h2>Call it from anything.</h2>
+				<p><code>snek ffi</code> writes the bindings. The layer in between is Rattle too, proven to call each function only as its contract allows.</p>
+				<p>Nothing is copied behind your back. A borrow stays a borrow, and goes from one call into the next.</p>
+				<p><code>snek ffi pack</code> turns it into wheels, XCFrameworks, AARs, npm packages and Go modules.</p>
+				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/snek-ffi.md">How the bindings work</a>
+			</div>
+			<fieldset class="tabs">
+				<legend>The same frame cache, in</legend>
+				<div class="tablist">
+					<input type="radio" name="lang" id="python" checked><label for="python">Python</label>
+					<input type="radio" name="lang" id="go"><label for="go">Go</label>
+					<input type="radio" name="lang" id="swift"><label for="swift">Swift</label>
+					<input type="radio" name="lang" id="kotlin"><label for="kotlin">Kotlin</label>
+					<input type="radio" name="lang" id="node"><label for="node">Node</label>
+					<input type="radio" name="lang" id="c"><label for="c">C</label>
+					<input type="radio" name="lang" id="cpp"><label for="cpp">C++</label>
+				</div>
+				<pre class="python" tabindex="0"><code>cache = slab.Cache.new(65536, 64, 1 &lt;&lt; 20)
+group = cache.begin(cache.open())
+
+cache.push(group, slab.Bytes.view(<b>b"frame"</b>))
+
+<i># a borrow, not a copy</i>
+chunk = cache.chunk(group, 0)</code></pre>
+				<pre class="go" tabindex="0"><code>cache := slab.NewCache(65536, 64, 1&lt;&lt;20)
+defer cache.Free()
+track, err := cache.Open()
+group, err := cache.Begin(track.Value)
+
+cache.Push(group.Value, slab.Bytes_View(frame))
+
+<i>// a borrow, not a copy</i>
+chunk, err := cache.AsRef().Chunk(group.Value, 0)</code></pre>
+				<pre class="swift" tabindex="0"><code>let cache = Cache.new(65536, 64, 1 &lt;&lt; 20)
+let group = try cache.begin(cache.open()!)!
+
+_ = try frame.withUnsafeBufferPointer {
+    try cache.push(group, BytesRef($0.span))
+}
+
+<i>// a borrow, not a copy</i>
+let chunk = try cache.asRef().chunk(group, 0)!</code></pre>
+				<pre class="kotlin" tabindex="0"><code>B.Cache_new(65536, 64, 1L shl 20).use { cache -&gt;
+    val track = B.Cache_open(cache)!!
+    val group = B.Cache_begin(cache, track)!!
+
+    <i>// copyOf copies, and says so. view doesn't</i>
+    B.Cache_push(cache, group, BytesRef.copyOf(frame))
+
+    <i>// a borrow, not a copy</i>
+    val chunk = B.Cache_chunk(cache.asRef(), group, 0)!!
+}</code></pre>
+				<pre class="node" tabindex="0"><code>const { slab: { Cache }, types } = api;
+const { Option_slab_cache_TrackId: Track,
+        Option_slab_arena_GroupId: Group } = types;
+
+const cache = Cache.new(65536, 64, 1n &lt;&lt; 20n);
+const track = Track.split(Cache.open(cache)).fields._0;
+const group = Group.split(Cache.begin(cache, track)).fields._0;
+Cache.push(cache, api.duplicate(group), api.view(frame));
+
+<i>// a borrow, not a copy</i>
+const chunk = Cache.chunk(cache, group, 0);</code></pre>
+				<pre class="c" tabindex="0"><code>slab_Cache *cache = slab_Cache_new(65536, 64, 1 &lt;&lt; 20);
+slab_TrackId track = slab_Cache_open(cache, &amp;status).value;
+slab_GroupId group = slab_Cache_begin(cache, track, &amp;status).value;
+
+slab_Cache_push(cache, group, slab_Bytes_view(frame, len), &amp;status);
+
+<i>// a borrow, not a copy</i>
+slab_Bytes_ref chunk =
+    slab_Cache_chunk(slab_Cache_as_ref(cache), group, 0, &amp;status);</code></pre>
+				<pre class="cpp" tabindex="0"><code>auto cache = slab::Cache::new_(65536, 64, 1 &lt;&lt; 20);
+auto group = cache.begin(cache.open().value).value;
+
+cache.push(group, slab::Bytes::view(frame));
+
+<i>// a borrow, not a copy</i>
+auto chunk = cache.as_ref().chunk(group, 0).value();</code></pre>
+			</fieldset>
+		</div>
+	</section>
+
+	<section class="pair">
+		<div class="wrap">
+			<div id="web">
+				<h2>In the browser.</h2>
+				<p><code>snek js</code> links your crates into one WebAssembly module, with TypeScript declarations. Fill its memory straight from a stream and lend it to a call.</p>
+				<pre tabindex="0"><code>const region = api.reserve(packet.byteLength);
+region.bytes.set(packet);
+Cache.push(cache, api.duplicate(group), region);
+api.release(region);</code></pre>
+				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/mir2llvm.md#for-the-web">About the web package</a>
+			</div>
+			<div id="rust">
+				<h2>In a Rust crate.</h2>
+				<p><code>snek rs</code> turns the MIR into Rust that any crate can call safely. Checks that Rattle proved away are gone on 64-bit, and stay on 32-bit, which the proof doesn’t cover.</p>
+				<pre tabindex="0"><code>let group = cache.begin(track)?;
+cache.push(group, <b>b"frame"</b>);
+let chunk = cache.chunk(group, 0)?;</code></pre>
+				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/mir2rs.md">About the Rust</a>
+			</div>
+		</div>
+	</section>
+
+	<section class="additions" id="additions">
+		<div class="wrap">
+			<h2>Rattle, plus a bit.</h2>
+			<p class="lead">Upstream is a frozen research preview, so we keep <a href="https://github.com/kixel-ai/rattle">a fork</a> and add what shipping code needs. snek moves to a new version of it now and then, so some of this isn’t in snek yet.</p>
+			<ul>
+				<li>
+					<h3>Bits and SHA-256</h3>
+					<p><code>carryless_mul</code>, <code>bit_deposit</code>, <span class="whole">SHA-256</span> rounds and <code>prefetch</code> in <code>core</code>, with contracts that say exactly what each one gives.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/6">Proven in #6</a>, in snek now</p>
+				</li>
+				<li>
+					<h3>ARM64 hosts</h3>
+					<p>The compiler builds for ARM64 Linux through LLVM, so you can write and prove Rattle there too.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/4">Tested in #4</a>, and <a href="https://github.com/kixel-ai/snek/blob/main/docs/proving.md#the-arm64-bundle">snek ships its own build</a></p>
+				</li>
+				<li>
+					<h3>Fallible collections</h3>
+					<p><code>try_push_back</code>, <code>try_insert</code> and <code>try_zeroed</code> for the standard collections, so a full heap doesn’t have to abort.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/5">Proven in #5</a>, not in snek yet</p>
+				</li>
+				<li>
+					<h3>Linux control messages</h3>
+					<p>Set the ToS or segment size of each datagram, or pass a file descriptor, with <code>send_message_with</code>. No C shim.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/25">Proven in #25</a>, not in snek yet</p>
+				</li>
+				<li>
+					<h3>Assembly beside C</h3>
+					<p>One program can use verified <code>asm fn</code> routines and foreign imports. Only the imports are axioms.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/51">Proven in #51</a>, not in snek yet</p>
+				</li>
+				<li>
+					<h3>Bigger programs</h3>
+					<p>A program with 3,200 <code>asm fn</code>s used to run out of proof steps. Its verdict now takes 2.2 seconds.</p>
+					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/20">Measured in #20</a>, not in snek yet</p>
+				</li>
+			</ul>
+			<a class="more" href="https://github.com/kixel-ai/rattle/pulls">See what’s in review</a>
+		</div>
+	</section>
+
+	<section class="tools" id="tools">
+		<div class="wrap split">
+			<div>
+				<h2>Prove it once.</h2>
+				<p>Every proof step is cached by the hash of what went in, and shared by all your checkouts.</p>
+				<p>Teammates and CI fetch the proven MIR by its hash, so a Mac or Windows machine can build without a prover.</p>
+				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/proving.md">Proving a crate</a>
+			</div>
+			<dl>
+				<div><dt>snek check</dt><dd>Try a crate’s proofs in seconds, and print the goals still open.</dd></div>
+				<div><dt>snek lookup</dt><dd>Find a lemma by words in its name, with the line that imports it.</dd></div>
+				<div><dt>snek prove</dt><dd>Get Rattle’s verdict on a crate and all below it.</dd></div>
+				<div><dt>snek explain</dt><dd>See why a step ran again, and which input changed.</dd></div>
+				<div><dt>snek fetch</dt><dd>Get proven MIR that this machine can’t prove.</dd></div>
+				<div><dt>snek release</dt><dd>Plan and bump the next release of a workspace.</dd></div>
+			</dl>
+		</div>
+	</section>
+
+	<section class="proven" id="proven">
+		<div class="wrap">
+			<h2>Already proven.</h2>
+			<ul>
+				<li><p>A token never grants more than its key’s scope.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/moq_auth/README.md">moq_auth</a></li>
+				<li><p>A QUIC connection never panics, whatever a peer sends.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kuic_connection/README.md">kuic_connection</a></li>
+				<li><p>A packet key never seals with the same nonce twice.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kuic_seal/README.md">kuic_seal</a></li>
+				<li><p>The H.264 parser never reads out of bounds, whatever the bytes.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kodecs_h264/README.md">kodecs_h264</a></li>
+				<li><p>Memory is never reused while someone still reads it.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/slab/README.md">slab</a></li>
+				<li><p>A lock-free audio ring gives out each sample once, in order.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/lock_free/README.md">lock_free</a></li>
+				<li><p>DEFLATE reads back every frame that it wrote.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/flate/README.md">flate</a></li>
+			</ul>
+			<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/catalog.md">Every claim, and how we know</a>
+		</div>
+	</section>
+
+	<section class="trust" id="trust">
+		<div class="wrap split">
+			<div>
+				<h2>Where the proof ends.</h2>
+				<p>Rattle’s proof is about its 64-bit MIR. snek starts there, so what comes after is checked, but not proven.</p>
+			</div>
+			<dl>
+				<div><dt>Proven</dt><dd>The MIR does what its contracts say, for every input. Where code calls out, such as to a cipher or to Python, the proof assumes that the other side keeps to a written contract.</dd></div>
+				<div><dt>Validated</dt><dd>The LLVM IR means the same as the MIR. SMT solvers check it for ten crates, on x86-64 Linux and wasm32.</dd></div>
+				<div><dt>Tested</dt><dd>Everything after that: LLVM, the runtime, the Rust and each binding, against recorded answers from Rattle’s own interpreter.</dd></div>
+				<div><dt>Refused</dt><dd>Whatever snek can’t translate, by name.<samp>error: `boundary::asked`: Go has no binding for a callback yet</samp></dd></div>
+			</dl>
+		</div>
+	</section>
+
+	<footer>
+		<div class="wrap">
+			<p>An unofficial experiment, not affiliated with Anthropic. Rattle itself is a research preview and not security audited, so the “production” part is on us.</p>
+			<nav aria-label="Footer">
+				<a href="https://github.com/kixel-ai/snek">GitHub</a>
+				<a href="/llms.txt">llms.txt</a>
+				<a href="https://klaw.kixel.me/">klaw</a>
+				<a href="https://kixel.me/">kixel.me</a>
+			</nav>
+		</div>
+	</footer>
+</body>
+</html>

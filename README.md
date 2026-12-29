@@ -13,7 +13,7 @@ boundary.hash(boundary.Bytes.view(b"rattle"))  # 9569401199
 
 **Proven production libraries** include [`rattle/kongest`](rattle/kongest) ([moq](https://github.com/moq-dev/moq)'s BBR3/CUBIC congestion control, used by the [QUIC connection](rattle/kuic_connection/README.md) and [WebRTC rate controller](rattle/webrtc_rate)), moq's [wire codecs](rattle/moq_wire/README.md#wire-codecs), [media parsers](rattle/moq_mux_core/README.md#media-parsers), and [authorization rules](rattle/moq_auth/README.md#authorization) (a token never grants more than its key's scope), plus kodecs' [H.264 parser and Opus range decoder](rattle/kodecs_h264/README.md#h264-and-opus). Kodecs' [H.265 parser](https://github.com/moq-dev/kodecs/tree/main/rattle/kodecs_h265) and shared [`rbsp`](https://github.com/moq-dev/kodecs/tree/main/rattle/rbsp) bit reader started here and now live in kodecs, [pinned in `snek.toml`](snek.toml).
 
-This is an unofficial experiment, not affiliated with Anthropic. Direction is in [VISION.md](VISION.md), plans in [quest/](quest/README.md), and every proven vs. tested claim in [docs/catalog.md](docs/catalog.md).
+The website, <https://snek.kixel.me>, is in [`site/`](site/public/index.html). This is an unofficial experiment, not affiliated with Anthropic. Direction is in [VISION.md](VISION.md), plans in [quest/](quest/README.md), and every proven vs. tested claim in [docs/catalog.md](docs/catalog.md).
 
 ## Quickstart
 

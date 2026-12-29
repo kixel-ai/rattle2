@@ -4,6 +4,18 @@
 // LLVM asks for it wherever a float is.
 int _fltused = 1;
 
+#ifdef MIR2LLVM_TLS
+// LLVM addresses a local by its offset from the start of .tls. COFF sorts .tls before LLVM's .tls$ and .tls$ZZZ after it.
+// lld-link puts _tls_used in the PE directory. The loader sets the index and copies this range for each thread, even without DllMain.
+static __attribute__((section(".tls"))) char first;
+static __attribute__((section(".tls$ZZZ"))) char last;
+unsigned long _tls_index;
+const struct {
+  void *start, *end, *index, *callbacks;
+  unsigned zero_fill, characteristics;
+} _tls_used = {&first, &last, &_tls_index, 0, 0, 0};
+#endif
+
 // Windows adds a page to a stack only if the one before was touched. A function with more than a page of its own calls this first, with
 // how much it wants, and every register stays as it is but for those that a call may change on the way.
 #if defined(__x86_64__)

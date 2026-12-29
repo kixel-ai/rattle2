@@ -50,6 +50,18 @@ pub fn check(target: Target, built: &Built, exports: &BTreeSet<String>) -> Resul
     if built.import.as_ref().is_some_and(|it| !it.exists()) {
         return Err("no program can link with the DLL".into());
     }
+    if target.is_windows() {
+        let shown = read(shared, &["--coff-tls-directory"])?;
+        if !shown.contains("TLSDirectory {")
+            || !shown.contains("StartAddressOfRawData: 0x")
+            || !shown.contains("EndAddressOfRawData: 0x")
+            || !shown.contains("AddressOfIndex: 0x")
+        {
+            return Err(format!(
+                "the Windows DLL has no usable PE TLS directory: {shown}"
+            ));
+        }
+    }
     Ok(())
 }
 

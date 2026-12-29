@@ -635,8 +635,12 @@ fn optional_x86_instructions_use_the_promised_registers() {
     each_set!(|set| { check(set) });
 }
 
+// Only tests that change the process-wide choice need to take this lock.
+static SETS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn a_copy_for_avx2_runs_only_where_the_cpu_has_all_that_it_was_compiled_for() {
+    let _sets = SETS.lock().unwrap();
     #[cfg(all(
         target_arch = "x86_64",
         not(target_feature = "avx2"),
@@ -652,4 +656,69 @@ fn a_copy_for_avx2_runs_only_where_the_cpu_has_all_that_it_was_compiled_for() {
     assert_eq!(simd::allow_avx2(true), has_both);
     assert!(!simd::allow_avx2(false));
     assert_eq!(simd::allow_avx2(true), has_both);
+}
+
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "sse2",
+    not(target_feature = "avx2"),
+    not(mir2rs_scalar)
+))]
+mod dispatch {
+    use super::{ROUNDS, SETS, simd};
+    use simd::choice;
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+    #[test]
+    fn a_paused_cpu_probe_cannot_clobber_a_build_override() {
+        // Pause after detecting both features. Keep the synthetic result off the real CPU's dispatch path.
+        let chosen = AtomicU8::new(choice::UNKNOWN);
+        let pause = Barrier::new(2);
+        let late = std::thread::scope(|scope| {
+            let probe = scope.spawn(|| {
+                let initial = chosen.load(Relaxed);
+                pause.wait();
+                pause.wait();
+                assert_eq!(initial, choice::UNKNOWN);
+                choice::install(&chosen, true)
+            });
+            pause.wait();
+            choice::set_allowed(&chosen, false);
+            pause.wait();
+            probe.join().unwrap()
+        });
+        assert!(!late);
+        assert_eq!(chosen.load(Relaxed), choice::BUILD);
+    }
+
+    #[test]
+    fn parallel_readers_follow_each_avx2_override() {
+        let _sets = SETS.lock().unwrap();
+        let has_both =
+            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+        let phase = Barrier::new(3);
+        let transitions = || (0..ROUNDS).flat_map(|_| [false, true]);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let mut correct = true;
+                    for allowed in transitions() {
+                        phase.wait();
+                        correct &= choice::has_avx2() == (allowed && has_both);
+                        phase.wait();
+                    }
+                    // Finish every phase before asserting so a failure can't strand a peer.
+                    assert!(correct);
+                });
+            }
+            let mut correct = true;
+            for allowed in transitions() {
+                correct &= simd::allow_avx2(allowed) == (allowed && has_both);
+                phase.wait();
+                phase.wait();
+            }
+            assert!(correct);
+        });
+    }
 }

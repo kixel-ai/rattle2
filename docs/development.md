@@ -17,6 +17,8 @@ nix develop --command just ci   # run all gate checks in quest.toml (proves chan
 just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
 just docs                       # regenerate docs/catalog.md and root README index, check all links
+just site                       # serve the website in site/public, which has no build step
+just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). Nothing else does, so run it once a change to site/ is merged
 just toolchain                  # download pinned Rattle + stdlib and bootstrap the native runner on x86-64 Linux
 just check moq_wire             # fast trial of proofs in seconds (`--only fn1,fn2` for specific functions; proves nothing)
 just check-changed              # trial crates changed relative to origin/main

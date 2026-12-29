@@ -1815,11 +1815,11 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
 pub mod choice {
     use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-    const UNKNOWN: u8 = 0;
-    const BUILD: u8 = 1;
+    pub(crate) const UNKNOWN: u8 = 0;
+    pub(crate) const BUILD: u8 = 1;
     const AVX2: u8 = 2;
 
-    /// Nothing else depends on when a thread sees it, and all of them would find the same.
+    /// Only the initial state is UNKNOWN. The choice publishes no other data.
     static CHOSEN: AtomicU8 = AtomicU8::new(UNKNOWN);
 
     /// Whether to run the copies for AVX2 and FMA, which need both. One load, but for the first call.
@@ -1831,18 +1831,33 @@ pub mod choice {
         }
     }
 
+    fn detect() -> bool {
+        // It also asks whether the system keeps the wide registers of each thread.
+        std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")
+    }
+
     #[cold]
     #[inline(never)]
     fn look() -> bool {
-        // It also asks whether the system keeps the wide registers of each thread.
-        let has_both =
-            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
-        CHOSEN.store(if has_both { AVX2 } else { BUILD }, Relaxed);
-        has_both
+        install(&CHOSEN, detect())
+    }
+
+    pub(crate) fn install(chosen: &AtomicU8, has_both: bool) -> bool {
+        // Another thread may have forced BUILD since we read UNKNOWN.
+        let detected = if has_both { AVX2 } else { BUILD };
+        match chosen.compare_exchange(UNKNOWN, detected, Relaxed, Relaxed) {
+            Ok(_) => has_both,
+            Err(current) => current == AVX2,
+        }
+    }
+
+    pub(crate) fn set_allowed(chosen: &AtomicU8, is_allowed: bool) {
+        let use_avx2 = is_allowed && detect();
+        chosen.store(if use_avx2 { AVX2 } else { BUILD }, Relaxed);
     }
 
     pub fn allow(is_allowed: bool) -> bool {
-        CHOSEN.store(if is_allowed { UNKNOWN } else { BUILD }, Relaxed);
+        set_allowed(&CHOSEN, is_allowed);
         has_avx2()
     }
 }

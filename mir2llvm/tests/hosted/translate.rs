@@ -79,6 +79,17 @@ fn only_hosted_processes_can_drop_thread_locals() {
             ..Options::default()
         };
         let program = parse(&mir).unwrap();
+        let request = Request {
+            exports: &["test::main".into()],
+            ..Request::default()
+        };
+        assert!(
+            mir2llvm::translate(&program, &request, &options)
+                .unwrap_err()
+                .contains("thread local with a drop"),
+            "{}",
+            target.name()
+        );
         let single = hosted::translate(&program, "test::main", &options);
         let units = hosted::translate_units(
             &program,

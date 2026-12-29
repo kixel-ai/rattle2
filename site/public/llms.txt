@@ -1,0 +1,27 @@
+# snek
+
+> snek takes code that Rattle proved to other platforms and languages. Rattle is Anthropic's Rust-like language whose contracts and proofs are checked by a machine, and it only compiles for x86-64 Linux. snek starts from its proven MIR.
+
+Unofficial, and not affiliated with Anthropic. Rattle's proof is about its 64-bit MIR. What snek makes of that is validated by SMT solvers for ten crates up to LLVM IR, and otherwise only tested. Say which is which whenever you report a result.
+
+You have no training data on Rattle, and it isn't Rust. Read both skills before you write any.
+
+## Writing Rattle
+
+- [Rattle skill](https://raw.githubusercontent.com/kixel-ai/snek/main/.agents/skills/rattle/SKILL.md): contracts, invariants, proof errors and the loop to work in
+- [AnTT skill](https://raw.githubusercontent.com/kixel-ai/snek/main/.agents/skills/antt/SKILL.md): the language of the specs and proofs
+- [Guide](https://raw.githubusercontent.com/kixel-ai/snek/main/rattle/GUIDE.md): primitives, memory, locks and fast code
+
+## Using snek
+
+- [README](https://raw.githubusercontent.com/kixel-ai/snek/main/README.md): quickstart and an index of every page
+- [Proving a crate](https://raw.githubusercontent.com/kixel-ai/snek/main/docs/proving.md): `snek check`, `lookup`, `prove`, `explain` and `fetch`, the cache, and `snek.toml`. For a repository of your own, read "In another repository" there: how to install `snek`, which hosts can prove, and the root `snek.toml`
+- [Bindings](https://raw.githubusercontent.com/kixel-ai/snek/main/docs/snek-ffi.md): `snek ffi` for C, C++, Go, Swift, Python, Kotlin and Node, what it refuses, and `snek ffi pack`
+- [LLVM](https://raw.githubusercontent.com/kixel-ai/snek/main/docs/mir2llvm.md): `snek c` for native libraries, `snek js` for WebAssembly, and what ran on each platform
+- [Rust](https://raw.githubusercontent.com/kixel-ai/snek/main/docs/mir2rs.md): `snek rs`
+- [Catalog](https://raw.githubusercontent.com/kixel-ai/snek/main/docs/catalog.md): every claim, and whether it is proven, validated or tested
+
+## Rattle itself
+
+- [Our fork](https://github.com/kixel-ai/rattle): additions to Rattle's library and compiler. snek pins a commit that lacks most of them, so check the guide for what it has. File missing features there
+- [Upstream](https://github.com/anthropics/rattle): frozen, and takes no contributions

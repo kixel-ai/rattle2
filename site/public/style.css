@@ -1,0 +1,169 @@
+@font-face { font-family: Gabarito; src: url(fonts/Gabarito.woff2) format("woff2"); font-weight: 400 900; font-display: swap }
+@font-face { font-family: Jet; src: url(fonts/JetBrainsMono.woff2) format("woff2"); font-weight: 100 800; font-display: swap }
+:root {
+	--violet: #5b2ee5;
+	--night: #160b3d;
+	--mist: #f1edff;
+	--lime: #c8ff45;
+	--pink: #ff9ec6;
+	--dim: #5d5383;
+	--haze: #b8abe6;
+	--tongue: #e3305f;
+	--eye: #fff;
+	background: #fff;
+	color: var(--night);
+	font: 400 1.1875rem/1.5 Gabarito, system-ui, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, ul, dl, dd, pre, fieldset { margin: 0; padding: 0 }
+ul { list-style: none }
+fieldset { border: none; min-width: 0 }
+svg { display: block; overflow: visible }
+a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: .09em }
+button { font: inherit; color: inherit; cursor: pointer }
+:focus-visible { outline: 3px solid var(--pink); outline-offset: 3px }
+::selection { background: var(--lime); color: var(--night) }
+.wrap { width: min(100% - 3rem, 1160px); margin-inline: auto }
+h1, h2, h3 { font-weight: 700; letter-spacing: -.02em; text-wrap: balance }
+h1 { font-size: clamp(3.1rem, 7.2vw, 5.1rem); line-height: .94 }
+h2 { font-size: clamp(2.6rem, 5vw, 3.7rem); line-height: 1; margin-bottom: 1.25rem }
+h3 { font-size: 1.5rem; line-height: 1.08; letter-spacing: -.01em }
+p { text-wrap: pretty }
+p + p { margin-top: 1rem }
+.whole { white-space: nowrap }
+code, samp, pre { font-family: Jet, monospace }
+code { font-size: .86em }
+
+.hero { background: var(--violet); color: #fff; --tongue: var(--pink); --eye: var(--violet); overflow: hidden }
+header { display: flex; justify-content: space-between; align-items: center; padding-top: 1.75rem; font-weight: 600 }
+header a { text-decoration: none }
+header a:hover { color: var(--lime) }
+.brand svg { height: 2.6rem }
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); align-items: end; gap: 2.25rem 3rem; padding-bottom: 3.5rem }
+/* The k stands up into the header, and the whole hero fits on a laptop. */
+.word { grid-column: 1 / -1; width: min(100%, max(20rem, (100svh - 17.5rem) * 2.35)); margin-top: -2.6rem; color: var(--lime); pointer-events: none }
+main p { font-size: 1.25rem; line-height: 1.42; font-weight: 500 }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.4rem }
+.actions > * { border: 2px solid #fff; border-radius: .6rem; background: none; padding: .65em 1.2em; font-weight: 600; line-height: 1.3; text-decoration: none }
+.actions > :hover { background: #fff; color: var(--violet) }
+.actions .primary { background: var(--lime); border-color: var(--lime); color: var(--night) }
+.actions .primary:hover { background: #fff; border-color: #fff }
+.prompt { width: 100%; height: 9rem; margin-top: 1rem; border: none; border-radius: .6rem; padding: .8rem 1rem; font: .85rem/1.5 Jet, monospace }
+
+/* It slithers in once, and then flicks its tongue. */
+@media (prefers-reduced-motion: no-preference) {
+	.word .body { stroke-dasharray: 1 1.1; animation: write 3s .25s cubic-bezier(.45, 0, .3, 1) backwards }
+	@supports (offset-path: path("M0 0h1")) {
+		.word .head { transform: none; offset-path: var(--path); offset-distance: 100%; animation: lead 3s .25s cubic-bezier(.45, 0, .3, 1) backwards }
+	}
+	.tongue { transform-box: fill-box; transform-origin: 0 50% }
+	.word .tongue { animation: flick .22s 3.5s 4 alternate ease-in-out }
+	a:hover > svg .tongue { animation: flick .22s 4 alternate ease-in-out }
+}
+@keyframes write { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes lead { from { offset-distance: 0% } to { offset-distance: 100% } }
+@keyframes flick { to { transform: scaleX(.2) } }
+
+.targets { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem 1.6rem; background: var(--night); color: var(--haze); padding: 1.1rem 1.5rem; font-weight: 500 }
+
+section { padding-block: clamp(4.5rem, 9vw, 7rem) }
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem clamp(3rem, 7vw, 6rem) }
+.lead { max-width: 34rem; font-size: 1.4rem; line-height: 1.4; font-weight: 500; text-wrap: balance }
+.more { display: inline-block; margin-top: 1.5rem; font-weight: 600 }
+.note { margin-top: 1rem; font-size: 1.05rem; color: var(--dim) }
+pre { overflow-x: auto; background: var(--night); color: #e4dcff; border-radius: .9rem; padding: 1.3rem 1.5rem; font-size: .95rem; line-height: 1.65; tab-size: 4 }
+pre code { font-size: inherit }
+pre b { font-weight: inherit; color: var(--lime) }
+pre i { font-style: normal; color: var(--pink) }
+
+.rattle pre { align-self: start }
+.rattle ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem 2.25rem; margin-top: 4rem }
+.rattle li { border-top: 4px solid var(--violet); padding-top: 1.1rem }
+.rattle li p { margin-top: .6rem; font-size: 1.1rem; line-height: 1.45 }
+
+.platforms { background: var(--mist); --eye: var(--mist) }
+.wink { display: flex; align-items: center; gap: 1.2rem; margin-top: 2.25rem; font-size: 1.6rem; font-weight: 700; letter-spacing: -.01em }
+.wink svg { height: 4.2rem; color: var(--violet) }
+table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 5px; margin: -5px }
+table th { font-weight: 600; text-align: left }
+thead th { white-space: nowrap; padding: 0 1rem .2rem; font-size: 1.05rem; color: var(--dim) }
+tbody th { padding-right: 1rem; width: 28% }
+tbody td { padding: .55rem 1rem; line-height: 1.35; border-radius: .5rem }
+.runs { background: #fff }
+.builds { background: #ffe3ef }
+.none { color: var(--dim) }
+.platforms pre { margin-top: 1.75rem }
+
+.languages { background: var(--night); color: #fff }
+.languages p { color: #dcd3f8 }
+.languages pre { background: #24165a; font-size: .84rem }
+.languages pre i { color: var(--haze) }
+.tabs legend { padding: 0; margin-bottom: .6rem; color: var(--haze) }
+.tablist { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .9rem }
+.tablist input { position: absolute; opacity: 0; pointer-events: none }
+.tablist label { padding: .4rem .85rem; border-radius: .6rem; font-weight: 600; cursor: pointer }
+.tablist label:hover { color: var(--lime) }
+.tablist input:checked + label { background: var(--lime); color: var(--night) }
+.tablist input:focus-visible + label { outline: 3px solid var(--pink); outline-offset: 2px }
+.tabs pre { display: none }
+.tabs:has(#python:checked) .python, .tabs:has(#go:checked) .go, .tabs:has(#swift:checked) .swift, .tabs:has(#kotlin:checked) .kotlin,
+.tabs:has(#node:checked) .node, .tabs:has(#c:checked) .c, .tabs:has(#cpp:checked) .cpp { display: block }
+
+.pair .wrap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4rem clamp(3rem, 7vw, 6rem) }
+.pair .wrap > div { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 4; grid-template-rows: subgrid; row-gap: 0 }
+.pair pre { margin-top: 1.5rem; font-size: .8rem }
+.pair .more { justify-self: start }
+
+.additions { background: var(--lime) }
+.additions ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(2rem, 4vw, 3.5rem); margin-top: 3rem }
+.additions li { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: .6rem; border-top: 2px solid var(--night); padding-block: 1.1rem 2.5rem }
+.additions li p { font-size: 1.1rem; line-height: 1.45 }
+.additions .status { font-size: 1.05rem }
+.status a { font-weight: 600 }
+.additions .more { margin-top: 0 }
+
+dl > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 1.5rem; padding-block: 1.05rem; border-top: 2px solid #ddd5f7 }
+dl > div:last-child { border-bottom: 2px solid #ddd5f7 }
+dt { font-size: 1.3rem; line-height: 1.3; font-weight: 700; letter-spacing: -.01em }
+.tools dt { font: 600 1rem/1.75 Jet, monospace; letter-spacing: 0; color: var(--violet) }
+
+.proven { background: var(--violet); color: #fff }
+.proven li { display: flex; justify-content: space-between; align-items: baseline; gap: 2rem; padding-block: .85rem; border-top: 2px solid #7d57f0 }
+.proven li p { font-size: clamp(1.4rem, 2.5vw, 1.85rem); line-height: 1.2; font-weight: 600; letter-spacing: -.015em }
+.proven li a { flex: none; font: .95rem/1.4 Jet, monospace; color: #e4dcff }
+.proven li:hover p { color: var(--lime) }
+
+.trust dl > div { border-color: #d3c8f6 }
+.trust { background: var(--mist) }
+samp { display: block; margin-top: .6rem; font-size: .85rem; line-height: 1.5; color: #b51f4b; overflow-wrap: anywhere }
+
+footer { background: var(--night); color: #dcd3f8 }
+footer .wrap { display: flex; justify-content: space-between; gap: 2rem 4rem; padding-block: 3rem }
+footer p { max-width: 38rem; font-size: 1.05rem }
+footer nav { display: flex; flex-wrap: wrap; align-content: start; gap: .5rem 1.5rem; font-weight: 600 }
+
+@media (max-width: 900px) {
+	main, .split, .pair .wrap { grid-template-columns: minmax(0, 1fr) }
+	main { gap: 1.75rem }
+	main > div { max-width: 34rem }
+	.word { width: 100%; margin-top: -.5rem }
+	.additions ul, .rattle ul { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+	footer .wrap { flex-direction: column }
+}
+@media (max-width: 600px) {
+	.wrap { width: calc(100% - 2.25rem) }
+	.word { margin-top: 1rem }
+	.targets { justify-content: start; padding-inline: 1.125rem; gap: .15rem 1.2rem }
+	main p { font-size: 1.15rem }
+	.lead { font-size: 1.25rem }
+	.additions ul, .rattle ul { grid-template-columns: minmax(0, 1fr) }
+	pre { font-size: .8rem; padding: 1rem 1.1rem }
+	.languages pre, .pair pre { font-size: .76rem }
+	.actions { gap: .5rem }
+	.actions > * { padding: .6em .85em }
+	h1 { font-size: min(3.1rem, 16vw) }
+	dl > div { grid-template-columns: minmax(0, 1fr); gap: .2rem }
+	.proven li { flex-direction: column; gap: .3rem }
+	tbody td { padding: .55rem .7rem; font-size: 1.05rem }
+}

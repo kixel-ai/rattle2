@@ -73,25 +73,22 @@ static bool rounds(int way) {
   return fesetround(0) == 0 && is_right;
 }
 
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
 // Adds to a number that each thread has for itself, and gives the sum.
 uint32_t local_next(uint32_t more);
+uint64_t local_other(uint64_t replacement);
 
 THREAD(counts, own) {
-  *(uint32_t *)own = local_next(5);
+  if (local_other(9) == 0 && local_next(5) == 5 && local_other(0) == 9) *(uint32_t *)own = local_next(2);
   return 0;
 }
 
 static bool is_local(void) {
   uint32_t other = 0;
   thread it;
-  if (local_next(1) != 1 || !starts(&it, counts, &other)) return false;
+  if (local_next(1) != 1 || local_other(UINT64_MAX) != 0 || !starts(&it, counts, &other)) return false;
   ends(it);
-  return other == 5 && local_next(1) == 2;
+  return other == 7 && local_next(1) == 2 && local_other(0) == UINT64_MAX;
 }
-#else
-static bool is_local(void) { return true; }
-#endif
 
 int main(void) {
   if (!is_local()) return puts("two threads have one number"), 3;

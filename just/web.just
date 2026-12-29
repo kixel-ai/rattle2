@@ -11,3 +11,13 @@ web-test *args:
 web-bench *web:
     rattle/snek.sh upstream parity/wire
     nix develop .#llvm --command quest gate mir2llvm/bench/run.py {{ web }}
+
+# Serve the website at http://localhost:8788.
+[group('core')]
+site:
+    python3 -m http.server 8788 --bind 127.0.0.1 --directory site/public
+
+# Publish the website to https://snek.kixel.me, given a `CLOUDFLARE_API_TOKEN`.
+[group('core')]
+deploy-site: docs
+    nix shell --inputs-from . nixpkgs#wrangler -c wrangler deploy --config site/wrangler.jsonc

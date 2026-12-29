@@ -62,7 +62,11 @@ fn more(target: Target) -> &'static [Part] {
                     "backtrace",
                     "exit",
                     "pthread_create",
+                    "pthread_getspecific",
                     "pthread_join",
+                    "pthread_key_create",
+                    "pthread_once",
+                    "pthread_setspecific",
                     "puts",
                     "sleep",
                 ],
@@ -221,12 +225,16 @@ impl Programs {
         });
         linker.args(inputs).args(&self.stand_ins);
         if target.is_windows() {
-            let support = self.text("windows", WINDOWS, &["-O1"])?;
+            let support = self.text("windows", WINDOWS, &["-O1", "-DMIR2LLVM_TLS"])?;
             linker
                 .args(["/entry:start", "/subsystem:console"])
                 .arg(support);
             linker.arg(format!("/out:{}", output.display()));
         } else {
+            if target.is_android() {
+                // Stand in for the NDK's compiler-rt when the program links the static archive.
+                linker.arg(self.text("android", include_str!("../../src/android.c"), &["-O2"])?);
+            }
             linker.arg("-o").arg(&output);
         }
         if target == Target::IosArm64 {
@@ -612,16 +620,16 @@ pub fn shipped(
     ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
-    if !options.target.is_windows() && !options.target.is_android() {
-        // Elsewhere a thread-local needs what only the platform's own compiler brings.
-        let request = Request {
-            exports: &["local::next".into()],
-            ..Request::default()
-        };
-        let text = include_str!("../local.mir");
-        modules.push(super::module(text, &request, options)?);
-        exports.insert("local_next".into());
-    }
+    let request = Request {
+        exports: &["local::next".into(), "local::other".into()],
+        ..Request::default()
+    };
+    modules.push(super::module(
+        include_str!("../local.mir"),
+        &request,
+        options,
+    )?);
+    exports.extend(request.exports.iter().map(|it| mir2llvm::symbol(it)));
     let library = Library {
         name,
         root,

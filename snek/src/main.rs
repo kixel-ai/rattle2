@@ -510,9 +510,11 @@ impl Host {
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         #[cfg(feature = "llvm")]
-        let hosted = Some(hosted_llvm::Builder::new(
-            caches.join("snek").join("hosted"),
-        )?);
+        let hosted = (hosted_requested
+            || hosted_llvm::use_hosted()
+            || manifest.crates().any(|folder| manifest.hosted(folder)))
+        .then(|| hosted_llvm::Builder::new(caches.join("snek").join("hosted")))
+        .transpose()?;
         let need_image_tools = manifest
             .crates()
             .any(|folder| manifest.foreign(folder).is_some());
@@ -862,13 +864,10 @@ impl Host {
         record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
         let (store, sandbox) = (&self.store, &self.sandbox);
-        // The native runner reconstructs native plans. Hosted steps use the same Rust driver
-        // as ARM64, including its pinned compiler check.
-        let Some(program) = self
-            .runner
-            .as_ref()
-            .filter(|_| !session.plan().needs_hosted_driver())
-        else {
+        // Only x86-64 adds a separate hosted plan. On ARM64 honor a manually
+        // supplied runner, including for status comparisons with the bootstrap.
+        let bootstrap = self.tools.native_x64 && session.plan().needs_hosted_driver();
+        let Some(program) = self.runner.as_ref().filter(|_| !bootstrap) else {
             let printed = self.drive_here(&mut session, folders)?;
             return Ok((session, printed, None));
         };

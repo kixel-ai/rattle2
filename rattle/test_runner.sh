@@ -42,6 +42,15 @@ done
 if XDG_CACHE_HOME=$work/cache rattle/snek.sh status snek_plan >"$work/missing" 2>&1; then exit 1; fi
 grep -qF 'the runner or its states changed' "$work/missing"
 if SNEK_RUNNER=$(type -P false) rattle/snek.sh status snek_plan >"$work/failed" 2>&1; then exit 1; fi
+# A hosted record must coexist with native tests without taking the runner
+# out of status. An explicitly selected failing runner must still fail it.
+rattle/snek.sh prove --tests thiserror >"$work/native"
+nix/with-llvm.sh rattle/snek.sh prove --hosted --tests thiserror >"$work/hosted"
+rattle/snek.sh status thiserror >"$work/both"
+grep -Fq 'x86_64-linux: tested (Rattle' "$work/both"
+grep -Fq 'mir2llvm-hosted: tested (mir2llvm)' "$work/both"
+if SNEK_RUNNER=$(type -P false) rattle/snek.sh status thiserror >"$work/failed" 2>&1; then exit 1; fi
+grep -Fq 'the runner' "$work/failed"
 if [ -z "${SNEK_BIN:-}" ]; then
 	cargo build -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek
 	SNEK_BIN="${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}/debug/snek"

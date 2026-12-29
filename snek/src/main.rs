@@ -827,8 +827,12 @@ impl Host {
             if self.runner.as_ref().is_some_and(|it| it.reuse_status) {
                 asks.status(&known, &self.logic);
             }
-            let session =
-                Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, self.budget());
+            let session = Session::new(
+                &plan,
+                self.toolchain.clone(),
+                Policy::OnlyLook,
+                self.budget(),
+            );
             let record = |aim: &Aim| {
                 let target = ledger::target_of(&aim.claim);
                 target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))

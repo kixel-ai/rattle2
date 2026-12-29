@@ -508,10 +508,17 @@ impl Host {
             "the pinned Rattle isn't here; run `snek toolchain`"
         );
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
+        let has_hosted_records = manifest.crates().any(|folder| {
+            repo.record(folder, Target::Hosted)
+                .ok()
+                .flatten()
+                .is_some()
+        });
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         #[cfg(feature = "llvm")]
         let hosted = (hosted_requested
             || hosted_llvm::use_hosted()
+            || has_hosted_records
             || manifest.crates().any(|folder| manifest.hosted(folder)))
         .then(|| hosted_llvm::Builder::new(caches.join("snek").join("hosted")))
         .transpose()?;

@@ -111,7 +111,7 @@ ARM64 Linux proves as x86-64 does: `snek toolchain` gets one bundle, and `prove`
 
 **The `main` of a program that we translate** runs only on x86-64 Linux, where `just mir` and `just ci` fail if it does. ARM64 prints the same MIR and runs only the interpreter.
 
-**Executables** of `just prove --executable`, `--unproved` and `--tests` and of `just bench` come from `mir2llvm` on ARM64, are only **tested**, and need `nix develop .#llvm`. `snek` compiles one as proven only if the MIR of its `main` has the bytes of the one that the verdict is about. It refuses a program that calls Linux in a way that [the hosted runtime](../mir2llvm/tests/hosted/README.md) lacks, such as the lockdown of `native_relay`.
+**Executables** of `just prove --executable`, `--unproved` and `--tests` and of `just bench` come from `mir2llvm` on ARM64, are only **tested**, and need `nix develop .#llvm`. On x86-64 Linux, Rattle's native executable remains the default. Pass `--hosted` to `snek prove` or `snek bench` for a one-off hosted build, or set `hosted = true` in a crate's `snek.toml` for that crate's standalone programs. `snek` compiles one as proven only if the MIR of its `main` has the bytes of the one that the verdict is about. The lowering and `hosted.c` runtime are tested only. A crate with `[foreign]` cannot opt into hosted lowering because its native image and axiom verdict stay on the x86-64 Rattle path. It refuses a program that calls Linux in a way that [the hosted runtime](../mir2llvm/tests/hosted/README.md) lacks, such as the lockdown of `native_relay`.
 
 To make the bundle again, run `just packages` on x86-64 Linux, copy `.tmp/packages` to an ARM64 host, and run `just stdlib-arm64` there, from the same commit.
 

@@ -35,6 +35,9 @@ mod test;
 /// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
 pub const JOBS: usize = 5;
 
+/// Show the same trust boundary when reusing a cached executable.
+pub const HOSTED_NOTE: &str = "tested (mir2llvm)\n";
+
 /// How much of [`BUDGET`] a theorem takes.
 const HEAVY: usize = 4;
 
@@ -371,7 +374,7 @@ fn try_execute(
             Done {
                 status: 0,
                 outputs: [(output, digest)].into(),
-                text: "tested (mir2llvm)\n".to_owned(),
+                text: HOSTED_NOTE.to_owned(),
                 kept: None,
             }
         }

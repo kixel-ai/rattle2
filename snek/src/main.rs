@@ -210,7 +210,7 @@ enum Task {
         #[arg(long, group = "mode")]
         check: bool,
         /// Lower executables with tested mir2llvm. Rattle's proof ends at MIR
-        #[arg(long, conflicts_with_all = ["foreign", "image"])]
+        #[arg(long, requires = "mode", conflicts_with_all = ["foreign", "image"])]
         hosted: bool,
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
@@ -440,7 +440,7 @@ struct Host {
     logic: Logic,
     tools: Tools,
     #[cfg(feature = "llvm")]
-    hosted: hosted_llvm::Builder,
+    hosted: Option<hosted_llvm::Builder>,
     /// Command-line override for the selected crates, independent of the host's proof backend.
     hosted_requested: bool,
 }
@@ -489,11 +489,11 @@ impl Host {
 
     /// The same for this checkout, or for a commit's files.
     fn at(repo: Repo) -> Result<Self> {
-        Host::with(repo, Policy::Reuse)
+        Host::with(repo, Policy::Reuse, false)
     }
 
     /// The same for steps with this policy. With `OnlyLook`, none can run.
-    fn with(repo: Repo, policy: Policy) -> Result<Self> {
+    fn with(repo: Repo, policy: Policy, hosted_requested: bool) -> Result<Self> {
         ensure!(
             can_prove(),
             "this `snek` can't run the pinned Rattle on this host. x86-64 and ARM64 Linux can, the latter with the `llvm` feature"
@@ -510,7 +510,11 @@ impl Host {
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         #[cfg(feature = "llvm")]
-        let hosted = hosted_llvm::Builder::new(caches.join("snek").join("hosted"))?;
+        let hosted = (hosted_requested
+            || hosted_llvm::use_hosted()
+            || manifest.crates().any(|folder| manifest.hosted(folder)))
+        .then(|| hosted_llvm::Builder::new(caches.join("snek").join("hosted")))
+        .transpose()?;
         let need_image_tools = manifest
             .crates()
             .any(|folder| manifest.foreign(folder).is_some());
@@ -552,7 +556,7 @@ impl Host {
             toolchain,
             #[cfg(feature = "llvm")]
             hosted,
-            hosted_requested: false,
+            hosted_requested,
         })
     }
 
@@ -564,19 +568,13 @@ impl Host {
         }
     }
 
-    fn uses_hosted(&self) -> bool {
-        #[cfg(feature = "llvm")]
-        {
-            self.hosted.use_hosted()
-        }
-        #[cfg(not(feature = "llvm"))]
-        {
-            false
-        }
+    /// Only hosts that cannot link native images may omit the foreign verdict.
+    fn hosted_by_default(&self) -> bool {
+        !self.tools.native_x64
     }
 
     fn hosted_for(&self, folder: &str) -> bool {
-        self.hosted_requested || self.uses_hosted() || self.manifest.hosted(folder)
+        self.hosted_requested || self.hosted_by_default() || self.manifest.hosted(folder)
     }
 
     fn hosted_chain(&self, chain: &Chain) -> bool {
@@ -624,7 +622,7 @@ impl Host {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.uses_hosted() {
+        if self.hosted_by_default() {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
         Ok((Mode::Linked(foreign), missing))
@@ -730,10 +728,7 @@ impl Host {
         let targets: Vec<_> = Target::ALL
             .into_iter()
             .filter(|it| target.is_none_or(|only| *it == only))
-            .filter(|it| match it {
-                Target::Linux => is_native(),
-                _ => true,
-            })
+            .filter(|it| *it != Target::Linux || !self.hosted_by_default())
             .collect();
         let chains = if chosen.is_empty() {
             self.all()?
@@ -764,7 +759,7 @@ impl Host {
             for target in &targets {
                 // Most crates have no hosted tests. Keep native status on its normal path.
                 if *target == Target::Hosted
-                    && is_native()
+                    && !self.hosted_chain(chain)
                     && self.repo.record(&last.folder, *target)?.is_none()
                 {
                     continue;
@@ -791,7 +786,7 @@ impl Host {
                 } else {
                     &crates
                 };
-                plan = plan.for_hosted(*target == Target::Hosted || !is_native());
+                plan = plan.for_hosted(*target == Target::Hosted || self.hosted_by_default());
                 plan.add(inputs, &mode, &self.logic, &self.tools, None)?;
                 asks.note(&plan, inputs, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
@@ -897,7 +892,7 @@ impl Host {
             sandbox,
             folders,
             #[cfg(feature = "llvm")]
-            Some(&self.hosted),
+            self.hosted.as_ref(),
         ))
     }
 
@@ -1043,13 +1038,14 @@ impl Host {
                 });
             }
             let hosted = self.hosted_chain(chain);
-            if !self.uses_hosted() && hosted && self.declared(chain).is_some() {
-                ensure!(
-                    matches!(own, Mode::Linked(_))
-                        && matches!(mode, Mode::Prove { executable: None }),
-                    "--hosted cannot link a [foreign] image on x86-64 Linux"
-                );
-            }
+            // Whole-tree --check and --write still verify native images and their axiom lists.
+            ensure!(
+                !self.tools.native_x64
+                    || !hosted
+                    || self.declared(chain).is_none()
+                    || matches!(mode, Mode::Prove { executable: None }),
+                "--hosted cannot link a [foreign] image on x86-64 Linux"
+            );
             plan = plan.for_hosted(hosted && !matches!(own, Mode::Linked(_)));
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
@@ -1102,6 +1098,12 @@ impl Host {
             let broken = match session.state(id) {
                 State::Reused(_) => {
                     outcome.reused = outcome.reused.saturating_add(1);
+                    if step.command.first().map(String::as_str) == Some(snek::plan::HOSTED_BUILD) {
+                        outcome.notes.push(Note {
+                            step: step.name(),
+                            text: drive::HOSTED_NOTE.to_owned(),
+                        });
+                    }
                     continue;
                 }
                 State::Passed(_) => {
@@ -1890,8 +1892,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Upstream { harness } => cmd::host::upstream(harness),
         #[cfg(feature = "rs")]
         Task::Bench(words) => {
-            let mut host = Host::open()?;
-            host.hosted_requested = words.hosted;
+            let host = Host::with(Repo::find()?, Policy::Reuse, words.hosted)?;
             let done = measure::run(&host, &words);
             tidy(&host.store, limits);
             let done = done?;

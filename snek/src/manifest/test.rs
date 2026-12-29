@@ -96,6 +96,22 @@ fn a_program_names_its_foreign_code() {
 }
 
 #[test]
+fn hosted_is_an_explicit_crate_setting() {
+    let manifest = of(&[("a", ""), ("b", "hosted = true")]).unwrap();
+    assert!(!manifest.hosted("a"));
+    assert!(manifest.hosted("b"));
+    assert!(!manifest.hosted("unknown"));
+    assert_eq!(
+        of(&[(
+            "a",
+            &format!("hosted = true\n{}", foreign("image.sh", "native.c"))
+        )])
+        .unwrap_err(),
+        Error::HostedForeign("a".to_owned())
+    );
+}
+
+#[test]
 fn a_library_for_c_is_kept_beside_the_packages() {
     let c = "[c]\nsources = [\"b.c\"]\nopaque = [\"a::T\"]\nhost = [\"g\"]\nexports = { \"b::f\" = \"b_f\" }\nimports = { \"a::g\" = \"g\" }";
     let below = "deps = [\"a\"]\n".to_owned() + c;

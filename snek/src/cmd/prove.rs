@@ -23,8 +23,7 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let mut host = Host::open()?;
-    host.hosted_requested = hosted;
+    let mut host = Host::with(Repo::find()?, Policy::Reuse, hosted)?;
     let has_out = out.is_some();
     host.out = out;
     let level = match o3 {

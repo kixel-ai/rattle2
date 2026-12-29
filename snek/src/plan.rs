@@ -434,8 +434,8 @@ pub struct Logic {
 /// The files of Rattle's own that run a crate's tests, and ours that print what we translate and that join crates' MIR.
 #[derive(Debug, Clone, Default)]
 pub struct Tools {
-    /// The host can build its own helpers with Rattle, even for hosted executables.
-    pub native_helpers: bool,
+    /// The host can link x86-64 images and build helpers with the pinned Rattle.
+    pub native_x64: bool,
     /// By their paths in the sandbox.
     pub harness: BTreeMap<String, Digest>,
     /// The same.
@@ -1939,7 +1939,7 @@ impl Plan {
 
     /// Compiles rattle/corpus/join, which no proof covers either.
     fn join_tool(&mut self, tools: &Tools) -> StepId {
-        if !tools.native_helpers && self.hosted {
+        if self.hosted && !tools.native_x64 {
             if let Some(join) = tools.hosted_tooling.get("join") {
                 return self.push(Step {
                     kind: Kind::Build,

@@ -205,6 +205,12 @@ pub(crate) fn host_target() -> Result<Target> {
     Ok(target)
 }
 
+/// Whether this host uses the hosted backend without an explicit opt-in.
+/// x86-64 Linux deliberately remains on Rattle's verified native backend.
+pub(crate) const fn use_hosted() -> bool {
+    !crate::is_native()
+}
+
 /// Check only the tools used by this hosted build, after a cache miss.
 fn check_tools(target: Target, lto: Lto, path: Option<&Path>) -> Result<()> {
     let mut missing = Vec::new();
@@ -290,11 +296,6 @@ impl Builder {
             target: host_target()?,
             cache,
         })
-    }
-
-    /// Whether hosted executables are the default on this target.
-    pub(crate) fn use_hosted(&self) -> bool {
-        self.target != Target::LinuxX64
     }
 
     /// One for ARM64 Linux on any host, for tests that compile nothing.

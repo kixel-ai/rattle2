@@ -5,6 +5,30 @@ fn parse(words: &str) -> Cli {
 }
 
 #[test]
+fn prove_and_bench_accept_hosted_as_an_explicit_backend() {
+    assert!(matches!(
+        parse("snek prove --executable spike").command,
+        Task::Prove { hosted: false, .. }
+    ));
+    for mode in [
+        "--executable",
+        "--o3",
+        "--unproved",
+        "--tests",
+        "--check",
+        "--write",
+    ] {
+        let cli = parse(&format!("snek prove --hosted {mode} spike"));
+        assert!(matches!(cli.command, Task::Prove { hosted: true, .. }));
+    }
+    for args in ["spike", "--foreign spike", "--image image spike"] {
+        assert!(Cli::try_parse_from(format!("snek prove --hosted {args}").split(' ')).is_err());
+    }
+    #[cfg(feature = "rs")]
+    assert!(matches!(parse("snek bench --hosted spike").command, Task::Bench(it) if it.hosted));
+}
+
+#[test]
 fn a_trial_takes_more_than_one_prefix() {
     for (words, expected) in [
         ("snek check a", &[][..]),
@@ -164,7 +188,7 @@ stack = 4096
     fs::create_dir_all(&pins.checkout)?;
     let store = Store::open(&caches.join("snek"), SystemTime::now())?;
     let sandbox = Sandbox::new(&caches, &pins, &store)?;
-    let host = Host {
+    let mut host = Host {
         manifest: repo.manifest()?,
         externals: Externals::default(),
         mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
@@ -185,7 +209,7 @@ stack = 4096
             sandbox: sandbox.digest(),
         },
         sandbox,
-        hosted: hosted_llvm::Builder::of_arm64(caches.join("hosted")),
+        hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
         hosted_requested: false,
     };
     let mode = Mode::Prove { executable: None };
@@ -209,5 +233,19 @@ stack = 4096
     let (all, left_out) = host.without_images(host.all()?)?;
     assert!(left_out.is_empty());
     assert_eq!(noted(&all)?, ["calls"]);
+
+    // On native Linux the same override cannot turn a linked verdict into a
+    // conditional proof without the axiom comparison.
+    host.tools.native_x64 = true;
+    let calls = host.chain("calls")?;
+    assert!(!host.hosted_chain(&calls));
+    host.hosted_requested = true;
+    let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store))?;
+    assert!(matches!(linked, Mode::Linked(_)));
+    let request = Mode::Prove {
+        executable: Some(Level::Default),
+    };
+    let result = host.run(&[calls], &request, Policy::OnlyLook, Answers::Skip);
+    assert!(result.err().unwrap().to_string().contains("[foreign]"));
     Ok(())
 }

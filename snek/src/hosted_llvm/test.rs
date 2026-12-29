@@ -22,15 +22,17 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
 
 #[test]
 fn hosted_selection_keeps_x86_native_default() {
-    for target in [Target::LinuxX64, Target::LinuxArm64, Target::MacArm64] {
-        let builder = Builder {
-            target,
-            cache: PathBuf::new(),
-        };
-        assert_eq!(builder.use_hosted(), target != Target::LinuxX64);
-    }
-    if crate::is_native() {
-        assert_eq!(host_target().unwrap(), Target::LinuxX64);
+    assert_eq!(use_hosted(), !crate::is_native());
+    match Target::host() {
+        Some(Target::LinuxX64) => {
+            assert!(crate::is_native());
+            assert_eq!(host_target().unwrap(), Target::LinuxX64);
+        }
+        Some(target @ (Target::LinuxArm64 | Target::MacArm64)) => {
+            assert!(!crate::is_native());
+            assert_eq!(host_target().unwrap(), target);
+        }
+        _ => assert!(host_target().is_err()),
     }
 }
 

@@ -828,7 +828,7 @@ impl Host {
                 asks.status(&known, &self.logic);
             }
             let session =
-                Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
+                Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, self.budget());
             let record = |aim: &Aim| {
                 let target = ledger::target_of(&aim.claim);
                 target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))

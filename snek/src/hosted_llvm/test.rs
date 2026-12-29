@@ -22,10 +22,13 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
 
 #[test]
 fn hosted_selection_keeps_x86_native_default() {
-    assert_eq!(
-        use_hosted(),
-        !cfg!(all(target_os = "linux", target_arch = "x86_64"))
-    );
+    for target in [Target::LinuxX64, Target::LinuxArm64, Target::MacArm64] {
+        let builder = Builder { target, cache: PathBuf::new() };
+        assert_eq!(builder.use_hosted(), target != Target::LinuxX64);
+    }
+    if crate::is_native() {
+        assert_eq!(host_target().unwrap(), Target::LinuxX64);
+    }
 }
 
 #[test]
@@ -74,7 +77,10 @@ fn only_thinlto_needs_the_targets_linker() {
     }
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
+))]
 #[test]
 fn builder_compiles_and_runs_a_hosted_fixture() {
     if let Err(error) = check_tools(Target::host().unwrap(), Lto::None, None) {
@@ -102,7 +108,10 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
 /// Runs the complete `mir2llvm/tests/hosted` package produced by the fixture generator.
 /// The package is generated on x86-64 because its generator runs our tools as Rattle compiles them, which is only for x86-64,
 /// then passed in through `SNEK_HOSTED_FIXTURE` for this native ARM64 integration test.
-#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
+))]
 #[test]
 fn builder_matches_the_hosted_reference_fixture() {
     let Some(package) = env::var_os("SNEK_HOSTED_FIXTURE") else {

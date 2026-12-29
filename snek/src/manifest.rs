@@ -216,6 +216,9 @@ pub struct Upstream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
+    /// Use the tested `mir2llvm` hosted executable backend for this crate's standalone programs.
+    #[serde(default)]
+    pub hosted: bool,
     /// The crates that it uses, by their folders in rattle/, or by their names in the root's `[external]`. It can also use all
     /// that those use.
     #[serde(default)]
@@ -569,6 +572,8 @@ pub enum Error {
     BadPath(String, String),
     /// We would translate this crate, which calls foreign code.
     ForeignRs(String),
+    /// A native foreign image cannot be linked into a hosted executable.
+    HostedForeign(String),
     /// This crate selects dispatch boundaries without leaf dispatch.
     BadAvx2(String, String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
@@ -639,6 +644,7 @@ impl fmt::Display for Error {
                 )
             }
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
+            Error::HostedForeign(it) => write!(f, "`{it}` cannot combine hosted = true with [foreign], which needs a native image"),
             Error::ForeignRs(it) => {
                 write!(
                     f,
@@ -893,6 +899,9 @@ impl Manifest {
             }
             if let Some(foreign) = &entry.foreign {
                 foreign.check(folder)?;
+                if entry.hosted {
+                    return Err(Error::HostedForeign(folder.clone()));
+                }
                 if entry.rs.is_some() {
                     return Err(Error::ForeignRs(folder.clone()));
                 }
@@ -1219,6 +1228,11 @@ impl Manifest {
     /// The foreign code of this folder's crate, if it says that it has any.
     pub fn foreign(&self, folder: &str) -> Option<&Foreign> {
         self.crates.get(folder)?.foreign.as_ref()
+    }
+
+    /// Whether standalone executable builds of this crate explicitly use hosted mir2llvm.
+    pub fn hosted(&self, folder: &str) -> bool {
+        self.crates.get(folder).is_some_and(|entry| entry.hosted)
     }
 
     /// What writes this folder's crate, if Git doesn't have it whole.

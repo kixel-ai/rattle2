@@ -185,7 +185,8 @@ stack = 4096
             sandbox: sandbox.digest(),
         },
         sandbox,
-        hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
+        hosted: hosted_llvm::Builder::of_arm64(caches.join("hosted")),
+        hosted_requested: false,
     };
     let mode = Mode::Prove { executable: None };
     let noted = |chains: &[Chain]| -> Result<Vec<String>> {

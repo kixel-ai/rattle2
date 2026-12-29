@@ -355,7 +355,7 @@ impl Standing {
 pub fn target_of(claim: &Claim) -> Option<Target> {
     match claim {
         Claim::Proven { .. } | Claim::Conditional { .. } => Some(Target::Mir),
-        Claim::Tested { .. } => Some(Target::Linux),
+        Claim::Tested { hosted, .. } => Some(if *hosted { Target::Hosted } else { Target::Linux }),
         Claim::Trial { .. } => Some(Target::Trial),
         _ => None,
     }
@@ -421,7 +421,7 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Result<Standing, LedgerReject
                 list: axioms.as_ref().map(proven).transpose()?,
             })
         }
-        Claim::Tested { report } => Standing::Tested(Tested {
+        Claim::Tested { report, .. } => Standing::Tested(Tested {
             report: output(report)?,
         }),
         Claim::Trial { only } => Standing::Trial(Trial { only: only.clone() }),

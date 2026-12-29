@@ -329,8 +329,10 @@ pub enum Claim {
         /// Where the list of them is, which the verdict wrote for a program.
         axioms: Option<(StepId, String)>,
     },
-    /// Rattle's own binary passes the crate's tests.
+    /// The selected executable passes the crate's tests.
     Tested {
+        /// The test harness was compiled by mir2llvm.
+        hosted: bool,
         /// Where the tests' own report is.
         report: (StepId, String),
     },
@@ -432,6 +434,8 @@ pub struct Logic {
 /// The files of Rattle's own that run a crate's tests, and ours that print what we translate and that join crates' MIR.
 #[derive(Debug, Clone, Default)]
 pub struct Tools {
+    /// The host can build its own helpers with Rattle, even for hosted executables.
+    pub native_helpers: bool,
     /// By their paths in the sandbox.
     pub harness: BTreeMap<String, Digest>,
     /// The same.
@@ -469,7 +473,7 @@ pub struct Plan {
     exports: Vec<Export>,
     /// By their folders, the libraries that it has all steps of. Most are below many crates.
     libraries: BTreeMap<String, Vec<Library>>,
-    /// Whether executable-running paths use the hosted LLVM backend on this host.
+    /// Whether the current crate uses hosted LLVM for its executables.
     hosted: bool,
     /// Explicit standalone hosted code-generation choices. Internal helper
     /// builds intentionally use the system allocator and independent objects.
@@ -685,7 +689,7 @@ impl Plan {
         Plan::default()
     }
 
-    /// Selects the executable backend chosen by the host, rather than by the target being compiled.
+    /// Selects the executable backend for subsequent additions to this plan.
     pub fn for_hosted(mut self, hosted: bool) -> Self {
         self.hosted = hosted;
         self
@@ -741,6 +745,14 @@ impl Plan {
             command.extend(words(["--allocator-digest", digest]));
         }
         command
+    }
+
+    /// The native runner only reconstructs native executables and printing.
+    pub fn needs_hosted_driver(&self) -> bool {
+        self.steps.iter().any(|step| matches!(
+            step.command.first().map(String::as_str),
+            Some(HOSTED_BUILD | "hosted-print")
+        ))
     }
 
     /// All steps, each after those that it needs.
@@ -1632,7 +1644,7 @@ impl Plan {
             _ => None,
         };
         let executable = format!("proofs/{}", own.stem);
-        // On non-x86-64 hosts printing must not start Rattle's native executable. The MIR package
+        // For hosted crates printing must not start Rattle's native executable. The MIR package
         // and interpreter cases already exercise the translated functions. An explicit executable
         // request remains a build request and is handled by the hosted runner at the outer layer.
         let compiled = (level.is_some() || (printing.is_some() && !self.hosted)).then(|| {
@@ -1925,7 +1937,7 @@ impl Plan {
 
     /// Compiles rattle/corpus/join, which no proof covers either.
     fn join_tool(&mut self, tools: &Tools) -> StepId {
-        if self.hosted {
+        if !tools.native_helpers && self.hosted {
             if let Some(join) = tools.hosted_tooling.get("join") {
                 return self.push(Step {
                     kind: Kind::Build,
@@ -2056,6 +2068,7 @@ impl Plan {
         self.aim(
             &last.folder,
             Claim::Tested {
+                hosted: self.hosted,
                 report: (ran, report),
             },
             proof,

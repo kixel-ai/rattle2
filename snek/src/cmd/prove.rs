@@ -11,6 +11,7 @@ pub(crate) fn run(
     affected: bool,
     upload: bool,
     check: bool,
+    hosted: bool,
     executable: bool,
     o3: bool,
     tests: bool,
@@ -23,6 +24,7 @@ pub(crate) fn run(
     limits: Limits,
 ) -> Result<ExitCode> {
     let mut host = Host::open()?;
+    host.hosted_requested = hosted;
     let has_out = out.is_some();
     host.out = out;
     let level = match o3 {
@@ -52,7 +54,7 @@ pub(crate) fn run(
     let is_of_all = chosen.crates.is_empty()
         && answers == Answers::Check
         && mode == (Mode::Prove { executable: None });
-    let tree = (is_of_all && is_plain)
+    let tree = (is_of_all && is_plain && !hosted)
         .then(|| Tree::of(&host).ok())
         .flatten();
     let checked = cache()?.join(checked::FOLDER);

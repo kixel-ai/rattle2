@@ -209,6 +209,9 @@ enum Task {
         /// The same, but write nothing there, and fail if that isn't what the folder has
         #[arg(long, group = "mode")]
         check: bool,
+        /// Lower executables with tested mir2llvm. Rattle's proof ends at MIR
+        #[arg(long, conflicts_with_all = ["foreign", "image"])]
+        hosted: bool,
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
         executable: bool,
@@ -250,7 +253,7 @@ enum Task {
     Status {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only for mir, x86_64-linux or trial
+        /// Only for mir, x86_64-linux, mir2llvm-hosted or trial
         #[arg(long)]
         target: Option<Target>,
     },
@@ -258,7 +261,7 @@ enum Task {
     Explain {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only for mir, x86_64-linux or trial
+        /// Only for mir, x86_64-linux, mir2llvm-hosted or trial
         #[arg(long)]
         target: Option<Target>,
     },
@@ -343,7 +346,7 @@ enum Task {
     /// give again the answers that all of these compare with, and needs the toolchain.
     #[cfg(all(unix, feature = "rs"))]
     Test(tester::Words),
-    /// Measure how fast programs that we translate are, as Rattle's own x86-64 binaries
+    /// Measure programs that we translate, using the selected executable backend
     ///
     /// Runs each function that the interpreter runs, over its recorded inputs, and fails unless it gives the interpreter's
     /// answers. Counts instructions in Valgrind, the same on each host. A speed is measured, and never proven.
@@ -437,7 +440,9 @@ struct Host {
     logic: Logic,
     tools: Tools,
     #[cfg(feature = "llvm")]
-    hosted: Option<hosted_llvm::Builder>,
+    hosted: hosted_llvm::Builder,
+    /// Command-line override for the selected crates, independent of the host's proof backend.
+    hosted_requested: bool,
 }
 
 /// The root passed to the crate's own bodies step distinguishes a program
@@ -505,13 +510,7 @@ impl Host {
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         #[cfg(feature = "llvm")]
-        let hosted = if hosted_llvm::use_hosted() {
-            Some(hosted_llvm::Builder::new(
-                caches.join("snek").join("hosted"),
-            )?)
-        } else {
-            None
-        };
+        let hosted = hosted_llvm::Builder::new(caches.join("snek").join("hosted"))?;
         let need_image_tools = manifest
             .crates()
             .any(|folder| manifest.foreign(folder).is_some());
@@ -553,6 +552,7 @@ impl Host {
             toolchain,
             #[cfg(feature = "llvm")]
             hosted,
+            hosted_requested: false,
         })
     }
 
@@ -564,14 +564,20 @@ impl Host {
         }
     }
 
-    #[cfg(feature = "llvm")]
-    pub(crate) fn uses_hosted(&self) -> bool {
-        self.hosted.is_some()
+    fn uses_hosted(&self) -> bool {
+        #[cfg(feature = "llvm")]
+        { self.hosted.use_hosted() }
+        #[cfg(not(feature = "llvm"))]
+        { false }
     }
 
-    #[cfg(not(feature = "llvm"))]
-    pub(crate) const fn uses_hosted(&self) -> bool {
-        false
+    fn hosted_for(&self, folder: &str) -> bool {
+        self.hosted_requested || self.uses_hosted() || self.manifest.hosted(folder)
+    }
+
+    fn hosted_chain(&self, chain: &Chain) -> bool {
+        let folder = chain.folders.last().and_then(|it| self.crates().ours(it));
+        self.hosted_for(folder.unwrap_or_default())
     }
 
     /// Whether this host still has the MIR and the lines that Git has the hashes of, which a whole run would leave here.
@@ -721,8 +727,7 @@ impl Host {
             .into_iter()
             .filter(|it| target.is_none_or(|only| *it == only))
             .filter(|it| match it {
-                Target::Linux => !self.uses_hosted(),
-                Target::Hosted => self.uses_hosted(),
+                Target::Linux => is_native(),
                 _ => true,
             })
             .collect();
@@ -740,15 +745,7 @@ impl Host {
             let mut own = self.generated([it]).into_iter();
             own.all(|it| !failed.contains_key(it))
         });
-        let (allocator, allocator_digest, cgus) = hosted_codegen_config(self.uses_hosted())?;
-        let (mut plan, mut wanted) = (
-            Plan::new().for_hosted(self.uses_hosted()).hosted_codegen(
-                allocator,
-                allocator_digest,
-                cgus,
-            ),
-            Vec::new(),
-        );
+        let (mut plan, mut wanted) = (Plan::new(), Vec::new());
         let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
         let mut known = self.crates().read_all(&chains, reader)?;
         let mut asks = Asks::default();
@@ -761,6 +758,10 @@ impl Host {
                     .map(|it| (it.name().to_owned(), it.folder.clone())),
             );
             for target in &targets {
+                // Most crates have no hosted tests. Keep native status on its normal path.
+                if *target == Target::Hosted && is_native() && self.repo.record(&last.folder, *target)?.is_none() {
+                    continue;
+                }
                 let mode = match target {
                     Target::Mir => self.proving(chain, None, reader)?.0,
                     Target::Linux | Target::Hosted if last.files.contains_key("src/lib.rt") => {
@@ -783,6 +784,7 @@ impl Host {
                 } else {
                     &crates
                 };
+                plan = plan.for_hosted(*target == Target::Hosted || !is_native());
                 plan.add(inputs, &mode, &self.logic, &self.tools, None)?;
                 asks.note(&plan, inputs, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
@@ -793,13 +795,7 @@ impl Host {
         }
         let session = Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
         let record = |aim: &Aim| {
-            let target = ledger::target_of(&aim.claim).map(|target| {
-                if self.uses_hosted() && target == Target::Linux {
-                    Target::Hosted
-                } else {
-                    target
-                }
-            });
+            let target = ledger::target_of(&aim.claim);
             target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
         };
         let (session, _, verdicts) =
@@ -849,17 +845,11 @@ impl Host {
         folders: &BTreeMap<String, String>,
         record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
-        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
-        let Some(program) = &self.runner else {
-            let printed = drive::run(
-                &mut session,
-                repo,
-                store,
-                sandbox,
-                folders,
-                #[cfg(feature = "llvm")]
-                self.hosted.as_ref(),
-            );
+        let (store, sandbox) = (&self.store, &self.sandbox);
+        // The native runner reconstructs native plans. Hosted steps use the same Rust driver
+        // as ARM64, including its pinned compiler check.
+        let Some(program) = self.runner.as_ref().filter(|_| !session.plan().needs_hosted_driver()) else {
+            let printed = self.drive_here(&mut session, folders)?;
             return Ok((session, printed, None));
         };
         let runner = Runner {
@@ -874,13 +864,13 @@ impl Host {
         Ok((session, printed, Some(verdicts)))
     }
 
-    /// Runs what this session wants without the runner, for what claims nothing of a crate. What it makes may be of use to a proof.
+    /// Runs a hosted plan or auxiliary steps with the Rust driver.
     fn drive_here(
         &self,
         session: &mut Session<'_>,
         folders: &BTreeMap<String, String>,
     ) -> Result<drive::Printed> {
-        if self.runner.is_some() {
+        if self.runner.is_some() && session.policy() != Policy::OnlyLook {
             let pins = Repo::pins(self.manifest.root(), &caches()?)?;
             ensure!(
                 hash(&pins.stdlib.join("rattle"))? == self.toolchain.compiler,
@@ -896,7 +886,7 @@ impl Host {
             sandbox,
             folders,
             #[cfg(feature = "llvm")]
-            self.hosted.as_ref(),
+            Some(&self.hosted),
         ))
     }
 
@@ -957,8 +947,8 @@ impl Host {
             BTreeMap::new(),
             {
                 let (allocator, allocator_digest, cgus) =
-                    hosted_codegen_config(self.uses_hosted())?;
-                Plan::new().for_hosted(self.uses_hosted()).hosted_codegen(
+                    hosted_codegen_config(chains.iter().any(|chain| self.hosted_chain(chain)))?;
+                Plan::new().hosted_codegen(
                     allocator,
                     allocator_digest,
                     cgus,
@@ -1045,6 +1035,14 @@ impl Host {
                     text: why.to_owned(),
                 });
             }
+            let hosted = self.hosted_chain(chain);
+            if !self.uses_hosted() && hosted && self.declared(chain).is_some() {
+                ensure!(
+                    matches!(own, Mode::Linked(_)) && matches!(mode, Mode::Prove { executable: None }),
+                    "--hosted cannot link a [foreign] image on x86-64 Linux"
+                );
+            }
+            plan = plan.for_hosted(hosted && !matches!(own, Mode::Linked(_)));
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
         }
@@ -1058,13 +1056,7 @@ impl Host {
         let session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
         let action = Action::of(mode);
         let record = |aim: &Aim| {
-            let target = ledger::target_of(&aim.claim).map(|target| {
-                if self.uses_hosted() && target == Target::Linux {
-                    Target::Hosted
-                } else {
-                    target
-                }
-            });
+            let target = ledger::target_of(&aim.claim);
             target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
         };
         let (session, printed, verdicts) = self.drive(session, action, &asks, &folders, record)?;
@@ -1170,13 +1162,7 @@ impl Host {
         // Of the aims that are about one crate, the record is of the one that `status` would ask about.
         let mut recorded = BTreeMap::new();
         for (at, aim) in plan.aims().iter().enumerate() {
-            let target = ledger::target_of(&aim.claim).map(|target| {
-                if self.uses_hosted() && target == Target::Linux {
-                    Target::Hosted
-                } else {
-                    target
-                }
-            });
+            let target = ledger::target_of(&aim.claim);
             let settled = ledger::settle(&session, aim);
             if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
                 it.agree(&plan, at, standing)?;
@@ -1835,6 +1821,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             affected,
             upload,
             check,
+            hosted,
             executable,
             o3,
             tests,
@@ -1845,7 +1832,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             out,
             raw,
         } => cmd::prove::run(
-            chosen, no_cache, recheck, write, affected, upload, check, executable, o3, tests,
+            chosen, no_cache, recheck, write, affected, upload, check, hosted, executable, o3, tests,
             unproved, foreign, image, axiom, out, raw, limits,
         ),
         Task::Lookup(it) => lookup::run(&it),
@@ -1895,7 +1882,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Upstream { harness } => cmd::host::upstream(harness),
         #[cfg(feature = "rs")]
         Task::Bench(words) => {
-            let host = Host::open()?;
+            let mut host = Host::open()?;
+            host.hosted_requested = words.hosted;
             let done = measure::run(&host, &words);
             tidy(&host.store, limits);
             let done = done?;

@@ -16,6 +16,7 @@ fn program(other: Option<Other>) -> Program {
         cases: [b"f", b"g"].map(|it| Digest::of(it)).into(),
         totals: TOTALS.into(),
         native: Digest::of(b"native"),
+        hosted: false,
         other,
     }
 }

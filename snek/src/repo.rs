@@ -1052,6 +1052,7 @@ pub fn tools(pins: &Pins, store: &Store) -> Result<Tools> {
         }
     }
     Ok(Tools {
+        native_helpers: crate::is_native(),
         harness: harness(pins, store)?,
         printing: ours(&bundle::PRINTING)?,
         joining: ours(&["corpus/join"])?,

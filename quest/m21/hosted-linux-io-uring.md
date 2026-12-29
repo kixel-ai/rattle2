@@ -39,7 +39,7 @@ Implementation steps once `Waiting` and `Required` clear (if `[rattle].commit` i
 
 - kixel-ai/rattle: `quest/m2/linux-io-uring.md` ([`kixel-ai/rattle#57`](https://github.com/kixel-ai/rattle/pull/57)) lands on `kixel-ai/rattle` `main` (with its upfront MIR shared-ring design gate resolved, which makes the exact MIR syscall names and scalar signatures provisional until it lands). Check `gh pr view 57 --repo kixel-ai/rattle --json state,mergeCommit` (if `[rattle].commit` in [`snek.toml`](/snek.toml) does not yet contain that merge commit, bumping `snek.toml` and rebuilding per-arch `stdlib` bundles is part of this quest's Plan).
 
-## Required
+## Related
 
 - PR #672 (Add explicit opt-in x86-64 snek hosted-LLVM runner) - provides the `--hosted` / `hosted = true` `x86_64-linux` hosted execution path for end-to-end `io_uring` verification
 

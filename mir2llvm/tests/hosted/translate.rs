@@ -214,3 +214,38 @@ fn hosted_units_include_one_process_entry() {
             .any(|it| it.text.contains("define internal fastcc i8 @f"))
     );
 }
+
+#[test]
+fn hosted_linux_socket_calls_have_exact_signatures_and_refuse_macos() {
+    let calls = [
+        ("socket", "0:u32, 1:u32, 0:u32"),
+        ("socketpair", "1:u32, 1:u32, 0:u32, 0:raw_pointer"),
+        ("bind", "0:u32, 0:raw_pointer, 0:u32"),
+        (
+            "setsockopt_reuseaddr",
+            "0:u32, 1:u32, 2:u32, 0:raw_pointer, 4:u32",
+        ),
+        (
+            "setsockopt_nodelay",
+            "0:u32, 1:u32, 2:u32, 0:raw_pointer, 4:u32",
+        ),
+        ("sendmsg", "0:u32, 0:raw_pointer, 0:u32"),
+        ("recvmsg", "0:u32, 0:raw_pointer, 0:u32"),
+        (
+            "prctl_set_no_new_privs",
+            "38:u32, 1:usize, 0:usize, 0:usize, 0:usize",
+        ),
+    ];
+    for (name, operands) in calls {
+        let mir = program(&format!(
+            "let _0: isize _0 = intrinsic system_call.{name}({operands})"
+        ));
+        for target in [Target::LinuxX64, Target::LinuxArm64] {
+            let text = translate(&mir, target)
+                .unwrap_or_else(|error| panic!("{name} on {target:?}: {error}"));
+            assert!(text.contains(&format!("@mir2llvm_sys_{name}")), "{text}");
+        }
+        let error = translate(&mir, Target::MacArm64).unwrap_err();
+        assert!(error.contains(name) && error.contains("macOS"), "{error}");
+    }
+}

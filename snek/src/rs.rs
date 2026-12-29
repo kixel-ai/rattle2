@@ -3,9 +3,10 @@
 use crate::mir::{self, Kind, Mirs};
 use crate::repo::Repo;
 use crate::store::Limits;
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, Subcommand};
 use mir2rs::Goal;
+use rattle_lower::library::{Library, MANIFEST};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error;
@@ -103,10 +104,26 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
                 let (manifest, repo) = open()?;
                 let goal = if it.size { Goal::Size } else { Goal::Speed };
                 let exports = Some(&it.export[..]).filter(|it| !it.is_empty());
-                let folder = folder(&repo, &manifest, &program)?;
-                let out = it.out;
-                let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(&program));
-                let files = rust(&folder, &program, goal, exports, Some(limits))?.files;
+                let target = target(&repo, &manifest, &program)?;
+                let (out, files) = match target {
+                    Target::Crate { folder } => {
+                        let out = it
+                            .out
+                            .unwrap_or_else(|| repo.root.join(".tmp/generated").join(&program));
+                        let files = rust(&folder, &program, goal, exports, Some(limits))?.files;
+                        (out, files)
+                    }
+                    Target::Library { folder, name } => {
+                        ensure!(
+                            exports.is_none(),
+                            "--export cannot be used with a library.toml folder; its manifest selects the exports"
+                        );
+                        let out = it
+                            .out
+                            .unwrap_or_else(|| repo.root.join(".tmp/generated").join(name));
+                        (out, library_rust(&folder, goal, Some(limits))?)
+                    }
+                };
                 fs::create_dir_all(&out)?;
                 for (name, text) in files {
                     let path = out.join(name);
@@ -125,7 +142,11 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         },
         Task::Materialize { program } => {
             let (manifest, repo) = open()?;
-            let folder = folder(&repo, &manifest, &program)?;
+            let Target::Crate { folder } = target(&repo, &manifest, &program)? else {
+                bail!(
+                    "{program} is a library.toml folder; snek rs materialize only accepts a single crate"
+                )
+            };
             let made = rust(&folder, &program, Goal::Speed, None, Some(limits))?;
             let out = package::materialize(&folder, &package::packaged(made, TRANSLATOR))?;
             println!("wrote {}", shown(&out, &repo.root));
@@ -133,7 +154,11 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         }
         Task::VerifyPackage { program } => {
             let (manifest, repo) = open()?;
-            let folder = folder(&repo, &manifest, &program)?;
+            let Target::Crate { folder } = target(&repo, &manifest, &program)? else {
+                bail!(
+                    "{program} is a library.toml folder; snek rs verify-package only accepts a single crate"
+                )
+            };
             let made = rust(&folder, &program, Goal::Speed, None, Some(limits))?;
             let size = package::verify(&folder, &package::packaged(made, TRANSLATOR))?;
             println!(
@@ -201,8 +226,156 @@ pub fn tidy(limits: Limits) -> Result<()> {
     cache::Cache::new(&crate::cache()?).tidy(limits)
 }
 
-fn folder(repo: &Repo, manifest: &Manifest, program: &str) -> Result<PathBuf> {
-    Ok(repo.folder(manifest.folder(program)?))
+enum Target {
+    Crate { folder: PathBuf },
+    Library { folder: PathBuf, name: String },
+}
+
+#[derive(Deserialize)]
+struct LibraryHeader {
+    name: String,
+}
+
+/// Resolve a crate name or a repository-relative folder containing `library.toml`.
+fn target(repo: &Repo, manifest: &Manifest, program: &str) -> Result<Target> {
+    let library = repo.root.join(program);
+    let is_library = library.join(MANIFEST).is_file();
+    let crate_folder = manifest.folder(program).ok();
+    ensure!(
+        !(is_library && crate_folder.is_some()),
+        "both a crate and a library are called {program}"
+    );
+    if is_library {
+        let path = library.join(MANIFEST);
+        let text =
+            fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))?;
+        let header: LibraryHeader =
+            toml::from_str(&text).with_context(|| format!("can't read {}", path.display()))?;
+        return Ok(Target::Library {
+            folder: library,
+            name: header.name,
+        });
+    }
+    Ok(Target::Crate {
+        folder: repo
+            .folder(crate_folder.with_context(|| format!("unknown crate or library {program}"))?),
+    })
+}
+
+#[derive(Deserialize)]
+struct LibraryManifest {
+    crates: Vec<ListedCrate>,
+}
+
+#[derive(Deserialize)]
+struct ListedCrate {
+    #[serde(rename = "crate")]
+    name: String,
+}
+
+struct LibraryCrate {
+    name: String,
+    manifest: Vec<u8>,
+    mir: Option<Digest>,
+}
+
+/// Read the bytes that decide a library translation, resolving every listed crate before invoking
+/// `Library::read`. A listed crate may lack its own MIR when another proof contains its items.
+fn library_inputs(folder: &Path) -> Result<(Vec<u8>, Vec<LibraryCrate>)> {
+    let manifest_path = folder.join(MANIFEST);
+    let library = fs::read(&manifest_path)
+        .with_context(|| format!("can't read {}", manifest_path.display()))?;
+    let listed: LibraryManifest = toml::from_slice(&library)
+        .with_context(|| format!("can't read {}", manifest_path.display()))?;
+    let rattle = rattle_lower::library::config::rattle(folder).map_err(|error| anyhow!(error))?;
+    let mut crates = Vec::with_capacity(listed.crates.len());
+    for listed in listed.crates {
+        let folder = rattle_lower::library::config::named(&rattle, &listed.name)
+            .map_err(|error| anyhow!(error))?;
+        let manifest_path = folder.join("snek.toml");
+        let manifest = fs::read(&manifest_path)
+            .with_context(|| format!("can't read {}", manifest_path.display()))?;
+        let hash = folder.join("mir").join(mir::HASH_FILE);
+        let mir = hash
+            .is_file()
+            .then(|| mir::committed(&folder))
+            .transpose()?;
+        crates.push(LibraryCrate {
+            name: listed.name,
+            manifest,
+            mir,
+        });
+    }
+    Ok((library, crates))
+}
+
+fn library_key(library: &[u8], crates: &[LibraryCrate], goal: Goal) -> Digest {
+    let word: &[u8] = match goal {
+        Goal::Speed => b"speed",
+        Goal::Size => b"size",
+    };
+    let mut parts: Vec<Vec<u8>> = vec![
+        b"snek-rs-library-v1".to_vec(),
+        library.to_vec(),
+        TRANSLATOR.as_bytes().to_vec(),
+        word.to_vec(),
+    ];
+    for it in crates {
+        parts.push(b"crate".to_vec());
+        parts.push(it.name.as_bytes().to_vec());
+        parts.push(it.manifest.clone());
+        if let Some(mir) = it.mir {
+            parts.push(b"mir".to_vec());
+            parts.push(mir.as_bytes().to_vec());
+        } else {
+            parts.push(b"no-mir".to_vec());
+        }
+    }
+    Digest::of_parts(parts.iter().map(Vec::as_slice))
+}
+
+/// The files that `mir2rs` writes for a `library.toml` folder, with one cache entry for all crates.
+fn library_rust(folder: &Path, goal: Goal, limits: Option<Limits>) -> Result<cache::Files> {
+    let (library_manifest, crates) = library_inputs(folder)?;
+    let key = library_key(&library_manifest, &crates, goal);
+    let own = crate::cache()?;
+    let cache = cache::Cache::new(&own);
+    if let Some(files) = cache.get(key) {
+        return Ok(files);
+    }
+    let mirs = Mirs::new(&own, Kind::Mir);
+    let missing: Vec<_> = crates
+        .iter()
+        .filter_map(|it| {
+            it.mir
+                .filter(|mir| !mirs.path(*mir).exists())
+                .map(|_| it.name.as_str())
+        })
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "this host lacks the MIR of {}, which `snek fetch {}` gets",
+        missing.join(", "),
+        missing.join(" ")
+    );
+    let library = Library::read(folder).map_err(|error| anyhow!(error))?;
+    let files = mir2rs::files(&library, goal).map_err(|error| anyhow!(error))?;
+    let files = files
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text))
+        .collect();
+    // An edit meanwhile leaves it open which files these are of.
+    let (again, crates_again) = library_inputs(folder)?;
+    ensure!(
+        library_key(&again, &crates_again, goal) == key,
+        "{} changed meanwhile",
+        folder.display()
+    );
+    cache.put(key, &files)?;
+    if let Some(limits) = limits {
+        cache.tidy(limits)?;
+    }
+    Ok(files)
 }
 
 /// The files that `mir2rs` writes for a crate, and what they are of.

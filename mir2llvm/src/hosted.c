@@ -408,10 +408,47 @@ long mir2llvm_sys_statx(unsigned dir, const char *path, unsigned flags, unsigned
 
 #else
 #include <sys/syscall.h>
+#include <sys/socket.h>
+#include <sys/prctl.h>
+#include <stddef.h>
+
+// Socket headers and ancillary messages are passed through unchanged on the two
+// supported 64-bit Linux ABIs. These assertions make that ABI assumption explicit.
+_Static_assert(sizeof(struct msghdr) == 56, "Linux msghdr ABI");
+_Static_assert(sizeof(struct cmsghdr) == 16, "Linux cmsghdr ABI");
+_Static_assert(offsetof(struct msghdr, msg_control) == 32, "Linux msghdr control offset");
+_Static_assert(CMSG_LEN(0) == 16, "Linux cmsghdr data offset");
+
+// Rattle expects the kernel result, including negative errno on failure.
+static long result(long value) { return value == -1 ? -errno : value; }
+
+long mir2llvm_sys_socket(unsigned domain, unsigned type, unsigned protocol) {
+  return result(syscall(SYS_socket, domain, type, protocol));
+}
+long mir2llvm_sys_socketpair(unsigned domain, unsigned type, unsigned protocol, void *fds) {
+  return result(syscall(SYS_socketpair, domain, type, protocol, fds));
+}
+long mir2llvm_sys_bind(unsigned fd, const void *address, unsigned length) {
+  return result(syscall(SYS_bind, fd, address, length));
+}
+long mir2llvm_sys_setsockopt_reuseaddr(unsigned fd, unsigned level, unsigned option, const void *value, unsigned length) {
+  return result(syscall(SYS_setsockopt, fd, level, option, value, length));
+}
+long mir2llvm_sys_setsockopt_nodelay(unsigned fd, unsigned level, unsigned option, const void *value, unsigned length) {
+  return result(syscall(SYS_setsockopt, fd, level, option, value, length));
+}
+long mir2llvm_sys_sendmsg(unsigned fd, const void *header, unsigned flags) {
+  return result(syscall(SYS_sendmsg, fd, header, flags));
+}
+long mir2llvm_sys_recvmsg(unsigned fd, void *header, unsigned flags) {
+  return result(syscall(SYS_recvmsg, fd, header, flags));
+}
+long mir2llvm_sys_prctl_set_no_new_privs(unsigned option, size_t arg2, size_t arg3, size_t arg4, size_t arg5) {
+  return result(syscall(SYS_prctl, option, arg2, arg3, arg4, arg5));
+}
 
 // Rattle expects the kernel result, including the byte count of sched_getaffinity and negative errno on failure.
 // Trailing path lengths describe the memory read by the call. Linux takes the NUL-terminated path alone.
-static long result(long value) { return value == -1 ? -errno : value; }
 
 long mir2llvm_sys_clock_gettime(unsigned clock, void *time) {
   return result(syscall(SYS_clock_gettime, clock, time));

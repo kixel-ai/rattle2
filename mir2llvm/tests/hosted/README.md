@@ -31,7 +31,7 @@ nix develop --command quest gate just llvm hosted
 ```
 
 The second command runs the C ABI and pthread checks in both modes, also part of `just ci`.
-These exercise all 24 calls, including 128 filenames read through a 25-byte buffer, as well as input bounds, mapping changes and thread-local destruction.
+These exercise all 32 calls, including Linux socketpair and SCM_RIGHTS descriptor passing with FD_CLOEXEC and zero-fd-leak checks, plus 128 filenames read through a 25-byte buffer, as well as input bounds, mapping changes and thread-local destruction.
 
 The hosted example accepts `--allocator system`, `--allocator mimalloc:OBJECT`
 or `--allocator heap:OBJECT` for standalone executables. The latter two are

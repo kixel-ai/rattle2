@@ -200,6 +200,7 @@ pub fn translate_units_with_request(
 
 // The scalar operands of the pinned library's raw Linux calls. The trailing path sizes belong to Rattle's contracts.
 const CALLS: &[(&str, &[Scalar])] = &[
+    ("bind", &[U32, POINTER, U32]),
     ("clock_gettime", &[U32, POINTER]),
     ("close", &[U32]),
     ("fdatasync", &[U32]),
@@ -221,10 +222,17 @@ const CALLS: &[(&str, &[Scalar])] = &[
     ("renameat2", &[U32, POINTER, U32, POINTER, U32, U64, U64]),
     ("report", &[POINTER, U64]),
     ("sched_getaffinity", &[U32, U32, POINTER]),
+    ("sendmsg", &[U32, POINTER, U32]),
+    ("recvmsg", &[U32, POINTER, U32]),
+    ("setsockopt_nodelay", &[U32, U32, U32, POINTER, U32]),
+    ("setsockopt_reuseaddr", &[U32, U32, U32, POINTER, U32]),
+    ("socket", &[U32, U32, U32]),
+    ("socketpair", &[U32, U32, U32, POINTER]),
     ("statx", &[U32, POINTER, U32, U32, POINTER, U64]),
     ("unlinkat", &[U32, POINTER, U32, U64]),
     ("write", &[U32, POINTER, U64]),
     ("writev", &[U32, POINTER, U64]),
+    ("prctl_set_no_new_privs", &[U32, U64, U64, U64, U64]),
 ];
 
 impl Body<'_, '_> {
@@ -234,6 +242,23 @@ impl Body<'_, '_> {
         registers: &[&str],
         scalars: &[Scalar],
     ) -> Result<String> {
+        if self.code.options.target == Target::MacArm64
+            && matches!(
+                name,
+                "bind"
+                    | "sendmsg"
+                    | "recvmsg"
+                    | "setsockopt_nodelay"
+                    | "setsockopt_reuseaddr"
+                    | "socket"
+                    | "socketpair"
+                    | "prctl_set_no_new_privs"
+            )
+        {
+            return Err(format!(
+                "no translation for the system call `{name}` on macOS"
+            ));
+        }
         if name == "pipe2" && self.code.options.target == Target::MacArm64 {
             return Err("no translation for the system call `pipe2` on macOS".into());
         }

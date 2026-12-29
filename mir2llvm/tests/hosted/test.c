@@ -5,6 +5,15 @@
 #include <stdio.h>
 #include <sys/uio.h>
 #ifdef __linux__
+#include <dirent.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#endif
+#ifdef __linux__
 #include <sys/sysmacros.h>
 #endif
 
@@ -245,6 +254,106 @@ static void rename_checks(void) {
   assert(!mir2llvm_sys_unlinkat(CWD, "right", 0x200, 6));
 }
 
+
+#ifdef __linux__
+static unsigned open_fd_count(void) {
+  DIR *directory = opendir("/proc/self/fd");
+  assert(directory);
+  unsigned count = 0;
+  while (readdir(directory)) ++count;
+  assert(!closedir(directory));
+  return count - 2; // Skip . and ..
+}
+
+static void linux_socket_checks(void) {
+  unsigned before = open_fd_count();
+  int pair[2];
+  assert(mir2llvm_sys_socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+
+  int stream = (int)mir2llvm_sys_socket(AF_UNIX, SOCK_STREAM, 0);
+  assert(stream >= 0);
+  struct sockaddr_un address = {.sun_family = AF_UNIX};
+  strcpy(address.sun_path, "mir2llvm-socket");
+  unlink(address.sun_path);
+  unsigned address_size = (unsigned)(offsetof(struct sockaddr_un, sun_path) + strlen(address.sun_path) + 1);
+  assert(mir2llvm_sys_bind(stream, &address, address_size) == 0);
+  int one = 1;
+  assert(mir2llvm_sys_setsockopt_reuseaddr(stream, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) == 0);
+  int tcp = (int)mir2llvm_sys_socket(AF_INET, SOCK_STREAM, 0);
+  assert(tcp >= 0);
+  assert(mir2llvm_sys_setsockopt_nodelay(tcp, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) == 0);
+
+  int passed = open("/dev/null", O_RDONLY | O_CLOEXEC);
+  assert(passed >= 0);
+  char byte = 'x';
+  struct iovec outgoing_iov = {.iov_base = &byte, .iov_len = 1};
+  unsigned char outgoing_control[CMSG_SPACE(sizeof passed)] = {0};
+  struct msghdr outgoing = {
+      .msg_iov = &outgoing_iov, .msg_iovlen = 1,
+      .msg_control = outgoing_control, .msg_controllen = sizeof outgoing_control,
+  };
+  struct cmsghdr *outgoing_header = CMSG_FIRSTHDR(&outgoing);
+  outgoing_header->cmsg_len = CMSG_LEN(sizeof passed);
+  outgoing_header->cmsg_level = SOL_SOCKET;
+  outgoing_header->cmsg_type = SCM_RIGHTS;
+  memcpy(CMSG_DATA(outgoing_header), &passed, sizeof passed);
+  assert(mir2llvm_sys_sendmsg(pair[0], &outgoing, 0) == 1);
+
+  char received_byte = 0;
+  struct iovec incoming_iov = {.iov_base = &received_byte, .iov_len = 1};
+  unsigned char incoming_control[CMSG_SPACE(sizeof(int))] = {0};
+  struct msghdr incoming = {
+      .msg_iov = &incoming_iov, .msg_iovlen = 1,
+      .msg_control = incoming_control, .msg_controllen = sizeof incoming_control,
+  };
+  assert(mir2llvm_sys_recvmsg(pair[1], &incoming, MSG_CMSG_CLOEXEC) == 1);
+  struct cmsghdr *incoming_header = CMSG_FIRSTHDR(&incoming);
+  int received = -1;
+  memcpy(&received, CMSG_DATA(incoming_header), sizeof received);
+  assert(received >= 0 && received_byte == byte && (fcntl(received, F_GETFD) & FD_CLOEXEC));
+  assert(!mir2llvm_sys_close(received));
+  assert(!close(passed));
+
+  unsigned before_truncated = open_fd_count();
+  int extra[4];
+  for (unsigned index = 0; index != 4; ++index) {
+    extra[index] = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    assert(extra[index] >= 0);
+  }
+  unsigned char two_control[CMSG_SPACE(sizeof extra)] = {0};
+  struct msghdr two_outgoing = {
+      .msg_iov = &outgoing_iov, .msg_iovlen = 1,
+      .msg_control = two_control, .msg_controllen = sizeof two_control,
+  };
+  struct cmsghdr *two_header = CMSG_FIRSTHDR(&two_outgoing);
+  two_header->cmsg_len = CMSG_LEN(sizeof extra);
+  two_header->cmsg_level = SOL_SOCKET;
+  two_header->cmsg_type = SCM_RIGHTS;
+  memcpy(CMSG_DATA(two_header), extra, sizeof extra);
+  assert(mir2llvm_sys_sendmsg(pair[0], &two_outgoing, 0) == 1);
+  unsigned char tiny_control[CMSG_SPACE(0)] = {0};
+  incoming.msg_control = tiny_control;
+  incoming.msg_controllen = sizeof tiny_control;
+  assert(mir2llvm_sys_recvmsg(pair[1], &incoming, MSG_CMSG_CLOEXEC) == 1);
+  assert(incoming.msg_flags & MSG_CTRUNC);
+  for (unsigned index = 0; index != 4; ++index) assert(!close(extra[index]));
+  assert(mir2llvm_sys_recvmsg(-1, &incoming, 0) == -EBADF);
+  assert(open_fd_count() == before_truncated);
+
+  pid_t child = fork();
+  assert(child >= 0);
+  if (!child) _exit(mir2llvm_sys_prctl_set_no_new_privs(38, 1, 0, 0, 0) == 0 ? 0 : 1);
+  int status;
+  assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+  assert(!mir2llvm_sys_close(pair[0]) && !mir2llvm_sys_close(pair[1]));
+  assert(!mir2llvm_sys_close(stream) && !mir2llvm_sys_close(tcp));
+  assert(!unlink(address.sun_path));
+  assert(open_fd_count() == before);
+}
+#else
+static void linux_socket_checks(void) {}
+#endif
+
 static void metadata(void) {
   int fd = open("file", O_CREAT | O_RDWR, 0600);
   assert(fd >= 0);
@@ -294,6 +403,7 @@ int mir2llvm_main(void) {
   assert(!env[1] && b[5] == env + 2 && b[2] == env[0] + strlen(env[0]) + 1);
   metadata();
   io_checks();
+  linux_socket_checks();
   directory_checks();
   rename_checks();
   struct timespec now, left = {0, 0};

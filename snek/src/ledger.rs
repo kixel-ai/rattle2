@@ -355,7 +355,11 @@ impl Standing {
 pub fn target_of(claim: &Claim) -> Option<Target> {
     match claim {
         Claim::Proven { .. } | Claim::Conditional { .. } => Some(Target::Mir),
-        Claim::Tested { hosted, .. } => Some(if *hosted { Target::Hosted } else { Target::Linux }),
+        Claim::Tested { hosted, .. } => Some(if *hosted {
+            Target::Hosted
+        } else {
+            Target::Linux
+        }),
         Claim::Trial { .. } => Some(Target::Trial),
         _ => None,
     }

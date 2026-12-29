@@ -112,7 +112,6 @@ pub struct Report {
     native_to_llvm: Option<f64>,
     /// The executable backend used for the primary measurements.
     backend: &'static str,
-
 }
 
 /// A program of this checkout that Rattle can build and count.
@@ -248,14 +247,11 @@ struct Built {
 
 /// Compiles each program with our `main`, and gives the MIR of what that runs too.
 fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
-    let (allocator, allocator_digest, cgus) = crate::hosted_codegen_config(wanted.iter().any(|(folder, _)| host.hosted_for(folder)))?;
+    let (allocator, allocator_digest, cgus) =
+        crate::hosted_codegen_config(wanted.iter().any(|(folder, _)| host.hosted_for(folder)))?;
     let (mut known, mut plan, mut names) = (
         BTreeMap::new(),
-        Plan::new().hosted_codegen(
-            allocator,
-            allocator_digest,
-            cgus,
-        ),
+        Plan::new().hosted_codegen(allocator, allocator_digest, cgus),
         BTreeMap::new(),
     );
     for (folder, entries) in wanted {
@@ -319,7 +315,12 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
 }
 
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.
-fn at_base(tree: &Tree, store: &Store, programs: &mut [Program], hosted_requested: bool) -> Result<()> {
+fn at_base(
+    tree: &Tree,
+    store: &Store,
+    programs: &mut [Program],
+    hosted_requested: bool,
+) -> Result<()> {
     let mut host = Host::at(tree.repo()?)?;
     host.hosted_requested = hosted_requested;
     let mut shared = Vec::new();
@@ -336,8 +337,11 @@ fn at_base(tree: &Tree, store: &Store, programs: &mut [Program], hosted_requeste
             .map(|it| Some(it.clone()).filter(|it| known.contains(it)));
         let entries: Vec<_> = entries.collect();
         if entries.iter().any(Option::is_some) {
-            ensure!(host.hosted_for(&it.folder) == it.hosted,
-                "the base of {} uses a different backend, pass --hosted to benchmark both with mir2llvm", it.folder);
+            ensure!(
+                host.hosted_for(&it.folder) == it.hosted,
+                "the base of {} uses a different backend, pass --hosted to benchmark both with mir2llvm",
+                it.folder
+            );
             wanted.push((it.folder.clone(), entries));
             shared.push(it);
         }
@@ -586,7 +590,13 @@ impl Report {
     pub fn text(&self) -> Result<String> {
         let mut text = String::new();
         for (hosted, title) in [(false, "Rattle-native"), (true, "tested (mir2llvm)")] {
-            let entries: Vec<_> = self.rattle_native.entries.iter().filter(|entry| entry.hosted == hosted).cloned().collect();
+            let entries: Vec<_> = self
+                .rattle_native
+                .entries
+                .iter()
+                .filter(|entry| entry.hosted == hosted)
+                .cloned()
+                .collect();
             if !entries.is_empty() {
                 text.push_str(&self.table(title, &Table { entries })?);
             }

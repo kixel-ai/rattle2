@@ -644,7 +644,10 @@ impl fmt::Display for Error {
                 )
             }
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
-            Error::HostedForeign(it) => write!(f, "`{it}` cannot combine hosted = true with [foreign], which needs a native image"),
+            Error::HostedForeign(it) => write!(
+                f,
+                "`{it}` cannot combine hosted = true with [foreign], which needs a native image"
+            ),
             Error::ForeignRs(it) => {
                 write!(
                     f,

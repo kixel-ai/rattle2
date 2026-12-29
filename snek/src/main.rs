@@ -566,9 +566,13 @@ impl Host {
 
     fn uses_hosted(&self) -> bool {
         #[cfg(feature = "llvm")]
-        { self.hosted.use_hosted() }
+        {
+            self.hosted.use_hosted()
+        }
         #[cfg(not(feature = "llvm"))]
-        { false }
+        {
+            false
+        }
     }
 
     fn hosted_for(&self, folder: &str) -> bool {
@@ -759,7 +763,10 @@ impl Host {
             );
             for target in &targets {
                 // Most crates have no hosted tests. Keep native status on its normal path.
-                if *target == Target::Hosted && is_native() && self.repo.record(&last.folder, *target)?.is_none() {
+                if *target == Target::Hosted
+                    && is_native()
+                    && self.repo.record(&last.folder, *target)?.is_none()
+                {
                     continue;
                 }
                 let mode = match target {
@@ -848,7 +855,11 @@ impl Host {
         let (store, sandbox) = (&self.store, &self.sandbox);
         // The native runner reconstructs native plans. Hosted steps use the same Rust driver
         // as ARM64, including its pinned compiler check.
-        let Some(program) = self.runner.as_ref().filter(|_| !session.plan().needs_hosted_driver()) else {
+        let Some(program) = self
+            .runner
+            .as_ref()
+            .filter(|_| !session.plan().needs_hosted_driver())
+        else {
             let printed = self.drive_here(&mut session, folders)?;
             return Ok((session, printed, None));
         };
@@ -948,11 +959,7 @@ impl Host {
             {
                 let (allocator, allocator_digest, cgus) =
                     hosted_codegen_config(chains.iter().any(|chain| self.hosted_chain(chain)))?;
-                Plan::new().hosted_codegen(
-                    allocator,
-                    allocator_digest,
-                    cgus,
-                )
+                Plan::new().hosted_codegen(allocator, allocator_digest, cgus)
             },
             BTreeMap::new(),
         );
@@ -1038,7 +1045,8 @@ impl Host {
             let hosted = self.hosted_chain(chain);
             if !self.uses_hosted() && hosted && self.declared(chain).is_some() {
                 ensure!(
-                    matches!(own, Mode::Linked(_)) && matches!(mode, Mode::Prove { executable: None }),
+                    matches!(own, Mode::Linked(_))
+                        && matches!(mode, Mode::Prove { executable: None }),
                     "--hosted cannot link a [foreign] image on x86-64 Linux"
                 );
             }
@@ -1832,8 +1840,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             out,
             raw,
         } => cmd::prove::run(
-            chosen, no_cache, recheck, write, affected, upload, check, hosted, executable, o3, tests,
-            unproved, foreign, image, axiom, out, raw, limits,
+            chosen, no_cache, recheck, write, affected, upload, check, hosted, executable, o3,
+            tests, unproved, foreign, image, axiom, out, raw, limits,
         ),
         Task::Lookup(it) => lookup::run(&it),
         Task::Status { chosen, target } => cmd::status::run(chosen, target),

@@ -195,7 +195,10 @@ fn add_snek_runner_imports(
 pub(crate) fn host_target() -> Result<Target> {
     let target = Target::host().context("this host has no supported mir2llvm target")?;
     ensure!(
-        matches!(target, Target::LinuxX64 | Target::LinuxArm64 | Target::MacArm64),
+        matches!(
+            target,
+            Target::LinuxX64 | Target::LinuxArm64 | Target::MacArm64
+        ),
         "unsupported hosted mir2llvm target {}",
         target.name()
     );

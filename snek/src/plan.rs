@@ -749,10 +749,12 @@ impl Plan {
 
     /// The native runner only reconstructs native executables and printing.
     pub fn needs_hosted_driver(&self) -> bool {
-        self.steps.iter().any(|step| matches!(
-            step.command.first().map(String::as_str),
-            Some(HOSTED_BUILD | "hosted-print")
-        ))
+        self.steps.iter().any(|step| {
+            matches!(
+                step.command.first().map(String::as_str),
+                Some(HOSTED_BUILD | "hosted-print")
+            )
+        })
     }
 
     /// All steps, each after those that it needs.

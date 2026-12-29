@@ -23,7 +23,10 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
 #[test]
 fn hosted_selection_keeps_x86_native_default() {
     for target in [Target::LinuxX64, Target::LinuxArm64, Target::MacArm64] {
-        let builder = Builder { target, cache: PathBuf::new() };
+        let builder = Builder {
+            target,
+            cache: PathBuf::new(),
+        };
         assert_eq!(builder.use_hosted(), target != Target::LinuxX64);
     }
     if crate::is_native() {

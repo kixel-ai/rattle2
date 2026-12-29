@@ -34,29 +34,4 @@ in
   android = self.devShells.${system}.platforms.overrideAttrs {
     ANDROID_HOME = sdk { };
   };
-  # What React Native 0.88.1 builds an app with, for `just snek-ffi-app`: more GB of that SDK, or on a Mac what it needs beside Xcode.
-  react-native =
-    if pkgs.stdenv.hostPlatform.isDarwin then
-      pkgs.mkShellNoCC {
-        packages = [
-          pkgs.cocoapods
-          pkgs.jq
-          pkgs.nodejs_24
-        ];
-      }
-    else
-      self.devShells.${system}.platforms.overrideAttrs (old: {
-        nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.jdk17 ];
-        JAVA_HOME = pkgs.jdk17.home;
-        ANDROID_HOME = sdk {
-          platformVersions = [
-            "36"
-            "37.0"
-          ];
-          buildToolsVersions = [ "37.0.0" ];
-          includeNDK = true;
-          ndkVersions = [ "27.1.12297006" ];
-          cmakeVersions = [ "3.22.1" ];
-        };
-      });
 }

@@ -245,6 +245,18 @@ impl<'a> Collector<'a> {
 
     /// Fills in what a type has.
     fn named(&mut self, it: &Named) -> Result<()> {
+        // Python stores plain values inside its Value enum. Check each candidate here and
+        // the final tagged layout in mir2llvm, where the generated MIR is available.
+        if self.caller == crate::Caller::Python
+            && matches!(
+                self.types.get(it.path.as_str()),
+                Some(Type::Record(_) | Type::Enum(_))
+            )
+        {
+            let layout = self.unit.layouts.get(it.ty, Abi::Wide)?;
+            mir2llvm::python::instance_size(layout.size, layout.align)
+                .map_err(|why| format!("{}: {why}", it.name))?;
+        }
         let mut variants = self.variants(it)?;
         match self.types.get(it.path.as_str()) {
             Some(&Type::Object(i)) => {

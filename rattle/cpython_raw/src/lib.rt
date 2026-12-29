@@ -147,6 +147,7 @@ pub enum Known {
     ImportError = 7,
     RuntimeError = 8,
     Exception = 9,
+    BufferError = 10,
 }
 
 /// CPython's own struct of a buffer, which the consumer has room for. An exporter fills it in.
@@ -218,9 +219,9 @@ unsafe extern "Rattle" {
     #[never_panics]
     pub safe fn mir2llvm_py_is_main(python: Python<'_>) -> bool;
 
-    /// Makes the class with this place in the extension's own tables, whose instances have so many bytes of ours.
+    /// Makes the class with this place in the extension's own tables, with room for the extension's value.
     #[never_panics]
-    pub safe fn mir2llvm_py_class(python: Python<'_>, at: usize, base: Option<&Object>, size: usize) -> Result<Owned, Raised>;
+    pub safe fn mir2llvm_py_class(python: Python<'_>, at: usize, base: Option<&Object>) -> Result<Owned, Raised>;
 
     /// Makes the exception with this place in the extension's own table, below `base`.
     #[never_panics]

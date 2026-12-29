@@ -112,7 +112,6 @@ fn opaque_copy_alignment_in_javascript() {
     let raw = &raw.unwrap().1;
     assert!(raw.contains("(waits::gate::Ticket)"), "{raw}");
     crate::native::node(&library).unwrap();
-    crate::native::react::files(&library).unwrap();
 }
 
 #[test]

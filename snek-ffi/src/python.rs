@@ -658,13 +658,16 @@ impl Writer<'_> {
             .base
             .as_ref()
             .map_or(String::new(), |it| format!("({it})"));
-        let word = match it.is_base {
-            true => "_disjoint_base",
-            false => "_typing.final",
+        // The reference hook rejects direct subclasses and cooperative multiple inheritance.
+        // Only the generated owner may inherit in the stub, which @final cannot express.
+        let exception = if it.base.is_some() {
+            "  # type: ignore[misc]"
+        } else {
+            ""
         };
         let _ = write!(
             stub,
-            "\n@{word}\nclass {name}{base}:\n{}",
+            "\n@_typing.final\nclass {name}{base}:{exception}\n{}",
             docstring(&it.docs, "\t")
         );
         for of in &it.methods {
@@ -744,7 +747,6 @@ const STUB: &str = r#"
 import builtins as _builtins
 import enum as _enum
 import typing as _typing
-from typing_extensions import disjoint_base as _disjoint_base
 
 class BorrowError(RuntimeError):
 	"""Rust's borrow checker would refuse this call, which did nothing."""

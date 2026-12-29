@@ -10,6 +10,7 @@
 use crate::bundle;
 use crate::chains::Crates;
 use crate::drive::{self, Printed};
+use crate::heavy::{Guard as HeavyGuard, HeavySlots};
 use crate::repo::{Pins, Repo};
 use crate::sandbox::Sandbox;
 use crate::store::{Store, Trust};
@@ -127,6 +128,26 @@ impl Message {
         if let Some(it) = it {
             write(self, it);
         }
+    }
+
+    /// The runner wire message contains a scheduling budget, which must not affect a status
+    /// cache key. Keep it on the wire while excluding it from semantic identity.
+    fn without_budget(&self) -> Vec<u8> {
+        let Some(length) = self
+            .0
+            .get(..4)
+            .map(|it| u32::from_le_bytes(it.try_into().unwrap_or([0; 4])))
+        else {
+            return self.0.clone();
+        };
+        let at = 4_usize
+            .saturating_add(usize::try_from(length).unwrap_or(usize::MAX))
+            .saturating_add(1 + 32);
+        let mut bytes = self.0.clone();
+        if let Some(end) = at.checked_add(4).filter(|end| *end <= bytes.len()) {
+            bytes.drain(at..end);
+        }
+        bytes
     }
 }
 
@@ -695,6 +716,9 @@ impl Runner<'_> {
         let failure = Mutex::new(None);
         // What an earlier trial left, until the step that reads it is over.
         let befores = Mutex::new(HashMap::new());
+        let heavy = HeavySlots::new(self.store.cache_root(), drive::JOBS)
+            .map_err(|it| anyhow!("can't set up heavy-step slots: {it:#}"))?;
+        let heavy_guards = Mutex::new(HashMap::<usize, HeavyGuard>::new());
         // Only a failure to write to the runner is an error here, which ends as soon as nothing answers it.
         let note = |done: Result<()>| {
             if let Err(it) = done {
@@ -703,6 +727,23 @@ impl Runner<'_> {
             }
         };
         let done = thread::scope(|scope| {
+            struct Cleanup<'a> {
+                heavy: &'a HeavySlots,
+                guards: &'a Mutex<HashMap<usize, HeavyGuard>>,
+            }
+            impl Drop for Cleanup<'_> {
+                fn drop(&mut self) {
+                    self.heavy.cancel();
+                    self.guards
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clear();
+                }
+            }
+            let _cleanup = Cleanup {
+                heavy: &heavy,
+                guards: &heavy_guards,
+            };
             // The threads that look end when this does.
             let asker = asker;
             let count = crate::store::lookers();
@@ -735,12 +776,25 @@ impl Runner<'_> {
                         let (id, digests) = (it.number()?, it.list(Answer::digest)?);
                         let step = steps.get(id).context("no such step")?.1;
                         starts.insert(id, Instant::now());
-                        let (to, befores) = (&to, &befores);
+                        let (to, befores, heavy_guards, heavy) =
+                            (&to, &befores, &heavy_guards, &heavy);
                         scope.spawn(move || {
                             let done = self.bring(step, &digests, toolchain);
                             let mut out = Message::tagged(WANT);
                             out.number(id);
                             let (error, before) = match done {
+                                Ok(it) if drive::weight(step) >= drive::HEAVY => {
+                                    match heavy.acquire() {
+                                        Ok(guard) => {
+                                            heavy_guards
+                                                .lock()
+                                                .unwrap_or_else(PoisonError::into_inner)
+                                                .insert(id, guard);
+                                            (String::new(), it)
+                                        }
+                                        Err(error) => (format!("{error:#}"), None),
+                                    }
+                                }
                                 Ok(it) => (String::new(), it),
                                 Err(it) => (format!("{it:#}"), None),
                             };
@@ -762,6 +816,10 @@ impl Runner<'_> {
                         let files = it.list(|it| Ok((it.digest()?, it.text()?)))?;
                         let kept = it.text()?;
                         let step = steps.get(id).context("no such step")?.1;
+                        heavy_guards
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .remove(&id);
                         let to = &to;
                         scope.spawn(move || {
                             let done =
@@ -798,6 +856,10 @@ impl Runner<'_> {
                         eprintln!("{word} {took:6.1} s  {}", step.name());
                         told.ended.insert(id, (key, ended, status));
                         told.texts.insert(id, text);
+                        heavy_guards
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .remove(&id);
                         let mut befores = befores.lock().unwrap_or_else(PoisonError::into_inner);
                         befores.remove(&id);
                     }
@@ -897,7 +959,7 @@ impl Runner<'_> {
             Policy::OnlyLook => 2,
         });
         out.digest(toolchain.compiler);
-        out.number(drive::BUDGET);
+        out.number(session.budget());
         out.path(&self.crates.repo.root);
         if self.action == Action::Status {
             out.text("");

@@ -74,7 +74,22 @@ impl Room {
     fn take() -> Room {
         static MOST: OnceLock<usize> = OnceLock::new();
         let most = *MOST.get_or_init(|| {
-            std::thread::available_parallelism().map_or(1, |it| it.get().div_ceil(2))
+            let default =
+                std::thread::available_parallelism().map_or(1, |it| it.get().div_ceil(2).min(16));
+            let value = |name: &str| {
+                std::env::var(name)
+                    .ok()
+                    .and_then(|it| it.parse::<usize>().ok())
+                    .filter(|it| *it > 0)
+            };
+            value("SNEK_JOBS")
+                .unwrap_or_else(|| {
+                    ["QUEST_WORKERS", "CARGO_BUILD_JOBS"]
+                        .into_iter()
+                        .filter_map(value)
+                        .fold(default, usize::min)
+                })
+                .max(1)
         });
         let running = ENDED.wait_while(locked(&RUNNING), |it| *it >= most);
         *running.unwrap_or_else(PoisonError::into_inner) += 1;

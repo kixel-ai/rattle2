@@ -208,6 +208,7 @@ stack = 4096
             image_tools: sandbox.image_tools_digest(),
             sandbox: sandbox.digest(),
         },
+        budget: drive::BUDGET,
         sandbox,
         hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
         hosted_requested: false,

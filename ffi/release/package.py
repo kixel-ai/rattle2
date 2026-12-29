@@ -26,7 +26,7 @@ import tarfile
 import zipfile
 
 EPOCH = 0
-LANGUAGES = ("python", "swift", "kotlin", "c", "cpp", "go", "node", "react-native", "web")
+LANGUAGES = ("python", "swift", "kotlin", "c", "cpp", "go", "node", "web")
 # Where ``snek ffi pack`` has the libraries of each language.
 LIBRARIES = {
     "c": "c",
@@ -36,7 +36,6 @@ LIBRARIES = {
     "python": "python",
     "kotlin": "kotlin",
     "node": "node",
-    "react-native": "react-native",
 }
 DESKTOP = ("linux-x64", "linux-arm64", "mac-x64", "mac-arm64", "windows-x64", "windows-arm64")
 
@@ -148,7 +147,7 @@ def metadata(args: argparse.Namespace, facts: dict[str, str], hashes: dict[str, 
 
 
 # How the crate of glue ends that the libraries of a language are of. The web's has none.
-GLUE = {"c": "c", "cpp": "c", "go": "c", "swift": "c", "python": "py", "kotlin": "kt", "node": "node", "react-native": "node"}
+GLUE = {"c": "c", "cpp": "c", "go": "c", "swift": "c", "python": "py", "kotlin": "kt", "node": "node"}
 
 
 def of_language(info: dict[str, object], name: str, language: str) -> dict[str, object]:
@@ -620,18 +619,14 @@ def npm_name(name: str, kind: str) -> str:
     return name.lower() + ("" if kind == "node" else f"-{kind}")
 
 
-def npm(out: Path, args: argparse.Namespace, info: dict[str, object], binding: Path, libraries: Path, react: bool, web: bool = False) -> str:
-    root = binding / ("web" if web else ("react-native" if react else "node"))
+def npm(out: Path, args: argparse.Namespace, info: dict[str, object], binding: Path, libraries: Path, web: bool = False) -> str:
+    root = binding / ("web" if web else "node")
     if not root.is_dir():
         fail(f"{root} does not exist")
     source_entries = directory_entries(root)
-    package_json = {}
-    package_path = root / "package.json"
-    if package_path.is_file():
-        package_json = json.loads(package_path.read_text())
-    kind = "react-native" if react else "web" if web else "node"
+    kind = "web" if web else "node"
     name = npm_name(args.name, kind)
-    package_json.setdefault("description", f"The functions of {args.name} for {'the web' if web else 'Node'}")
+    package_json = {"description": f"The functions of {args.name} for {'the web' if web else 'Node'}"}
     package_json.update(
         {
             "name": name,
@@ -644,10 +639,10 @@ def npm(out: Path, args: argparse.Namespace, info: dict[str, object], binding: P
     )
     if web:
         package_json.update({"main": "./index.mjs", "types": "./index.d.ts", "exports": {".": {"types": "./index.d.ts", "default": "./index.mjs"}}})
-    elif not react:
+    else:
         package_json.update({"main": "./index.mjs", "types": "./index.d.ts", "exports": {".": {"types": "./index.d.ts", "default": "./index.mjs"}, "./package.json": "./package.json"}})
     entries = dict(source_entries)
-    if not react and not web:
+    if not web:
         index = entries.get("index.mjs")
         if index is not None:
             text = index.decode()
@@ -673,9 +668,7 @@ def npm(out: Path, args: argparse.Namespace, info: dict[str, object], binding: P
                 fail("index.mjs doesn't load its addon as this expects")
             entries["index.mjs"] = packed.encode()
     entries["package.json"] = (json.dumps(package_json, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    if react:
-        entries.update(react_native_libraries(args, binding, libraries))
-    elif not web:
+    if not web:
         for relative, path in native_files(libraries):
             if path.suffix == ".node":
                 entries[f"libs/{relative}"] = path.read_bytes()
@@ -683,24 +676,6 @@ def npm(out: Path, args: argparse.Namespace, info: dict[str, object], binding: P
     filename = f"{name}-{args.version}.tgz"
     tar_write(out / filename, {f"package/{relative}": data for relative, data in entries.items()})
     return filename
-
-
-def react_native_libraries(args: argparse.Namespace, binding: Path, libraries: Path) -> dict[str, bytes]:
-    """Where android/CMakeLists.txt and the Info.plist that snek-ffi/src/native/react.rs writes look for each."""
-    file = f"lib{args.name}.a"
-    framework = f"libs/{args.name}.xcframework"
-    entries: dict[str, bytes] = {}
-    for target, folder in {
-        "android-arm64": "libs/android-arm64",
-        "android-x64": "libs/android-x64",
-        "ios-arm64": f"{framework}/ios-arm64",
-        "ios-simulator-arm64": f"{framework}/ios-simulator-arm64",
-    }.items():
-        library = libraries / target / file
-        if not library.is_file():
-            fail(f"the package of React Native names a library for each of its targets, and {library} is missing")
-        entries[f"{folder}/{file}"] = library.read_bytes()
-    return entries
 
 
 def aar(out: Path, args: argparse.Namespace, info: dict[str, object], libraries: Path) -> str | None:
@@ -839,11 +814,9 @@ def main() -> None:
         elif language == "go":
             artifacts.append(go_module(args.out, args, info, binding, libraries))
         elif language == "node":
-            artifacts.append(npm(args.out, args, info, binding, libraries, False))
-        elif language == "react-native":
-            artifacts.append(npm(args.out, args, info, binding, libraries, True))
+            artifacts.append(npm(args.out, args, info, binding, libraries))
         elif language == "web":
-            artifacts.append(npm(args.out, args, info, binding, Path("/dev/null"), False, True))
+            artifacts.append(npm(args.out, args, info, binding, Path("/dev/null"), True))
     final = dict(all_info)
     final["artifacts"] = sorted(artifacts)
     (args.out / "metadata.json").write_bytes(stamp(final))

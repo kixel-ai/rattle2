@@ -22,6 +22,7 @@ use waits_pyraw::*;
 pub fn end(python: Python<'_>, it: Value) {
     match it {
         Value::Exporter_(it) => it.end(python),
+        Value::Pinned_(it) => it.end(python),
         Value::Ticket(_) => {}
         Value::Count(it) => cpython::detached(python, move || ffi_free::free_alone(it)),
         Value::Gate(it) => cpython::detached(python, move || ffi_free::free(it)),
@@ -47,7 +48,7 @@ pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised
     };
     let [mut slot] = std::slot::empty_array();
     slot.put(it);
-    match store(python, class, &mut slot, size_of::<Value>()) {
+    match store(python, class, &mut slot) {
         Ok(object) => Ok(object),
         Err(raised) => {
             end(python, slot.take());
@@ -67,11 +68,12 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
     }
 }
 
-/// Whether this shows memory of ours to which nobody can write through it.
-pub fn is_frozen(object: &Object) -> bool {
-    match value(object) {
-        Some(Value::Exporter_(it)) => it.is_frozen(),
-        _ => false,
+/// Hold one read export privately for as long as any retained slice needs it.
+pub fn pin(python: Python<'_>, object: &Object) -> Result<Option<Owned>, Raised> {
+    let Some(Value::Exporter_(it)) = value(object) else { return Ok(None) };
+    match it.pin(python, object)? {
+        None => Ok(None),
+        Some(held) => made(python, &classes::Exporter_, Value::Pinned_(held)).map(Some),
     }
 }
 

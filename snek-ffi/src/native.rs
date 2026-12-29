@@ -1,6 +1,5 @@
-//! What JavaScript gets of a library's native code, whatever engine loads it: a Node-API addon for Node, Bun and Deno, or a module of
-//! JSI for React Native. Both have the same functions over the same [raw values](Is), and `index.mjs` makes of those the API that
-//! `snek js` has over WebAssembly.
+//! What JavaScript gets of a library's native code: a Node-API addon for Node, Bun and Deno. It has the same functions over the same
+//! [raw values](Is) as `index.mjs`, which makes of those the API that `snek js` has over WebAssembly.
 //!
 //! - A number of at most 32 bits is a `number`, a larger one a `bigint`, and `()` is `null`.
 //! - What owns memory, borrows or hides its fields is a handle, which only the native code looks into.
@@ -19,10 +18,6 @@ use crate::package::{Files, Library};
 use crate::rattle::names::Names;
 use crate::typescript::{self as ts, Bindings};
 use serde::Serialize;
-
-pub mod react;
-#[cfg(test)]
-mod test;
 
 type Result<T> = std::result::Result<T, String>;
 

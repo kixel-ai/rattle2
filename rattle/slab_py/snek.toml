@@ -67,6 +67,7 @@ docs = "The extension of slab, whose functions its package has."
 execute = "slab_py::module::execute"
 end = "slab_py::module::dropped"
 buffer = "slab_py::module::buffer"
+release = "slab_py::module::release"
 
 [[c.python.exceptions]]
 name = "slab.BorrowError"
@@ -446,6 +447,7 @@ docs = "store_cases(bytes)\n--\n\nDoes what the bytes say to a store of 4 slabs 
 "slab_py::module::buffer" = "slab_py_module_buffer"
 "slab_py::module::dropped" = "slab_py_module_dropped"
 "slab_py::module::execute" = "slab_py_module_execute"
+"slab_py::module::release" = "slab_py_module_release"
 "slab_py::of_bytes::as_mut" = "slab_py_of_bytes_as_mut"
 "slab_py::of_bytes::copy" = "slab_py_of_bytes_copy"
 "slab_py::of_bytes::f41_zeroed" = "slab_py_of_bytes_f41_zeroed"

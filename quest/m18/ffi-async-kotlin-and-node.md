@@ -7,7 +7,7 @@ Extend `snek-ffi`'s Kotlin (`snek-ffi/src/kotlin.rs`) and Node (`snek-ffi/src/na
 - **Kotlin (JVM & Android API 26+):** map async task handles to `suspend` coroutines (`suspendCancellableCoroutine`), preserving JNI handle keep-alive fences (`reachabilityFence`) on Android API 26+ and cancelling the native task handle on coroutine cancellation.
 - **Node (Node/Bun/Deno):** map async task handles to JS `Promise` + `AbortSignal` cancellation via Node-API thread-safe completion dispatch.
 
-Non-goals: React Native (dropped per [`VISION.md`](/VISION.md)), modifying [`rattle/ffi_runtime`](/rattle/ffi_runtime)'s core task state machine or C/C++ ABI (owned by [`/quest/m18/ffi-async-runtime-and-c-cpp.md`](/quest/m18/ffi-async-runtime-and-c-cpp.md)), or Python/Go/Swift async bindings (tracked in parallel sibling quests in `quest/m18/`).
+Non-goals: modifying [`rattle/ffi_runtime`](/rattle/ffi_runtime)'s core task state machine or C/C++ ABI (owned by [`/quest/m18/ffi-async-runtime-and-c-cpp.md`](/quest/m18/ffi-async-runtime-and-c-cpp.md)), or Python/Go/Swift async bindings (tracked in parallel sibling quests in `quest/m18/`).
 
 ## Plan
 
@@ -30,7 +30,7 @@ Decided 2026-12-28 (maintainer, `/quest-plan`): ✅ split Kotlin + Node async bi
 
 ## Related
 
-- [Node and React Native](/docs/snek-ffi.md#node-and-react-native) - documents the Node addon generator extended here
+- [Node](/docs/snek-ffi.md#node) - documents the Node addon generator extended here
 - [Async Python asyncio bindings and post-fork safety in snek ffi](/quest/m18/ffi-async-python-and-fork.md) - parallel sibling `m18` async quest
 - [Async Go and Swift bindings with cancellation in snek ffi](/quest/m18/ffi-async-go-and-swift.md) - parallel sibling `m18` async quest
 - [Replace 0.23 rust2-wasm and rust2-ffi plans with rattle2](https://github.com/moq-dev/moq/issues/13782) - downstream `moq-ffi` cutover

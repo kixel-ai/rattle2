@@ -63,6 +63,21 @@ int main(int argc, char **argv) {
 	char target[16] = {0};
 	CHECK(readlink(link, target, sizeof(target) - 1) == 6 && strcmp(target, "target") == 0);
 	unlink(link);
+	char source[sizeof(folder) + 8];
+	snprintf(source, sizeof(source), "%s/source", folder);
+	int source_fd = open(source, O_WRONLY | O_CREAT | O_TRUNC, 0444);
+	CHECK(source_fd >= 0 && write(source_fd, "input", 5) == 5);
+	close(source_fd);
+	char staged[sizeof(folder) + 9];
+	snprintf(staged, sizeof(staged), "%s/staged", folder);
+	CHECK(snek_runner_link((const uint8_t *)source, strlen(source), (const uint8_t *)staged, strlen(staged)) == 0);
+	struct stat before, after;
+	CHECK(stat(source, &before) == 0 && stat(staged, &after) == 0);
+	CHECK(before.st_ino == after.st_ino && (after.st_mode & 0777) == (before.st_mode & 0777));
+	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
+	CHECK(stat(source, &after) == 0 && (after.st_mode & 0777) == (before.st_mode & 0777));
+	unlink(staged);
+	unlink(source);
 	rmdir(folder);
 
 	// As Rattle's start leaves them.

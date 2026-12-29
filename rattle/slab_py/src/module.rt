@@ -26,22 +26,27 @@ pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -
     }
 }
 
+pub fn release(python: Python<'_>, this: &Object) {
+    if let Some(Value::Exporter_(it)) = value(this) {
+        it.release(python);
+    }
+}
+
 fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     errors(python, module)?;
-    let size = size_of::<Value>();
-    class(python, &classes::Exporter_, 0, None, size)?;
-    add(python, module, &classes::GroupId, "GroupId", 1, None, size)?;
-    add(python, module, &classes::TrackId, "TrackId", 2, None, size)?;
-    add(python, module, &classes::Frame, "Frame", 3, None, size)?;
-    add(python, module, &classes::CacheRef, "CacheRef", 4, None, size)?;
-    add(python, module, &classes::Cache, "Cache", 5, Some(&classes::CacheRef), size)?;
-    add(python, module, &classes::SliceRefRef, "SliceRefRef", 6, None, size)?;
-    add(python, module, &classes::SliceRef, "SliceRef", 7, Some(&classes::SliceRefRef), size)?;
-    add(python, module, &classes::StreamSlabRef, "StreamSlabRef", 8, None, size)?;
-    add(python, module, &classes::StreamSlab, "StreamSlab", 9, Some(&classes::StreamSlabRef), size)?;
-    add(python, module, &classes::BytesRef, "BytesRef", 10, None, size)?;
-    add(python, module, &classes::Bytes, "Bytes", 11, Some(&classes::BytesRef), size)?;
-    add(python, module, &classes::BytesMut, "BytesMut", 12, None, size)?;
+    class(python, &classes::Exporter_, 0, None)?;
+    add(python, module, &classes::GroupId, "GroupId", 1, None)?;
+    add(python, module, &classes::TrackId, "TrackId", 2, None)?;
+    add(python, module, &classes::Frame, "Frame", 3, None)?;
+    add(python, module, &classes::CacheRef, "CacheRef", 4, None)?;
+    add(python, module, &classes::Cache, "Cache", 5, Some(&classes::CacheRef))?;
+    add(python, module, &classes::SliceRefRef, "SliceRefRef", 6, None)?;
+    add(python, module, &classes::SliceRef, "SliceRef", 7, Some(&classes::SliceRefRef))?;
+    add(python, module, &classes::StreamSlabRef, "StreamSlabRef", 8, None)?;
+    add(python, module, &classes::StreamSlab, "StreamSlab", 9, Some(&classes::StreamSlabRef))?;
+    add(python, module, &classes::BytesRef, "BytesRef", 10, None)?;
+    add(python, module, &classes::Bytes, "Bytes", 11, Some(&classes::BytesRef))?;
+    add(python, module, &classes::BytesMut, "BytesMut", 12, None)?;
     Ok(())
 }
 

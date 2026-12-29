@@ -7,7 +7,7 @@ Add the foundational async FFI runtime and C/C++ async contract required for `mo
 1. Extend [`rattle/ffi_runtime`](/rattle/ffi_runtime) with a proven async task and callback-once state machine plus runtime lifecycle hooks (`*_shutdown` draining active callbacks before host runtime teardown, and lock-free atomic `*_started` for post-`fork` detection).
 2. Wire async task handles, `set_dispatcher`, and callback-once delivery carrying `bool cancelled` across `snek-ffi`'s shared IR (`ir.rs`, `abi.rs`, `collect.rs`) and C/C++ generators (`header.rs`, `cpp.rs`), verified under ASan and TSan for concurrent completion-vs-cancellation races and dispatcher teardown.
 
-Non-goals: porting `tokio` into Rattle, implementing per-language async bindings for Python/Go/Swift/Kotlin/Node (split into three parallel `[S]` quests gated on this contract and [`/quest/m13/spike-direct-mir2llvm-ffi.md`](/quest/m13/spike-direct-mir2llvm-ffi.md)), React Native (dropped per [`VISION.md`](/VISION.md)), or modifying `moq-dev/moq` directly (tracked in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
+Non-goals: porting `tokio` into Rattle, implementing per-language async bindings for Python/Go/Swift/Kotlin/Node (split into three parallel `[S]` quests gated on this contract and [`/quest/m13/spike-direct-mir2llvm-ffi.md`](/quest/m13/spike-direct-mir2llvm-ffi.md)), or modifying `moq-dev/moq` directly (tracked in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
 
 ## Plan
 

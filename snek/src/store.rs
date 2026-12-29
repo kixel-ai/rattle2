@@ -496,6 +496,11 @@ impl Store {
         self.scratch.path()
     }
 
+    /// The per-user cache root, for host-wide coordination files.
+    pub fn cache_root(&self) -> &Path {
+        &self.root
+    }
+
     /// The folder with the entry of each key.
     pub fn steps(&self) -> PathBuf {
         self.root.join("steps")

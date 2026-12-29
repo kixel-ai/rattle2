@@ -18,7 +18,8 @@ unsafe extern "C" {
     #[link_name = "snek_runner_thaw"]
     pub safe fn thaw(cwd: &[u8]) -> i32;
 
-    /// Makes a staging symlink without giving the child any write access to its source.
+    /// Hard-links a regular immutable input, with a cross-device copy fallback, or makes a
+    /// staging symlink for a toolchain directory without giving the child write access to it.
     #[link_name = "snek_runner_link"]
     pub safe fn link(from: &[u8], to: &[u8]) -> i32;
 

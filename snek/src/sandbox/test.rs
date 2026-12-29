@@ -84,6 +84,7 @@ fn staging_hides_siblings_and_freezes_inputs() -> Result<()> {
 
     let source = root.path().join("main.rt");
     fs::write(&source, "input")?;
+    mode(&source, 0o444)?;
     fs::write(root.path().join("sibling.rt"), "undeclared\n")?;
     let input = "crates/example/src/main.rt";
     assert!(
@@ -96,7 +97,7 @@ fn staging_hides_siblings_and_freezes_inputs() -> Result<()> {
     assert_eq!(result.status, 7, "{}", result.text);
     assert!(result.outputs.is_empty());
     assert!(result.text.contains("sibling.rt"));
-    assert_ne!(
+    assert_eq!(
         fs::metadata(&source)?.ino(),
         fs::metadata(work.path(input))?.ino()
     );

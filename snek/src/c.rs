@@ -47,10 +47,6 @@ pub struct Task {
     /// Make the Node-API addon that the crate has a [c.node] for, as NAME.node, which Node, Bun and Deno load
     #[arg(long, conflicts_with = "python")]
     node: bool,
-    /// Make that addon for React Native, as libNAME.a, which the package of `snek ffi --lang react-native` builds into an app. Its names
-    /// start with NAME, so that an app can have several
-    #[arg(long, conflicts_with_all = ["python", "node"])]
-    react_native: bool,
     /// Have AddressSanitizer look at each access, for tests on this host
     #[arg(long, conflicts_with = "targets")]
     sanitize: bool,
@@ -140,23 +136,12 @@ fn build(
             let tables = c.python.as_ref();
             let tables = tables.with_context(|| format!("{program} has no [c.python]"))?;
             let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
-            let entry = tables.add(
-                &mut module,
-                target,
-                &binding,
-                &package.interface,
-                &c.host,
-                abi,
-            );
+            let entry = tables.add(&mut module, target, &binding, &package, &c.host, abi);
             library.extend(entry.map_err(|it| anyhow!("{program}: {it}"))?);
             library.modules.push(module);
             continue;
         }
-        let host = match (task.node, task.react_native) {
-            (true, _) => Some(Host::Process),
-            (_, true) => Some(Host::Program(name)),
-            _ => None,
-        };
+        let host = task.node.then_some(Host::Process);
         if let Some(host) = host {
             if target.is_windows() {
                 bail!(
@@ -202,12 +187,8 @@ fn build(
         fs::rename(&built.shared, &addon).with_context(|| addon.display().to_string())?;
         built.shared = addon;
     }
-    if task.react_native {
-        // Nothing loads it alone.
-        fs::remove_file(&built.shared).with_context(|| built.shared.display().to_string())?;
-    }
-    let shared = (!task.react_native).then_some(built.shared);
-    let all = (shared.into_iter())
+    let all = [built.shared]
+        .into_iter()
         .chain([built.archive])
         .chain(built.import);
     for path in all.chain(built.symbols) {

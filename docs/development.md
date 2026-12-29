@@ -79,8 +79,7 @@ just snek-ffi-libraries [NAME]  # test multi-crate libraries (`moq`, `sessions`)
 just snek-ffi-python [NAME...]  # test generated CPython abi3/abi3t extensions
 just snek-ffi-kotlin [NAME...]  # test direct JNI bindings on HotSpot
 just snek-ffi-kotlin-android    # run JNI tests on Android API 36 emulator with KVM
-just snek-ffi-javascript [PART] # test Node, Bun, Deno, and Hermes/JSI bindings (`replay`, `misuse`, `kept`, `consumer`)
-just snek-ffi-app STEP          # build (`make`) or run (`android`, `ios`) the React Native test app
+just snek-ffi-javascript [PART] # test Node, Bun, and Deno bindings (`replay`, `misuse`, `kept`, `consumer`)
 just ffi-release [CRATE]        # run `snek ffi pack` in two fresh checkouts and verify byte reproducibility
 just ffi-release-consume [LANG] # install packed moq_wire packages outside this checkout and replay recorded calls
 just ffi-test [typescript|python] # compare snek-moq TypeScript (rust2) and Python (`snek ffi`) with Rust

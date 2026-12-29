@@ -19,7 +19,7 @@ axiom snek_runner::foreign::thaw, of the symbol `snek_runner_thaw`
     pub safe fn thaw(cwd: &[u8]) -> i32;
 
 axiom snek_runner::foreign::link, of the symbol `snek_runner_link`
-    // Why: it copies both path strings, creates exactly one symlink, and keeps no state. `process_test.c` reads the link and removes it.
+    // Why: it copies both path strings, hard-links regular immutable inputs with an EXDEV copy fallback, creates symlinks for the toolchain directories, and keeps no state. `process_test.c` checks both forms.
     // Its type is `fn(core::slice::RefSlice<'0, u8>, core::slice::RefSlice<'1, u8>) -> i32`.
     #[link_name = "snek_runner_link"]
     pub safe fn link(from: &[u8], to: &[u8]) -> i32;

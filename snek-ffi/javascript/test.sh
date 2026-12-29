@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # test.sh [replay | misuse | kept | consumer]
 #
-# Has `snek ffi` write the packages of `slab`, `moq_wire` and `kept` for Node and React Native, and LLVM make their addons of the functions that
-# Rattle proved: `--check` refuses MIR of others than `snek ffi` writes now. Then
-# Node, Bun, Deno, and Hermes with the module of JSI:
+# Has `snek ffi` write the packages of `slab`, `moq_wire` and `kept` for Node, and LLVM make their addons of the functions that Rattle
+# proved: `--check` refuses MIR of others than `snek ffi` writes now. Then
+# Node, Bun and Deno:
 # - make each call that Rattle's interpreter recorded, by the public API, and compare the answers (replay.mjs),
 # - use all that wrongly (misuse.mjs), also on other threads,
 # - borrow values of `kept` that borrow, end them in each order, and lose them to the collector (kept.mjs),
 # - run consumer.ts, which `tsc --strict` compiles against each package, and against that of `snek js`, whose answer has to be the same.
 #
-# In Node, once, and in Hermes, AddressSanitizer looks at all that the libraries do, and at what is left once Hermes ended. With an
-# argument, only that part of it runs.
+# In Node, once, AddressSanitizer looks at all that the libraries do. With an argument, only that part of it runs.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -22,9 +21,8 @@ out=$PWD/.tmp/javascript-ffi
 rm -rf "$out"
 # The interpreter recorded calls of the first two.
 crates=(slab moq_wire)
-all=("${crates[@]}" kept)
 own=$PWD/snek-ffi/javascript
-mkdir -p "$out"/{node,asan,web,react-native}/node_modules "$out/log"
+mkdir -p "$out"/{node,asan,web}/node_modules "$out/log"
 
 # Runs each of its arguments, a function, at once, and shows what one that fails wrote.
 together() {
@@ -45,17 +43,9 @@ together() {
 }
 
 package() {
-	rattle/snek.sh ffi "$1" --lang node,react-native --check --out "$out/made/$1"
+	rattle/snek.sh ffi "$1" --lang node --check --out "$out/made/$1"
 	cp -r "$out/made/$1/node" "$out/node/node_modules/$1"
 	cp -r "$out/made/$1/node" "$out/asan/node_modules/$1"
-	# Older presets of React Native's make each private field a plain property (`loose`), with a name of its own in each package. `run_node`
-	# has them private.
-	sed -Ei "s/#(item|own) in it/Object.hasOwn(it, '_\1_$1')/; s/#(item|own)\b/_\1_$1/g" "$out/asan/node_modules/$1/native.mjs"
-	if grep -E '#[a-z]' "$out/asan/node_modules/$1/native.mjs"; then
-		echo "a private field is left" >&2
-		return 1
-	fi
-	cp -r "$out/made/$1/react-native" "$out/react-native/node_modules/$1"
 	local to=(node asan) it
 	# The web has no values that borrow.
 	[ "$1" = kept ] || {
@@ -76,12 +66,11 @@ native() {
 	local it=$1_node
 	library "$1" node --name "$1" --node
 	library "$1" asan --name "$1" --node --sanitize --level 1
-	library "$1" react-native --name "$1" --react-native --sanitize --level 1
 	cp "$out/library/$1/node/$1.node" "$out/node/node_modules/$1/"
 	cp "$out/library/$1/asan/$1.node" "$out/asan/node_modules/$1/"
 }
 engines() {
-	nix build --no-link --print-out-paths "$PWD#hermes" "$PWD#deno" >"$out/engines"
+	nix build --no-link --print-out-paths "$PWD#deno" >"$out/engines"
 	snek-ffi/asan.sh >"$out/resources"
 }
 cases() {
@@ -96,16 +85,15 @@ cases
 together "package slab" "package moq_wire" "package kept"
 together "native slab" "native moq_wire" "native kept" engines
 {
-	read -r hermes
 	read -r deno
 } <"$out/engines"
-for it in node asan react-native; do
+for it in node asan; do
 	cp "$out/cases.json" "$out/$it/"
 	# Deno looks for `node_modules` only beside one of these.
 	echo '{ "type": "module" }' >"$out/$it/package.json"
 done
 for it in "${crates[@]}"; do
-	for to in node asan react-native; do ln -s "$PWD/rattle/$it/mir" "$out/$to/$it"; done
+	for to in node asan; do ln -s "$PWD/rattle/$it/mir" "$out/$to/$it"; done
 done
 
 # Clang's, as the libraries are, whichever compiler the host has. It has to be there before a program allocates.
@@ -129,42 +117,19 @@ typed_kept() {
 	(cd "$out/$1" && tsc --noEmit --strict --target es2022 --lib es2022,esnext.disposable,dom --module nodenext --noUncheckedSideEffectImports \
 		--exactOptionalPropertyTypes --noUncheckedIndexedAccess kept.mts)
 }
-host() {
-	local flags=(-std=c++20 -g -O1 -Wall -Wextra -Werror) it
-	for it in API API/jsi public include build/lib/config; do flags+=(-isystem "$hermes/$it"); done
-	for it in "${all[@]}"; do flags+=(-I "$out/react-native/node_modules/$it/cpp" "$out/react-native/node_modules/$it/cpp/${it}_jsi.cpp"); done
-	# Hermes has all of JSI in it. With a second one, a Mac takes the errors of each for others.
-	c++ "${flags[@]}" "$own/host.cpp" "$out"/library/*/react-native/lib*.a -L"$hermes/build/lib" -lhermesvm \
-		"$runtime" -Wl,-rpath,"$hermes/build/lib" -o "$out/host"
-}
-together "typed node" "typed web" "typed react-native" "typed_kept node" "typed_kept react-native" host
+together "typed node" "typed web" "typed_kept node"
 cp "$out/node/consumer.mjs" "$out/asan/"
-
-# React Native's own part of the package, but for its registry.
-mkdir -p "$out/react-native/node_modules/react-native"
-echo '{ "type": "module", "exports": "./index.js" }' >"$out/react-native/node_modules/react-native/package.json"
-echo 'export const TurboModuleRegistry = { getEnforcing: (name) => globalThis.modules[name] };' \
-	>"$out/react-native/node_modules/react-native/index.js"
-for it in "${all[@]}"; do
-	# Only this test looks into the packages.
-	jq 'del(.exports)' "$out/react-native/node_modules/$it/package.json" >"$out/package.json"
-	mv "$out/package.json" "$out/react-native/node_modules/$it/package.json"
-done
-cp "$own"/{hermes,react-native,suite,misuse,kept,replay}.mjs "$out/react-native/"
-sed -i 's|"../../mir2llvm/|"'"$PWD"'/mir2llvm/|' "$out/react-native/replay.mjs"
-(cd "$out/react-native" && bun build hermes.mjs --target=browser --format=iife --outfile="$out/hermes.js") >"$out/log/bundle"
 
 # What Node and its own libraries leak is not at issue.
 run_node() { node --expose-gc "$own/engine.mjs" "$out/node" "$@"; }
 run_asan() { "${sanitized[@]}" ASAN_OPTIONS=detect_leaks=0 node --expose-gc "$own/engine.mjs" "$out/asan" "$@"; }
 run_bun() { bun "$own/engine.mjs" "$out/node" "$@"; }
 run_deno() { "$deno/bin/deno" run -A --node-modules-dir=manual --v8-flags=--expose-gc "$own/engine.mjs" "$out/node" "$@"; }
-run_hermes() { "${sanitized[@]}" ASAN_OPTIONS=detect_leaks=1 "$out/host" "$out/hermes.js" "$out/react-native" "$@"; }
 run_web() {
 	node --input-type=module -e "const { run } = await import('$out/web/consumer.mjs'); console.log('consumer: ' + await run());"
 }
 runs=()
-for it in node asan bun deno hermes; do runs+=("run_$it $*"); done
+for it in node asan bun deno; do runs+=("run_$it $*"); done
 runs=("${runs[@]% }" run_web)
 together "${runs[@]}"
 for it in "${runs[@]}"; do

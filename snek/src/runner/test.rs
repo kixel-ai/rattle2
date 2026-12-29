@@ -79,7 +79,13 @@ impl World {
     fn says(&self, plan: &Plan, asks: &Asks, action: Action) -> (Verdict, bool) {
         let toolchain = self.host.toolchain.clone();
         let policy = Policy::Reuse;
-        let session = Session::weighted(plan, toolchain, policy, drive::BUDGET, drive::weight);
+        let session = Session::weighted(
+            plan,
+            toolchain,
+            policy,
+            drive::HEAVY.saturating_sub(1).max(1),
+            drive::weight,
+        );
         let folders = BTreeMap::new();
         let done = self
             .host

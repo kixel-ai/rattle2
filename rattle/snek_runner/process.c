@@ -118,7 +118,8 @@ static int thaw_inputs(const char *root) {
 		if (lstat(path, &status) != 0) { if (errno == ENOENT) continue; error = errno; break; }
 		if (S_ISLNK(status.st_mode)) continue;
 		if (S_ISDIR(status.st_mode)) error = thaw_inputs(path);
-		else if (S_ISREG(status.st_mode) && chmod(path, 0600) != 0) error = errno;
+		/* Regular files may be hard links into the immutable shared cache. Never
+		 * chmod them here, since that would mutate the cache inode. */
 		if (error != 0) break;
 	}
 	closedir(dir);
@@ -291,7 +292,37 @@ int32_t snek_runner_link(const uint8_t *from, size_t from_length, const uint8_t 
 	if (a == NULL || b == NULL) { free(a); free(b); return -ENOMEM; }
 	memcpy(a, from, from_length); a[from_length] = 0;
 	memcpy(b, to, to_length); b[to_length] = 0;
-	int error = symlink(a, b) == 0 ? 0 : errno;
+	struct stat source;
+	int regular = lstat(a, &source) == 0 && S_ISREG(source.st_mode);
+	int immutable = regular && ((source.st_mode & 0777) == 0444 || (source.st_mode & 0777) == 0555);
+	int error = immutable ? link(a, b) == 0 ? 0 : errno : symlink(a, b) == 0 ? 0 : errno;
+	if (error == EXDEV && immutable) {
+		int input = open(a, O_RDONLY | O_CLOEXEC);
+		int output = open(b, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+		if (input < 0 || output < 0) {
+			error = errno;
+			if (input >= 0) close(input);
+			if (output >= 0) close(output);
+		} else {
+			char buffer[1 << 16];
+			error = 0;
+			for (;;) {
+				ssize_t read_count = read(input, buffer, sizeof(buffer));
+				if (read_count == 0) break;
+				if (read_count < 0) { error = errno; break; }
+				for (ssize_t written = 0; written < read_count;) {
+					ssize_t count = write(output, buffer + written, (size_t)(read_count - written));
+					if (count <= 0) { error = count == 0 ? EIO : errno; break; }
+					written += count;
+				}
+				if (error != 0) break;
+			}
+			if (error == 0 && fchmod(output, source.st_mode & 0111 ? 0555 : 0444) != 0) error = errno;
+			close(input);
+			close(output);
+			if (error != 0) unlink(b);
+		}
+	}
 	free(a); free(b);
 	return error == 0 ? 0 : -error;
 }

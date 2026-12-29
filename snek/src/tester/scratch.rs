@@ -22,6 +22,7 @@ pub struct Scratch {
 impl Scratch {
     /// Makes one in `.tmp/ci` of this checkout, and removes those that a run left which was killed.
     pub fn new(root: &Path, cpus: usize) -> Result<Self> {
+        let cpus = cpus.max(1);
         let parent = root.join(".tmp/ci");
         fs::create_dir_all(&parent)?;
         // Whoever holds this makes or removes one.

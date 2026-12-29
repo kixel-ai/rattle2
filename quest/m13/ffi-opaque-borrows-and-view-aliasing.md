@@ -9,7 +9,7 @@ Eliminate four P0 memory-safety / UB classes in [`rattle/ffi_runtime`](/rattle/f
 3. **Eliminate safe-Go shared-memory mutation & slice-escape UAF:** remove `shared_[T].Read(func([]T))` and `changing_.Write(func([]byte))` from the safe Go API (replacing with `Copy()`, `CopyInto(dst)`, `At(i)`), since Go's type system cannot prevent writing through `[]T` or escaping slices past `defer release_()`.
 4. **Harden C++ & Swift ownership ergonomics:** make `handle(Raw *)` private in C++, delete rvalue `view(...)` overloads, annotate `as_ref()` with `[[clang::lifetimebound]]` + `&& = delete`, make `Bytes_mut` move-only (C++) / `~Copyable` (Swift), propagate C++ callback exceptions/invalid-handle returns through an error status instead of `std::terminate()`/`abort()`, and omit `Sendable` on `!Sync` Swift types.
 
-Non-goals: eliminating C's inherent ability to pass arbitrary garbage integers via casts outside the generated API, changing Python's `Exporter`/`abi3` runtime (owned by [`harden-python-ffi-alignment-and-buffers.md`](/quest/m13/harden-python-ffi-alignment-and-buffers.md)), or rewriting `ffi_runtime` into direct LLVM trampolines (evaluated separately by [`spike-direct-mir2llvm-ffi.md`](/quest/m13/spike-direct-mir2llvm-ffi.md)).
+Non-goals: eliminating C's inherent ability to pass arbitrary garbage integers via casts outside the generated API, changing Python's `Exporter`/`abi3` runtime (owned by [PR #677](https://github.com/kixel-ai/snek/pull/677)), or rewriting `ffi_runtime` into direct LLVM trampolines (evaluated separately by [`spike-direct-mir2llvm-ffi.md`](/quest/m13/spike-direct-mir2llvm-ffi.md)).
 
 ## Plan
 

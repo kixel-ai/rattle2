@@ -72,6 +72,7 @@ docs = "The extension of moq_wire, whose functions its package has."
 execute = "moq_wire_py::module::execute"
 end = "moq_wire_py::module::dropped"
 buffer = "moq_wire_py::module::buffer"
+release = "moq_wire_py::module::release"
 
 [[c.python.exceptions]]
 name = "moq_wire.BorrowError"
@@ -7571,6 +7572,7 @@ docs = "announces_cases(bytes)\n--\n\nPassing its values copies and allocates no
 "moq_wire_py::module::buffer" = "moq_wire_py_module_buffer"
 "moq_wire_py::module::dropped" = "moq_wire_py_module_dropped"
 "moq_wire_py::module::execute" = "moq_wire_py_module_execute"
+"moq_wire_py::module::release" = "moq_wire_py_module_release"
 "moq_wire_py::of_anchor::f252_debug" = "moq_wire_py_of_anchor_f252_debug"
 "moq_wire_py::of_anchor::f253_eq" = "moq_wire_py_of_anchor_f253_eq"
 "moq_wire_py::of_anchor::f254_hash" = "moq_wire_py_of_anchor_f254_hash"

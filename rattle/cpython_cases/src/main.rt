@@ -19,16 +19,15 @@ fn value(_object: &Object) -> Option<&Value> {
 }
 
 #[unsafe(defines(cpython_cases_raw::store))]
-fn store(_python: Python<'_>, _class: &Object, _value: &mut Slot<Value>, _size: usize) -> Result<Owned, Raised> {
+fn store(_python: Python<'_>, _class: &Object, _value: &mut Slot<Value>) -> Result<Owned, Raised> {
     unsafe { Err(cpython_raw::model::raise()) }
 }
 
 fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     errors(python, module)?;
-    let size = size_of::<Value>();
-    class(python, &EXPORTER, 0, None, size)?;
-    class(python, &NUMBERS_REF, 1, None, size)?;
-    class(python, &NUMBERS, 2, Some(&NUMBERS_REF), size)?;
+    class(python, &EXPORTER, 0, None)?;
+    class(python, &NUMBERS_REF, 1, None)?;
+    class(python, &NUMBERS, 2, Some(&NUMBERS_REF))?;
     set(python, module, "NumbersRef", NUMBERS_REF.get(python)?)?;
     set(python, module, "Numbers", NUMBERS.get(python)?)
 }

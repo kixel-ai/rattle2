@@ -41,8 +41,6 @@ export function bindNative(native, { functions, types, bindings }) {
 	const lends = reaches((of) => isLent(of) || types[of].is_kept);
 
 	// What a handle has is private to it, and so are the handles of each `load`. A `WeakMap` would have the garbage collector go over all.
-	// React Native's Babel preset may make a private field a plain property, which can't change once the handle is frozen: so what it has
-	// changes instead.
 	class Handle {
 		#item;
 		constructor(item) { this.#item = item; }

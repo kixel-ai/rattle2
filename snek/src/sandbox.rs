@@ -112,10 +112,20 @@ fn tool_version(program: &str, args: &[&str]) -> Result<Digest> {
 
 impl Sandbox {
     pub fn new(caches: &Path, pins: &Pins, _store: &Store) -> Result<Self> {
-        Self::new_with_images(caches, pins, false)
+        Self::new_with_images(
+            caches,
+            pins,
+            false,
+            crate::jobs::interpreter_cores(crate::drive::BUDGET)?,
+        )
     }
 
-    pub fn new_with_images(caches: &Path, pins: &Pins, need_image_tools: bool) -> Result<Self> {
+    pub fn new_with_images(
+        caches: &Path,
+        pins: &Pins,
+        need_image_tools: bool,
+        cores: usize,
+    ) -> Result<Self> {
         let work_root = caches.join("snek/work");
         fs::create_dir_all(&work_root)?;
         sweep_stale(&work_root, LEGACY_GRACE)?;
@@ -161,7 +171,7 @@ impl Sandbox {
         Ok(Self {
             sealed,
             places,
-            cores: Cores::new(thread::available_parallelism()?.get())?,
+            cores: Cores::new(cores)?,
         })
     }
     pub fn cores(&self) -> &Cores {
@@ -410,10 +420,8 @@ impl Sealed {
             );
             let to = work.path(&path);
             fs::create_dir_all(to.parent().context("missing parent")?)?;
-            let mut file = File::create_new(&to)
+            stage_input(&from, &to)
                 .with_context(|| format!("staging {} from {}", to.display(), from.display()))?;
-            copy(&mut File::open(from)?, &mut file)?;
-            mode(&to, 0o444)?;
         }
         for entry in fs::read_dir(&work.dir)? {
             let entry = entry?;
@@ -438,6 +446,32 @@ impl Sealed {
         mode(&work.dir, 0o555)?;
         Ok(work)
     }
+}
+
+/// Cache objects are immutable. Keep the inode shared with the cache and only copy when the
+/// source is writable or the two paths are on different filesystems.
+fn stage_input(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let readonly = {
+        let mode = fs::metadata(from)?.permissions().mode() & 0o777;
+        mode == 0o444 || mode == 0o555
+    };
+    #[cfg(not(unix))]
+    let readonly = false;
+    if readonly {
+        match fs::hard_link(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() != io::ErrorKind::CrossesDevices => return Err(error.into()),
+            Err(_) => {}
+        }
+    }
+    let mut file = File::create_new(to)?;
+    copy(&mut File::open(from)?, &mut file)?;
+    #[cfg(unix)]
+    let executable = fs::metadata(from)?.permissions().mode() & 0o111 != 0;
+    #[cfg(not(unix))]
+    let executable = false;
+    mode(to, if executable { 0o555 } else { 0o444 })
 }
 
 impl Work<'_> {

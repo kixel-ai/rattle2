@@ -264,7 +264,7 @@ pub enum Glue {
     C,
     /// CPython.
     Python,
-    /// Node-API and React Native.
+    /// Node-API.
     Node,
     /// The JVM.
     Kotlin,

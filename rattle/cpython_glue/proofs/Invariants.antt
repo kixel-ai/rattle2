@@ -6,8 +6,14 @@ from Rattle.history.contracts use Ledger-read-Hidden
 from native.List use length-map
 from Rattle.cpython_glue.crate.given use ffi_runtime-cross-Packed-is_parametric-goal, ffi_runtime-refs-Using-is_parametric-goal
 
+from std.Option use some
+from Rattle.cpython_glue.crate.given use view-impl-Exporter-new-given
+
 pub ffi_runtime-cross-Packed-is_parametric {𝓁} : ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-cross-Packed-is_parametric-goal {𝓁}
 ffi_runtime-cross-Packed-is_parametric = grind length-map
 
 pub ffi_runtime-refs-Using-is_parametric {𝓁} : ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-refs-Using-is_parametric-goal {𝓁}
 ffi_runtime-refs-Using-is_parametric = grind length-map
+
+abbrev pub view-impl-Exporter-new {𝓁} : view-impl-Exporter-new-given {𝓁}
+view-impl-Exporter-new = record { with_level-loan-ghosts = λ _. record { level = some 0 } }

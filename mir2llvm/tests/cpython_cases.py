@@ -52,6 +52,9 @@ assert Numbers.push.__text_signature__ == "($self, /, number)"
 assert issubclass(BorrowError, RuntimeError)
 raises(TypeError, f"cannot create '{name}.Numbers' instances", Numbers)
 
+kept = Numbers.retired()
+assert kept.free() is None and kept.free() is None
+
 it = Numbers.new()
 assert len(it) == 0 and it.largest() is None and repr(it) == "[]"
 for number in (3, 0, 2**32 - 1, 7):

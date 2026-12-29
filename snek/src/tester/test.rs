@@ -621,6 +621,8 @@ fn only_what_can_change_an_answer_is_a_setting() {
         ("CARGO_TARGET_DIR", "/t"),
         ("CARGO_TARGET_X_LINKER", "ld"),
         ("ASAN_OPTIONS", "detect_leaks=1"),
+        ("SNEK_JOBS", "1"),
+        ("QUEST_WORKERS", "128"),
         ("HOME", "/here"),
         ("TMPDIR", "/t"),
     ]

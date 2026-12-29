@@ -229,23 +229,19 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = (HERE / "../../snek-ffi/src/native/node.mjs").read_text().replace("NAME", "demo")
-            for kind in ("node", "react-native", "web"):
+            for kind in ("node", "web"):
                 (root / kind).mkdir()
                 (root / kind / "index.mjs").write_text(source)
-            (root / "react-native/package.json").write_text('{"name": "demo", "description": "its own"}')
-            for target in ("android-arm64", "android-x64", "ios-arm64", "ios-simulator-arm64"):
-                (root / "libraries" / target).mkdir(parents=True)
-                (root / "libraries" / target / "libdemo.a").write_bytes(b"archive")
             names = {}
-            for kind in ("node", "react-native", "web"):
-                file = PACKAGE.npm(root, ARGS, {}, root, root / "libraries", kind == "react-native", kind == "web")
+            for kind in ("node", "web"):
+                file = PACKAGE.npm(root, ARGS, {}, root, root / "libraries", kind == "web")
                 with tarfile.open(root / file) as value:
                     package = json.load(value.extractfile("package/package.json"))
                 self.assertEqual(file, f"{package['name']}-1.0.0.tgz")
                 self.assertEqual(package["license"], ARGS.license)
                 self.assertEqual(package["repository"], {"type": "git", "url": "git+https://example.com/owner/demo.git"})
                 names[kind] = package["name"]
-            self.assertEqual(names, {"node": "demo", "react-native": "demo-react-native", "web": "demo-web"})
+            self.assertEqual(names, {"node": "demo", "web": "demo-web"})
 
     def test_pom_has_what_maven_central_asks_for(self):
         pom = ElementTree.fromstring(PACKAGE.pom(ARGS, ""))
@@ -277,7 +273,6 @@ class PackageTests(unittest.TestCase):
         for language, wanted in {
             "go": ["demo", "demo_c"],
             "python": ["demo", "demo_py"],
-            "react-native": ["demo", "demo_node"],
             "web": ["demo"],
         }.items():
             self.assertEqual(list(PACKAGE.of_language(info, "demo", language)["mir"]), wanted)

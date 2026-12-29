@@ -26,7 +26,7 @@ Deleting the repository isn't part of this. That can't be undone, so it is the m
 
 ## Related
 
-- [The packager](/docs/snek-ffi.md#packing-a-release) - replaces rust2 for the eight native languages and provides the web npm pack target
+- [The packager](/docs/snek-ffi.md#packing-a-release) - replaces rust2 for the seven native languages and provides the web npm pack target
 
 ## Hosts
 

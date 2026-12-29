@@ -68,6 +68,7 @@ docs = "The extension of boundary, whose functions its package has."
 execute = "boundary_py::module::execute"
 end = "boundary_py::module::dropped"
 buffer = "boundary_py::module::buffer"
+release = "boundary_py::module::release"
 
 [[c.python.exceptions]]
 name = "boundary.BorrowError"
@@ -1959,6 +1960,7 @@ docs = "words(text)\n--\n\nEach needs a `String` of its own, which Rust has in a
 "boundary_py::module::buffer" = "boundary_py_module_buffer"
 "boundary_py::module::dropped" = "boundary_py_module_dropped"
 "boundary_py::module::execute" = "boundary_py_module_execute"
+"boundary_py::module::release" = "boundary_py_module_release"
 "boundary_py::of_acked::f2_new" = "boundary_py_of_acked_f2_new"
 "boundary_py::of_acked::f3_packet" = "boundary_py_of_acked_f3_packet"
 "boundary_py::of_acked::f4_size" = "boundary_py_of_acked_f4_size"

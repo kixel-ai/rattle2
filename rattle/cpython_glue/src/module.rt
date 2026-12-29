@@ -89,14 +89,14 @@ pub fn errors(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     exception(python, module, &RUST_ERROR, "RustError", 1, mir2llvm_py_known(Known::Exception))
 }
 
-/// Makes a class unless an import before has, whose instances have `size` bytes of ours, or those of its `base`.
-pub fn class(python: Python<'_>, cell: &Cell, at: usize, base: Option<&Cell>, size: usize) -> Result<(), Raised> {
+/// Makes a class unless an import before has, whose instances have room for the extension's value.
+pub fn class(python: Python<'_>, cell: &Cell, at: usize, base: Option<&Cell>) -> Result<(), Raised> {
     if cell.is_empty() {
         let base = match base {
             None => None,
             Some(it) => Some(it.get(python)?),
         };
-        cell.publish(python, mir2llvm_py_class(python, at, base, size)?);
+        cell.publish(python, mir2llvm_py_class(python, at, base)?);
     }
     Ok(())
 }
@@ -109,9 +109,8 @@ pub fn add(
     name: &str,
     at: usize,
     base: Option<&Cell>,
-    size: usize,
 ) -> Result<(), Raised> {
-    class(python, cell, at, base, size)?;
+    class(python, cell, at, base)?;
     set(python, module, name, cell.get(python)?)
 }
 

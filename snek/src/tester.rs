@@ -82,7 +82,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     let (host, rustc) = cli::host(&environment, words.wants_armv7())?;
     let chosen = choose(&host, &words.targets)?;
     let repo = Repo::find()?;
-    let cpus = thread::available_parallelism()?.get();
+    let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
     let scratch = Scratch::new(&repo.root, cpus)?;
     scratch.join(&mut environment);
     let folder: PathBuf = scratch.folder.clone();
@@ -97,13 +97,13 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
         miri::version(&processes, &checkout.root, &chosen.targets)?,
     )?;
     // With more, they slow each other down, and all take a third more CPU time.
-    let translators = cpus.div_euclid(4).max(2);
+    let translators = cpus.div_euclid(4).max(1).min(cpus);
     let tester = Tester {
         checkout: &checkout,
         processes: &processes,
         scratch: &scratch,
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
-        lanes: cpus.div_euclid(8).max(2),
+        lanes: cpus.div_euclid(8).max(1).min(cpus),
     };
     if !chosen.skipped.is_empty() {
         let skipped = chosen

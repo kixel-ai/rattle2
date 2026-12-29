@@ -7,7 +7,7 @@ Make `snek ffi pack` work out-of-the-box as a self-contained pure-Rust command i
 1. Delete [`ffi/release/package.py`](/ffi/release/package.py) (854 lines) and the `python3 repo.root.join("ffi/release/package.py")` shell-out in [`snek/src/ffi/pack.rs:192-197`](/snek/src/ffi/pack.rs#L192-L197).
 2. Remove the remaining snek-repo-only assumptions in [`snek/src/ffi/pack.rs`](/snek/src/ffi/pack.rs): `llvm_shell` (`nix develop .#llvm`), `build_kotlin` (`nix develop .#kotlin`), `build_web` (`nix shell --inputs-from . nixpkgs#binaryen`), and `root_rattle_commit` (which fails when a repo's `snek.toml` omits `[rattle]`, even though `Repo::settings` defaults it).
 
-Non-goals: publishing packages to registries (owned by [`snek-ffi-publish.md`](/quest/m20/snek-ffi-publish.md)), changing the packed artifact formats or `snek-ffi.json` attestation schema beyond dropping React Native if [`remove-react-native.md`](/quest/m13/remove-react-native.md) lands first, or claiming Rattle proofs over packaging.
+Non-goals: publishing packages to registries (owned by [`snek-ffi-publish.md`](/quest/m20/snek-ffi-publish.md)), changing the packed artifact formats or `snek-ffi.json` attestation schema, or claiming Rattle proofs over packaging.
 
 ## Plan
 
@@ -30,7 +30,6 @@ Implementation steps:
      - Kotlin/Java JAR + Android AAR (`pom.xml` / manifest, replacing hardcoded `snek.ffi` with a configurable `--maven-group` / `[release.ffi.<name>].maven_group` defaulting to `ai.kixel` per the 2026-12-28 maintainer decision in [`snek-ffi-publish.md`](/quest/m20/snek-ffi-publish.md)).
      - Go cgo module (`go.mod`, headers, static libs).
      - Node npm package (`package.json`, `.node` binaries) and Web (`--lang web`, `snek js` npm package).
-     - Omit React Native if [`remove-react-native.md`](/quest/m13/remove-react-native.md) has already landed; otherwise keep parity until that quest deletes it.
    - Embed deterministic `snek-ffi.json` attestations (version, git commit, Rattle commit, MIR digests, targets, per-file SHA-256) and enforce all existing fail-closed checks (stale library, missing symbol, non-zero archive timestamps, missing license/repository, incompatible semver break).
 
 3. **Delete `ffi/release/package.py` and port its unit tests to Rust:**
@@ -47,4 +46,3 @@ Implementation steps:
 ## Related
 
 - [Add snek ffi publish over platform CLIs](/quest/m20/snek-ffi-publish.md) - directly unblocked for standalone external repositories
-- [Remove React Native target from snek ffi, snek c, and docs](/quest/m13/remove-react-native.md) - sibling cleanup simplifying the target list

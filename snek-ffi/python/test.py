@@ -299,6 +299,44 @@ def test_borrows():
     refuses(OUTLIVED, inside.bytes)
 
 
+def test_storage():
+    """Both public and opaque Copy records put a 16-byte-aligned u128 inside Value."""
+    wide = (1 << 127) + 17
+    assert boundary.Wide.from_fields(5, wide).get_number() == wide
+    assert waits.ticket(1 << 63).number() == 1 << 63
+    assert issubclass(boundary.Bytes, boundary.BytesRef)
+    with Raises(TypeError, "cannot subclass"):
+
+        class Evil(boundary.BytesRef):
+            pass
+
+
+def test_exports():
+    """Only independent readers may re-export, and saving mv.obj can't keep a loan open."""
+    data = bytes_of(b"bytes")
+    first = data.read()
+    exporter = first.obj
+    other = memoryview(exporter)
+    first.release()
+    refuses(HELD, data.as_mut)
+    assert bytes(other) == b"bytes"
+    other.release()
+    with Raises(BufferError, "released"):
+        memoryview(exporter)
+
+    place = data.as_mut()
+    writer = place.write()
+    exporter = writer.obj
+    with Raises(BufferError, "writable"):
+        memoryview(exporter)
+    writer.release()
+    with place.write() as again:
+        again[0] = 1
+    with Raises(BufferError, "released"):
+        memoryview(exporter)
+    assert len(place) == 5
+
+
 def test_reads():
     """Python reads and writes numbers where they lie, and nothing changes or moves what it reads."""
     data = bytes_of(b"bytes")
@@ -345,9 +383,10 @@ def test_views():
     lent = data.read()
     view = boundary.Bytes.view(lent[1:])
     assert view.copy() == b"ytes"
-    # That holds the bytes as long as the memoryview would have.
-    del lent
+    # The retained slice has an independent export.
+    lent.release()
     refuses("memoryview", data.as_mut)
+    assert view.copy() == b"ytes"
     del view
     place = data.as_mut()
     writes, theirs = place.write(), bytes_of(b"theirs", slab).read()

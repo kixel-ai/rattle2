@@ -2,6 +2,7 @@
 //! CPython's stable ABI, which `cpython_raw` declares. `cpython` is apart, for a program that defines models of less than all of it.
 
 #![targets("x86_64-linux")]
+#![never_panics]
 
 pub mod arguments;
 pub mod error;

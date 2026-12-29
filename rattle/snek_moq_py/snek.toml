@@ -73,6 +73,7 @@ docs = "The extension of snek_moq, whose functions its package has."
 execute = "snek_moq_py::module::execute"
 end = "snek_moq_py::module::dropped"
 buffer = "snek_moq_py::module::buffer"
+release = "snek_moq_py::module::release"
 
 [[c.python.exceptions]]
 name = "snek_moq.BorrowError"
@@ -5736,6 +5737,7 @@ docs = "unit_type($self, /, header)\n--\n\nThe type in a unit's first byte.\n\nM
 "snek_moq_py::module::buffer" = "snek_moq_py_module_buffer"
 "snek_moq_py::module::dropped" = "snek_moq_py_module_dropped"
 "snek_moq_py::module::execute" = "snek_moq_py_module_execute"
+"snek_moq_py::module::release" = "snek_moq_py_module_release"
 "snek_moq_py::of_auth_claims::f424_authorize" = "snek_moq_py_of_auth_claims_f424_authorize"
 "snek_moq_py::of_auth_claims::f425_validate" = "snek_moq_py_of_auth_claims_f425_validate"
 "snek_moq_py::of_auth_claims::f426_debug" = "snek_moq_py_of_auth_claims_f426_debug"

@@ -357,6 +357,11 @@ impl<'a> Session<'a> {
         self.policy
     }
 
+    /// The weighted budget chosen when this session was created.
+    pub fn budget(&self) -> usize {
+        self.budget
+    }
+
     /// The plan.
     pub fn plan(&self) -> &'a Plan {
         self.plan

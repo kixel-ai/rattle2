@@ -27,10 +27,12 @@ mod external;
 #[cfg(feature = "ffi")]
 mod ffi;
 mod glue;
+mod heavy;
 #[cfg(feature = "llvm")]
 mod hosted_llvm;
 mod http;
 mod image;
+mod jobs;
 #[cfg(feature = "llvm")]
 mod js;
 mod lines;
@@ -138,6 +140,9 @@ struct Cli {
 /// What the cache keeps between periodic collections.
 #[derive(Args)]
 struct Keep {
+    /// Bound concurrent proof and translation work. The environment form is SNEK_JOBS.
+    #[arg(long, global = true, value_name = "N", env = "SNEK_JOBS")]
+    jobs: Option<NonZero<usize>>,
     /// Delete what no run used for this many days from the cache
     #[arg(
         long,
@@ -437,6 +442,7 @@ struct Host {
     /// What decides instead of this, if it is there.
     runner: Option<Program>,
     toolchain: Toolchain,
+    budget: usize,
     logic: Logic,
     tools: Tools,
     #[cfg(feature = "llvm")]
@@ -518,7 +524,13 @@ impl Host {
         let need_image_tools = manifest
             .crates()
             .any(|folder| manifest.foreign(folder).is_some());
-        let sandbox = Sandbox::new_with_images(&caches, &pins, need_image_tools)?;
+        let budget = jobs::proof_budget(drive::HEAVY, drive::BUDGET)?;
+        let sandbox = Sandbox::new_with_images(
+            &caches,
+            &pins,
+            need_image_tools,
+            jobs::interpreter_cores(budget)?,
+        )?;
         let runner = Program::open(&repo, &store, &sandbox, &pins, policy == Policy::OnlyLook)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
         let compiler = match (&runner, policy) {
@@ -554,10 +566,15 @@ impl Host {
             sandbox,
             runner,
             toolchain,
+            budget,
             #[cfg(feature = "llvm")]
             hosted,
             hosted_requested,
         })
+    }
+
+    fn budget(&self) -> usize {
+        self.budget
     }
 
     fn crates(&self) -> Crates<'_> {
@@ -1101,7 +1118,7 @@ impl Host {
         let older = take_outputs(&plan, &out)?;
 
         let toolchain = self.toolchain.clone();
-        let session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
+        let session = Session::weighted(&plan, toolchain, policy, self.budget(), drive::weight);
         let action = Action::of(mode);
         let record = |aim: &Aim| {
             let target = ledger::target_of(&aim.claim);
@@ -1864,6 +1881,7 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
+    jobs::configure(cli.keep.jobs)?;
     let limits = cli.keep.limits();
     match cli.command {
         Task::Check { chosen, only, raw } => cmd::check::run(chosen, only, raw, limits),

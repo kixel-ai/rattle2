@@ -64,7 +64,7 @@ fn mir2llvm_py_is_main(_python: Python<'_>) -> bool {
 }
 
 #[unsafe(defines(cpython_raw::mir2llvm_py_class))]
-fn mir2llvm_py_class(_python: Python<'_>, _at: usize, _base: Option<&Object>, _size: usize) -> Result<Owned, Raised> {
+fn mir2llvm_py_class(_python: Python<'_>, _at: usize, _base: Option<&Object>) -> Result<Owned, Raised> {
     unsafe { Ok(model::object(None)) }
 }
 
@@ -339,7 +339,6 @@ fn store(
     _python: Python<'_>,
     _class: &Object,
     _value: &mut std::slot::Slot<boundary_pyraw::Value>,
-    _size: usize,
 ) -> Result<Owned, Raised> {
     unsafe { Err(model::raise()) }
 }

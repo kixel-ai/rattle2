@@ -64,6 +64,7 @@ name = "cpython_cases"
 execute = "cpython_cases::execute"
 end = "cpython_cases::numbers::dropped"
 buffer = "cpython_cases::numbers::buffer"
+release = "cpython_cases::numbers::release"
 
 [[c.python.exceptions]]
 name = "cpython_cases.BorrowError"
@@ -90,6 +91,7 @@ methods = [
 [[c.python.classes]]
 name = "cpython_cases.Numbers"
 methods = [
+  { name = "retired", passes = "alone", path = "cpython_cases::numbers::retired", is_static = true },
   { name = "new", passes = "alone", path = "cpython_cases::numbers::new", docs = "new()\n--\n\n", is_static = true },
   { name = "push", passes = "fast", path = "cpython_cases::numbers::push", docs = "push($self, /, number)\n--\n\n" },
   { name = "free", passes = "alone", path = "cpython_cases::numbers::free", docs = "free($self, /)\n--\n\n" },
@@ -108,8 +110,10 @@ methods = [
 "cpython_cases::numbers::memory" = "cases_memory"
 "cpython_cases::numbers::new" = "cases_new"
 "cpython_cases::numbers::push" = "cases_push"
+"cpython_cases::numbers::release" = "cases_release"
 "cpython_cases::numbers::repr" = "cases_repr"
 "cpython_cases::numbers::rest" = "cases_rest"
+"cpython_cases::numbers::retired" = "cases_retired"
 "cpython_cases::numbers::view" = "cases_view"
 
 [c.imports]

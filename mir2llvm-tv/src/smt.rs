@@ -713,13 +713,30 @@ const BATCH: usize = 200;
 /// How many pairs of solvers run at once.
 const PAIRS: usize = 4;
 
+fn pairs() -> usize {
+    let value = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .and_then(|it| it.parse::<usize>().ok())
+            .filter(|it| *it > 0)
+    };
+    if let Some(jobs) = value("SNEK_JOBS") {
+        return jobs.div_ceil(2).max(1);
+    }
+    ["QUEST_WORKERS", "CARGO_BUILD_JOBS"]
+        .into_iter()
+        .filter_map(value)
+        .map(|it| (it / 2).max(1))
+        .fold(PAIRS, usize::min)
+}
+
 /// Answers all of them, each within this time.
 pub fn solve(questions: &[Question], seconds: u64) -> Result<Vec<Answer>, String> {
     let batches: Vec<&[Question]> = questions.chunks(BATCH).collect();
     let next = AtomicUsize::new(0);
     let done = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..PAIRS.min(batches.len()) {
+        for _ in 0..pairs().min(batches.len()) {
             scope.spawn(|| {
                 while let Some(batch) = batches.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let index = batches.iter().position(|it| std::ptr::eq(*it, *batch));

@@ -117,11 +117,10 @@ impl Job {
             if let Some(parent) = std::path::Path::new(&place).parent() {
                 fs::create_dir_all(parent).map_err(|it| format!("can't make staged input: {it}"))?;
             }
-            let bytes = fs::read(shared.place(digest)).map_err(|it| format!("can't read input: {it}"))?;
             if fs::symlink_metadata(&place).is_ok() {
                 return Err(format!("staged input is duplicated: {path}"));
             }
-            File::create(place).and_then(|mut it| it.write_all(&bytes)).map_err(|it| format!("can't stage input: {it}"))?;
+            link(&shared.place(digest), &place)?;
         }
         link(stdlib, &format!("{root}/stdlib"))?;
         if has_checkout {

@@ -4,7 +4,7 @@
 
 Measure per-directory worktree disk usage and `mbx` artifact materialization across `.tmp/targets/*` and `.tmp/targets/crates/*`, then consolidate compatible [`quest.toml`](/quest.toml) Cargo tasks onto a bounded 3–4 lane `flock` target pool (or 2–3 grouped persistent buckets if measurements show equivalent wall time) and prune redundant `.tmp/targets/crates/*` isolation, while fixing leaked default `target/` at [`quest.toml:203,220`](/quest.toml#L203) and keeping `just ci` p95 wall time free of `target/.cargo-lock` serialization convoys.
 
-Non-goals: changing [`Cargo.toml`](/Cargo.toml) per-package `opt-level` overrides without separate benchmark justification, removing [`nix/shells/llvm.nix`](/nix/shells/llvm.nix) or [`nix/shells/tv.nix`](/nix/shells/tv.nix), weakening `snek test` sanitizer or cross-target coverage, or removing React Native / `rust2` (handled by [`remove-react-native.md`](/quest/m13/remove-react-native.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md)).
+Non-goals: changing [`Cargo.toml`](/Cargo.toml) per-package `opt-level` overrides without separate benchmark justification, removing [`nix/shells/llvm.nix`](/nix/shells/llvm.nix) or [`nix/shells/tv.nix`](/nix/shells/tv.nix), weakening `snek test` sanitizer or cross-target coverage, or removing `rust2` (tracked in [`delete-rust2.md`](/quest/m14/delete-rust2.md)).
 
 ## Plan
 
@@ -48,6 +48,4 @@ Decided 2026-12-28 (maintainer, `/quest-import` [#647](https://github.com/kixel-
 ## Related
 
 - [Narrow quest.toml FFI blast radius, remove double packing, and parallelize serial FFI scripts](/quest/m9/narrow-gate-blast-radius-and-ffi-parallelism.md) - reuses `.tmp/targets/setup` (not a new `setup-ffi` dir) for feature-scoped `[setup.snek-ffi]`
-- [Add SNEK_JOBS / QUEST_WORKERS caps, flock heavy-step pool, and hard-link staging](/quest/m9/snek-concurrency-governor-and-hardlink-staging.md) - companion multi-agent concurrency governor in `snek` and `quest.toml`
-- [Remove React Native target from snek ffi, snek c, and docs](/quest/m13/remove-react-native.md) - concurrent PR editing `quest.toml`
 - [Remove rust2, and say what it still holds](/quest/m14/delete-rust2.md) - concurrent PR simplifying `quest.toml` `[tests.ffi]`

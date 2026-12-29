@@ -6,7 +6,7 @@
 //! in place, begins a use of all that it borrows, and reserves all that it takes. If one of these is refused it gives back the ones
 //! before it, throws, and does nothing else. No body has `unsafe`.
 //!
-//! What crosses how is in [`native`](crate::native), which React Native's module has too.
+//! What crosses how is in [`native`](crate::native).
 
 use super::functions::{Around, ends};
 use super::retained::Retained;

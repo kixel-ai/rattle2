@@ -111,8 +111,8 @@ pub fn f20_get_items(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match own_Exporter(python, this, "Exporter.free() argument 'self'")?.take() {
-        Ok(it) => cpython_glue::lent::end(python, it.finish()),
+    match own_Exporter(python, this, "Exporter.free() argument 'self'")?.dispose() {
+        Ok(lender) => cpython_glue::lent::end(python, lender),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Exporter.free", status)),
     }

@@ -46,6 +46,12 @@ impl<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Kept<U, R> {
         }
     }
 
+    /// Discard the retained value without starting a fresh use of a possibly retired lender.
+    pub fn dispose(&self) -> Result<Option<Owned>, Status> {
+        self.own.dispose()?;
+        Ok(release(self))
+    }
+
     pub fn end(self, python: Python<'_>) {
         let Kept { own, owner } = self;
         drop(own);

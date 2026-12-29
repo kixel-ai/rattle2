@@ -31,7 +31,7 @@ impl Look {
             toolchain.sandbox.as_bytes(),
             toolchain.stdlib.as_bytes(),
             toolchain.checkout.as_bytes(),
-            &request.0,
+            &request.without_budget(),
         ]);
         let root = runner.crates.repo.root.as_os_str().as_encoded_bytes();
         let path = runner
@@ -79,7 +79,7 @@ impl Look {
             session.plan(),
             toolchain.clone(),
             Policy::OnlyLook,
-            drive::JOBS,
+            session.budget(),
         );
         None
     }

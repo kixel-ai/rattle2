@@ -29,18 +29,15 @@ const ENTRIES: [&str; 2] = [
 
 /// What calls an addon, and has the functions of Node-API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Host<'t> {
+pub enum Host {
     /// A process that loads it.
     Process,
-    /// The program that it is linked into. So that it can have several, each name of Node-API's starts with this one and `_`.
-    Program(&'t str),
 }
 
-impl Host<'_> {
+impl Host {
     fn name(self, name: &str) -> String {
         match self {
             Host::Process => name.into(),
-            Host::Program(it) => format!("{it}_{name}"),
         }
     }
 

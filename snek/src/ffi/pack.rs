@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(test)]
 mod test;
 
-const LANGUAGES: [Language; 8] = [
+const LANGUAGES: [Language; 7] = [
     Language::Python,
     Language::Swift,
     Language::Kotlin,
@@ -33,13 +33,12 @@ const LANGUAGES: [Language; 8] = [
     Language::Cpp,
     Language::Go,
     Language::Node,
-    Language::ReactNative,
 ];
 
 /// What to pack, and from where.
 pub(super) struct Request<'a> {
     pub program: &'a str,
-    /// All eight native ones if there is none.
+    /// All seven native ones if there is none.
     pub languages: Vec<Language>,
     pub out: Option<PathBuf>,
     /// Only for these. The attestation of each package names those that it has.
@@ -355,7 +354,7 @@ fn mir_inputs(
             Language::C | Language::Cpp | Language::Go | Language::Swift => "c",
             Language::Python => "py",
             Language::Kotlin => "kt",
-            Language::Node | Language::ReactNative => "node",
+            Language::Node => "node",
             Language::Web => continue,
         };
         let name = format!("{}_{}", library.name, suffix);
@@ -426,7 +425,6 @@ fn language_name(language: Language) -> &'static str {
         Language::Python => "python",
         Language::Kotlin => "kotlin",
         Language::Node => "node",
-        Language::ReactNative => "react-native",
         Language::Web => "web",
     }
 }
@@ -507,17 +505,6 @@ fn kinds(language: Language) -> &'static [Kind] {
                 "linux-arm64",
                 "mac-x64",
                 "mac-arm64",
-                "android-x64",
-                "android-arm64",
-            ],
-        }],
-        Language::ReactNative => &[Kind {
-            folder: "react-native",
-            suffix: "node",
-            flags: &["--react-native"],
-            targets: &[
-                "ios-arm64",
-                "ios-simulator-arm64",
                 "android-x64",
                 "android-arm64",
             ],
@@ -622,7 +609,7 @@ fn build_native(
     }
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism()?.get().min(jobs.len());
+    let workers = crate::jobs::bounded(jobs.len())?.min(jobs.len().max(1));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {

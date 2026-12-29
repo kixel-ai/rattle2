@@ -1,1 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cpython_values.crate.needs use arguments-finished-map-requires-unreachable!abort-allowed-goal
+from Rattle.cpython_raw.contracts use Object-read-Hidden, Raised-read-Hidden
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
+from RattleGenerated.Prelude use length, ◌∷◌
+from native.List use lengths
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub arguments-finished-map-requires-unreachable!abort-allowed {𝓁} : ⦃o : Object-read-Hidden {𝓁}⦄ → ⦃r : Raised-read-Hidden {𝓁}⦄ → arguments-finished-map-requires-unreachable!abort-allowed-goal {𝓁}
+arguments-finished-map-requires-unreachable!abort-allowed g known before after item _ _ split _ =
+  grind (known.loop-n.invariant (length before), lengths, at_back before (item ∷ after) (length before) 0 (omega))

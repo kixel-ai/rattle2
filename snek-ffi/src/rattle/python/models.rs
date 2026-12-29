@@ -38,7 +38,6 @@ fn store(
     _python: Python<'_>,
     _class: &Object,
     _value: &mut std::slot::Slot<{raw}::Value>,
-    _size: usize,
 ) -> Result<Owned, Raised> {{
     unsafe {{ Err(model::raise()) }}
 }}

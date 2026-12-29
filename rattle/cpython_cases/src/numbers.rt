@@ -6,6 +6,7 @@ use cpython_values::arguments::arguments;
 use cpython_values::error::{str, unexpected};
 use cpython_values::number::{give_bool, give_u32, give_unit, known, take_u32};
 use cpython_cases_raw::{Value, store, value};
+use cpython_glue::kept::{Kept, parts};
 use cpython_glue::refused;
 use cpython_glue::view::{Exporter, Items, view_u32};
 use cpython_glue::Cell;
@@ -25,8 +26,10 @@ pub static EXPORTER: Cell = Cell::new();
 fn end(python: Python<'_>, it: Value) {
     match it {
         Value::Numbers(handle) => ffi_free::free(handle),
+        Value::Retired(it) => it.end(python),
         Value::NumbersRef(_lent, lender) => Py_DecRef(python, lender),
         Value::Exporter(it) => it.end(python),
+        Value::Pinned(it) => it.end(python),
     }
 }
 
@@ -48,7 +51,7 @@ fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
     };
     let [mut slot] = std::slot::empty_array();
     slot.put(it);
-    match store(python, class, &mut slot, size_of::<Value>()) {
+    match store(python, class, &mut slot) {
         Ok(object) => Ok(object),
         Err(raised) => {
             end(python, slot.take());
@@ -132,6 +135,21 @@ pub fn new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     made(python, &NUMBERS, Value::Numbers(call::handle(Vec::new())))
 }
 
+/// Python normally keeps the lender alive and refuses its free() during the loan.
+/// Retire a native lender first to exercise disposal after that transition.
+pub fn retired(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let handle = call::handle(vec![7u32]);
+    let result = match call::lend_whole(&handle, |it| it.as_slice()) {
+        Ok(lent) => parts(lent, Some(())),
+        Err(status) => Err(status),
+    };
+    ffi_free::free(handle);
+    match result {
+        Ok(parts) => made(python, &NUMBERS, Value::Retired(Kept::new(parts, None))),
+        Err(status) => Err(refused(python, "Numbers.retired", status)),
+    }
+}
+
 pub fn push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     let [a0] = arguments(python, "Numbers.push", &["number"], given, names)?;
     let number = take_u32(python, a0, "Numbers.push() argument 'number'")?;
@@ -198,15 +216,26 @@ pub fn memory(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
-    let is_frozen = |it: &Object| match value(it) {
-        Some(Value::Exporter(it)) => it.is_frozen(),
-        _ => false,
+    let pin = |object: &Object| {
+        let Some(Value::Exporter(it)) = value(object) else { return Ok(None) };
+        match it.pin(python, object)? {
+            None => Ok(None),
+            Some(held) => made(python, &EXPORTER, Value::Pinned(held)).map(Some),
+        }
     };
-    let (items, lender) = view_u32(python, object, "view() argument", is_frozen)?;
+    let (items, lender) = view_u32(python, object, "view() argument", pin)?;
     made(python, &NUMBERS_REF, Value::NumbersRef(Mutex::new(Borrow::View(Some(items))), lender))
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    if let Some(Value::Retired(it)) = value(this) {
+        match it.dispose() {
+            Ok(owner) => cpython_glue::lent::end(python, owner),
+            Err(Status::Moved) => {}
+            Err(status) => return Err(refused(python, "Numbers.free", status)),
+        }
+        return give_unit(python, ());
+    }
     match call::take(own(python, this, "Numbers.free() argument 'self'")?) {
         Ok(it) => {
             let _ = it.into_value();
@@ -262,5 +291,11 @@ pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -
     match value(this) {
         Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+pub fn release(python: Python<'_>, this: &Object) {
+    if let Some(Value::Exporter(it)) = value(this) {
+        it.release(python);
     }
 }

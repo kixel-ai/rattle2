@@ -60,8 +60,8 @@ pub fn f93_rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
-    match own_Reader(python, this, "Reader.free() argument 'self'")?.take() {
-        Ok(it) => cpython_glue::lent::end(python, it.finish()),
+    match own_Reader(python, this, "Reader.free() argument 'self'")?.dispose() {
+        Ok(lender) => cpython_glue::lent::end(python, lender),
         Err(Status::Moved) => {}
         Err(status) => return Err(refused(python, "Reader.free", status)),
     }

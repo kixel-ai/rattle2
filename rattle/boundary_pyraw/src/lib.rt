@@ -30,6 +30,7 @@ pub enum Slip_rest {
 /// The variant says which class it is of.
 pub enum Value {
     Exporter_(Exporter),
+    Pinned_(cpython_glue::view::Pinned),
     Column(boundary::Column),
     Acked(boundary::crossing::Acked),
     Address(boundary::owned::Address),
@@ -93,6 +94,6 @@ unsafe extern "Rattle" {
 
     /// A new instance of a class of ours. It takes the value unless there is no memory for one.
     #[never_panics]
-    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>) -> Result<Owned, Raised>
         ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
 }

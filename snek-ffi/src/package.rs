@@ -28,7 +28,7 @@ pub enum Caller {
     C,
     /// Python, whose extension calls the crate with no C function between.
     Python,
-    /// Node and React Native, whose addon does too.
+    /// Node, Bun and Deno, whose addon does too.
     JavaScript,
     /// Kotlin and Java through the JVM native interface.
     Kotlin,

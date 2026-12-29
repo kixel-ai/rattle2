@@ -260,7 +260,7 @@ function native(raw) {
 	free(label);
 }
 
-// What nobody disposes of goes with a collection, in any order. LeakSanitizer looks for what is left, where host.cpp runs this.
+// What nobody disposes of goes with a collection, in any order.
 function leaves(kept, collect) {
 	const { Page, Reader, Label, label, Vec, page, next } = api(kept);
 	for (let i = 0; i < 3; i++) {

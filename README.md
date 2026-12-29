@@ -2,7 +2,7 @@
 
 Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MIR to other platforms and languages, through Rust.
 
-Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](docs/mir2rs.md) translates it to `unsafe` Rust with safe wrappers, [`mir2llvm`](docs/mir2llvm.md) compiles it straight to native libraries and WebAssembly (`snek js`), and [`snek ffi`](docs/snek-ffi.md#other-languages-without-rust2) generates bindings for C, C++, Go, Swift, Python, Kotlin, Node, and React Native without `rustc`. Unsupported MIR is refused by name.
+Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](docs/mir2rs.md) translates it to `unsafe` Rust with safe wrappers, [`mir2llvm`](docs/mir2llvm.md) compiles it straight to native libraries and WebAssembly (`snek js`), and [`snek ffi`](docs/snek-ffi.md#other-languages-without-rust2) generates bindings for C, C++, Go, Swift, Python, Kotlin, and Node without `rustc`. Unsupported MIR is refused by name.
 
 [`boundary`'s `hash`](rattle/boundary/src/owned.rt) is Rattle, and so is what CPython calls to get to it, with [no Rust between](docs/snek-ffi.md#python):
 
@@ -36,7 +36,7 @@ Trusted proof steps run the pinned compiler in fresh relative staging directorie
 - **Proving & CLI:** [Proving a crate](docs/proving.md) (`snek` commands, caching, `snek.toml`, ARM64 bundle, external crates, `snek release`)
 - **Writing Rattle:** [Writing native Rattle](rattle/GUIDE.md) (primitives, memory, locks, performance patterns, pitfalls)
 - **Backends:** [mir2rs](docs/mir2rs.md) (Rust), [mir2llvm](docs/mir2llvm.md) (native LLVM, `mir2llvm-tv`, debug info, `snek js` wasm32), [SIMD kernels](docs/simd.md)
-- **Foreign bindings:** [Other languages without rust2](docs/snek-ffi.md) (C, C++, Go, Swift, Python, Kotlin, Node, React Native, packaging) and [legacy rust2 baseline](docs/rust2.md)
+- **Foreign bindings:** [Other languages without rust2](docs/snek-ffi.md) (C, C++, Go, Swift, Python, Kotlin, Node, packaging) and [legacy rust2 baseline](docs/rust2.md)
 - **Verification & commands:** [What is tested](docs/testing.md), [Proven catalog](docs/catalog.md), [Developing snek](docs/development.md)
 
 ## Pages

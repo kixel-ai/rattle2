@@ -141,7 +141,7 @@ impl<'a> Glue<'a> {
         let base = base.map_or("None".into(), |it| format!("Some(&classes::{it})"));
         let _ = writeln!(
             self.makes,
-            "    add(python, module, &classes::{name}, \"{name}\", {at}, {base}, size)?;"
+            "    add(python, module, &classes::{name}, \"{name}\", {at}, {base})?;"
         );
     }
 
@@ -1101,7 +1101,7 @@ impl<'a> Glue<'a> {
             "free" if object.lifetimes > 0 => one(
                 how,
                 format!(
-                    "    match own_{class}(python, this, {})?.take() {{\n        Ok(it) => cpython_glue::lent::end(python, it.finish()),\n        Err(Status::Moved) => {{}}\n        \
+                    "    match own_{class}(python, this, {})?.dispose() {{\n        Ok(lender) => cpython_glue::lent::end(python, lender),\n        Err(Status::Moved) => {{}}\n        \
                      Err(status) => return Err(refused(python, \"{class}.free\", status)),\n    }}\n    give_unit(python, ())\n",
                     at("free", "self")
                 ),
@@ -1164,7 +1164,7 @@ impl<'a> Glue<'a> {
                         let name = Self::number(it).ok_or("it is no list of numbers")?;
                         (
                             format!(
-                                "cpython_glue::view::view_{name}(python, object, \"view() argument\", is_frozen)"
+                                "cpython_glue::view::view_{name}(python, object, \"view() argument\", |it| pin(python, it))"
                             ),
                             "Borrow::View(Some(lent))",
                         )
@@ -1229,8 +1229,9 @@ impl<'a> Glue<'a> {
         extension.execute = Some(format!("{name}::module::execute"));
         extension.end = Some(format!("{name}::module::dropped"));
         extension.buffer = Some(format!("{name}::module::buffer"));
+        extension.release = Some(format!("{name}::module::release"));
         self.exports
-            .extend(["execute", "dropped", "buffer"].map(|it| format!("module::{it}")));
+            .extend(["execute", "dropped", "buffer", "release"].map(|it| format!("module::{it}")));
         let crates = self.api().crates.join(", ");
         let (values, rests): (Vec<&str>, Vec<&str>) = {
             let parts: Vec<&str> = self.values.split('@').collect();
@@ -1259,6 +1260,7 @@ use std::slot::Slot;
 {}/// The variant says which class it is of.
 pub enum Value {{
     {EXPORTER}(Exporter),
+    Pinned_(cpython_glue::view::Pinned),
 {}}}
 
 unsafe extern "Rattle" {{
@@ -1279,6 +1281,7 @@ unsafe extern "Rattle" {{
 pub fn end(python: Python<'_>, it: Value) {{
     match it {{
         Value::{EXPORTER}(it) => it.end(python),
+        Value::Pinned_(it) => it.end(python),
 {}    }}
 }}
 
@@ -1293,7 +1296,7 @@ pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised
     }};
     let [mut slot] = std::slot::empty_array();
     slot.put(it);
-    match store(python, class, &mut slot, size_of::<Value>()) {{
+    match store(python, class, &mut slot) {{
         Ok(object) => Ok(object),
         Err(raised) => {{
             end(python, slot.take());
@@ -1309,11 +1312,12 @@ pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {{
     }}
 }}
 
-/// Whether this shows memory of ours to which nobody can write through it.
-pub fn is_frozen(object: &Object) -> bool {{
-    match value(object) {{
-        Some(Value::{EXPORTER}(it)) => it.is_frozen(),
-        _ => false,
+/// Hold one read export privately for as long as any retained slice needs it.
+pub fn pin(python: Python<'_>, object: &Object) -> Result<Option<Owned>, Raised> {{
+    let Some(Value::{EXPORTER}(it)) = value(object) else {{ return Ok(None) }};
+    match it.pin(python, object)? {{
+        None => Ok(None),
+        Some(held) => made(python, &classes::{EXPORTER}, Value::Pinned_(held)).map(Some),
     }}
 }}
 
@@ -1353,10 +1357,15 @@ pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -
     }}
 }}
 
+pub fn release(python: Python<'_>, this: &Object) {{
+    if let Some(Value::{EXPORTER}(it)) = value(this) {{
+        it.release(python);
+    }}
+}}
+
 fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {{
     errors(python, module)?;
-    let size = size_of::<Value>();
-    class(python, &classes::{EXPORTER}, 0, None, size)?;
+    class(python, &classes::{EXPORTER}, 0, None)?;
 {}    Ok(())
 }}
 
@@ -1401,8 +1410,12 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
             let _ = writeln!(manifest, "\"{path}\" = \"{symbol}\"");
         }
         let mut main = format!(
-            "{HEAD}\n//! The CPython extension of {crates}, which Rattle proves with them. `snek c {name} --python abi3` makes the library.\n\n#![targets(\"x86_64-linux\")]\n\n"
+            "{HEAD}\n//! The CPython extension of {crates}, which Rattle proves with them. `snek c {name} --python abi3` makes the library.\n\n#![targets(\"x86_64-linux\")]\n"
         );
+        if self.writer.never_panics {
+            main += "#![never_panics]\n";
+        }
+        main.push('\n');
         self.writer.modules.values_mut().for_each(|it| {
             *it = format!("{HEAD}\n{USES}\n{it}");
         });
@@ -1446,7 +1459,7 @@ const VALUE: &str = "    /// What an instance has, for as long as something has 
 
 const STORE: &str = "    /// A new instance of a class of ours. It takes the value unless there is no memory for one.
     #[never_panics]
-    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>) -> Result<Owned, Raised>
         ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };";
 
 /// The `[c.python]` of an extension.
@@ -1460,6 +1473,7 @@ fn tables(it: &Extension) -> String {
         ("execute", &it.execute),
         ("end", &it.end),
         ("buffer", &it.buffer),
+        ("release", &it.release),
     ] {
         if let Some(value) = value {
             let _ = writeln!(out, "{key} = {}", text(value));

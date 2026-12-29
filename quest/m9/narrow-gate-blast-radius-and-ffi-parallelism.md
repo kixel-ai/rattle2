@@ -8,7 +8,7 @@ Cut unnecessary gate re-runs and FFI wall-clock/CPU time so concurrent PRs touch
 2. Stop [`ffi/release/consume.sh`](/ffi/release/consume.sh) from calling [`ffi/release/reproduce.sh`](/ffi/release/reproduce.sh) (which clones the repo twice and builds every target twice) when `[tests.ffi-release-reproduce]` already tests two-checkout reproducibility on `slab`.
 3. Parallelize the remaining serial build/test loops in [`snek-ffi/kotlin/test.sh`](/snek-ffi/kotlin/test.sh), [`snek-ffi/javascript/test.sh`](/snek-ffi/javascript/test.sh), and [`snek-ffi/swift/test.sh`](/snek-ffi/swift/test.sh).
 
-Non-goals: dropping any FFI language coverage, weakening `quest.toml` path-soundness checks, or removing React Native / `rust2` (handled by [`remove-react-native.md`](/quest/m13/remove-react-native.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md)).
+Non-goals: dropping any FFI language coverage, weakening `quest.toml` path-soundness checks, or removing `rust2` (tracked in [`delete-rust2.md`](/quest/m14/delete-rust2.md)).
 
 ## Plan
 
@@ -21,11 +21,11 @@ Non-goals: dropping any FFI language coverage, weakening `quest.toml` path-sound
    - Add a feature-scoped setup target (e.g., `[setup.snek-ffi]`) so the pure-LLVM FFI gate tests (`snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `snek-ffi-kotlin`, `snek-ffi-javascript`, `ffi-release-reproduce`, `ffi-release-consume`) no longer list `mir2rs/**` or `mir2rs-rt/**` in their `paths` and skip re-running on `mir2rs`-only PRs. **Do not add a new 12th `.tmp/targets/setup-ffi` target dir and never overwrite `.tmp/targets/setup/debug/snek`:** add a distinct `[[bin]]` entry in [`snek/Cargo.toml`](/snek/Cargo.toml) (e.g., `[[bin]] name = "snek-ffi-bin" path = "src/main.rs"`) and build `cargo build -q --target-dir .tmp/targets/setup -p snek --no-default-features --features ffi,llvm --bin snek-ffi-bin -p snek-ffi --example replay --example bind` into the shared `.tmp/targets/setup` directory (or the shared setup target dir / lane pool in [`consolidate-gate-target-dirs.md`](/quest/m9/consolidate-gate-target-dirs.md)). That shares `.tmp/targets/setup/debug/deps/` while writing a distinct `.tmp/targets/setup/debug/snek-ffi-bin` executable so `[setup.snek]`'s full-featured `.tmp/targets/setup/debug/snek` binary is never clobbered. Keep any `snek` path-coverage unit tests passing.
 
 2. **Pack once in `ffi/release/consume.sh`:**
-   - In [`ffi/release/consume.sh:30-46`](/ffi/release/consume.sh#L30-L46), replace the two `ffi/release/reproduce.sh` calls with direct single-checkout `rattle/snek.sh ffi pack` calls (using a temporary clean clone only when the working tree is dirty, as `snek ffi pack` requires a clean checkout at [`snek/src/ffi/pack.rs:58-63`](/snek/src/ffi/pack.rs#L58-L63)). This eliminates a redundant second git clone and second full compile of every target for `moq_wire`, while `[tests.ffi-release-reproduce]` continues verifying byte-for-byte reproducibility across two checkouts of differing path lengths on `slab`.
+   - In [`ffi/release/consume.sh:30-46`](/ffi/release/consume.sh#L30-L46), replace the `ffi/release/reproduce.sh` call with direct single-checkout `rattle/snek.sh ffi pack` calls (using a temporary clean clone only when the working tree is dirty, as `snek ffi pack` requires a clean checkout at [`snek/src/ffi/pack.rs:58-63`](/snek/src/ffi/pack.rs#L58-L63)). This eliminates a redundant second git clone and second full compile of every target for `moq_wire`, while `[tests.ffi-release-reproduce]` continues verifying byte-for-byte reproducibility across two checkouts of differing path lengths on `slab`.
 
 3. **Parallelize serial loops in Kotlin, JavaScript, and Swift FFI scripts:**
    - [`snek-ffi/kotlin/test.sh:20-58`](/snek-ffi/kotlin/test.sh#L20-L58), [`69-71`](/snek-ffi/kotlin/test.sh#L69-L71): run per-crate `snek ffi` + `snek c` + `replay` generation jobs in parallel (collecting per-crate logs and failing whole on any error), then compile once with `kotlinc`, and run the independent `java -Xcheck:jni` test classes in parallel.
-   - [`snek-ffi/javascript/test.sh:74-80`](/snek-ffi/javascript/test.sh#L74-L80): flatten `native()` so `node`, `asan` (and `react-native` if still present) builds run in parallel across all crates in `together` rather than serially per crate.
+   - [`snek-ffi/javascript/test.sh:65-71`](/snek-ffi/javascript/test.sh#L65-L71): flatten `native()` so the `node` and `asan` builds run in parallel across all crates in `together`.
    - [`snek-ffi/swift/test.sh:9-17`](/snek-ffi/swift/test.sh#L9-L17): run per-crate `snek ffi`, replay generation, and `snek c` builds in parallel before invoking `snek-ffi/swift/run.sh`.
 
 4. **Verification (proven vs tested):**
@@ -35,6 +35,5 @@ Non-goals: dropping any FFI language coverage, weakening `quest.toml` path-sound
 ## Related
 
 - [Measure and consolidate quest.toml and snek test Cargo target directories](/quest/m9/consolidate-gate-target-dirs.md) - keeps setup and gate Cargo target directories bounded (reusing `.tmp/targets/setup` instead of adding `.tmp/targets/setup-ffi`)
-- [Remove React Native target from snek ffi, snek c, and docs](/quest/m13/remove-react-native.md) - concurrent PR editing `snek-ffi/javascript/test.sh`, `ffi/release/consume.sh`, and `quest.toml`
 - [Remove rust2, and say what it still holds](/quest/m14/delete-rust2.md) - concurrent PR simplifying `quest.toml` `[tests.ffi]`
 - [Rewrite snek ffi pack in pure Rust and make it standalone in external repos](/quest/m20/pure-rust-snek-ffi-pack.md) - sibling `snek ffi pack` cleanup

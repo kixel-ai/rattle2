@@ -83,7 +83,7 @@ pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
-    let (lent, lender) = cpython_glue::view::view_isize(python, object, "view() argument", is_frozen)?;
+    let (lent, lender) = cpython_glue::view::view_isize(python, object, "view() argument", |it| pin(python, it))?;
     give_Vec_isizeRef(python, Borrow::View(Some(lent)), Some(lender))
 }
 

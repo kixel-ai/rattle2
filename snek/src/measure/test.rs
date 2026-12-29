@@ -210,7 +210,11 @@ fn a_base_and_another_compiler_are_two_questions() {
 #[test]
 fn work_that_is_done_at_once_keeps_its_order() {
     let all: Vec<u64> = (0..50).collect();
-    let done = at_once(&all, |it| if *it == 9 { bail!("no") } else { Ok(it * 2) });
+    let done = at_once(
+        &all,
+        |it| if *it == 9 { bail!("no") } else { Ok(it * 2) },
+        drive::JOBS,
+    );
     let done: Vec<_> = done.into_iter().map(Result::ok).collect();
     let expected = all.iter().map(|it| (*it != 9).then_some(it * 2));
     assert_eq!(done, expected.collect::<Vec<_>>());

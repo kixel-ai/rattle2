@@ -5,6 +5,7 @@
 //! type, and there is no `unsafe` but where the memory of a buffer or of a text of Python's own becomes a slice, in `view`.
 
 #![targets("x86_64-linux")]
+#![never_panics]
 
 pub mod kept;
 pub mod lent;

@@ -113,13 +113,11 @@ fn shapes_that_go_refuses() {
     }
 }
 
-/// Each shape that JavaScript has no binding for is refused by its function, whether the package is for Node or for React Native.
+/// Each shape that JavaScript has no binding for is refused by its function.
 #[test]
 fn shapes_that_javascript_refuses() {
     let library = boundary(Caller::JavaScript, None).unwrap_or_else(|error| panic!("{error}"));
     let error = native::node(&library).expect_err("a refusal");
-    let own = native::react::files(&library).expect_err("a refusal");
-    assert_eq!(error, own);
     for (function, why) in [
         ("Sample::raise", "it changes a plain value in place"),
         ("Message::new", "it has an array"),
@@ -134,32 +132,6 @@ fn shapes_that_javascript_refuses() {
         let line = format!("no native binding for boundary::{function}: {why}");
         assert!(error.lines().any(|it| it == line), "{line}\n{error}");
     }
-}
-
-/// Both packages have one API, and the module of JSI has a name of its library's wherever two could clash.
-#[test]
-fn react_native_has_the_api_of_node() {
-    let library = snek_ffi::read(Path::new("../rattle/slab"), Caller::JavaScript)
-        .unwrap_or_else(|error| panic!("{error}"));
-    let node = native::node(&library).expect("a package");
-    let react = native::react::files(&library).expect("a package");
-    let text = |files: &snek_ffi::Files, path: &str| {
-        let found = files.iter().find(|it| it.0 == path);
-        found.unwrap_or_else(|| panic!("no {path}")).1.clone()
-    };
-    for path in ["index.d.ts", "index.json"] {
-        assert_eq!(text(&node, path), text(&react, path), "{path}");
-    }
-    for (path, text) in &react {
-        for name in ["LIBRARY", "MODULE", "PACKAGE", "PLAIN"] {
-            assert!(
-                !path.contains(name) && !text.contains(name),
-                "{path} has {name}"
-            );
-        }
-    }
-    let module = text(&react, "cpp/slab_jsi.cpp");
-    assert!(module.contains("#define SNEK_NAME(name) slab_##name"));
 }
 
 /// The crates in rattle/ that have a library for others, with those below them.

@@ -106,7 +106,7 @@ impl Body<'_, '_> {
     }
 
     pub(super) fn sha_rounds_hardware(&mut self, state: &str, sums: &str) -> String {
-        let (a, b, indices) = if self.code.options.target.is_arm() {
+        let (a, b, indices) = if self.code.options.target().is_arm() {
             let abcd = self.words(8, state, [0, 1, 2, 3]);
             let efgh = self.words(8, state, [4, 5, 6, 7]);
             let a = self.sha_instruction("aarch64.crypto.sha256h", &[&abcd, &efgh, sums]);
@@ -131,7 +131,7 @@ impl Body<'_, '_> {
         let a = self.words(16, words, [0, 1, 2, 3]);
         let b = self.words(16, words, [4, 5, 6, 7]);
         let d = self.words(16, words, [12, 13, 14, 15]);
-        if self.code.options.target.is_arm() {
+        if self.code.options.target().is_arm() {
             let c = self.words(16, words, [8, 9, 10, 11]);
             let start = self.sha_instruction("aarch64.crypto.sha256su0", &[&a, &b]);
             self.sha_instruction("aarch64.crypto.sha256su1", &[&start, &c, &d])

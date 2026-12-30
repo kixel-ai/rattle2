@@ -4,9 +4,10 @@
 //! a program count on the error of a size that no system has, so LLVM may not know C's allocator as such: see [`OPAQUE`].
 
 use crate::tools::{self, Image, run_within, save};
-use crate::{Options, RUNTIME, Target};
+use crate::{NativeOptions, NativeTarget, RUNTIME};
 use mir2llvm_ir::AttributeSet;
 use snek_manifest::Digest;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -21,12 +22,12 @@ const RUNTIME_CACHE_VERSION: &[u8] =
 /// Writes the runtime here, and gives what compiles it to IR, as text for [`settle`].
 pub(crate) fn runtime(
     source: &Path,
-    options: &Options,
+    options: &NativeOptions,
     image: Image,
     output: &Path,
 ) -> Result<Command, String> {
     save(source.to_path_buf(), RUNTIME)?;
-    let (target, is_sanitized) = (options.target, options.is_sanitized);
+    let (target, is_sanitized) = (options.target(), options.is_sanitized);
     Ok(tools::compile_runtime(
         source,
         target,
@@ -40,7 +41,7 @@ pub(crate) fn runtime(
 /// Returns the content key for a runtime artifact. It includes the compiler
 /// identity so an LLVM upgrade cannot reuse an older bitcode module.
 pub(crate) fn runtime_key(
-    options: &Options,
+    options: &NativeOptions,
     image: Image,
     limit: Duration,
 ) -> Result<String, String> {
@@ -48,13 +49,16 @@ pub(crate) fn runtime_key(
         u8::from(options.is_sanitized),
         u8::from(image == Image::Executable),
     ];
-    let clang = tools::clang_identity(options.target, limit)?;
+    let target = options.target();
+    let processor = options.machine.processor();
+    let features = processor.features();
+    let clang = tools::clang_identity(target.into(), limit)?;
     let own: [&[u8]; 7] = [
         RUNTIME.as_bytes(),
         RUNTIME_CACHE_VERSION,
-        options.target.triple().as_bytes(),
-        options.cpu.as_bytes(),
-        options.features.as_bytes(),
+        target.triple().as_bytes(),
+        processor.name().as_bytes(),
+        features.as_bytes(),
         &flags,
         clang.as_bytes(),
     ];
@@ -72,7 +76,7 @@ fn file_hash(path: &Path) -> Result<String, String> {
 /// same-directory rename after both checks succeed.
 pub(crate) fn runtime_bitcode(
     source: &Path,
-    options: &Options,
+    options: &NativeOptions,
     image: Image,
     key: &str,
     text_output: &Path,
@@ -247,7 +251,7 @@ pub(crate) fn link<'t>(
 /// libraries.
 pub(crate) fn thinlto(
     parts: &[PathBuf],
-    target: Target,
+    target: NativeTarget,
     jobs: usize,
     level: u32,
     output: &Path,
@@ -260,114 +264,176 @@ pub(crate) fn thinlto(
         // ld64.lld does not implement `-r`, and the COFF linker has no
         // relocatable ThinLTO output mode. llvm-lto2 emits the native object
         // directly after resolving all symbols from the input summaries.
-        let mut command = Command::new("llvm-lto2");
-        command
-            .arg("run")
-            .arg(format!("-O{level}"))
-            .arg(format!("--thinlto-threads={jobs}"));
-        let mut response = String::new();
-        for part in parts {
-            let symbols = run_within(
-                Command::new("llvm-lto2").arg("dump-symtab").arg(part),
-                limit,
-            )?;
-            for line in symbols.lines() {
-                let Some((flags, symbol)) = line.split_once(' ') else {
-                    continue;
-                };
-                if flags.starts_with(['D', 'H']) {
-                    response.push_str("-r\n");
-                    // An undefined reference must not become the prevailing
-                    // definition supplied by another module.
-                    let resolution = if flags.contains('U') { "x" } else { "px" };
-                    response.push_str(&format!("{},{symbol},{resolution}\n", part.display()));
+        return resolved(parts, jobs, level, output, limit);
+    }
+    let mut command = Command::new("ld.lld");
+    command
+        .arg("-r")
+        .arg(format!("--thinlto-jobs={jobs}"))
+        .arg(format!("--lto-O{level}"))
+        .args(parts)
+        .arg("-o")
+        .arg(output)
+        // `llc` emits PIC objects and hosted links are PIE on ELF. Keep
+        // the ThinLTO backend on the same relocation model as the
+        // independent path.
+        .arg("-plugin-opt=-relocation-model=pic");
+    run_within(&mut command, limit).map(|_| vec![output.to_owned()])
+}
+
+/// A symbol of a bitcode module, as `llvm-lto2 dump-symtab` says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Bitcode {
+    name: String,
+    is_undefined: bool,
+    is_weak: bool,
+}
+
+/// Reads what `llvm-lto2 dump-symtab` prints: a line for each symbol, with eight letters or dashes before its name, among some others.
+fn symbols(dumped: &str) -> Vec<Bitcode> {
+    let mut all = Vec::new();
+    for line in dumped.lines() {
+        let Some((flags, name)) = line.split_at_checked(9) else {
+            continue;
+        };
+        let Some(flags) = flags.strip_suffix(' ') else {
+            continue;
+        };
+        let is_visible = flags.starts_with(['D', 'H', 'P']);
+        let is_flag = |it: char| it == '-' || it.is_ascii_uppercase();
+        if !is_visible || !flags.chars().all(is_flag) || name.is_empty() {
+            continue;
+        }
+        all.push(Bitcode {
+            name: name.to_owned(),
+            is_undefined: flags.contains('U'),
+            // A common symbol gives way to a definition too.
+            is_weak: flags.contains(['W', 'C']),
+        });
+    }
+    all
+}
+
+/// Says of each symbol of each module what a linker would: just one definition prevails, which is the first strong one, or the first
+/// if all are weak. Two strong ones are an error, as they are to a linker.
+fn resolutions(parts: &[(String, Vec<Bitcode>)]) -> Result<Vec<String>, String> {
+    let mut homes: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
+    for (part, (_, symbols)) in parts.iter().enumerate() {
+        for it in symbols.iter().filter(|it| !it.is_undefined) {
+            match homes.get(it.name.as_str()) {
+                Some((home, false)) if !it.is_weak => {
+                    return Err(format!(
+                        "{} and {} both define {}",
+                        parts[*home].0, parts[part].0, it.name
+                    ));
+                }
+                Some((_, was_weak)) if it.is_weak || !*was_weak => {}
+                _ => {
+                    homes.insert(&it.name, (part, it.is_weak));
                 }
             }
-            response.push_str(&format!("{}\n", part.display()));
         }
-        let prefix = output.with_extension("lto");
-        let response_path = output.with_extension("lto.rsp");
-        save(response_path.clone(), &response)?;
-        let prefix_name = prefix
-            .file_name()
-            .ok_or_else(|| format!("{} has no file name", prefix.display()))?
-            .to_owned();
-        if let Some(parent) = prefix.parent() {
-            for entry in
-                std::fs::read_dir(parent).map_err(|it| format!("{}: {it}", parent.display()))?
-            {
-                let path = entry.map_err(|it| it.to_string())?.path();
-                if path != response_path
-                    && path.file_name().is_some_and(|name| {
-                        name.to_string_lossy()
-                            .starts_with(prefix_name.to_string_lossy().as_ref())
-                    })
-                {
-                    let _ = std::fs::remove_file(path);
-                }
+    }
+    let mut all = Vec::new();
+    for (part, (file, symbols)) in parts.iter().enumerate() {
+        for it in symbols {
+            // `llvm-lto2` splits at each comma, and has no way to write one.
+            if it.name.contains([',', '\n']) || file.contains(',') {
+                return Err(format!("llvm-lto2 can't be told of {} in {file}", it.name));
             }
-        }
-        run_within(
-            command
-                .arg(format!("@{}", response_path.display()))
-                .arg("-o")
-                .arg(&prefix),
-            limit,
-        )?;
-        let _ = std::fs::remove_file(&response_path);
-        let mut generated: Vec<_> = std::fs::read_dir(prefix.parent().unwrap_or(Path::new(".")))
-            .map_err(|it| it.to_string())?
-            .filter_map(|entry| entry.ok().map(|it| it.path()))
-            .filter(|path| {
-                path.file_name().is_some_and(|name| {
-                    name.to_string_lossy()
-                        .starts_with(prefix_name.to_string_lossy().as_ref())
-                })
-            })
-            .collect();
-        generated.sort();
-        if generated.is_empty() {
-            return Err(format!(
-                "{}: llvm-lto2 did not produce an object with prefix {}",
-                output.display(),
-                prefix.display()
-            ));
-        }
-        let mut objects = Vec::with_capacity(generated.len());
-        for (index, path) in generated.into_iter().enumerate() {
-            let destination = if index == 0 {
-                output.to_owned()
+            let is_home = homes.get(it.name.as_str()).is_some_and(|it| it.0 == part);
+            let resolution = if is_home && !it.is_undefined {
+                "px"
             } else {
-                output.with_file_name(format!(
-                    "{}.{}",
-                    output.file_name().unwrap_or_default().to_string_lossy(),
-                    index
-                ))
+                "x"
             };
-            std::fs::rename(&path, &destination).map_err(|error| {
-                format!(
-                    "{}: can't move llvm-lto2 output {}: {error}",
-                    output.display(),
-                    path.display()
-                )
-            })?;
-            objects.push(destination);
+            all.push(format!("{file},{},{resolution}", it.name));
         }
-        Ok(objects)
-    } else {
-        let mut command = Command::new("ld.lld");
-        command
-            .arg("-r")
-            .arg(format!("--thinlto-jobs={jobs}"))
-            .arg(format!("--lto-O{level}"))
-            .args(parts)
-            .arg("-o")
-            .arg(output)
-            // `llc` emits PIC objects and hosted links are PIE on ELF. Keep
-            // the ThinLTO backend on the same relocation model as the
-            // independent path.
-            .arg("-plugin-opt=-relocation-model=pic");
-        run_within(&mut command, limit).map(|_| vec![output.to_owned()])
+    }
+    Ok(all)
+}
+
+/// A word of a response file, which LLVM's tools read as GNU's do on each host but Windows.
+fn quoted_word(word: &str) -> String {
+    let word = word.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{word}\"")
+}
+
+/// Does what [`thinlto`] says with `llvm-lto2`, which has to be told how each symbol resolves. It runs in the modules' folder and gets
+/// only their names, so that it never has to read a path with a comma.
+fn resolved(
+    parts: &[PathBuf],
+    jobs: usize,
+    level: u32,
+    output: &Path,
+    limit: Duration,
+) -> Result<Vec<PathBuf>, String> {
+    let absolute = |it: &Path| std::path::absolute(it).map_err(|it| it.to_string());
+    let output = absolute(output)?;
+    let folder = output.parent().ok_or("the root is no object")?;
+    let mut read = Vec::new();
+    for part in parts {
+        let part = absolute(part)?;
+        let name = part.file_name().and_then(|it| it.to_str());
+        let name = name.filter(|_| part.parent() == Some(folder));
+        let name = name.ok_or_else(|| format!("{} isn't beside its object", part.display()))?;
+        let mut command = Command::new("llvm-lto2");
+        command.current_dir(folder).args(["dump-symtab", name]);
+        read.push((name.to_owned(), symbols(&run_within(&mut command, limit)?)));
+    }
+    let mut response = String::new();
+    for it in resolutions(&read)? {
+        response += &format!("-r\n{}\n", quoted_word(&it));
+    }
+    for (name, _) in &read {
+        response += &format!("{}\n", quoted_word(name));
+    }
+    // It adds a dot and a number to the name for each object, and an older run may have left more of them.
+    let prefix = output.with_extension("lto");
+    let prefix = prefix.file_name().and_then(|it| it.to_str());
+    let prefix = prefix.ok_or_else(|| format!("{} has no name", output.display()))?;
+    let made = || -> Result<Vec<(usize, PathBuf)>, String> {
+        let entries = std::fs::read_dir(folder);
+        let entries = entries.map_err(|it| format!("{}: {it}", folder.display()))?;
+        let mut all = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(|it| it.to_string())?.path();
+            let name = path.file_name().and_then(|it| it.to_str());
+            let number = name.and_then(|it| it.strip_prefix(prefix)?.strip_prefix('.'));
+            if let Some(number) = number.and_then(|it| it.parse().ok()) {
+                all.push((number, path));
+            }
+        }
+        all.sort();
+        Ok(all)
+    };
+    for (_, path) in made()? {
+        std::fs::remove_file(&path).map_err(|it| format!("{}: {it}", path.display()))?;
+    }
+    let list = save(output.with_extension("rsp"), &response)?;
+    let list = list.file_name().unwrap_or_default().to_string_lossy();
+    let mut command = Command::new("llvm-lto2");
+    command
+        .current_dir(folder)
+        .arg("run")
+        .arg(format!("-O{level}"))
+        .arg(format!("--thinlto-threads={jobs}"))
+        .arg(format!("@{list}"))
+        .args(["-o", prefix]);
+    run_within(&mut command, limit)?;
+    let mut objects = Vec::new();
+    for (index, (_, path)) in made()?.into_iter().enumerate() {
+        let to = match index {
+            0 => output.clone(),
+            _ => PathBuf::from(format!("{}.{index}", output.display())),
+        };
+        std::fs::rename(&path, &to)
+            .map_err(|it| format!("{} to {}: {it}", path.display(), to.display()))?;
+        objects.push(to);
+    }
+    match objects.is_empty() {
+        true => Err(format!("llvm-lto2 made no {}", output.display())),
+        false => Ok(objects),
     }
 }
 

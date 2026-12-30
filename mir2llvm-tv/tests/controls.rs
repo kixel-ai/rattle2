@@ -2,7 +2,7 @@
 //! `mir2llvm` writes for it, with one thing wrong in that text. Some errors stop the parser or the walk. For a failed goal the solvers
 //! have to give a counterexample in the model.
 
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{Facts, NativeOptions, NativeTarget, Options, Request, Target, UnprovedProgram};
 use mir2llvm_tv::module::Report;
 use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{Finding, Kind, Verdict, dump, settle};
@@ -25,14 +25,17 @@ fn translate(mir: &str) -> String {
         exports: &["t::f".to_string()],
         ..Request::default()
     };
-    let options = Options {
-        target: Target::LinuxX64,
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(NativeTarget::LinuxX64)
     };
-    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
-        .expect("it has a translation")
-        .text
+    mir2llvm::translate(
+        UnprovedProgram::new(&parse(mir).expect("it is MIR")).assume_proven_for_testing(),
+        &request,
+        options,
+    )
+    .expect("it has a translation")
+    .text
 }
 
 #[test]
@@ -70,18 +73,16 @@ fn module_contracts_are_required() {
 
 #[test]
 fn hardware_calls_require_the_right_target_and_feature() {
-    use Target::{LinuxArm64, LinuxX64, Wasm32};
+    use Target::Wasm32;
+    let [x64, arm64] = [NativeTarget::LinuxX64, NativeTarget::LinuxArm64].map(Target::Native);
     let program = parse("fn t::f() -> u32 { return 1:u32 }").unwrap();
     let request = Request {
         exports: &["t::f".into()],
         ..Default::default()
     };
     let check = |target, attrs: &str, call: &str| {
-        let options = Options {
-            target,
-            ..Default::default()
-        };
-        let module = mir2llvm::translate(&program, &request, &options)
+        let options = Options::new(target);
+        let module = mir2llvm::translate(&program, &request, options)
             .unwrap()
             .text;
         let body = module.replacen("entry:\n", &format!("entry:\n  %extra = call {call}\n"), 1);
@@ -100,26 +101,26 @@ fn hardware_calls_require_the_right_target_and_feature() {
     let flags = |list: &str| format!(" \"target-features\"=\"{list}\"");
     let shuffle = "<16 x i8> @llvm.x86.ssse3.pshuf.b.128(<16 x i8> zeroinitializer, <16 x i8> zeroinitializer)";
     for (native, feature, call) in [
-        (LinuxX64, "ssse3", shuffle),
-        (LinuxX64, "bmi2", "i32 @llvm.x86.bmi.pdep.32(i32 1, i32 1)"),
-        (LinuxX64, "bmi2", "i64 @llvm.x86.bmi.pext.64(i64 1, i64 1)"),
+        (x64, "ssse3", shuffle),
+        (x64, "bmi2", "i32 @llvm.x86.bmi.pdep.32(i32 1, i32 1)"),
+        (x64, "bmi2", "i64 @llvm.x86.bmi.pext.64(i64 1, i64 1)"),
         (
-            LinuxX64,
+            x64,
             "pclmul",
             "<2 x i64> @llvm.x86.pclmulqdq(<2 x i64> zeroinitializer, <2 x i64> zeroinitializer, i8 0)",
         ),
         (
-            LinuxX64,
+            x64,
             "sha",
             "<4 x i32> @llvm.x86.sha256msg1(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
         ),
         (
-            LinuxArm64,
+            arm64,
             "aes",
             "<16 x i8> @llvm.aarch64.neon.pmull64(i64 1, i64 1)",
         ),
         (
-            LinuxArm64,
+            arm64,
             "sha2",
             "<4 x i32> @llvm.aarch64.crypto.sha256su0(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
         ),
@@ -131,7 +132,7 @@ fn hardware_calls_require_the_right_target_and_feature() {
     ] {
         let enabled = flags(&format!("-{feature},+{feature},-not{feature}"));
         check(native, &enabled, call).unwrap();
-        for target in [LinuxX64, LinuxArm64, Wasm32] {
+        for target in [x64, arm64, Wasm32] {
             let attrs = if target == native { "" } else { &enabled };
             let why = check(target, attrs, call).unwrap_err();
             assert!(why.contains(&format!("+{feature}")), "{why}");
@@ -144,24 +145,24 @@ fn hardware_calls_require_the_right_target_and_feature() {
         let table = format!(
             "<{count} x i8> @llvm.aarch64.neon.tbl1.v{count}i8(<16 x i8> zeroinitializer, <{count} x i8> zeroinitializer)"
         );
-        check(LinuxArm64, "", &table).unwrap();
-        check(LinuxArm64, &flags("-neon,+neon"), &table).unwrap();
+        check(arm64, "", &table).unwrap();
+        check(arm64, &flags("-neon,+neon"), &table).unwrap();
         for wrong in [
             flags("-neon"),
             flags("-fp-armv8"),
             " \"target-cpu\"=\"unknown\"".into(),
         ] {
-            let why = check(LinuxArm64, &wrong, &table).unwrap_err();
+            let why = check(arm64, &wrong, &table).unwrap_err();
             assert!(why.contains("+neon"), "{why}");
         }
-        for target in [LinuxX64, Wasm32] {
+        for target in [x64, Wasm32] {
             assert!(check(target, &flags("+neon"), &table).is_err());
         }
     }
     let cpu = " \"target-cpu\"=\"x86-64-v3\"";
-    check(LinuxX64, cpu, shuffle).unwrap();
+    check(x64, cpu, shuffle).unwrap();
     for list in ["-sse3", "+avx2,-ssse3", "+ssse3,", "ssse3"] {
-        assert!(check(LinuxX64, &format!("{cpu}{}", flags(list)), shuffle).is_err());
+        assert!(check(x64, &format!("{cpu}{}", flags(list)), shuffle).is_err());
     }
 }
 

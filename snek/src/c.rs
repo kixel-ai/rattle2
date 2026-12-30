@@ -6,7 +6,7 @@ use clap::Args;
 use mir2llvm::library::{self, Library};
 use mir2llvm::node::Host;
 use mir2llvm::python::Abi;
-use mir2llvm::{Facts, Options, Target};
+use mir2llvm::{Facts, NativeOptions, NativeTarget};
 use rattle_ir::proof;
 use snek::manifest::{C, Manifest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,12 +56,12 @@ pub struct Task {
 }
 
 #[derive(Clone)]
-struct Targets(Vec<Target>);
+struct Targets(Vec<NativeTarget>);
 
 fn targets(name: &str) -> Result<Targets, String> {
     Ok(Targets(match name {
-        "all" => Target::ALL.into(),
-        _ => vec![Target::named(name)?],
+        "all" => NativeTarget::ALL.into(),
+        _ => vec![NativeTarget::named(name)?],
     }))
 }
 
@@ -131,7 +131,7 @@ pub fn run(task: Task) -> Result<()> {
         None => repo.root.join(".tmp/c").join(&name),
     };
     if task.targets.is_empty() {
-        let host = Target::host().context("this host needs a --target")?;
+        let host = NativeTarget::host().context("this host needs a --target")?;
         return build(&repo, &manifest, &task, &name, host, &out);
     }
     for target in task.targets.iter().flat_map(|it| &it.0) {
@@ -148,16 +148,15 @@ fn build(
     manifest: &Manifest,
     task: &Task,
     name: &str,
-    target: Target,
+    target: NativeTarget,
     out: &Path,
 ) -> Result<()> {
-    let options = Options {
-        target,
+    let options = NativeOptions {
         facts: Facts::ALL,
         has_debug: task.debug,
         is_sanitized: task.sanitize,
         has_simd_report: task.simd_report,
-        ..Options::default()
+        ..NativeOptions::new(target)
     };
     let mut library = Library {
         name,

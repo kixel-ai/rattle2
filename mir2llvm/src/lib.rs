@@ -37,6 +37,8 @@ mod libcall;
 pub mod library;
 pub mod node;
 mod once;
+mod options;
+mod processor;
 pub mod python;
 mod shim;
 pub mod system;
@@ -47,20 +49,26 @@ mod value;
 mod vector;
 pub mod web;
 mod whole;
+mod witness;
 
 use rattle_ir::interface::Interface;
-use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use rattle_lower::lines::Lines;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroUsize;
+use tools::Image;
 
 pub use emit::{translate_text, typed_vertical_slice};
 #[doc(hidden)]
 pub use libcall::wide;
+pub use options::{Facts, NativeOptions, Options, Wasm32Options};
+pub use processor::{
+    Arm64Cpu, Arm64Feature, Feature, Features, Processor, Wasm32Feature, X64Cpu, X64Feature,
+};
 pub use rattle_lower::binding::{AXIOMS, Binding, CheckedBinding};
-pub use target::Target;
+pub use target::{Machine, NativeTarget, Target};
+pub use witness::{Input, JoinedProof, ProvenProgram, UnprovedProgram};
 
 /// How optimized code-generation units are combined.
 ///
@@ -73,6 +81,16 @@ pub enum Lto {
     Thin,
 }
 
+impl Lto {
+    /// ThinLTO for a build that can have it, and else none.
+    pub(crate) fn fitting(level: u32, units: usize, options: &NativeOptions) -> Self {
+        match level >= 2 && units > 1 && !options.is_sanitized {
+            true => Lto::Thin,
+            false => Lto::None,
+        }
+    }
+}
+
 /// The C that a translation is linked with: allocation, `abort`, the futex and standard output. It includes only headers that come
 /// with the compiler, so `clang` compiles it for each target.
 pub const RUNTIME: &str = include_str!("runtime.c");
@@ -80,51 +98,7 @@ pub const RUNTIME: &str = include_str!("runtime.c");
 /// What a shared library or a program for Windows has in place of Visual Studio's own library.
 pub const WINDOWS: &str = include_str!("windows.c");
 
-/// What Rattle proved that LLVM can't see, by kind. All are off by default, and each rule says beside itself why it holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Facts {
-    /// `nuw` on a strict unsigned `add`, `sub` and `mul`, and `nsw` on a signed one.
-    pub wraps: bool,
-    /// `nuw`, `nsw` and `nneg` on a cast that never changes the number.
-    pub casts: bool,
-    /// `!range` and `!nonnull` on what is loaded, `llvm.assume` on divisors, and `unreachable`.
-    pub values: bool,
-}
-
-impl Facts {
-    pub const ALL: Facts = Facts {
-        wraps: true,
-        casts: true,
-        values: true,
-    };
-}
-
-/// How to translate.
-#[derive(Clone, Debug, Default)]
-pub struct Options {
-    pub target: Target,
-    /// What LLVM calls the processor, such as `x86-64-v3`. It is the least of the target if this is empty.
-    pub cpu: String,
-    /// What the processor has besides, or lacks, as LLVM writes it: `+ssse3,-avx`.
-    pub features: String,
-    pub facts: Facts,
-    /// Has the program test each fact that is on, and stop at one that doesn't hold, in place of telling LLVM.
-    pub is_checked: bool,
-    /// Has AddressSanitizer look at each access. `opt` needs its pass for that.
-    pub is_sanitized: bool,
-    /// Writes what debuggers and crash reports ask for, and the tables that go up the stack where a system needs them. The code is the
-    /// same.
-    pub has_debug: bool,
-    /// Has LLVM make each function small before it makes it fast. Only wasm32 takes it.
-    pub is_small: bool,
-    /// For runtime helpers, prevent LLVM from folding a body to a call to itself.
-    /// Keep explicit inline requests even when optimizing these helpers for size.
-    pub no_builtins: bool,
-    /// Lists in [`Module::scalarized`] each vector operation that goes lane by lane. The code is the same.
-    pub has_simd_report: bool,
-}
-
-/// What [`translate`] writes.
+/// What [`translate`] writes. Only this crate makes one, as what compiles it goes by how it was translated.
 #[derive(Clone, Debug)]
 pub struct Module {
     /// LLVM's IR.
@@ -133,6 +107,54 @@ pub struct Module {
     pub needs_wide: bool,
     /// For `has_simd_report`, what goes lane by lane, by function and statement.
     pub scalarized: Vec<Scalarized>,
+    meta: ModuleMeta,
+}
+
+impl Module {
+    /// Refuses a module that was translated in another way than it is now compiled, or for another image. AddressSanitizer's pass
+    /// skips each function that doesn't ask for it, so without this a build could look sanitized where none of ours is.
+    pub(crate) fn check(&self, options: &NativeOptions, image: Image) -> Result<(), String> {
+        let expected = ModuleMeta::new(options.into(), image);
+        match self.meta.difference(&expected) {
+            None => Ok(()),
+            Some(it) => Err(format!(
+                "a module that was translated for other options can't be compiled: {it}"
+            )),
+        }
+    }
+}
+
+/// How a module was translated, which whoever compiles it has to agree with.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ModuleMeta {
+    options: Options,
+    image: Image,
+}
+
+impl ModuleMeta {
+    pub fn new(options: Options, image: Image) -> Self {
+        Self { options, image }
+    }
+
+    /// The first thing that differs, but for `has_simd_report`, which changes no code.
+    fn difference(&self, expected: &Self) -> Option<String> {
+        let parts = |it: &Self| {
+            let own = &it.options;
+            [
+                ("its target", own.target().name().to_string()),
+                ("its processor", format!("`{}`", own.cpu())),
+                ("its features", format!("`{}`", own.features())),
+                ("`is_sanitized`", own.is_sanitized().to_string()),
+                ("`is_checked`", own.is_checked().to_string()),
+                ("`has_debug`", own.has_debug().to_string()),
+                ("its facts", format!("{:?}", own.facts())),
+                ("its image", format!("{:?}", it.image)),
+            ]
+        };
+        let mut all = parts(self).into_iter().zip(parts(expected));
+        all.find(|(own, other)| own != other)
+            .map(|((what, own), (_, other))| format!("{what} is {own}, and not {other}"))
+    }
 }
 
 /// A vector operation of MIR that became an instruction for each lane. What LLVM itself splits later isn't known here.
@@ -199,48 +221,84 @@ pub fn symbol(path: &str) -> String {
 }
 
 /// Translates the exports, and all that they call, to one module.
-pub fn translate(
-    program: &Program,
+pub fn translate<'p>(
+    program: impl Into<Input<'p>>,
     request: &Request,
-    options: &Options,
+    options: impl Into<Options>,
 ) -> Result<Module, String> {
-    let options = check(request, options)?;
-    emit::emit(Types::new(program), request, &options, None)
+    let (program, options) = (program.into(), options.into());
+    check(program, request, &options, None)?;
+    emit::emit(Types::new(program.program()), request, &options, None)
 }
 
-/// The same as this many modules, which [`units::objects`] compiles at once. All of them have to be linked together, and with nothing
-/// else that this crate wrote but [`RUNTIME`], and the helpers if one of them [needs](Module::needs_wide) those.
+/// The same as this many modules, which [`units::objects`] compiles at once. All of them have to be linked together, along with
+/// [`RUNTIME`], and the helpers if one of them [needs](Module::needs_wide) those.
 ///
-/// It is for a whole program that is too large for one. In a small one, LLVM makes better code of what [`translate`] gives.
-pub fn translate_units(
-    program: &Program,
+/// It is for a whole program that is too large for one. In a small one, LLVM makes better code of what [`translate`] gives. Nothing
+/// links several modules of ours for wasm32, so it takes none of its options.
+pub fn translate_units<'p>(
+    program: impl Into<Input<'p>>,
     request: &Request,
-    options: &Options,
+    options: &NativeOptions,
     count: NonZeroUsize,
 ) -> Result<Vec<Module>, String> {
-    let options = check(request, options)?;
-    if options.target.is_wasm() {
-        return Err("wasm32 takes no units: nothing links several modules of ours for it".into());
-    }
-    units::emit(Types::new(program), request, &options, count)
+    let (program, options) = (program.into(), options.into());
+    check(program, request, &options, None)?;
+    units::emit(Types::new(program.program()), request, &options, count)
 }
 
-fn check(request: &Request, options: &Options) -> Result<Options, String> {
-    options.check()?;
-    if options.target.is_wasm() && request.binding.is_some() {
-        return Err("wasm32 cannot take a binding of C's".into());
+/// Whether the runtime, an addon or an extension has something of this name. What `runtime.c` and `hosted.h` say is the list.
+fn is_of_runtime(name: &str) -> bool {
+    let is_own = |it: char| it.is_ascii_alphanumeric() || it == '_';
+    let mut words = [RUNTIME, hosted::HEADER]
+        .into_iter()
+        .flat_map(|it| it.split(|it| !is_own(it)));
+    let is_generated = ["mir2llvm_node_", "mir2llvm_py_"].map(|it| name.starts_with(it));
+    is_generated.contains(&true) || name.starts_with("mir2llvm_") && words.any(|it| it == name)
+}
+
+/// Refuses facts that no proof stands behind, and two things that would have one name in the object.
+fn check(
+    program: Input,
+    request: &Request,
+    options: &Options,
+    main: Option<&str>,
+) -> Result<(), String> {
+    if options.facts() != Facts::NONE && matches!(program, Input::Unproved(_)) {
+        return Err("LLVM is told a fact only of a program whose proof is at hand".into());
     }
-    let mut symbols = BTreeSet::new();
-    for path in request.exports {
-        if !symbols.insert(symbol(path)) {
-            return Err(format!("two exports are called {}", symbol(path)));
-        }
+    if options.target().is_wasm() && request.binding.is_some() {
+        return Err("wasm32 cannot take a binding of C's".into());
     }
     if let Some(it) = request.binding {
         it.check(request.interface)?;
     }
-    Ok(Options {
-        features: options.llvm_features(),
-        ..options.clone()
-    })
+    let mut symbols = BTreeSet::new();
+    let mut add = |name: String| match symbols.insert(name.clone()) {
+        true => Ok(()),
+        false => Err(format!("two functions of C's are called {name}")),
+    };
+    let declared = emit::declared(main.is_some());
+    for name in declared.iter().chain(main.is_some().then_some(&"main")) {
+        add((*name).to_string())?;
+    }
+    let bound = request.binding.iter().flat_map(|it| it.exports.values());
+    let exports = request.exports.iter().map(|it| symbol(it));
+    for name in exports.chain(bound.cloned()) {
+        if is_of_runtime(&name) || libcall::is_reserved(&name) {
+            return Err(format!("the name {name} of an export is for the runtime"));
+        }
+        add(name)?;
+    }
+    let imports = request.binding.iter().flat_map(|it| it.imports.values());
+    for name in imports.filter(|it| *it != rattle_lower::binding::CALLED) {
+        add(name.clone())?;
+    }
+    let shims = program.program().shims.values();
+    // Several functions may go to one of Rust's.
+    let shims: BTreeSet<&String> = shims.map(|it| &it.symbol).collect();
+    shims.into_iter().try_for_each(|it| add(it.clone()))
 }
+
+#[cfg(test)]
+mod test;

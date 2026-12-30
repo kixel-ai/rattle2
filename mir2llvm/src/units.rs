@@ -1,8 +1,8 @@
 //! One program as several modules of LLVM, its codegen units, so that as many processes can make objects of them at once.
 //!
 //! Each function, table and static is in one unit. Another that uses it has a declaration, for which it is no longer `internal` but
-//! `hidden`: the linker finds it, and no other library does. The names are the numbers that the program gives its items, so an
-//! image can have only one program of ours.
+//! `hidden`: the linker finds it, and no other library does. The names are the numbers that the program gives its items, after a tag of
+//! the program's own, so that several programs can be in one image.
 //!
 //! Before ThinLTO, LLVM doesn't see into another unit, so each also has a copy
 //! of the small functions of others that it calls, and of those that they call.
@@ -11,8 +11,8 @@
 //! independent `Lto::None` path.
 
 use crate::emit::{Definition, Emitter, Symbol, lowered};
-use crate::tools::{self, run_within, save};
-use crate::{Lto, Module, Options, Request, whole};
+use crate::tools::{self, Image, check_level, run_within, save};
+use crate::{Lto, Module, NativeOptions, Options, Request, symbol, whole};
 use rattle_ir::marks;
 use rattle_ir::syntax::Inline;
 use rattle_ir::types::{Id, Result, Types};
@@ -97,6 +97,17 @@ struct Unit {
     uses: BTreeSet<Symbol>,
 }
 
+/// What tells the names of a program's units from those of another in the same image. Two programs can't be there with one public name,
+/// so the names that C calls tell them apart. It is the same each time.
+fn tag(request: &Request, main: Option<&str>) -> String {
+    let bound = request.binding.iter().flat_map(|it| it.exports.values());
+    let exports = request.exports.iter().map(|it| symbol(it));
+    let names: BTreeSet<String> = exports.chain(bound.cloned()).collect();
+    let parts: Vec<String> = main.map(String::from).into_iter().chain(names).collect();
+    let hash = rattle_ir::proof::hash_of_parts(&parts);
+    format!("p{}.", &hash[..16])
+}
+
 /// Writes this many modules. The first has the functions that C calls. A unit can be empty.
 pub fn emit(
     types: Types,
@@ -115,7 +126,8 @@ pub(crate) fn emit_program(
     main: Option<&str>,
 ) -> Result<Vec<Module>> {
     let own = &lowered(types, request, main)?;
-    let mut emitter = Emitter::new(own, request, options, main.is_some());
+    let mut emitter = Emitter::new(own, request, options, Image::of(main));
+    emitter.tag = tag(request, main);
     let mut exports = emitter.exports(request)?;
     // Register the calls from C before finding shared symbols, just like ordinary exports.
     if let Some(path) = main {
@@ -228,7 +240,7 @@ impl Emitter<'_> {
             }
             Item::Dispatch(id) => {
                 let (parameters, result) = self.dispatched(id);
-                let name = format!("dyn{}", id.index());
+                let name = self.dispatch_name(id);
                 self.declared(&name, &["ptr"], parameters, result)?
             }
             Item::Static(id) => {
@@ -273,24 +285,16 @@ impl Emitter<'_> {
 }
 
 /// Makes an object of each module, this many at a time, in this folder. LLVM's programs have to be the pinned ones, and each may
-/// take no longer than the limit.
+/// take no longer than the limit. The options have to be those of the translation.
 pub fn objects(
     modules: &[Module],
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     jobs: NonZeroUsize,
     limit: Duration,
 ) -> Result<Vec<PathBuf>> {
-    let lto = if level >= 2
-        && modules.len() > 1
-        && !options.is_sanitized
-        && options.target.supports_thinlto()
-    {
-        Lto::Thin
-    } else {
-        Lto::None
-    };
+    let lto = Lto::fitting(level, modules.len(), options);
     objects_with_lto(modules, folder, level, options, jobs, limit, lto)
 }
 
@@ -301,31 +305,53 @@ pub fn objects_with_lto(
     modules: &[Module],
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     jobs: NonZeroUsize,
     limit: Duration,
     lto: Lto,
 ) -> Result<Vec<PathBuf>> {
+    check_build(modules, level, options, Image::Library, lto)?;
     std::fs::create_dir_all(folder).map_err(|it| format!("{}: {it}", folder.display()))?;
-    if lto == Lto::Thin && !options.target.supports_thinlto() {
-        return Err(format!(
-            "ThinLTO relocatable output is unsupported for {}",
-            options.target.name()
-        ));
+    match lto {
+        Lto::Thin => {
+            let parts = bitcode(modules, folder, level, options, jobs, limit)?;
+            let object = folder.join("thinlto.o");
+            whole::thinlto(&parts, options.target(), jobs.get(), level, &object, limit)
+        }
+        Lto::None => independent(modules, folder, level, options, jobs, limit),
     }
-    if lto == Lto::Thin && (level < 2 || modules.len() <= 1 || options.is_sanitized) {
-        return Err(
-            "ThinLTO requires an optimized, unsanitized build with more than one unit".into(),
-        );
+}
+
+/// Refuses what no way to compile takes, before any of it runs.
+pub(crate) fn check_build(
+    modules: &[Module],
+    level: u32,
+    options: &NativeOptions,
+    image: Image,
+    lto: Lto,
+) -> Result<()> {
+    check_level(level)?;
+    modules.iter().try_for_each(|it| it.check(options, image))?;
+    match lto == Lto::Thin && Lto::fitting(level, modules.len(), options) != Lto::Thin {
+        true => {
+            Err("ThinLTO requires an optimized, unsanitized build with more than one unit".into())
+        }
+        false => Ok(()),
     }
-    if lto == Lto::Thin && level >= 2 && modules.len() > 1 && !options.is_sanitized {
-        let parts = bitcode(modules, folder, level, options, jobs, limit)?;
-        let object = folder.join("thinlto.o");
-        return whole::thinlto(&parts, options.target, jobs.get(), level, &object, limit);
-    }
+}
+
+/// An object of each module, by itself.
+pub(crate) fn independent(
+    modules: &[Module],
+    folder: &Path,
+    level: u32,
+    options: &NativeOptions,
+    jobs: NonZeroUsize,
+    limit: Duration,
+) -> Result<Vec<PathBuf>> {
     let passes = tools::pipeline(level, options);
-    let object = |index: usize| -> Result<PathBuf> {
-        let mut input = save(folder.join(format!("unit{index}.ll")), &modules[index].text)?;
+    each(modules, jobs, |index, module| {
+        let mut input = save(folder.join(format!("unit{index}.ll")), &module.text)?;
         let output = input.with_extension("o");
         if !passes.is_empty() {
             let better = input.with_extension("bc");
@@ -334,27 +360,7 @@ pub fn objects_with_lto(
         }
         run_within(&mut tools::llc(&input, level, &output), limit)?;
         Ok(output)
-    };
-    let (next, has_failed) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let done = Mutex::new(BTreeMap::new());
-    std::thread::scope(|scope| {
-        for _ in 0..jobs.get().min(modules.len()) {
-            scope.spawn(|| {
-                while !has_failed.load(Ordering::Relaxed) {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    if index >= modules.len() {
-                        return;
-                    }
-                    let made = object(index);
-                    has_failed.fetch_or(made.is_err(), Ordering::Relaxed);
-                    let mut done = done.lock().unwrap_or_else(|it| it.into_inner());
-                    done.insert(index, made);
-                }
-            });
-        }
-    });
-    let done = done.into_inner().unwrap_or_else(|it| it.into_inner());
-    done.into_values().collect()
+    })
 }
 
 /// Emits optimized bitcode for each module. The files are kept in `folder` so
@@ -364,23 +370,28 @@ pub(crate) fn bitcode(
     modules: &[Module],
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     jobs: NonZeroUsize,
     limit: Duration,
 ) -> Result<Vec<PathBuf>> {
-    if level == 0 {
-        return Err("ThinLTO bitcode needs an optimization level".into());
-    }
     let passes = tools::pipeline(level, options);
     if passes.is_empty() {
         return Err("ThinLTO bitcode has no LLVM optimization pipeline".into());
     }
-    let object = |index: usize| -> Result<PathBuf> {
-        let input = save(folder.join(format!("unit{index}.ll")), &modules[index].text)?;
+    each(modules, jobs, |index, module| {
+        let input = save(folder.join(format!("unit{index}.ll")), &module.text)?;
         let output = input.with_extension("bc");
         run_within(&mut tools::thinlto_passes(&passes, &input, &output), limit)?;
         Ok(output)
-    };
+    })
+}
+
+/// Makes a file of each module, this many at a time, and starts no more once one fails.
+fn each(
+    modules: &[Module],
+    jobs: NonZeroUsize,
+    make: impl Fn(usize, &Module) -> Result<PathBuf> + Sync,
+) -> Result<Vec<PathBuf>> {
     let (next, has_failed) = (AtomicUsize::new(0), AtomicBool::new(false));
     let done = Mutex::new(BTreeMap::new());
     std::thread::scope(|scope| {
@@ -388,10 +399,10 @@ pub(crate) fn bitcode(
             scope.spawn(|| {
                 while !has_failed.load(Ordering::Relaxed) {
                     let index = next.fetch_add(1, Ordering::Relaxed);
-                    if index >= modules.len() {
+                    let Some(module) = modules.get(index) else {
                         return;
-                    }
-                    let made = object(index);
+                    };
+                    let made = make(index, module);
                     has_failed.fetch_or(made.is_err(), Ordering::Relaxed);
                     let mut done = done.lock().unwrap_or_else(|it| it.into_inner());
                     done.insert(index, made);

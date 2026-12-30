@@ -215,7 +215,7 @@ impl Emitter<'_, '_> {
     pub fn seen(&mut self, surface: &Surface, id: Id, at: &str) -> Result<(String, String)> {
         self.unit.check(surface, id)?;
         let is_exact = self.unit.is_exact(surface, id)?;
-        let rust = self.modules.rust(surface);
+        let rust = self.modules.rust(surface)?;
         Ok(match surface {
             Surface::Named { .. } | Surface::Array { .. } if is_exact => (
                 format!("&{VIEW} {rust}"),
@@ -238,7 +238,7 @@ impl Emitter<'_, '_> {
                 let header = format!("let it = (&raw const (*{at}).f0).read();");
                 match self.unit.is_exact(element, own)? {
                     true => {
-                        let element = self.modules.rust(element);
+                        let element = self.modules.rust(element)?;
                         let value = format!(
                             "{{ {header} core::slice::from_raw_parts(it.f0.cast_const().cast::<{element}>(), it.f2) }}"
                         );
@@ -294,7 +294,7 @@ impl Emitter<'_, '_> {
                 );
                 (format!("Result<{ok_type}, {err_type}>"), value)
             }
-            Surface::Named { name, .. } => {
+            Surface::Named { .. } => {
                 let Some(value) = self.value(surface, id)? else {
                     return Err("it is opaque".into());
                 };
@@ -303,15 +303,16 @@ impl Emitter<'_, '_> {
                     let value = self.outgoing(surface, id, &format!("{at}.read()"))?;
                     return Ok((rust, value));
                 }
-                let ty = self.modules.rust(&view_surface(surface, VIEW)?);
-                let path = self.path_of(id)?;
+                let ty = self.modules.rust(&view_surface(surface, VIEW)?)?;
                 let value = match is_enum {
                     true => {
-                        let name = self.modules.named(&self.converter(name, "view"), &path);
+                        let name = self.converter_of(id, "view")?;
                         format!("{name}({at})")
                     }
                     false => {
-                        let name = self.modules.named(&view_name(name), &path);
+                        let path = self.path_of(id)?;
+                        let view = view_name(self.modules.name(&path)?);
+                        let name = self.modules.beside(&view, &path);
                         format!(
                             "{name}(core::ptr::NonNull::new_unchecked({at}.cast_mut()), core::marker::PhantomData)"
                         )

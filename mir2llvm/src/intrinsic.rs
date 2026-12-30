@@ -96,7 +96,7 @@ impl Body<'_, '_> {
                     _ if carry.is_empty() => "mul",
                     _ => return Err(wrong()),
                 };
-                let mut result = self.code.overflowing(name, *it, a, b);
+                let mut result = self.code.overflowing(name, *it, a, b)?;
                 if let Some(carry) = carry.first() {
                     if scalars[2] != BOOL {
                         return Err(wrong());
@@ -104,7 +104,7 @@ impl Body<'_, '_> {
                     let carry = self
                         .code
                         .value(format_args!("zext i1 {carry} to {}", it.text()));
-                    let [low, overflows] = self.code.overflowing(name, *it, &result[0], &carry);
+                    let [low, overflows] = self.code.overflowing(name, *it, &result[0], &carry)?;
                     // If both steps overflow then a signed number is back in range. An unsigned one overflows once at most.
                     let both = self
                         .code
@@ -156,7 +156,7 @@ impl Body<'_, '_> {
             // Only a hint.
             (Intrinsic::Prefetch, [_], [POINTER]) => return nothing,
             (Intrinsic::SpinLoop, [], _) => {
-                let hint = match self.code.options.target.is_arm() {
+                let hint = match self.code.options.target().is_arm() {
                     true => "llvm.aarch64.isb(i32 15)",
                     false => "llvm.x86.sse2.pause()",
                 };
@@ -245,24 +245,24 @@ impl Body<'_, '_> {
                 ));
                 return nothing;
             }
-            (Intrinsic::MapPages, [size], [U64]) if self.emitter.is_hosted => (
+            (Intrinsic::MapPages, [size], [U64]) if self.emitter.is_hosted() => (
                 self.code.value(format_args!("call ptr @mir2llvm_map_pages(i64 {size})")),
                 pointer,
             ),
-            (Intrinsic::UnmapPages, [start, size], [POINTER, U64]) if self.emitter.is_hosted => {
+            (Intrinsic::UnmapPages, [start, size], [POINTER, U64]) if self.emitter.is_hosted() => {
                 self.code.line(format_args!("call void @mir2llvm_unmap_pages(ptr {start}, i64 {size})"));
                 return nothing;
             }
-            (Intrinsic::RemapPages, [start, size, new_size], [POINTER, U64, U64]) if self.emitter.is_hosted => (
+            (Intrinsic::RemapPages, [start, size, new_size], [POINTER, U64, U64]) if self.emitter.is_hosted() => (
                 self.code.value(format_args!("call ptr @mir2llvm_remap_pages(ptr {start}, i64 {size}, i64 {new_size})")),
                 pointer,
             ),
-            (Intrinsic::Spawn, [entry, argument, stack_size], [POINTER, POINTER, U64]) if self.emitter.is_hosted => (
+            (Intrinsic::Spawn, [entry, argument, stack_size], [POINTER, POINTER, U64]) if self.emitter.is_hosted() => (
                 self.code.value(format_args!("call zeroext i1 @mir2llvm_spawn(ptr {entry}, ptr {argument}, i64 {stack_size})")),
                 self.emitter.types.known.bool,
             ),
             (Intrinsic::SystemCall(name), registers, scalars)
-                if self.emitter.is_hosted => {
+                if self.emitter.is_hosted() => {
                 (self.hosted_system_call(name, registers, scalars)?, isize)
             }
             (Intrinsic::Spawn, ..) => return Err("no translation for `intrinsic spawn`".into()),
@@ -279,7 +279,7 @@ impl Body<'_, '_> {
             (Intrinsic::SystemCall(name), [bytes, size], [POINTER, own])
                 if name == "report" && *own == word =>
             {
-                match self.code.options.target.is_wasm() {
+                match self.code.options.target().is_wasm() {
                     // Nothing there shows it, and the module traps right after it.
                     true => ("0".to_string(), isize),
                     false => (self.write("2", bytes, size), isize),
@@ -295,7 +295,7 @@ impl Body<'_, '_> {
 
     /// Refuses what a module of WebAssembly's with one thread and no system doesn't have.
     fn refuses_on_wasm(&self, intrinsic: &Intrinsic) -> Result<()> {
-        if !self.code.options.target.is_wasm() {
+        if !self.code.options.target().is_wasm() {
             return Ok(());
         }
         let what = match intrinsic {
@@ -476,7 +476,7 @@ impl Body<'_, '_> {
         // A generic function's own MIR doesn't give the size. A pointer has the target's width.
         let stored = scalar.stored();
         let bytes = stored.bytes(self.code.width());
-        if self.code.options.target.is_wasm() && bytes > 4 {
+        if self.code.options.target().is_wasm() && bytes > 4 {
             return Err(format!(
                 "no translation on wasm32 for an atomic {name}, which has 64 bits"
             ));

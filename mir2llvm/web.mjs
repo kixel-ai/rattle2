@@ -3,7 +3,7 @@
 // A value that JavaScript has no type for is a handle: a block of the module's memory that this alone knows the address of. A call or
 // `make` that takes a handle by value consumes it, but for a slice, which it borrows. Any other stays until `dispose`, and nothing else
 // frees it.
-import { bind, check, decode } from "./shared.mjs";
+import { arrayOf, bind, check, decode, isFloat, isKind, numbersOf } from "./shared.mjs";
 
 // What `region` addresses, in one block that nothing else uses. `reserve` has no such limit.
 const WINDOW = 1 << 20;
@@ -26,10 +26,12 @@ export async function load() {
 	return instantiate(await wasm.arrayBuffer(), await json.text());
 }
 
-const isFloat = (t) => t === "single" || t === "double" || t === "maybe_single" || t === "maybe_double";
-const isPlain = (t) => t === "unit" || t === "boolean" || isFloat(t) || t.integer !== undefined;
-// What a call takes and gives as it is. A number of 128 bits goes by its address.
-const isDirect = (t) => isPlain(t) && t.integer?.[0] !== 128;
+const isPlain = (t) => t === "unit" || t === "boolean" || isFloat(t) || t.integer !== undefined || t.array !== undefined;
+// What a call takes and gives as it is. A number of 128 bits goes by its address, and so does an array.
+const isDirect = (t) => isPlain(t) && t.integer?.[0] !== 128 && !t.array;
+
+// Whether a typed array has the bytes of its numbers in the order that WebAssembly's memory has.
+const isLittle = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
 export async function instantiate(wasm, json) {
 	if (typeof json !== "string") throw new TypeError("expected index.json as text");
@@ -351,6 +353,7 @@ export async function instantiate(wasm, json) {
 
 	// The name of a kind is a string, which has a `slice` itself.
 	const listOf = (t) => typeof t === "object" ? t.vec ?? t.string ?? t.slice ?? t.text : undefined;
+	const isSlice = (t) => typeof t === "object" && (t.slice ?? t.text) !== undefined;
 
 	function partsOf(of, at) {
 		const { list } = layouts[of];
@@ -388,9 +391,36 @@ export async function instantiate(wasm, json) {
 
 	// ---- Values
 
-	/** The argument for a number, a `bool` or a unit, which has no argument. */
+	/** The typed array for a list or an array of this type, unless its elements have no fixed width or JavaScript has none for them. */
+	const kindFor = (element) => layouts[element].word ? undefined : arrayOf(types[element]);
+
+	/** A copy of the numbers at an address. */
+	function readNumbers(element, at, count) {
+		const Kind = kindFor(element);
+		const size = Kind.BYTES_PER_ELEMENT;
+		if (isLittle) return new Kind(bytes.slice(at, at + count * size).buffer);
+		return Kind.from({ length: count }, (_, i) => readPlain(element, at + i * size));
+	}
+
+	/** Puts what `numbersOf` gave at an address. */
+	function writeNumbers(element, at, from) {
+		if (isLittle) bytes.set(new Uint8Array(from.buffer, from.byteOffset, from.byteLength), at);
+		else from.forEach((it, i) => writePlain(element, at + i * from.BYTES_PER_ELEMENT, it));
+	}
+
+	/** The numbers for an array of this length, which JavaScript has to have as the same kind. */
+	function exactly({ of: element, len }, value) {
+		const Kind = kindFor(element);
+		if (!isKind(Kind, value)) throw new TypeError(`expected ${Kind.name}`);
+		const from = numbersOf(types[element], value, own.memory.buffer);
+		if (from.length !== len) throw new RangeError(`expected ${len} elements, not ${from.length}`);
+		return from;
+	}
+
+	/** What `writePlain` or a call takes for a number, a `bool`, an array or a unit, which has no argument. */
 	function plain(of, value) {
 		const t = types[of];
+		if (t.array) return exactly(t.array, value);
 		check(t, value);
 		if (t === "boolean") return Number(value);
 		if (!layouts[of].word) return value;
@@ -415,6 +445,7 @@ export async function instantiate(wasm, json) {
 		if (t === "unit") return null;
 		if (t === "boolean") return view.getUint8(at) !== 0;
 		if (isFloat(t)) return t.endsWith("single") ? view.getFloat32(at, true) : view.getFloat64(at, true);
+		if (t.array) return readNumbers(t.array.of, at, t.array.len);
 		const [bits, isSigned] = t.integer;
 		if (layouts[of].word) return BigInt(isSigned ? view.getInt32(at, true) : view.getUint32(at, true));
 		switch (bits) {
@@ -429,10 +460,14 @@ export async function instantiate(wasm, json) {
 		}
 	}
 
-	function writePlain(of, at, value) {
-		const it = plain(of, value);
+	/** Puts what `plain` gave at an address. */
+	function writePlain(of, at, it) {
 		const t = types[of];
 		if (t === "unit") return;
+		if (t.array) {
+			writeNumbers(t.array.of, at, it);
+			return;
+		}
 		if (t === "boolean") view.setUint8(at, it);
 		else if (isFloat(t)) t.endsWith("single") ? view.setFloat32(at, it, true) : view.setFloat64(at, it, true);
 		else if (layouts[of].word) view.setInt32(at, it, true);
@@ -480,13 +515,13 @@ export async function instantiate(wasm, json) {
 		/** Checks a value that moves, and gives what puts it at an address. */
 		function move(of, value) {
 			if (isPlain(types[of])) {
-				plain(of, value);
-				return (to) => writePlain(of, to, value);
+				const it = plain(of, value);
+				return (to) => writePlain(of, to, it);
 			}
 			// The elements of a slice stay with its handle, so that what has the slice now only borrows it.
-			const isSlice = types[of].slice || types[of].text;
-			const item = use(of, value, !isSlice ? "move" : writable.has(of) ? "unique" : "shared");
-			if (isSlice) return (to) => bytes.copyWithin(to, item.at, item.at + layouts[of].size);
+			const isLoan = isSlice(types[of]);
+			const item = use(of, value, !isLoan ? "move" : writable.has(of) ? "unique" : "shared");
+			if (isLoan) return (to) => bytes.copyWithin(to, item.at, item.at + layouts[of].size);
 			return (to) => {
 				bytes.copyWithin(to, item.at, item.at + layouts[of].size);
 				freeBlock(item);
@@ -565,8 +600,7 @@ export async function instantiate(wasm, json) {
 			const input = inputs();
 			const numbers = [];
 			const number = (of, value) => {
-				plain(of, value);
-				numbers.push([given.push(0) - 1, of, value]);
+				numbers.push([given.push(0) - 1, of, plain(of, value)]);
 			};
 			fn.parameters.forEach((parameter, i) => {
 				const { of, lent, is_changed } = parameter;
@@ -579,7 +613,7 @@ export async function instantiate(wasm, json) {
 				} else if (isDirect(types[of])) given.push(plain(of, args[i]) ?? 1);
 				else if (isPlain(types[of])) number(of, args[i]);
 				// The caller keeps the elements of a slice.
-				else if (types[of].slice) given.push(input.use(of, args[i], "shared").at);
+				else if (isSlice(types[of])) given.push(input.use(of, args[i], "shared").at);
 				else {
 					const item = input.use(of, args[i], "move");
 					blocks.push(item);
@@ -662,12 +696,7 @@ export async function instantiate(wasm, json) {
 	const isBytes = (of) => types[of].integer?.[0] === 8 && !types[of].integer[1];
 	const byte = { integer: [8, false] };
 
-	function bytesOf(source) {
-		if (!(source instanceof Uint8Array)) return Uint8Array.from(source, (it) => check(byte, it) && it);
-		// A subclass can run code of the caller's, and another thread can write to shared memory.
-		const plain = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
-		return plain.buffer instanceof ArrayBuffer && plain.buffer !== own.memory.buffer ? plain : plain.slice();
-	}
+	const bytesOf = (source) => numbersOf(byte, source, own.memory.buffer);
 
 	/** A list with these elements, or a slice of them that lasts until it is disposed of. */
 	function copyIn(of, source) {
@@ -679,13 +708,12 @@ export async function instantiate(wasm, json) {
 		const stride = linear ?? 0;
 		const needed = (count) => [{ size: count * stride, align: layouts[element].align }, layouts[of]];
 		let count, fill, made;
-		if (isBytes(element)) {
-			const from = bytesOf(source);
+		if (kindFor(element)) {
+			const from = numbersOf(types[element], source, own.memory.buffer);
 			if (t.string || t.text) decode(from);
-			count = from.byteLength;
-			if (count > 0x7fff_ffff) throw new RangeError("array too long");
+			count = from.length;
 			made = { loans: [], blocks: allocateAll(needed(count)) };
-			fill = (to) => bytes.set(from, to);
+			fill = (to) => writeNumbers(element, to, from);
 		} else {
 			const length = source?.length;
 			if (length !== undefined && (!Number.isSafeInteger(length) || length > 0x7fff_ffff)) throw new RangeError("array too long");
@@ -745,19 +773,15 @@ export async function instantiate(wasm, json) {
 		if (t.slice && !writable.has(item.of)) throw new TypeError("a view could write to a shared slice, for which there is copyOut()");
 		const memory = memories[list.memory];
 		const element = types[memory.of];
-		let Ctor;
-		if (element?.integer) {
-			const [bits, signed] = element.integer;
-			Ctor = bits === 8 ? (signed ? Int8Array : Uint8Array) : bits === 16 ? (signed ? Int16Array : Uint16Array) :
-				bits === 32 ? (signed ? Int32Array : Uint32Array) : bits === 64 ? (signed ? BigInt64Array : BigUint64Array) : undefined;
-		} else if (isFloat(element)) Ctor = element.endsWith("single") ? Float32Array : Float64Array;
-		if (!Ctor) throw new TypeError("no numeric list view");
+		if (!arrayOf(element)) throw new TypeError("no numeric list view");
 		if (element === "single" || element === "double") throw new TypeError("a view could write NaN to f32 or f64, for which there is copyOut()");
-		if (layouts[memory.of]?.word || memory.linear !== Ctor.BYTES_PER_ELEMENT) throw new TypeError("no fixed-width numeric list view");
+		const Kind = kindFor(memory.of);
+		if (!Kind) throw new TypeError("no fixed-width numeric list view");
+		if (!isLittle) throw new TypeError("a view would have the bytes of each number reversed here, for which there is copyOut()");
 		if (item.loan?.holders > 0) throw new TypeError("a view could write to a list that is also borrowed");
 		const { pointer, length } = partsOf(item.of, item.at);
-		if (pointer % Ctor.BYTES_PER_ELEMENT !== 0) throw new RangeError("list is not aligned");
-		const borrowed = new Ctor(own.memory.buffer, pointer, length);
+		if (pointer % Kind.BYTES_PER_ELEMENT !== 0) throw new RangeError("list is not aligned");
+		const borrowed = new Kind(own.memory.buffer, pointer, length);
 		scoped = true;
 		try {
 			const result = fn(borrowed);
@@ -783,7 +807,7 @@ export async function instantiate(wasm, json) {
 		const parts = partsOf(item.of, item.at);
 		const isOwn = !item.readOnly && (item.isOwn || !types[item.of].slice && !types[item.of].text);
 		let result;
-		if (isBytes(parts.element)) result = bytesIn(token).slice();
+		if (kindFor(parts.element)) result = readNumbers(parts.element, parts.pointer, parts.length);
 		else {
 			const all = Array.from({ length: parts.length }, (_, i) => ({ of: parts.element, at: parts.pointer + i * parts.stride }));
 			result = take(all, item.loans, { readOnly: !isOwn });

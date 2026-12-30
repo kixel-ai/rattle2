@@ -1,6 +1,6 @@
 // The API over native functions, which take and give raw values: `native.rs` says what those are. Only a token of this module leads to
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
-import { bind, check, decode, regions } from "./shared.mjs";
+import { arrayOf, bind, check, decode, numbersOf, regions } from "./shared.mjs";
 
 export function bindNative(native, { contract, functions, types, bindings }) {
 	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
@@ -23,12 +23,14 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		if (is.option) return [none, { name: "Some", members: [{ name: null, of: is.option[0] }] }];
 		return is.enum;
 	});
+	const byte = { integer: [8, false] };
+	// `number` is the type of the elements if there is a typed array for them. Native code has bytes as one, and other numbers as an array.
 	const lists = types.map(({ is }) => {
-		if (is === "string" || is === "text") return { isText: true, isBytes: true };
+		if (is === "string" || is === "text") return { isText: true, number: byte, isBytes: true };
 		const of = is.vec ?? is.lent;
 		if (of === undefined) return undefined;
-		const [bits, signed] = types[of].is.integer ?? [];
-		return { of, isText: false, isBytes: bits === 8 && !signed };
+		const Kind = types[of].word ? undefined : arrayOf(types[of].is);
+		return { of, isText: false, number: Kind && types[of].is, isBytes: Kind === Uint8Array };
 	});
 	const isLent = (of) => types[of].is === "text" || types[of].is.lent !== undefined;
 
@@ -279,21 +281,13 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		return wrap(of, raw, keep);
 	}
 
-	// Bytes that native code may copy where they are, as no other thread changes them. Anything else gets copied first.
-	function plain(source) {
-		if (source instanceof Uint8Array) return source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
-		const items = Array.from(source);
-		for (const it of items) check({ integer: [8, false] }, it);
-		return new Uint8Array(items);
-	}
-
 	function copyIn(of, source) {
 		const list = lists[of];
 		if (!list || isLent(of)) throw new TypeError("use a region for a direct loan");
-		if (list.isBytes) {
-			const bytes = plain(source);
-			if (list.isText) decode(bytes);
-			return wrap(of, native[types[of].handle.make](bytes), null);
+		if (list.number) {
+			const from = numbersOf(list.number, source);
+			if (list.isText) decode(from);
+			return wrap(of, native[types[of].handle.make](list.isBytes ? from : Array.from(from)), null);
 		}
 		const input = inputs();
 		const items = Array.from(source, (it) => input.take(list.of, it));
@@ -307,7 +301,8 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		if (!list) throw new TypeError("no list");
 		const items = native[types[of].handle.split](raw);
 		Handle.end(token);
-		return list.isBytes ? items : Array.from(items, (it) => wrap(list.of, it, keep));
+		if (list.isBytes) return items;
+		return list.number ? arrayOf(list.number).from(items) : Array.from(items, (it) => wrap(list.of, it, keep));
 	}
 
 	function copyBytes(token) {
@@ -319,7 +314,7 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		const { of, raw } = get(token);
 		const write = types[of].handle?.write;
 		if (!write) throw new TypeError("not a mutable byte slice");
-		native[write](raw, plain(source));
+		native[write](raw, numbersOf(byte, source));
 	}
 
 	const tree = bind(bindings, {

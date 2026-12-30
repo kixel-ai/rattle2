@@ -10,7 +10,7 @@
 use crate::abi::{self, Value, Way};
 use crate::code::{Kind, POINTER, U64};
 use crate::crossing::result_text;
-use crate::{Binding, Module, Target};
+use crate::{Binding, Module, NativeTarget};
 use mir2llvm_ir::{
     BasicBlock, Function, Instruction, Linkage, Parameter, Type as IrType, Value as IrValue,
 };
@@ -245,7 +245,7 @@ impl Writer<'_> {
 pub fn add(
     addon: &Addon,
     module: &mut Module,
-    target: Target,
+    target: NativeTarget,
     binding: &Binding,
     interface: &Interface,
     host: Host,
@@ -324,7 +324,7 @@ pub fn add(
 }
 
 /// The Node-API helpers have C signatures, so their definitions must follow the same target ABI as the calls generated from MIR.
-fn helper(name: &str, target: Target) -> Result<String> {
+fn helper(name: &str, target: NativeTarget) -> Result<String> {
     let text = OWN
         .iter()
         .find(|(own, _)| *own == name)
@@ -340,7 +340,7 @@ fn helper(name: &str, target: Target) -> Result<String> {
 }
 
 /// The bytes helper returns C's `{ ptr, i64 }`, whose ABI differs on ARM64 and Windows x64.
-fn bytes(target: Target) -> Result<String> {
+fn bytes(target: NativeTarget) -> Result<String> {
     let value = Value {
         size: 16,
         align: 8,
@@ -1200,7 +1200,12 @@ const API: &[(&str, &str)] = &[
 ];
 
 /// Adds the text to the module, which declared what that defines.
-fn join(module: &mut String, mut own: String, target: Target, host: Host) -> BTreeSet<String> {
+fn join(
+    module: &mut String,
+    mut own: String,
+    target: NativeTarget,
+    host: Host,
+) -> BTreeSet<String> {
     let is_ours =
         |line: &&str| line.starts_with("declare ") && line.contains(&format!("@{PREFIX}"));
     let kept: Vec<&str> = module.lines().filter(|it| !is_ours(it)).collect();

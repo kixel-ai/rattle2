@@ -93,21 +93,22 @@ impl Target {
     }
 
     pub(crate) fn matches(self, requested: mir2llvm::Target) -> bool {
-        use mir2llvm::Target as T;
-        matches!(
-            (self, requested),
-            (Self::LinuxX64, T::LinuxX64)
-                | (Self::LinuxArm64, T::LinuxArm64)
-                | (Self::MacArm64, T::MacArm64)
-                | (Self::MacX64, T::MacX64)
-                | (Self::IosArm64, T::IosArm64)
-                | (Self::IosSimulatorArm64, T::IosSimulatorArm64)
-                | (Self::AndroidX64, T::AndroidX64)
-                | (Self::AndroidArm64, T::AndroidArm64)
-                | (Self::WindowsX64, T::WindowsX64)
-                | (Self::WindowsArm64, T::WindowsArm64)
-                | (Self::Wasm32, T::Wasm32)
-        )
+        use mir2llvm::NativeTarget as N;
+        let own = match requested {
+            mir2llvm::Target::Wasm32 => Self::Wasm32,
+            mir2llvm::Target::Native(N::LinuxX64) => Self::LinuxX64,
+            mir2llvm::Target::Native(N::LinuxArm64) => Self::LinuxArm64,
+            mir2llvm::Target::Native(N::MacArm64) => Self::MacArm64,
+            mir2llvm::Target::Native(N::MacX64) => Self::MacX64,
+            mir2llvm::Target::Native(N::IosArm64) => Self::IosArm64,
+            mir2llvm::Target::Native(N::IosSimulatorArm64) => Self::IosSimulatorArm64,
+            mir2llvm::Target::Native(N::AndroidX64) => Self::AndroidX64,
+            mir2llvm::Target::Native(N::AndroidArm64) => Self::AndroidArm64,
+            mir2llvm::Target::Native(N::WindowsX64) => Self::WindowsX64,
+            mir2llvm::Target::Native(N::WindowsArm64) => Self::WindowsArm64,
+            _ => return false,
+        };
+        self == own
     }
 
     fn of(text: &str) -> Result<Self> {
@@ -2399,13 +2400,24 @@ mod typed_tests {
             .collect())
     }
 
+    fn with_facts() -> mir2llvm::NativeOptions {
+        mir2llvm::NativeOptions {
+            facts: mir2llvm::Facts::ALL,
+            ..mir2llvm::NativeOptions::new(mir2llvm::NativeTarget::LinuxX64)
+        }
+    }
+
+    fn proven(program: &rattle_ir::syntax::Program) -> mir2llvm::ProvenProgram<'_> {
+        mir2llvm::UnprovedProgram::new(program).assume_proven_for_testing()
+    }
+
     /// Parses the complete independent text translation, then replaces its
     /// internal function with the direct typed-adapter result. Both modules
     /// retain the ordinary export wrapper and are checked through `Module::check`.
     fn full_pair(
         program: &rattle_ir::syntax::Program,
         path: &str,
-        options: &mir2llvm::Options,
+        options: &mir2llvm::NativeOptions,
         typed: &TypedModule,
     ) -> Result<(Module, Module)> {
         let exports = [path.to_owned()];
@@ -2413,7 +2425,7 @@ mod typed_tests {
             exports: &exports,
             ..mir2llvm::Request::default()
         };
-        let text = mir2llvm::translate_text(program, &request, options)?.text;
+        let text = mir2llvm::translate_text(proven(program), &request, options)?.text;
         let mut direct = parse(&text)?;
         let parsed = parse(&text)?;
         let typed = from_ir(typed)?;
@@ -2459,7 +2471,7 @@ mod typed_tests {
     fn assert_refuted(
         program: &rattle_ir::syntax::Program,
         path: &str,
-        options: &mir2llvm::Options,
+        options: &mir2llvm::NativeOptions,
         wrong: &TypedModule,
     ) {
         let (direct, _) = full_pair(program, path, options, wrong).expect("adapted wrong module");
@@ -2630,14 +2642,10 @@ mod typed_tests {
         let program =
             rattle_ir::parse::parse(include_str!("../tests/fixtures/moq_wire_hop_id.mir"))
                 .expect("moq_wire fixture MIR");
-        let options = mir2llvm::Options {
-            target: mir2llvm::Target::LinuxX64,
-            facts: mir2llvm::Facts::ALL,
-            ..mir2llvm::Options::default()
-        };
+        let options = with_facts();
         let path = "moq_coding::hop::impl-Hop::id";
-        let typed =
-            mir2llvm::typed_vertical_slice(&program, path, &options).expect("typed moq_wire slice");
+        let typed = mir2llvm::typed_vertical_slice(proven(&program), path, options)
+            .expect("typed moq_wire slice");
         let name = typed.functions[0].name.clone();
         let (direct, text) =
             full_pair(&program, path, &options, &typed).expect("full moq_wire pair");
@@ -2660,13 +2668,9 @@ mod typed_tests {
     fn typed_adapter_matches_text_parser_for_moq_wire_nonzero_field_slice() {
         let program = rattle_ir::parse::parse(include_str!("../tests/fixtures/nonzero_field.mir"))
             .expect("nonzero fixture MIR");
-        let options = mir2llvm::Options {
-            target: mir2llvm::Target::LinuxX64,
-            facts: mir2llvm::Facts::ALL,
-            ..mir2llvm::Options::default()
-        };
+        let options = with_facts();
         let path = "typed_fixture::impl-Record::second";
-        let typed = mir2llvm::typed_vertical_slice(&program, path, &options)
+        let typed = mir2llvm::typed_vertical_slice(proven(&program), path, options)
             .expect("typed nonzero fixture slice");
         assert!(
             typed.to_ll().contains("getelementptr"),
@@ -2700,13 +2704,9 @@ mod typed_tests {
     fn typed_adapter_matches_text_parser_for_production_spike_width() {
         let program = rattle_ir::parse::parse(include_str!("../../rattle/spike/mir/shown.mir"))
             .expect("spike MIR");
-        let options = mir2llvm::Options {
-            target: mir2llvm::Target::LinuxX64,
-            facts: mir2llvm::Facts::ALL,
-            ..mir2llvm::Options::default()
-        };
+        let options = with_facts();
         let path = "spike::impl-Rect::width";
-        let typed = mir2llvm::typed_vertical_slice(&program, path, &options)
+        let typed = mir2llvm::typed_vertical_slice(proven(&program), path, options)
             .expect("typed production slice");
         let name = typed.functions[0].name.clone();
         let (direct, text) = full_pair(&program, path, &options, &typed).expect("full spike pair");

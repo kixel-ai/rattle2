@@ -54,7 +54,7 @@ impl Form {
 
 impl Emitter<'_> {
     pub fn layout(&self, id: Id) -> Result<Rc<Layout>> {
-        let width = self.options.target.width();
+        let width = self.options.target().width();
         let layout = self.unit.layouts.get(id, width)?;
         // No object has more bytes than an `isize` counts.
         if layout.size >= 1 << (8 * width.bytes() - 1) {
@@ -69,7 +69,7 @@ impl Emitter<'_> {
 
     /// What one register has of a type, if one has all of it.
     pub fn scalar_of(&self, id: Id) -> Option<Scalar> {
-        Scalar::of(self.types, id, self.options.target.width())
+        Scalar::of(self.types, id, self.options.target().width())
     }
 
     pub fn form(&mut self, id: Id) -> Result<Rc<Form>> {
@@ -80,7 +80,7 @@ impl Emitter<'_> {
         let mut leaves = Vec::new();
         let is_flat = self.leaves(id, 0, &mut leaves)?;
         let mut words = None;
-        let word = self.options.target.width().bytes();
+        let word = self.options.target().width().bytes();
         if !is_flat && layout.size <= MOST_WORDS * word {
             // LLVM has to see a pointer as one, also where another variant has a number.
             let mut pointers = Vec::new();
@@ -123,7 +123,7 @@ impl Emitter<'_> {
             // Its bytes may be anything, so only one that has no gaps can be in a register.
             Type::MaybeUninit(inner) => {
                 let mut own = Vec::new();
-                let width = self.options.target.width();
+                let width = self.options.target().width();
                 match (self.leaves(inner, offset, &mut own)?, own.as_slice()) {
                     (true, [only]) if only.scalar.bytes(width) == layout.size => {
                         into.push(Leaf {

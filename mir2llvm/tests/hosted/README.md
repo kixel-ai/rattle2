@@ -3,7 +3,8 @@
 `mir2llvm::hosted::translate` takes a program from `rattle_ir::pkg::program` or `rattle_ir::pkg::hosted`, its lowered `fn() -> u8` entry path and the target options.
 `hosted::translate_units` splits it, and `hosted::objects` compiles the parts and `mir2llvm::RUNTIME` for a position-independent executable. A single unit is optimized with the runtime as one module. Optimized multi-unit builds use ThinLTO through `ld.lld` on ELF and `llvm-lto2` on Apple and Windows targets, while `-O0` and sanitizer builds keep independent objects.
 Include `os::thread_local::destroy_all` when printing a program that drops thread locals.
-Link all objects with `mir2llvm::hosted::RUNTIME` (C23 with the host headers), pthreads and any required shims.
+Link all objects with `mir2llvm::hosted::RUNTIME` (C23 with the host headers), pthreads and any required shims. `hosted::save_runtime` writes it beside the `hosted.h` that it includes.
+[`hosted.h`](../../src/hosted.h) has the prototype of each function that crosses between Rattle and C. It is generated from the table in [`hosted.rs`](../../src/hosted.rs) that also gives LLVM's declarations, so a definition in C that differs doesn't compile. After a change to the table, run `MIR2LLVM_WRITE_HEADER=1 cargo test -p mir2llvm --lib hosted_h`.
 The [hosted example](../../examples/hosted.rs) takes a hosted package by default. Pass `--program` for plain `mirtext program` input.
 
 The supported hosts are x86-64 Linux, ARM64 Linux and ARM64 macOS. Both entry points reject other targets, including Intel Macs.

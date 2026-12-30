@@ -230,6 +230,11 @@ impl Shape {
         self.implements.iter().any(is_it) && !self.derives.iter().any(is_it)
     }
 
+    /// Whether only its crate makes one, and looks into it. An enum's fields are never private.
+    pub fn has_private(&self) -> bool {
+        self.fields.iter().any(|it| !it.is_public)
+    }
+
     /// Whether nothing drops a value that its owner forgets.
     pub fn is_linear(&self) -> bool {
         let mut derives = self.derives.iter();

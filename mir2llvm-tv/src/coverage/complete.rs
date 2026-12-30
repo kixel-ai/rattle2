@@ -215,7 +215,7 @@ pub fn check(
     let (mut wrong, excluded, counts) =
         compare(&text, &crates).map_err(|it| format!("{file:?}: {it}"))?;
     // All that `--all-targets` has, so that an exclusion ends once any of them passes.
-    let targets = Target::ALL.into_iter().chain([Target::Wasm32]);
+    let targets = super::all_targets();
     let known = excluded.iter().filter(|it| crates.contains_key(it.0));
     let runs: Vec<_> = known
         .flat_map(|it| targets.clone().map(move |target| (it, target)))

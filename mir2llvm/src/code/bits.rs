@@ -12,7 +12,7 @@ impl Code<'_> {
         mask: &str,
         deposit: bool,
     ) -> String {
-        if it.lanes.is_none() && self.options.target.is_x86() && self.options.enabled("bmi2") {
+        if it.lanes.is_none() && self.options.has_bmi2() {
             let op = if deposit { "pdep" } else { "pext" };
             if it.bits() == 128 {
                 let low_source = self.resize(it, U64, source);
@@ -70,12 +70,7 @@ impl Code<'_> {
     /// carries. The second result is the upper half for the widening operation.
     pub fn carryless(&mut self, it: Scalar, a: &str, b: &str, wide: bool) -> [String; 2] {
         let bits = it.bits();
-        let hardware = if self.options.target.is_arm() {
-            self.options.enabled("aes")
-        } else {
-            self.options.target.is_x86() && self.options.enabled("pclmul")
-        };
-        if it.lanes.is_none() && hardware {
+        if it.lanes.is_none() && self.options.has_carryless() {
             let unsigned = Scalar::integer(bits, false);
             let x = self.resize(unsigned, U64, a);
             let y = self.resize(unsigned, U64, b);
@@ -130,7 +125,7 @@ impl Code<'_> {
     }
 
     fn product64(&mut self, a: &str, b: &str) -> String {
-        let (ty, product) = if self.options.target.is_arm() {
+        let (ty, product) = if self.options.target().is_arm() {
             (
                 "<16 x i8>",
                 self.value(format_args!(

@@ -4,7 +4,7 @@
 
 use super::cases;
 use super::tools::{self, LIMIT, Runtimes};
-use mir2llvm::{Module, Options, Request, units};
+use mir2llvm::{Module, NativeOptions, Request, units};
 use rattle_ir::pkg;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -111,7 +111,11 @@ impl Rust {
 }
 
 /// Translates the program to this many modules, or with `translate` to one.
-fn modules(root: &Path, options: &Options, count: Option<NonZeroUsize>) -> Result<Vec<Module>> {
+fn modules(
+    root: &Path,
+    options: &NativeOptions,
+    count: Option<NonZeroUsize>,
+) -> Result<Vec<Module>> {
     let path = root.join("mir2llvm/tests/shims/example.json");
     let json = std::fs::read(&path).map_err(|it| format!("{}: {it}", path.display()))?;
     let program = pkg::hosted(&json)?;
@@ -120,8 +124,12 @@ fn modules(root: &Path, options: &Options, count: Option<NonZeroUsize>) -> Resul
         ..Request::default()
     };
     match count {
-        Some(it) => mir2llvm::translate_units(&program, &request, options, it),
-        None => Ok(vec![mir2llvm::translate(&program, &request, options)?]),
+        Some(it) => mir2llvm::translate_units(super::proven(&program), &request, options, it),
+        None => Ok(vec![mir2llvm::translate(
+            super::proven(&program),
+            &request,
+            options,
+        )?]),
     }
 }
 
@@ -130,7 +138,7 @@ pub fn check(
     rust: &Rust,
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     count: Option<NonZeroUsize>,
     runtimes: &Runtimes,
 ) -> Result<String> {
@@ -140,7 +148,7 @@ pub fn check(
         modules.push(mir2llvm::wide(options)?);
     }
     let mut objects = units::objects(&modules, folder, level, options, LANES, LIMIT)?;
-    objects.push(runtimes.get(options.target, options.is_sanitized)?);
+    objects.push(runtimes.get(options.target(), options.is_sanitized)?);
     let built = rust.get()?;
     let calls: String = SEEDS
         .iter()
@@ -154,7 +162,7 @@ pub fn check(
         ),
     )?;
     let program = folder.join("program");
-    let mut clang = tools::clang(options.target);
+    let mut clang = tools::clang(options.target());
     if cfg!(target_os = "linux") {
         clang.arg("-fuse-ld=lld");
     }
@@ -176,10 +184,7 @@ pub fn check(
 
 /// Compares how our program calls each shim with how `rustc` compiled it, for this host.
 pub fn signatures(rust: &Rust) -> Result<String> {
-    let options = Options {
-        target: tools::host(),
-        ..Options::default()
-    };
+    let options = NativeOptions::new(tools::host());
     let is_shim = |it: &str| it.starts_with("rattle_shim_");
     let [module] = &modules(&rust.root, &options, None)?[..] else {
         return Err("it isn't one module".into());
@@ -199,7 +204,7 @@ pub fn signatures(rust: &Rust) -> Result<String> {
                 rustc[0] = own[0].clone();
             }
         }
-        if !cases::are_same(options.target, own, &rustc) {
+        if !cases::are_same(options.target(), own, &rustc) {
             let (own, rustc) = (own.join(", "), rustc.join(", "));
             return Err(format!("rustc has {name} as `{rustc}`, and not `{own}`"));
         }

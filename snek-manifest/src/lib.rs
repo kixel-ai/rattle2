@@ -333,6 +333,9 @@ pub struct Rs {
     /// contracts that it keeps, and why.
     #[serde(default)]
     pub stand_ins: BTreeMap<String, String>,
+    /// What Rust and the foreign bindings call a public type, by its MIR path, if not by the end of that.
+    #[serde(default, deserialize_with = "aliases")]
+    pub types: BTreeMap<String, String>,
     /// Where Rust chooses the AVX2 and FMA copy at run time.
     #[serde(default)]
     pub avx2: Avx2,
@@ -426,6 +429,59 @@ pub struct Bench {
     /// The same for those that run threads, which only a clock can measure.
     #[serde(default, deserialize_with = "pairs")]
     pub threads: Vec<[String; 2]>,
+}
+
+/// What the Rust around a crate's types uses by its bare name, so that no type there can have it.
+pub const TAKEN_TYPES: [&str; 20] = [
+    "Option",
+    "Some",
+    "None",
+    "Result",
+    "Ok",
+    "Err",
+    "TryFrom",
+    "From",
+    "Drop",
+    "Send",
+    "Sync",
+    "Copy",
+    "Clone",
+    "PartialEq",
+    "Eq",
+    "Fn",
+    "FnMut",
+    "Self",
+    "Vec",
+    "String",
+];
+
+/// Names for types by their paths, each of which Rust and every foreign language can have. Without a lowercase start, none is a
+/// keyword, a number's type or a module.
+fn aliases<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<String, String>, D::Error> {
+    let all = BTreeMap::<String, String>::deserialize(from)?;
+    for (path, name) in &all {
+        let is_path = path.contains("::") && path.split("::").all(|it| !it.is_empty());
+        if !is_path {
+            return Err(D::Error::custom(format!(
+                "`[rs.types]` has `{path}`, which isn't the path of a type that starts at its crate"
+            )));
+        }
+        let is_plain = name.starts_with(|it: char| it.is_ascii_uppercase())
+            && name
+                .chars()
+                .all(|it| it.is_ascii_alphanumeric() || it == '_');
+        if !is_plain {
+            return Err(D::Error::custom(format!(
+                "`[rs.types]` calls {path} `{name}`, which isn't an uppercase letter and then ASCII letters, digits and `_`"
+            )));
+        }
+        if TAKEN_TYPES.contains(&name.as_str()) {
+            return Err(D::Error::custom(format!(
+                "`[rs.types]` calls {path} `{name}`, which the Rust around it uses for something else"
+            )));
+        }
+    }
+    Ok(all)
 }
 
 /// Lists of two names. As `[String; 2]`, one of three would be read without its third.

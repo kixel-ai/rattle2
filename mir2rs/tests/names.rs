@@ -330,3 +330,253 @@ fn a_function_that_is_only_declared() {
         "no translation for c::raw::g, which its crate only declares",
     );
 }
+
+const TWINS: &[&str] = &[
+    "c::pass",
+    "c::asked",
+    "c::node::impl-Op::number",
+    "c::tap::impl-Op::number",
+];
+
+const TWIN_NAMES: &str = "[rs.types]
+\"c::node::Op\" = \"NodeOp\"
+\"c::tap::Op\" = \"TapOp\"
+\"c::node::Reply\" = \"NodeReply\"
+\"c::tap::Reply\" = \"TapReply\"
+";
+
+/// Two modules with types of the same names, one in a field of the other.
+fn twins() -> (String, String) {
+    let mut interface = "\
+public_fn c::pass {
+parameter one \"node::Reply\" \"c::node::Reply\"
+parameter two \"tap::Reply\" \"c::tap::Reply\"
+result \"u32\"
+}
+public_fn c::asked {
+parameter ask \"&mut (dyn FnMut(node::Op) -> tap::Op + Unconditional)\" \"c::node::Op\" \"c::tap::Op\"
+}
+"
+    .to_string();
+    let mut mir = "\
+fn c::pass(_0: t0, _1: t1) -> u32 { term t0 = c::node::Reply term t1 = c::tap::Reply return 0:u32 }
+fn c::asked(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
+type core::object::MutDyn<t0> { variant(non_null, non_null) }
+type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+"
+    .to_string();
+    for of in ["node", "tap"] {
+        interface += &format!(
+            "public_type c::{of}::Op {{\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}}\n\
+             public_type c::{of}::Reply {{\nderive \"Copy\"\nfield \"op\" \"c::{of}::Op\" public\nsend\nsync\n}}\n\
+             public_fn \"c::{of}::impl-Op::number\" {{\non \"Op\" \"c::{of}::Op\"\nreceiver \"&self\" \"c::{of}::Op\"\nresult \"u32\"\n}}\n"
+        );
+        mir += &format!(
+            "type c::{of}::Op {{ variant(u32) }}
+            type c::{of}::Reply {{ term t0 = c::{of}::Op variant(t0) }}
+            fn \"c::{of}::impl-Op::number\"(_0: non_null) -> u32 {{ return 0:u32 }}\n"
+        );
+    }
+    (interface, mir)
+}
+
+#[test]
+fn types_of_one_name_get_their_own() {
+    let (interface, mir) = twins();
+    let error = export_all(TWINS, &interface, &mir, "").expect_err("one name");
+    assert!(
+        error.contains("which have one name in Rust. `[rs.types]` can give each its own"),
+        "{error}"
+    );
+    let api = export_all(TWINS, &interface, &mir, TWIN_NAMES).expect("four names");
+    has(
+        &api,
+        &[
+            "pub fn pass(one: NodeReply, two: TapReply) -> u32 {",
+            "ask: &mut dyn FnMut(NodeOp) -> TapOp)",
+            "impl NodeOp {",
+            "impl TapOp {",
+            "pub struct NodeOp {",
+            "pub struct TapOp {",
+            "pub op: NodeOp,",
+            "pub op: TapOp,",
+            "/// `c::tap::Reply`.",
+        ],
+    );
+    let again = export_all(TWINS, &interface, &mir, TWIN_NAMES).expect("the same");
+    assert_eq!(api, again);
+    // Two of them are enough, as the others then have no twin.
+    let two = "[rs.types]\n\"c::node::Op\" = \"NodeOp\"\n\"c::node::Reply\" = \"NodeReply\"\n";
+    let api = export_all(TWINS, &interface, &mir, two).expect("two names");
+    has(&api, &["pub struct Op {", "pub struct NodeOp {"]);
+}
+
+#[test]
+fn names_that_types_cannot_get() {
+    let (interface, mir) = twins();
+    for (from, to, why) in [
+        (
+            "TapOp",
+            "NodeOp",
+            "which have one name in Rust. `[rs.types]`",
+        ),
+        ("TapOp", "TapReply", "which have one name in Rust"),
+        // A borrow of the other is called so.
+        (
+            "TapOp",
+            "NodeOpRef",
+            "can't export c::tap::Op as `NodeOpRef`, which is what a borrow of c::node::Op is called",
+        ),
+        ("TapOp", "Result", "uses for something else"),
+        ("TapOp", "struct", "isn't an uppercase letter"),
+        (
+            "c::tap::Op\"",
+            "c::tap::Oq\"",
+            "`[rs.types]` has c::tap::Oq, which isn't a public type",
+        ),
+        (
+            "c::tap::Op\"",
+            "tap::Op\"",
+            "`[rs.types]` has tap::Op, which isn't a public type",
+        ),
+    ] {
+        let extra = TWIN_NAMES.replace(from, to);
+        let error = export_all(TWINS, &interface, &mir, &extra).expect_err(why);
+        assert!(error.contains(why), "{why}: {error}");
+    }
+    // An export of the same name.
+    let more = interface.clone() + "public_fn c::NodeOp {\n}\n";
+    let mir_of_more = mir.clone() + "fn c::NodeOp() -> unit { return 0:unit }";
+    let exports = [TWINS, &["c::NodeOp"]].concat();
+    let error = export_all(&exports, &more, &mir_of_more, TWIN_NAMES).expect_err("a function");
+    assert!(error.contains("a type that is called NodeOp"), "{error}");
+    // Nothing exports what has a `Reply`.
+    let error = export_all(&TWINS[1..], &interface, &mir, TWIN_NAMES).expect_err("a stale one");
+    assert!(
+        error.contains("`[rs.types]` has c::node::Reply, which none of the crate's exports uses"),
+        "{error}"
+    );
+}
+
+/// A type that no name was given to can still be called as a borrow is.
+#[test]
+fn only_a_given_name_avoids_that_of_a_borrow() {
+    let interface = "public_fn c::f {\nparameter a \"T\" \"c::T\"\nparameter b \"TRef\" \"c::TRef\"\nresult \"u32\"\n}\n\
+        public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n\
+        public_type c::TRef {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";
+    let mir = "fn c::f(_0: t0, _1: t1) -> u32 { term t0 = c::T term t1 = c::TRef return 0:u32 }
+        type c::T { variant(u32) } type c::TRef { variant(u32) }";
+    export(interface, mir, "").expect("both");
+    let same = "[rs.types]\n\"c::T\" = \"T\"";
+    refuses(
+        interface,
+        mir,
+        same,
+        "can't export c::TRef as `TRef`, which is what a borrow of c::T",
+    );
+}
+
+type Pairs = Vec<(String, String)>;
+
+/// The path and the name of each type that these exports of a crate use, and its files of Rust, with these names.
+fn crate_with(own: &Path, types: &str, is_exported: &dyn Fn(&str) -> bool) -> (Pairs, Pairs) {
+    let package = rattle_ir::proof::package(own).expect("its package");
+    let folder = tempfile::tempdir().expect("a folder");
+    let manifest = std::fs::read_to_string(own.join("snek.toml")).expect("its manifest");
+    std::fs::write(
+        folder.path().join("snek.toml"),
+        format!("{manifest}\n[rs.types]\n{types}"),
+    )
+    .expect("a file");
+    let axioms = own.join("stand-ins.axioms");
+    if axioms.exists() {
+        std::fs::copy(axioms, folder.path().join("stand-ins.axioms")).expect("a file");
+    }
+    let functions = package.interface.functions.keys();
+    let exports: Vec<String> = functions
+        .filter(|it| manifest.contains(&format!("\"{it}\"")) && is_exported(it))
+        .cloned()
+        .collect();
+    let library = rattle_lower::library::Library::for_testing(
+        folder.path(),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        Some(&exports),
+    )
+    .expect("a library");
+    let unit = library.lower(&[]).expect("its types");
+    let named = unit.exports.named.iter();
+    let named = named.map(|it| (it.path.clone(), it.name.clone())).collect();
+    let files = mir2rs::files(&library, mir2rs::Goal::Speed).expect("a translation");
+    let files = files.map(|(name, text)| (name.to_owned(), text)).into();
+    (named, files)
+}
+
+/// Every place that names a type of a real crate gets the new name, or rustc would miss the old one, and nothing else changes.
+#[test]
+fn every_place_has_the_name() {
+    let modules = ["crossing", "direct", "owned", "parcels", "values"];
+    renames(Path::new("../rattle/boundary"), &|it| {
+        // No clock is behind these, whose stand-in needs another crate.
+        let of = it.split("::").nth(1).unwrap_or_default();
+        it == "boundary::aliases::asked" || modules.contains(&of) && !it.ends_with("_cases")
+    });
+    let api = renames(Path::new("../rattle/views"), &|_| true);
+    has(&api, &["pub struct EntryRenamedRef<"]);
+}
+
+#[track_caller]
+fn renames(own: &Path, is_exported: &dyn Fn(&str) -> bool) -> String {
+    let (named, plain) = crate_with(own, "", is_exported);
+    assert!(named.len() > 5, "{named:?}");
+    let types: String = named
+        .iter()
+        .map(|(path, name)| format!("{path:?} = \"{name}Renamed\"\n"))
+        .collect();
+    let (renamed, files) = crate_with(own, &types, is_exported);
+    assert!(renamed.iter().all(|it| it.1.ends_with("Renamed")));
+    for ((name, plain), (_, text)) in plain.iter().zip(&files) {
+        let undone = text.replace("Renamed", "");
+        let different = plain
+            .lines()
+            .zip(undone.lines())
+            .find(|(it, own)| it != own);
+        assert!(*plain == undone, "{name}: {different:?}");
+        assert_eq!(text.contains("Renamed"), name == "api.rs", "{name}");
+    }
+    let api = files.iter().find(|it| it.0 == "api.rs");
+    let api = api.expect("the safe functions").1.clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, text) in files {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    }
+    // The only stand-in that these exports reach needs no other crate.
+    let codec = Path::new("../stand-ins/src/codec.rs")
+        .canonicalize()
+        .expect("a stand-in");
+    let codec = format!("#[path = {codec:?}]\npub mod codec;\n");
+    std::fs::write(folder.path().join("stand_ins.rs"), codec).expect("a file");
+    compiles(folder.path(), &["stand_ins.rs"]);
+    compiles(
+        folder.path(),
+        &["--extern", "stand_ins=libstand_ins.rmeta", "lib.rs"],
+    );
+    api
+}
+
+/// Has rustc check a library in this folder.
+#[track_caller]
+fn compiles(folder: &Path, arguments: &[&str]) {
+    let output = std::process::Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--crate-type=lib",
+            "--emit=metadata",
+            "-Awarnings",
+        ])
+        .args(arguments)
+        .current_dir(folder)
+        .output()
+        .expect("it starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+}

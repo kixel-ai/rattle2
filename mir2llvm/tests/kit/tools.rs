@@ -1,6 +1,6 @@
 //! Runs LLVM.
 
-use mir2llvm::{Options, RUNTIME, Target, tools};
+use mir2llvm::{NativeOptions, NativeTarget, RUNTIME, tools};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,12 +18,12 @@ pub fn run(command: &mut Command) -> Result<String, String> {
 }
 
 /// The target that this host is.
-pub fn host() -> Target {
-    Target::host().expect("a host that we have a target for")
+pub fn host() -> NativeTarget {
+    NativeTarget::host().expect("a host that we have a target for")
 }
 
 /// What `clang` says that a target's data layout is.
-pub fn data_layout(target: Target, folder: &Path) -> Result<String, String> {
+pub fn data_layout(target: NativeTarget, folder: &Path) -> Result<String, String> {
     let source = folder.join("empty.c");
     std::fs::write(&source, "").map_err(|it| it.to_string())?;
     let mut clang = clang(target);
@@ -38,7 +38,7 @@ pub fn data_layout(target: Target, folder: &Path) -> Result<String, String> {
 }
 
 /// Makes an object of a module. At level 0 no pass of `opt` runs but what the options need.
-pub fn object(module: &Path, level: u32, options: &Options) -> Result<PathBuf, String> {
+pub fn object(module: &Path, level: u32, options: &NativeOptions) -> Result<PathBuf, String> {
     let mut input = module.to_path_buf();
     let passes = tools::pipeline(level, options);
     if !passes.is_empty() {
@@ -68,7 +68,7 @@ impl Runtimes {
         }
     }
 
-    pub fn get(&self, target: Target, is_sanitized: bool) -> Result<PathBuf, String> {
+    pub fn get(&self, target: NativeTarget, is_sanitized: bool) -> Result<PathBuf, String> {
         let key = (target.name(), is_sanitized);
         let mut all = self.all.lock().map_err(|it| it.to_string())?;
         let own = Arc::clone(all.entry(key).or_default());
@@ -93,7 +93,7 @@ pub const LIBRARY: &str = if cfg!(target_os = "macos") {
 };
 
 /// Links a library for the replays.
-pub fn link(folder: &Path, objects: &[PathBuf], options: &Options) -> Result<(), String> {
+pub fn link(folder: &Path, objects: &[PathBuf], options: &NativeOptions) -> Result<(), String> {
     let mut clang = clang(host());
     clang
         .arg("-shared")

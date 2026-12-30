@@ -27,6 +27,7 @@ Implementation steps:
      - Each stand-in value is a valid Rust path (`seg::seg`, no arbitrary token injection into `::{module}::{end}`).
      - `stand-ins.axioms` exists and matches every reached stand-in function's contracts with a `// Why:` justification.
    - Add committed `stand-ins.axioms` files for all existing in-repo crates using `[rs.stand-ins]` (e.g., `rattle/kuic_connection`, `rattle/kuic_endpoint`, `rattle/boundary`, etc.).
+   - [`docs/catalog.py`](/docs/catalog.py) already has each `**Proven**` row of such a crate link the file and refuses one that lists other crates than `[rs.stand-ins]`. Once they are all committed, have it refuse a crate without one too.
 
 2. **Add `model-only = true` in `snek.toml` and fail closed when untranslated ([`snek/src/manifest.rs`](/snek/src/manifest.rs), [`rattle-lower/src/library.rs`](/rattle-lower/src/library.rs), [`rattle-lower/src/mono.rs`](/rattle-lower/src/mono.rs)):**
    - Support `model-only = true` on a crate's `snek.toml` (default `false`), hashed into `mir/sources.sha256`.

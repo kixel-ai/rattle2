@@ -16,7 +16,7 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
 just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
-just docs                       # regenerate docs/catalog.md and root README index, check all links
+just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step
 just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). site.yml does this when site/ changes on `main`
 just toolchain                  # download pinned Rattle + stdlib and bootstrap the native runner on x86-64 Linux

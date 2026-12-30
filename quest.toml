@@ -185,6 +185,10 @@ paths = [
   "Cargo.*",
   # The library of several crates whose glue `snek ffi` writes for this, as Git only has its hashes.
   "ffi/library.toml",
+  # What compares the claims of the pages with the proofs.
+  "docs/*.md",
+  "docs/catalog.py",
+  "mir2llvm-tv/coverage.toml",
   "flake.lock",
   "generated/*/Cargo.toml",
   "generated/moq_relay/tests/handoff.txt",
@@ -220,6 +224,9 @@ if rattle/snek.sh toolchain --can-prove; then
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
   fi
+  # Each `**Proven**` row has to be about a crate that this proved, with exactly the axioms that it took.
+  rattle/snek.sh status --json > .tmp/status.json
+  python3 docs/catalog.py --check --status .tmp/status.json
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
     .tmp/proofs/native_klaw_handoff > .tmp/handoff.txt

@@ -6,7 +6,7 @@ version = 4
 name = "bench"
 version = "0.0.0"
 dependencies = [
- "comb",
+ "fir",
  "moq_auth",
  "moq_json",
  "moq_msf",
@@ -33,13 +33,6 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
-
-[[package]]
-name = "comb"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
 
 [[package]]
 name = "cpufeatures"
@@ -74,6 +67,13 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "fir"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
 
 [[package]]
 name = "hashbrown"

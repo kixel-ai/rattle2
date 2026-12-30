@@ -41,38 +41,38 @@ export!(moq_json: frames_cases window_cases);
 #[cfg(feature = "moq_msf")]
 export!(moq_msf: inits_cases tracks_cases values_cases);
 
-/// The filter that `comb` of `bench.mjs` has the web backend's module make.
+/// The filter that `fir` of `bench.mjs` has the web backend's module make.
 ///
 /// # Safety
 ///
-/// 120 weights have to be there.
-#[cfg(feature = "comb")]
-unsafe fn made<'a>(weights: *const f32, at: usize, n: usize) -> Option<comb::Comb<'a>> {
-    use comb::{Tapset, Window, comb, fade, filter};
-
+/// Five weights have to be there.
+#[cfg(feature = "fir")]
+unsafe fn made<'a>(weights: *const f32, n: usize) -> Option<fir::Fir<'a>> {
     // SAFETY: the caller has put them there.
-    let weights = unsafe { std::slice::from_raw_parts(weights, 120) };
-    let old = filter(100, 0.5, Tapset::try_from(0).ok()?);
-    let new = filter(150, 0.25, Tapset::try_from(1).ok()?);
-    comb(fade(old, new, Some(Window::try_from(weights).ok()?)), at, n)
+    let weights = unsafe { std::slice::from_raw_parts(weights, 5) };
+    Some(fir::fir(
+        Some(fir::Weights::try_from(weights).ok()?),
+        0.5,
+        n,
+    ))
 }
 
-/// Filters `at + n` samples in place.
+/// Filters the first `n` of `n + 4` samples in place.
 ///
 /// # Safety
 ///
-/// The samples have to be there, and 120 weights, which don't overlap.
-#[cfg(feature = "comb")]
+/// The samples have to be there, and five weights, which don't overlap.
+#[cfg(feature = "fir")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn run(samples: *mut f32, weights: *const f32, at: usize, n: usize) -> u32 {
+pub unsafe extern "C" fn run(samples: *mut f32, weights: *const f32, n: usize) -> u32 {
     // SAFETY: the caller has put these there, and they don't overlap.
-    let (comb, samples) = unsafe {
+    let (fir, samples) = unsafe {
         (
-            made(weights, at, n),
-            std::slice::from_raw_parts_mut(samples, at + n),
+            made(weights, n),
+            std::slice::from_raw_parts_mut(samples, n + 4),
         )
     };
-    comb.is_some_and(|it| comb::filter_in_place(samples, it).is_ok())
+    fir.is_some_and(|it| fir::filter_in_place(samples, it).is_ok())
         .into()
 }
 
@@ -81,23 +81,22 @@ pub unsafe extern "C" fn run(samples: *mut f32, weights: *const f32, at: usize, 
 /// # Safety
 ///
 /// As for `run`, with room for `n` samples at `out`.
-#[cfg(feature = "comb")]
+#[cfg(feature = "fir")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn run_into(
     samples: *const f32,
     weights: *const f32,
-    at: usize,
     n: usize,
     out: *mut f32,
 ) -> u32 {
     // SAFETY: the caller has put these there, and they don't overlap.
-    let (comb, samples, out) = unsafe {
+    let (fir, samples, out) = unsafe {
         (
-            made(weights, at, n),
-            std::slice::from_raw_parts(samples, at + n),
+            made(weights, n),
+            std::slice::from_raw_parts(samples, n + 4),
             std::slice::from_raw_parts_mut(out, n),
         )
     };
-    comb.is_some_and(|it| comb::filter_into(samples, it, out).is_ok())
+    fir.is_some_and(|it| fir::filter_into(samples, it, out).is_ok())
         .into()
 }

@@ -11,7 +11,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
-comb = ["dep:comb"]
+fir = ["dep:fir"]
 varint = ["dep:varint"]
 moq_auth = ["dep:moq_auth"]
 moq_wire = ["dep:moq_wire"]
@@ -24,7 +24,7 @@ moq_json = ["dep:moq_json"]
 moq_msf = ["dep:moq_msf"]
 
 [dependencies]
-comb = { path = "../../generated/comb", optional = true }
+fir = { path = "../../generated/fir", optional = true }
 varint = { path = "../../generated/varint", optional = true }
 moq_auth = { path = "../../generated/moq_auth", optional = true }
 moq_wire = { path = "../../generated/moq_wire", optional = true }

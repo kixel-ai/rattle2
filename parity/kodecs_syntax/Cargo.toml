@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just parity kodecs_h264 opus_range` needs kodecs' repository, which `snek` gets.
+# Not a member of the root's workspace: only `just parity kodecs_h264` needs kodecs' repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -11,7 +11,6 @@ publish = false
 # First by its name, or cargo takes our workspace for its own.
 kodecs = { package = "kodecs-h264", path = "../../.tmp/kodecs_syntax/kodecs/kodecs-h264", default-features = false }
 kodecs_h264 = { path = "../../generated/kodecs_h264" }
-opus_range = { path = "../../generated/opus_range" }
 rand = "0.10.1"
 
 [dev-dependencies]

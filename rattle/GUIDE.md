@@ -30,7 +30,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/snek/rattle/<co
 3. **Write the fast version under the same contract,** and compare the two. Check first that your random input reaches the new code: plant a mistake there and see it caught.
 4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../docs/proving.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
 
-**Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
+**Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just rs-bench` does. What carries over, and what doesn't:
 
 | Carries over to our Rust | Doesn't |
 |---|---|

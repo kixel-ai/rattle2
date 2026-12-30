@@ -520,12 +520,12 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 - **It takes what the former WebAssembly GC backend refuses:** `HashMap`, `dyn`, function pointers and all operators on `i128` and `u128` but casts from floats. Nothing has to infer what a pointer leads to, or replace a function of Rattle's library.
 - **One translator to keep, for native code and the web.** `mir2llvm-tv` [checks what it writes for both](#what-is-validated-for-wasm32).
 
-**What it costs:** nobody collects a handle that JavaScript forgets. A program has to dispose of each one, or run a request in an [arena](#handles-regions-and-arenas). And tiny modules are larger, by the allocator: `varint` by 579 bytes and `comb` by 1,006, with the same glue counted for both, where `comb` is slower too.
+**What it costs:** nobody collects a handle that JavaScript forgets. A program has to dispose of each one, or run a request in an [arena](#handles-regions-and-arenas). And tiny modules are larger, by the allocator: `varint` by 579 bytes and [`comb`](https://github.com/kixel-ai/snek/tree/11b69a72d/rattle/comb), a filter that we since deleted, by 1,006, with the same glue counted for both, where `comb` is slower too.
 
 | | How we know |
 |---|---|
 | The 64-bit MIR of each crate does what its contracts say | **Proven** by Rattle. That says nothing of 32 bits |
-| A package gives what Rattle's interpreter recorded, and leaves no block behind | **Tested** in Node, Bun and headless Chromium at `-O3`, and in Node at `-Oz`, on all recordings of `varint`, `comb`, `moq_auth`, `moq_wire`, `moq_route`, `moq_track`, `qmux` and `moq_jitter`, on `moq_model` with its `HashMap` and on `boundary` with a `dyn`, by [`web.rs`](../mir2llvm/tests/web.rs) |
+| A package gives what Rattle's interpreter recorded, and leaves no block behind | **Tested** in Node, Bun and headless Chromium at `-O3`, and in Node at `-Oz`, on all recordings of `varint`, `fir`, `moq_auth`, `moq_wire`, `moq_route`, `moq_track`, `qmux` and `moq_jitter`, on `moq_model` with its `HashMap` and on `boundary` with a `dyn`, by [`web.rs`](../mir2llvm/tests/web.rs) |
 | A strict operator, a division, a shift or a cast traps where its result doesn't fit | **Tested** for each of them and each type of number, against `BigInt` in the same engines |
 | It refuses [what it can't do at 32 bits](#what-it-refuses-at-32-bits) | **Tested**, [each by its name](../mir2llvm/tests/web/translate.rs) |
 | The [runtime steps](../rattle/mir2llvm_wasm_rt) and [integer helpers](../rattle/mir2llvm_wide) meet their contracts | **Proven** by Rattle for 64-bit MIR. The allocator uses explicit 32-bit sizes and addresses |
@@ -622,7 +622,8 @@ The `moq_wire` package with only its generic `read` and `write` exports is 44,33
 | | `mir2rs` | the former WebAssembly GC backend | `mir2llvm` |
 |---|---:|---:|---:|
 | `varint` | 14,155 / 13,969 | 1,416 / 1,357 | 2,519 / 2,500 |
-| `comb` | 14,435 / 14,140 | 1,610 / 1,613 | 3,135 / 2,906 |
+| [`comb`](https://github.com/kixel-ai/snek/tree/11b69a72d/rattle/comb), since deleted | 14,435 / 14,140 | 1,610 / 1,613 | 3,135 / 2,906 |
+| [`fir`](../rattle/fir/README.md), which replaced it | 13,112 / 1,086 | — | 2,004 / 1,869 |
 | `moq_auth` | 46,393 / 56,333 | 55,364 / 51,658 | 36,730 / 46,498 |
 | `moq_wire` | 169,800 / 231,776 | 257,580 / 251,348 | 154,575 / 215,513 |
 | `moq_route` | 243,482 / 534,540 | 622,439 / 611,211 | 265,105 / 562,785 |

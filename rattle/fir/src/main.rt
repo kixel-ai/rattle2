@@ -1,0 +1,101 @@
+//! A filter of five weights over floats, which tests what `mir2llvm` and `mir2rs` make of slices of `f32` and of structs that hide
+//! what is proved of them.
+//!
+//! Every index is proved to be in bounds and every function to end. What the samples come out as is only tested.
+
+#![total]
+
+mod calls;
+
+use std::num::MaybeNan;
+
+type Sample = MaybeNan<f32>;
+
+/// How many samples each result reads, from its own place on.
+const TAPS: usize = 5;
+
+/// The five weights of a filter. No export makes one, so that a binding has to take the slice instead.
+#[derive(Clone, Copy)]
+pub struct Weights<'a> {
+    all: &'a [Sample],
+    ghost has_all: { length all.now ≡ 5 },
+}
+
+impl<'a> TryFrom<&'a [MaybeNan<f32>]> for Weights<'a> {
+    type Error = ();
+
+    fn try_from(all: &'a [MaybeNan<f32>]) -> Result<Weights<'a>, ()> {
+        if all.len() == TAPS { Ok(Weights { all }) } else { Err(()) }
+    }
+}
+
+/// A filter that gives `n` samples from `n + 4`.
+#[derive(Clone, Copy)]
+pub struct Fir<'a> {
+    weights: Option<Weights<'a>>,
+    gain: Sample,
+    n: usize,
+}
+
+/// Without weights, it only multiplies by the gain.
+pub fn fir<'a>(weights: Option<Weights<'a>>, gain: MaybeNan<f32>, n: usize) -> Fir<'a> {
+    Fir { weights, gain, n }
+}
+
+impl Fir<'_> {
+    /// By how much it multiplies each of the five samples.
+    #[inline]
+    fn taps(self) -> [Sample; 5] {
+        let zero = Sample::new(0.0);
+        match self.weights {
+            Some(Weights { all }) => {
+                [self.gain * all[0], self.gain * all[1], self.gain * all[2], self.gain * all[3], self.gain * all[4]]
+            }
+            None => [self.gain, zero, zero, zero, zero],
+        }
+    }
+}
+
+/// The filter's loop, which differs only in where it writes. No result reads one before it, even in place.
+macro_rules! run {
+    ($buf:ident, $fir:ident, $i:ident, $value:ident => $write:expr) => {
+        let [w0, w1, w2, w3, w4] = $fir.taps();
+        let mut $i: usize = 0;
+        while $i < $fir.n {
+            let $value = w0 * $buf[$i] + w1 * $buf[$i + 1] + w2 * $buf[$i + 2] + w3 * $buf[$i + 3] + w4 * $buf[$i + 4];
+            $write;
+            $i += 1;
+        }
+    };
+}
+
+/// Filters the first `n` samples in place. It fails, and changes nothing, if `buf` has fewer than `n + 4`.
+pub fn filter_in_place(buf: &mut [MaybeNan<f32>], fir: Fir<'_>) -> Result<(), ()> {
+    if buf.len() < TAPS - 1 || buf.len() - (TAPS - 1) < fir.n {
+        return Err(());
+    }
+    run!(buf, fir, i, value => buf[i] = value);
+    Ok(())
+}
+
+/// Writes the filtered samples to the start of `out`. It fails, and changes nothing, if either slice is too short.
+pub fn filter_into(buf: &[MaybeNan<f32>], fir: Fir<'_>, out: &mut [MaybeNan<f32>]) -> Result<(), ()> {
+    if buf.len() < TAPS - 1 || buf.len() - (TAPS - 1) < fir.n || out.len() < fir.n {
+        return Err(());
+    }
+    run!(buf, fir, i, value => out[i] = value);
+    Ok(())
+}
+
+/// Prints `mir/calls.txt`, and reaches all of it, since a verdict keeps only what `main` uses.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    recorded();
+}

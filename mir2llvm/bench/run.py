@@ -299,7 +299,7 @@ def main():
     glue = HERE / "glue.mjs"
     micro = OUT / "micro.wasm"
     run("wasm-as", *(f"--enable-{it}" for it in FEATURES), HERE / "micro.wat", "-o", micro)
-    crates = ["comb", *CASES]
+    crates = ["fir", *CASES]
     with ThreadPoolExecutor(8) as pool:
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in [*crates, "collections"] for kind in KINDS}
         whole = {(crate, kind): pool.submit(translate, crate, kind, True) for crate in crates for kind in KINDS}
@@ -319,7 +319,7 @@ def main():
         for profile, name in (("small", "rust -Oz"), ("release", "rust -O3")):
             own[name] = {"same exports": gzipped(natives[crate, profile], glue)}
         for kind in KINDS:
-            some = whole if crate == "comb" else ours
+            some = whole if crate == "fir" else ours
             own[kind] = {"same exports": gzipped(some[crate, kind], glue), "all": gzipped(whole[crate, kind], glue)}
     print("bytes, gzipped with glue", gzipped(glue))
     for crate, own in sizes.items():

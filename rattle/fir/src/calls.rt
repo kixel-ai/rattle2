@@ -1,0 +1,74 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/fir` compile this same file as Rust.
+
+use crate::{Fir, Sample, Weights, filter_in_place, filter_into, fir};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Fir<'a>, Weights<'a> }
+
+/// A float is its bits.
+impl Show<Here> for Sample {
+    fn show(&self, log: &mut Log<Here>) {
+        self.to_bits().show(log);
+    }
+}
+
+/// Floats of many sizes, by a generator of random numbers. None is infinite or NaN, since which NaN an operator gives may differ.
+fn noise(samples: &mut [Sample], seed: u32) {
+    let mut state = seed;
+    let mut at = 0;
+    while at < samples.len() {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        // An exponent from 2^-32 to 2^31.
+        let exponent = 95 + (state >> 26);
+        samples[at] = f32::from_bits((state & 0x8000_0000) | (exponent << 23) | (state.wrapping_mul(31) >> 9)).into();
+        at += 1;
+    }
+}
+
+fn both(log: &mut Log<Here>, samples: &[Sample; 40], name: &str, it: Fir<'_>) {
+    let mut buf = *samples;
+    let mut out: [Sample; 37] = [1.0f32.into(); 37];
+    call!(log, filter_into(&buf, log.object(name, it), &mut out); out);
+    call!(log, filter_in_place(&mut buf, log.object(name, it)); buf);
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let (half, one): (Sample, Sample) = (0.5f32.into(), 1.0f32.into());
+    let mut samples: [Sample; 40] = [half; 40];
+    noise(&mut samples, 1);
+    // Zeros of both signs, the least and the largest subnormal, and the largest number.
+    samples[0] = f32::from_bits(0x8000_0000).into();
+    samples[1] = f32::from_bits(0).into();
+    samples[2] = f32::from_bits(1).into();
+    samples[3] = f32::from_bits(0x807f_ffff).into();
+    samples[39] = f32::from_bits(0x7f7f_ffff).into();
+
+    log.gives("gain");
+    let gain = call!(log, fir(None, half, 36));
+    both(&mut log, &samples, "gain", gain);
+
+    let mut weights: [Sample; 5] = [half; 5];
+    noise(&mut weights, 2);
+    if let Ok(five) = Weights::try_from(&weights[..]) {
+        let five = log.made(&&weights[..], Some(five));
+        log.gives("filter");
+        let filter = call!(log, fir(five, one, 36));
+        both(&mut log, &samples, "filter", filter);
+        // A sample too few, too little room, and nothing at all.
+        let mut short = [one; 39];
+        call!(log, filter_in_place(&mut short, log.object("filter", filter)); short);
+        let mut room = [one; 35];
+        call!(log, filter_into(&samples, log.object("filter", filter), &mut room); room);
+        let mut none: [Sample; 3] = [one; 3];
+        call!(log, filter_in_place(&mut none, log.object("filter", filter)); none);
+    }
+
+    log.gives("empty");
+    let empty = call!(log, fir(None, one, 0));
+    let mut four = [one; 4];
+    call!(log, filter_in_place(&mut four, log.object("empty", empty)); four);
+    log.into_text()
+}

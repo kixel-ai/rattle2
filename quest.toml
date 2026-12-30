@@ -379,8 +379,7 @@ paths = [
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
   "rattle/boundary/src/calls.rt",
-  "rattle/comb/clip.s16le",
-  "rattle/comb/src/calls.rt",
+  "rattle/fir/src/calls.rt",
   "rattle/flate/frames.txt",
   "rattle/h264_transform/src/calls.rt",
   "rattle/h264_transform/src/cases.rt",
@@ -753,7 +752,7 @@ paths = [
   "rattle/clock/**",
   "rattle/codec/**",
   "rattle/collections/**",
-  "rattle/comb/**",
+  "rattle/fir/**",
   "rattle/jitter_clock/**",
   "rattle/jitter_engine/**",
   "rattle/jitter_steer/**",
@@ -815,7 +814,6 @@ paths = [
   "rattle/zlib/bytes/**",
   "rattle/zlib/format/**",
   "rattle/zlib/lemmas/**",
-  "scripts/quest_paths.py",
 ]
 exclude = ["rattle/**/README.md"]
 after = ["mir"]
@@ -1250,7 +1248,6 @@ paths = [
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
-  "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
   "record/marks/src/**",

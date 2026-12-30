@@ -145,15 +145,9 @@ name = "mir2rs"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "toml",
-]
-
-[[package]]
-name = "opus_range"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
 ]
 
 [[package]]
@@ -162,7 +156,6 @@ version = "0.0.0"
 dependencies = [
  "kodecs-h264",
  "kodecs_h264",
- "opus_range",
  "rand",
  "swole",
 ]
@@ -216,6 +209,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "rattle-lower"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "serde",
+ "toml",
 ]
 
 [[package]]

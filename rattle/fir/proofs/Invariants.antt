@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fir.crate.given use calls-noise-given, filter_in_place-given, filter_into-given
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub filter_in_place {𝓁} : filter_in_place-given {𝓁, _}
+filter_in_place = record {
+  run!loop-i = λ now. now.i ≤ now.args.fir.n;
+  run!loop-i-measure = λ now. now.args.fir.n - now.i;
+}
+
+abbrev pub filter_into {𝓁} : filter_into-given {𝓁, _}
+filter_into = record {
+  run!loop-i = λ now. now.i ≤ now.args.fir.n;
+  run!loop-i-measure = λ now. now.args.fir.n - now.i;
+}
+
+abbrev pub calls-noise {𝓁} : calls-noise-given {𝓁, _}
+calls-noise = record {
+  loop-at = λ now. now.at ≤ length now.samples.old;
+  loop-at-measure = λ now. length now.samples - now.at;
+}

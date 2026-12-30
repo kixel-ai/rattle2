@@ -76,7 +76,6 @@ wire = "e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5"
 url = "https://github.com/moq-dev/kodecs"
 
 [upstream.kodecs.pins]
-comb = "6fd4959dda2f60ad68ff2d06033ee9b54bdd8178"
 h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 # What the transforms are timed beside.
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"

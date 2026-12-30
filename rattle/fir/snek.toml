@@ -1,0 +1,9 @@
+deps = ["record"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = ["fir::fir", "fir::filter_in_place", "fir::filter_into"]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "fir::recorded"

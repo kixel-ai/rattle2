@@ -115,8 +115,6 @@ just stand-ins                  # regenerate and differentially test kio and ran
 just kuic-packets [ARGS]        # run kuic_conn packet scripts in unproved binary and Rattle's interpreter
 just crypto-check               # compare proven third-party crypto with Wycheproof, rind, aws-lc, and rustls
 just relay-test                 # test multi-frame groups in moq-relay with worker/fanout designs
-just comb MODE                  # test (`debug`, `release`, `asan`) or time (`sim`, `bench`) comb inside kodecs-opus
-just opus-range MODE            # test (`debug`, `release`, `asan`) or count (`sim`) opus_range inside kodecs-opus
 just web-cores                  # run full differential web corpus across Node, Bun, and Chromium
 just track-js [COUNT]           # compare track scripts against moq's TypeScript (needs network)
 just msf-js [COUNT]             # compare Rust and TypeScript MSF catalog parsing (needs network)

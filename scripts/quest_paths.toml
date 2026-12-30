@@ -3,7 +3,8 @@
 #
 # files: patterns of files that its tests or scripts read
 # packages: packages of Cargo that what it runs tests, where no command names them. `crates` is each that isn't one of our tools
-# glue: that its commands name crates, which it gives to `snek`, and the endings of the glue crates that it uses
+# glue: that its commands name crates, which it gives to `snek`, and the endings of the glue crates that it uses. What runs `snek ffi`,
+#   `snek c` or `snek js` has to have it
 # names: files that name crates
 # except: crates that those name, and that it doesn't read
 # crates: crates that nothing names
@@ -197,7 +198,6 @@ files = [
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
-  "rattle/*/*.s16le",
   "rattle/*/*.txt",
 ]
 packages = ["crates"]

@@ -1205,6 +1205,7 @@ paths = [
   "rattle/boundary_raw/**",
   "rattle/kept/mir/**",
   "rattle/kept_c/**",
+  "rattle/kept_raw/**",
   "rattle/lent/mir/**",
   "rattle/lent_c/**",
   "rattle/lent_raw/**",

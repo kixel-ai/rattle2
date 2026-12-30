@@ -172,7 +172,7 @@ List the crates a library uses in `deps`. A crate with `src/main.rt` can also se
 
 **`[c]` is for a program of which `just c` makes [a library that C calls](../rattle/c_abi/README.md#a-library-that-c-calls)**, [such as `c_abi_models`](../rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](../rattle/cpython_bytes/README.md#cpythons-rules-as-types), the types that only C knows what is in, and optional `[c.python]`, `[c.node]`, or `jni = true` sections for CPython, Node-API, and JNI entry points. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
 
-**`[ffi]` and `generated`** configure [`snek ffi`](snek-ffi.md#language-bindings): `[ffi]` records refused exports (`refused`, `refused-by-python`), `parts` for types borrowing slices in private fields, `poll` pairs, `may-panic`, and opt-in async exports for C, C++, Python, Kotlin and Node (`async-functions`); `generated = { from = "CRATE", lang = "c"|"python"|"node"|"kotlin" }` marks large glue crates whose `.rt` sources `snek` regenerates on demand into `.tmp/ffi-glue/`.
+**`[ffi]` and `generated`** configure [`snek ffi`](snek-ffi.md#language-bindings): `[ffi]` records refused exports (`refused`, `refused-by-python`), `parts` for types borrowing slices in private fields, `poll` pairs, `may-panic`, and opt-in async exports for C, C++, Python, Go, Swift, Kotlin and Node (`async-functions`); `generated = { from = "CRATE", lang = "c"|"python"|"node"|"kotlin" }` marks large glue crates whose `.rt` sources `snek` regenerates on demand into `.tmp/ffi-glue/`.
 
 **`[rs.stand-ins]` names the Rust that runs [in the place of another crate](mir2rs.md#stand-ins)**, and `model-only = true` says that nothing may be made of a crate's own bodies. Each needs its contracts in a file, `stand-ins.axioms` for the first and `imports.axioms` for `[c.imports]`. Every `snek prove` compares these with what it proved, also without `--write` or `--check`, and fails if one is missing, differs or has no reason. What Rust does in the place of a crate is only tested, so `snek status` has the MIR as `proven` and its Rust as `conditional (stand-ins.axioms)`.
 
@@ -362,18 +362,25 @@ snek release publish --dry-run           # show the dependency order without sid
 
 A change is a `fix`, `additive` or `breaking`, by what `cargo-semver-checks`, rustdoc, the features and a `!` in a commit say. Cargo's rules turn that into a version: on `0.x` a break takes a minor and an addition a patch. `plan` exits with 1 if a crate is over its ceiling, and with 2 if it can't tell. `cargo-semver-checks` has to be on `PATH`, as it is in `nix develop`.
 
-Rattle-backed packages get a fast input-side interface diff before rustdoc. It verifies the
-committed `mir/rpkg.sha256` and `sources.sha256`, compares the package from the last
-`<crate>-v<version>` tag, and scopes gating findings to `[rs].exports`. Changes outside those
-exports remain notes. A missing or older baseline is reported and the Rust-side check continues.
+A Rattle-backed package is materialized first, which refuses stale MIR, so its generated Rust is compared as it ships. Another
+translator that writes the same Rust is no change, as only the hashes in the comments above it differ. `--changed REV` also covers
+the packages whose MIR comes from a Rattle crate that changed, by the `deps` of their `snek.toml`.
+
+Such packages then get a fast input-side interface diff before rustdoc. It compares the package from the last
+`<crate>-v<version>` tag, wherever the crate was then, and scopes gating findings to what `[rs].exports` reaches: the types of each
+signature, the type that a method is of, and `From` and `TryFrom` with their errors. An export that only the manifest drops or refuses
+is a break too. Changes outside those exports remain notes, as does what the diff can't see. A release from before a crate had
+Rattle, or with an older package schema, is reported and the Rust-side check continues. A release whose manifest can't be read fails the plan.
 Use `--all-checks` when a Rattle ceiling failure should still collect the Rust findings.
 
-`bump` and `publish` materialize generated Rust in an isolated release operation and remove files
+`bump` and `publish` only take a plan that is within its ceilings, for a `--unit` those of its own crates.
+They materialize generated Rust in an isolated release operation and remove files
 they created when the operation ends. `bump` stages packages in dependency order so a batch can
-verify against sibling versions before any upload. `publish` uses `cargo publish --locked`, waits
+verify against sibling versions before any upload. `publish` runs `snek rs verify-package` on each Rattle-backed crate before its upload, uses `cargo publish --locked`, waits
 for sparse-index visibility, pushes `<crate>-v<version>` tags only after visibility, and creates
 the corresponding GitHub Releases. A prebuilt archive can be supplied with `--archive FILE
-NAME@VERSION`. Re-running the command resumes indexed and tagged steps.
+NAME@VERSION`, which has to say that it is of the release commit and have exactly the files that Cargo packages in a fresh checkout of it, generated Rust
+and MIR hashes included. Re-running the command resumes indexed and tagged steps.
 
 Rattle proves the MIR only. The release suite tests interface-record validation, baseline
 interface gating, semver classification, standalone and nested materialization, packaging,

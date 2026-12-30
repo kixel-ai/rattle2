@@ -618,11 +618,7 @@ fn bump_verifies_dependent_rattle_packages_against_the_staged_registry() {
             &fixture.root.join(name).join("snek.toml"),
             "[rs]\nexports = []\n",
         );
-        write(
-            &fixture.root.join(name).join("mir/rpkg.sha256"),
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  rpkg.json\n",
-        );
-        write(&fixture.root.join(name).join("mir/rpkg.json"), "{}\n");
+        seed::records(&fixture.root.join(name), &"a".repeat(64));
     }
     let snek = fixture.root.join("tools/snek");
     write(
@@ -663,6 +659,55 @@ fn bump_verifies_dependent_rattle_packages_against_the_staged_registry() {
     assert!(verifies.iter().any(|line| line.starts_with("beta:")));
     assert!(!fixture.root.join("alpha/src/generated").exists());
     assert!(!fixture.root.join("beta/src/generated").exists());
+}
+
+#[test]
+fn bump_holds_the_plan_to_its_ceilings_before_it_edits() {
+    let fixture = Fixture::new(
+        "",
+        &[
+            ("alpha", "version = \"0.1.0\"", "[features]\nextra = []\n"),
+            ("bravo", "version = \"0.1.0\"", ""),
+        ],
+    );
+    fixture.publish_by_hand();
+    let refused = |args: &[&str], why: &str| {
+        let head = fixture.read("alpha/Cargo.toml");
+        let error = fixture.bump_args(args).unwrap_err();
+        assert!(error.contains("above its fix ceiling"), "{error}");
+        assert!(error.contains(why), "{error}");
+        assert_eq!(fixture.read("alpha/Cargo.toml"), head);
+        assert!(fixture.status().is_empty());
+    };
+    // A marker in a commit.
+    fixture.edit("alpha/src/lib.rs", "pub fn f() { let _ = 1; }\n");
+    fixture.commit("fix(alpha)!: f does another thing");
+    refused(&["--max", "fix"], "breaking commit");
+    fixture.git(&["reset", "-q", "--hard", "HEAD~1"]);
+
+    // A feature.
+    let manifest = fixture.read("alpha/Cargo.toml");
+    fixture.edit("alpha/Cargo.toml", &manifest.replace("extra = []\n", ""));
+    fixture.commit("fix(alpha): drop a feature");
+    refused(&["--max", "fix"], "extra");
+    fixture.git(&["reset", "-q", "--hard", "HEAD~1"]);
+
+    // What `cargo-semver-checks` finds.
+    fixture.check_api();
+    fixture.edit("alpha/src/lib.rs", "pub fn renamed() {}\n");
+    fixture.commit("fix(alpha): rename f");
+    fixture.edit("bravo/src/lib.rs", "pub fn f() { let _ = 1; }\n");
+    fixture.commit("fix(bravo): f");
+    refused(&["--max", "fix"], "function alpha::f");
+    // The other unit is within the ceiling, whatever this one is.
+    refused(
+        &["--max", "fix", "--unit", "breaking-alpha"],
+        "function alpha::f",
+    );
+    let plan = fixture
+        .bump_args(&["--max", "fix", "--unit", "fix"])
+        .unwrap();
+    assert_eq!(krate(&plan, "bravo")["next"], "0.1.1");
 }
 
 #[test]

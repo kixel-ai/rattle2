@@ -10,6 +10,8 @@ private let checked: Void = {
 public enum BindingError: Swift.Error {
     case status(Int32)
     case invalidUTF8
+    /// `shutdown()` came before an `async` call.
+    case closed
 }
 
 private func check(_ status: Int32) throws {

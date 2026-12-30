@@ -85,3 +85,27 @@ pub fn label<'a>(bytes: &'a [u8]) -> Label<'a> {
         None => Label::Blank,
     }
 }
+
+/// The page, or how many bytes it had.
+#[total]
+pub fn routed(page: Page, success: bool) -> Result<Page, u64> {
+    if success { Ok(page) } else { Err(page.bytes.len() as u64) }
+}
+
+/// It takes two, so a call that is refused the second has to give the first one back.
+#[total]
+pub fn either(one: Page, other: Page, first: bool) -> Page {
+    if first { one } else { other }
+}
+
+/// It takes no handle, so a call of it is never refused.
+#[total]
+pub fn doubled(number: u32) -> u32 {
+    number.wrapping_mul(2)
+}
+
+/// It gives nothing.
+#[total]
+pub fn ended(page: Page) {
+    let _ = page;
+}

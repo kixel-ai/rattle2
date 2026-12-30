@@ -9,7 +9,7 @@ use ffi_runtime::cross::{Borrow, Loan};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::handle::Handle;
 use ffi_runtime::retained::Kept;
-use napi_raw::{Env, Js, Raised};
+use napi_raw::{Done, Env, Js, Raised};
 use napi_values::lent::Lent;
 
 /// All of a `kept_cases_Reader` but what it borrows.
@@ -31,6 +31,25 @@ pub enum Value {
     str(Lent<Text>),
     Vec_u8(Handle<std::vec::Vec<u8>>),
     kept_cases_Label(Kept<u8, kept_cases_Label_rest>),
+    task(ffi_runtime::task::Task),
+}
+
+/// What another thread does for an async function.
+pub enum Work {
+    Call0(ffi_runtime::task::Completion, u32),
+    Call1(ffi_runtime::task::Completion, kept::Page, kept::Page, bool),
+    Call2(ffi_runtime::task::Completion, kept::Page),
+    Call3(ffi_runtime::task::Completion, kept::Page, bool),
+}
+
+/// What came of it.
+#[derive(Drop)]
+pub enum Answer {
+    Cancelled,
+    Call0(u32),
+    Call1(kept::Page),
+    Call2(()),
+    Call3(Result<kept::Page, u64>),
 }
 
 unsafe extern "Rattle" {
@@ -39,4 +58,7 @@ unsafe extern "Rattle" {
 
     #[never_panics]
     pub unsafe fn store(env: &Env<'_>, it: Box<Value>) -> Result<&'static Js, Raised>;
+
+    #[never_panics]
+    pub safe fn queue(env: &Env<'_>, then: &Js, work: Box<Work>) -> Done;
 }

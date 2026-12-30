@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 
 use crate::git;
+use crate::rattle;
 use crate::workspace::{Crate, Workspace, canonicalize, strip_prefix};
 
 /// What to plan.
@@ -50,7 +51,11 @@ impl Scope {
                 }
                 packages.iter().cloned().collect()
             }
-            Scope::Changed(rev) => names(touched(workspace, &changed_files(git_root, rev)?)?),
+            Scope::Changed(rev) => names(touched(
+                workspace,
+                git_root,
+                &changed_files(git_root, rev)?,
+            )?),
         };
         let planned = movable(workspace, start);
         let needed = dependencies(workspace, planned.clone());
@@ -91,7 +96,11 @@ fn changed_files(git_root: &Path, rev: &str) -> Result<Vec<PathBuf>> {
 }
 
 /// The crates that these files can change the release of.
-fn touched<'a>(workspace: &'a Workspace, files: &[PathBuf]) -> Result<Vec<&'a Crate>> {
+fn touched<'a>(
+    workspace: &'a Workspace,
+    git_root: &Path,
+    files: &[PathBuf],
+) -> Result<Vec<&'a Crate>> {
     let mut touched = BTreeSet::new();
     for file in files {
         // The innermost crate owns a file.
@@ -124,9 +133,12 @@ fn touched<'a>(workspace: &'a Workspace, files: &[PathBuf]) -> Result<Vec<&'a Cr
             }
         }
     }
-    // Cargo packages what a link in a crate points at, which may be anywhere in the repository.
+    // Cargo packages what a link in a crate points at, which may be anywhere in the repository, as may be the Rattle crates that
+    // generated Rust comes from.
+    let crates_dir = rattle::root_manifest(git_root)?.crates_dir;
     for krate in &workspace.crates {
-        for target in links(&krate.dir)? {
+        let sources = rattle::dependencies(git_root, &crates_dir, &krate.dir)?;
+        for target in links(&krate.dir)?.into_iter().chain(sources) {
             if files.iter().any(|f| strip_prefix(f, &target).is_some()) {
                 touched.insert(&krate.name);
             }

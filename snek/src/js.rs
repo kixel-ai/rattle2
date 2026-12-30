@@ -1,7 +1,7 @@
 //! Compile an app's crates together, with one copy of the standard library.
 
 use crate::repo::Repo;
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
 use mir2llvm::Features;
 use mir2llvm::web::{Built, Level, Source};
@@ -117,28 +117,14 @@ fn library_exports(library: &Library) -> Vec<String> {
 }
 
 fn exports(manifest: &Manifest, folder: &str, include_tests: bool) -> Result<Vec<String>> {
-    if let Some(rs) = manifest.rs(folder) {
-        let mut exports = rs.exports.clone();
-        if !include_tests {
-            exports.retain(|path| {
-                !rs.interpreted.iter().any(|it| it == path)
-                    && (manifest.js(folder).is_some() || !path.contains("::cases::"))
-            });
-            ensure!(
-                !exports.is_empty(),
-                "{} has only test exports, use --include-tests",
-                manifest.path(folder)
-            );
-        }
-        return Ok(exports);
-    }
-    if let Some(js) = manifest.js(folder)
-        && !js.exports.is_empty()
-    {
-        return Ok(js.exports.keys().cloned().collect());
-    }
-    bail!(
-        "{} has no exports in an [rs] or a [js]",
-        manifest.path(folder)
-    )
+    let mut entries = manifest.entries();
+    let entry = entries.find(|(it, _)| *it == folder).map(|it| it.1);
+    let exports = entry.and_then(|it| it.web_exports(include_tests));
+    let path = manifest.path(folder);
+    let exports = exports.with_context(|| format!("{path} has no exports in an [rs] or a [js]"))?;
+    ensure!(
+        include_tests || !exports.is_empty(),
+        "{path} has only test exports, use --include-tests"
+    );
+    Ok(exports)
 }

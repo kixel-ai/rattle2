@@ -8,7 +8,13 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let host = Host::with(Repo::find()?, Policy::Reuse, &chosen.selection, false)?;
+    let host = Host::with(
+        Repo::find()?,
+        Policy::Reuse,
+        &chosen.selection,
+        false,
+        false,
+    )?;
     let chains = if chosen.crates.is_empty() {
         let (lines, _) = host.standings(&[], Some(Target::Mir))?;
         let proven = |it: &Chain| {

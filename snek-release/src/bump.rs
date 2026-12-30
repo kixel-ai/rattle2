@@ -13,7 +13,7 @@ use toml_edit::{DocumentMut, Item, TableLike, Value};
 use crate::api::Checks;
 use crate::git;
 use crate::index::{self, Entry, Index};
-use crate::plan::{self, CratePlan, Plan};
+use crate::plan::{self, CheckedPlan};
 use crate::rattle;
 use crate::scope::Scope;
 use crate::workspace::{PathDependency, Workspace};
@@ -29,37 +29,33 @@ pub fn bump_with_options(
     checks: Checks,
     policy: bool,
     max: Option<crate::workspace::Ceiling>,
-) -> Result<Plan> {
+) -> Result<CheckedPlan> {
     let workspace = Workspace::load(manifest)?;
     let root = validate(&workspace)?;
-    let mut plan = plan::plan_workspace_options(
+    let mut raw = plan::plan_workspace_options(
         &workspace,
         index,
         None,
         &Scope::Workspace,
         checks,
         plan::PlanOptions {
-            all_checks: false,
+            // A crate of another unit over its ceiling doesn't hold this one back.
+            all_checks: unit.is_some(),
             policy,
             max,
             allow_missing_tags: false,
         },
     )?;
     if let Some(slug) = unit {
-        let selected = unit_index(&plan, slug)?;
-        let selected = plan.units.swap_remove(selected);
-        plan.crates.clone_from(&selected.crates);
-        plan.bootstrap
-            .retain(|name| selected.crates.iter().any(|c| &c.name == name));
-        plan.units = vec![selected];
-        plan.blocked.clear();
+        raw = raw.unit(slug)?;
     }
-    let released = apply_plan(&workspace, index, &plan.crates, &plan.entries).with_context(|| {
-		format!(
-			"bump failed and left the tree as it is in {}: inspect it and keep any local data the hook moved, then restore it with `git reset --hard && git clean -fd`",
-			root.display()
-		)
-	})?;
+    let plan = raw.enforce(policy, max)?;
+    let released = apply_plan(&workspace, index, &plan).with_context(|| {
+        format!(
+            "bump failed and left the tree as it is in {}: inspect it and keep any local data the hook moved, then restore it with `git reset --hard && git clean -fd`",
+            root.display()
+        )
+    })?;
     if released && unit.is_some() {
         let batch: Vec<_> = plan
             .crates
@@ -74,23 +70,10 @@ pub fn bump_with_options(
     Ok(plan)
 }
 
-fn unit_index(plan: &Plan, slug: &str) -> Result<usize> {
-    let Some(selected) = plan.units.iter().position(|unit| unit.slug == slug) else {
-        let ready: Vec<_> = plan.units.iter().map(|u| u.slug.as_str()).collect();
-        bail!("no unblocked release unit named {slug:?}; available units: {ready:?}");
-    };
-    Ok(selected)
-}
-
-fn apply_plan(
-    workspace: &Workspace,
-    index: &Index,
-    crates: &[CratePlan],
-    published: &BTreeMap<String, Vec<Entry>>,
-) -> Result<bool> {
+fn apply_plan(workspace: &Workspace, index: &Index, plan: &CheckedPlan) -> Result<bool> {
     let mut bumps = Bumps::new();
     let mut release = Vec::new();
-    for krate in crates {
+    for krate in &plan.crates {
         let (current, next) = (
             Version::parse(&krate.current)?,
             Version::parse(&krate.next)?,
@@ -111,7 +94,7 @@ fn apply_plan(
         run(command(workspace, &hook[0])?.args(&hook[1..]))
             .context("snek.toml [release] post-bump failed")?;
     }
-    package(workspace, index, &bumps, &release, published)?;
+    package(workspace, index, &bumps, &release, &plan.entries)?;
     Ok(true)
 }
 
@@ -284,21 +267,8 @@ fn package(
         let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         stage(&staged, name, version, &bytes)?;
     }
-    if !programs.is_empty() {
-        let executable = std::env::var_os("SNEK").unwrap_or_else(|| "snek".into());
-        for program in programs {
-            let status = Command::new(&executable)
-                .args(["rs", "verify-package", &program])
-                .current_dir(&workspace.root)
-                .env("CARGO_HOME", &cargo_home)
-                .stdout(Stdio::from(std::io::stderr()))
-                .status()
-                .with_context(|| format!("verifying Rattle package {program}"))?;
-            ensure!(
-                status.success(),
-                "snek rs verify-package {program} failed: {status}"
-            );
-        }
+    for program in programs {
+        rattle::verify_package(&workspace.root, &program, Some(&cargo_home))?;
     }
     Ok(())
 }
@@ -314,7 +284,7 @@ fn resolve_fallbacks(
 ) -> Result<()> {
     use std::fmt::Write as _;
 
-    let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
+    let scratch = workspace.scratch()?;
     let mut manifest = String::from(
         "[workspace]\nresolver = \"3\"\n\n[package]\nname = \"snek-release-fallbacks\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n[dependencies]\n",
     );

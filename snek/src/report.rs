@@ -147,9 +147,30 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// That of a run of nothing.
+    pub fn new() -> Self {
+        Outcome {
+            foreign_image_unchecked: false,
+            runner_warning: None,
+            ok: true,
+            dependencies: crate::checked::Dependencies::default(),
+            is_narrow: false,
+            ran: Vec::new(),
+            reused: 0,
+            crates: Vec::new(),
+            failures: Vec::new(),
+            notes: Vec::new(),
+            wrote: Vec::new(),
+            deleted: Vec::new(),
+            differs: Vec::new(),
+            outdated: BTreeSet::new(),
+        }
+    }
+
     /// Adds what came of a second run after this one.
     pub fn extend(&mut self, then: Outcome) {
         self.ok &= then.ok;
+        self.is_narrow |= then.is_narrow;
         self.foreign_image_unchecked |= then.foreign_image_unchecked;
         self.dependencies.steps.extend(then.dependencies.steps);
         self.dependencies.objects.extend(then.dependencies.objects);

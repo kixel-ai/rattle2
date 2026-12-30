@@ -41,6 +41,30 @@ fn parse(words: &str) -> Cli {
 }
 
 #[test]
+fn prove_and_bench_accept_hosted_as_an_explicit_backend() {
+    assert!(matches!(
+        parse("snek prove --executable spike").command,
+        Task::Prove { hosted: false, .. }
+    ));
+    for mode in [
+        "--executable",
+        "--o3",
+        "--unproved",
+        "--tests",
+        "--check",
+        "--write",
+    ] {
+        let cli = parse(&format!("snek prove --hosted {mode} spike"));
+        assert!(matches!(cli.command, Task::Prove { hosted: true, .. }));
+    }
+    for args in ["spike", "--foreign spike", "--image image spike"] {
+        assert!(Cli::try_parse_from(format!("snek prove --hosted {args}").split(' ')).is_err());
+    }
+    #[cfg(feature = "rs")]
+    assert!(matches!(parse("snek bench --hosted spike").command, Task::Bench(it) if it.hosted));
+}
+
+#[test]
 fn a_trial_takes_more_than_one_prefix() {
     for (words, expected) in [
         ("snek check a", &[][..]),
@@ -206,6 +230,7 @@ hosts = {}
         sandbox,
         library: Library::new(pins),
         hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
+        hosted_requested: false,
     })
 }
 
@@ -214,7 +239,7 @@ hosts = {}
 #[test]
 fn a_hosted_proof_of_named_foreign_code_says_what_it_leaves_unchecked() -> Result<()> {
     let folder = tempfile::tempdir()?;
-    let host = host_of(
+    let mut host = host_of(
         folder.path(),
         &[
             ("rattle/plain/snek.toml", ""),
@@ -283,6 +308,26 @@ stack = 4096
         refused.contains("plain calls foreign code in rattle/plain/src/main.rt"),
         "{refused}"
     );
+
+    // On native Linux the same override cannot turn a linked verdict into a
+    // conditional proof without the axiom comparison.
+    host.tools.native_x64 = true;
+    let calls = host.chain("calls")?;
+    assert!(!host.hosted_chain(&calls));
+    host.hosted_requested = true;
+    let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store))?;
+    assert!(matches!(linked, Mode::Linked(_)));
+    let request = Mode::Prove {
+        executable: Some(Level::Default),
+    };
+    let result = host.run(
+        &[calls],
+        &request,
+        Policy::OnlyLook,
+        Answers::Skip,
+        O3Options::default(),
+    );
+    assert!(result.err().unwrap().to_string().contains("[foreign]"));
     Ok(())
 }
 
@@ -383,4 +428,65 @@ fn an_unproven_runner_shares_no_receipts_and_publishes_nothing() {
         assert_eq!(root(it, false, true), Some(cache.to_owned()));
         assert!(it.unverified(false).is_none());
     }
+}
+
+/// The runner decides what is proven on x86-64, so the hosted steps that follow take only its proofs.
+#[test]
+fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
+    use snek::session::{Ended, Found, Order};
+    let file = |text: &str| snek::Digest::of(text.as_bytes());
+    let one = Crate {
+        folder: "rattle/one".to_owned(),
+        files: [("src/main.rt".to_owned(), file("main"))].into(),
+        below: Vec::new(),
+        is_foreign: false,
+        of_program: BTreeSet::new(),
+    };
+    let mut plan = Plan::new();
+    let mode = Mode::Prove { executable: None };
+    plan.add(&[one], &mode, &Logic::default(), &Tools::default(), None)?;
+    let toolchain = || Toolchain {
+        compiler: file("compiler"),
+        stdlib: String::new(),
+        checkout: String::new(),
+        worker: file("worker"),
+        image_tools: file("tools"),
+        sandbox: file("sandbox"),
+    };
+    // The cache has what each step made, but for this one, which then runs.
+    let run = |missing: Option<StepId>| {
+        let mut session = Session::new(&plan, toolchain(), Policy::Reuse, 1);
+        while let Some(order) = session.next() {
+            let made = |id| {
+                let outputs = plan.step(id).map(|it| it.outputs.clone());
+                let outputs = outputs.into_iter().flatten();
+                outputs.map(|it| (it.clone(), file(&it))).collect()
+            };
+            match order {
+                Order::Look(id, _) if missing == Some(id) => session.found(id, Found::Nothing),
+                Order::Look(id, _) => session.found(id, Found::Whole(made(id))),
+                Order::Run(id, _) => session.ended(id, Ended::Passed(made(id))),
+                _ => break,
+            }
+        }
+        session
+    };
+    let keys = proof_keys(&run(None));
+    assert!(!keys.is_empty());
+    only_reuses(&run(None), &keys)?;
+    let proofs = plan.steps().filter(|it| it.1.kind.proof().is_some());
+    for (id, step) in proofs {
+        // One that the Rust ran.
+        assert!(
+            only_reuses(&run(Some(id)), &keys).is_err(),
+            "{}",
+            step.name()
+        );
+        // One that some other run made.
+        let key = run(None).resolved(id).context("a key")?.key;
+        let mut others = keys.clone();
+        assert!(others.remove(&key));
+        assert!(only_reuses(&run(None), &others).is_err(), "{}", step.name());
+    }
+    Ok(())
 }

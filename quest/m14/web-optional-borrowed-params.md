@@ -53,7 +53,3 @@ Implementation steps:
 ## Closes
 
 - [snek js: accept `Option<&Opaque>` parameters, as snek rs emit does](https://github.com/kixel-ai/snek/issues/765)
-
-## Related
-
-- [Fail closed on snek release bump policy ceilings, archive attestation, and Rattle/FFI semver coverage](/quest/m20/fail-closed-release-policy-and-semver-coverage.md) - open PR `#781` updates release coverage checks

@@ -1,5 +1,10 @@
 the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
 
+axiom kept_node_raw::queue, of the symbol `mir2llvm_node_queue`
+    // Why: `mir2llvm` gives the work to the addon's own `run` once, on the thread pool of Node-API, or to `skip` if it can't queue it or the environment ends before a thread begins. A thread-safe function then gives the answer to `deliver` on JavaScript's thread, or to `lose` once the environment ends, which waits for a thread that has begun. Where Node-API fails, it gives another number than 0, and an exception is pending. `mir2llvm` compares the types that these take with this one.
+    #[never_panics]
+    pub safe fn queue(env: &Env<'_>, then: &Js, work: Box<Work>) -> Done;
+
 axiom kept_node_raw::store, of the symbol `mir2llvm_node_store`
     // Why: Node-API makes an external that has the box, which `mir2llvm` tags. The finalizer gives the box to the addon's own `end` once JavaScript has lost the external, or as the environment ends. If there is no external, `end` gets the box at once, and an exception is pending. `mir2llvm` compares the type that `end` takes with this one.
     #[never_panics]

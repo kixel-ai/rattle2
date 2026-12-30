@@ -197,12 +197,27 @@ pub fn unpack(bytes: &[u8], prefix: &str, dest: &Path) -> Result<BTreeSet<String
                 let name = inner
                     .to_str()
                     .with_context(|| format!("entry {} is not UTF-8", path.display()))?;
-                files.insert(name.replace('\\', "/"));
+                ensure!(
+                    files.insert(name.replace('\\', "/")),
+                    "entry {} is there more than once",
+                    path.display()
+                );
             }
             other => bail!("entry {} is a {other:?}, not a file", path.display()),
         }
     }
     Ok(files)
+}
+
+/// The mode of each entry of a `.crate`, folders too, as it says itself: [`unpack`] writes files that this user can read.
+pub fn modes(bytes: &[u8]) -> Result<BTreeMap<String, u32>> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let entries = archive.entries()?.map(|entry| {
+        let entry = entry?;
+        let path = entry.path()?.to_string_lossy().into_owned();
+        Ok((path, entry.header().mode()?))
+    });
+    entries.collect()
 }
 
 #[cfg(test)]

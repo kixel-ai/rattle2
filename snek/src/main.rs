@@ -56,6 +56,8 @@ mod runner;
 mod sandbox;
 mod seen;
 mod store;
+#[cfg(all(test, unix, any(feature = "ffi", feature = "llvm")))]
+mod stub;
 #[cfg(test)]
 mod test;
 #[cfg(all(unix, feature = "rs"))]
@@ -346,9 +348,15 @@ enum Task {
         #[arg(value_name = "FOLDER")]
         harness: String,
     },
+    /// Start a repository with a small crate for Rattle to prove
+    ///
+    /// Writes a snek.toml, the crate in rattle/, and what .gitignore and .gitattributes need, and runs `git init` where no
+    /// repository of Git's is. It replaces no file of a project.
+    Init(cmd::init::Init),
     /// Get the pinned Rattle and its proven standard library, and bootstrap the native runner on x86-64 Linux
     ///
-    /// That is 450 MB over public HTTPS. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with them.
+    /// That is 450 MB over public HTTPS. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with them. Outside a repository, the
+    /// pins are those that this `snek` has.
     Toolchain {
         #[command(flatten)]
         selection: Selection,
@@ -2173,6 +2181,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             cmd::inspect::wide(catalog, programs)
         }
         Task::List { program } => cmd::host::list(program),
+        Task::Init(it) => cmd::init::run(&it),
         Task::Toolchain {
             can_prove: true, ..
         } => Ok(ExitCode::from(u8::from(!can_prove()))),

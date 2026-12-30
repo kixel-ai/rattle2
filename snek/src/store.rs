@@ -681,6 +681,32 @@ pub fn open_lock(path: impl AsRef<Path>) -> Result<File> {
         .with_context(|| format!("can't open {}", path.display()))
 }
 
+/// A file that this has locked alone, and unlocks before it closes. A process that another thread starts has a copy of each open file
+/// until it runs its program, and closing ours alone would leave the lock to that copy.
+pub struct Held(File);
+
+impl Held {
+    /// `None` if someone else has it.
+    pub fn take(file: File) -> io::Result<Option<Self>> {
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self(file))),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(error)) => Err(error),
+        }
+    }
+
+    pub fn file(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // Closing it comes next, which is all that would be left to do.
+        let _ = self.0.unlock();
+    }
+}
+
 /// A run's lock and its folder. The kernel frees the lock when the run ends, however it does.
 struct Lease {
     lock: PathBuf,
@@ -696,21 +722,20 @@ fn leases(runs: &Path) -> Result<(Vec<Lease>, Vec<Lease>)> {
             continue;
         }
         // Its run may delete it first.
-        let mut lock = match File::options().read(true).write(true).open(&path) {
+        let lock = match File::options().read(true).write(true).open(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             result => result.with_context(|| format!("can't probe {}", path.display()))?,
         };
-        let is_live = match lock.try_lock() {
-            Ok(()) => false,
-            Err(fs::TryLockError::WouldBlock) => true,
-            Err(fs::TryLockError::Error(error)) => return Err(error.into()),
-        };
+        let held = Held::take(lock)?;
+        let is_live = held.is_none();
         let mut folder = path.with_extension("");
         // Older runs wrote their unrelated scratch path into the lock. Only a
         // dead lease can be read, through the handle that won the lock.
-        if !is_live && lock.metadata()?.len() != 0 {
+        if let Some(held) = &held
+            && held.file().metadata()?.len() != 0
+        {
             let mut legacy = String::new();
-            lock.read_to_string(&mut legacy)?;
+            held.file().read_to_string(&mut legacy)?;
             folder = PathBuf::from(legacy);
         }
         let lease = Lease { folder, lock: path };

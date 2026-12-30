@@ -551,14 +551,13 @@ fn kotlin_tools(
     )?;
     archive::zip(&folder.join("class.jar"), &entry("Demo.class", "class"))?;
     let compiler = folder.join("bin/kotlinc");
-    let script = "#!/bin/sh
+    let script = "\
 root=${0%/bin/kotlinc}
 echo \"$@\" >>\"$root/log\"
 while [ \"$1\" != -d ]; do shift; done
 cp \"$root/class.jar\" \"$2\"
 ";
-    fs::write(&compiler, script)?;
-    crate::store::set_mode(&compiler, 0o755)?;
+    crate::stub::install(&compiler, script)?;
     kotlin::Tools::installed(compiler, bindings, |it| {
         (it == "COROUTINES").then_some(coroutines?.into())
     })

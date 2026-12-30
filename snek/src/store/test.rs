@@ -492,3 +492,16 @@ fn an_open_target_only_counts_if_the_bytes_match() {
     assert!(store.seal(&path, "other").is_err());
     assert_eq!(unsealed(&fs::read(path).unwrap()).unwrap(), "first");
 }
+
+/// Another thread's child has a copy of each file that is open until it runs its program, which here is `copy`.
+#[test]
+fn a_held_lock_is_free_once_dropped_whoever_has_a_copy() {
+    let root = TempDir::new().unwrap();
+    let open = || open_lock(root.path().join("lock")).unwrap();
+    let held = Held::take(open()).unwrap().expect("nobody has it");
+    let copy = held.file().try_clone().unwrap();
+    assert!(Held::take(open()).unwrap().is_none());
+    drop(held);
+    assert!(Held::take(open()).unwrap().is_some());
+    drop(copy);
+}

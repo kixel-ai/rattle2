@@ -7,7 +7,9 @@ use crate::libcall::{self, Reach};
 use crate::python::Entry;
 use crate::system::{Part, import_library, linker, stand_ins};
 use crate::tools::{self, Image, run_within, save};
-use crate::{Binding, Module, Options, Request, Target, WINDOWS, translate, whole};
+use crate::{
+    Binding, Module, NativeOptions, NativeTarget, ProvenProgram, Request, WINDOWS, translate, whole,
+};
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +55,7 @@ pub struct Library<'t> {
 
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
-pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
+pub fn module(folder: &Path, binding: &Binding, options: &NativeOptions) -> Result<Module> {
     let package = proof::load(folder)?;
     let binding = binding
         .clone()
@@ -70,7 +72,7 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Mod
         lines: lines.as_ref(),
         ..Request::default()
     };
-    translate(&package.program, &request, options)
+    translate(ProvenProgram::from(&package), &request, options)
 }
 
 pub use rattle_lower::binding::{AXIOMS, check_axioms};
@@ -118,15 +120,19 @@ impl Library<'_> {
         Ok(())
     }
 
-    /// Writes the libraries for the options' target to this folder, and all that comes before them to a folder in it. This needs
+    /// Writes the libraries for the options' target, which have to be those of each module's translation, to this folder, and all that comes before them to a folder in it. This needs
     /// nothing of that target's, and only sanitized ones have to be for this host.
-    pub fn build(&self, options: &Options, folder: &Path) -> Result<Built> {
-        let target = options.target;
-        if options.is_sanitized && Target::host() != Some(target) {
+    pub fn build(&self, options: &NativeOptions, folder: &Path) -> Result<Built> {
+        let target = options.target();
+        if options.is_sanitized && NativeTarget::host() != Some(target) {
             return Err(format!(
                 "only a library for this host is sanitized, and not one for {}",
                 target.name()
             ));
+        }
+        tools::check_level(self.level)?;
+        for it in &self.modules {
+            it.check(options, Image::Library)?;
         }
         // Linkers write the paths that they get into debug information, so they run there and get none that starts elsewhere.
         let folder = &std::path::absolute(folder).map_err(|it| it.to_string())?;
@@ -136,7 +142,7 @@ impl Library<'_> {
 
         let mut modules = self.modules.clone();
         if modules.iter().any(|it| it.needs_wide) {
-            modules.push(libcall::module(options, Reach::Module)?);
+            modules.push(libcall::module(options.into(), Reach::Module)?);
         }
         let mut parts = Vec::new();
         for (index, own) in modules.iter().enumerate() {
@@ -171,7 +177,7 @@ impl Library<'_> {
             if options.has_debug {
                 // Its types would lead to the headers of this host.
                 clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
-                // As `Target::traceable` has them for the rest.
+                // The rest has `uwtable` for them.
                 clang.arg("-fasynchronous-unwind-tables");
                 clang.arg(match target.is_windows() {
                     true => "-gcodeview",
@@ -266,7 +272,7 @@ impl Library<'_> {
     }
 
     /// Moves what debuggers know out of the shared library, into a file beside it.
-    fn split(&self, target: Target, folder: &Path, shared: &Path) -> Result<PathBuf> {
+    fn split(&self, target: NativeTarget, folder: &Path, shared: &Path) -> Result<PathBuf> {
         let file = shared.file_name().unwrap_or_default().to_string_lossy();
         let run = |name: &str, arguments: &[&str]| {
             let mut tool = Command::new(name);
@@ -291,8 +297,8 @@ impl Library<'_> {
     }
 
     /// Makes the shared library of the object in this folder.
-    fn link(&self, options: &Options, folder: &Path, has_tls: bool) -> Result<PathBuf> {
-        let (target, name) = (options.target, self.name);
+    fn link(&self, options: &NativeOptions, folder: &Path, has_tls: bool) -> Result<PathBuf> {
+        let (target, name) = (options.target(), self.name);
         let work = folder.join("work");
         let mut linker = linker(options);
         linker.current_dir(folder).arg("work/whole.o");
@@ -384,11 +390,11 @@ impl Library<'_> {
     /// Refuses what neither the system nor the process that loads the library has, and a name of the latter's that nothing calls.
     fn check_calls(
         &self,
-        options: &Options,
+        options: &NativeOptions,
         undefined: &BTreeSet<String>,
         emulated: bool,
     ) -> Result<()> {
-        let target = options.target;
+        let target = options.target();
         if let Some(it) = self.host.difference(undefined).next() {
             return Err(format!(
                 "the library doesn't take {it} from the program that loads it"
@@ -456,8 +462,8 @@ impl Library<'_> {
 }
 
 /// What a library may take of its target's system.
-fn system(options: &Options, emulated: bool) -> Vec<Part> {
-    let mut all = options.target.system().to_vec();
+fn system(options: &NativeOptions, emulated: bool) -> Vec<Part> {
+    let mut all = options.target().system().to_vec();
     if emulated {
         all.push((
             "libc.so",
@@ -469,7 +475,7 @@ fn system(options: &Options, emulated: bool) -> Vec<Part> {
             ],
         ));
     }
-    if options.is_sanitized && options.target.is_apple() {
+    if options.is_sanitized && options.target().is_apple() {
         // AddressSanitizer forgets the library's variables with it.
         all.push(("/usr/lib/libSystem.B.dylib", &["__cxa_atexit"]));
     }

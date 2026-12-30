@@ -11,8 +11,9 @@ pub mod tools;
 
 use mir2llvm::node::Addon;
 use mir2llvm::python::Extension;
-use mir2llvm::{Binding, Module, Options, Request};
+use mir2llvm::{Binding, Module, NativeOptions, Options, ProvenProgram, Request, UnprovedProgram};
 use rattle_ir::pkg::Package;
+use rattle_ir::syntax::Program;
 use rattle_ir::{parse, proof};
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
@@ -50,7 +51,7 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
 /// Synthetic and deliberately modified bindings still go through all three checks.
 pub fn checked(
     binding: &Binding,
-    program: &rattle_ir::syntax::Program,
+    program: &Program,
     interface: &rattle_ir::interface::Interface,
 ) -> Result<mir2llvm::CheckedBinding, String> {
     let dir = tempfile::tempdir().map_err(|it| it.to_string())?;
@@ -68,14 +69,23 @@ pub fn checked(
     binding.clone().verify(dir.path(), program, interface)
 }
 
+/// Takes a program at its word, as its answers are compared with others and nothing of it ships.
+pub fn proven(program: &Program) -> ProvenProgram<'_> {
+    UnprovedProgram::new(program).assume_proven_for_testing()
+}
+
 /// Translates a text of our own.
-pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<String, String> {
+pub fn translate(
+    mir: &str,
+    request: &Request,
+    options: impl Into<Options>,
+) -> Result<String, String> {
     module(mir, request, options).map(|it| it.text)
 }
 
 /// The same, with what else a library has to know of it.
-pub fn module(mir: &str, request: &Request, options: &Options) -> Result<Module, String> {
-    mir2llvm::translate(&parse::parse(mir)?, request, options)
+pub fn module(mir: &str, request: &Request, options: impl Into<Options>) -> Result<Module, String> {
+    mir2llvm::translate(proven(&parse::parse(mir)?), request, options)
 }
 
 /// The last name of a path.
@@ -129,31 +139,31 @@ impl Crate {
             .collect())
     }
 
-    pub fn translate(&self, exports: &[String], options: &Options) -> Result<String, String> {
+    pub fn translate(&self, exports: &[String], options: &NativeOptions) -> Result<String, String> {
         self.module(exports, options).map(|it| it.text)
     }
 
-    pub fn module(&self, exports: &[String], options: &Options) -> Result<Module, String> {
+    pub fn module(&self, exports: &[String], options: &NativeOptions) -> Result<Module, String> {
         self.requested(exports, options, |request| {
-            mir2llvm::translate(&self.package.program, request, options)
+            mir2llvm::translate(proven(&self.package.program), request, options)
         })
     }
 
     pub fn units(
         &self,
         exports: &[String],
-        options: &Options,
+        options: &NativeOptions,
         count: NonZeroUsize,
     ) -> Result<Vec<Module>, String> {
         self.requested(exports, options, |request| {
-            mir2llvm::translate_units(&self.package.program, request, options, count)
+            mir2llvm::translate_units(proven(&self.package.program), request, options, count)
         })
     }
 
     fn requested<T>(
         &self,
         exports: &[String],
-        options: &Options,
+        options: &NativeOptions,
         translate: impl Fn(&Request) -> Result<T, String>,
     ) -> Result<T, String> {
         let has_lines = options.has_simd_report && self.folder.join(LINES).exists();

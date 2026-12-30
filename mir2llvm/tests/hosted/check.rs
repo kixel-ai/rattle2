@@ -1,7 +1,7 @@
 //! The parts of the hosted ABI that the standard library fixture cannot observe directly.
 
-use crate::kit::tools;
-use mir2llvm::{Facts, Options, hosted};
+use crate::kit::{self, tools};
+use mir2llvm::{Facts, NativeOptions, hosted};
 use std::collections::BTreeSet;
 use std::env;
 use std::num::NonZeroUsize;
@@ -15,7 +15,46 @@ pub fn check(folder: &Path) -> Result<String, String> {
         run(folder, standard, sanitize)?;
     }
     allocator(folder)?;
+    drifted(folder)?;
     Ok(String::new())
+}
+
+/// A function of `hosted.c` that isn't what the translator declares fails to compile, and so does one that it doesn't declare. Each
+/// change stands for one that somebody makes in only one of the two.
+fn drifted(folder: &Path) -> Result<(), String> {
+    let work = tempfile::tempdir_in(folder).map_err(|it| it.to_string())?;
+    let source = hosted::save_runtime(work.path())?;
+    let compile = || {
+        let mut clang = tools::clang(tools::host());
+        clang.args(["-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c"]);
+        let object = work.path().join("hosted.o");
+        tools::run(clang.arg(&source).arg("-o").arg(object))
+    };
+    compile()?;
+    for (before, after, message) in [
+        (
+            "long mir2llvm_sys_read(unsigned, void *, size_t)",
+            "long mir2llvm_sys_read(unsigned, void *, unsigned)",
+            "conflicting types for 'mir2llvm_sys_read'",
+        ),
+        (
+            "mir2llvm_sys_close(",
+            "mir2llvm_sys_closed(",
+            "no previous prototype for function 'mir2llvm_sys_close'",
+        ),
+    ] {
+        let header = hosted::HEADER.replace(before, after);
+        if header == hosted::HEADER {
+            return Err(format!("hosted.h has no `{before}`"));
+        }
+        tools::save(work.path().join("hosted.h"), &header)?;
+        match compile() {
+            Err(error) if error.contains(message) => {}
+            Err(error) => return Err(format!("it failed for another reason: {error}")),
+            Ok(_) => return Err(format!("no compiler sees `{after}`")),
+        }
+    }
+    Ok(())
 }
 
 /// Runs the complete runtime allocation matrix against an explicitly supplied
@@ -92,7 +131,7 @@ fn allocator(folder: &Path) -> Result<(), String> {
 fn run(folder: &Path, standard: &str, sanitize: bool) -> Result<(), String> {
     let work = tempfile::tempdir_in(folder).map_err(|it| it.to_string())?;
     let folder = work.path();
-    tools::save(folder.join("hosted.c"), mir2llvm::hosted::RUNTIME)?;
+    hosted::save_runtime(folder)?;
     let test = tools::save(folder.join("test.c"), include_str!("test.c"))?;
     let program = folder.join("check");
     let mut clang = tools::clang(tools::host());
@@ -135,26 +174,25 @@ fn stops::main() -> u8 {
 }
 ";
     let program = rattle_ir::parse::parse(&(include_str!("../stops.mir").to_owned() + main))?;
-    let options = Options {
-        target: tools::host(),
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(tools::host())
     };
     for count in [1, 2] {
         let count = NonZeroUsize::new(count).ok_or("no units")?;
-        let units = hosted::translate_units(&program, "stops::main", &options, count)?;
+        let units = hosted::translate_units(kit::proven(&program), "stops::main", &options, count)?;
         let work = folder.join(format!("{count}"));
         let objects = hosted::objects(&units, &work, level, &options, count, tools::LIMIT)?;
-        if level >= 2 && count.get() > 1 && !options.target.is_apple() {
+        if level >= 2 && count.get() > 1 && !options.target().is_apple() {
             assert_eq!(
                 objects.len(),
                 1,
                 "optimized multi-unit hosted builds use ThinLTO"
             );
         }
-        let runtime = tools::save(work.join("hosted.c"), hosted::RUNTIME)?;
+        let runtime = hosted::save_runtime(&work)?;
         let program = work.join("stops");
-        let mut clang = tools::clang(options.target);
+        let mut clang = tools::clang(options.target());
         clang
             .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
             .arg(runtime);

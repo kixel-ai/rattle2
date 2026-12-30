@@ -2,7 +2,9 @@
 
 use crate::backend::{Backend, Inputs, Job, Ran, Result, TRAP, Tamper};
 use crate::tree::{Case, Wasm};
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{
+    Facts, NativeOptions, NativeTarget, Options, Request, Target, UnprovedProgram, Wasm32Options,
+};
 use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{self, Kind};
 use rattle_ir::syntax::Program;
@@ -171,7 +173,10 @@ impl Setup {
             let native = start(&natives, exports);
             let wasm = start(&wasms, &on_wasm.1);
             let mut validated = Ok(());
-            for (target, own) in [(Target::LinuxX64, &modeled.1), (Target::Wasm32, &both.1)] {
+            for (target, own) in [
+                (NativeTarget::LinuxX64.into(), &modeled.1),
+                (Target::Wasm32, &both.1),
+            ] {
                 if validated.is_ok() && !own.is_empty() && is_validated(target) {
                     validated = self.validate(program, own, target);
                 }
@@ -241,21 +246,26 @@ impl Setup {
             return Ok(());
         }
         let wrong = |why: String| Failure::new(Wrong::Validation(target.name()), why);
-        let options = Options {
-            target,
-            // Rattle proves each for 64 bits alone.
-            facts: match target {
-                Target::Wasm32 => Facts::default(),
-                _ => Facts::ALL,
-            },
-            ..Options::default()
+        // Rattle proves each fact for 64 bits alone.
+        let options: Options = match target {
+            Target::Native(it) => NativeOptions {
+                facts: Facts::ALL,
+                ..NativeOptions::new(it)
+            }
+            .into(),
+            Target::Wasm32 => Wasm32Options::default().into(),
         };
         let request = Request {
             exports,
             ..Request::default()
         };
         let seconds = if self.is_strict { PATIENT } else { SECONDS };
-        let module = mir2llvm::translate(program, &request, &options).map_err(wrong)?;
+        let module = mir2llvm::translate(
+            UnprovedProgram::new(program).assume_proven_for_testing(),
+            &request,
+            options,
+        )
+        .map_err(wrong)?;
         let reports = subject::walk(program, &module.text, exports).map_err(wrong)?;
         let (all, _) = verdict::settle(&[reports], seconds, None).map_err(wrong)?;
         let mut found = Vec::new();

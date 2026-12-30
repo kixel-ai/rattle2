@@ -629,6 +629,22 @@ pub unsafe fn non_null_field(it: *mut u8) -> *mut u8 {
     it
 }
 
+/// What becomes a `NonZero`. Rattle proves for 64 bits that it isn't zero, and other targets abort if it is.
+///
+/// # Safety
+/// `is_proved` has to be true on a 64-bit target.
+#[inline(always)]
+pub unsafe fn non_zero<T>(it: T, is_proved: bool) -> T {
+    #[cfg(target_pointer_width = "64")]
+    let _ = is_proved;
+    #[cfg(not(target_pointer_width = "64"))]
+    if !is_proved {
+        // SAFETY: this aborts there.
+        unsafe { unreachable() }
+    }
+    it
+}
+
 /// Where a `u128`, or an array of them, lies in memory. Rattle aligns one to 16 bytes on each target, and Rust to 8 on
 /// 32-bit ARM. A field has an empty array of these before it, which moves it to where Rattle has it.
 #[derive(Clone, Copy)]

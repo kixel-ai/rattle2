@@ -296,18 +296,18 @@ The interpreter costs the most, so each function that it runs is a step of its o
 
 ## In another repository
 
-`snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root:
+`snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root. `snek init [DIR]` starts one, with a small crate in `rattle/` that is ready to prove, the Git settings below, and `git init` where there is no repository yet. It replaces no file of a project.
 
 ```toml
 repository = "moq-dev/kodecs"
-mir-url = "https://mir.moq.dev" # public MIR, line maps and stdlib
+mir-url = "https://mir.moq.dev" # public MIR and line maps
 # crates-dir = "rattle"         # the folder with the crates, each with a snek.toml of its own
 # skipped = ["old"]             # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
 ```
 
-- **Public downloads** use `curl` over HTTPS from `mir-url`. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
+- **Public downloads** use `curl` over HTTPS. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
 - **Publishing** checks public availability at `mir-url` with HEAD and creates missing keys in Cloudflare R2 using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing.
-- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets `stdlib-<sha256>.tar.zst` from `mir-url` and checks each hash. A `[rattle]` in that file takes its place, with a `[rattle.hosts]` entry for each host that proves. Each such entry has to have the `manifest` key, the hash of the library's files, which `snek toolchain` says when it is missing. Either way its commit is in each `sources.sha256`, so with a `snek` of another commit the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets `stdlib-<sha256>.tar.zst` from the store of this `snek`, whatever the `mir-url` here, and checks each hash. It also works outside any repository. A `[rattle]` in that file takes its place, with a `[rattle.hosts]` entry for each host that proves, and has its bundles at its own `url` or else at the `mir-url` here. Each such entry has to have the `manifest` key, the hash of the library's files, which `snek toolchain` says when it is missing. Either way its commit is in each `sources.sha256`, so with a `snek` of another commit the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for `snek ffi`, with `cpython`, `cpython_glue`, `cpython_raw` and `cpython_values` for Python, `jni_raw` for Kotlin, and `napi_raw` and `napi_values` for Node, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for `snek ffi` refuse one of the others that isn't.
 - **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/snek#llvm` has them.
 - **`snek ffi CRATE --lang python`** writes the extension as Rattle to `rattle/CRATE_py` and `rattle/CRATE_pyraw`, and the package to `.tmp/ffi/CRATE/python`. `snek prove --write CRATE_py` proves it, and `snek c CRATE_py --python abi3` makes the extension.

@@ -1,10 +1,10 @@
 // What the binding itself does: who frees what and when, regions, arenas, and what it refuses.
 
-function assert(ok, message) {
+export function assert(ok, message) {
 	if (!ok) throw new Error(message);
 }
 
-function refuses(Kind, run, why) {
+export function refuses(Kind, run, why) {
 	try {
 		run();
 	} catch (error) {
@@ -398,7 +398,7 @@ export async function exhausted({ folder }, host) {
 		}
 	}
 
-	// What `copy` takes runs no code of the caller's between, and is the same bytes to the end.
+	// What `copy` takes runs no code of the caller's between, and is all of its bytes, whatever it says of itself.
 	class Odd extends Uint8Array {
 		get byteLength() {
 			return 2;
@@ -409,7 +409,7 @@ export async function exhausted({ folder }, host) {
 	}
 	const shared = new Uint8Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer, 0, 3);
 	shared.set([1, 2, 3]);
-	for (const [source, wanted] of [[Odd.of(1, 2, 3), "1,2"], [shared, "1,2,3"], [Uint8Array.of(1, 2, 3).subarray(1), "2,3"]]) {
+	for (const [source, wanted] of [[Odd.of(1, 2, 3), "1,2,3"], [shared, "1,2,3"], [Uint8Array.of(1, 2, 3).subarray(1), "2,3"]]) {
 		assert(String(api.copy(source).readBytes()) === wanted, `a copy of ${wanted}`);
 	}
 	api.end();
@@ -469,8 +469,8 @@ export async function views({ folder }, host) {
 	const lists = {
 		u8: [Uint8Array, [1, 2], 255],
 		i64: [BigInt64Array, [1n, -2n], -(2n ** 63n)],
-		maybe_f32: [Float32Array, [1.5, -2], NaN],
-		maybe_f64: [Float64Array, [1.5, -2], NaN],
+		nan_f32: [Float32Array, [1.5, -2], NaN],
+		nan_f64: [Float64Array, [1.5, -2], NaN],
 	};
 	const refused = { f32: [Float32Array, [1.5, -2], "NaN to f32 or f64"], f64: [Float64Array, [1.5, -2], "NaN to f32 or f64"], usize: [Uint32Array, [1n, 2n], "no fixed-width"] };
 	const lend = (kind, name, Array) => {

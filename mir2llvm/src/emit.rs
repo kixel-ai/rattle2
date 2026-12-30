@@ -9,15 +9,16 @@ use crate::code::{Code, Kind, Scalar, literal, narrowed, word};
 use crate::debug::{Debug, quoted};
 use crate::form::Form;
 use crate::form::Valid;
+use crate::tools::Image;
 use crate::value::{self, Value};
-use crate::{Module, Options, Request, Scalarized, symbol};
+use crate::{Input, Module, ModuleMeta, Options, Request, Scalarized, symbol};
 use mir2llvm_ir::{
     Attribute, AttributeSet, BasicBlock, Function as IrFunction, Instruction as IrInstruction,
     Module as IrModule, Type as IrType, Value as IrValue,
 };
 use rattle_ir::interface;
 use rattle_ir::layout::Width;
-use rattle_ir::syntax::{Constant, Function, Inline, Operand, Rvalue, Statement};
+use rattle_ir::syntax::{Constant, Function, Inline, Operand, Program, Rvalue, Statement};
 use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
 use rattle_lower::export::{self, ExportSchema};
 use rattle_lower::lines::{Lines, Written};
@@ -51,8 +52,12 @@ const MOST_STATIC: u64 = 1 << 26;
 pub struct Emitter<'t> {
     pub unit: &'t ValidatedUnit<'t>,
     pub types: &'t TypeTable,
-    /// Enables the hosted process and OS intrinsic ABI.
-    pub is_hosted: bool,
+    /// What the module is a part of. An executable has the hosted process and OS intrinsic ABI.
+    image: Image,
+    /// Whether these are functions that LLVM itself may call. Without `no-builtins` it could make a call to itself of such a body.
+    pub is_helper: bool,
+    /// What the names of a program in units start with. The linker sees those that units share, and another program has the same numbers.
+    pub tag: String,
     pub options: &'t Options,
     /// The declarations of the functions of C's that the program calls.
     pub imported: Vec<String>,
@@ -161,7 +166,7 @@ pub fn emit(
     main: Option<&str>,
 ) -> Result<Module> {
     let unit = &lowered(types, request, main)?;
-    let mut emitter = Emitter::new(unit, request, options, main.is_some());
+    let mut emitter = Emitter::new(unit, request, options, Image::of(main));
     let mut exports = emitter.exports(request)?;
     if let Some(path) = main {
         exports += &emitter.hosted_entry(path)?;
@@ -169,22 +174,32 @@ pub fn emit(
     emitter.whole(&exports)
 }
 
+/// Translates a crate of ours whose functions stand for some that LLVM knows by name.
+pub fn helpers(program: &Program, request: &Request, options: Options) -> Result<Module> {
+    let unit = &lowered(Types::new(program), request, None)?;
+    let mut emitter = Emitter::new(unit, request, &options, Image::Library);
+    emitter.is_helper = true;
+    let exports = emitter.exports(request)?;
+    emitter.whole(&exports)
+}
+
 /// Builds the small typed MIR slice without formatting it through the normal
 /// LLVM text emitter. This is used by `mir2llvm-tv` to compare the direct AST
 /// handoff with its independent text parser on a real production function.
-pub fn typed_vertical_slice(
-    program: &rattle_ir::syntax::Program,
+pub fn typed_vertical_slice<'p>(
+    program: impl Into<Input<'p>>,
     path: &str,
-    options: &Options,
+    options: impl Into<Options>,
 ) -> Result<IrModule> {
-    options.check()?;
+    let (program, options) = (program.into(), options.into());
     let exports = [path.to_owned()];
     let request = Request {
         exports: &exports,
         ..Request::default()
     };
-    let unit = lowered(Types::new(program), &request, None)?;
-    let mut emitter = Emitter::new(&unit, &request, options, false);
+    crate::check(program, &request, &options, None)?;
+    let unit = lowered(Types::new(program.program()), &request, None)?;
+    let mut emitter = Emitter::new(&unit, &request, &options, Image::Library);
     let (id, own) = unit
         .program
         .functions()
@@ -196,23 +211,9 @@ pub fn typed_vertical_slice(
     let name = emitter.internal(id);
     let function = typed_mir_function(&mut emitter, name, own, &signature)?
         .ok_or_else(|| format!("`{path}` is outside the typed vertical slice"))?;
-    let mut module = IrModule::new(options.target.data_layout(), options.target.triple());
-    let mut attributes = AttributeSet::new([Attribute::bare("nounwind")]);
-    if options.no_builtins {
-        attributes.push(Attribute::bare("no-builtins"));
-    }
-    if !options.target.is_wasm() {
-        for name in crate::whole::OPAQUE {
-            attributes.push(Attribute::bare(format!("no-builtin-{name}")));
-        }
-    }
-    if !options.cpu.is_empty() {
-        attributes.push(Attribute::valued("target-cpu", &options.cpu));
-    }
-    if !options.features.is_empty() {
-        attributes.push(Attribute::valued("target-features", &options.features));
-    }
-    module.attributes.push((0, attributes));
+    let target = options.target();
+    let mut module = IrModule::new(target.data_layout(), target.triple());
+    module.attributes.push((0, emitter.attribute_set()));
     module.functions.push(function);
     Ok(module)
 }
@@ -220,14 +221,15 @@ pub fn typed_vertical_slice(
 /// Translates a module through the established text emitter while disabling
 /// the typed MIR body handoff. The output retains the ordinary export wrappers
 /// and all declarations, so consumers can run the normal module checks.
-pub fn translate_text(
-    program: &rattle_ir::syntax::Program,
+pub fn translate_text<'p>(
+    program: impl Into<Input<'p>>,
     request: &Request,
-    options: &Options,
+    options: impl Into<Options>,
 ) -> Result<Module> {
-    let options = crate::check(request, options)?;
-    let unit = lowered(Types::new(program), request, None)?;
-    let mut emitter = Emitter::new(&unit, request, &options, false);
+    let (program, options) = (program.into(), options.into());
+    crate::check(program, request, &options, None)?;
+    let unit = lowered(Types::new(program.program()), request, None)?;
+    let mut emitter = Emitter::new(&unit, request, &options, Image::Library);
     emitter.allow_typed = false;
     let exports = emitter.exports(request)?;
     emitter.whole(&exports)
@@ -262,6 +264,14 @@ declare i32 @mir2llvm_compare_bytes(ptr, ptr, i32) nofree nounwind willreturn me
 declare i32 @memcmp(ptr, ptr, i32) nounwind
 ";
 
+/// What the runtime has by name in each native module, and in a hosted one.
+pub(crate) fn declared(is_hosted: bool) -> Vec<&'static str> {
+    let own = DECLARATIONS.lines().filter_map(|it| it.split_once('@'));
+    let own = own.filter_map(|it| it.1.split_once('(')).map(|it| it.0);
+    own.chain(is_hosted.then(crate::hosted::names).into_iter().flatten())
+        .collect()
+}
+
 /// The end of a path as a name for LLVM.
 fn short(path: &str) -> String {
     let end = path.rsplit("::").next().unwrap_or(path);
@@ -283,7 +293,7 @@ impl<'t> Emitter<'t> {
         unit: &'t ValidatedUnit<'t>,
         request: &Request<'t>,
         options: &'t Options,
-        is_hosted: bool,
+        image: Image,
     ) -> Self {
         let mut firsts = HashMap::new();
         for (id, it) in unit.program.functions() {
@@ -292,23 +302,29 @@ impl<'t> Emitter<'t> {
         Emitter {
             unit,
             types: &unit.program.types,
-            is_hosted,
+            image,
+            is_helper: false,
+            tag: String::new(),
             options,
             imported: Vec::new(),
             forms: HashMap::new(),
-            debug: options.has_debug.then(|| Debug::new(options)),
+            debug: options.has_debug().then(|| Debug::new(options)),
             lines: request.lines,
             cells: HashMap::new(),
             needs_wide: false,
             scalarized: BTreeSet::new(),
             firsts,
             uses: RefCell::default(),
-            wide: match options.target.width() {
+            wide: match options.target().width() {
                 Width::Bits32 => Some(Wide::new(unit.program.source)),
                 Width::Bits64 => None,
             },
             allow_typed: true,
         }
+    }
+
+    pub fn is_hosted(&self) -> bool {
+        self.image == Image::Executable
     }
 
     /// All functions that C calls.
@@ -344,7 +360,9 @@ impl<'t> Emitter<'t> {
 
     /// Refuses what no one item shows.
     pub fn check_whole(&self) -> Result<()> {
-        if !self.is_hosted && self.unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok() {
+        if self.image == Image::Library
+            && self.unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok()
+        {
             let why =
                 "no translation for a thread local with a drop, which a thread of C's wouldn't run";
             return Err(why.to_string());
@@ -354,7 +372,7 @@ impl<'t> Emitter<'t> {
 
     /// A module of these items, and of all that was found on the way to them. It leaves nothing of that for another.
     pub fn module(&mut self, items: [&str; 3]) -> Module {
-        let target = self.options.target;
+        let target = self.options.target();
         let mut text = format!(
             "; Written by mir2llvm. Don't edit it.\ntarget datalayout = \"{}\"\ntarget triple = \"{}\"\n\n",
             target.data_layout(),
@@ -365,60 +383,61 @@ impl<'t> Emitter<'t> {
             true => WASM32_DECLARATIONS,
             false => DECLARATIONS,
         };
-        if self.is_hosted {
+        if self.image == Image::Executable {
             crate::hosted::declarations(&mut text);
         }
         text.extend(std::mem::take(&mut self.imported));
         text += &self.attributes();
-        self.debug = self.options.has_debug.then(|| Debug::new(self.options));
+        self.debug = self.options.has_debug().then(|| Debug::new(self.options));
         Module {
             text,
             needs_wide: std::mem::take(&mut self.needs_wide),
             scalarized: std::mem::take(&mut self.scalarized).into_iter().collect(),
+            meta: ModuleMeta::new(*self.options, self.image),
         }
     }
 
     /// No instruction of MIR unwinds, and neither does the runtime, so nothing here does.
-    fn attributes(&self) -> String {
+    fn attribute_set(&self) -> AttributeSet {
         let mut attributes = AttributeSet::new([Attribute::bare("nounwind")]);
-        if self.options.no_builtins {
+        if self.is_helper {
             attributes.push(Attribute::bare("no-builtins"));
         }
-        if !self.options.target.is_wasm() {
+        if !self.options.target().is_wasm() {
             for it in crate::whole::OPAQUE {
                 attributes.push(Attribute::bare(format!("no-builtin-{it}")));
             }
         }
-        if !self.options.cpu.is_empty() {
-            attributes.push(Attribute::valued("target-cpu", &self.options.cpu));
+        for (name, value) in [
+            ("target-cpu", self.options.cpu().to_string()),
+            ("target-features", self.options.features()),
+        ] {
+            if !value.is_empty() {
+                attributes.push(Attribute::valued(name, value));
+            }
         }
-        if !self.options.features.is_empty() {
-            attributes.push(Attribute::valued("target-features", &self.options.features));
-        }
-        if self.options.is_small {
+        if self.options.is_small() {
             attributes.push(Attribute::bare("minsize"));
             attributes.push(Attribute::bare("optsize"));
         }
-        if self.options.is_sanitized {
+        if self.options.is_sanitized() {
             attributes.push(Attribute::bare("sanitize_address"));
         }
-        if self.debug.is_some() {
-            let traceable = self.options.target.traceable();
-            if traceable.contains("uwtable") {
-                attributes.push(Attribute::bare("uwtable"));
-            }
-            if let Some(frame_pointer) = traceable
-                .strip_prefix(" uwtable \"frame-pointer\"=\"")
-                .and_then(|value| value.strip_suffix('"'))
-            {
-                attributes.push(Attribute::valued("frame-pointer", frame_pointer));
+        if let (true, Some(it)) = (self.debug.is_some(), self.options.target().native()) {
+            attributes.push(Attribute::bare("uwtable"));
+            if let Some(it) = it.frame_pointer() {
+                attributes.push(Attribute::valued("frame-pointer", it));
             }
         }
+        attributes
+    }
+
+    fn attributes(&self) -> String {
         let mut text = format!(
             "\n{}\n!0 = !{{}}\n!1 = !{{i8 0, i8 2}}\n",
-            attributes.render_line(0)
+            self.attribute_set().render_line(0)
         );
-        if self.is_hosted {
+        if self.image == Image::Executable {
             text += crate::hosted::EXECUTABLE;
         }
         text.extend(self.debug.iter().map(Debug::text));
@@ -465,10 +484,11 @@ impl<'t> Emitter<'t> {
     pub fn internal(&self, id: MonoFuncId) -> String {
         let (number, path) = (id.index(), self.unit.program[id].path);
         if self.debug.is_none() {
-            return format!("f{number}.{}", short(path));
+            return format!("{}f{number}.{}", self.tag, short(path));
         }
         // C may have a name without a `::`, such as `main` or `write`, and may call it or have it from us.
         let root = if path.contains("::") { "" } else { "::" };
+        let root = format!("{}{root}", self.tag);
         match self.firsts.get(path) == Some(&id) {
             true => quoted(&format!("{root}{path}")),
             false => quoted(&format!("{root}{path}.{number}")),
@@ -522,12 +542,7 @@ impl<'t> Emitter<'t> {
             }
             None => "",
             // For the smallest module LLVM may refuse, as many callers would each have a copy. `mir2rs` does the same.
-            // Keep the runtime's explicit inline requests even at -Oz. Inlining
-            // the word loads in compare shrinks the slab benchmark and avoids
-            // an out-of-line call for every eight bytes.
-            Some(Inline::Always) if !self.options.is_small || self.options.no_builtins => {
-                " alwaysinline"
-            }
+            Some(Inline::Always) if self.options.inlines_always() => " alwaysinline",
             Some(Inline::Always | Inline::Hint) => " inlinehint",
             Some(Inline::Never) => " noinline",
         };
@@ -776,7 +791,7 @@ impl<'t> Emitter<'t> {
         let scalar = self
             .scalar_of(ty)
             .filter(|it| is_plain && it.bits() <= 64)?;
-        let extension = match abi::extension(self.options.target, scalar.kind) {
+        let extension = match abi::extension(self.options.target(), scalar.kind) {
             "" => String::new(),
             it => format!("{it} "),
         };
@@ -789,22 +804,33 @@ impl<'t> Emitter<'t> {
     pub fn table_pointer(&self, witness: Id) -> Result<String> {
         let id = self.unit.program.table(witness)?;
         self.is_used(Symbol::Table(id));
-        Ok(format!("@table.{}", id.index()))
+        Ok(self.table_name(id))
     }
 
     /// The table with this number, which nothing but its address and its first word tells from another.
     pub fn table_text(&self, id: VTableId, linkage: &str) -> Result<String> {
         let (number, layout) = (id.index(), self.layout(self.unit.program[id].ty)?);
-        let word = word(self.options.target.width()).text();
+        let word = word(self.options.target().width()).text();
         Ok(format!(
-            "@table.{number} = {linkage} constant {{ i32, {word}, {word} }} {{ i32 {number}, {word} {}, {word} {} }}\n",
-            layout.size, layout.align
+            "{} = {linkage} constant {{ i32, {word}, {word} }} {{ i32 {number}, {word} {}, {word} {} }}\n",
+            self.table_name(id),
+            layout.size,
+            layout.align
         ))
+    }
+
+    fn table_name(&self, id: VTableId) -> String {
+        format!("@{}table.{}", self.tag, id.index())
     }
 
     pub fn dispatch(&self, id: DispatchId) -> String {
         self.is_used(Symbol::Item(Item::Dispatch(id)));
-        format!("@dyn{}", id.index())
+        format!("@{}", self.dispatch_name(id))
+    }
+
+    /// What LLVM calls the function of a `dyn`. No name of C's has a dot.
+    pub fn dispatch_name(&self, id: DispatchId) -> String {
+        format!("{}dyn.{}", self.tag, id.index())
     }
 
     /// What a `dyn`'s function takes after the table, and gives.
@@ -818,12 +844,12 @@ impl<'t> Emitter<'t> {
 
     fn dispatch_text(&mut self, id: DispatchId) -> Result<Definition> {
         let MonoDispatch { dispatch, arms } = &self.unit.program[id];
-        let number = id.index();
+        let symbol = self.dispatch_name(id);
         let (parameters, result) = self.dispatched(id);
         let signature = self.signature(parameters, result)?;
         let arms = arms.as_ref().map_err(Clone::clone)?;
         let name = format!("dyn {}", dispatch.trait_name);
-        let mut code = self.code(&format!("dyn{number}"), &name, None);
+        let mut code = self.code(&symbol, &name, None);
         let align = code.width().bytes();
         let id = code.value(format_args!("load i32, ptr %table, align {align}"));
         let mut cases = String::new();
@@ -874,7 +900,7 @@ impl<'t> Emitter<'t> {
             names.push(format!("{it} %a{index}"));
         }
         let head = format!(
-            " fastcc {} @dyn{number}({}) #0",
+            " fastcc {} @{symbol}({}) #0",
             signature.result,
             names.join(", ")
         );
@@ -909,12 +935,22 @@ impl<'t> Emitter<'t> {
 
     pub fn static_name(&self, id: StaticId) -> String {
         self.is_used(Symbol::Item(Item::Static(id)));
-        format!("@s{}.{}", id.index(), short(self.unit.program[id].path))
+        format!(
+            "@{}s{}.{}",
+            self.tag,
+            id.index(),
+            short(self.unit.program[id].path)
+        )
     }
 
     pub fn thread_local_name(&self, id: ThreadLocalId) -> String {
         self.is_used(Symbol::Item(Item::ThreadLocal(id)));
-        format!("@l{}.{}", id.index(), short(self.unit.program[id].path))
+        format!(
+            "@{}l{}.{}",
+            self.tag,
+            id.index(),
+            short(self.unit.program[id].path)
+        )
     }
 
     /// Any thread may write to a static if Rattle proved that it can, so each is a variable. LLVM finds those that nothing
@@ -925,13 +961,13 @@ impl<'t> Emitter<'t> {
         if layout.size > MOST_STATIC {
             return Err(format!("no translation for {} bytes", layout.size));
         }
-        let mut image = Image {
+        let mut image = Contents {
             bytes: vec![0; layout.size as usize],
             pointers: BTreeMap::new(),
         };
         let initial = &self.unit.program.source.statics[own.path].initial;
         self.initial(initial, &own.environment, 0, &mut image)?;
-        let text = image.text(self.options.target.width().bytes());
+        let text = image.text(self.options.target().width().bytes());
         Ok(Definition {
             before: format!("{} = ", self.static_name(id)),
             after: format!(" global {text}, align {}\n", layout.align),
@@ -941,7 +977,7 @@ impl<'t> Emitter<'t> {
     fn thread_local_text(&mut self, id: ThreadLocalId) -> Result<Definition> {
         let layout = self.layout(self.unit.program[id].ty.clone()?)?;
         // WebAssembly has one thread here, so its own are the module's.
-        let how = match self.options.target.is_wasm() {
+        let how = match self.options.target().is_wasm() {
             true => "",
             false => "thread_local ",
         };
@@ -960,7 +996,7 @@ impl<'t> Emitter<'t> {
         constant: &Constant,
         environment: &Environment,
         at: u64,
-        image: &mut Image,
+        image: &mut Contents,
     ) -> Result<Id> {
         let pointer = self.types.known.pointer;
         Ok(match constant {
@@ -971,7 +1007,7 @@ impl<'t> Emitter<'t> {
                     Some(scalar) if scalar.lanes.is_none() => {
                         let bits = self.narrowed(ty, *bits)?;
                         let stored = match scalar.kind {
-                            Kind::Pointer => word(self.options.target.width()),
+                            Kind::Pointer => word(self.options.target().width()),
                             _ => scalar.stored(),
                         };
                         literal(stored, bits)?;
@@ -1044,13 +1080,13 @@ impl<'t> Emitter<'t> {
                 let text = match offset {
                     0 => name,
                     // Rattle counted it by its own layouts, and a part of a part may lie elsewhere even in a type of the same size.
-                    _ if self.options.target.is_wasm() => {
+                    _ if self.options.target().is_wasm() => {
                         return Err(format!(
                             "no translation on wasm32 for an address {offset} bytes into the static {path}, which Rattle has only for 64 bits"
                         ));
                     }
                     _ => {
-                        let word = word(self.options.target.width()).text();
+                        let word = word(self.options.target().width()).text();
                         let offset = self.count(*offset)?;
                         format!("getelementptr (i8, ptr {name}, {word} {offset})")
                     }
@@ -1068,12 +1104,12 @@ impl<'t> Emitter<'t> {
             Type::Isize => true,
             _ => return Ok(bits),
         };
-        narrowed(bits, is_signed, self.options.target.width())
+        narrowed(bits, is_signed, self.options.target().width())
     }
 
     /// A `usize` that only the type table has, such as a const argument.
     pub fn count(&self, number: u64) -> Result<String> {
-        let width = self.options.target.width();
+        let width = self.options.target().width();
         Ok(narrowed(number.into(), false, width)?.to_string())
     }
 
@@ -1081,7 +1117,7 @@ impl<'t> Emitter<'t> {
     /// with 64 bits.
     pub fn are_same(&self, left: Id, right: Id) -> bool {
         let is_pointer = |it: Id| matches!(self.types.get(it), Type::RawPointer | Type::NonNull);
-        match self.options.target.width() {
+        match self.options.target().width() {
             Width::Bits64 => self.types.are_same(&[left], &[right]),
             Width::Bits32 => left == right || is_pointer(left) && is_pointer(right),
         }
@@ -1506,12 +1542,12 @@ impl Parts {
 }
 
 /// The bytes of a static, and the addresses in it.
-struct Image {
+struct Contents {
     bytes: Vec<u8>,
     pointers: BTreeMap<u64, String>,
 }
 
-impl Image {
+impl Contents {
     fn put(&mut self, at: u64, bytes: &[u8]) -> Result<()> {
         let start = at as usize;
         let place = self.bytes.get_mut(start..start + bytes.len());

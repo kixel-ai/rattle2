@@ -143,6 +143,15 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
     Ok(hints)
 }
 
+/// Whether [`install`] still has to prove and link one.
+pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
+    if !crate::is_native() || !toolchain::is_here(pins) {
+        return Ok(crate::is_native());
+    }
+    let sandbox = Sandbox::new(&caches()?, pins, store)?;
+    Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
+}
+
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     // Elsewhere the Rust decides.
     if !crate::is_native() {

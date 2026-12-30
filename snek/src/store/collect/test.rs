@@ -945,3 +945,20 @@ fn borrowed_toolchains_and_remote_directories_are_untouched() {
     tidy(&root, NOTHING, 2);
     assert!(remote.exists());
 }
+
+/// A process that another thread starts has our open files until it runs its own program. A duplicate shares the lock the same way.
+#[test]
+fn a_held_lock_goes_with_its_guard() {
+    let root = TempDir::new().unwrap();
+    let path = root.path().join("lock");
+    let lock = crate::store::open_lock(&path).unwrap();
+    let held = crate::store::Held::take(lock)
+        .unwrap()
+        .expect("nobody has it");
+    let inherited = held.file().try_clone().unwrap();
+    let other = crate::store::open_lock(&path).unwrap();
+    assert!(other.try_lock().is_err());
+    drop(held);
+    other.try_lock().unwrap();
+    drop(inherited);
+}

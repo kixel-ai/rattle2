@@ -1157,8 +1157,16 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
         all.map_err(anyhow::Error::msg)
     };
     let (old_exports, new_exports) = (exports(&old)?, exports(&new)?);
-    let (old, new) = (old.into_package(), new.into_package());
     let (mut level, mut lines) = (Level::None, BTreeSet::new());
+    // The packages have only Rattle's names. This also counts a type that no export of a part has, which is on the safe side.
+    for path in old.interface().types.keys() {
+        let [before, now] = [&old, &new].map(|it| it.type_name(path));
+        if new.interface().types.contains_key(path) && before != now {
+            level = Level::Breaking;
+            lines.insert(format!("[rs.types]: {path} was `{before}`, and is `{now}`"));
+        }
+    }
+    let (old, new) = (old.into_package(), new.into_package());
     for (old_exports, new_exports) in old_exports.iter().zip(&new_exports) {
         let report = snek_semver::diff_with_export_lists(
             snek_semver::Callers::Foreign,
@@ -3361,6 +3369,30 @@ mod test {
         );
         assert_eq!(report.breaks.len(), 1);
         assert_eq!(report.breaks[0].reason, "lost RefUnwindSafe");
+    }
+
+    #[test]
+    fn a_library_calls_a_type_differently() {
+        let named = |name: &str| {
+            let types = format!("\"session_edge::Stream\" = \"{name}\"");
+            let types: toml::Table = types.parse().unwrap();
+            library(
+                |it| {
+                    let rs = it["rs"].as_table_mut().expect("[rs]");
+                    rs.insert("types".into(), types.clone().into());
+                },
+                BOTH,
+            )
+        };
+        let plain = || library(|_| (), BOTH);
+        for (old, new, level) in [
+            (named("Flow"), named("Flow"), Level::None),
+            (named("Stream"), plain(), Level::None),
+            (plain(), named("Flow"), Level::Breaking),
+            (named("Flow"), named("Pipe"), Level::Breaking),
+        ] {
+            assert_eq!(compare(old, new, &[Language::Kotlin]).unwrap(), level);
+        }
     }
 
     #[test]

@@ -1,11 +1,11 @@
 //! A Linux or Apple Silicon macOS program with its own process entry and Rattle threads.
 
 use crate::body::Body;
-use crate::code::{POINTER, Scalar, U32, U64};
+use crate::code::{BOOL, POINTER, Scalar, U32, U64};
 use crate::emit::{self, Emitter};
 use crate::tools::{self, Image, run_within, save};
-use crate::{Module, Options, Request, Target, whole};
-use rattle_ir::syntax::{Int, Program};
+use crate::{Input, Module, NativeOptions, NativeTarget, Options, Request, Target, whole};
+use rattle_ir::syntax::Int;
 use rattle_ir::types::{Result, Type, Types};
 use std::fmt::Write;
 use std::num::NonZeroUsize;
@@ -57,13 +57,31 @@ impl Allocator {
 /// has called `exit`. A program that Rattle's own compiler makes ends without that, and only drops those of its other threads. So one
 /// whose drops can be seen, such as by what they print, may do more here.
 pub const RUNTIME: &str = include_str!("hosted.c");
+/// What [`RUNTIME`] includes as `hosted.h`: the prototype of each function that crosses between it and a program. [`header`] writes it
+/// from the same table as the declarations in LLVM's text, so `clang` refuses a definition that takes something else.
+pub const HEADER: &str = include_str!("hosted.h");
+
+/// Writes [`RUNTIME`] and its [`HEADER`] to this folder, and gives the path of the first.
+pub fn save_runtime(folder: &Path) -> Result<PathBuf> {
+    save(folder.join("hosted.h"), HEADER)?;
+    save(folder.join("hosted.c"), RUNTIME)
+}
+
 /// What [`RUNTIME`] calls of a program.
 const ENTRIES: [&str; 3] = ["mir2llvm_main", "mir2llvm_run", "mir2llvm_destroy_locals"];
 pub(crate) const DESTROY: &str = "os::thread_local::destroy_all";
 
-fn check(request: &Request, options: &Options) -> Result<Options> {
-    match options.target {
-        Target::LinuxX64 | Target::LinuxArm64 | Target::MacArm64 => crate::check(request, options),
+fn check(
+    program: Input,
+    main: &str,
+    request: &Request,
+    options: &NativeOptions,
+) -> Result<Options> {
+    let own = Options::from(options);
+    match options.target() {
+        NativeTarget::LinuxX64 | NativeTarget::LinuxArm64 | NativeTarget::MacArm64 => {
+            crate::check(program, request, &own, Some(main)).map(|()| own)
+        }
         target => Err(format!(
             "no hosted runtime for {} ({})",
             target.name(),
@@ -73,18 +91,27 @@ fn check(request: &Request, options: &Options) -> Result<Options> {
 }
 
 /// Translates a complete program. Include os::thread_local::destroy_all when printing the MIR of a program with TLS drops.
-pub fn translate(program: &Program, main: &str, options: &Options) -> Result<Module> {
-    let request = Request::default();
-    let options = check(&request, options)?;
-    emit::emit(Types::new(program), &request, &options, Some(main))
+pub fn translate<'p>(
+    program: impl Into<Input<'p>>,
+    main: &str,
+    options: &NativeOptions,
+) -> Result<Module> {
+    let (program, request) = (program.into(), Request::default());
+    let options = check(program, main, &request, options)?;
+    emit::emit(
+        Types::new(program.program()),
+        &request,
+        &options,
+        Some(main),
+    )
 }
 
 /// Translate one program for parallel compilation by [objects].
 /// Only the first module defines the C entry points.
-pub fn translate_units(
-    program: &Program,
+pub fn translate_units<'p>(
+    program: impl Into<Input<'p>>,
     main: &str,
-    options: &Options,
+    options: &NativeOptions,
     count: NonZeroUsize,
 ) -> Result<Vec<Module>> {
     translate_units_with_request(program, main, options, count, &Request::default())
@@ -105,19 +132,11 @@ pub fn objects(
     units: &[Module],
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     jobs: NonZeroUsize,
     limit: Duration,
 ) -> Result<Vec<PathBuf>> {
-    let lto = if level >= 2
-        && units.len() > 1
-        && !options.is_sanitized
-        && options.target.supports_thinlto()
-    {
-        Lto::Thin
-    } else {
-        Lto::None
-    };
+    let lto = Lto::fitting(level, units.len(), options);
     objects_with_lto(units, folder, level, options, jobs, limit, lto)
 }
 
@@ -128,23 +147,13 @@ pub fn objects_with_lto(
     units: &[Module],
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
     jobs: NonZeroUsize,
     limit: Duration,
     lto: Lto,
 ) -> Result<Vec<PathBuf>> {
+    crate::units::check_build(units, level, options, Image::Executable, lto)?;
     std::fs::create_dir_all(folder).map_err(|it| format!("{}: {it}", folder.display()))?;
-    if lto == Lto::Thin && !options.target.supports_thinlto() {
-        return Err(format!(
-            "ThinLTO relocatable output is unsupported for {}",
-            options.target.name()
-        ));
-    }
-    if lto == Lto::Thin && (level < 2 || units.len() <= 1 || options.is_sanitized) {
-        return Err(
-            "ThinLTO requires an optimized, unsanitized build with more than one unit".into(),
-        );
-    }
     let mut modules = units.to_vec();
     if units.iter().any(|it| it.needs_wide) {
         modules.push(crate::wide(options)?);
@@ -166,7 +175,7 @@ pub fn objects_with_lto(
         &runtime_bc,
         limit,
     )?;
-    if units.len() > 1 && level >= 2 && lto == Lto::Thin && !options.is_sanitized {
+    if lto == Lto::Thin {
         let mut parts = crate::units::bitcode(&modules, folder, level, options, jobs, limit)?;
         let runtime_thinlto = folder.join("runtime.thinlto.bc");
         run_within(
@@ -179,7 +188,7 @@ pub fn objects_with_lto(
         )?;
         parts.push(runtime_thinlto);
         let object = folder.join("program.o");
-        return whole::thinlto(&parts, options.target, jobs.get(), level, &object, limit);
+        return whole::thinlto(&parts, options.target(), jobs.get(), level, &object, limit);
     }
     if units.len() == 1 && level > 0 && !options.is_sanitized {
         let mut parts = Vec::new();
@@ -192,8 +201,7 @@ pub fn objects_with_lto(
         run_within(&mut tools::llc(&module, level, &object), limit)?;
         return Ok(vec![object]);
     }
-    let mut objects =
-        crate::units::objects_with_lto(&modules, folder, level, options, jobs, limit, Lto::None)?;
+    let mut objects = crate::units::independent(&modules, folder, level, options, jobs, limit)?;
     let object = folder.join("runtime.o");
     run_within(&mut tools::llc(&runtime_bc, level, &object), limit)?;
     objects.push(object);
@@ -239,53 +247,145 @@ fn runtime_cache(folder: &Path) -> Result<PathBuf> {
 }
 
 /// The same hosted translation with explicit interface and foreign-function metadata.
-pub fn translate_units_with_request(
-    program: &Program,
+pub fn translate_units_with_request<'p>(
+    program: impl Into<Input<'p>>,
     main: &str,
-    options: &Options,
+    options: &NativeOptions,
     count: NonZeroUsize,
     request: &Request,
 ) -> Result<Vec<Module>> {
-    let options = check(request, options)?;
-    crate::units::emit_program(Types::new(program), request, &options, count, Some(main))
+    let program = program.into();
+    let options = check(program, main, request, options)?;
+    crate::units::emit_program(
+        Types::new(program.program()),
+        request,
+        &options,
+        count,
+        Some(main),
+    )
 }
 
-// The scalar operands of the pinned library's raw Linux calls. The trailing path sizes belong to Rattle's contracts.
-const CALLS: &[(&str, &[Scalar])] = &[
-    ("bind", &[U32, POINTER, U32]),
-    ("clock_gettime", &[U32, POINTER]),
-    ("close", &[U32]),
-    ("fdatasync", &[U32]),
-    ("fstat", &[U32, POINTER]),
-    ("fsync", &[U32]),
-    ("ftruncate", &[U32, U64]),
-    ("getdents64", &[U32, POINTER, U32]),
-    ("lseek", &[U32, U64, U32]),
-    ("lstat", &[POINTER, POINTER, U64]),
-    ("mkdir", &[POINTER, U32, U64]),
-    ("nanosleep", &[POINTER, POINTER]),
-    ("newfstatat", &[U32, POINTER, POINTER, U32, U64]),
-    ("openat", &[U32, POINTER, U32, U32, U64]),
-    ("pipe2", &[POINTER, U32]),
-    ("pread64", &[U32, POINTER, U64, U64]),
-    ("pwrite64", &[U32, POINTER, U64, U64]),
-    ("read", &[U32, POINTER, U64]),
-    ("readv", &[U32, POINTER, U64]),
-    ("renameat2", &[U32, POINTER, U32, POINTER, U32, U64, U64]),
-    ("report", &[POINTER, U64]),
-    ("sched_getaffinity", &[U32, U32, POINTER]),
-    ("sendmsg", &[U32, POINTER, U32]),
-    ("recvmsg", &[U32, POINTER, U32]),
-    ("setsockopt_nodelay", &[U32, U32, U32, POINTER, U32]),
-    ("setsockopt_reuseaddr", &[U32, U32, U32, POINTER, U32]),
-    ("socket", &[U32, U32, U32]),
-    ("socketpair", &[U32, U32, U32, POINTER]),
-    ("statx", &[U32, POINTER, U32, U32, POINTER, U64]),
-    ("unlinkat", &[U32, POINTER, U32, U64]),
-    ("write", &[U32, POINTER, U64]),
-    ("writev", &[U32, POINTER, U64]),
-    ("prctl_set_no_new_privs", &[U32, U64, U64, U64, U64]),
+/// A type that crosses between a program and `hosted.c`, as LLVM and as C has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Crossing {
+    Word,
+    Size,
+    /// A string that ends with a 0.
+    Text,
+    /// Memory that C only reads.
+    In,
+    Out,
+    Bool,
+}
+use Crossing::{Bool, In, Out, Size, Text, Word};
+
+impl Crossing {
+    fn scalar(self) -> Scalar {
+        match self {
+            Word => U32,
+            Size => U64,
+            Text | In | Out => POINTER,
+            Bool => BOOL,
+        }
+    }
+
+    fn c(self) -> &'static str {
+        match self {
+            Word => "unsigned",
+            Size => "size_t",
+            Text => "const char *",
+            In => "const void *",
+            Out => "void *",
+            Bool => "bool",
+        }
+    }
+}
+
+/// The operands of the pinned library's raw Linux calls, each of which gives the kernel's result. The trailing path sizes belong to
+/// Rattle's contracts.
+const CALLS: &[(&str, &[Crossing])] = &[
+    ("bind", &[Word, In, Word]),
+    ("clock_gettime", &[Word, Out]),
+    ("close", &[Word]),
+    ("fdatasync", &[Word]),
+    ("fstat", &[Word, Out]),
+    ("fsync", &[Word]),
+    ("ftruncate", &[Word, Size]),
+    ("getdents64", &[Word, Out, Word]),
+    ("lseek", &[Word, Size, Word]),
+    ("lstat", &[Text, Out, Size]),
+    ("mkdir", &[Text, Word, Size]),
+    ("nanosleep", &[In, Out]),
+    ("newfstatat", &[Word, Text, Out, Word, Size]),
+    ("openat", &[Word, Text, Word, Word, Size]),
+    ("pipe2", &[Out, Word]),
+    ("pread64", &[Word, Out, Size, Size]),
+    ("pwrite64", &[Word, In, Size, Size]),
+    ("read", &[Word, Out, Size]),
+    ("readv", &[Word, Out, Size]),
+    ("renameat2", &[Word, Text, Word, Text, Word, Size, Size]),
+    ("report", &[In, Size]),
+    ("sched_getaffinity", &[Word, Word, Out]),
+    ("sendmsg", &[Word, In, Word]),
+    ("recvmsg", &[Word, Out, Word]),
+    ("setsockopt_nodelay", &[Word, Word, Word, In, Word]),
+    ("setsockopt_reuseaddr", &[Word, Word, Word, In, Word]),
+    ("socket", &[Word, Word, Word]),
+    ("socketpair", &[Word, Word, Word, Out]),
+    ("statx", &[Word, Text, Word, Word, Out, Size]),
+    ("unlinkat", &[Word, Text, Word, Size]),
+    ("write", &[Word, In, Size]),
+    ("writev", &[Word, In, Size]),
+    ("prctl_set_no_new_privs", &[Word, Size, Size, Size, Size]),
 ];
+
+/// What a program calls of `hosted.c` besides: the name, the result and the operands.
+const HOOKS: &[(&str, Option<Crossing>, &[Crossing])] = &[
+    ("mir2llvm_map_pages", Some(Out), &[Size]),
+    ("mir2llvm_unmap_pages", None, &[Out, Size]),
+    ("mir2llvm_remap_pages", Some(Out), &[Out, Size, Size]),
+    ("mir2llvm_spawn", Some(Bool), &[Out, Out, Size]),
+];
+
+/// The variable of `hosted.c` with the arguments and the environment.
+const INPUTS: &str = "mir2llvm_inputs";
+
+/// What `hosted.c` has by name, for a program or for the system.
+pub(crate) fn names() -> Vec<&'static str> {
+    // All others start with `mir2llvm_`, which no export has.
+    let hooks = HOOKS.iter().map(|it| it.0);
+    hooks.chain([INPUTS]).chain(ENTRIES).collect()
+}
+
+/// What `hosted.h` has to be.
+pub fn header() -> String {
+    let own = |result: &str, name: &str, operands: &[Crossing]| {
+        let gap = if result.ends_with('*') { "" } else { " " };
+        let operands: Vec<&str> = operands.iter().map(|it| it.c()).collect();
+        let operands = match operands[..] {
+            [] => "void".to_string(),
+            _ => operands.join(", "),
+        };
+        format!("{result}{gap}{name}({operands});\n")
+    };
+    let mut text = "// Written by `hosted::header` in mir2llvm/src/hosted.rs. A test says how to write it again.\n\
+        #pragma once\n#include <stdbool.h>\n#include <stddef.h>\n\n\
+        // What a program calls.\n"
+        .to_string();
+    let _ = writeln!(text, "extern const void *const *{INPUTS};");
+    for (name, result, operands) in HOOKS {
+        text += &own(result.map_or("void", Crossing::c), name, operands);
+    }
+    for (name, operands) in CALLS {
+        text += &own("long", &format!("mir2llvm_sys_{name}"), operands);
+    }
+    text += "\n// What a program has for C. A function pointer of Rattle's has LLVM's fastcc, so C only passes it on.\n";
+    let [main, run, destroy] = ENTRIES;
+    text += &own("int", main, &[]);
+    text += &own("void", run, &[Out, Out]);
+    text += &own("void", destroy, &[]);
+    text
+}
 
 impl Body<'_, '_> {
     pub(crate) fn hosted_system_call(
@@ -294,7 +394,7 @@ impl Body<'_, '_> {
         registers: &[&str],
         scalars: &[Scalar],
     ) -> Result<String> {
-        if self.code.options.target == Target::MacArm64
+        if self.code.options.target() == Target::Native(NativeTarget::MacArm64)
             && matches!(
                 name,
                 "bind"
@@ -311,13 +411,17 @@ impl Body<'_, '_> {
                 "no translation for the system call `{name}` on macOS"
             ));
         }
-        if name == "pipe2" && self.code.options.target == Target::MacArm64 {
+        if name == "pipe2" && self.code.options.target() == Target::Native(NativeTarget::MacArm64) {
             return Err("no translation for the system call `pipe2` on macOS".into());
         }
         let Some((_, expected)) = CALLS.iter().find(|(it, _)| *it == name) else {
             return Err(format!("no translation for the system call `{name}`"));
         };
-        if scalars != *expected {
+        if !scalars
+            .iter()
+            .copied()
+            .eq(expected.iter().map(|it| it.scalar()))
+        {
             return Err(format!("the system call `{name}` has other operands"));
         }
         let args: Vec<_> = scalars
@@ -377,21 +481,24 @@ define void @mir2llvm_run(ptr %entry, ptr %argument) #0 {{
 
 /// Every unit can call these, including from an inlined copy of another unit's function.
 pub(crate) fn declarations(text: &mut String) {
-    text.push_str(
-        "
-@mir2llvm_inputs = external dso_local global ptr
-declare ptr @mir2llvm_map_pages(i64) nounwind
-declare void @mir2llvm_unmap_pages(ptr, i64) nounwind
-declare ptr @mir2llvm_remap_pages(ptr, i64, i64) nounwind
-declare zeroext i1 @mir2llvm_spawn(ptr, ptr, i64) nounwind
-",
-    );
-    for (name, parameters) in CALLS {
-        let args: Vec<_> = parameters.iter().map(|it| it.text()).collect();
-        let _ = writeln!(
-            text,
-            "declare i64 @mir2llvm_sys_{name}({}) nounwind",
-            args.join(", ")
-        );
+    let _ = writeln!(text, "\n@{INPUTS} = external dso_local global ptr");
+    let mut declare = |result: &str, name: &str, operands: &[Crossing]| {
+        let operands: Vec<_> = operands.iter().map(|it| it.scalar().text()).collect();
+        let operands = operands.join(", ");
+        let _ = writeln!(text, "declare {result} @{name}({operands}) nounwind");
+    };
+    for (name, result, operands) in HOOKS {
+        let result = match result {
+            None => "void".into(),
+            Some(Bool) => "zeroext i1".into(),
+            Some(it) => it.scalar().text(),
+        };
+        declare(&result, name, operands);
+    }
+    for (name, operands) in CALLS {
+        declare("i64", &format!("mir2llvm_sys_{name}"), operands);
     }
 }
+
+#[cfg(test)]
+mod test;

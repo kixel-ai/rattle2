@@ -102,6 +102,32 @@ fn ffi_names_only_what_it_can() {
     }
 }
 
+#[test]
+fn a_type_has_a_name_that_every_language_can_have() {
+    let read = |line: &str| {
+        let text = format!("{ENTRY}[rs.types]\n{line}");
+        toml::from_str::<Entry>(&text).map(|it| it.rs.unwrap().types)
+    };
+    let types = read("\"c::node::Op\" = \"NodeOp\"\n\"d::Op\" = \"Op_2\"").unwrap();
+    assert_eq!(types["c::node::Op"], "NodeOp");
+    assert_eq!(types["d::Op"], "Op_2");
+    for name in [
+        "", "_", "nodeOp", "type", "u32", "mir", "2Op", "Node Op", "Node::Op", "r#Op", "Öp", "Opé",
+        "Op-2", "Self", "Option", "Vec", "Eq", "FnMut",
+    ] {
+        let error = read(&format!("\"c::Op\" = {name:?}")).expect_err(name);
+        let start = format!("`[rs.types]` calls c::Op `{name}`");
+        assert!(error.to_string().contains(&start), "{error}");
+    }
+    for path in ["Op", "", "::Op", "c::", "c::::Op"] {
+        let error = read(&format!("{path:?} = \"NodeOp\"")).expect_err(path);
+        assert!(error.to_string().contains("isn't the path"), "{error}");
+    }
+    let twice = "\"c::Op\" = \"A\"\n\"c::Op\" = \"B\"";
+    assert!(read(twice).unwrap_err().to_string().contains("duplicate"));
+    assert!(read("\"c::Op\" = { name = \"A\" }").is_err());
+}
+
 fn aliases(text: &str) -> Result<Aliases, String> {
     let entry = toml::from_str::<Entry>(&format!("aliases = {{ {text} }}"));
     entry

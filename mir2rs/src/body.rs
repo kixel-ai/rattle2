@@ -1258,6 +1258,11 @@ impl Body<'_, '_, '_> {
                         false => value,
                     });
                 }
+                if self.emitter.is_non_zero(ty)
+                    && let [inner] = &mut values[..]
+                {
+                    *inner = self.emitter.checked_non_zero(ty, inner, "f0")?;
+                }
                 (self.emitter.construct(ty, *variant, &values)?, ty)
             }
             Rvalue::Extract(operand, variant, index) => {
@@ -1615,6 +1620,10 @@ impl Body<'_, '_, '_> {
                     format!("rt::transmute::<{from}, {to}>({value})")
                 } else {
                     format!("rt::transmute_or_abort::<{from}, {to}>({value})")
+                };
+                let call = match self.emitter.is_non_zero(named[1]) {
+                    true => self.emitter.checked_non_zero(named[1], &call, "f0.f0")?,
+                    false => call,
                 };
                 (call, named[1])
             }

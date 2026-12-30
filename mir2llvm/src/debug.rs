@@ -164,7 +164,7 @@ impl<'t> Debug<'t> {
 
     /// All nodes, and what tells LLVM of them.
     pub fn text(&self) -> String {
-        let format = match self.options.target.is_windows() {
+        let format = match self.options.target().is_windows() {
             true => "!{i32 2, !\"CodeView\", i32 1}",
             false => "!{i32 7, !\"Dwarf Version\", i32 5}",
         };

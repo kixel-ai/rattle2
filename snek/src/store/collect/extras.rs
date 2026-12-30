@@ -2,7 +2,7 @@
 //! taking opening. Detach frozen tools under it, then walk and thaw them outside it.
 
 use super::*;
-use crate::store::{open_lock, thaw};
+use crate::store::{Held, open_lock, thaw};
 use std::fs::File;
 
 struct Candidate {
@@ -242,21 +242,18 @@ impl Extras {
             // on.sh truncates this file before each command. rsync may have
             // restored the directory's old mtime even on a very recent upload.
             let used = Version::read(&lock_path)?;
-            let lock = if dry && used.is_none() {
+            // Held until its folder is gone.
+            let _held = if dry && used.is_none() {
                 None
             } else {
-                Some(open_lock(&lock_path)?)
-            };
-            if let Some(lock) = &lock {
-                match lock.try_lock() {
-                    Ok(()) => {}
-                    Err(fs::TryLockError::WouldBlock) => continue,
-                    Err(fs::TryLockError::Error(error)) => return Err(error.into()),
-                }
-                if used.is_some() && !is_old(lock.metadata()?.modified()?, limits, now) {
+                let Some(held) = Held::take(open_lock(&lock_path)?)? else {
+                    continue;
+                };
+                if used.is_some() && !is_old(held.file().metadata()?.modified()?, limits, now) {
                     continue;
                 }
-            }
+                Some(held)
+            };
             // Keep the lock file in place. A waiter may already have opened it.
             if dir.version.unchanged(&dir.path)? {
                 done.tree(&dir.path, dry)?;

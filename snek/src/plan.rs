@@ -284,6 +284,9 @@ pub struct Step {
 impl Step {
     /// What people call it, such as `moq_wire.theorem`.
     pub fn name(&self) -> String {
+        // A hosted executable takes several builds of one crate, so a package goes by what is written.
+        let prefix = format!("proofs/{}.", self.crate_name);
+        let package = self.outputs.iter().find_map(|it| it.strip_prefix(&prefix));
         let kind = match self.kind {
             Kind::Interface => "interface",
             Kind::Bodies => "bodies",
@@ -293,7 +296,7 @@ impl Step {
             Kind::Verdict if self.command.iter().any(|it| it == "--mir") => "mir",
             Kind::Verdict => "executable",
             Kind::Trial => "trial",
-            Kind::Build => "build",
+            Kind::Build => package.unwrap_or("build"),
             Kind::TestList => "test-list",
             Kind::Test => "test",
             Kind::Expand => "expand",
@@ -1903,7 +1906,7 @@ impl Plan {
         command.extend(library().into_iter().map(|it| in_library(it, "rtb")));
         let mut draft = Draft {
             kind: Kind::Build,
-            crate_name: own.name.clone(),
+            crate_name: own.stem.clone(),
             command,
             inputs: BTreeMap::new(),
         };

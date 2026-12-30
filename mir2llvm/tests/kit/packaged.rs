@@ -1,7 +1,7 @@
 //! What a packager and a system's loader see of a shared library: its own name, what it needs, what it exports and its pages.
 
 use super::tools::run;
-use mir2llvm::Target;
+use mir2llvm::NativeTarget;
 use mir2llvm::library::Built;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -10,7 +10,7 @@ use std::process::Command;
 type Result<T> = std::result::Result<T, String>;
 
 /// Compares all of it with what the target asks for. The library has to call the C library for that.
-pub fn check(target: Target, built: &Built, exports: &BTreeSet<String>) -> Result<()> {
+pub fn check(target: NativeTarget, built: &Built, exports: &BTreeSet<String>) -> Result<()> {
     let shared = built.shared.as_path();
     let file = shared.file_name().and_then(|it| it.to_str());
     let file = file.ok_or("a library without a name")?;
@@ -20,7 +20,7 @@ pub fn check(target: Target, built: &Built, exports: &BTreeSet<String>) -> Resul
         // LLVM lists the library's own name with them.
         needs.insert(format!("@rpath/{file}"));
     }
-    if target == Target::LinuxX64 {
+    if target == NativeTarget::LinuxX64 {
         // The one with a thread-local, which `shipped` has.
         needs.insert("ld-linux-x86-64.so.2".into());
     }
@@ -88,7 +88,7 @@ fn same(what: &str, own: BTreeSet<String>, wanted: &BTreeSet<String>) -> Result<
     Err(format!("the file {what} {own:?}, and not {wanted:?}"))
 }
 
-fn exported(target: Target, shared: &Path) -> Result<BTreeSet<String>> {
+fn exported(target: NativeTarget, shared: &Path) -> Result<BTreeSet<String>> {
     if target.is_windows() {
         let shown = read(shared, &["--coff-exports"])?;
         return Ok(names(

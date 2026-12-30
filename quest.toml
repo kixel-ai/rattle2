@@ -442,6 +442,35 @@ else
 fi
 '''
 
+# `snek` with the pinned Rattle from end to end, on small crates and a cache of its own: what holds is proven, and what doesn't leaves
+# nothing proven. ARM64 macOS proves, but only Linux has the `bwrap` that this runs their programs with.
+[tests.prove-end-to-end]
+tier = "gate"
+# The inputs of `snek` are in this key, with all that is bundled in it and what its runner is made of. `prove` has set that up.
+after = ["prove", "snek"]
+paths = [
+  "flake.lock",
+  "flake.nix",
+  "nix/rattle-root.nix",
+  "nix/shells/llvm.nix",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/sandbox.sh",
+  "rattle/snek.sh",
+  "rattle/test.sh",
+  "snek.toml",
+  "snek/src/mir/curl.sh",
+]
+run = '''
+if [ "$(uname -s)" = Linux ] && SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh toolchain --can-prove; then
+  CARGO_TARGET_DIR="$PWD/.tmp/targets/setup" rattle/test.sh
+else
+  echo "Skipped: rattle/test.sh needs x86-64 or ARM64 Linux"
+fi
+'''
+
 # The crates that no generated one is below, with `role = "tool"` in package metadata, and `crates` tests all others.
 [tests.tools]
 tier = "gate"

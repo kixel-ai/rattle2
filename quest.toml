@@ -496,7 +496,17 @@ paths = [
   "mir2llvm-fuzz/src/**",
   "mir2llvm-tv/src/**",
   "mir2llvm/examples/**",
+  "mir2llvm/tests/kit/caller.rs",
+  "mir2llvm/tests/kit/lines.rs",
   "mir2llvm/tests/kit/mod.rs",
+  "mir2llvm/tests/kit/platforms.rs",
+  "mir2llvm/tests/kit/shims.rs",
+  "mir2llvm/tests/local.mir",
+  "mir2llvm/tests/programs/cases.c",
+  "mir2llvm/tests/programs/emulator.sh",
+  "mir2llvm/tests/programs/run.sh",
+  "mir2llvm/tests/programs/start.c",
+  "mir2llvm/tests/wide.mir",
   "nix/rattle-root.nix",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -659,6 +669,7 @@ paths = [
   "rattle/h264_transform/**",
   "rattle/hosted.sh",
   "rattle/hosted/example/src/**",
+  "rattle/kept/**",
   "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kuic_varint/**",
@@ -690,9 +701,13 @@ paths = [
   "rattle/track_subscriber/**",
   "rattle/varint/**",
   "rattle/wire_simd/**",
+  "rattle/zlib/bytes/**",
+  "rattle/zlib/format/**",
+  "rattle/zlib/lemmas/**",
   "record/**",
   "stand-ins/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm"
@@ -785,8 +800,12 @@ paths = [
   "rattle/track_parts/**",
   "rattle/track_subscriber/**",
   "rattle/varint/**",
+  "rattle/zlib/bytes/**",
+  "rattle/zlib/format/**",
+  "rattle/zlib/lemmas/**",
   "scripts/quest_paths.py",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = """
 # The translator reads the sources of a web package, and `moq_mux_core` has some of another repository.
@@ -861,6 +880,7 @@ paths = [
   "rattle/zlib/inflate/**",
   "rattle/zlib/lemmas/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
@@ -946,6 +966,7 @@ paths = [
   "rattle/slab_c/**",
   "rattle/slab_store/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
@@ -1035,6 +1056,7 @@ paths = [
   "rattle/snek.sh",
   "snek-ffi/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
@@ -1055,6 +1077,7 @@ paths = [
   "flake.lock",
   "flake.nix",
   "nix/shells/default.nix",
+  "nix/shells/go.nix",
   "nix/shells/llvm.nix",
   "nix/with-llvm.sh",
   "rattle/**/snek.toml",
@@ -1127,6 +1150,7 @@ paths = [
   "rattle/zlib/lemmas/**",
   "snek-ffi/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
@@ -1281,6 +1305,7 @@ paths = [
   "snek-ffi/**",
   "stand-ins/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
@@ -1335,6 +1360,7 @@ paths = [
   "snek-ffi/**",
   "stand-ins/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
@@ -1374,6 +1400,7 @@ paths = [
   "snek-ffi/**",
   "stand-ins/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["mir"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
@@ -1419,6 +1446,7 @@ paths = [
   "mir2llvm/tests/**",
   "nix/pythons.nix",
   "nix/shells/default.nix",
+  "nix/shells/go.nix",
   "nix/shells/kotlin.nix",
   "rattle/**/snek.toml",
   "rattle/kio/**",
@@ -1486,6 +1514,7 @@ paths = [
   "record/src/**",
   "snek-ffi/**",
 ]
+exclude = ["rattle/**/README.md"]
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek" CARGO_TARGET_DIR="$PWD/.tmp/targets/ffi" ffi/test.sh'
 

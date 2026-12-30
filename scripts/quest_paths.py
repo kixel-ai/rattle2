@@ -28,7 +28,7 @@ import tomllib
 from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path, PurePosixPath
-from posixpath import dirname, normpath
+from posixpath import dirname, join, normpath
 
 EXTRA = "scripts/quest_paths.toml"
 SNEK = "rattle/snek.sh"
@@ -255,15 +255,23 @@ class Checkout:
                 found.add(path)
         return found
 
+    def modules(self, file):
+        """The files of the modules of one that another includes, whose folder is no source of a package."""
+        names = re.findall(r"(?m)^(?!\s*#\[path).*\n\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", "\n" + self.read(file))
+        near = {f"{dirname(file)}/{name}{end}" for name in names for end in (".rs", "/mod.rs")}
+        return near & self.files
+
     def with_included(self, patterns):
         """These, and what their Rust includes."""
         found = set(patterns)
         any_of = re.compile("|".join(files_of(it).pattern for it in patterns))
         waiting = [it for it in self.rust if any_of.fullmatch(it)]
-        seen = set(waiting)
+        seen, reached = set(waiting), set()
         while waiting:
-            for it in self.included(waiting.pop()):
+            file = waiting.pop()
+            for it in self.included(file) | (self.modules(file) if file in reached else set()):
                 found.add(it)
+                reached.add(it)
                 if it.endswith((".rs", ".rt")) and it not in seen:
                     seen.add(it)
                     waiting.append(it)
@@ -402,27 +410,48 @@ class Checkout:
     def has_example(self, name, wanted):
         return any(it["name"] in wanted and "example" in it["kind"] for it in self.packages[name]["targets"])
 
-    def of_shells(self, text):
-        """The files of the flake's shells that the commands enter, which aren't in a key of `quest`."""
-        shells = set(re.findall(r"nix develop \.#([\w-]+)", text)) | ({"llvm"} if "nix/with-llvm.sh" in text else set())
-        found = {"flake.lock", "flake.nix", "nix/shells/default.nix"} if shells else set()
-        waiting = shells - {"default"}
+    def of_flake(self, text):
+        """The files of what the commands take from the flake, which aren't in a key of `quest`."""
+        named = r"""nix (?:develop|build|shell|run)\b[^\n|;#]*?["' ](?:\.|path:\.|\$\{?\w+\}?)#([\w-]+)"""
+        waiting = set(re.findall(named, text)) | ({"llvm"} if "nix/with-llvm.sh" in text else set())
+        found = {"flake.lock", "flake.nix", "nix/shells/default.nix"} if waiting else set()
+        waiting, seen = waiting - {"default"}, {"default"}
         while waiting:
-            shell = waiting.pop()
-            defines = re.compile(rf"(?m)^\s*{re.escape(shell)} =|\b{re.escape(shell)} = pkgs\.mkShell")
-            own = {it for it in self.files if it.startswith("nix/shells/") and defines.search(self.read(it))}
+            output = waiting.pop()
+            seen.add(output)
+            # What sets it, up to where that has what it imports.
+            it = re.escape(output)
+            defines = re.compile(rf"(?<![\w-]){it} =[^;{{]*|\binherit\b[^;]*(?<![\w-]){it}(?![\w-])[^;]*;")
+            own = {}
+            for file in self.files:
+                if file == "flake.nix" or file.startswith("nix/") and file.endswith(".nix"):
+                    sets = defines.findall(uncommented(self.read(file)))
+                    if sets:
+                        own[file] = " ".join(sets)
             if not own:
-                raise Refused(f"no file in nix/shells/ has the shell `{shell}`")
-            for file in own - found:
-                waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", self.read(file)))
+                raise Refused(f"no file of the flake has the output `{output}`")
+            for file, sets in list(own.items()):
+                own |= {normpath(join(dirname(file), to)): "" for to in re.findall(r"import (\./[\w./-]+)", sets)}
+                waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", self.read(file))) - seen
+            own = set(own) & self.files
             found |= own
         return found
 
-    def crates_in(self, text, plain):
-        """The crates that a text names, but for names that are words too, which count only as a path."""
+    def crates_in(self, text, plain, given):
+        """The crates that a text names. One whose name is a word too, or that is in the folder of another, has to be named by its
+        path, or alone in one of these, which are where a name can only be a crate."""
         named = {it for it in words(text) & set(self.crates) if it not in plain}
-        for it in re.findall(rf"\b{self.home}/([\w/]+)", text):
-            named |= {it} & set(self.crates)
+        for path in re.findall(r"[\w/]+", text):
+            inner = path.split(f"{self.home}/", 1)[-1]
+            if "/" in path and inner in self.crates:
+                named.add(inner)
+            elif inner != path:
+                # A file of one, which is in the innermost.
+                parts = inner.split("/")
+                named |= set(next(({it} for n in range(len(parts), 0, -1) if (it := "/".join(parts[:n])) in self.crates), ()))
+        for it in self.crates:
+            if it in given or it.rsplit("/", 1)[-1] in given:
+                named.add(it)
         return named
 
     def libraries_in(self, text):
@@ -436,7 +465,15 @@ class Checkout:
 
 def strings(text):
     """What a file of code has in quotes."""
-    return "\n".join(re.findall(r'"([^"\n]*)"', re.sub(r"(?m)^\s*//.*$", "", text)))
+    return re.findall(r'"([^"\n]*)"', re.sub(r"(?m)^\s*//.*$", "", text))
+
+
+def bound(text):
+    """The words of a script that can only be crates: those of its lists, and what it gives to the commands of `snek`."""
+    lists = re.findall(r"\w+\+?=\(([^)$]*)\)", text)
+    given = re.findall(r"""(?:snek|snek\.sh|SNEK_BIN|\})["']*\s+(?:ffi(?:\s+pack)?|c|js|fetch)\s+([^\n;|&]*)""", text)
+    given += re.findall(r"(?:reproduce|consume)\.sh\s+([^\n;|&]*)", text)
+    return {it for part in lists + given for it in re.split(r"[\s=\"']+", part)}
 
 
 def derived(checkout, name, run, extra, given):
@@ -470,17 +507,22 @@ def derived(checkout, name, run, extra, given):
         found = {f"{checkout.home}/**/snek.toml"}
     else:
         found = set()
-    found |= set(extra.get("files", [])) | named | checkout.of_shells(text) | {f"{it}/**" for it in others}
+    found |= set(extra.get("files", [])) | named | checkout.of_flake(text) | {f"{it}/**" for it in others}
     if others:
         found.add("rust-toolchain.toml")
     if roots:
         found |= checkout.of_cargo(roots, given["packages"])
-    crates = checkout.crates_in(text, given["words"]) if "glue" in extra else set()
+    crates = checkout.crates_in(text, given["words"], bound(text)) if "glue" in extra else set()
     libraries = checkout.libraries_in(text) if "glue" in extra else set()
     for file in extra.get("names", []):
         own = checkout.read(file)
         found |= {file} | {it for it in re.findall(r"[\w./-]+", own) if it in checkout.files}
-        crates |= checkout.crates_in(strings(own) if file.endswith((".rs", ".toml")) else uncommented(own), given["words"])
+        if file.endswith((".rs", ".toml")):
+            quoted = strings(own)
+            crates |= checkout.crates_in("\n".join(quoted), given["words"], set(quoted))
+        else:
+            own = uncommented(own)
+            crates |= checkout.crates_in(own, given["words"], bound(own))
     excepted = set(extra.get("except", []))
     if excepted - crates:
         raise Refused(f"[{name}] in {EXTRA} leaves out {min(excepted - crates)}, which nothing names")
@@ -514,7 +556,7 @@ def written(key, patterns):
 def generate(checkout, text, extra, whole=None):
     """quest.toml with the lists that it should have, or all that one task reads."""
     # The lists may have conflicts of a merge, as they are written anew.
-    text = settled(text)
+    merged, text = text, settled(text)
     without = "".join(ARRAY.sub("", it) for it in split(text))
     if left := re.search(r"(?m)^<{7}.*\n(.*)", without):
         raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
@@ -543,13 +585,23 @@ def generate(checkout, text, extra, whole=None):
         return found
 
     if whole:
-        return least((reads.get(whole) or set()) | before(whole))
+        if whole not in both:
+            raise Refused(f"there is no task {whole}")
+        by_hand = tomllib.loads(text)[("tests" if whole in tests else "setup")][whole]
+        return least((reads[whole] or set(by_hand.get("paths", by_hand.get("inputs", [])))) | before(whole))
+    for part in split(merged):
+        head = re.match(r"\[(?:setup|tests)\.([\w-]+)\]", part)
+        if "\n<<<<<<<" in part and not (head and reads[head[1]] is not None):
+            raise Refused(f"quest.toml has a conflict in {part.splitlines()[0]}, whose list is by hand")
     parts = []
     for part in split(text):
         head = re.match(r"\[(setup|tests)\.([\w-]+)\]", part)
         key = {"setup": "inputs", "tests": "paths"}.get(head and head[1])
         if head and reads[head[2]] is not None:
             name = head[2]
+            for it in both[name].get("exclude", []):
+                if hidden := [one for one in reads[name] if one in checkout.files and files_of(it).fullmatch(one)]:
+                    raise Refused(f"[{head[1]}.{name}] excludes {it}, but reads {min(hidden)}")
             if name in tests and not least(reads[name], before(name)):
                 raise Refused(f"[tests.{name}] reads nothing that its setup steps don't")
             array = written(key, least(reads[name], before(name)))

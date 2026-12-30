@@ -174,6 +174,53 @@ class Lists(unittest.TestCase):
         more, _ = self.changed(edit("quest.toml", "ffi/release/reproduce.sh slab", "ffi/release/reproduce.sh varint"))
         self.assertIn("rattle/varint/**", more["ffi-release-reproduce"])
 
+    def test_a_crate_whose_name_is_a_word(self):
+        """`wait` is one of `words`, which count where a name can only be a crate, and nowhere else."""
+        wanted = {"snek-ffi-c": {"rattle/wait/**"}}
+        of = lambda it: {name: more & {"rattle/wait/**"} for name, more in self.changed(it)[0].items() if more & {"rattle/wait/**"}}
+        end = ROOT.joinpath("snek-ffi/test.sh").read_text()
+        self.assertEqual(of(edit("snek-ffi/test.sh", "crates=(boundary", "crates=(wait boundary")), wanted)
+        for line in ["crates+=(wait)", '"$SNEK_BIN" ffi wait --lang c', "rattle/snek.sh c wait --out it", "cat rattle/wait/snek.toml"]:
+            self.assertEqual(of({"snek-ffi/test.sh": f"{end}\n{line}\n"}), wanted, line)
+        for line in ["echo a wait of it", "# crates=(wait)"]:
+            self.assertEqual(of({"snek-ffi/test.sh": f"{end}\n{line}\n"}), {}, line)
+        web = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        self.assertEqual(set(of({"mir2llvm/tests/web.rs": web + '\nconst IT: &str = "wait";\n'})), {"mir2llvm-web"})
+        self.assertEqual(of({"mir2llvm/tests/web.rs": web + '\nconst IT: &str = "a wait";\n'}), {})
+
+    def test_a_crate_in_the_folder_of_another(self):
+        inner = min(it for it in Edited({}).crates if it.startswith("flate/"))
+        web = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        for name in [inner, inner.rsplit("/", 1)[-1]]:
+            more, _ = self.changed({"mir2llvm/tests/web.rs": f'{web}\nconst IT: &str = "{name}";\n'})
+            wanted = f"rattle/{inner}/**"
+            self.assertTrue(any(covers(it, wanted) for it in more["mir2llvm-web"]), name)
+
+    def test_what_a_command_takes_from_the_flake(self):
+        """However a script names the flake, as it is often in another folder by then."""
+        emit = "cargo test -p snek-ts -p snek-ffi"
+        for command, file in [
+            ("nix develop .#go --command true", "nix/shells/go.nix"),
+            ('nix develop "$OLDPWD#go" --command true', "nix/shells/go.nix"),
+            ('nix develop "${repo}#go" --command true', "nix/shells/go.nix"),
+            ('nix build --no-link "$PWD#pythons"', "nix/pythons.nix"),
+            ('nix build --no-link "$PWD#deno"', "flake.nix"),
+        ]:
+            own = ROOT.joinpath("quest.toml").read_text()
+            at = own.index(emit)
+            more, _ = self.changed({"quest.toml": f"{own[:at]}{command} && {own[at:]}"})
+            self.assertIn(file, more["snek-ffi"] | self.now[1]["snek-ffi"], command)
+            if file != "flake.nix":
+                self.assertIn(file, more["snek-ffi"], command)
+        for script in ["snek-ffi/programs.sh", "ffi/release/consume.sh"]:
+            self.refuses({script: ROOT.joinpath(script).read_text().replace("#go", "#gone")}, "has the output `gone`")
+
+    def test_what_a_task_excludes(self):
+        """A crate's README, unless something includes it."""
+        own = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        path = "rattle/varint/README.md"
+        self.refuses({"mir2llvm/tests/web.rs": f'{own}\nconst IT: &str = include_str!("../../{path}");\n'}, f"but reads {path}")
+
     def test_what_snek_bundles(self):
         more, _ = self.changed(edit("snek/build.rs", '    "rattle/steps.py",', '    "rattle/steps.py",\n    "rattle/varint",'))
         self.assertIn("rattle/varint/**", more["ffi-tools"])
@@ -196,7 +243,7 @@ class Lists(unittest.TestCase):
             ("cargo clippy --all-targets", "names no package"),
             ("cargo clippy -p gone", "names gone, which is no package"),
             ("cargo tree --workspace", "`cargo tree` is a command that this doesn't know"),
-            ("nix develop .#gone --command cargo clippy --workspace", "has the shell `gone`"),
+            ("nix develop .#gone --command cargo clippy --workspace", "has the output `gone`"),
             ('cargo clippy --manifest-path "$it/Cargo.toml"', "which isn't a file here"),
         ]:
             self.refuses(edit("quest.toml", clippy, new), wanted)
@@ -235,6 +282,26 @@ class Lists(unittest.TestCase):
         self.assertEqual(Edited({"quest.toml": text.replace(whole, conflict, 1)}).lists()[0], text)
         other = text.replace("[tests.lint]", "<<<<<<< ours\n[tests.lint]\n=======\n[tests.lints]\n>>>>>>> theirs", 1)
         self.refuses({"quest.toml": other}, "a conflict in more than its lists, before `[tests.lint]`")
+
+    def test_a_conflict_in_a_list_by_hand(self):
+        """Nothing would write what theirs has there."""
+        text, _ = self.now
+        for task in ["lint", "format", "remote-sync"]:
+            at = re.search(rf"(?m)^\[(tests|setup)\.{task}\]", text).start()
+            whole = quest_paths.ARRAY.search(text, at)[0]
+            lines = whole.splitlines(keepends=True)
+            for old, new in [(whole, 'paths = ["other/**"]\n')] + ([(lines[1], '  "other/**",\n')] if len(lines) > 1 else []):
+                conflict = f"<<<<<<< ours\n{old}=======\n{new}>>>>>>> theirs\n"
+                merged = text[:at] + text[at:].replace(old, conflict, 1)
+                self.refuses({"quest.toml": merged}, f".{task}], whose list is by hand")
+
+    def test_all_that_a_task_has(self):
+        of = Edited({})
+        every = lambda name: generate(of, of.read("quest.toml"), {k: v for k, v in of.extra.items()}, name)
+        self.assertEqual(set(every("lint")), self.now[1]["lint"])
+        self.assertLess(self.now[1]["snek-ffi-c"], set(every("snek-ffi-c")) | self.now[1]["snek-ffi-c"])
+        with self.assertRaisesRegex(Refused, "there is no task lnt"):
+            every("lnt")
 
     def test_the_command(self):
         """It fails without a line, says which, and then writes it."""

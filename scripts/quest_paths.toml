@@ -9,7 +9,7 @@
 # crates: crates that nothing names
 # unlisted: why quest.toml has no list, or has it by hand, though this runs Cargo or `snek`
 
-# Crates whose names are words too, which count only where `rattle/` is before them, or in `crates`.
+# Crates whose names are words too. They count as a path, as a whole string, in a list of a script, and as an argument of `snek`.
 words = ["collections", "paths", "record", "wait", "worker"]
 
 # Tests whose text has includes of other code, that no path can be read from.
@@ -134,14 +134,13 @@ names = [
   "mir2llvm/tests/kit/lines.rs",
   "mir2llvm/tests/kit/platforms.rs",
   "mir2llvm/tests/kit/replay.rs",
+  "mir2llvm/tests/translate.rs",
   "mir2llvm/tests/units.rs",
 ]
-crates = ["cpython_bytes", "lent_c", "slab"]
 
 [mir2llvm-web]
 files = ["mir2llvm/bench/**"]
 names = ["mir2llvm/tests/web.rs"]
-crates = ["collections"]
 
 [mir2llvm-tv]
 names = ["mir2llvm-tv/coverage.toml"]
@@ -204,7 +203,7 @@ files = [
 packages = ["crates"]
 
 [snek-ffi-python]
-files = ["nix/pythons.nix", "snek-ffi/**", "stand-ins/**"]
+files = ["snek-ffi/**", "stand-ins/**"]
 glue = ["py"]
 
 [snek-ffi-kotlin]

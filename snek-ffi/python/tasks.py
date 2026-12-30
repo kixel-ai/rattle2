@@ -22,7 +22,13 @@ import waits  # noqa: E402
 # Seconds after which one that waits for good ends, with where each thread is.
 LIMIT = 40
 HAS_GIL = getattr(sys, "_is_gil_enabled", lambda: True)()
+KIND = f"Python {sys.version.split()[0]} {'with' if HAS_GIL else 'without'} a GIL"
+HARNESS = os.environ.get("SNEK_PYTHON_HARNESS", "plain")
 FORKED = "forked after the library's runtime started"
+
+
+def arm(seconds):
+    faulthandler.dump_traceback_later(seconds, exit=True)
 
 
 @contextlib.contextmanager
@@ -265,12 +271,12 @@ def forked(child):
     # The thread of this one has a lock, which a fork would wait for.
     faulthandler.cancel_dump_traceback_later()
     pid = os.fork()
-    faulthandler.dump_traceback_later(LIMIT / 2, exit=True)
+    arm(LIMIT / 2)
     if pid == 0:
         child()
         sys.exit(7)
     _, status = os.waitpid(pid, 0)
-    assert os.waitstatus_to_exitcode(status) == 7, status
+    assert os.waitstatus_to_exitcode(status) == 7, (pid, status)
 
 
 def forks_started():
@@ -389,8 +395,15 @@ def forks_while_running():
 def alone(name):
     # What a fork leaves as it is, its AddressSanitizer would call lost.
     leaks = {} if name.startswith("ends") else {"ASAN_OPTIONS": "detect_leaks=0"}
-    done = subprocess.run([sys.executable, "-W", "ignore::DeprecationWarning", __file__, name], env=os.environ | leaks, timeout=LIMIT)
-    assert done.returncode == 0, f"{name} ended with {done.returncode}"
+    command = [sys.executable, "-W", "ignore::DeprecationWarning", __file__, "--worker", name]
+    # Allow one more LIMIT for native stacks and reaping after the test fails.
+    arm(2 * LIMIT)
+    if sys.platform == "linux":
+        import watchdog
+
+        watchdog.run(command, os.environ | leaks, LIMIT, f"{HARNESS} {KIND} {name}")
+    else:
+        subprocess.run(command, env=os.environ | leaks, timeout=LIMIT, check=True)
 
 
 if __name__ == "__main__":
@@ -400,11 +413,20 @@ if __name__ == "__main__":
     own = sys.argv[1:]
     if not hasattr(os, "fork"):
         every = {name: it for name, it in every.items() if not name.startswith("forks_")}
+    if own[:1] == ["--worker"]:
+        if sys.platform == "linux":
+            import watchdog
+
+            arm = watchdog.worker(int(own[2]))
+        arm(LIMIT)
+        every[own[1]]()
+        sys.exit(0)
+    print(f"{HARNESS} tasks.py {KIND}", file=sys.stderr, flush=True)
     took = {}
     for name in own or every:
-        faulthandler.dump_traceback_later(LIMIT, exit=True)
         start = time.monotonic()
-        if own or name.startswith("test_"):
+        if name.startswith("test_"):
+            arm(LIMIT)
             every[name]()
         else:
             alone(name)
@@ -412,5 +434,4 @@ if __name__ == "__main__":
     faulthandler.cancel_dump_traceback_later()
     if not own:
         slowest = max(took, key=took.get)
-        kind = f"Python {sys.version.split()[0]} {'with' if HAS_GIL else 'without'} a GIL"
-        print(f"{kind} passes {len(took)} tests of tasks in {sum(took.values()):.2f} s, of which {slowest} took {took[slowest]:.2f} s")
+        print(f"{KIND} passes {len(took)} tests of tasks in {sum(took.values()):.2f} s, of which {slowest} took {took[slowest]:.2f} s")

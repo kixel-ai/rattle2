@@ -47,14 +47,6 @@ Implementation steps:
    - **Proven:** Rattle's 64-bit MIR proofs are unchanged; semver/release checks are **tested only**.
    - **Tested only:** Add unit and integration tests in [`snek-release/tests/`](/snek-release/tests), [`snek-semver/src/lib.rs`](/snek-semver/src/lib.rs), and [`snek/src/ffi/pack/test.rs`](/snek/src/ffi/pack/test.rs) covering: (a) `snek release bump --max fix` failing on a `cargo-semver-checks`, removed-feature, or `!:` breaking commit, (b) `publish --archive` rejecting a `.crate` built from a different commit or tampered `src/generated/`, (c) real codegen change in `src/generated/` triggering `detect.rs` + `cargo-semver-checks` while a `snek-translator-sha256`-only header change reports `Kind::None`, (d) `[rs].exports` removal with unchanged `rpkg.sha256` and moved Rattle crate caught by `rattle.rs`, (e) `--changed REV` selecting Cargo crates when a pure-Rattle dependency changes, (f) `snek-semver` catching `TryFrom::Error` and `sig.owner` breaks + Python kwarg renames, and (g) `snek ffi pack --lang web` refusing breaking web API changes on a patch bump. Run `just ci`.
 
-## Required
-
-- [Enforce fail-closed MIR freshness, sibling hashes, and materialized-source integrity](/quest/m12/fail-closed-mir-freshness-and-materialization.md) - provides the unified `ensure_fresh` checker and `src/generated/manifest.sha256` consumed by `rattle.rs` and `publish --archive`
-
-## Related
-
-- [Add snek ffi publish over platform CLIs](/quest/m20/snek-ffi-publish.md) - consumes expanded multi-target `api.json` locks
-
 ## Hosts
 
 - linux - runs `snek-release`, `snek-semver`, `snek ffi pack`, and `just ci`

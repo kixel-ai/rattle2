@@ -30,6 +30,28 @@ pub(crate) fn run(
         &chosen.selection,
         write || upload,
     )?;
+    if write {
+        let files = host.repo.listed(&host.repo.crates_dir)?;
+        ensure!(
+            !files.is_empty(),
+            "{} has no files to prove, so its Git attributes cannot be checked",
+            host.repo.crates_dir
+        );
+        let paths: Vec<_> = files.iter().map(String::as_str).collect();
+        let said = repo::output(
+            std::process::Command::new("git")
+                .args(["check-attr", "text", "--"])
+                .args(&paths)
+                .current_dir(&host.repo.root),
+        )?;
+        ensure!(
+            said.lines().count() == files.len()
+                && said.lines().all(|line| line.ends_with(": unset")),
+            "Git has no `-text` attribute for {}/**. Add `{}/** -text` to .gitattributes before `snek prove --write` so MIR hashes cannot change with Windows line endings",
+            host.repo.crates_dir,
+            host.repo.crates_dir
+        );
+    }
     if (notes || no_fallback) && host.uses_hosted() {
         bail!(
             "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend, not hosted mir2llvm"

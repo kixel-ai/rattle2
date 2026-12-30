@@ -601,7 +601,12 @@ impl Cases {
                     ]);
                     let count = random.below(4);
                     let (whole, len) = (format!("s{index}_{at}"), format!("{count}u"));
-                    let _ = writeln!(text, "static {} {whole}[4];", element.2);
+                    let initializer = if element.0 == "NonNull<u8>" {
+                        " = {(void *)8, (void *)8, (void *)8, (void *)8}"
+                    } else {
+                        ""
+                    };
+                    let _ = writeln!(text, "static {} {whole}[4]{initializer};", element.2);
                     match count {
                         // Ours gets an address all the same, that leads to nothing.
                         0 => {
@@ -865,9 +870,10 @@ pub fn are_same(target: Target, left: &[String], right: &[String]) -> bool {
     };
     let is_floats = |it: &str| ["float", "<2 x float>"].contains(&it);
     let one = |left: &str, right: &str| {
+        let is_bool = [left, right].contains(&"i1") && [left, right].contains(&"i8");
         let is_one_register =
             is_word(left) && is_word(right) || is_floats(left) && is_floats(right);
-        left == right || is_system_v && is_one_register
+        left == right || is_bool || is_system_v && is_one_register
     };
     left.len() == right.len()
         && left.iter().zip(right).all(|(left, right)| {

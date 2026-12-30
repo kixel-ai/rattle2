@@ -2,7 +2,7 @@
 
 ## Goal
 
-Add an explicit, strict `[rs.types]` map in crate `snek.toml` (mapping full MIR type paths such as `"lite08_cases::node::Op" = "NodeOp"` to public target names) parsed under `#[serde(deny_unknown_fields)]` and resolved in [`rattle-lower/src/safe.rs`](/rattle-lower/src/safe.rs) `Named` so both [`mir2rs`](/mir2rs) (single-crate `snek rs emit` and multi-crate `library.toml`) and [`snek-ffi`](/snek-ffi) inherit the renamed public type names, failing closed on unknown/non-public paths, stale paths on unnarrowed crate builds, invalid identifiers, `TAKEN` names, or collisions (including generated `{Name}Ref` borrowed views from [`/quest/m9/mir2rs-borrowed-value-views.md`](/quest/m9/mir2rs-borrowed-value-views.md)), while allowing narrowed `library.toml` / `exports`-subset builds to ignore aliases belonging to unexported parts of a crate, keeping `api.rs` flat, unaliased collisions fail-closed, and output deterministic.
+Add an explicit, strict `[rs.types]` map in crate `snek.toml` (mapping full MIR type paths such as `"lite08_cases::node::Op" = "NodeOp"` to public target names) parsed under `#[serde(deny_unknown_fields)]` and resolved in [`rattle-lower/src/safe.rs`](/rattle-lower/src/safe.rs) `Named` so both [`mir2rs`](/mir2rs) (single-crate `snek rs emit` and multi-crate `library.toml`) and [`snek-ffi`](/snek-ffi) inherit the renamed public type names, failing closed on unknown/non-public paths, stale paths on unnarrowed crate builds, invalid identifiers, `TAKEN` names, or collisions (including generated `{Name}Ref` [borrowed views](/docs/mir2rs.md#borrowed-views)), while allowing narrowed `library.toml` / `exports`-subset builds to ignore aliases belonging to unexported parts of a crate, keeping `api.rs` flat, unaliased collisions fail-closed, and output deterministic.
 
 Non-goals: generating nested Rattle submodules in `api.rs`, auto-renaming or auto-nesting on collisions, implementing `mir2rs`-only aliases outside `rattle-lower`, or aliasing exported function names.
 
@@ -32,7 +32,7 @@ Implementation steps:
      - Always fail closed (in both single-crate and `library.toml` builds) if a `[rs.types]` key does not name a public type in the crate's `Interface` (`interface.types`), catching typos and deleted/private paths immediately.
      - On unnarrowed full-crate builds (`Library::of_crate(..., None)`), also fail closed if a `[rs.types]` key is not reached by any of the crate's full `[rs].exports` (catching stale aliases to unexported types when checking the crate itself).
      - When a `library.toml` (`Listed.exports`) or `Library::of_crate(..., Some(...))` narrows a crate's exported subset, ignore crate-level `[rs.types]` keys that name valid public types in `interface.types` outside the narrowed export subset (only enforcing exact reachability for any `library.toml`-level overrides if added).
-   - Fail closed on any duplicate `(module, name)` across aliased and unaliased `exports.named`, as well as any collision between an exported type name and a generated `{Name}Ref` borrowed view name (coordinating with [`/quest/m9/mir2rs-borrowed-value-views.md`](/quest/m9/mir2rs-borrowed-value-views.md) / PR `#639`).
+   - Fail closed on any duplicate `(module, name)` across aliased and unaliased `exports.named`, as well as any collision between an exported type name and a generated `{Name}Ref` borrowed view name (which `library` in [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs) already refuses for unaliased names).
 
 3. **Substitute resolved `Named.name` across [`mir2rs`](/mir2rs) and verify [`snek-ffi`](/snek-ffi) / caching:**
    - Pass a deterministic `path -> public_name` map from `unit.exports.named` into [`mir2rs/src/modules.rs`](/mir2rs/src/modules.rs) `Modules::new`, so `Modules::named(name, path)` always emits the aliased `Named.name` for `path`. Verify every site in [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs) and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) (signatures, `impl Type`, `from_mir`/`to_mir` helpers, `From`/`TryFrom` conversions, callbacks, `Value` fields, and `TRef<'a>` views) resolves through `Modules::named` / `Named.name`.
@@ -51,7 +51,7 @@ Implementation steps:
 
 ## Related
 
-- [Layout-match mir2rs enums and emit TRef<'a> views for Value structs](/quest/m9/mir2rs-borrowed-value-views.md) - introduces `{Name}Ref` borrowed views that must participate in alias collision checks
+- [Borrowed views in mir2rs](/docs/mir2rs.md#borrowed-views) - has the `{Name}Ref` borrowed views that must participate in alias collision checks
 - [`moq-dev/moq#14933`](https://github.com/moq-dev/moq/pull/14933) - downstream `lite08_cases` `node::Op` / `tap::Op` consumer
 - [`#648`](https://github.com/kixel-ai/snek/issues/648) - multi-crate `library.toml` `snek rs emit` where cross-module clashes arise more often
 

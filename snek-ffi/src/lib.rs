@@ -31,6 +31,9 @@ pub mod python;
 pub mod rattle;
 pub mod swift;
 
-pub use package::{Caller, Files, Library, crossing, files, from_source, read, read_with, refused};
+pub use package::{
+    Caller, Files, Library, crossing, files, from_source, read, read_with, refused,
+    refused_for_library,
+};
 pub use rattle_lower::library::MANIFEST;
 pub use snek_ts as typescript;

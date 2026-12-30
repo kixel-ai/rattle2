@@ -71,6 +71,27 @@ pub(super) fn run(request: Request) -> Result<()> {
     let commit = git(&repo.root, ["rev-parse", "HEAD"])?;
     let manifest = repo.manifest()?;
     let (folder, is_several) = place(&repo, &manifest, program)?;
+    let names = if is_several {
+        let text = fs::read_to_string(folder.join(snek_ffi::MANIFEST))?;
+        #[derive(serde::Deserialize)]
+        struct Library {
+            crates: Vec<CrateName>,
+        }
+        #[derive(serde::Deserialize)]
+        struct CrateName {
+            #[serde(rename = "crate")]
+            name: String,
+        }
+        toml::from_str::<Library>(&text)?
+            .crates
+            .into_iter()
+            .map(|it| it.name)
+            .collect()
+    } else {
+        vec![program.to_owned()]
+    };
+    crate::glue::stage_for_names(&repo, &manifest, &names)?;
+    crate::ensure_named_fresh(&repo, &manifest, &names)?;
     let languages = if requested.is_empty() {
         LANGUAGES.to_vec()
     } else {
@@ -169,6 +190,15 @@ pub(super) fn run(request: Request) -> Result<()> {
             targets: Vec::new(),
             baseline: None,
             maven_group: None,
+            version: None,
+            artifacts: None,
+            first_release: false,
+            dry_run: false,
+            no_check: false,
+            max: None,
+            swift_repo: None,
+            go_repo: None,
+            allow_stale_mir: false,
         })
         .with_context(|| format!("generate bindings for {program}"))?;
     }

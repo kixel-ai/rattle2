@@ -152,8 +152,27 @@ impl Library {
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
     pub fn read(folder: &Path) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::several(folder, &|folder| Ok(proof::load(folder)?.into_package())),
+            true => Library::several(folder, &|folder, model_only| {
+                Self::one(
+                    folder,
+                    proof::load(folder)?.into_package(),
+                    None,
+                    model_only,
+                )
+            }),
             false => Library::of_crate(proof::load(folder)?, None),
+        };
+        read().map_err(|error| format!("{}: {error}", folder.display()))
+    }
+
+    /// The library that this folder of an older checkout was, whose packages this gives, to compare its exports with those of now.
+    /// Nothing translates it, so no stand-in's contract is checked again.
+    pub fn baseline(folder: &Path, package: &dyn Fn(&Path) -> Result<Package>) -> Result<Library> {
+        let one =
+            |folder: &Path, model_only| Self::declared(folder, package(folder)?, None, model_only);
+        let read = || match folder.join(MANIFEST).exists() {
+            true => Library::several(folder, &one),
+            false => one(folder, config::model_only(folder)?),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
@@ -192,9 +211,27 @@ impl Library {
         exports: Option<&[String]>,
         model_only: Vec<String>,
     ) -> Result<Self> {
+        let mut library = Self::declared(folder, package, exports, model_only)?;
+        // The file is of all that the crate exports, whichever of it this library has.
+        library.check_stand_ins(folder)?;
+        if let (Some(exports), LibraryModules::Root(root)) = (exports, &mut library.modules) {
+            root.exports = exports.to_vec();
+        }
+        Ok(library)
+    }
+
+    /// What its manifest says, with no check of what stands in for a crate.
+    fn declared(
+        folder: &Path,
+        package: Package,
+        exports: Option<&[String]>,
+        model_only: Vec<String>,
+    ) -> Result<Self> {
         let own = config::of(folder)?.ok_or("its snek.toml has no [rs]")?;
-        let exports = exports.unwrap_or(&own.exports);
-        let first = exports.first().ok_or("the config has no exports")?;
+        let first = exports
+            .unwrap_or(&own.exports)
+            .first()
+            .ok_or("the config has no exports")?;
         let (name, _) = first
             .split_once("::")
             .ok_or("an export has to be a path that starts at its crate")?;
@@ -211,7 +248,7 @@ impl Library {
             ));
         }
         crate::stand_ins::check(name, &own.stand_ins)?;
-        let mut library = Library {
+        Ok(Library {
             name: name.to_string(),
             program,
             interface,
@@ -227,13 +264,7 @@ impl Library {
             }),
             stand_ins: own.stand_ins,
             model_only,
-        };
-        // The file is of all that the crate exports, whichever of it this library has.
-        library.check_stand_ins(folder)?;
-        if let LibraryModules::Root(root) = &mut library.modules {
-            root.exports = exports.to_vec();
-        }
-        Ok(library)
+        })
     }
 
     fn check_stand_ins(&self, folder: &Path) -> Result<()> {
@@ -249,10 +280,15 @@ impl Library {
         folder: &Path,
         package: &dyn Fn(&Path) -> Result<UnverifiedPackage>,
     ) -> Result<Self> {
-        Self::several(folder, &|path| Ok(package(path)?.into_package()))
+        Self::several(folder, &|path, model_only| {
+            Self::one(path, package(path)?.into_package(), None, model_only)
+        })
     }
 
-    fn several(folder: &Path, read_package: &dyn Fn(&Path) -> Result<Package>) -> Result<Self> {
+    fn several(
+        folder: &Path,
+        read_crate: &dyn Fn(&Path, Vec<String>) -> Result<Self>,
+    ) -> Result<Self> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
@@ -267,9 +303,7 @@ impl Library {
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one = read_package(&folder)
-                    .and_then(|it| Self::one(&folder, it, None, model_only.clone()))
-                    .map_err(failed)?;
+                let one = read_crate(&folder, model_only.clone()).map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,

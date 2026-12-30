@@ -36,9 +36,18 @@ pub enum Kind {
 pub struct Value {
     /// The one variant of a struct has no name.
     pub variants: Vec<(String, Form, Vec<Part>)>,
-    /// The order of a struct's fields in memory, if Rust has them just as MIR does.
-    pub order: Option<Vec<usize>>,
+    /// How Rust lays it out just as MIR does, if it can.
+    pub memory: Option<Memory>,
     pub traits: Traits,
+}
+
+/// A layout that the Rust reference fixes, by `#[repr(C)]` for a struct and by an integer for an enum.
+#[derive(Debug, Clone)]
+pub struct Memory {
+    /// The integer that is an enum's tag. Each variant is then a `#[repr(C)]` struct of the tag and its fields.
+    pub tag: Option<&'static str>,
+    /// The order of each variant's fields.
+    pub orders: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +120,8 @@ pub fn exact(surface: &Surface, named: &mut impl FnMut(&str) -> Result<bool>) ->
     Ok(match surface {
         Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
         Surface::Scalar(name) | Surface::NonZero(name) => !name.ends_with("128"),
+        // Rust gives `None` the zero that the number can't be. `Inspect::is_same` checks that MIR does too.
+        Surface::Option(inner) => matches!(&**inner, Surface::NonZero(_)) && exact(inner, named)?,
         Surface::Array { element, .. } => exact(element, named)?,
         Surface::Named { path, .. } => named(path)?,
         _ => false,
@@ -121,7 +132,7 @@ impl Kind {
     pub fn exact(&self) -> bool {
         match self {
             Kind::Opaque(_) => true,
-            Kind::Value(it) => it.order.is_some(),
+            Kind::Value(it) => it.memory.is_some(),
         }
     }
 }
@@ -495,9 +506,11 @@ impl<'p> Builder<'_, 'p> {
 
         let mut markers = [true, true];
         let mut traits = Traits::ALL;
-        let mut is_exact = shape.variants.is_none() && self.is_struct(id)?;
-        let (mut found, mut owners) = (Vec::new(), 0);
-        for (variant, own) in variants.iter().zip(&own) {
+        let mut is_exact = shape.variants.is_some() || self.is_struct(id)?;
+        let given = &self.types.program.definitions[path].repr.orders;
+        let (mut found, mut orders) = (Vec::new(), Vec::new());
+        for (index, (variant, own)) in variants.iter().zip(&own).enumerate() {
+            let mut owners = 0;
             if own.len() != variant.fields.len() {
                 return Err(format!(
                     "{} has {} fields in its MIR",
@@ -533,6 +546,13 @@ impl<'p> Builder<'_, 'p> {
                     id: own,
                 });
             }
+            let order = match given.get(index) {
+                Some(it) if !it.is_empty() => it.clone(),
+                _ => (0..own.len()).collect(),
+            };
+            // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
+            is_exact &= order.is_sorted() || (variant.form == Form::Named && owners < 2);
+            orders.push(order);
             found.push((variant.name.clone(), variant.form, parts));
         }
         for (marker, in_rust, is_proved) in [
@@ -562,18 +582,46 @@ impl<'p> Builder<'_, 'p> {
             }
         }
 
-        let count = own[0].len();
-        let order = match self.types.program.definitions[path].repr.orders.first() {
-            Some(it) if !it.is_empty() => it.clone(),
-            _ => (0..count).collect(),
+        let tag = match is_exact && shape.variants.is_some() {
+            true => self.tag(id, path)?,
+            false => None,
         };
-        // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
-        let is_ordered = order.is_sorted() || (variants[0].form == Form::Named && owners < 2);
+        is_exact &= tag.is_some() == shape.variants.is_some();
         Ok(Value {
             variants: found,
-            order: (is_exact && is_ordered).then_some(order),
+            memory: is_exact.then_some(Memory { tag, orders }),
             traits,
         })
+    }
+
+    /// The integer whose `#[repr]` gives a Rust enum MIR's tag, on each target. There is none if MIR has the tag in a niche, or
+    /// makes it as large as a field that another target aligns differently.
+    fn tag(&mut self, id: Id, path: &str) -> Result<Option<&'static str>> {
+        let layouts = self.layouts(id)?;
+        let is_first = |it: &Rc<Layout>| {
+            it.tag.0 == 0 && it.untagged.is_none() && it.tags.iter().all(Option::is_some)
+        };
+        if !layouts.iter().all(is_first) {
+            return Ok(None);
+        }
+        let numbers = &self.types.program.definitions[path].repr.discriminants;
+        let is_signed = numbers.iter().any(|&it| it < 0);
+        let sizes = layouts.each_ref().map(|it| it.tag.1);
+        let (unsigned, signed) = match sizes {
+            [1, 1, 1] => ("u8", "i8"),
+            [2, 2, 2] => ("u16", "i16"),
+            [4, 4, 4] => ("u32", "i32"),
+            [8, 8, 8] => ("u64", "i64"),
+            [4, 4, 8] => ("usize", "isize"),
+            _ => return Ok(None),
+        };
+        let bits = 8 * sizes[0];
+        let (least, end) = match is_signed {
+            true => (-1i128 << (bits - 1), 1i128 << (bits - 1)),
+            false => (0, 1i128 << bits),
+        };
+        let has_room = numbers.iter().all(|&it| (least..end).contains(&it.into()));
+        Ok(has_room.then_some(if is_signed { signed } else { unsigned }))
     }
 
     /// Whether Rust's type is `Send`, or else `Sync`.
@@ -1025,7 +1073,13 @@ pub trait Inspect {
                 _ => false,
             },
             (Surface::Option(inner), Type::Named(path, arguments)) => match arguments[..] {
-                [own] if path == "core::option::Option" => self.is_same(inner, own)?,
+                [own] if path == "core::option::Option" && self.is_same(inner, own)? => {
+                    // Rattle has no niche for one of 128 bits, which is converted.
+                    if matches!(&**inner, Surface::NonZero(name) if !name.ends_with("128")) {
+                        self.check_zero_is_none(id)?;
+                    }
+                    true
+                }
                 _ => false,
             },
             (Surface::Result(ok, err), Type::Named(path, arguments)) => match arguments[..] {
@@ -1055,6 +1109,20 @@ pub trait Inspect {
             }
             _ => false,
         })
+    }
+
+    /// Rust promises that an `Option` of a `NonZero` is its integer, with zero for `None`. The pin does the same.
+    fn check_zero_is_none(&mut self, id: Id) -> Result<()> {
+        let is_zero = self.layouts(id)?.iter().all(|it| {
+            it.tag == (0, it.size)
+                && it.tags == [Some(0), None]
+                && it.untagged == Some(1)
+                && it.offsets == [vec![], vec![0]]
+        });
+        match is_zero {
+            true => Ok(()),
+            false => Err("its `Option` of a `NonZero` isn't the one that Rust promises".into()),
+        }
     }
 
     /// Rust's slice or array behind a reference and MIR's have the same elements only if the wrapper is MIR's own type.
@@ -1204,14 +1272,6 @@ impl Inspect for Builder<'_, '_> {
 
     fn is_exact(&mut self, surface: &Surface, _id: Id) -> Result<bool> {
         exact(surface, &mut |path| {
-            if self
-                .interface
-                .types
-                .get(path)
-                .is_some_and(|it| it.variants.is_some())
-            {
-                return Ok(false);
-            }
             let id = self.types.intern(Type::Named(path.into(), vec![]));
             Ok(self.kind(id)?.exact())
         })

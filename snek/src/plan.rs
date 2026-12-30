@@ -6,7 +6,7 @@
 use crate::Digest;
 use crate::answers::{self, Wanted};
 use crate::bench::Programs;
-use crate::manifest::{self, LIBRARY};
+use crate::manifest;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use rattle_ir::stdlib::LIBRARY;
 
 #[cfg(test)]
 mod test;

@@ -102,14 +102,6 @@ pub fn text(path: &str) -> Result<&'static str> {
     Ok(str::from_utf8(bytes)?)
 }
 
-/// The exact file at this path in the repository that `snek` bundles.
-#[cfg(feature = "llvm")]
-pub fn file(path: &str) -> Option<&'static [u8]> {
-    FILES
-        .iter()
-        .find_map(|(name, bytes)| (*name == path).then_some(*bytes))
-}
-
 /// The files of the crate in this folder, by their paths there, if `snek` brings it.
 pub fn crate_at(folder: &str) -> Option<Vec<Bundled>> {
     let prefix = format!("{HOME}/{folder}/");

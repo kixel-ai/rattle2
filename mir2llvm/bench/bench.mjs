@@ -276,7 +276,7 @@ async function requests(packages, host) {
 				const own = await instantiate(await host.bytes(folder + "/index.wasm"), await host.text(folder + "/index.json"));
 				if (crate !== "moq_wire") return own;
 				const made = own.reserve(5);
-				made.bytes.set([4, 7, 0x83, 0x84, 3]);
+				made.write(Uint8Array.of(4, 7, 0x83, 0x84, 3));
 				return { ...own, made };
 			};
 			const own = await open();

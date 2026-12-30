@@ -47,6 +47,7 @@ commit() {
 pin() { printf '[external.%s]\ngit = "https://example.com/%s"\nrev = "%s"\npath = "rattle/%s"\n' "$1" "$2" "$3" "$1"; }
 
 git init -q "$work/base" && git init -q "$work/codecs" && git init -q "$work/ours"
+printf 'rattle/** -text\n' >"$work/ours/.gitattributes"
 crate "$work/base/rattle/test_low" '' lib.rt <<'RATTLE'
 #[total]
 pub fn low(x: u32) -> u64

@@ -435,39 +435,68 @@ def main(crate, package, answers, functions):
     recorded = REPO / "rattle" / crate / "mir/cases.txt"
     # The tests of a new crate include it.
     recorded.parent.mkdir(exist_ok=True)
-    recorded.touch()
-    with ThreadPoolExecutor(len(BUILDS)) as each:
-        builds = dict(zip(BUILDS, each.map(lambda it: Build(package, *it), BUILDS.items())))
-    folder = REPO / ".tmp"
-    folder.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=folder) as scratch:
-        scratch = Path(scratch)
-        for name, build in builds.items():
-            for function in found:
-                SHAPES[function, name] = build.program(function)
-            function, own = next((it, own) for it, own in found.items() if own)
-            SHAPES[function, name].check(function, own[0].input, scratch)
-        work = []
-        for function, own in found.items():
-            inputs = [(number, it.input) for number, it in enumerate(own)]
-            size = min(INPUTS, max(8, len(inputs) // LANES + 1))
-            # Next to each other they often cost about the same, so each part has some of all.
-            parts = range(max(1, -(-len(inputs) // size)))
-            work += [(function, name, inputs[it :: len(parts)], scratch) for name in BUILDS for it in parts]
-        with ProcessPoolExecutor(LANES, multiprocessing.get_context("fork")) as lanes:
-            files, choices = {}, {}
-            left = collections.Counter(it[0] for it in work)
-            for (function, name, *_), path in zip(work, lanes.map(lane, work)):
-                files.setdefault(function, []).append((name, path))
-                left[function] -= 1
-                if left[function] == 0:
-                    choices[function] = lanes.submit(choose, (function, found[function], files.pop(function)))
-            chosen = [choices[it].result() for it in found]
+    # A new crate has no cases yet, but its generated interpreter test includes
+    # the file. Give that build an empty, sibling-hashed file without leaving a
+    # partial MIR edit behind. `proof::committed` intentionally rejects an
+    # unlisted sibling, so touching only cases.txt is no longer sufficient.
+    hash_path = recorded.parent / "rpkg.sha256"
+    old_cases = recorded.read_bytes() if recorded.exists() else None
+    old_hashes = hash_path.read_bytes() if hash_path.exists() else None
+    temporary_hash = old_hashes is not None and old_cases is None
+    if old_cases is None:
+        recorded.write_bytes(b"")
+    if temporary_hash:
+        lines = old_hashes.splitlines(keepends=True)
+        digest = hashlib.sha256(old_cases or b"").hexdigest().encode()
+        listed = False
+        for index, line in enumerate(lines):
+            if line.rstrip(b"\r\n").endswith(b"  cases.txt"):
+                lines[index] = digest + b"  cases.txt\n"
+                listed = True
+                break
+        if not listed:
+            lines.append(digest + b"  cases.txt\n")
+        hash_path.write_bytes(b"".join(lines))
+    try:
+        with ThreadPoolExecutor(len(BUILDS)) as each:
+            builds = dict(zip(BUILDS, each.map(lambda it: Build(package, *it), BUILDS.items())))
+        folder = REPO / ".tmp"
+        folder.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder) as scratch:
+            scratch = Path(scratch)
+            for name, build in builds.items():
+                for function in found:
+                    SHAPES[function, name] = build.program(function)
+                function, own = next((it, own) for it, own in found.items() if own)
+                SHAPES[function, name].check(function, own[0].input, scratch)
+            work = []
+            for function, own in found.items():
+                inputs = [(number, it.input) for number, it in enumerate(own)]
+                size = min(INPUTS, max(8, len(inputs) // LANES + 1))
+                # Next to each other they often cost about the same, so each part has some of all.
+                parts = range(max(1, -(-len(inputs) // size)))
+                work += [(function, name, inputs[it :: len(parts)], scratch) for name in BUILDS for it in parts]
+            with ProcessPoolExecutor(LANES, multiprocessing.get_context("fork")) as lanes:
+                files, choices = {}, {}
+                left = collections.Counter(it[0] for it in work)
+                for (function, name, *_), path in zip(work, lanes.map(lane, work)):
+                    files.setdefault(function, []).append((name, path))
+                    left[function] -= 1
+                    if left[function] == 0:
+                        choices[function] = lanes.submit(choose, (function, found[function], files.pop(function)))
+                chosen = [choices[it].result() for it in found]
+    except BaseException:
+        if old_cases is None:
+            recorded.unlink(missing_ok=True)
+        if temporary_hash:
+            hash_path.write_bytes(old_hashes)
+        raise
     for _, said in chosen:
         print(said)
     # What the interpreter answered before, so that a run which picks the same changes nothing.
     old = {}
-    for line in recorded.read_text().splitlines():
+    before = old_cases.decode() if old_cases is not None else ""
+    for line in before.splitlines():
         case, answer = line.split(" ")[:2], line.split(" ")[2:]
         if answer and answer[0] != "miri" and "oracle" not in answer[1:]:
             old[" ".join(case)] = answer[0]
@@ -475,10 +504,19 @@ def main(crate, package, answers, functions):
     for case, answer, is_shown in (it for lines, _ in chosen for it in lines):
         parts = [case, f"{answer} oracle" if answer is not None else old.get(case), "miri" if is_shown else None]
         text += " ".join(it for it in parts if it is not None) + "\n"
-    if text and recorded.read_text() == text:
+    if text and before == text:
         print(f"{crate} has the same cases as before")
+        if temporary_hash:
+            hash_path.write_bytes(old_hashes)
         return
-    recorded.write_text(text)
+    new_cases = text.encode()
+    recorded.write_bytes(new_cases)
+    # The selected cases are not proven until `just mir` reruns Rattle and
+    # rewrites the package hash. Restore the temporary entry for a new crate
+    # and leave an existing hash untouched, so every unproved edit remains
+    # rejected by proof::committed.
+    if temporary_hash:
+        hash_path.write_bytes(old_hashes)
     print(f"{crate} has new cases. Run `just mir {Path(crate).name}`")
 
 

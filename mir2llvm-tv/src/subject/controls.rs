@@ -32,7 +32,13 @@ fn c_fails(subject: &Subject, module: &str, path: &str, reason: &str) {
                 .findings
                 .iter()
                 .any(|finding| finding.why.contains(reason))),
-        "{path} did not fail for {reason}"
+        "{path} did not fail for {reason}: {:?}",
+        verdicts[0]
+            .iter()
+            .filter(|it| it.path.contains(path))
+            .flat_map(|it| &it.findings)
+            .map(|finding| &finding.why)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -359,7 +365,11 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
     };
     let wrong = mutate("slab_Bytes_as_mut", "store ptr %a0,", "store ptr %a1,");
     c_fails(&subject, &wrong, "slab_Bytes_as_mut", "indirect or lent");
-    let wrong = mutate("slab_Bytes_eq", "icmp ne i64 %v3, 0", "icmp ne i64 %v3, 1");
+    let wrong = mutate(
+        "slab_Bytes_eq",
+        "icmp ne i64 %v15, 0",
+        "icmp ne i64 %v15, 1",
+    );
     c_fails(
         &subject,
         &wrong,
@@ -374,10 +384,18 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
         "slab_Cache_chunk",
         "absent borrow in C's room",
     );
+    // The room itself has to be aligned, or null, before the call.
+    let wrong = mutate("slab_Cache_chunk", "and i64 %v26, 7", "and i64 %v26, 3");
+    c_fails(
+        &subject,
+        &wrong,
+        "slab_Cache_chunk",
+        "bypassed before the call",
+    );
     let wrong = mutate(
         "slab_Cache_chunk",
-        "icmp eq ptr %a4, null",
-        "icmp ne ptr %a4, null",
+        "%v35 = icmp eq ptr %a4, null",
+        "%v35 = icmp ne ptr %a4, null",
     );
     c_fails(
         &subject,
@@ -467,13 +485,13 @@ fn catches_wrong_c_callbacks() {
     let name = "extern_lent_handed_then_call";
     for (from, to, why) in [
         // Another function, a context and an output that changed places, and a boolean without its extension.
-        ("i1 %a0(ptr %a1,", "i1 %a1(ptr %a0,", "boundary"),
+        ("i8 %a0(ptr %a1,", "i8 %a1(ptr %a0,", "boundary"),
         ("(ptr %a1, ptr %a2,", "(ptr %a2, ptr %a1,", "source byte"),
-        ("call zeroext i1", "call i1", "signature differs"),
+        ("call zeroext i8", "call i8", "signature differs"),
         ("ptr %a4) nounwind", "ptr %a3) nounwind", "source byte"),
         // The tag that C left has to be one that there is.
         ("i32 7, label", "i32 8, label", "enum tag"),
-        ("load i32, ptr %a4", "load i32, ptr %a3", "boundary"),
+        ("load i32, ptr %a4", "load i32, ptr %a3", "enum tag"),
         // It reads the tag before C writes it.
         (
             "%v1 = call",
@@ -506,16 +524,16 @@ fn only_padding_may_be_undefined() {
     let (made, pushed) = ("@lent_Mark_new", "@lent_Vec_Mark_push");
     for (name, from, to, why) in [
         // The flag is in the padding, or nowhere.
-        (made, "ptr %v4, i64 4", "ptr %v4, i64 5", "register part"),
+        (made, "ptr %v5, i64 4", "ptr %v5, i64 5", "register part"),
         (
             made,
-            "\n  store i8 %v6, ptr %v5, align 1",
+            "\n  store i8 %v7, ptr %v6, align 1",
             "",
             "register part",
         ),
         (
             made,
-            "\n  store i32 %v2, ptr %v4, align 4",
+            "\n  store i32 %v3, ptr %v5, align 4",
             "",
             "register part",
         ),
@@ -531,5 +549,62 @@ fn only_padding_may_be_undefined() {
     ] {
         let wrong = changed(&module, name, from, to);
         c_fails(&subject, &wrong, &name[1..], why);
+    }
+}
+
+/// CPython gives `t0_chosen` a slice of objects, and the wrapper looks for null in each before the call.
+#[test]
+fn catches_a_wrong_scan_of_a_slice() {
+    let (subject, module) = glue("waits_py");
+    let name = "@waits_py_functions_t0_chosen";
+    for (from, to, why) in [
+        // It starts after the first element, or has another stride.
+        ("store i64 0, ptr", "store i64 1, ptr", "first element"),
+        ("= mul i64 %v24, 8", "= mul i64 %v24, 16", "another stride"),
+        // It skips each second element, or never goes on.
+        ("= add i64 %v24, 1", "= add i64 %v24, 2", "skips an element"),
+        ("= add i64 %v24, 1", "= add i64 %v24, 0", "skips an element"),
+        // It leaves after the first, or runs past the last.
+        (
+            "br i1 %v32, label %done21, label %scan21",
+            "br i1 %v32, label %scan21, label %done21",
+            "before the last element",
+        ),
+        (
+            "%v32 = icmp eq i64 %v31, %a2",
+            "%v32 = icmp eq i64 %v31, 7",
+            "after the last element",
+        ),
+        // It takes null as an element, or stops at each that isn't.
+        (
+            "%v28 = icmp eq ptr %v27, null",
+            "%v28 = icmp ne ptr %v27, null",
+            "after an invalid element",
+        ),
+        (
+            "%v28 = icmp eq ptr %v27, null",
+            "%v28 = icmp ne ptr %v27, null",
+            "abort on a valid",
+        ),
+        // It looks at no element, or at those of a slice that may not be there.
+        (
+            "br i1 %v23, label %done21, label %scan21",
+            "br i1 %v23, label %scan21, label %done21",
+            "that C may not have there",
+        ),
+        (
+            "%v23 = icmp eq i64 %a2, 0",
+            "%v23 = icmp eq i64 %a2, 1",
+            "bypassed before the call",
+        ),
+        // It loops over C's own address, which may be null.
+        (
+            "getelementptr i8, ptr %v20, i64 %v25",
+            "getelementptr i8, ptr %a1, i64 %v25",
+            "none of C's slices",
+        ),
+    ] {
+        let wrong = changed(&module, name, from, to);
+        c_fails(&subject, &wrong, "waits_py::functions::t0_chosen", why);
     }
 }

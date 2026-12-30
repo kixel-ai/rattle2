@@ -39,7 +39,7 @@ const uses = {
 	async kept() {
 		const api = await kept.load();
 		const { Page, Reader } = api.kept;
-		const page = Page.new(api.view(new Uint8Array(1000)));
+		const page = Page.new(api.borrowBytes(new Uint8Array(1000)));
 		const reader = Page.reader(page);
 		return {
 			handles: [reader, raw.kept["Page::reader"](raw.kept["Page::new"](new Uint8Array(1)))],

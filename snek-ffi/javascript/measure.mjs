@@ -28,7 +28,7 @@ function pusher(begin, push) {
 async function snek(folder) {
 	const [wire, slab] = await Promise.all(["moq_wire", "slab"].map(async (it) => (await from(`${folder}/node_modules/${it}/index.mjs`)).load()));
 	// Only native code reads JavaScript's bytes where they are. A module of WebAssembly has to have a copy.
-	const region = (api, bytes) => api.arena ? api.copy(bytes) : api.view(bytes);
+	const region = (api, bytes) => api.arena ? api.copy(bytes) : api.borrowBytes(bytes);
 	const { types, moq_coding: { Version }, moq_lite: { Group }, moq_wire: { Datagram, Kind, Message, Read } } = wire;
 	const result = types.Result_Vec_u8_moq_coding_coding_error_EncodeError;
 	const reads = types.Result_moq_wire_messages_Read_moq_wire_messages_ReadError;

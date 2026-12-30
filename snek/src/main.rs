@@ -12,7 +12,8 @@
 )]
 
 mod affected;
-pub mod baseline;
+#[cfg(feature = "ffi")]
+mod baseline;
 mod bundle;
 #[cfg(feature = "llvm")]
 mod c;
@@ -25,6 +26,8 @@ mod elsewhere;
 mod external;
 #[cfg(feature = "ffi")]
 mod ffi;
+#[cfg(feature = "ffi")]
+mod ffi_publish;
 mod glue;
 mod heavy;
 #[cfg(feature = "llvm")]
@@ -52,7 +55,6 @@ mod rs_cache;
 mod runner;
 mod sandbox;
 mod seen;
-mod stdlib;
 mod store;
 #[cfg(test)]
 mod test;
@@ -88,6 +90,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
+use rattle_ir::modules::needs_image;
 use rattle_ir::pkg::{self, Package};
 use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
@@ -99,7 +102,6 @@ use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::modules::needs_image;
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -1844,14 +1846,16 @@ fn fetch(words: &[String]) -> Result<()> {
 }
 
 /// Refuses programs of which Git has the MIR of other sources than these.
-fn ensure_fresh<'a>(
+pub(crate) fn ensure_fresh<'a>(
     repo: &Repo,
     manifest: &Manifest,
     folders: impl Iterator<Item = &'a String>,
 ) -> Result<()> {
     let (mut sources, mut stale) = (repo.sources()?, Vec::new());
     for folder in folders {
-        if affected::is_stale(repo, manifest, &mut sources, folder)? {
+        if affected::is_stale(repo, manifest, &mut sources, folder)
+            .with_context(|| format!("while checking freshness of {folder}"))?
+        {
             stale.extend(manifest.kept_in(folder));
         }
     }
@@ -1870,12 +1874,30 @@ fn ensure_fresh<'a>(
     Ok(())
 }
 
+/// Check the named programs before a translator or tester can consume their
+/// MIR. Callers may explicitly opt out only for local debugging.
+pub(crate) fn ensure_named_fresh(repo: &Repo, manifest: &Manifest, names: &[String]) -> Result<()> {
+    let folders: Vec<_> = names
+        .iter()
+        .map(|name| affected::named(repo, manifest, name))
+        .collect::<Result<_>>()?;
+    ensure_fresh(repo, manifest, folders.iter())
+}
+
 fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
     if is_check {
         let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let releases = Releases::of(manifest.root());
         let folders = kept(&manifest, words)?;
+        // Generated FFI crates have their Rattle source in the per-run glue
+        // staging area. Materialize that view before comparing their source
+        // ledgers, just as `fetch` does, so upload checks test the generated
+        // bytes instead of treating every generated crate as absent.
+        let chains: Vec<_> = folders.iter().filter_map(|it| manifest.chain(it)).collect();
+        let generated = glue::among(&manifest, chains.iter().flatten().map(String::as_str));
+        glue::write_all(&repo, &manifest, &generated)?;
+        ensure_fresh(&repo, &manifest, folders.iter())?;
         for kind in mir::Kind::ALL {
             let named = committed(&repo, &manifest, &folders, kind)?;
             releases.check(&named, kind)?;
@@ -2020,6 +2042,10 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     } else {
         words.crates.clone()
     };
+    if !words.allow_stale_mir {
+        glue::stage_for_names(&host.repo, &host.manifest, &names)?;
+        ensure_named_fresh(&host.repo, &host.manifest, &names)?;
+    }
     let chains = host.crates().chains(&names, Folders::Each)?;
     for (name, chain) in names.iter().zip(&chains) {
         ensure!(

@@ -156,6 +156,25 @@ impl Surface {
         }
     }
 
+    /// Changes it and all that it is made of, from the inside out, but nothing of a callback.
+    pub fn visit_mut(&mut self, change: &mut impl FnMut(&mut Surface)) {
+        match self {
+            Surface::Slice { element: it, .. }
+            | Surface::Array { element: it, .. }
+            | Surface::Vec(it)
+            | Surface::Range(it)
+            | Surface::Option(it)
+            | Surface::Reference { target: it, .. } => it.visit_mut(change),
+            Surface::Result(ok, err) => {
+                ok.visit_mut(change);
+                err.visit_mut(change);
+            }
+            Surface::Tuple(fields) => fields.iter_mut().for_each(|it| it.visit_mut(change)),
+            _ => {}
+        }
+        change(self);
+    }
+
     /// Whether it leads to a value that MIR only has the address of, and doesn't name.
     pub fn has_reference(&self) -> bool {
         matches!(self, Surface::Reference { .. })

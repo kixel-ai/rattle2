@@ -1,5 +1,6 @@
 use super::*;
 use crate::mir::Kind;
+use crate::repo::SOURCES_FILE;
 use snek::Digest;
 use tempfile::TempDir;
 
@@ -70,7 +71,9 @@ fn nothing_is_written_without_the_mir_that_it_is_written_from() {
     // Git has its hash, and then this host has it too.
     let mir = repo.folder("f/mir");
     fs::create_dir_all(&mir).unwrap();
-    let hashes = mir::hash_file(Digest::of(b"mir"), &BTreeMap::new());
+    fs::write(mir.join(SOURCES_FILE), b"").unwrap();
+    let beside = [(SOURCES_FILE.to_owned(), Digest::of(b""))].into();
+    let hashes = mir::hash_file(Digest::of(b"mir"), &beside);
     fs::write(mir.join(mir::HASH_FILE), hashes).unwrap();
     assert!(!can());
     mirs.add(b"mir").unwrap();

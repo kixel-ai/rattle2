@@ -58,7 +58,15 @@ impl Repo {
         self.write(&format!("rattle/{name}/interface"), &interface);
         let mir = mir.to_string() + SHARED_MIR;
         self.write(&format!("rattle/{name}/program"), &mir);
-        self.write(&format!("rattle/{name}/mir/rpkg.sha256"), "");
+        self.write(&format!("rattle/{name}/mir/sources.sha256"), "");
+        self.write(
+            &format!("rattle/{name}/mir/rpkg.sha256"),
+            &format!(
+                "{}  rpkg.json\n{}  sources.sha256\n",
+                "0".repeat(64),
+                rattle_ir::proof::hash_of(b"")
+            ),
+        );
     }
 
     /// A crate that makes a `d::T` and takes one, and has a type `Own` that no other has.

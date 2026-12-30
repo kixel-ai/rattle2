@@ -158,7 +158,7 @@ impl Keys {
     }
 
     fn open(&self) -> Checkout {
-        Checkout::open(Repo::at(self.root.clone()).unwrap(), &self.processes).unwrap()
+        Checkout::open(&Repo::at(self.root.clone()).unwrap(), &self.processes, None).unwrap()
     }
 
     fn of(&self, name: &str) -> Digest {
@@ -325,7 +325,7 @@ fn said(built: &mut Built, checkout: &Checkout, name: &str, file: &Path, out: &P
 fn what_rustc_read_has_to_be_in_the_key() {
     let (_folder, root) = checkout();
     let processes = processes(&[]);
-    let checkout = Checkout::open(Repo::at(root.clone()).unwrap(), &processes).unwrap();
+    let checkout = Checkout::open(&Repo::at(root.clone()).unwrap(), &processes, None).unwrap();
     let made = root.join(".tmp/target");
     let out = made.join("out");
     fs::create_dir_all(&out).unwrap();
@@ -390,6 +390,7 @@ fn the_text_of_what_decides_is_in_each_key() {
     known.extend([
         "tester.rs",
         "tester/cli.rs",
+        "tester/debug_build.rs",
         "tester/process.rs",
         "tester/scratch.rs",
         "unix.rs",
@@ -427,6 +428,7 @@ fn the_text_of_what_decides_is_in_each_key() {
     let excluded = [
         "tester.rs",
         "tester/cli.rs",
+        "tester/debug_build.rs",
         "tester/process.rs",
         "tester/scratch.rs",
         "unix.rs",

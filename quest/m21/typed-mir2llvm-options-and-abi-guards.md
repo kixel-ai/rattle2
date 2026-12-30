@@ -9,7 +9,7 @@ Make silent miscompilation, silent ASan bypass, `SIGILL` from stringly-typed CPU
 3. **Fail closed on unsupported 64-bit 128-bit libcalls:** refuse 64-bit `f32`/`f64 -> i128`/`u128` casts (`__fix*fti`) and `i128` overflowing/saturating `mul` (`__muloti4`) in [`mir2llvm/src/code.rs`](/mir2llvm/src/code.rs) where there is no corresponding native wrapper, to avoid silently pulling unproved host `libgcc`/`compiler-rt` or failing late at link time.
 4. **Eliminate symbol collisions, `whole::thinlto` bugs, and `hosted.rs` <-> `hosted.c` prototype drift:** check unified symbol uniqueness across `exports`/`binding.exports`/`foreign`/`mir2llvm_*`, prefix `units.rs` hidden symbols per program, fix `whole::thinlto` `px` prevailing-symbol emission & response-file quoting, split `Options.no_builtins`'s wasm32 runtime inlining behavior onto an explicitly named option in [`mir2llvm/src/emit.rs`](/mir2llvm/src/emit.rs), and generate `hosted.h` from `hosted.rs::CALLS` compiled into `hosted.c` under `-Werror`.
 
-Non-goals: implementing and proving `__fix*fti` or adding a native `__muloti4` wrapper (the [proven helper](/rattle/mir2llvm_wide) already has a wasm32 wrapper), fixing C/JNI `entering.rs`/`crossing.rs` entry validation (owned by [`harden-c-and-jni-boundary-validation.md`](/quest/m13/harden-c-and-jni-boundary-validation.md)), or replacing `mir2llvm`'s IR emitter with a typed AST (spiked in [`spike-typed-mir2llvm-ir.md`](/quest/m21/spike-typed-mir2llvm-ir.md)).
+Non-goals: implementing and proving `__fix*fti` or adding a native `__muloti4` wrapper (the [proven helper](/rattle/mir2llvm_wide) already has a wasm32 wrapper), fixing C/JNI `entering.rs`/`crossing.rs` entry validation (owned by the completed M13 boundary-validation quest), or replacing `mir2llvm`'s IR emitter with a typed AST (spiked in [`spike-typed-mir2llvm-ir.md`](/quest/m21/spike-typed-mir2llvm-ir.md)).
 
 ## Plan
 
@@ -45,7 +45,6 @@ Implementation steps:
 
 ## Related
 
-- [Harden mir2llvm C and JNI boundary validation under Facts::ALL](/quest/m13/harden-c-and-jni-boundary-validation.md) - sibling `mir2llvm` crossing/JNI soundness quest
 - [Spike pure-Rust typed mir2llvm-ir AST shared with mir2llvm-tv and precompiled runtime.bc](/quest/m21/spike-typed-mir2llvm-ir.md) - sibling `mir2llvm` IR architecture spike
 
 ## Hosts

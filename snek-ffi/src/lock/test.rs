@@ -195,3 +195,14 @@ fn a_task_of_a_call() {
 fn not_a_lock() {
     assert!(Lock::read("{}").is_err_and(|it| it.starts_with("api.json: ")));
 }
+
+#[test]
+fn additions_are_reported_separately_from_breaks() {
+    let mut now = api();
+    now.functions.push(function(&["c", "new"], &[], Type::Unit));
+    let changes = Lock::new(&api(), "c")
+        .changes(&Lock::new(&now, "c"))
+        .unwrap();
+    assert!(changes.breaks.is_empty());
+    assert!(changes.additions.iter().any(|it| it.contains("c_new")));
+}

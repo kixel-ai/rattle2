@@ -33,5 +33,5 @@ Implementation steps:
 ## Related
 
 - [Move mir2llvm::web onto ExportSchema and replace hardcoded JS crate renames](/quest/m9/web-on-rattle-lower-export-schema.md) - touches `mir2llvm/src/web.rs`
-- [Harden web.mjs memory views, RegionPool, index.json verification, and stable snek-ts naming](/quest/m14/harden-web-runtime-views-and-ts-stability.md) - sibling web runtime hardening
+- [Harden web.mjs memory views, RegionPool, index.json verification, and stable snek-ts naming](https://github.com/kixel-ai/snek/pull/676) - sibling web runtime hardening
 - [Generalize snek js and Node numeric lists to JS TypedArrays](/quest/m14/js-typed-array-numeric-lists.md) - aligns TypedArray mapping for numeric elements

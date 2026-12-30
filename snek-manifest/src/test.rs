@@ -10,6 +10,7 @@ fn a_key_of_another_name_is_refused_at_every_level() {
         "[release]\npost_bump = []",
         "[release.ffi]\ndemo = true",
         "[release.ffi.demo]\nmaven-group = \"dev.moq\"",
+        "[release.ffi.demo]\ngo-repo = \"https://a/b\"",
     ] {
         assert!(toml::from_str::<Root>(root).is_err(), "{root}");
         assert!(repository(root).is_err(), "{root}");
@@ -34,6 +35,23 @@ fn a_key_of_another_name_is_refused_at_every_level() {
     let rs = toml::from_str::<Entry>(&text).unwrap().rs.unwrap();
     assert_eq!((rs.avx2, rs.avx2_roots.len()), (Avx2::Leaves, 1));
     assert!(rs.test_32bit && rs.stand_ins.contains_key("a"));
+}
+
+#[test]
+fn a_library_says_where_it_is_published() {
+    let text = "[release.ffi.demo]\nmaven_group = \"dev.moq\"\nmaven_url = \"https://m\"\nswift_repo = \"https://s\"\ngo_repo = \"https://g\"";
+    let release = repository(text).unwrap().unwrap().release.unwrap();
+    let demo = &release.ffi["demo"];
+    let all = [
+        &demo.maven_group,
+        &demo.maven_url,
+        &demo.swift_repo,
+        &demo.go_repo,
+    ];
+    assert_eq!(
+        all.map(|it| it.as_deref().unwrap()),
+        ["dev.moq", "https://m", "https://s", "https://g"]
+    );
 }
 
 /// Such a crate has no other key, and must not look like the root of a repository.

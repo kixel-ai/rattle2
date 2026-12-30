@@ -1084,3 +1084,10 @@ unreached = ["f346.swap_bytes", "s7.LEDGER"]
 
 ["rattle/worker".wasm32]
 unreached = ["f190.overflow", "f346.swap_bytes", "s7.LEDGER"]
+
+["rattle/views"]
+native = ["linux-arm64"]
+unreached = ["s2.LEDGER"]
+
+["rattle/views".wasm32]
+unreached = ["s2.LEDGER"]

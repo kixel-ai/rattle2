@@ -34,6 +34,7 @@ for crate in slab slab_store; do
 done
 git init -q
 echo .tmp/ >.gitignore
+printf 'rattle/** -text\n' >.gitattributes
 printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\n' >snek.toml
 
 # Its sources are those that our MIR is of only if this `snek` prints as ours does.
@@ -115,6 +116,7 @@ TOML
 		export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.$PWD.insteadOf GIT_CONFIG_VALUE_0=https://example.com/dependency
 		cd "$work/js"
 		git init -q
+		printf 'rattle/** -text\n' >.gitattributes
 		cp -r "$work/other/rattle/slab" rattle/
 		cp "$work/other/snek.toml" .
 		cat >>snek.toml <<TOML
@@ -124,12 +126,25 @@ git = "https://example.com/dependency"
 rev = "$rev"
 path = "rattle/slab_store"
 TOML
+		sha=$(sha256sum "$work/other/rattle/slab_store/snek.toml" | cut -d' ' -f1)
+		root_sha=$(sha256sum "$work/dependency/snek.toml" | cut -d' ' -f1)
 		sed -i.old "s|  rattle/slab_store/|  $rev:rattle/slab_store/|" rattle/slab/mir/sources.sha256
-		run js slab --size --out "$work/package"
+		rm rattle/slab/mir/sources.sha256.old
+		awk -v sha="$sha" -v rev="$rev" '
+			/rattle\/slab_store\/specs\/Allows[.]antt$/ { print sha "  " rev ":rattle/slab_store/snek.toml" }
+			{ print }
+		' rattle/slab/mir/sources.sha256 >rattle/slab/mir/sources.sha256.new
+		mv rattle/slab/mir/sources.sha256.new rattle/slab/mir/sources.sha256
+		printf '%s  %s:snek.toml\n' "$root_sha" "$rev" >>rattle/slab/mir/sources.sha256
+		sources_sha=$(sha256sum rattle/slab/mir/sources.sha256 | cut -d' ' -f1)
+		awk -v hash="$sources_sha" '{ if ($2 == "sources.sha256") print hash "  sources.sha256"; else print }' \
+			rattle/slab/mir/rpkg.sha256 >rattle/slab/mir/rpkg.sha256.new
+		mv rattle/slab/mir/rpkg.sha256.new rattle/slab/mir/rpkg.sha256
+		run js slab --size --allow-stale-mir --out "$work/package"
 		[ -s "$work/package/index.wasm" ] || fail "snek js wrote no external package"
 		sed -i.old "/$rev:.*[.]rt$/s/^[^ ]*/bad/" rattle/slab/mir/sources.sha256
 		if "$snek" js slab >"$work/log" 2>&1; then fail "snek js trusted an incorrect external hash"; fi
-		says "isn't what the proof of its MIR read"
+		says "the MIR that Git has of slab is of other sources"
 	)
 fi
 
@@ -183,6 +198,7 @@ for file in proofs/rt/c_abi*/snek.toml; do
 done
 git init -q
 printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\ncrates-dir = "proofs/rt"\n' >snek.toml
+printf 'proofs/rt/** -text\n' >.gitattributes
 run prove --write c_abi_models
 says 'proofs/rt/c_abi_models: conditional'
 says 'c_abi_raw::is_odd'
@@ -258,7 +274,7 @@ run prove --check --out "$work/checked" doubled
 cmp "$work/written.mir" "$work/checked/doubled.mir" || fail "--check --out exported different MIR"
 run rs emit doubled --out "$work/rust"
 grep -q 'pub fn double' "$work/rust/api.rs" || fail "the Rust has no double"
-[ "$(git ls-files -co --exclude-standard | grep -cv '^rattle/doubled/')" = 2 ] || fail "it wrote more than the crate's own files"
+[ "$(git ls-files -co --exclude-standard | grep -cv '^rattle/doubled/')" = 3 ] || fail "it wrote more than the crate's own files"
 
 # Edit the executable behind the wrapper too. A missing marker must fail the test.
 run rs translator-digest

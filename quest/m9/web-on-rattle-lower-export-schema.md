@@ -23,5 +23,4 @@ Non-goals: inventing a second shared schema beside `ExportSchema`, rewriting `mi
 
 ## Related
 
-- [Layout-match mir2rs enums and emit TRef<'a> views for Value structs](/quest/m9/mir2rs-borrowed-value-views.md) - extends `ExportSchema` / `rattle-lower::safe` exactness rules
 - [Spike direct mir2llvm FFI trampolines over pre-proved ffi_runtime](/docs/direct-mir2llvm-ffi-spike.md) - shares `ExportSchema` / `LoweredUnit` across FFI and web backends

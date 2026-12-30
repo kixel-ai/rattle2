@@ -178,6 +178,7 @@ Edit the rows between `<!-- proven -->` marks in the [source pages](../README.md
 | [`track_resume`](../rattle/track_resume/README.md#resuming-a-track), what a track's readers go on with when its route changes, writes no group twice, takes nothing new from a route that was replaced, and has each group that readers want owed by a source while there is a route | **Proven** by Rattle, about its MIR, [in detail](../rattle/track_resume/README.md#resuming-a-track) |
 | `track_resume` decides the same as moq's own, but for [what differs](../rattle/track_resume/README.md#where-the-resume-differs) | **Tested**, [in detail](../rattle/track_resume/README.md#resuming-a-track) |
 | `varint`, which only exists to try the translators on, does what its contracts say, and each call ends | **Proven** by Rattle, about its MIR |
+| `views`, which only exists to test how `mir2rs` lends values, never panics, and each call ends | **Proven** by Rattle, about its MIR |
 | [`wait`](../rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [in detail](../rattle/wait/README.md#waiting) |
 | [`rattle-wait`](../wait), the same in safe Rust, loses no wake either | **Tested**, [in detail](../rattle/wait/README.md#waiting-in-rust) |
 | [`worker`](../rattle/worker/README.md#workers), a relay's state with an engine for each thread and no lock, never panics, loses no reference to its bytes, and counts each group that a reader misses | **Proven** by Rattle, about its MIR, [in detail](../rattle/worker/README.md#workers) |

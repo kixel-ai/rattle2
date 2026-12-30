@@ -4,6 +4,7 @@ use crate::emit::{Emitter, number, short};
 use crate::interface::{self, Form, Interface, Variance};
 use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
+use crate::view::{VIEW, view_name, view_surface};
 use rattle_lower::export::ExportedFunction;
 use rattle_lower::library::LIBRARY;
 use rattle_lower::mono::{Dispatch, Purpose};
@@ -40,7 +41,7 @@ impl Lent {
 }
 
 /// `Name`, `Name(..)` or `Name { field: .. }`.
-fn whole(name: &str, form: Form, parts: &[Part], values: Vec<String>) -> String {
+pub fn whole(name: &str, form: Form, parts: &[Part], values: Vec<String>) -> String {
     match form {
         Form::Unit => name.to_string(),
         Form::Tuple => format!("{name}({})", values.join(", ")),
@@ -63,6 +64,7 @@ impl Emitter<'_, '_> {
     /// The safe functions of each module, and the types and conversions that their callers need.
     pub fn library(&mut self) -> Result<()> {
         self.check_closure_traits()?;
+        self.find_views()?;
         let mut names = vec![BTreeSet::new(); self.modules.all.len()];
         for (_, export) in self.unit.exports.functions() {
             let at = self.modules.index(&export.module)?;
@@ -78,10 +80,17 @@ impl Emitter<'_, '_> {
                 let of = self.modules.of(at);
                 return Err(format!("two exports{of} are called {}", short(path)));
             }
-            let text = self
-                .export(export)
-                .map_err(|error| format!("can't export {path}: {error}"))?;
-            self.modules.texts[at] += &text;
+            let failed = |error| format!("can't export {path}: {error}");
+            let mut has_both = true;
+            if self.view_of(export)?.is_some() {
+                let text = self.export(export, true).map_err(failed)?;
+                self.modules.texts[at] += &text;
+                has_both = self.can_lend_receiver(export).map_err(failed)?;
+            }
+            if has_both {
+                let text = self.export(export, false).map_err(failed)?;
+                self.modules.texts[at] += &text;
+            }
         }
         let named = &self.unit.exports.named;
         for (index, it) in named.iter().enumerate() {
@@ -100,6 +109,20 @@ impl Emitter<'_, '_> {
             let text = self
                 .wrapper(name, id)
                 .map_err(|error| format!("can't export the type {name}: {error}"))?;
+            self.modules.texts[at] += &text;
+            if !self.views.contains(&id) {
+                continue;
+            }
+            let view = view_name(name);
+            if !names[at].insert(view.clone()) {
+                let of = self.modules.of(at);
+                return Err(format!(
+                    "can't export a view of the type {name}{of}: something else is called {view}"
+                ));
+            }
+            let text = self
+                .view_text(name, id)
+                .map_err(|error| format!("can't export a view of the type {name}: {error}"))?;
             self.modules.texts[at] += &text;
         }
         // Only an export lends, so each type is there by now. One may need another.
@@ -151,7 +174,9 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    fn export(&mut self, export: &ExportedFunction) -> Result<String> {
+    /// The safe function for an export. If it `is_view`, it is a method of the [view](crate::view) of its `&self`, whose address MIR
+    /// has.
+    fn export(&mut self, export: &ExportedFunction, is_view: bool) -> Result<String> {
         let path = &export.path;
         let signature = export
             .signature
@@ -166,7 +191,15 @@ impl Emitter<'_, '_> {
         let mut values = Vec::new();
         // What MIR only has for the call, and what Rust gets back after it.
         let (mut before, mut after) = (String::new(), String::new());
-        if signature.receiver.is_some() {
+        let renamed = match is_view {
+            true => Some(self.view_lifetimes(export)?),
+            false => None,
+        };
+        let text_of = |it: &Surface| renamed.as_ref().map_or(it.clone(), |names| names.of(it));
+        if is_view {
+            parameters.push("self".to_string());
+            values.push("self.0.as_ptr().cast::<u8>()".to_string());
+        } else if signature.receiver.is_some() {
             let receiver = &export.parameters[0];
             let surface = receiver.written.clone()?;
             parameters.push(receiver_text(&surface)?);
@@ -186,7 +219,7 @@ impl Emitter<'_, '_> {
             parameters.push(format!(
                 "{}: {}",
                 parameter.name,
-                self.modules.rust(&surface)
+                self.modules.rust(&text_of(&surface))
             ));
             values.push(match self.lent(&surface, id, &name)? {
                 Some(it) => it.add(&mut before, &mut after),
@@ -227,8 +260,17 @@ impl Emitter<'_, '_> {
             true => String::new(),
             false => format!(" This Rust is {CONDITIONAL}."),
         };
-        let generics = lifetimes(&signature.lifetimes);
+        let generics = lifetimes(match &renamed {
+            Some(it) => &it.generics,
+            None => &signature.lifetimes,
+        });
         let (start, end) = match (&signature.owner, owner) {
+            (Some(it), Some(surface)) if is_view => {
+                let all = [vec![VIEW.to_string()], it.lifetimes.clone()].concat();
+                let view = view_surface(&text_of(surface), VIEW)?;
+                let view = self.modules.rust(&view);
+                (format!("impl{} {view} {{\n", lifetimes(&all)), "}\n")
+            }
             (Some(it), Some(surface)) => (
                 format!(
                     "impl{} {} {{\n",
@@ -239,12 +281,17 @@ impl Emitter<'_, '_> {
             ),
             _ => (String::new(), ""),
         };
+        let given = match is_view {
+            true => renamed.as_ref().map(|it| it.given(&result)),
+            false => None,
+        };
+        let given = self.viewed(given.as_ref().unwrap_or(&result))?;
         let text = format!(
             "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.{trust}\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
-            self.modules.rust(&result),
+            self.modules.rust(&given),
         );
         Ok(text)
     }
@@ -436,10 +483,13 @@ impl Emitter<'_, '_> {
             .repr
             .discriminants;
         let is_fieldless = value.variants.iter().all(|(.., parts)| parts.is_empty());
-        let has_numbers = is_enum && numbers.len() == value.variants.len() && is_fieldless;
+        let tag = value.memory.as_ref().and_then(|it| it.tag);
+        let has_numbers =
+            is_enum && numbers.len() == value.variants.len() && (is_fieldless || tag.is_some());
         let is_struct = self.is_struct(id)?;
 
         let (mut declared, mut into, mut from) = (String::new(), String::new(), String::new());
+        let mut checked = Vec::new();
         for (index, (variant, form, parts)) in value.variants.iter().enumerate() {
             let refused = |part: &Part, error: String| {
                 format!("its field `{variant}.{}`: {error}", part.name)
@@ -456,23 +506,42 @@ impl Emitter<'_, '_> {
                 };
                 outgoing.push(value.map_err(|it| refused(part, it))?);
             }
-            let whole = |name: &str, values| whole(name, *form, parts, values);
             let rust = match is_enum {
                 true => format!("{name}::{variant}"),
                 false => name.to_string(),
             };
+            let order = match &value.memory {
+                Some(it) => it.orders[index].clone(),
+                None => (0..parts.len()).collect(),
+            };
+            checked.push(order.iter().map(|&at| (at, types[at].clone())).collect());
             let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
             let value_of_mir = self.construct(id, index, &incoming)?;
-            let _ = writeln!(into, "        {} => {value_of_mir},", whole(&rust, names));
-            let _ = writeln!(from, "        {index} => {},", whole(&rust, outgoing));
+            let _ = writeln!(
+                into,
+                "        {} => {value_of_mir},",
+                whole(&rust, *form, parts, names)
+            );
+            let _ = writeln!(
+                from,
+                "        {index} => {},",
+                whole(&rust, *form, parts, outgoing)
+            );
             if let Some(variants) = &shape.variants {
                 let number = match has_numbers {
                     true => format!(" = {}", numbers[index]),
                     false => String::new(),
                 };
                 declared += &docs(&variants[index].docs, "    ");
+                // Those of a tuple are in order.
+                let types = order.iter().map(|&at| types[at].clone()).collect();
+                let parts: Vec<Part> = order.iter().map(|&at| parts[at].clone()).collect();
                 if parts.iter().all(|it| it.docs.is_empty()) {
-                    let _ = writeln!(declared, "    {}{number},", whole(variant, types));
+                    let _ = writeln!(
+                        declared,
+                        "    {}{number},",
+                        whole(variant, *form, &parts, types)
+                    );
                     continue;
                 }
                 let (start, end) = match form {
@@ -491,10 +560,6 @@ impl Emitter<'_, '_> {
                 let _ = writeln!(declared, "    {end},");
                 continue;
             }
-            let order = match &value.order {
-                Some(it) => it.clone(),
-                None => (0..parts.len()).collect(),
-            };
             for at in order {
                 let name = match form {
                     Form::Tuple => String::new(),
@@ -529,28 +594,14 @@ impl Emitter<'_, '_> {
             _ => format!("#[derive({})]\n", derived.join(", ")),
         };
         let mut check = String::new();
-        if value.order.is_some() {
-            attributes += &match self.unit.program.source.definitions[&path].repr.align {
-                1 => "#[repr(C)]\n".to_string(),
-                align => format!("#[repr(C, align({align}))]\n"),
-            };
-            let fixed = vec!["'static".to_string(); shape.lifetimes.len()];
-            let fixed = format!("{name}{}", lifetimes(&fixed));
-            let layouts = self.layouts(id)?;
-            check = format!(
-                "// MIR and Rust use each other's addresses of one.\nconst _: () = {{\n    rt::check_layout::<{fixed}>({}, {});\n",
-                number(layouts.each_ref().map(|it| it.size)),
-                number(layouts.each_ref().map(|it| it.align))
-            );
-            for (at, part) in value.variants[0].2.iter().enumerate() {
-                let offset = number(layouts.each_ref().map(|it| it.offsets[0][at]));
-                let field = &part.name;
-                let _ = writeln!(
-                    check,
-                    "    assert!(core::mem::offset_of!({fixed}, {field}) == {offset});"
-                );
+        if value.memory.is_some() {
+            let align = self.unit.program.source.definitions[&path].repr.align;
+            let mut repr = vec![tag.unwrap_or("C").to_string()];
+            if align != 1 {
+                repr.push(format!("align({align})"));
             }
-            check += "};\n\n";
+            attributes += &format!("#[repr({})]\n", repr.join(", "));
+            check = self.layout_check(name, id, value, &checked)?;
         }
         let declaration = match (is_enum, value.variants[0].1) {
             (true, _) => format!("pub enum {name}{generics} {{\n{declared}}}"),
@@ -573,6 +624,58 @@ impl Emitter<'_, '_> {
             into_mir = self.converter(name, "into_mir"),
             from_mir = self.converter(name, "from_mir"),
         ))
+    }
+
+    /// Stops the build unless a type has its [`Memory`](rattle_lower::safe::Memory). `fields` has the number and the Rust type of
+    /// each variant's fields, in their order.
+    fn layout_check(
+        &mut self,
+        name: &str,
+        id: Id,
+        value: &Value,
+        fields: &[Vec<(usize, String)>],
+    ) -> Result<String> {
+        let own = &self.unit.exports.named_type(id)?.shape.lifetimes;
+        let generics = lifetimes(own);
+        let fixed = lifetimes(&vec!["'static".to_string(); own.len()]);
+        let layouts = self.layouts(id)?;
+        let mut check = format!(
+            "// MIR and Rust use each other's addresses of one.\nconst _: () = {{\n    rt::check_layout::<{name}{fixed}>({}, {});\n",
+            number(layouts.each_ref().map(|it| it.size)),
+            number(layouts.each_ref().map(|it| it.align))
+        );
+        let tag = value.memory.as_ref().and_then(|it| it.tag);
+        for (index, all) in fields.iter().enumerate() {
+            let mut of = format!("{name}{fixed}");
+            if let Some(tag) = tag {
+                // What the reference says that the variant is, as `offset_of!` can't name it.
+                let variant = self.converter(name, &format!("v{index}"));
+                let mut types = vec![tag.to_string()];
+                types.extend(all.iter().map(|it| it.1.clone()));
+                types.extend(
+                    own.iter()
+                        .map(|it| format!("core::marker::PhantomData<&{it} ()>")),
+                );
+                let types = types.join(", ");
+                let _ = writeln!(
+                    check,
+                    "    #[repr(C)]\n    struct {variant}{generics}({types});"
+                );
+                of = format!("{variant}{fixed}");
+            }
+            for (place, &(at, _)) in all.iter().enumerate() {
+                let offset = number(layouts.each_ref().map(|it| it.offsets[index][at]));
+                let field = match tag {
+                    Some(_) => (place + 1).to_string(),
+                    None => value.variants[index].2[at].name.clone(),
+                };
+                let _ = writeln!(
+                    check,
+                    "    assert!(core::mem::offset_of!({of}, {field}) == {offset});"
+                );
+            }
+        }
+        Ok(check + "};\n\n")
     }
 
     /// What makes MIR's value from a `&` of a type of [`Self::value_text`], which Rust keeps.
@@ -912,7 +1015,7 @@ fn receiver_text(surface: &Surface) -> Result<String> {
 }
 
 /// The source's docs, before what mir2rs says itself. Code in them is Rattle's, and Rust would run it as a test.
-fn docs(lines: &[String], indent: &str) -> String {
+pub fn docs(lines: &[String], indent: &str) -> String {
     let mut text = String::new();
     // What ends the code that a line is in.
     let mut end = None;
@@ -944,7 +1047,7 @@ fn docs(lines: &[String], indent: &str) -> String {
     text
 }
 
-fn lifetimes(names: &[String]) -> String {
+pub fn lifetimes(names: &[String]) -> String {
     match names {
         [] => String::new(),
         _ => format!("<{}>", names.join(", ")),

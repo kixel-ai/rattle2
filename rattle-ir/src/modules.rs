@@ -3,10 +3,7 @@
 //!
 //! Both go by bytes, as Rattle's names and spaces are ASCII.
 
-use alloc::borrow::ToOwned;
-use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod test;

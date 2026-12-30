@@ -98,8 +98,8 @@ function composites(bindNative, native, table) {
 	}
 }
 
-// `view` itself refuses it, before any call.
+// `borrowBytes` itself refuses it, before any call.
 function shared(api) {
 	if (typeof SharedArrayBuffer !== "function") return;
-	refuses(() => api.view(new Uint8Array(new SharedArrayBuffer(2))), TypeError, "ArrayBuffer-backed");
+	refuses(() => api.borrowBytes(new Uint8Array(new SharedArrayBuffer(2))), TypeError, "ArrayBuffer-backed");
 }

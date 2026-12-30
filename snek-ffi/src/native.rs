@@ -58,7 +58,7 @@ pub fn ours(name: &str) -> String {
 const LOAD: &str = "
 export interface NativeApi extends Api {
   /** The caller's bytes as a region, without a copy. A call reads them where they lie. */
-  view(bytes: Uint8Array): Region;
+  borrowBytes(bytes: Uint8Array): Region;
 }
 /** Loads the native code of this package. A package of the same crates has the same `Api`, native or WebAssembly. */
 export declare function load(): Promise<NativeApi>;
@@ -383,8 +383,10 @@ impl<'a> Native<'a> {
             Type::Int(it) => it.rust().into(),
             Type::U128 => "u128".into(),
             Type::I128 => "i128".into(),
-            Type::F32 | Type::MaybeNanF32 => "f32".into(),
-            Type::F64 | Type::MaybeNanF64 => "f64".into(),
+            Type::F32 => "f32".into(),
+            Type::F64 => "f64".into(),
+            Type::MaybeNanF32 => "MaybeNan<f32>".into(),
+            Type::MaybeNanF64 => "MaybeNan<f64>".into(),
             Type::Option(it) => format!("Option<{}>", one(it)?),
             Type::Result(ok, err) => format!("Result<{}, {}>", one(ok)?, one(err)?),
             Type::Tuple(all) => format!("({})", list(all)?),

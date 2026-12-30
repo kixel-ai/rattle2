@@ -1,11 +1,11 @@
 use super::*;
 
 fn ours() -> &'static str {
-    bundle::text("rattle/steps.py").unwrap()
+    include_str!("../../../rattle/steps.py")
 }
 
 /// The hash of our script with this edit, which has to be one.
-fn edited(from: &str, to: &str) -> Digest {
+fn edited(from: &str, to: &str) -> String {
     let text = ours().replacen(from, to, 1);
     assert_ne!(text, ours(), "{from}");
     of(&text, &LIBRARY).unwrap()
@@ -64,7 +64,7 @@ fn it_has_what_makes_the_library_and_none_of_our_tools() {
 
 #[test]
 fn what_is_proven_changes_it_and_a_tool_does_not() {
-    let before = digest().unwrap();
+    let before = digest(ours()).unwrap();
     assert_eq!(
         edited(
             "\"\"\"steps.py stdlib |",
@@ -88,7 +88,7 @@ fn what_is_proven_changes_it_and_a_tool_does_not() {
     let global = "    add(\"global\", \"core\")\n";
     let arena = format!("{global}    add(\"arena\", \"core\", depth=1)\n");
     let hashes = [
-        before,
+        before.clone(),
         edited(global, &arena),
         edited(
             "add(\"heap\", \"core access os\", depth=4",
@@ -102,7 +102,7 @@ fn what_is_proven_changes_it_and_a_tool_does_not() {
         edited("\"--sliced\", crate.root", "crate.root"),
         edited("@dataclass(eq=False)", "@dataclass"),
     ];
-    assert_eq!(BTreeSet::from(hashes).len(), hashes.len());
+    assert_eq!(hashes.iter().collect::<BTreeSet<_>>().len(), hashes.len());
 
     // What a proof finds of the library is in the plan of its steps too.
     let mut library = LIBRARY.to_vec();

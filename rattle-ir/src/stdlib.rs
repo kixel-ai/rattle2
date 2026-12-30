@@ -3,14 +3,24 @@
 //! The bundles of two hosts are different bytes, and a new one of either proves nothing else. So a program's sources have the pinned
 //! commit and this, and never a bundle's hash. That is in the key of each step, and `snek toolchain` checks it.
 
-use crate::bundle;
-use anyhow::{Context, Result, ensure};
-use snek::Digest;
-use snek::manifest::LIBRARY;
+use crate::proof::hash_of_parts;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod test;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// The crates of the standard library, each with those that it uses.
+pub const LIBRARY: [(&str, &[&str]); 7] = [
+    ("core", &[]),
+    ("os", &["core"]),
+    ("access", &["core", "os"]),
+    ("heap", &["core", "access", "os"]),
+    ("global", &["core"]),
+    ("alloc", &["core", "global"]),
+    ("std", &["core", "access", "alloc", "global", "heap", "os"]),
+];
 
 /// The function of `rattle/steps.py` that makes all of it.
 const MAKES: &str = "make_stdlib";
@@ -18,12 +28,12 @@ const MAKES: &str = "make_stdlib";
 /// How the script starts that. All that it does for a bundle has to be below that function, or this hash would miss it.
 const STARTS: &str = "        case [\"stdlib\"]:\n            make_stdlib(pool)\n        case ";
 
-/// The hash for the `steps.py` that `snek` brings, which is the same in every repository.
-pub fn digest() -> Result<Digest> {
-    of(bundle::text("rattle/steps.py")?, &LIBRARY)
+/// The hash for this `rattle/steps.py`. `snek` and `mir2rs` each bring their own, so it is the same in every repository.
+pub fn digest(steps: &str) -> Result<String> {
+    of(steps, &LIBRARY)
 }
 
-fn of(steps: &str, library: &[(&str, &[&str])]) -> Result<Digest> {
+fn of(steps: &str, library: &[(&str, &[&str])]) -> Result<String> {
     let mut parts = vec!["snek stdlib 1".to_owned()];
     parts.push(library.len().to_string());
     for (name, deps) in library {
@@ -32,21 +42,22 @@ fn of(steps: &str, library: &[(&str, &[&str])]) -> Result<Digest> {
     for (name, text) in used(steps)? {
         parts.extend([name.to_owned(), text]);
     }
-    Ok(Digest::of_parts(parts.iter().map(|it| it.as_bytes())))
+    Ok(hash_of_parts(&parts))
 }
 
 /// The definitions of the script that make the standard library, by their names. That is each one whose name is a word in another of
 /// them, also in a comment inside or a string but not in its own docstring. So it can have too many and not too few.
 fn used(steps: &str) -> Result<BTreeMap<&str, String>> {
-    ensure!(
-        steps.matches(STARTS).count() == 1,
-        "rattle/steps.py doesn't make the standard library with `{MAKES}` alone"
-    );
+    if steps.matches(STARTS).count() != 1 {
+        return Err(format!(
+            "rattle/steps.py doesn't make the standard library with `{MAKES}` alone"
+        ));
+    }
     let all = definitions(steps)?;
     let mut found = BTreeMap::new();
     let mut next = BTreeSet::from([MAKES]);
     while let Some(name) = next.pop_first() {
-        let text = all.get(name).with_context(|| format!("no `{name}`"))?;
+        let text = all.get(name).ok_or_else(|| format!("no `{name}`"))?;
         found.insert(name, text.clone());
         for word in words(&undocumented(text)) {
             if let Some((name, _)) = all.get_key_value(word)
@@ -91,15 +102,18 @@ fn definitions(steps: &str) -> Result<BTreeMap<&str, String>> {
         if !names.is_empty() {
             for name in &names {
                 let old = all.insert(name, above.clone());
-                ensure!(old.is_none(), "rattle/steps.py defines `{name}` twice");
+                if old.is_some() {
+                    return Err(format!("rattle/steps.py defines `{name}` twice"));
+                }
             }
             above.clear();
             current = names;
         }
-        ensure!(
-            above.is_empty(),
-            "rattle/steps.py has a decorator that isn't right above what it is for"
-        );
+        if !above.is_empty() {
+            return Err(
+                "rattle/steps.py has a decorator that isn't right above what it is for".into(),
+            );
+        }
         for name in &current {
             all.entry(name).or_default().push_str(line);
         }

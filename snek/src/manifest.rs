@@ -9,6 +9,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use rattle_ir::stdlib::LIBRARY;
 pub use snek_manifest::{
     Avx2, Bench, Binaries, C, Entry, External, Ffi, Foreign, Generated, Glue, Host, Js, Oracle,
     Rattle, Rs, Runner, Upstream, crates_dir,
@@ -17,17 +18,6 @@ pub type Root = snek_manifest::Root<Rattle>;
 
 #[cfg(test)]
 mod test;
-
-/// The crates of the standard library, each with those that it uses.
-pub const LIBRARY: [(&str, &[&str]); 7] = [
-    ("core", &[]),
-    ("os", &["core"]),
-    ("access", &["core", "os"]),
-    ("heap", &["core", "access", "os"]),
-    ("global", &["core"]),
-    ("alloc", &["core", "global"]),
-    ("std", &["core", "access", "alloc", "global", "heap", "os"]),
-];
 
 pub trait CheckExternal {
     fn check(&self, name: &str) -> Result<(), Error>;

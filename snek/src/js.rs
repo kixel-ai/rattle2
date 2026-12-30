@@ -7,7 +7,6 @@ use mir2llvm::web::{Built, Level, Source};
 use rattle_ir::proof;
 use rattle_lower::library::{Library, MANIFEST};
 use snek::manifest::Manifest;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -28,6 +27,9 @@ pub struct Task {
     /// Destination for index.wasm, index.json, index.mjs, shared.mjs, index.d.ts and index.d.mts
     #[arg(long, value_name = "FOLDER", default_value = ".tmp/js")]
     out: PathBuf,
+    /// Allow compiling stale MIR for local debugging.
+    #[arg(long)]
+    allow_stale_mir: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
@@ -50,6 +52,12 @@ pub fn run(task: Task) -> Result<()> {
     } else {
         (manifest, crate::external::Externals::default())
     };
+    let chains: Vec<_> = folders.iter().filter_map(|it| manifest.chain(it)).collect();
+    let generated = crate::glue::among(&manifest, chains.iter().flatten().map(String::as_str));
+    crate::glue::write_all(&repo, &manifest, &generated)?;
+    if !task.allow_stale_mir {
+        crate::ensure_named_fresh(&repo, &manifest, crates)?;
+    }
     let place = |folder: &str| {
         externals
             .place(folder)
@@ -57,9 +65,6 @@ pub fn run(task: Task) -> Result<()> {
             .unwrap_or_else(|| repo.folder(folder))
     };
     let source = if let Some(library) = library {
-        for folder in folders {
-            verify_sources(&repo, &externals, &place(&folder))?;
-        }
         let exports = library_exports(&library);
         Source::new(library.into_package(), exports, manifest.model_only())
     } else {
@@ -67,7 +72,6 @@ pub fn run(task: Task) -> Result<()> {
         for folder in folders {
             let path = place(&folder);
             let exports = exports(&manifest, &folder, task.include_tests)?;
-            verify_sources(&repo, &externals, &path)?;
             let package = proof::package(&path).map_err(|it| anyhow!(it))?;
             let source = Source::new(package, exports, manifest.model_only());
             sources.push(source.map_err(|it| anyhow!(it))?);
@@ -129,49 +133,4 @@ fn exports(manifest: &Manifest, folder: &str, include_tests: bool) -> Result<Vec
         "{} has no exports in an [rs] or a [js]",
         manifest.path(folder)
     )
-}
-
-/// Read and verify the .rt files named by a package's proof. The names may point at files in the
-/// checkout, at a crate bundled by snek, or at a pinned external checkout.
-fn verify_sources(
-    repo: &Repo,
-    externals: &crate::external::Externals,
-    folder: &Path,
-) -> Result<()> {
-    let hashes = folder.join("mir/sources.sha256");
-    let all =
-        fs::read_to_string(&hashes).with_context(|| format!("can't read {}", hashes.display()))?;
-    for line in all.lines() {
-        let (hash, path) = line
-            .split_once("  ")
-            .with_context(|| format!("{} has the line {}", hashes.display(), line))?;
-        if !path.ends_with(".rt") {
-            continue;
-        }
-        let bytes = source_file(repo, externals, path)?;
-        ensure!(
-            proof::hash_of(&bytes) == hash,
-            "{path} isn't what the proof of its MIR read"
-        );
-        std::str::from_utf8(&bytes).with_context(|| format!("{path} isn't UTF-8"))?;
-    }
-    Ok(())
-}
-
-fn source_file(repo: &Repo, externals: &crate::external::Externals, path: &str) -> Result<Vec<u8>> {
-    if let Some((commit, inside)) = path.split_once(':')
-        && commit.len() == 40
-        && commit.bytes().all(|it| it.is_ascii_hexdigit())
-        && let Some(bytes) = externals.source(commit, inside)?
-    {
-        return Ok(bytes);
-    }
-    let candidate = repo.root.join(path);
-    if candidate.is_file() {
-        return fs::read(&candidate).with_context(|| format!("can't read {}", candidate.display()));
-    }
-    if let Some(bytes) = crate::bundle::file(path) {
-        return Ok(bytes.to_vec());
-    }
-    bail!("there is no {path} in the checkout, its bundle or its pinned externals")
 }

@@ -38,6 +38,8 @@ pub struct Emitter<'t, 'p> {
     pub modules: Modules<'t>,
     /// The types of which MIR gets a value while Rust still has its own, behind a `&`.
     pub shared: Vec<Id>,
+    /// The types of which Rust gets a view while MIR still has the value.
+    pub views: BTreeSet<Id>,
     /// The functions that keep their names, for unsafe Rust to call.
     entries: &'t [String],
     /// The names of all public items and exports, one of which may be what a conversion would be called.
@@ -103,6 +105,7 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         stand_ins: request.stand_ins,
         modules: Modules::new(request.modules),
         shared: Vec::new(),
+        views: BTreeSet::new(),
         entries: request.entries,
         public,
         named: HashMap::new(),

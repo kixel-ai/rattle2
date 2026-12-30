@@ -95,22 +95,23 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 | Statics have the right bytes, a `dyn` has a case for each type that can be there, and a function that C calls passes on its arguments | **Validated** |
 | It sees a mistake | **Tested** with [deliberately changed modules](../mir2llvm-tv/tests/controls.rs) covering arithmetic, control flow, layout, aliasing, memory operations and [wasm32 traps](#what-is-validated-for-wasm32) |
 | It detects mistakes in pointer fetches and float operations | **Tested** in the same suite. The parser refuses unordered comparisons in place of ordered equality or less-than. The walk rejects an atomic fetch of the wrong width, operation or ordering. Solvers refute changes to the byte offset or returned pointer, rounding ties away from zero instead of to even, skipped NaN canonicalization and reversed NaN preference in min/max. Float counterexamples are in the uninterpreted model |
+| C, CPython and Node-API wrappers check raw boolean bytes, reference and `Box` addresses, slices and each element of a slice that needs it | **Validated** against the C ABI and MIR layouts for the covered signatures, with an induction over the elements. The walk assumes that C has valid storage where an address of its leads, and for indirect ABI parameters and results. JNI entries are only **tested** |
 | Its own terms and layouts are right | **Tested** on [random terms and concrete float-to-integer bounds](../mir2llvm-tv/tests/terms.rs). The bounds tests evaluate truncation and comparison on `f32` and `f64` values for signed and unsigned widths from 8 to 128 bits. The [layout tests](../mir2llvm-tv/tests/layouts.rs) compare random types at 64 and 32 bits with `rattle-ir`'s independent layouts |
 
-**46 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 32 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 13 crates are C, CPython and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**47 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 13 crates are C, CPython and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C bindings, and the same on each other native target | 122,841 | 477 | 29 |
-| `wasm32` including web wrappers | 79,342 | 192 | 80 |
+| `linux-x64` including C bindings, and the same on each other native target | 123,107 | 478 | 29 |
+| `wasm32` including web wrappers | 79,618 | 193 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 84 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 85 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 46 | A `[c]` runs as a C binding, and a `[js]` with its web wrappers |
+| Covered | 47 | A `[c]` runs as a C binding, and a `[js]` with its web wrappers |
 | `excluded` | 2 | The checker still stops for the reason in the file, on each target. `gates_kt` and `slab_kt` are JNI bindings, whose entries get addresses as `jlong` and call through the JVM's function table. No contract here describes those yet |
 | `shadow-exempt` | 36 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
@@ -578,8 +579,8 @@ const isValid = api.arena(() => {
 
 - **A handle is a block of the module's memory.** A call that takes it by value consumes it, and so does `split`. Any other stays until its `[Symbol.dispose]`, or `using`.
 - **`arena(run)`** puts the allocator back to where it was, so it frees whatever `run` made in one step, without a call for each. `run` can't wait, and handles from outside can't go in. A package has none if one of its statics could keep what an arena frees, and says so.
-- **Bytes go in without a copy:** `reserve(length)` gives a region of the module's memory, whose `.bytes` is a `Uint8Array` that a stream, `copyTo` or a socket can fill. Pass the region to lend it. `release` frees it, and what still borrows from it is refused after. So is what borrowed any of its bytes before a call that may write to them, also by another region of the same window, and no call gets both at once. Don't change its bytes while something borrows them, as nothing checks that. `RegionPool` keeps some for frames in flight.
-- **Bytes come out without a copy:** `view(handle)` is a `Uint8Array` over a `Vec<u8>`, a `String` or a slice, until the next call. `copyOut` and `copyBytes` are the copies, by name.
+- **Bytes go in without a copy:** `reserve(length)` gives a region of the module's memory. Use `region.write(bytes)` for a checked copy, `region.readBytes()` for a fresh copy, or `region.fill(callback)` for a synchronous zero-copy fill. Pass the region to lend it. `release` frees it, and what still borrows from it is refused after. `RegionPool` keeps revocable leases for frames in flight.
+- **Numbers come out without a copy where no write can break them:** `withView(handle, callback)` gives the matching TypedArray only for the callback, for a `Vec<T>` or `&mut [T]` of fixed-width integers or `MaybeNan` floats. JavaScript has no read-only TypedArray, so it refuses each shared `&[T]`, plain `f32` and `f64`, which are never NaN, and a list that another handle still borrows. Use `copyOut` for those. It also refuses `String`, `&str`, `usize`, `isize`, 128 bits, re-entrant calls and thenables. `copyOut`, `copyBytes` and `copyText` are copies, by name.
 - **A trap ends the instance**, as with WasmGC, since memory may be halfway through a change.
 
 An arena isn't faster for small requests: [neither below](#beside-mir2rs) gains from one, as `split` and `validate` consume all handles anyway. It is what makes a forgotten handle harmless.
@@ -710,7 +711,7 @@ Three kinds of claim, which never add up to one:
 | **Validated** by [`mir2llvm-tv`](#each-function-against-its-mir), with Z3 and Bitwuzla | From that MIR to LLVM's text for wasm32 before `opt`, with addresses, layouts and `usize` of 32 bits. Covered web wrappers and `Description` layouts are checked independently, including tags, offsets and strides. Where each `strict` operator has a result, both sides do the same. Where one has none, LLVM gets to `llvm.trap`, with nothing undefined before it |
 | **Tested** alone | [`libcall.rs`](../mir2llvm/src/libcall.rs), [`wasm32.c`](../mir2llvm/src/wasm32.c), `clang`, `llvm-link`, `opt`, `llc`, `wasm-ld`, `wasm-opt`, [`web.mjs`](../mir2llvm/web.mjs), what a package has for JavaScript and TypeScript, and the runs in Node, Bun and Chromium |
 
-**`just ci` validates 32 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
+**`just ci` validates 33 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
 
 **How it goes past a test.** LLVM has a branch to the function's one `llvm.trap` for each operator that may have no result: a sum, a shift, a division, a cast or a negation, and one for all lanes of a vector. At each, the checker has two goals. Where MIR has a result, the condition holds, so a trap never replaces an answer. And where the condition holds, MIR has a result, so nothing goes on with a wrong one. What LLVM does before the branch may not count on the operator, so a `udiv` or a `load` that comes too early is refuted. MIR's own `abort` is another call, and neither stands for the other.
 

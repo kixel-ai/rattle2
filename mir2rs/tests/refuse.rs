@@ -626,14 +626,14 @@ fn callbacks_with_types_that_rust_cannot_have() {
     let with = |ty: &str, path: &str, own: &str| {
         let interface = function(&format!(
             "parameter x \"&mut (dyn FnMut({ty}) + Unconditional)\" \"{path}\""
-        )) + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+        )) + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" tuple\nfield \"0\" \"bool\" private\nvariant \"B\" unit\n}\n";
         let mir = format!(
             "fn c::f(_0: t5) -> unit {{ {BYTES} term t4 = unit term t5 = core::object::MutDyn<t4>
                  term t6 = c::E term t7 = u128 term t8 = {own} term t9 = generated_1<t8>
                  let _1: t8 let _2: t9 let _3: non_null let _4: non_null let _5: unit
                  _2 = construct t9.0(_1) _3 = extract _0.0.0 _4 = extract _0.0.1
                  _5 = call method table(_4).2.{FN_MUT}.0(_3, _2) return 0:unit }}
-             type core::object::MutDyn<t0> {{ variant(non_null, non_null) }} type c::E {{ variant() variant() }}
+             type core::object::MutDyn<t0> {{ variant(non_null, non_null) }} type c::E {{ variant(bool) variant() }}
              type generated_1<t0> {{ variant(t0) }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }} {VEC}"
         );
         export(&interface, &mir, "")
@@ -1329,11 +1329,11 @@ fn references_to_what_rust_lays_out_itself() {
         let ty = format!("parameter x \"{ty}\" \"c::E\"\nresult \"u32\"");
         let interface = function(&ty)
             + &format!(
-                "public_type c::E {{\n{lines}\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}}\n"
+                "public_type c::E {{\n{lines}\nsend\nsync\nenum\nvariant \"A\" tuple\nfield \"0\" \"bool\" private\nvariant \"B\" unit\n}}\n"
             );
         let mir = format!(
             "fn c::f(_0: {mir}) -> u32 {{ term t0 = c::E term t1 = core::slice::RefSlice<t0> return 0:u32 }}
-             type c::E {{ variant() variant() }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}"
+             type c::E {{ variant(bool) variant() }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}"
         );
         export(&interface, &mir, "")
     };
@@ -1644,9 +1644,9 @@ fn numbers_and_arrays_behind_a_reference() {
     assert!(api.contains("x: &mut [T; 2]"), "{api}");
     let error = of("&[T; 2]", "drop \"c::drop\"").expect_err("it isn't `Copy`");
     assert!(error.contains("aren't `Copy`"), "{error}");
-    let mir = "fn c::f(_0: non_null) -> u32 { term t0 = c::E term t1 = [t0; 4] return 0:u32 } type c::E { variant() variant() }";
+    let mir = "fn c::f(_0: non_null) -> u32 { term t0 = c::E term t1 = [t0; 4] return 0:u32 } type c::E { variant(bool) variant() }";
     let on_enum = function("parameter x \"&[E; 4]\" \"c::E\"\nresult \"u32\"")
-        + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+        + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" tuple\nfield \"0\" \"bool\" private\nvariant \"B\" unit\n}\n";
     cannot_export(&on_enum, mir, "elements of `E` would need a copy");
 }
 
@@ -1655,10 +1655,10 @@ fn numbers_and_arrays_behind_a_reference() {
 fn a_borrowed_number_cannot_escape() {
     let gives = |lines: &str, mir: &str| {
         let interface = function(lines)
-            + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+            + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" tuple\nfield \"0\" \"bool\" private\nvariant \"B\" unit\n}\n";
         let mir = format!(
             "fn c::f({mir}) -> non_null {{ term t0 = u8 term t1 = [t0; 4] term t2 = c::E term t3 = unit term t4 = core::object::MutDyn<t3> return _0 }}
-             type c::E {{ variant() variant() }} type core::object::MutDyn<t0> {{ variant(non_null, non_null) }}"
+             type c::E {{ variant(bool) variant() }} type core::object::MutDyn<t0> {{ variant(non_null, non_null) }}"
         );
         export(&interface, &mir, "")
     };
@@ -2013,6 +2013,184 @@ fn targets_of_crates_reached_without_a_call() {
     );
 }
 
+// ---- What a view can't have
+
+/// A `c::T` with a `Vec<u8>` and an `Option<u32>`, whose fields and lifetimes are these, and a method that lends one.
+fn lends(method: &str, lifetimes: &str, fields: &str, own: &str) -> Result<String, String> {
+    let interface = function(method)
+        + &format!("public_type c::T {{\n{lifetimes}{DERIVED}{fields}\n}}\n")
+        + "public_type c::TRef {\nderive \"Copy\"\nsend\nsync\nfield \"n\" \"u32\" public\n}\n";
+    let mir = format!(
+        "fn c::f(_0: non_null) -> non_null {{ return _0 }}
+         type c::T {{ {BYTES} term t4 = u32 term t5 = core::option::Option<t4> term t6 = core::slice::MutSlice<t0> {own} }}
+         type c::TRef {{ variant(u32) }} type core::option::Option<t0> {{ variant() variant(t0) }}
+         type core::slice::MutSlice<t0> {{ variant(non_null, usize) }} {VEC}"
+    );
+    export(&interface, &mir, "")
+}
+
+const LENDS: &str = "on \"T\" \"c::T\"\nreceiver \"&self\" \"c::T\"\nresult \"&T\" \"c::T\"";
+const LENT: &str = "field \"a\" \"Vec<u8>\" public\nfield \"b\" \"Option<u32>\" public";
+
+#[test]
+fn views_that_rust_cannot_have() {
+    let own = "variant(t3, t5)";
+    let api = lends(LENDS, "", LENT, own).expect("a view");
+    for part in [
+        "pub fn f(self) -> TRef<'view> {",
+        "pub fn a(self) -> &'view [u8] {",
+        "pub fn b(self) -> Option<u32> {",
+        "pub fn to_owned(self) -> T {",
+        "#[repr(transparent)]\npub struct TRef<'view>(",
+    ] {
+        assert!(api.contains(part), "{part}: {api}");
+    }
+    // MIR would have Rust's own value only for the call, and the result could keep it.
+    assert!(!api.contains("impl T {"), "{api}");
+    // Another copy of a block needs a `Clone` that is as Rust's.
+    let own_clone = format!("{LENT}\nimplements \"Clone\"");
+    let api = lends(LENDS, "", &own_clone, own).expect("a view");
+    assert!(!api.contains("to_owned"), "{api}");
+
+    let named = LENDS.replace("&self", "&'a self").replace("&T", "&'a T");
+    let named = format!("lifetime 'a\n{named}");
+    let api = lends(&named, "", LENT, own).expect("the view has the lifetime");
+    assert!(api.contains("pub fn f(self) -> TRef<'view> {"), "{api}");
+
+    let takes = "parameter x \"&'a mut T\" \"c::T\"\nresult \"&'a mut T\" \"c::T\"";
+    for (method, fields, own, message) in [
+        (
+            "parameter x \"&mut TRef\" \"c::TRef\"\nresult \"&mut T\" \"c::T\"",
+            LENT,
+            own,
+            "no translation for `&mut T`, through which Rust would write to what MIR lays out in its own way",
+        ),
+        (takes, LENT, own, "could be kept after the call"),
+        (
+            LENDS,
+            &LENT.replace("\"a\"", "\"f\""),
+            own,
+            "its field `f` and a method of the view are both called f",
+        ),
+        (
+            LENDS,
+            &LENT.replace("\"b\"", "\"to_owned\""),
+            own,
+            "a method of the view are both called to_owned",
+        ),
+        (
+            LENDS,
+            &format!("{LENT}\nfield \"c\" \"TRef\" public"),
+            "term t7 = c::TRef variant(t3, t5, t7)",
+            "is called TRef",
+        ),
+    ] {
+        let error = lends(method, "", fields, own).expect_err(message);
+        assert!(error.contains(message), "{message}: {error}");
+    }
+}
+
+/// A view has a lifetime of its own, and a `&` to a `&mut` may not write.
+#[test]
+fn views_of_types_that_borrow() {
+    let own = "lifetime \"'b\"\n";
+    let method = |receiver: &str, result: &str| {
+        format!(
+            "on \"T<'b>\" \"c::T\"\non_lifetime 'b\nreceiver \"{receiver}\" \"c::T\"\nresult \"{result}\" \"c::T\""
+        )
+    };
+    let shared = format!("{LENT}\nfield \"c\" \"&'b [u8]\" public");
+    let bytes = "term t7 = core::slice::RefSlice<t0> variant(t3, t5, t7)";
+    let more = "}\n type core::slice::RefSlice<t0> { variant(non_null, usize)";
+    let with = |method: &str, lifetimes: &str, fields: &str, mir: &str| {
+        lends(method, lifetimes, fields, &format!("{mir} {more}"))
+    };
+    let api = with(&method("&self", "&T<'b>"), own, &shared, bytes).expect("a view");
+    for part in [
+        "pub struct TRef<'view, 'b>(",
+        "pub fn f(self) -> TRef<'view, 'b> {",
+        "pub fn c(self) -> &'b [u8] {",
+    ] {
+        assert!(api.contains(part), "{part}: {api}");
+    }
+    let refused = |api: Result<String, String>, message: &str| {
+        let error = api.expect_err(message);
+        assert!(error.contains(message), "{message}: {error}");
+    };
+    refused(
+        with(&method("&'b self", "&'b T<'b>"), own, &shared, bytes),
+        "no view for its `&'b self`",
+    );
+    refused(
+        with(
+            &method("&self", "&T<'b>").replace("'b", "'view"),
+            &own.replace("'b", "'view"),
+            &shared.replace("'b", "'view"),
+            bytes,
+        ),
+        "`'view` is the lifetime of its view",
+    );
+    refused(
+        with(
+            &method("&self", "&T<'b>"),
+            own,
+            &shared.replace("&'b", "&'b mut"),
+            "variant(t3, t5, t6)",
+        ),
+        "a view can't have its `&'b mut [u8]`, through which a `&` could write",
+    );
+}
+
+/// Rust has MIR's tag only if one integer is it on each target. The name of the enum's `repr`, if it has one.
+#[test]
+fn the_tag_of_an_enum() {
+    let repr = |first: &str, second: &str, mir: &str| {
+        let variant = |name: &str, ty: &str| match ty {
+            "" => format!("variant \"{name}\" unit"),
+            _ => format!("variant \"{name}\" tuple\nfield \"0\" \"{ty}\" private"),
+        };
+        let interface = function("parameter x \"E\" \"c::E\"\nresult \"u32\"")
+            + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\n"
+            + &format!("{}\n{}\n}}\n", variant("A", first), variant("B", second));
+        let mir = format!(
+            "fn c::f(_0: t0) -> u32 {{ term t0 = c::E return 0:u32 }} type c::E {{ {mir} }}"
+        );
+        let api = export(&interface, &mir, "").expect(mir.as_str());
+        let end = api.find("pub enum E {").expect("an enum");
+        let attributes = &api[..end];
+        let start = attributes.rfind("#[repr(")?;
+        let own = attributes[start + 7..].split(")]").next()?.to_string();
+        assert!(api.contains("rt::check_layout::<E>("), "{api}");
+        Some(own)
+    };
+    let of = |first, second, mir| repr(first, second, mir);
+    assert_eq!(of("", "", "variant() variant()").as_deref(), Some("u8"));
+    assert_eq!(
+        of("u8", "u32", "variant(u8) variant(u32)").as_deref(),
+        Some("u8")
+    );
+    assert_eq!(
+        of("u32", "", "variant(u32) variant()").as_deref(),
+        Some("u32")
+    );
+    assert_eq!(
+        of("usize", "", "variant(usize) variant()").as_deref(),
+        Some("usize")
+    );
+    // The tag of the first is larger where a `u64` has another alignment, and that of the second is in its `bool`.
+    assert_eq!(of("u64", "", "variant(u64) variant()"), None);
+    assert_eq!(of("bool", "", "variant(bool) variant()"), None);
+    // So it is for what Rust lays out in its own way.
+    assert_eq!(
+        of(
+            "(u8, u8)",
+            "",
+            "term t0 = u8 term t1 = generated_2<t0, t0> variant(t1) variant() } type generated_2<t0, t1> { variant(t0, t1)"
+        ),
+        None
+    );
+}
+
 /// What a package's build script reads refuses a key that nothing knows, as `snek` does.
 #[test]
 fn a_manifest_with_a_key_of_another_name() {
@@ -2020,9 +2198,13 @@ fn a_manifest_with_a_key_of_another_name() {
     let text = std::fs::read_to_string(source.join("snek.toml")).expect("a manifest");
     for key in ["avx2_roots = []", "stand_ins = {}"] {
         let folder = tempfile::tempdir().expect("a folder");
-        std::fs::create_dir(folder.path().join("mir")).expect("a folder");
-        let hash = "mir/rpkg.sha256";
-        std::fs::copy(source.join(hash), folder.path().join(hash)).expect("a hash");
+        let mir = folder.path().join("mir");
+        std::fs::create_dir(&mir).expect("a folder");
+        // All of it, or the check that one proof wrote them refuses the crate first.
+        for file in std::fs::read_dir(source.join("mir")).expect("the MIR") {
+            let file = file.expect("a file");
+            std::fs::copy(file.path(), mir.join(file.file_name())).expect("a file");
+        }
         let text = text.replace("[rs]\n", &format!("[rs]\n{key}\n"));
         std::fs::write(folder.path().join("snek.toml"), text).expect("a manifest");
         let out = folder.path().join("out");

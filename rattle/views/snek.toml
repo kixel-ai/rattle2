@@ -1,0 +1,35 @@
+deps = []
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+test-32bit = true
+targets = ["host", "asan", "wasm32", "armv7"]
+# What safe Rust can call.
+exports = [
+  "views::views_cases",
+  "views::impl-Store::new",
+  "views::impl-Store::push",
+  "views::impl-Store::tile",
+  "views::impl-Store::tile_mut",
+  "views::impl-Store::tiles",
+  "views::impl-Store::entry",
+  "views::impl-Store::ends",
+  "views::impl-Store::name",
+  "views::impl-Store::reading",
+  "views::impl-Store::panel",
+  "views::impl-Tile::number",
+  "views::impl-Entry::number",
+  "views::impl-Entry::item",
+  "views::impl-Entry::tail",
+  "views::impl-Item::is_same",
+  "views::impl-Item::number",
+  "views::impl-Gauge::add",
+  "views::impl-Fixed::new",
+  "views::impl-Fixed::stamp",
+  "views::impl-Cutter-a::new",
+  "views::impl-Cutter-a::cut",
+  "views::impl-Cut-a::first",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["views::views_cases"]

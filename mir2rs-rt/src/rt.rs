@@ -1008,6 +1008,100 @@ pub unsafe fn vec_from<T>(block: *mut u8, capacity: usize, len: usize) -> Vec<T>
     unsafe { Vec::from_raw_parts(block.cast(), len, capacity) }
 }
 
+/// A list that MIR keeps, whose items Rust has in another way. Each is read where it is, when it is asked for.
+pub struct Items<'a, T> {
+    start: *const u8,
+    len: usize,
+    /// How far each item is from the next.
+    stride: usize,
+    read: unsafe fn(*const u8) -> T,
+    lender: core::marker::PhantomData<&'a ()>,
+}
+
+impl<T> Clone for Items<'_, T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Items<'_, T> {}
+
+impl<T> Items<'_, T> {
+    /// # Safety
+    /// This many values of MIR's type `M` have to be there for the whole lifetime, and `read` has to take the address of each.
+    #[inline]
+    pub unsafe fn new<M>(start: *const M, len: usize, read: unsafe fn(*const u8) -> T) -> Self {
+        Items {
+            start: start.cast(),
+            len,
+            stride: size_of::<M>(),
+            read,
+            lender: core::marker::PhantomData,
+        }
+    }
+
+    /// One of those that are left, by its place among them.
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<T> {
+        // SAFETY: `new` was promised that this many are there.
+        (index < self.len).then(|| unsafe { (self.read)(self.start.add(index * self.stride)) })
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Those of an array, whose length MIR's type has.
+    #[inline]
+    pub fn array<const N: usize>(self) -> [T; N] {
+        core::array::from_fn(|index| self.get(index).unwrap_or_else(|| abort()))
+    }
+
+    /// Goes past some of those that are left.
+    #[inline]
+    fn skip_some(&mut self, count: usize) {
+        let count = count.min(self.len);
+        // SAFETY: at most the end of what `new` was promised.
+        self.start = unsafe { self.start.add(count * self.stride) };
+        self.len -= count;
+    }
+}
+
+impl<T> Iterator for Items<'_, T> {
+    type Item = T;
+
+    #[inline]
+    fn next(&mut self) -> Option<T> {
+        self.nth(0)
+    }
+
+    #[inline]
+    fn nth(&mut self, index: usize) -> Option<T> {
+        let item = self.get(index);
+        self.skip_some(index.saturating_add(1));
+        item
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.len, Some(self.len))
+    }
+}
+
+impl<T> DoubleEndedIterator for Items<'_, T> {
+    #[inline]
+    fn next_back(&mut self) -> Option<T> {
+        let last = self.len.checked_sub(1)?;
+        let item = self.get(last);
+        self.len = last;
+        item
+    }
+}
+
+impl<T> ExactSizeIterator for Items<'_, T> {}
+
 // ---- The rest of the machine
 
 /// The program gives up, as a panic does in Rattle.

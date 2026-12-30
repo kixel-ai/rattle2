@@ -23,6 +23,9 @@ pub struct Words {
     /// Run Cargo with these arguments in this folder instead, as the one target does. No pass counts
     #[arg(last = true, value_name = "CARGO_ARGUMENT", conflicts_with = "crates")]
     pub cargo: Vec<OsString>,
+    /// Allow testing stale MIR for local debugging.
+    #[arg(long)]
+    pub allow_stale_mir: bool,
 }
 
 impl Words {

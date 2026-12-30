@@ -254,7 +254,8 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](../rattle/spike/src/main.rt) |
 | A public struct whose fields are all `pub`, with no invariant and no destructor of its own | [A Rust struct](#plain-structs) with the same `pub` fields |
 | Any other public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom`, whose error can be a type of the crate too |
-| `&[T]` and `&mut [T]` of a `Copy` struct | The same, with no copy |
+| `&[T]` and `&mut [T]` of a `Copy` struct or enum that both [lay out in one way](#one-layout) | The same, with no copy |
+| A function that gives `&T` of a public struct or enum | The same if both [lay it out in one way](#one-layout), and otherwise [a view](#borrowed-views), `TRef<'_>`, with no copy. A `&mut T` of the latter is refused |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to one type, number or array. One with an invariant is refused |
 | `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
 | `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. It can take and give any type here by value, but no reference to one type, number or array. A function that could keep it is refused |
@@ -285,9 +286,9 @@ match boundary::decode(&out)? {
 ```
 
 - **An enum has no secrets in Rust**, since anyone can make any of its values. So `mir2rs` refuses one with a `ghost` field, an `Owns` or a destructor of its own, and names it. Put an invariant in a struct, which an enum can hold.
-- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum.
+- **By value it is converted variant by variant.** Behind a reference, in a slice or in a `Vec` it stays where it is if both [lay it out in one way](#one-layout).
 - **A `Vec` or a `String` keeps its block.** Rattle's allocator is Rust's here, and both give it the same size and alignment, so either side can grow or free what the other made. Only a `Vec` of what Rust lays out in its own way, such as a `Vec<String>`, has each element converted, when it crosses by value.
-- **A `&` or `&mut` to an enum, a `Vec` or a `String` lasts for one call**, in which MIR has a value of its own in its place. That moves a few words and copies no block. A function that could keep one is refused, and so is a `&` to something that could change behind it.
+- **A `&` or `&mut` that a function takes, to a `Vec`, a `String` or an enum that Rust lays out in its own way, lasts for one call**, in which MIR has a value of its own in its place. That moves a few words and copies no block. A function that could keep one is refused, and so is a `&` to something that could change behind it.
 
 ### Numbers and arrays by reference
 
@@ -300,8 +301,9 @@ boundary::reduced(&30, by);               // which divides with nothing left to 
 
 - **MIR gets the address**, and the wrapper copies nothing and checks no length, as the type has it. So a function can also give a reference to a part of what it got. The build compares the size and the alignment of the type with MIR's.
 - **`&u128` and `&[u128; 4]` don't build for 32-bit ARM**, nor does a slice of them, as Rust aligns a `u128` to 8 bytes there and Rattle to 16.
-- **Refused, by name:** an array behind a reference whose elements would need a copy, such as an enum, a `String` or a struct that isn't `Copy`, a reference to a `NonZero`, a `Range`, a tuple or a `char`, and a `Range` of anything but numbers.
+- **Refused, by name:** an array behind a reference whose elements would need a copy, such as a `String`, an `Option<u32>` or a struct that isn't `Copy`, a reference to a `NonZero`, a `Range`, a tuple or a `char`, and a `Range` of anything but numbers.
 - **A `NonZero` has the layout of its integer**, so a slice, a `Vec` or a plain struct of them needs no conversion. One of 128 bits is the exception, as Rust may align it less: a slice or an array reference of them is refused, and a `Vec` of them has each converted. A `Range` has two numbers that move.
+- **An `Option` of a `NonZero` is its integer too**, with zero for `None`. Rust promises that, and `mir2rs` checks that MIR has the same. So a struct can have one and keep [one layout](#one-layout), but for one of 128 bits.
 - **Only Rust gets these.** A caller in C, Python or JavaScript could pass zero, or too few numbers, so `snek ffi` and the web packages refuse each by its name.
 
 ### Plain structs
@@ -315,9 +317,43 @@ assert_eq!(message.body, [5, 6, 7]);
 
 - **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
-- **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
+- **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct is converted field by field.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](../generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), on each target [below](testing.md#what-is-tested).
+
+### One layout
+
+A `&T`, a `&mut T`, a `&[T]` or a `Vec<T>` needs no conversion if the Rust reference fixes a layout for `T` that is also MIR's. The build checks each size, alignment and offset.
+
+| | Rust's layout | Not if |
+|---|---|---|
+| Numbers of up to 64 bits, `bool`, `NonZero`, `Option<NonZero>` and arrays of what is here | Their own | |
+| A struct of these | `#[repr(C)]`, with the fields in Rattle's order | It has fields without names in another order, or two with a destructor |
+| An enum of these | `#[repr(u8)]` or that of another integer, with MIR's numbers for its variants. Each variant is then a `#[repr(C)]` struct that starts with the tag | As above, or Rattle has the tag in a niche, such as that of a `bool`, or it isn't one integer on each target, as before a `u64` |
+| A type whose fields are private | A `#[repr(transparent)]` one around MIR's | |
+
+It isn't `#[repr(C, u8)]`, which would put the fields of all variants behind the largest alignment. **An enum that needs one layout can have a `#[repr(u8)]` in Rattle**, which keeps its tag in front. Any other `Option`, a `Result`, a tuple, a `Vec` or a `String` has no layout that Rust promises, and `mir2rs` never reads one as MIR's.
+
+### Borrowed views
+
+```rust
+let store: views::Store = filled();
+let entry: views::EntryRef<'_> = store.entry(0)?; // the address of MIR's `Entry`
+entry.bytes();                                    // `&[u8]`, MIR's block
+entry.items().get(3)?.name();                     // `&str`, of one item
+entry.number();                                   // a `&self` method, on MIR's own value
+let own: views::Entry = entry.to_owned();         // only this copies the blocks
+```
+
+- **When a function lends a `T` that Rust lays out in its own way**, such as by `-> Option<&T>`, Rust gets a `TRef<'_>` instead. It is one address, `Copy`, and lives as long as the `&T` would, as does all that it gives.
+- **Each field is a method** with the field's name, or `field0` and so on for those without one. It gives a number, an `Option` or a tuple by value, and the rest where it is: `&[E]`, `&str`, `&F` of what has [one layout](#one-layout), and an `FRef` of any other struct. An enum without a block is a copy.
+- **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
+- **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.
+- **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#enums-and-buffers) and its result borrows nothing.
+- **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`.
+- **Refused, by name:** a `&mut T` of such a type, a view of a field that is a `&mut [T]`, a field with the name of a method, and a `&'a self` whose `'a` is also the type's.
+
+Rattle's proof ends at its MIR. That a view reads the right place is **tested**: [safe Rust reads each field](../generated/views/tests/views.rs) of [`views`](../rattle/views) and gets what Rattle's interpreter got, also on wasm32, with AddressSanitizer, and in Miri for x86-64, i686 and big-endian s390x.
 
 ### Types of other crates
 

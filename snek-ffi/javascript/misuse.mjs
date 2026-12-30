@@ -73,9 +73,9 @@ function handles(slab, moq_wire) {
 	// Of another library, though it looks the same.
 	refuses(() => moq_wire.copyOut(store), TypeError, "handle");
 
-	const piece = some(slab, StreamSlab.append(store, slab.view(new Uint8Array([1, 2, 3]))));
+	const piece = some(slab, StreamSlab.append(store, slab.borrowBytes(new Uint8Array([1, 2, 3]))));
 	const lent = some(slab, StreamSlab.get(store, piece));
-	refuses(() => StreamSlab.extend(piece, piece, slab.view(new Uint8Array(1))), TypeError, "wrong handle type");
+	refuses(() => StreamSlab.extend(piece, piece, slab.borrowBytes(new Uint8Array(1))), TypeError, "wrong handle type");
 	const before = slab.types.Slice_u8.bytes(some(slab, StreamSlab.get(store, piece)));
 	ok(hex(before) === "010203", "lent bytes");
 	StreamSlab.trim(store);
@@ -107,23 +107,23 @@ function bytes(slab) {
 	const store = StreamSlab.new(16, 4);
 	const whole = new Uint8Array([0, 1, 2, 3, 4, 5]);
 	const read = (piece) => hex(slab.copyBytes(some(slab, StreamSlab.get(store, piece))));
-	const piece = some(slab, StreamSlab.append(store, slab.view(whole.subarray(2, 5))));
+	const piece = some(slab, StreamSlab.append(store, slab.borrowBytes(whole.subarray(2, 5))));
 	ok(read(piece) === "020304", "a part of a buffer");
 	whole.fill(9);
 	ok(read(piece) === "020304", "a published piece changed");
-	ok(read(some(slab, StreamSlab.append(store, slab.view(new Uint8Array(0))))) === "", "no bytes");
-	refuses(() => slab.view([1]), TypeError, "expected Uint8Array");
-	refuses(() => slab.view(new Uint16Array(1)), TypeError, "expected Uint8Array");
+	ok(read(some(slab, StreamSlab.append(store, slab.borrowBytes(new Uint8Array(0))))) === "", "no bytes");
+	refuses(() => slab.borrowBytes([1]), TypeError, "expected Uint8Array");
+	refuses(() => slab.borrowBytes(new Uint16Array(1)), TypeError, "expected Uint8Array");
 	refuses(() => StreamSlab.append(store, new Uint8Array(1)), TypeError, "region");
 	const copied = slab.copy(whole);
 	slab.end();
 	refuses(() => StreamSlab.append(store, copied), TypeError, "region");
 	if (typeof SharedArrayBuffer === "function") {
-		refuses(() => StreamSlab.append(store, slab.view(new Uint8Array(new SharedArrayBuffer(2)))), TypeError, "");
+		refuses(() => StreamSlab.append(store, slab.borrowBytes(new Uint8Array(new SharedArrayBuffer(2)))), TypeError, "");
 	}
 	if (typeof ArrayBuffer.prototype.transfer === "function") {
 		const gone = new Uint8Array([1, 2]);
-		const view = slab.view(gone);
+		const view = slab.borrowBytes(gone);
 		gone.buffer.transfer();
 		try {
 			ok(read(some(slab, StreamSlab.append(store, view))) === "", "bytes that are gone");
@@ -131,6 +131,33 @@ function bytes(slab) {
 			ok(error instanceof TypeError, error);
 		}
 	}
+	store[Symbol.dispose]();
+	fills(slab);
+}
+
+// Memory that grows or is used again while a callback fills it would lose what the callback writes.
+function fills(slab) {
+	const { StreamSlab } = slab.slab;
+	const store = StreamSlab.new(16, 4);
+	const region = slab.reserve(4);
+	const inner = [
+		() => slab.reserve(1 << 20),
+		() => slab.region(1 << 20, 1),
+		() => slab.copy(new Uint8Array(1 << 20)),
+		() => slab.end(),
+		() => region.write([1]),
+		() => region.fill(() => 0),
+		() => StreamSlab.append(store, region),
+	];
+	region.fill((into) => {
+		for (const run of inner) refuses(run, TypeError, "re-entrant");
+		into.set([1, 2, 3, 4]);
+	});
+	ok(hex(region.readBytes()) === "01020304", "a fill lost its bytes");
+	refuses(() => region.fill(() => { throw new RangeError("the callback's own"); }), RangeError, "the callback's own");
+	refuses(() => region.fill(async () => 0), TypeError, "can't wait");
+	region.write([5]);
+	ok(hex(region.readBytes()) === "05020304", "a fill that threw ended");
 	store[Symbol.dispose]();
 }
 
@@ -173,7 +200,7 @@ function collections(slab, raw, collect) {
 	const { StreamSlab } = slab.slab;
 	const lent = (() => {
 		const store = StreamSlab.new(4096, 2);
-		const piece = some(slab, StreamSlab.append(store, slab.view(new Uint8Array(4096).fill(3))));
+		const piece = some(slab, StreamSlab.append(store, slab.borrowBytes(new Uint8Array(4096).fill(3))));
 		return some(slab, StreamSlab.get(store, piece));
 	})();
 	for (let i = 0; i < 3; i++) {

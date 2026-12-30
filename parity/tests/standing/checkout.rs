@@ -1,8 +1,9 @@
 //! The crates of this checkout, as `snek` reads them.
 
 use crate::plan::Crate;
+use rattle_ir::modules;
+use snek::Digest;
 use snek::manifest::{self, Manifest};
-use snek::{Digest, modules};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -89,18 +89,33 @@ pub struct Built {
 
 impl Library<'_> {
     /// Has it be the extension of CPython's whose tables [`python::add`](crate::python::add) wrote to one of its modules.
-    pub fn extend(&mut self, entry: Entry) {
-        self.exports.insert(entry.export);
+    pub fn extend(&mut self, entry: Entry) -> Result<()> {
+        if !self.exports.insert(entry.export.clone()) {
+            return Err(format!("duplicate library export {}", entry.export));
+        }
         match entry.dll {
             Some(it) => {
                 let dll = self.dlls.entry(it.into()).or_default();
-                dll.functions.extend(entry.functions);
-                dll.data.extend(entry.data);
+                for name in entry.functions {
+                    if !dll.functions.insert(name.clone()) || dll.data.contains(&name) {
+                        return Err(format!("duplicate DLL symbol {name}"));
+                    }
+                }
+                for name in entry.data {
+                    if !dll.data.insert(name.clone()) || dll.functions.contains(&name) {
+                        return Err(format!("duplicate DLL symbol {name}"));
+                    }
+                }
             }
-            None => self
-                .may_take
-                .extend(entry.functions.into_iter().chain(entry.data)),
+            None => {
+                for name in entry.functions.into_iter().chain(entry.data) {
+                    if !self.may_take.insert(name.clone()) {
+                        return Err(format!("duplicate library symbol {name}"));
+                    }
+                }
+            }
         }
+        Ok(())
     }
 
     /// Writes the libraries for the options' target to this folder, and all that comes before them to a folder in it. This needs

@@ -1,3 +1,106 @@
+fn cpython_bytes::is_kept(_0: t0, _1: t2) -> bool {
+    term t0 = cpython_raw::Python
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = cpython_raw::Owned
+    term t4 = cpython_raw::Raised
+    term t5 = core::result::Result<t3, t4>
+    let _2: bool
+    let _3: t5
+    let _4: t0
+    let _5: t2
+    let _6: non_null
+    let _7: t3
+    let _8: usize
+    let _9: t0
+    let _10: non_null
+    let _11: non_null
+    let _12: unit
+    let _13: t3
+    let _14: usize
+    let _15: t4
+    let _16: unit
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    _4 = _0
+    _19 = extract _1.0.1
+    _17 = extract _1.0.0
+    _5 = construct t2.0(_17, _19)
+    _3 = call "cpython_raw::extern-PyBytes_FromStringAndSize"(_4, _5)
+    _20 = variant_of _3
+    switch _20 {
+        0 => {
+            with_storage _6: t3 {
+                _7 = extract _3.0.0
+                store *(_6: t3) = _7
+                _9 = _0
+                _11 = address_of *(_6: t3)
+                _10 = call "cpython_raw::impl-Owned::as_object"(_11)
+                _8 = call cpython_bytes::length_or(_9, _10, 0:usize)
+                _13 = load *(_6: t3)
+                _12 = call "cpython_raw::extern-Py_DecRef"(_0, _13)
+                _14 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_1)
+                _2 = eq usize _8, _14
+            }
+        }
+        1 => {
+            _15 = extract _3.1.0
+            _16 = call "cpython_raw::extern-PyErr_Clear"(_0, _15)
+            _2 = 1:bool
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _2
+}
+
+fn cpython_bytes::length_or(_0: t0, _1: non_null, _2: usize) -> usize {
+    term t0 = cpython_raw::Python
+    term t1 = usize
+    term t2 = cpython_raw::Raised
+    term t3 = core::result::Result<t1, t2>
+    term t4 = cpython_raw::Length
+    let _3: usize
+    let _4: t3
+    let _5: t4
+    let _6: usize
+    let _7: t2
+    let _8: unit
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _5 = call "cpython_raw::extern-PyBytes_Size"(_0, _1)
+    _4 = call "cpython_raw::impl-Length::finish"(_5)
+    _12 = variant_of _4
+    switch _12 {
+        0 => {
+            _6 = extract _4.0.0
+            _3 = _6
+        }
+        1 => {
+            _7 = extract _4.1.0
+            _8 = call "cpython_raw::extern-PyErr_Clear"(_0, _7)
+            _3 = _2
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _3
+}
+
 fn cpython_raw::model::python() -> t0 {
     term t0 = cpython_raw::Python
     term t1 = non_null
@@ -26,8 +129,78 @@ type cpython_raw::Python {
     discriminants [0]
 }
 
+type core::slice::RefSlice<t0> {
+    term t1 = non_null
+    variant(non_null, usize)
+    discriminants [0]
+}
+
+type cpython_raw::Owned {
+    term t0 = cpython_raw::Object
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::boxed::Box<t0, t1, t2>
+    variant(t3)
+    discriminants [0]
+}
+
+type cpython_raw::Raised {
+    variant(unit)
+    discriminants [0]
+}
+
+type core::result::Result<t0, t1> {
+    variant(t0)
+    variant(t1)
+    discriminants [0, 1]
+}
+
+type cpython_raw::Length {
+    variant(isize)
+    discriminants [0]
+}
+
 type core::marker::PhantomData<t0> {
     variant()
+    discriminants [0]
+}
+
+type cpython_raw::Object {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = core::option::Option<t3>
+    variant(t4)
+    discriminants [0]
+}
+
+type alloc::alloc::Global {
+    variant()
+    discriminants [0]
+}
+
+type alloc::boxed::Box<t0, t1, t2> {
+    term t3 = non_null
+    variant(non_null, t1)
+    discriminants [0]
+}
+
+type alloc::vec::Vec<t0, t1, t2> {
+    term t3 = alloc::vec::Header<t0>
+    variant(t3, t1)
+    discriminants [0]
+}
+
+type core::option::Option<t0> {
+    variant()
+    variant(t0)
+    discriminants [0, 1]
+}
+
+type alloc::vec::Header<t0> {
+    term t1 = non_null
+    variant(non_null, usize, usize)
     discriminants [0]
 }
 

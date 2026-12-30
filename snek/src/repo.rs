@@ -1,13 +1,13 @@
 //! This checkout: its crates, its pins, and what a run leaves in it.
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use rattle_ir::modules::{may_declare_foreign, of_program};
 use snek::Digest;
 use snek::answers::Wanted;
 use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Host, Manifest, Root};
-use snek::modules::{may_declare_foreign, of_program};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,7 +21,6 @@ use tempfile::NamedTempFile;
 
 use crate::bundle;
 use crate::seen::{Reading, Seen, Stamp};
-use crate::stdlib;
 use crate::store::{Store, hash};
 
 #[cfg(test)]
@@ -534,7 +533,7 @@ impl Repo {
         }
         Ok(Sources {
             repo: self,
-            stdlib: stdlib::digest()?,
+            stdlib: stdlib_digest()?,
             files,
             brought,
             owned: None,
@@ -745,6 +744,10 @@ impl Sources<'_> {
     /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
     /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
+        self.of_with(manifest, folder)
+    }
+
+    fn of_with(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
         let declared = manifest.declared(folder).context("it has no snek.toml")?;
         // A crate of another repository can use one that is ours or that `snek` brings.
         let chain = Self::local_closure(manifest, folder)?;
@@ -911,7 +914,20 @@ fn is_below(file: &str, folder: &str) -> bool {
 /// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
 /// version of that nor `snek rs materialize` makes the MIR stale.
 pub fn is_of_cargo(part: &str) -> bool {
-    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock", "src/generated/snek.toml"].contains(&part)
+    part.ends_with(".rs")
+        || [
+            "Cargo.toml",
+            "Cargo.lock",
+            "src/generated/snek.toml",
+            "src/generated/manifest.sha256",
+        ]
+        .contains(&part)
+}
+
+/// What defines the standard library, by the `steps.py` that `snek` brings.
+fn stdlib_digest() -> Result<Digest> {
+    let digest = rattle_ir::stdlib::digest(bundle::text("rattle/steps.py")?);
+    Ok(digest.map_err(|it| anyhow!(it))?.parse()?)
 }
 
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.

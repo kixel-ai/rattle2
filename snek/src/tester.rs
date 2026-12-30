@@ -87,10 +87,19 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     scratch.join(&mut environment);
     let folder: PathBuf = scratch.folder.clone();
     let processes = Processes::new(environment, move || scratch::remove(&folder))?;
-    let checkout = Checkout::open(repo, &processes)?;
+    let debug = words
+        .allow_stale_mir
+        .then(|| scratch.folder.join("workspace"));
+    let checkout = Checkout::open(&repo, &processes, debug)?;
+    let packages = deciding::packages(&checkout, &words.crates)?;
+    let programs = checkout.programs(&packages)?;
+    if !words.allow_stale_mir {
+        crate::glue::stage_for_names(&repo, &checkout.manifest, &programs)?;
+        crate::ensure_named_fresh(&repo, &checkout.manifest, &programs)?;
+    }
     let passes = Passes::new(
         caches.join("snek/tests"),
-        words.no_cache,
+        words.no_cache || words.allow_stale_mir,
         &checkout,
         &processes,
         &rustc,
@@ -117,7 +126,6 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
             skipped.collect::<String>()
         );
     }
-    let packages = deciding::packages(&checkout, &words.crates)?;
     let mut jobs = Vec::new();
     for it in &chosen.targets {
         let parts = deciding::parts(&checkout, it, &packages)?;
@@ -148,7 +156,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
         if jobs.iter().any(|it| it.0.is_for_size() == is_for_size) {
             written.insert(
                 is_for_size,
-                checkout.translate(is_for_size, translators, &packages, limits)?,
+                checkout.translate(is_for_size, translators, &programs, limits)?,
             );
         }
     }

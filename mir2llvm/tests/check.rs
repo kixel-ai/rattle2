@@ -797,7 +797,7 @@ fn library(
     if let Some(entry) = tables {
         // Whether each is called is what `header` checks.
         library.host.clear();
-        library.extend(entry?);
+        library.extend(entry?).map_err(|it| it.to_string())?;
     }
     let built = library.build(options, folder)?;
     Ok((built, package.interface, foreign))
@@ -845,7 +845,10 @@ fn python(
         &[&calls],
         folder,
         variant,
-        changes,
+        |it| {
+            cpython_model_test_exports(it);
+            changes(it);
+        },
     )
 }
 
@@ -886,7 +889,12 @@ fn header(
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = tested().options;
     let own = root.join("rattle").join(program);
-    let (module, _, foreign) = bound(&own, &options, changes)?;
+    let (module, _, foreign) = bound(&own, &options, |it| {
+        if program == "cpython_models" {
+            cpython_model_test_exports(it);
+        }
+        changes(it);
+    })?;
     let names: BTreeSet<&str> = foreign
         .binding
         .imports
@@ -916,6 +924,19 @@ fn header(
         true => Ok(format!(" ({} functions)", names.len())),
         false => Err(format!("{program} never calls {}", uncalled.join(", "))),
     }
+}
+
+/// The replay and header tests call these model helpers directly. They stay out of the manifest so
+/// `snek c --python` rejects exports that its Python tables do not consume.
+fn cpython_model_test_exports(it: &mut Foreign) {
+    it.binding.exports.insert(
+        "cpython_bytes::is_kept".into(),
+        "cpython_bytes_is_kept".into(),
+    );
+    it.binding.exports.insert(
+        "cpython_bytes::length_or".into(),
+        "cpython_bytes_length_or".into(),
+    );
 }
 
 /// How `clang` calls each of these functions of CPython's on this host, by CPython's own header.
@@ -1065,7 +1086,7 @@ fn extension(root: &Path, folder: &Path, target: Target, abi: Abi) -> Result<Str
         level: 1,
         limit: tools::LIMIT,
     };
-    library.extend(entry);
+    library.extend(entry).map_err(|it| it.to_string())?;
     let built = library.build(&options, folder)?;
     if target.is_windows() {
         let mut read = Command::new("llvm-readobj");
@@ -1438,6 +1459,11 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
     };
     let text = [
         "public_fn stops::slice {\nparameter it \"&[u32]\"\nresult \"usize\"\n}\n".to_string(),
+        "public_fn stops::flags {\nparameter it \"&[bool]\"\nresult \"usize\"\n}\n".to_string(),
+        "public_fn stops::flag {\nparameter it \"bool\"\nresult \"usize\"\n}\n".to_string(),
+        "public_fn stops::reference {\nparameter it \"&u32\"\nresult \"usize\"\n}\n".to_string(),
+        "public_type stops::Bool {\nrepr \"C\"\nfield \"value\" \"bool\" public\n}\n".to_string(),
+        "public_fn stops::invalid_bool {\nparameter it \"Bool\" \"stops::Bool\"\nresult \"usize\"\n}\n".to_string(),
         lent("lent", "&Lent"),
         lent("passed", "Lent"),
         shift("left", "u64"),
@@ -1451,6 +1477,10 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
     let interface = rattle_fixtures::interface("stops", &text.concat())?;
     let names = [
         "slice",
+        "flags",
+        "flag",
+        "reference",
+        "invalid_bool",
         "lent",
         "passed",
         "left",
@@ -1484,9 +1514,32 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     let module = folder.join("module.ll");
     let text = with_stops(|it| kit::translate(include_str!("stops.mir"), it, options))?;
     std::fs::write(&module, text).map_err(|it| it.to_string())?;
+    // Exercise the actual JNI entry points with the native calling convention.
+    // None of these functions calls into the JVM.
+    let jni = with_stops(|request| {
+        let binding = Binding {
+            jni: true,
+            exports: ["slice", "flags", "flag", "reference", "invalid_bool"]
+                .map(|it| (format!("stops::{it}"), format!("Java_stops_{it}")))
+                .into(),
+            ..Binding::default()
+        };
+        let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
+        let interface = request.interface.ok_or("no interface")?;
+        let binding = kit::checked(&binding, &program, interface)?;
+        let request = Request {
+            binding: Some(&binding),
+            ..*request
+        };
+        kit::translate(include_str!("stops.mir"), &request, options)
+    })?;
+    let jni = tools::save(folder.join("jni.ll"), &jni)?;
     let (source, program) = (folder.join("stops.c"), folder.join("stops"));
     std::fs::write(&source, include_str!("stops.c")).map_err(|it| it.to_string())?;
     let mut clang = tools::clang(options.target);
+    clang
+        .arg("-DTEST_JNI")
+        .arg(tools::object(&jni, variant.level, options)?);
     clang.args(["-std=c23", "-Wall", "-Wextra", "-Werror"]);
     if options.is_sanitized {
         clang.arg("-fsanitize=address");
@@ -1500,6 +1553,27 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     let is_quiet = ("ASAN_OPTIONS", "allocator_may_return_null=1");
     tools::run(Command::new(&program).env(is_quiet.0, is_quiet.1))?;
     let mut cases = vec![("slice", ""), ("lent", ""), ("passed", "")];
+    cases.extend(
+        [
+            "invalid_bool",
+            "bad-bit",
+            "bad-element",
+            "misaligned-slice",
+            "null-ref",
+            "misaligned-ref",
+            "jni-bit",
+            "jni-element",
+            "jni-null-slice",
+            "jni-misaligned-slice",
+            "jni-null-ref",
+            "jni-misaligned-ref",
+            "jni-null-out",
+            "jni-misaligned-out",
+            "jni-null-buffer",
+            "jni-bad-buffer",
+        ]
+        .map(|name| (name, "")),
+    );
     if options.is_checked {
         let shifts = ["left", "left-wide", "right", "right-negative"];
         cases.extend(shifts.map(|it| (it, "a fact doesn't hold")));

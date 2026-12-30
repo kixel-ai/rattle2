@@ -13,6 +13,7 @@ fn checkout() -> (TempDir, Repo, Store) {
         ("README.md", "no part"),
         ("src/generated/lib.rs", "no part"),
         ("src/generated/snek.toml", "no part"),
+        ("src/generated/manifest.sha256", "no part"),
     ] {
         let path = root.join("rattle/a").join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -205,6 +206,7 @@ fn program() -> (TempDir, Repo) {
         ("rattle/p/build.rs", ""),
         ("rattle/p/src/generated/lib.rs", ""),
         ("rattle/p/src/generated/snek.toml", ""),
+        ("rattle/p/src/generated/manifest.sha256", ""),
         // What `cargo package` leaves, whose name no crate can have.
         ("rattle/a/target/package/a-0.1.0/snek.toml", ""),
         ("rattle/other/snek.toml", ""),
@@ -643,7 +645,7 @@ fn another_library_makes_the_mir_of_every_program_stale() {
     let before = sources_of_p(&repo);
     let manifest = repo.manifest().unwrap();
     let mut sources = repo.sources().unwrap();
-    assert_eq!(sources.stdlib, stdlib::digest().unwrap());
+    assert_eq!(sources.stdlib, stdlib_digest().unwrap());
     sources.stdlib = Digest::of(b"one with another crate");
     let after = sources.of(&manifest, "p").unwrap();
     let rest = |text: &str| text.split_once('\n').unwrap().1.to_owned();

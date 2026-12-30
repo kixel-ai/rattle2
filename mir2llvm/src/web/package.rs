@@ -6,15 +6,13 @@ use crate::tools::{self, run_within, save};
 use crate::{Options, Request, Target, wide};
 use rattle_ir::types::Result;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// The version of `index.json`'s own shape.
-const SCHEMA: u32 = 1;
-/// The custom section of `index.wasm` that says which `index.json` it goes with.
-const CONTRACT: &str = "snek.contract";
+/// The version of the web ABI and `index.json`'s shape.
+const WEB_ABI_VERSION: u32 = 1;
+const INDEX: &str = "snek.index";
 /// As much as `rustc` gives a program for wasm32. It comes first in the memory, so a stack that is too deep traps at the address 0.
 const STACK: u32 = 1 << 20;
 /// The largest crate of ours takes `opt` half a minute on a host with other work.
@@ -54,7 +52,6 @@ struct Index<'d> {
     #[serde(flatten)]
     description: &'d Description,
     schema: u32,
-    contract: &'d str,
     bindings: snek_ts::Bindings,
 }
 
@@ -69,13 +66,9 @@ impl Package {
         };
         let web = translate(source, &options)?;
         let (declarations, bindings) = typescript::generate(&web.description)?;
-        let json = serde_json::to_vec(&web.description).map_err(|it| it.to_string())?;
-        let digest = Sha256::digest(json);
-        let contract: String = digest[..8].iter().map(|it| format!("{it:02x}")).collect();
         let index = Index {
             description: &web.description,
-            schema: SCHEMA,
-            contract: &contract,
+            schema: WEB_ABI_VERSION,
             bindings,
         };
         let index = serde_json::to_string(&index).map_err(|it| it.to_string())?;
@@ -91,7 +84,7 @@ impl Package {
         let wasm = work.join("index.wasm");
         run_within(&mut optimizer(&linked, features, level, &wasm)?, LIMIT)?;
         let mut wasm = std::fs::read(&wasm).map_err(|it| format!("{}: {it}", wasm.display()))?;
-        add_section(&mut wasm, CONTRACT, contract.as_bytes());
+        add_section(&mut wasm, INDEX, index.as_bytes());
         Ok(Package {
             wasm,
             index,

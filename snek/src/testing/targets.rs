@@ -385,13 +385,19 @@ pub fn all(host: &Host) -> Vec<Target> {
         // Compare the other scalar alignment and byte order with the same recorded answers.
         Target {
             runtime: Some(""),
-            only: Some(&["mir2rs_portability", "moq_wire", "slab"]),
+            only: Some(&["mir2rs_portability", "moq_wire", "slab", "views"]),
             refuses: &[WIDE, "boundary"],
             ..miri("miri-i686").built_for("i686-unknown-linux-gnu")
         },
         Target {
             runtime: Some(""),
-            only: Some(&["mir2rs_portability", "moq_wire", "slab", "boundary"]),
+            only: Some(&[
+                "mir2rs_portability",
+                "moq_wire",
+                "slab",
+                "boundary",
+                "views",
+            ]),
             refuses: &[WIDE],
             ..miri("miri-s390x").built_for("s390x-unknown-linux-gnu")
         },

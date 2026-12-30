@@ -2,7 +2,7 @@
 
 ## Goal
 
-Publish attested `snek-v0.3.0` archives from `main` via [`.github/workflows/release.yml`](/.github/workflows/release.yml) for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`, and `x86_64-windows` as **one batched breaking release** right after the two remaining breaking `m12` PRs ([`fail-closed-mir-freshness-and-materialization.md`](/quest/m12/fail-closed-mir-freshness-and-materialization.md) `#691` and [`stand-ins.axioms`](/docs/mir2rs.md#stand-ins) `#752`) land — shipping native Apple Silicon macOS proving, automatic `mir2llvm` hosted executable execution on non-x86-64 hosts, and all six coordinated breaking format/manifest/schema changes (`#717` `sources.sha256`, `#705` `rpkg` v2, `#702` kebab-case `snek.toml`, `#706` `[rattle.hosts].manifest`, `#691` fail-closed freshness/materialization, `#752` `stand-ins.axioms`) in a single downstream upgrade per repo.
+Publish attested `snek-v0.3.0` archives from `main` via [`.github/workflows/release.yml`](/.github/workflows/release.yml) for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`, and `x86_64-windows` as **one batched breaking release** right after the two remaining breaking `m12` PRs ([fail-closed MIR freshness](/docs/proving.md) `#691` and [`stand-ins.axioms`](/docs/mir2rs.md#stand-ins) `#752`) land — shipping native Apple Silicon macOS proving, automatic `mir2llvm` hosted executable execution on non-x86-64 hosts, and all six coordinated breaking format/manifest/schema changes (`#717` `sources.sha256`, `#705` `rpkg` v2, `#702` kebab-case `snek.toml`, `#706` `[rattle.hosts].manifest`, `#691` fail-closed freshness/materialization, `#752` `stand-ins.axioms`) in a single downstream upgrade per repo.
 
 Non-goals: editing `.github/workflows/release.yml` (already completed), Windows proving, `x86_64-darwin` or `aarch64-windows` archives, standalone non-`snek` releases on `kixel-ai/rattle` (tracked in [`kixel-ai/rattle#8`](https://github.com/kixel-ai/rattle/issues/8)), or migrating downstream repos to C FFI (none have `snek ffi` C callers on `main`; bogus `#707` issues `moq#15016`, `kodecs#893`, and `metrics#67` were closed as not applicable).
 
@@ -17,10 +17,6 @@ Steps after `#691` and `#752` land on `main`:
 - Verify `gh release view snek-v0.3.0` has all four platform archives + `SHA256SUMS` + passing `gh attestation verify`, and verify `snek toolchain` fetches the pre-compiled `aarch64-darwin` `stdlib` bundle cleanly from `https://mir.moq.dev`.
 - File **one** consolidated `snek-v0.3.0` upgrade issue (linking/superseding the fragmented `#717`/`#705`/`#702`/`#706`/`#691` migration issues) in each active downstream repo (`moq-dev/moq`, `moq-dev/kodecs`, `moq-dev/metrics`) covering: kebab-case `snek.toml` keys (`crates-dir`, `mir-url`, `avx2-roots`), `[rattle.hosts].manifest`, `.gitattributes` `rattle/** -text` + updated `build.rs`/`include`, `stand-ins.axioms` if used, and one `snek prove --write` pass for `rpkg` v2 + new `sources.sha256`.
 - Note what is proven vs tested: release archives and standalone smoke tests are tested only; Rattle MIR proofs were checked across Linux and macOS prior to merge.
-
-## Required
-
-- [Enforce fail-closed MIR freshness, sibling hashes, and materialized-source integrity](/quest/m12/fail-closed-mir-freshness-and-materialization.md) - penultimate breaking change (`#691`) batched into `snek-v0.3.0`
 
 ## Waiting
 

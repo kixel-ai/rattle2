@@ -73,14 +73,23 @@ impl Checkout {
     }
 
     fn fmt(&self, words: &[&str]) -> Output {
+        self.fmt_in("", words)
+    }
+
+    fn fmt_in(&self, folder: &str, words: &[&str]) -> Output {
         let mut snek = Command::new(env!("CARGO_BIN_EXE_snek"));
-        snek.env_remove("CARGO_MANIFEST_DIR").current_dir(self.at());
+        snek.env_remove("CARGO_MANIFEST_DIR")
+            .current_dir(self.at().join(folder));
         snek.arg("fmt").args(words).output().unwrap()
     }
 
     /// The exit code and what `--json` says.
     fn json(&self, words: &[&str]) -> (i32, Value) {
-        let done = self.fmt(&[words, &["--json"]].concat());
+        self.json_in("", words)
+    }
+
+    fn json_in(&self, folder: &str, words: &[&str]) -> (i32, Value) {
+        let done = self.fmt_in(folder, &[words, &["--json"]].concat());
         let text = String::from_utf8(done.stdout).unwrap();
         let said = String::from_utf8_lossy(&done.stderr);
         let value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("{text}{said}"));
@@ -292,6 +301,29 @@ fn without_a_path_only_what_changed_is_formatted() {
     assert!(text(&done.stderr).contains("--base"));
     assert_eq!(it.fmt(&["nothing"]).status.code(), Some(2));
     assert_eq!(it.fmt(&["snek.toml"]).status.code(), Some(2));
+}
+
+/// `snek init` makes such a repository in a checkout that is there already.
+#[test]
+#[ignore = "needs the toolchain"]
+fn a_repository_below_that_of_git_has_only_its_own_files() {
+    let it = Checkout::new(&[
+        ("inside/snek.toml", "repository = \"example/inside\"\n"),
+        ("inside/rattle/b/snek.toml", ""),
+        ("inside/rattle/b/src/lib.rt", SMOOTH),
+    ]);
+    it.write("inside/rattle/b/src/lib.rt", ROUGH);
+    it.write("inside/rattle/b/src/new.rt", ROUGH);
+    it.write("rattle/a/src/lib.rt", ROUGH);
+    it.write("rattle/a/src/new.rt", ROUGH);
+    let (code, said) = it.json_in("inside", &[]);
+    assert_eq!(code, 0, "{said}");
+    let changed = serde_json::json!(["rattle/b/src/lib.rt", "rattle/b/src/new.rt"]);
+    assert_eq!(said["changed"], changed);
+    assert_eq!(it.read("inside/rattle/b/src/lib.rt"), SMOOTH);
+    assert_eq!(it.read("inside/rattle/b/src/new.rt"), SMOOTH);
+    assert_eq!(it.read("rattle/a/src/lib.rt"), ROUGH);
+    assert_eq!(it.read("rattle/a/src/new.rt"), ROUGH);
 }
 
 /// Copies crates that stay here, and formats those. Each has proofs that import others.

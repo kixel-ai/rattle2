@@ -202,7 +202,8 @@ fn slashed(path: &Path) -> Result<String> {
     Ok(parts.collect::<Result<Vec<_>>>()?.join("/"))
 }
 
-/// The files that aren't as they were where this branch left that commit, but for those that are gone.
+/// The files that aren't as they were where this branch left that commit, but for those that are gone. The repository may be a folder of
+/// Git's own, so these are the paths in it, of only what is below it.
 fn changed(repo: &Repo, base: &str) -> Result<BTreeSet<String>> {
     let git = |words: &[&str]| output(upstream::git(&repo.root).args(words));
     let left = git(&["merge-base", "--end-of-options", base, "HEAD"]).with_context(|| {
@@ -213,19 +214,14 @@ fn changed(repo: &Repo, base: &str) -> Result<BTreeSet<String>> {
     let differs = git(&[
         "diff",
         "--name-only",
+        "--relative",
         "--no-renames",
         "--no-ext-diff",
         "--diff-filter=d",
         "-z",
         left.trim(),
     ])?;
-    let new = git(&[
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "--full-name",
-        "-z",
-    ])?;
+    let new = git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
     let all = differs.split_terminator('\0').chain(new.split('\0'));
     Ok(all.filter(|it| is_known(it)).map(str::to_owned).collect())
 }

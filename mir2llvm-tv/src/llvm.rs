@@ -7,6 +7,9 @@ mod units;
 use std::collections::{HashMap, HashSet};
 pub use units::parse_units;
 
+/// What a binding imports in place of a symbol, to call the function that the first argument leads to.
+pub(crate) const CALLED: &str = "*";
+
 pub type Result<T> = std::result::Result<T, String>;
 
 /// What a module is for, by its triple.
@@ -1551,6 +1554,9 @@ pub(crate) fn parse_imports<'a>(
                     }
                     name.as_str()
                 }
+                // A binding's `*` calls the C function that a parameter leads to. Only `Module::import` takes such a call, and
+                // it compares each attribute. No rule for MIR's own calls takes one that isn't `fastcc`.
+                Operand::Register(_) if !is_fast && imports.contains(CALLED) => continue,
                 _ => "",
             };
             if !result_attributes.is_empty() {

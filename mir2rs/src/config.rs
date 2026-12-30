@@ -6,6 +6,7 @@ use rattle_ir::pkg::VerifiedPackage;
 use rattle_ir::proof::{self, HASH, read};
 use rattle_lower::library::Library;
 use rattle_lower::library::LibraryModules;
+use rattle_lower::stand_ins::{AXIOMS, CONDITIONAL};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -56,6 +57,11 @@ pub fn build() -> ExitCode {
         // Cargo itself runs a build script again when the translator changes.
         for input in ["snek.toml", HASH] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
+        }
+        // Cargo would run it each time for one that isn't there. The build fails without one that has to be.
+        let axioms = folder.join(AXIOMS);
+        if axioms.exists() {
+            println!("cargo::rerun-if-changed={}", axioms.display());
         }
         // The package isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
         println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
@@ -164,21 +170,29 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
             goal,
         },
     )?;
-    let library = "// Written by mir2rs. Don't edit it.\n\
-         // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n\
+    // Rattle proved the MIR against its own crates, so their contracts are all that it says of the Rust in their place.
+    let mut trust = String::new();
+    for (of, module) in own.stand_ins() {
+        trust += &format!(
+            "// {CONDITIONAL}: `::{module}` runs in the place of the crate `{of}`, and only tests say that it keeps its contracts.\n"
+        );
+    }
+    let library = format!(
+        "// Written by mir2rs. Don't edit it.\n\
+         // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n{trust}\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros)]\n\
          mod rt;\n\
          #[allow(dead_code, unused_unsafe)]\n\
          mod simd;\n\npub use api::*;\n"
-        .to_owned();
+    );
     // Each module has its own.
     let uses = match own.modules() {
         LibraryModules::Root(_) => "use crate::mir::{self, *};\nuse crate::rt;\n\n",
         _ => "",
     };
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\n{uses}{}\n",
+        "// Written by mir2rs. Don't edit it.\n{trust}{LINTS}{DOC_LINTS}\n{uses}{}\n",
         output.library.trim_end()
     );
     let [(rt, rt_text), (simd, simd_text)] = runtime();

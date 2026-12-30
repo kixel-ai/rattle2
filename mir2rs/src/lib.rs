@@ -76,6 +76,7 @@ pub fn translate_for_testing(program: &Program, entries: &[String]) -> Result<St
             entries: &roots,
             hooks: &[rattle_lower::mono::RuntimeHook::HasKept],
             extern_policy: rattle_lower::mono::ExternPolicy::AllowModelsForTesting,
+            model_only: &[],
         },
     );
     let unit = unit.finalize()?;

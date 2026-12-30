@@ -20,6 +20,10 @@ impl Fixture {
         let folder = self.root.path().join("rattle").join(name);
         fs::create_dir_all(&folder).expect("a crate folder");
         fs::copy(source.join("snek.toml"), folder.join("snek.toml")).expect("a manifest");
+        let axioms = source.join("stand-ins.axioms");
+        if axioms.exists() {
+            fs::copy(axioms, folder.join("stand-ins.axioms")).expect("the contracts");
+        }
         fs::OpenOptions::new()
             .append(true)
             .open(folder.join("snek.toml"))

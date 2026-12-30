@@ -33,6 +33,7 @@ pub struct Report {
 struct RattleCrate {
     source: PathBuf,
     exports: Vec<String>,
+    stand_ins: BTreeMap<String, String>,
 }
 
 /// Check every changed Rattle package in `crates` against its crate tag.
@@ -80,6 +81,23 @@ pub fn check(
                     continue;
                 }
             };
+            let old_manifest = git::bytes(
+                &root,
+                &["show", &format!("{tag}:{}/snek.toml", relative.display())],
+            )
+            .ok()
+            .and_then(|bytes| {
+                std::str::from_utf8(&bytes)
+                    .ok()?
+                    .parse::<toml::Table>()
+                    .ok()
+            })
+            .unwrap_or_default();
+            // The MIR is the same with other Rust in the place of a crate.
+            let moved = snek_semver::diff_stand_ins(&stand_ins(&old_manifest), &rattle.stand_ins);
+            report
+                .breaks
+                .extend(moved.breaks.into_iter().map(to_finding));
             if baseline_hash == hash {
                 continue;
             }
@@ -103,19 +121,7 @@ pub fn check(
             };
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let old_exports = git::bytes(
-                &root,
-                &["show", &format!("{tag}:{}/snek.toml", relative.display())],
-            )
-            .ok()
-            .and_then(|bytes| {
-                std::str::from_utf8(&bytes)
-                    .ok()?
-                    .parse::<toml::Table>()
-                    .ok()
-            })
-            .map(|table| exports(&table));
-            let old_exports = old_exports.unwrap_or_default();
+            let old_exports = exports(&old_manifest);
             let diff = snek_semver::diff_with_export_lists(
                 &baseline,
                 &current,
@@ -283,8 +289,11 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
             continue;
         }
         enclosing_package(&source)?;
-        let exports = rs.exports;
-        found.push(RattleCrate { source, exports });
+        found.push(RattleCrate {
+            source,
+            exports: rs.exports,
+            stand_ins: rs.stand_ins,
+        });
     }
     Ok(found)
 }
@@ -309,6 +318,15 @@ fn exports(table: &toml::Table) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The `[rs.stand-ins]` of a released manifest, which may have the key of before.
+fn stand_ins(table: &toml::Table) -> BTreeMap<String, String> {
+    let rs = table.get("rs");
+    let own = rs.and_then(|rs| rs.get("stand-ins").or_else(|| rs.get("stand_ins")));
+    let all = own.and_then(toml::Value::as_table).into_iter().flatten();
+    all.filter_map(|(name, it)| Some((name.clone(), it.as_str()?.to_owned())))
+        .collect()
 }
 
 fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {
@@ -578,6 +596,16 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stand_ins_of_a_release_have_either_key() {
+        for key in ["stand-ins", "stand_ins"] {
+            let table = format!("[rs]\nexports = []\n[rs.{key}]\ntls = \"ours::tls\"");
+            let found = stand_ins(&table.parse().expect("a manifest"));
+            assert_eq!(found.get("tls").map(String::as_str), Some("ours::tls"));
+        }
+        assert!(stand_ins(&toml::Table::new()).is_empty());
+    }
 
     #[test]
     fn committed_accepts_snek_hash_records() {

@@ -134,9 +134,13 @@ pub fn from_source(
             } else {
                 BTreeSet::new()
             };
-            (all.parts, panicking, all.async_functions)
+            let mut tasks = all.async_functions;
+            if caller == Caller::Python {
+                tasks.retain(|it| !all.refused_by_python.contains(it));
+            }
+            (all.parts, panicking, tasks)
         };
-        if caller == Caller::C {
+        if matches!(caller, Caller::C | Caller::Python) {
             crate::collect::asynchronous(&mut api, &sources, &tasks)?;
         }
         sources.parts = parts;

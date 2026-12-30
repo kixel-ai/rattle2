@@ -17,6 +17,7 @@ pub mod of_phase;
 pub mod of_ticket;
 pub mod of_vec_isize;
 pub mod of_vec_usize;
+pub mod tasks;
 pub mod types;
 
 fn main() {}

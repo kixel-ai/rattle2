@@ -1612,6 +1612,25 @@ fn each_contract_of_c_has_a_reason() {
     assert!(error.contains("nothing is called in C"), "{error}");
 }
 
+/// LLVM has no Rust to put in the place of a crate whose bodies are only for proofs.
+#[test]
+fn nothing_runs_a_model_only_crate() {
+    let mir = "fn c::f() -> u32 { let _0: u32 _0 = call d::g() return _0 } fn d::g() -> u32 { return 0:u32 }";
+    let program = rattle_ir::parse::parse(mir).expect("MIR");
+    let exports = ["c::f".to_owned()];
+    let with = |model_only: &[String]| {
+        let request = mir2llvm::Request {
+            exports: &exports,
+            model_only,
+            ..Default::default()
+        };
+        mir2llvm::translate(&program, &request, &Default::default()).map(|_| ())
+    };
+    assert_eq!(with(&["e".to_owned()]), Ok(()));
+    let error = with(&["d".to_owned()]).expect_err("a model");
+    assert!(error.contains("`d` is `model-only`"), "{error}");
+}
+
 /// `boundary` has two crates that modules of Rust stand in for, and closures of Rust's as parameters.
 #[test]
 fn rust_is_refused_by_name() {

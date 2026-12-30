@@ -6,9 +6,9 @@
 | [`sum`](../rattle/spike/src/main.rt) of `spike` returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
 | [`mirtext`](../rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](proving.md#the-package-of-a-crate), [`rattle-ir`](../rattle-ir) reads it, and [`mir2rs`](../mir2rs) translates it to Rust | **Tested.** [What we translate](testing.md#what-is-tested) gives the same answers as Rattle's interpreter on [these inputs](../rattle/spike/mir/cases.txt) |
 | The [safe functions](../mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](../generated/boundary/tests/safe.rs) [them](../generated/boundary/tests/owned.rs) [from](../generated/boundary/tests/crossing.rs) [Rust](../generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](../mir2rs/tests/refuse.rs) |
-| A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
+| A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs. The generated Rust is [`conditional`](#stand-ins) on it |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](../snek-ffi/python/test.py) calls `hash` from Python |
-| [`boundary`](../rattle/boundary), which only exists to test the translators, never panics and always ends, but for the functions that say otherwise by `#[partial]` or `total_if` | **Proven** by Rattle, about its MIR. What it gives is only tested |
+| [`boundary`](../rattle/boundary), which only exists to test the translators, never panics and always ends, but for the functions that say otherwise by `#[partial]` or `total_if` | **Proven** by Rattle, about its MIR. Its Rust is only tested, and `conditional` on [its stand-ins](../rattle/boundary/stand-ins.axioms). What it gives is only tested |
 <!-- /proven -->
 
 `tally` and [`boundary`](../rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
@@ -358,6 +358,20 @@ std::thread::scope(|scope| {
 | Forgetting a value is safe | Rattle's own `forget` is a safe function of any type, so its proofs allow that |
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
+| A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+
+A `Reader<'a>` that shares what it borrows can stand for one of a shorter borrow, as a `&'a [u8]` can:
+
+```rust
+fn left<'a>(readers: [&Reader<'a>; 2]) -> [&'a [u8]; 2] {
+    readers.map(Reader::rest)
+}
+left([&long.reader(), &short.reader()]); // both have the shorter lifetime here
+```
+
+- **Each lifetime has its own rule**, which `mir2rs` writes as a `PhantomData`: `&'a ()` for one that may get shorter, `fn(&'a ())` for one that may get longer, and `fn(&'a ()) -> &'a ()` for one that may do neither. Nothing in `snek.toml` changes it.
+- **Many can do neither**: one inside a `Cell` or behind a `&mut`, and each of a type that may hold a function pointer. A private `&'a T` counts as one, until [the compiler tells them apart](https://github.com/kixel-ai/rattle/issues/149). A private `&'a [T]` doesn't.
+- **What it borrows must still outlive it**, even if nothing uses it again, since its destructor may read that.
 
 ### Stand-ins
 
@@ -367,4 +381,17 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](../rat
 pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>
 ```
 
-A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tuples, `Vec`, `Option` and `Result` of what isn't a slice. It gives the same but a slice, as nothing says how long that lives. A pointer, a float or a type of a crate is refused by name. **The proof trusts the Rattle crate's contracts**, so what the Rust does is only tested.
+A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tuples, `Vec`, `Option` and `Result` of what isn't a slice. It gives the same but a slice, as nothing says how long that lives. A pointer, a float or a type of a crate is refused by name.
+
+**The MIR stays proven, and the Rust is `conditional`.** Rattle proves the crate against the Rattle crate in `deps`. The Rust runs a module that nothing proves in its place, so it is as good as that module: only tested, and `conditional (stand-ins.axioms)` in the comments of the generated Rust, in `snek prove` and in `snek status`.
+
+**`stand-ins.axioms` has what that module is trusted to keep**, beside the `snek.toml`, [as `boundary`'s does](../rattle/boundary/stand-ins.axioms). It has the declaration of each function that the exports reach in the replaced crate, with its `#[total]`, `requires` and `ensures`, and a `// Why:` for each that says why the Rust keeps it. `mir2rs`, `snek rs` and `snek prove` compare it with the package, and print the whole text where it differs. So a new contract, or another function that the exports reach, builds no Rust until someone has read it. That compares text, and checks nothing of the module.
+
+These are refused by name:
+
+- a stand-in for `core`, `alloc`, `std` or the crate itself
+- a value that isn't the path of a Rust module, such as `stand_ins::clock`
+- a stand-in that replaces no function
+- a function without a declaration in the package, such as a trait's method or what a macro makes
+
+**`model-only = true` in a crate's `snek.toml` says that its bodies are only for proofs**, as those of [`kuic_provider`](../rattle/kuic_provider/snek.toml), which give zeros and plaintext. `mir2rs` and `mir2llvm` refuse a program that reaches one of its functions, unless a stand-in replaces it. So a forgotten stand-in can't ship them. Rattle's own binaries and the interpreter still run them, for tests.

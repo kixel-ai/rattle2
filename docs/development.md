@@ -16,7 +16,7 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
 just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
-just docs                       # regenerate docs/catalog.md and root README index, check all links
+just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step
 just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). site.yml does this when site/ changes on `main`
 just toolchain                  # download pinned Rattle + stdlib and bootstrap the native runner on x86-64 Linux
@@ -45,12 +45,12 @@ nix develop --command cargo build -p snek --features tv
 nix develop .#tv --command target/debug/snek tv spike --target linux-x64,wasm32 --report report.tsv
 just snek-tv spike --target linux-arm64
 just tv --fast
-just tv --heavy
+just tv --check-coverage --all-targets
 ```
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** 53,446 functions on Linux x64 and 52,450 on wasm32 across 16 crates and four MIR fixtures. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** 122,841 items on Linux x64 across 46 crates and four MIR fixtures, and 79,342 on wasm32 across 32 of those crates and the same fixtures. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -93,6 +93,7 @@ just third-party-tests          # run the third-party programs' own test suites 
 just snek-ffi-c [NAME...]       # test C, C++, Go, and Swift bindings (`boundary`, `moq_wire`, `slab`, `go`, `swift`, ...)
 just snek-ffi-libraries [NAME]  # test multi-crate libraries (`moq`, `sessions`)
 just snek-ffi-python [NAME...]  # test generated CPython abi3/abi3t extensions
+just snek-ffi-python-tsan [NAME...] # race their asynchronous calls under ThreadSanitizer
 just snek-ffi-kotlin [NAME...]  # test direct JNI bindings on HotSpot
 just snek-ffi-kotlin-android    # run JNI tests on Android API 36 emulator with KVM
 just snek-ffi-javascript [PART] # test Node, Bun, and Deno bindings (`replay`, `misuse`, `kept`, `consumer`)

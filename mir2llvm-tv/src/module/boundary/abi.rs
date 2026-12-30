@@ -39,6 +39,19 @@ pub(super) struct Pass {
 }
 
 impl Pass {
+    /// Whether a byte of the value is in what this passes. No register has a struct's padding.
+    pub fn carries(&self, at: u64, target: Target) -> Step<bool> {
+        let Some(parts) = &self.parts else {
+            return Ok(true);
+        };
+        for part in parts {
+            if (part.at..part.at + llvm::stored_bytes(&part.ty, target)?).contains(&at) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn registers(&self) -> Vec<Part> {
         self.parts.clone().unwrap_or_else(|| {
             vec![Part {
@@ -151,15 +164,18 @@ impl Module<'_> {
         path: &str,
         generics: &[Id],
         signature: &interface::Signature,
+        // The leading parameters that aren't C's.
+        skipped: usize,
     ) -> Step<Contract> {
         let (params, result) = self.types_of(path, generics)?;
-        let mut written = signature
+        let written = signature
             .receiver
             .iter()
             .chain(signature.parameters.iter().map(|p| &p.ty));
         if written.clone().count() != params.len() {
             return failed("C interface parameter count differs from MIR");
         }
+        let mut written = written.skip(skipped);
         let mut free = [6usize, 8];
         let result = self.c_arg(result, &signature.result, true, &mut free)?;
         if result.outer.parts.is_none() {
@@ -167,6 +183,7 @@ impl Module<'_> {
         }
         let params = params
             .into_iter()
+            .skip(skipped)
             .map(|id| {
                 self.c_arg(
                     id,

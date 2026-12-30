@@ -482,6 +482,12 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
             false => FLAGS,
         };
     }
+    if own.imports("mir2llvm_py_process") {
+        own.out += match target.is_windows() {
+            true => PROCESS_WINDOWS,
+            false => PROCESS,
+        };
+    }
     let slice = Slice::new(target)?;
     if own.imports("mir2llvm_py_text") {
         own.out += &slice.fill(TEXT);
@@ -943,6 +949,20 @@ define i64 @mir2llvm_py_type_flags(ptr %class) alwaysinline {
 }
 ";
 
+/// The number of this process, which a fork changes. It is the C library's, as Python has it only as a method of `os`.
+const PROCESS: &str = "\
+define i32 @mir2llvm_py_process() {
+  %pid = call i32 @getpid()
+  ret i32 %pid
+}
+";
+/// No process forks there.
+const PROCESS_WINDOWS: &str = "\
+define i32 @mir2llvm_py_process() alwaysinline {
+  ret i32 1
+}
+";
+
 /// How a function here gives an address, `%start`, and a length, `%n`: as C gives a struct of both, which is how `crossing.rs` calls it.
 struct Slice {
     result: String,
@@ -1085,6 +1105,8 @@ const HOST: &[(&str, &str, &str)] = &[
     ("PyUnicode_AsUTF8AndSize", "ptr", "ptr, ptr"),
     ("Py_DecRef", "void", "ptr"),
     ("Py_TYPE", "ptr", "ptr"),
+    // Of the C library, which each process with a CPython has.
+    ("getpid", "i32", ""),
 ];
 
 /// Adds the text to the module, which may have declared what that defines, or what it only calls. The functions of CPython's in it go to

@@ -6,8 +6,12 @@ use mir2llvm::Target;
 use rattle_ir::pkg::Package;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
+
+pub mod complete;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -121,11 +125,16 @@ fn entries(file: &Path, targets: &[Target]) -> Result<Vec<Entry>> {
 }
 
 fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
-    let all: toml::Table = text.parse().map_err(|it| format!("{it}"))?;
+    let mut all: toml::Table = text.parse().map_err(|it| format!("{it}"))?;
     let mut entries = Vec::new();
     let gate = targets == TARGETS.as_slice();
     let sweep = targets.is_empty();
     let repository = gate || sweep;
+    for key in complete::KEYS {
+        if all.remove(key).is_some() && !repository {
+            return Err(format!("only snek's own gate reads {key}"));
+        }
+    }
     for (path, own) in all {
         let toml::Value::Table(mut own) = own else {
             return Err(format!("{path} is no table"));
@@ -411,19 +420,35 @@ impl Run<'_> {
             };
             subject.walk(entry.build)
         };
-        let mut reports = Vec::new();
-        for chunk in entries.chunks(self.walk_jobs.max(1)) {
-            std::thread::scope(|scope| {
-                let threads: Vec<_> = chunk.iter().map(|it| scope.spawn(|| walk(it))).collect();
-                for (entry, thread) in chunk.iter().zip(threads) {
-                    let result = thread
-                        .join()
-                        .unwrap_or_else(|_| Err("a check panicked".into()));
-                    reports.push(result.map_err(|why| format!("{}: {why}", entry.name()))?);
-                }
-                Ok::<_, String>(())
-            })?;
-        }
+        // Each thread takes the next one, so that a large crate only keeps its own thread.
+        let next = AtomicUsize::new(0);
+        let has_failed = AtomicBool::new(false);
+        let walks = || {
+            let mut own = Vec::new();
+            while !has_failed.load(Ordering::Relaxed) {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(entry) = entries.get(index) else {
+                    break;
+                };
+                let result = catch_unwind(AssertUnwindSafe(|| walk(entry)))
+                    .unwrap_or_else(|_| Err("the check panicked".into()))
+                    .map_err(|why| format!("{}: {why}", entry.name()));
+                has_failed.fetch_or(result.is_err(), Ordering::Relaxed);
+                own.push((index, result));
+            }
+            own
+        };
+        let mut walked = std::thread::scope(|scope| {
+            let jobs = self.walk_jobs.clamp(1, entries.len());
+            let threads: Vec<_> = (0..jobs).map(|_| scope.spawn(walks)).collect();
+            let mut all = Vec::new();
+            for it in threads {
+                all.extend(it.join().map_err(|_| "a check panicked".to_owned())?);
+            }
+            Ok::<_, String>(all)
+        })?;
+        walked.sort_by_key(|it| it.0);
+        let reports: Vec<_> = walked.into_iter().map(|it| it.1).collect::<Result<_>>()?;
         let walked = start.elapsed();
         let (verdicts, work) = verdict::settle(&reports, self.seconds, self.solver_jobs)?;
         let solved = start.elapsed() - walked;

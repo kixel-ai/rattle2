@@ -189,6 +189,10 @@ pub struct Entry {
     /// Crates used only when this crate is the root program. They are not part of its library.
     #[serde(default, rename = "program-deps")]
     pub program_deps: Vec<String>,
+    /// Whether its bodies only show a proof that its contracts can be kept, as those of a cipher that gives zeros. No translation
+    /// of another crate may run one, so each has to have a stand-in, and it has no translation of its own.
+    #[serde(default)]
+    pub model_only: bool,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
@@ -302,7 +306,8 @@ pub struct Rs {
     /// The functions whose MIR is there only to read.
     #[serde(default)]
     pub shown: Vec<String>,
-    /// The Rust module that takes the place of a crate that only the proof needs.
+    /// The Rust module that takes the place of a crate that only the proof needs. The file `stand-ins.axioms` beside this has the
+    /// contracts that it keeps, and why.
     #[serde(default)]
     pub stand_ins: BTreeMap<String, String>,
     /// Where Rust chooses the AVX2 and FMA copy at run time.
@@ -646,6 +651,7 @@ pub fn repository(text: &str) -> Result<Option<Root>, toml::de::Error> {
             key.as_str(),
             "deps"
                 | "program-deps"
+                | "model-only"
                 | "rs"
                 | "c"
                 | "js"

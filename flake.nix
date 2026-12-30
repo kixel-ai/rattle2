@@ -60,6 +60,8 @@
           }
           # Named here so that Nix reads the file only to build one of them, and no shell depends on it.
           // lib.optionalAttrs isLinux {
+            # Which only `just snek-ffi-python-tsan` runs.
+            python-tsan = import ./nix/python-tsan.nix { inherit pkgs; };
             inherit (import ./nix/rattle-root.nix { inherit pkgs; }) rattle-root rattle-bootstrap-root;
           };
         }

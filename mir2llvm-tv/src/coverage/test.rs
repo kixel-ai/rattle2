@@ -55,3 +55,12 @@ fn keys_that_a_run_would_ignore_are_refused() {
         assert!(count("[fixture.wasm32]\nweb = true\n", targets).is_ok());
     }
 }
+
+#[test]
+fn only_the_repository_gate_has_exemptions() {
+    let snek = [Target::LinuxX64, Target::Wasm32];
+    for key in ["shadow-exempt = [\"a\"]", "[excluded]\na = \"b\""] {
+        assert_eq!(parse(key, &TARGETS).map(|it| it.len()), Ok(0));
+        assert!(parse(key, &snek).is_err_and(|it| it.contains("own gate")));
+    }
+}

@@ -8,6 +8,9 @@ Non-goals: fuzzing unproved third-party C/Rust foreign drivers (`m18`), proving 
 
 ## Plan
 
+Decided 2026-12-30 (maintainer, `/quest-plan` 24h PR audit):
+- ✅ Defer this Tier-3 7-language FFI API fuzzer behind a real shipping `moq-ffi` consumer (`## Waiting` on `moq-dev/moq#13782` active `snek ffi` integration) rather than spending `[M]` effort fuzzing 7 native FFI languages while zero downstream repos consume `snek ffi` (open 0-line draft PR `#753` can be parked until this wait clears) (rejected: running Tier-3 7-language FFI fuzzing immediately ahead of real consumers and downstream `mir2rs`/`snek js` blockers).
+
 Decided 2026-12-29 (maintainer, `/quest-plan` vision/agents audit):
 - ✅ Build a dedicated Tier-3 `snek ffi` random-API differential fuzzer covering all 7 native languages + web under ASan/UBSan with automatic shrinking, complementing `mir2llvm-fuzz` Tier 1/2 which only fuzz internal MIR/Rattle bodies without exercising `snek-ffi` codegen, `crossing.rs`/`entering.rs`, `ffi_runtime` handle/borrow lifecycles, or language-specific adapters (rejected: relying solely on hand-written `boundary`/`slab`/`kept`/`lent` fixtures).
 
@@ -33,6 +36,10 @@ Implementation steps:
 4. **Verification (proven vs validated vs tested):**
    - **Proven:** Rattle's 64-bit MIR proofs are unchanged; generated fuzz crates compile without proofs.
    - **SMT-validated / Tested only:** `mir2llvm-tv` validates generated C/web crossing IR before `opt` where covered; differential execution across language runtimes under ASan/UBSan is **tested only**. Include negative-control unit tests injecting a deliberate marshal bug in one language backend and confirming the fuzzer catches and shrinks it. Run `just ci`.
+
+## Waiting
+
+- moq-dev/moq: a real shipping `snek ffi` consumer (`rs/moq-ffi` cutting over from UniFFI per [`moq-dev/moq#13782`](https://github.com/moq-dev/moq/issues/13782)) enters active integration or lands on `moq-dev/moq` `main`. Check `gh issue view 13782 --repo moq-dev/moq --json state` and search `moq-dev/moq` `main` / open PRs for active `snek ffi` consumer bindings.
 
 ## Related
 

@@ -127,6 +127,7 @@ pub fn lowered<'t>(
         extern_policy: request
             .binding
             .map_or(mono::ExternPolicy::Refuse, mono::ExternPolicy::Checked),
+        model_only: request.model_only,
     };
     mono::lower(types, exports, &own).finalize()
 }
@@ -473,6 +474,7 @@ impl<'t> Emitter<'t> {
             FuncKind::Declared => {
                 return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into());
             }
+            FuncKind::ModelOnly(of) => return Err(mono::model_only(of)),
             FuncKind::Refused(why) => return Err(why.clone()),
             FuncKind::StandIn(it) => {
                 return Err(format!(

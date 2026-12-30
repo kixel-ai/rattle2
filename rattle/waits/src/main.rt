@@ -8,7 +8,7 @@ pub mod gate;
 pub mod lists;
 
 use gate::{Count, Gate, Phase, live, ticket};
-use lists::{below, exporter, is_level};
+use lists::{below, chosen, dropped, exporter, is_level, spun};
 
 #[partial]
 fn main() -> u8 {
@@ -25,6 +25,10 @@ fn main() -> u8 {
     let (mut one, other) = (exporter(&numbers, 1), exporter(&numbers, 2));
     if !is_level(&one, &other) || one.next() != Some(7) || one.left(&gate) != 1 || is_level(&one, &other) || own.len() != 2 {
         return 2;
+    }
+    dropped(count);
+    if spun(3) != 3 || !matches!(chosen(None, Vec::new(), true), Err(Phase::Closed)) {
+        return 3;
     }
     if visits == 1 && guest.leave() == 1 && counted == 0 && live() == 0 && ticket(7).number() == 7 { 0 } else { 1 }
 }

@@ -521,7 +521,16 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
     assert_eq!(run_snek, ["crates"]);
     // These build or translate all programs.
     read_all_mir.sort_unstable();
-    assert_eq!(read_all_mir, ["clippy", "crates", "emit"]);
+    assert_eq!(
+        read_all_mir,
+        [
+            "clippy",
+            "crates",
+            "emit",
+            "mir2llvm-tv",
+            "mir2llvm-tv-heavy"
+        ]
+    );
     // So do these, or they run `snek`, which reads the manifest of every crate, or look for each crate that has a lock.
     read_all_manifests.sort_unstable();
     let expected = [
@@ -531,6 +540,8 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         "ffi",
         "ffi-release-consume",
         "ffi-release-reproduce",
+        "mir2llvm-tv",
+        "mir2llvm-tv-heavy",
         "plans-standing",
         "snek-ffi",
         "snek-ffi-c",

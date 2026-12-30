@@ -16,6 +16,9 @@ type Result<T> = std::result::Result<T, String>;
 /// The manifest of a library of several crates, in a folder of its own.
 pub const MANIFEST: &str = "library.toml";
 
+/// The crates that come with Rattle, whose proofs are its own.
+pub const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
+
 /// What the crate that a library is has of its own, beside its modules.
 const TAKEN: [&str; 4] = ["api", "mir", "rt", "simd"];
 
@@ -55,6 +58,8 @@ pub struct Library {
     modules: LibraryModules,
     /// The Rust module that takes the place of a Rattle crate.
     stand_ins: BTreeMap<String, String>,
+    /// The crates whose bodies are only for proofs.
+    model_only: Vec<String>,
 }
 
 /// A lone crate exports at the root. Every module of a multi-crate library has a name.
@@ -147,15 +152,25 @@ impl Library {
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
     pub fn read(folder: &Path) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::several(folder, &|folder| Self::of_crate(proof::load(folder)?, None)),
+            true => Library::several(folder, &|folder| Ok(proof::load(folder)?.into_package())),
             false => Library::of_crate(proof::load(folder)?, None),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
 
+    /// The library of a crate, or of only these of its functions. It is refused if `stand-ins.axioms` doesn't have the contract of
+    /// each function that Rust stands in for.
     pub fn of_crate(package: VerifiedPackage, exports: Option<&[String]>) -> Result<Self> {
         let folder = package.folder().to_owned();
-        Self::one(&folder, package.into_package(), exports)
+        let model_only = config::model_only(&folder)?;
+        Self::one(&folder, package.into_package(), exports, model_only)
+    }
+
+    /// Checks what the translation of a crate that was just proven takes as given, before its folder has the hash of the package.
+    /// `model_only` has the crates that are, of other repositories too, which nothing in this one's folders says.
+    pub fn check(folder: &Path, package: Package, model_only: Vec<String>) -> Result<()> {
+        let library = Self::one(folder, package, None, model_only)?;
+        library.lower(&[])?.refuse_models()
     }
 
     pub fn for_testing(
@@ -163,10 +178,20 @@ impl Library {
         package: UnverifiedPackage,
         exports: Option<&[String]>,
     ) -> Result<Self> {
-        Self::one(folder, package.into_package(), exports)
+        Self::one(
+            folder,
+            package.into_package(),
+            exports,
+            config::model_only(folder)?,
+        )
     }
 
-    fn one(folder: &Path, package: Package, exports: Option<&[String]>) -> Result<Self> {
+    fn one(
+        folder: &Path,
+        package: Package,
+        exports: Option<&[String]>,
+        model_only: Vec<String>,
+    ) -> Result<Self> {
         let own = config::of(folder)?.ok_or("its snek.toml has no [rs]")?;
         let exports = exports.unwrap_or(&own.exports);
         let first = exports.first().ok_or("the config has no exports")?;
@@ -185,7 +210,8 @@ impl Library {
                 "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
             ));
         }
-        Ok(Library {
+        crate::stand_ins::check(name, &own.stand_ins)?;
+        let mut library = Library {
             name: name.to_string(),
             program,
             interface,
@@ -195,28 +221,43 @@ impl Library {
                 .collect(),
             modules: LibraryModules::Root(Module {
                 of: name.to_string(),
-                exports: exports.to_vec(),
+                exports: own.exports.clone(),
                 avx2: own.avx2,
                 avx2_roots: own.avx2_roots,
             }),
             stand_ins: own.stand_ins,
-        })
+            model_only,
+        };
+        // The file is of all that the crate exports, whichever of it this library has.
+        library.check_stand_ins(folder)?;
+        if let LibraryModules::Root(root) = &mut library.modules {
+            root.exports = exports.to_vec();
+        }
+        Ok(library)
+    }
+
+    fn check_stand_ins(&self, folder: &Path) -> Result<()> {
+        if self.stand_ins.is_empty() {
+            return crate::stand_ins::check_none(folder);
+        }
+        let expected =
+            crate::stand_ins::axioms(&self.lower(&[])?, &self.interface, &self.stand_ins)?;
+        crate::stand_ins::check_axioms(folder, &expected)
     }
 
     pub fn several_for_testing(
         folder: &Path,
         package: &dyn Fn(&Path) -> Result<UnverifiedPackage>,
     ) -> Result<Self> {
-        Self::several(folder, &|path| {
-            Self::for_testing(path, package(path)?, None)
-        })
+        Self::several(folder, &|path| Ok(package(path)?.into_package()))
     }
 
-    fn several(folder: &Path, read_crate: &dyn Fn(&Path) -> Result<Self>) -> Result<Self> {
+    fn several(folder: &Path, read_package: &dyn Fn(&Path) -> Result<Package>) -> Result<Self> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
         let rattle = config::rattle(&here)?;
+        let model_only = config::model_only_in(config::root(&here)?)?;
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
         let mut crate_folders = BTreeMap::new();
@@ -226,7 +267,9 @@ impl Library {
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one = read_crate(&folder).map_err(failed)?;
+                let one = read_package(&folder)
+                    .and_then(|it| Self::one(&folder, it, None, model_only.clone()))
+                    .map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
@@ -299,6 +342,7 @@ impl Library {
         let request = mono::Request {
             entries: &entries,
             hooks,
+            model_only: &self.model_only,
             ..mono::Request::default()
         };
         Ok(mono::lower(types, exports, &request))
@@ -497,6 +541,47 @@ pub mod config {
             folders.extend(subfolders(&folder)?);
             found.push(folder);
         }
+        Ok(found)
+    }
+
+    /// The crates of the repository around a proven crate's folder whose `snek.toml` says that they are `model-only`. `snek prove`
+    /// knows those of other repositories too, and keeps no MIR that reaches one.
+    pub fn model_only(folder: &Path) -> Result<Vec<String>> {
+        let here = std::path::absolute(folder).map_err(|error| error.to_string())?;
+        for root in here.ancestors() {
+            let config = root.join("snek.toml");
+            if !config.is_file() {
+                continue;
+            }
+            let own = snek_manifest::repository(&read(&config)?)
+                .map_err(|error| format!("{}: {error}", config.display()))?;
+            // A crate without any key looks like a root that says nothing.
+            if own.is_some_and(|it| it.repository.is_some() || it.release.is_some()) {
+                return model_only_in(root);
+            }
+        }
+        // Outside of a repository there is no other crate that could say so, and nothing that `snek` proved.
+        Ok(Vec::new())
+    }
+
+    /// The same for the repository with this root.
+    pub fn model_only_in(root: &Path) -> Result<Vec<String>> {
+        let config = root.join("snek.toml");
+        let own: Root = toml::from_str(&read(&config)?)
+            .map_err(|error| format!("{}: {error}", config.display()))?;
+        let rattle = root.join(&own.crates_dir);
+        let mut found = Vec::new();
+        for folder in crates(&rattle)? {
+            let is_skipped = |it: &String| folder.starts_with(rattle.join(it));
+            if own.skipped.iter().any(is_skipped) {
+                continue;
+            }
+            if parse_config(&folder.join("snek.toml"))?.model_only {
+                let name = folder.file_name().and_then(|it| it.to_str());
+                found.push(name.ok_or("a crate's folder isn't UTF-8")?.to_owned());
+            }
+        }
+        found.sort();
         Ok(found)
     }
 

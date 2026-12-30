@@ -14,6 +14,8 @@ pub struct Source {
     pub(super) package: Package,
     /// The paths of the functions that JavaScript calls.
     pub(super) exports: Vec<String>,
+    /// The crates whose bodies are only for proofs, any use of which is refused.
+    pub(super) model_only: Vec<String>,
 }
 
 impl Source {
@@ -34,17 +36,23 @@ impl Source {
                 return Err(format!("{path} isn't what the proof of its MIR read"));
             }
         }
-        Source::new(proof::package(&folder)?, exports)
+        let model_only = rattle_lower::library::config::model_only(&folder)?;
+        Source::new(proof::package(&folder)?, exports, model_only)
     }
 
     /// The compiler records width-sensitive constructs before constant folding erases them.
-    pub fn new(package: Package, exports: Vec<String>) -> Result<Source> {
+    /// `model_only` has the crates whose `snek.toml` says that.
+    pub fn new(package: Package, exports: Vec<String>, model_only: Vec<String>) -> Result<Source> {
         if let Some(flag) = package.interface.needs_64bit.first() {
             return Err(format!(
                 "no translation on wasm32 for 64-bit layout-sensitive code `{flag}`"
             ));
         }
-        Ok(Source { package, exports })
+        Ok(Source {
+            package,
+            exports,
+            model_only,
+        })
     }
 
     /// One of several, whose types and functions are then the same ones.
@@ -63,6 +71,7 @@ impl Source {
             first.package.program.join(it.package.program)?;
             first.package.interface.join(it.package.interface)?;
             first.exports.extend(it.exports);
+            first.model_only.extend(it.model_only);
         }
         first.exports.sort();
         first.exports.dedup();

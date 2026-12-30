@@ -914,6 +914,32 @@ impl<'a> Comparator<'a> {
     }
 }
 
+/// Compare the Rust modules that take the place of the crates a proof used, by crate, as `[rs.stand-ins]` has them.
+///
+/// No signature shows such a change, and no proof covers what the new Rust does, so someone has to review each. All count as breaking.
+pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Report {
+    let mut report = Report::default();
+    let names: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+    for name in names {
+        let reason = match (old.get(name), new.get(name)) {
+            (Some(old), Some(new)) if old == new => continue,
+            (Some(old), Some(new)) => {
+                format!("`{new}` stands in for it instead of `{old}`, which needs a review")
+            }
+            (None, Some(new)) => format!(
+                "`{new}` stands in for it now, so its Rust is only conditional, which needs a review"
+            ),
+            (Some(old), None) => {
+                format!("`{old}` no longer stands in for it, which needs a review")
+            }
+            (None, None) => continue,
+        };
+        let path = format!("stand-in {name}");
+        report.breaks.push(Finding::new(path, reason));
+    }
+    report.finish()
+}
+
 /// Compare snapshots while also comparing the old and new manifest export lists.
 pub fn diff_with_export_lists(
     old: &Package,
@@ -1675,6 +1701,37 @@ mod tests {
         old.interface.functions.insert("f".into(), old_function);
         new.interface.functions.insert("f".into(), new_function);
         assert_eq!(level(old, new), Level::Additive);
+    }
+
+    #[test]
+    fn each_change_of_a_stand_in_is_breaking() {
+        let map = |all: &[(&str, &str)]| {
+            all.iter()
+                .map(|it| (it.0.to_owned(), it.1.to_owned()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let old = map(&[("clock", "ours::clock"), ("tls", "ours::tls")]);
+        assert_eq!(diff_stand_ins(&old, &old).level, Level::None);
+        for (new, why) in [
+            (map(&[("clock", "ours::clock")]), "no longer stands in"),
+            (
+                map(&[("clock", "ours::clock"), ("tls", "other::tls")]),
+                "instead of `ours::tls`",
+            ),
+            (
+                map(&[
+                    ("clock", "ours::clock"),
+                    ("tls", "ours::tls"),
+                    ("aead", "ours::aead"),
+                ]),
+                "only conditional",
+            ),
+        ] {
+            let report = diff_stand_ins(&old, &new);
+            assert_eq!(report.level, Level::Breaking);
+            assert_eq!(report.breaks.len(), 1);
+            assert!(report.breaks[0].reason.contains(why), "{report:?}");
+        }
     }
 
     #[test]

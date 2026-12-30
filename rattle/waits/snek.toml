@@ -19,8 +19,18 @@ exports = [
   "waits::gate::impl-Phase::or",
   "waits::gate::impl-Ticket::number",
   "waits::lists::below",
+  "waits::lists::chosen",
+  "waits::lists::dropped",
   "waits::lists::exporter",
   "waits::lists::is_level",
+  "waits::lists::spun",
   "waits::lists::impl-Exporter-a::left",
   "waits::lists::impl-Exporter-a::next",
+]
+
+[ffi]
+async-functions = [
+  "waits::lists::chosen",
+  "waits::lists::dropped",
+  "waits::lists::spun",
 ]

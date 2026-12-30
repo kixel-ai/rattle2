@@ -319,7 +319,7 @@ fn what_ran_has_to_come_from_a_verdict() {
             interpreted: Vec::new(),
             calls: None,
         },
-        cases: BTreeMap::new(),
+        cases: Some(BTreeMap::new()),
     };
     let (mut plan, mut asks) = (Plan::new(), Asks::default());
     let (logic, tools) = (&world.host.logic, &world.host.tools);

@@ -20,6 +20,11 @@ snek-ffi-libraries *names:
 snek-ffi-python *names:
     quest gate snek-ffi/python/test.sh {{ names }}
 
+# Race the asynchronous calls of the Python that `snek ffi` writes with their cancellation, shutdown and forks under ThreadSanitizer, or only run these tests.
+[group('ffi')]
+snek-ffi-python-tsan *names:
+    quest gate snek-ffi/python/tsan.sh {{ names }}
+
 # Replay generated JNI bindings on HotSpot, including the Java caller, close races and coroutines.
 [group('ffi')]
 snek-ffi-kotlin *names:

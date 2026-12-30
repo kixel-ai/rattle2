@@ -1,5 +1,7 @@
 """Tests catalog.py on a small checkout, each with one mistake in it."""
 
+import hashlib
+import json
 import subprocess
 import tempfile
 import unittest
@@ -25,7 +27,7 @@ FILES = {
 
 
 class Catalog(unittest.TestCase):
-    def run_on(self, changes, check=False, untracked={}):
+    def run_on(self, changes, check=False, untracked={}, status=None):
         """What is wrong once these files are changed, or gone if None, and the README.md that it leaves."""
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(["git", "init", "-q", folder], check=True)
@@ -37,14 +39,16 @@ class Catalog(unittest.TestCase):
             subprocess.run(["git", "-C", folder, "add", "-A"], check=True)
             for path, text in untracked.items():
                 Path(folder, path).write_text(text)
+            if status is not None:
+                Path(folder, "status.json").write_text(status if isinstance(status, str) else json.dumps(status))
             said = StringIO()
             with redirect_stderr(said):
-                code = catalog.main(folder, check)
+                code = catalog.main(folder, check, None if status is None else Path(folder, "status.json"))
             self.assertEqual(code, 1 if said.getvalue() else 0)
             return said.getvalue(), Path(folder, "README.md").read_text(), Path(folder, "docs/catalog.md").read_text()
 
-    def refuses(self, changes, *words, check=False):
-        said, readme, _ = self.run_on(changes, check)
+    def refuses(self, changes, *words, check=False, status=None):
+        said, readme, _ = self.run_on(changes, check, status=status)
         self.assertEqual(len(said.splitlines()), 1, said)
         for word in words:
             self.assertIn(word, said)
@@ -250,6 +254,148 @@ class Catalog(unittest.TestCase):
             {"rattle/a/snek.toml": 'deps = ["missing/nested"]\n'},
             "unknown dependency `missing/nested`",
         )
+
+    def test_validated_rows_name_what_is_covered(self):
+        def tool(row, coverage='["rattle/a"]\n["it.mir"]\n'):
+            table = "\n| It | How |\n|---|---|\n" + row + "\n"
+            return {"docs/tool.md": FILES["docs/tool.md"] + table, "it.mir": "", "other.mir": "", catalog.COVERAGE: coverage}
+
+        for row in (
+            "| `a` is the same | **Validated** by a solver |",
+            "| It is the same | **SMT-validated** from [MIR](../it.mir) |",
+            "| `a` is the same | **Validated**, and what `low` gives is only **tested** |",
+            "| `low` is the same | **Tested** |",
+        ):
+            self.assertEqual(self.run_on(tool(row))[0], "", row)
+        self.refuses(tool("| `low` is the same | **Validated** |"), "docs/tool.md:11", "rattle/deep/low", "doesn't have")
+        self.refuses(tool("| It is the same | **Validated** for `low` |"), "rattle/deep/low")
+        self.refuses(tool("| It is the same | **SMT-validated** from [MIR](../other.mir) |"), "other.mir", "doesn't have")
+        self.refuses(tool("| `a` is the same | **Validated** |", coverage=""), "rattle/a,")
+        # The lists of what isn't validated cover nothing.
+        for unvalidated in ('shadow-exempt = ["rattle/deep/low"]\n["rattle/a"]\n', '["rattle/a"]\n[excluded]\n"rattle/deep/low" = "no rule"\n'):
+            self.assertEqual(self.run_on(tool("| `a` is the same | **Validated** |", unvalidated))[0], "")
+            self.refuses(tool("| `low` is the same | **Validated** |", unvalidated), "rattle/deep/low", "doesn't have")
+        # One in a crate's own page that names none is about that crate.
+        own = self.page(ROW + "\n| It is the same | **Validated** |")
+        self.assertEqual(self.run_on(own | {catalog.COVERAGE: '["rattle/a"]\n'})[0], "")
+        self.refuses(own | {catalog.COVERAGE: '["rattle/deep/low"]\n'}, "rattle/a/README.md:7", "rattle/a,")
+
+    def test_stale_counts(self):
+        coverage = (
+            'shadow-exempt = ["rattle/f", "rattle/g", "rattle/h"]\n[excluded]\n"rattle/d" = "no rule"\n"rattle/e" = "no rule"\n'
+            '["it.mir"]\n["rattle/c"]\nc = true\n["rattle/a"]\nunreached = ["x", "y"]\nuntranslated = ["z"]\n'
+            '["rattle/a".wasm32]\nunreached = ["x"]\nuntranslated = ["a::one"]\n["rattle/deep/low"]\n'
+            '["rattle/deep/low".wasm32]\nuntranslated = ["low::one", "low::two"]\n'
+        )
+        llvm = (
+            "# LLVM\n\n**Three crates and one [MIR files](/docs) pass on every native target, and 1 of those crates and the files on wasm32.** "
+            "`low` isn't there. The other 1 crates are C, CPython and Node-API bindings.\n\n"
+            "| `linux-x64` including C bindings, and the same elsewhere | 1,234 | 2 | 1 |\n| `wasm32` including web wrappers | 1,234 | 1 | 3 |\n\n"
+            "Each is in exactly one place. Of 8 crates:\n\n| Covered | 3 | a |\n| `excluded` | 2 | b |\n| `shadow-exempt` | 3 | c |\n\n"
+            "**`just ci` validates 1 crates and one files for wasm32**\n"
+        )
+        development = "# Development\n\nIt validates 9 items across 3 crates and one MIR fixtures, and 8 on wasm32 across 1 of those crates.\n"
+        page = llvm + development
+
+        def given(old="", new=""):
+            self.assertIn(old, page)
+            return {
+                catalog.COVERAGE: coverage,
+                "docs/mir2llvm.md": llvm.replace(old, new),
+                "docs/development.md": development.replace(old, new),
+                "rattle/a/snek.toml": '[rs]\nexports = ["a::one", "a::two"]\n',
+                "rattle/deep/low/snek.toml": '[rs]\nexports = ["low::one", "low::two"]\n',
+            }
+
+        self.assertEqual(self.run_on(given())[0], "")
+        self.refuses(given("Three crates", "Two crates"), "docs/mir2llvm.md:3", "Two, one, 1, 1", "3, 1, 1, 1")
+        self.refuses(given("Three crates", "Many crates"), "docs/mir2llvm.md:3", "Many")
+        self.refuses(given("and 1 of those crates and", "and 2 of those crates and"), "docs/mir2llvm.md:3", "Three, one, 2, 1")
+        self.refuses(given("The other 1", "The other 2"), "docs/mir2llvm.md:3", "Three, one, 1, 2")
+        self.refuses(given("| 2 | 1 |", "| 2 | 2 |"), "docs/mir2llvm.md:5", "native_exceptions")
+        self.refuses(given("| 1 | 3 |", "| 0 | 3 |"), "docs/mir2llvm.md:6", "wasm32_exceptions")
+        self.refuses(given("Of 8 crates", "Of 7 crates"), "docs/mir2llvm.md:8", "placed")
+        self.refuses(given("| Covered | 3 |", "| Covered | 4 |"), "docs/mir2llvm.md:10", "covered_crates")
+        self.refuses(given("| `excluded` | 2 |", "| `excluded` | 3 |"), "docs/mir2llvm.md:11", "excluded_crates")
+        self.refuses(given("| `shadow-exempt` | 3 |", "| `shadow-exempt` | 2 |"), "docs/mir2llvm.md:12", "shadow_crates")
+        self.refuses(given("validates 1 crates", "validates 2 crates"), "docs/mir2llvm.md:14", "covered_wasm32")
+        self.refuses(given("across 1 of", "across 2 of"), "docs/development.md:3", "validated")
+        self.refuses(given("Three crates", "Three things"), "doesn't state its covered counts")
+
+    def test_numbers(self):
+        self.assertEqual([catalog.number(it) for it in ("0", "56,586", "Sixteen", "twenty", "5,65", "some")], [0, 56586, 16, 20, None, None])
+
+    def test_stand_ins(self):
+        toml = {"rattle/a/snek.toml": '[rs.stand-ins]\nlow = "stand_ins::low"\n'}
+        listed = {"rattle/a/stand-ins.axioms": "axiom low::now, of the symbol `now`\n    // Why: it is.\n"}
+        linked = self.page("| `a` and `low` end | **Proven**, and its Rust if [these](stand-ins.axioms) hold |")
+        # Without the file, this can't say what the Rust rests on.
+        self.refuses(toml, "rattle/a: has `[rs.stand-ins]` and no stand-ins.axioms")
+        self.assertEqual(self.run_on(toml | listed | linked)[0], "")
+        self.refuses(toml | listed, "rattle/a/README.md:6", "its Rust only holds with rattle/a/stand-ins.axioms")
+        self.refuses(listed | linked, "rattle/a/stand-ins.axioms: is stale")
+        self.refuses(toml | linked | {"rattle/a/stand-ins.axioms": "axiom other::now, of the symbol `now`\n"}, "is stale", "other", "low")
+        # They are no proof's: a crate above has none of them, and `a` still has to have the axioms of its foreign code.
+        above = {"rattle/b/snek.toml": 'deps = ["a"]\n', "rattle/b/README.md": "# B\n\n" + TABLE.format("", "| It ends | **Proven** |")}
+        self.assertEqual(self.run_on(toml | listed | linked | above)[0], "")
+        self.refuses({"rattle/a/snek.toml": toml["rattle/a/snek.toml"] + "[foreign]\n"} | listed | linked, "[foreign]", "no `.axioms`")
+        # Nor do they make its MIR `conditional`.
+        self.assertEqual(self.run_on(toml | listed | linked, status=self.standings())[0], "")
+
+    def test_skipped_and_model_only_crates(self):
+        self.refuses({"snek.toml": 'skipped = ["deep"]\n'}, "`low`", "skipped")
+        self.assertEqual(self.run_on({"snek.toml": 'skipped = ["dee"]\n'})[0], "")
+        model = {"rattle/deep/low/snek.toml": "model-only = true\n"}
+        self.refuses(model, "`low`", "model-only")
+        self.assertEqual(self.run_on(model | self.page(ROW.replace("**Proven**", "**Proven** of a `model-only` crate")))[0], "")
+
+    def standings(self, **changed):
+        """What `snek status --json` writes of the two crates, with these keys of `a`."""
+        a = {"crate": "rattle/a", "target": "mir", "status": "proven"} | changed
+        return [a, {"crate": "rattle/a", "target": "trial", "status": "trial"}, {"crate": "rattle/deep/low", "target": "mir", "status": "proven"}]
+
+    def test_status_of_what_is_proven(self):
+        self.assertEqual(self.run_on({}, status=self.standings())[0], "")
+        for status in ("stale", "unproved", "unknown", "trial", "failed", "tested", "answered", "wrong"):
+            self.refuses({}, "rattle/a/README.md:6", "`a`", f"is `{status}`", status=self.standings(status=status))
+        self.refuses({}, "`a`", "is `missing`", status=self.standings(target="linux"))
+        self.refuses({}, "`low`", "is `missing`", status=self.standings()[:2])
+        self.refuses({}, "there twice", status=self.standings() + self.standings()[:1])
+        for text in ("", "{}x", '{"ok": false}', "[1]", '[{"crate": "rattle/a"}]'):
+            self.refuses({}, "isn't what `snek status --json` writes", status=text)
+        # A row that claims no proof needs none.
+        tested = {"rattle/a/mir/rpkg.sha256": None} | self.page("| `a` ends | **Tested** |\n| `low` ends | **Proven** |")
+        self.assertEqual(self.run_on(tested, status=self.standings(status="unproved"))[0], "")
+
+    def test_status_of_what_is_conditional(self):
+        reasons = "takes\n\naxiom raw::one, of the symbol `one`\n    // Why: it is.\n    pub fn one();\n"
+        bare = reasons.replace("    // Why: it is.\n", "")
+        row = "| `a` ends | **Proven**, if [these]({}) hold |\n| `low` ends | **Proven** |"
+
+        def conditional(text, **changed):
+            it = {"status": "conditional", "foreign": ["raw"], "axioms": ["raw::one"], "list": hashlib.sha256(text.encode()).hexdigest()}
+            it = {key: value for key, value in (it | changed).items() if value is not None}
+            return self.standings(**it)
+
+        def given(file):
+            return {f"rattle/a/{file}": reasons} | self.page(row.format(file))
+
+        # A verdict's own list has no reasons in it, and that of C's functions is the file as it is.
+        self.assertEqual(self.run_on(given("imports.axioms"), status=conditional(reasons))[0], "")
+        self.assertEqual(self.run_on(given("a.verdict.axioms"), status=conditional(bare))[0], "")
+        self.refuses(given("imports.axioms"), "exactly those", status=conditional(bare))
+        self.refuses(given("a.verdict.axioms"), "exactly those", status=conditional(reasons))
+        self.refuses(given("imports.axioms"), "on 2 axioms", "exactly those", status=conditional(reasons, axioms=["raw::one", "raw::two"]))
+        # It is `conditional`, and the row links nothing.
+        self.refuses({}, "rattle/a/README.md:6", "exactly those", status=conditional(reasons))
+        # A library has no list.
+        library = {"list": None, "axioms": None}
+        self.assertEqual(self.run_on(given("imports.axioms"), status=conditional("", **library))[0], "")
+        self.refuses({}, "`conditional` on raw", status=conditional("", **library))
+        self.refuses(given("imports.axioms"), "on other,", status=conditional("", **library, foreign=["other", "raw"]))
+        self.refuses(given("imports.axioms"), "nothing named", status=conditional("", **(library | {"foreign": None})))
+        # Axioms that no proof takes any more.
+        self.refuses(given("imports.axioms"), "is `proven`, but has rattle/a/imports.axioms", status=self.standings())
 
     def test_the_anchors_of_github(self):
         text = "# `a_b` [c](d), e's?\n## Twice\n```\n# No\n```\n## Twice\n### `#[total]`\n"

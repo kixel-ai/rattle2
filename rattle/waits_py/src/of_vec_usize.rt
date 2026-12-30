@@ -18,6 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f21_zeroed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let [o0] = arguments(python, "Vec_usize.zeroed", &["len"], given, names)?;
     let a0 = take_usize(python, o0, "Vec_usize.zeroed() argument 'len'")?;
     let given = cpython::detached(python, move || {
@@ -28,6 +29,7 @@ pub fn f21_zeroed(python: Python<'_>, _this: &Object, given: &[&Object], names: 
 }
 
 pub fn f22_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = read_Vec_usize(python, this, "Vec_usize.clone", "Vec_usize.clone() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = own.get().to_vec();
@@ -38,6 +40,7 @@ pub fn f22_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn f23_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     if !compares(is_Vec_usize(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
@@ -59,6 +62,7 @@ pub fn f23_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) ->
 }
 
 fn f24_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    crate::tasks::check(python)?;
     let keys = cpython_glue::module::hash_keys(python)?;
     let own = read_Vec_usize(python, this, "Vec_usize.__hash__", "Vec_usize.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
@@ -74,6 +78,9 @@ pub fn f24_hash(python: Python<'_>, this: &Object) -> isize {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    if crate::tasks::forked() {
+        return give_unit(python, ());
+    }
     match call::take(own_Vec_usize(python, this, "Vec_usize.free() argument 'self'")?) {
         Ok(it) => { let _ = it.into_value(); },
         Err(Status::Moved) => {}
@@ -83,11 +90,13 @@ pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let (lent, lender) = cpython_glue::view::view_usize(python, object, "view() argument", |it| pin(python, it))?;
     give_Vec_usizeRef(python, Borrow::View(Some(lent)), Some(lender))
 }
 
 pub fn read(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = read_Vec_usize(python, this, "Vec_usize.read", "Vec_usize.read() argument 'self'")?;
     let items = Items::of(own.get());
     let it = Exporter::new(items, false, own.hold(), keeper(python, this));
@@ -95,6 +104,9 @@ pub fn read(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn len(python: Python<'_>, this: &Object) -> isize {
+    if let Err(raised) = crate::tasks::check(python) {
+        return raised.leave() as isize;
+    }
     match read_Vec_usize(python, this, "Vec_usize.__len__", "self") {
         Err(raised) => raised.leave() as isize,
         Ok(own) => {

@@ -17,6 +17,10 @@
 //!     field "n" "u32" public
 //! }
 //! public_impl c "From<u32>" for "T"
+//! declared d::g {
+//!     total
+//!     source pub fn g(it: u32) -> u32
+//! }
 //! ```
 //!
 //! [`Paths::read`] says what a type can be.
@@ -27,7 +31,8 @@ mod test;
 mod types;
 
 use rattle_ir::interface::{
-    Field, Form, Impl, Interface, Owner, Parameter, Shape, Signature, Type, Variance, Variant,
+    Declaration, Field, Form, Impl, Interface, Owner, Parameter, Shape, Signature, Type, Variance,
+    Variant,
 };
 use rattle_ir::pkg::Package;
 use std::collections::BTreeMap;
@@ -116,6 +121,14 @@ pub fn interface(name: &str, text: &str) -> Result<Interface> {
                 let path = path.to_owned();
                 match kind {
                     "public_fn" => drop(all.functions.insert(path, signature(&paths, &body)?)),
+                    "declared" => {
+                        let it = signature(&paths, &body)?;
+                        let declaration = Declaration {
+                            is_total: it.is_total,
+                            source: it.source,
+                        };
+                        all.declared.insert(path, declaration);
+                    }
                     "public_import" => drop(all.imports.insert(path, signature(&paths, &body)?)),
                     "public_type" => {
                         let mut value = shape(&paths, &body)?;

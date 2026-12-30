@@ -20,6 +20,9 @@ fn crate_of_goal(
         "snek.toml",
         &format!("[rs]\nexports = [\"c::f\"]\navx2 = {avx2}\n"),
     );
+    if interface.contains("declared ") {
+        write("stand-ins.axioms", AXIOMS);
+    }
     let package = rattle_fixtures::package("c", interface, mir)?;
     mir2rs::files(
         &rattle_lower::library::Library::for_testing(
@@ -102,6 +105,14 @@ avx2-roots = ["{root}"]"#
     assert!(with("c::typo").unwrap_err().contains("c::typo"));
 }
 
+/// What `real::d` keeps, for [`an_unknown_call_is_no_reason_to_copy_its_caller`].
+const AXIOMS: &str = "the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom d::other, of `::real::other`
+    // Why: nothing runs it.
+    pub fn other(it: u32) -> u32
+";
+
 #[test]
 fn an_unknown_call_is_no_reason_to_copy_its_caller() {
     let mir = r#"
@@ -117,8 +128,9 @@ fn an_unknown_call_is_no_reason_to_copy_its_caller() {
         fn d::other(_0: u32) -> u32 { return _0 }
         fn c::g(_0: f64) -> f64 { let _1: f64 _1 = mul_add.any_nan f64 _0, _0, _0 return _1 }
     "#;
+    let declared = "declared d::other {\nsource pub fn other(it: u32) -> u32\n}\n";
     let files = crate_of_goal(
-        FLOATS,
+        &format!("{FLOATS}{declared}"),
         mir,
         r#""leaves"
 [rs.stand-ins]

@@ -33,7 +33,6 @@ Spike plan (time-boxed):
 ## Related
 
 - [Consume proved kixel-ai/rattle MIR optimization metadata in mir2llvm](/quest/m21/mir2llvm-consume-mir-opt-metadata.md) - primary beneficiary of post-`opt` `noalias`/`inbounds` refinement checks
-- [Expand mir2llvm-tv gate to all permanent crates with fail-closed coverage](/quest/m12/full-corpus-mir2llvm-tv-gate.md) - pre-`opt` counterpart
 
 ## Hosts
 

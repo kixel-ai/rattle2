@@ -50,8 +50,25 @@ pub fn files(library: &Library) -> Result<Files> {
         ),
         (format!("{name}/py.typed"), String::new()),
     ];
+    if let Some(tasks) = made.tasks {
+        files[0].1 += "from ._tasks import *\n";
+        files.push((format!("{name}/_tasks.py"), tasks));
+        // The types are in that of the package.
+        let own = made.stub.lines().filter_map(|it| {
+            let (own, _) = it.strip_prefix("async def ")?.split_once('(')?;
+            Some(own)
+        });
+        let own: Vec<&str> = own.collect();
+        let mut stub = String::new();
+        for it in &own {
+            let _ = writeln!(stub, "from . import {it} as {it}");
+        }
+        let _ = writeln!(stub, "\n__all__ = {own:?}");
+        files.push((format!("{name}/_tasks.pyi"), stub));
+    }
     let names = made.stub.lines().filter_map(|it| {
-        let rest = it.strip_prefix("class ").or(it.strip_prefix("def "))?;
+        let words = ["class ", "def ", "async def "];
+        let rest = words.iter().find_map(|word| it.strip_prefix(word))?;
         rest.split(['(', ':']).next()
     });
     let names: Vec<&str> = names.collect();
@@ -246,6 +263,8 @@ struct Method {
     returns: String,
     docs: String,
     has_self: bool,
+    /// Whether Python awaits it.
+    is_async: bool,
     passes: Passes,
     /// Where Rattle has it.
     path: String,
@@ -280,6 +299,8 @@ struct Writer<'a> {
 
 struct Made {
     stub: String,
+    /// The module of the asynchronous functions, if there are any.
+    tasks: Option<String>,
     crates: Files,
 }
 
@@ -339,6 +360,7 @@ impl Writer<'_> {
             has_buffer: true,
             ..tables::Class::default()
         }];
+        let (awaited, mut hidden) = self.tasks(&mut specs, &errors)?;
         let records = (0..api.records.len()).map(|i| (Type::Record(i), &api.records[i].docs));
         let enums = (0..api.enums.len()).filter(|i| !api.enums[*i].is_bare());
         let enums = enums.map(|i| (Type::Enum(i), &api.enums[i].docs));
@@ -377,7 +399,8 @@ impl Writer<'_> {
         if let Some(it) = functions.keys().flatten().chain(slots.keys()).next() {
             return Err(format!("Python: `{it}` has functions, but no class"));
         }
-        self.claim(&classes, &own, &errors)?;
+        let all: Vec<&Method> = own.iter().chain(&awaited).chain(&hidden).collect();
+        self.claim(&classes, &all, &errors)?;
         let exception = |name: &str, docs: &str| tables::Exception {
             name: format!("{}.{name}", self.library),
             docs: docs.into(),
@@ -403,17 +426,19 @@ impl Writer<'_> {
             }
             let _ = write!(stub, "\nclass {name}(RustError):\n\terror: {of}\n");
         }
-        for it in &own {
+        for it in own.iter().chain(&awaited) {
             stub.push('\n');
             method(&mut stub, it, false);
         }
+        let tasks = (!awaited.is_empty()).then(|| tasks_module(&awaited));
+        hidden.splice(0..0, own);
         let mut extension = Extension {
             name: "_native".into(),
             docs: format!(
                 "The extension of {}, whose functions its package has.",
                 self.library
             ),
-            functions: own.iter().map(|it| table(it, false)).collect(),
+            functions: hidden.iter().map(|it| table(it, false)).collect(),
             classes: specs,
             attached,
             exceptions,
@@ -425,8 +450,80 @@ impl Writer<'_> {
         };
         Ok(Made {
             stub: format!("{STUB}{stub}"),
+            tasks,
             crates,
         })
+    }
+
+    /// The asynchronous functions as Python awaits them, and those of the extension under them.
+    fn tasks(
+        &mut self,
+        specs: &mut Vec<tables::Class>,
+        errors: &[&Type],
+    ) -> Result<(Vec<Method>, Vec<Method>)> {
+        let api = self.python.api;
+        let (mut awaited, mut hidden) = (Vec::new(), Vec::new());
+        for (n, it) in api.async_functions.iter().enumerate() {
+            let function = &it.function;
+            let about = |error| format!("Python: async `{}`: {error}", function.path.join("::"));
+            self.check(function, None).map_err(about)?;
+            let mut method = self.method(String::new(), None, function);
+            method.name = format!("{}_async", self.called(None, function));
+            method.is_async = true;
+            method.docs = format!("{}\n\n{ASYNC}", method.docs).trim().into();
+            let error = function.err.as_ref().filter(|it| errors.contains(it));
+            let error = error.map(|it| self.python.exception(it));
+            let path = match &mut self.glue {
+                Some(glue) => glue.task(n, it, &method.name, error).map_err(about)?,
+                None => String::new(),
+            };
+            hidden.push(Method {
+                name: format!("_{}", method.name),
+                params: method.params.clone(),
+                returns: String::new(),
+                docs: "Begins the call, for the package to run.".into(),
+                has_self: false,
+                is_async: false,
+                passes: method.passes,
+                path,
+            });
+            awaited.push(method);
+        }
+        if awaited.is_empty() {
+            return Ok((awaited, hidden));
+        }
+        let [run, cancel, shutdown] = match &mut self.glue {
+            Some(it) => it.shared_tasks(),
+            None => Default::default(),
+        };
+        let own = |name: &str, docs: &str, path, has_self| Method {
+            name: name.into(),
+            params: Vec::new(),
+            returns: String::new(),
+            docs: docs.into(),
+            has_self,
+            is_async: false,
+            passes: Passes::Alone,
+            path,
+        };
+        let methods = [
+            own("run", "Runs the call in this thread, once.", run, true),
+            own(
+                "cancel",
+                "Has the call do and give nothing, if it can.",
+                cancel,
+                true,
+            ),
+        ];
+        specs.push(tables::Class {
+            name: format!("{}.Job", self.library),
+            docs: "An asynchronous call.".into(),
+            methods: methods.iter().map(|it| table(it, true)).collect(),
+            ..tables::Class::default()
+        });
+        let docs = "Waits for the calls that run, and lets no other begin.";
+        hidden.push(own("_shutdown", docs, shutdown, false));
+        Ok((awaited, hidden))
     }
 
     /// The class that a function of a type is a method of. What only borrows is that of the borrow, which the owner's is below.
@@ -478,7 +575,7 @@ impl Writer<'_> {
     }
 
     /// Refuses two items of one name.
-    fn claim(&self, classes: &[Class], own: &[Method], errors: &[&Type]) -> Result<()> {
+    fn claim(&self, classes: &[Class], own: &[&Method], errors: &[&Type]) -> Result<()> {
         let mut names: Vec<String> = vec!["BorrowError".into(), "RustError".into()];
         names.extend(errors.iter().map(|it| self.python.exception(it)));
         names.extend(own.iter().map(|it| it.name.clone()));
@@ -588,6 +685,7 @@ impl Writer<'_> {
                 returns: returns.into(),
                 docs: docs.into(),
                 has_self: true,
+                is_async: false,
                 passes: Passes::Alone,
                 path: written(name)?,
             })
@@ -734,6 +832,7 @@ impl Writer<'_> {
             returns: self.python.annotation(&function.ok),
             docs: docs.join("\n\n"),
             has_self: function.receiver.is_some(),
+            is_async: false,
             passes: match function.params.is_empty() {
                 true => Passes::Alone,
                 false => Passes::Fast,
@@ -756,6 +855,48 @@ class RustError(Exception):
 	error: _typing.Any
 "#;
 
+/// What the documentation of each asynchronous function ends with.
+const ASYNC: &str = "The default executor of the running event loop runs it. Cancelling the task that awaits it drops what it takes, or what it gives.";
+
+/// The module of the package that has the asynchronous functions.
+fn tasks_module(all: &[Method]) -> String {
+    let names: Vec<&str> = all.iter().map(|it| it.name.as_str()).collect();
+    let mut out = format!(
+        r#""""The asynchronous functions. Written by `snek ffi`. Do not edit."""
+
+import asyncio as _asyncio
+import atexit as _atexit
+
+from . import _native
+
+__all__ = {names:?}
+
+# CPython has joined the threads of each executor by then. In a fork of a process that made such a call, it does nothing.
+_atexit.register(_native._shutdown)
+
+
+async def _run(job):
+	try:
+		# The loop gets the result by its `call_soon_threadsafe`, and drops that of a call that nobody awaits any more.
+		return await _asyncio.get_running_loop().run_in_executor(None, job.run)
+	except BaseException:
+		job.cancel()
+		raise
+"#
+    );
+    for it in all {
+        let params: Vec<&str> = it.params.iter().map(|it| it.0.as_str()).collect();
+        let params = params.join(", ");
+        let _ = write!(
+            out,
+            "\n\nasync def {name}({params}):\n{}\treturn await _run(_native._{name}({params}))\n",
+            docstring(&it.docs, "\t"),
+            name = it.name,
+        );
+    }
+    out
+}
+
 /// A method in a stub.
 fn method(stub: &mut String, it: &Method, is_inside: bool) {
     let indent = if is_inside { "\t" } else { "" };
@@ -771,7 +912,8 @@ fn method(stub: &mut String, it: &Method, is_inside: bool) {
     let docs = docstring(&it.docs, &format!("{indent}\t"));
     let _ = write!(
         stub,
-        "{indent}def {}({}) -> {}:\n{docs}",
+        "{indent}{}def {}({}) -> {}:\n{docs}",
+        if it.is_async { "async " } else { "" },
         it.name,
         params.join(", "),
         it.returns

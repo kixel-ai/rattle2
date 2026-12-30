@@ -358,6 +358,7 @@ pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web>
         &mono::Request {
             entries: &entries,
             hooks: &[RuntimeHook::HasKept],
+            model_only: &source.model_only,
             ..mono::Request::default()
         },
     )

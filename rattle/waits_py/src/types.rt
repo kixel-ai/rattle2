@@ -23,6 +23,7 @@ pub fn end(python: Python<'_>, it: Value) {
     match it {
         Value::Exporter_(it) => it.end(python),
         Value::Pinned_(it) => it.end(python),
+        Value::Job_(it) => cpython::detached(python, move || std::mem::drop(it)),
         Value::Ticket(_) => {}
         Value::Count(it) => cpython::detached(python, move || ffi_free::free_alone(it)),
         Value::Gate(it) => cpython::detached(python, move || ffi_free::free(it)),

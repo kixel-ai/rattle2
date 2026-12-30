@@ -18,7 +18,7 @@ llvm-web *args:
 hosted *args:
     quest gate rattle/hosted.sh {{ args }}
 
-# Check that what `mir2llvm` writes means what its MIR does, for all crates of mir2llvm-tv/coverage.toml or these, as with `just tv rattle/varint`. `--fast` and `--heavy` select the CI sets.
+# Check that what `mir2llvm` writes means what its MIR does, for all crates of mir2llvm-tv/coverage.toml or these, as with `just tv rattle/varint`. `--fast` is the quick CI set, and `--check-coverage --all-targets` the whole one: that the file has every crate with a binding, and each for every target.
 [group('test')]
 tv *crates:
     cargo build -p mir2llvm-tv

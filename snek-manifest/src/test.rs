@@ -36,6 +36,18 @@ fn a_key_of_another_name_is_refused_at_every_level() {
     assert!(rs.test_32bit && rs.stand_ins.contains_key("a"));
 }
 
+/// Such a crate has no other key, and must not look like the root of a repository.
+#[test]
+fn a_model_only_crate_is_no_repository() {
+    let text = "model-only = true";
+    assert!(repository(text).unwrap().is_none());
+    assert!(toml::from_str::<Entry>(text).unwrap().model_only);
+    assert!(!toml::from_str::<Entry>(ENTRY).unwrap().model_only);
+    for text in ["model_only = true", "model-only = 1"] {
+        assert!(repository(text).is_err(), "{text}");
+    }
+}
+
 #[test]
 fn ffi_names_only_what_it_can() {
     let check = |ffi: &str| {

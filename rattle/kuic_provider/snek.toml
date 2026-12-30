@@ -1,1 +1,3 @@
 # It uses no other crate of ours.
+# The bodies give zeros and plaintext, so nothing may be made of them. A crate that calls one names the Rust in its place in [rs.stand-ins].
+model-only = true

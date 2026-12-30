@@ -1,19 +1,18 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
 use crate::emit::{Emitter, number, short};
-use crate::interface::{self, Form, Interface};
+use crate::interface::{self, Form, Interface, Variance};
 use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
 use rattle_lower::export::ExportedFunction;
+use rattle_lower::library::LIBRARY;
 use rattle_lower::mono::{Dispatch, Purpose};
 use rattle_lower::safe::{Conversion, Inspect, Kind, Part, Value};
+use rattle_lower::stand_ins::CONDITIONAL;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
-
-/// The crates that come with Rattle. It proves them for 64 bits.
-const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
 
 /// What the wrappers' own code uses.
 const TAKEN: [&str; 16] = [
@@ -223,6 +222,11 @@ impl Emitter<'_, '_> {
         } else {
             ""
         };
+        // Which of them the function calls, nobody here says.
+        let trust = match self.stand_ins.is_empty() {
+            true => String::new(),
+            false => format!(" This Rust is {CONDITIONAL}."),
+        };
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, owner) {
             (Some(it), Some(surface)) => (
@@ -236,7 +240,7 @@ impl Emitter<'_, '_> {
             _ => (String::new(), ""),
         };
         let text = format!(
-            "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
+            "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.{trust}\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
@@ -318,9 +322,22 @@ impl Emitter<'_, '_> {
         };
 
         let generics = lifetimes(&shape.lifetimes);
+        // It takes `Send` and `Sync` away, and lets each lifetime vary only as Rattle's logic does.
         let mut marker = "*mut ()".to_string();
-        for it in &shape.lifetimes {
-            let _ = write!(marker, ", fn(&{it} ()) -> &{it} ()");
+        let (names, variances) = (&shape.lifetimes, &shape.variances);
+        if names.len() != variances.len() {
+            return Err(format!(
+                "the package has {} variances for its {} lifetimes",
+                variances.len(),
+                names.len()
+            ));
+        }
+        for (it, variance) in names.iter().zip(variances) {
+            let _ = match variance {
+                Variance::Covariant => write!(marker, ", &{it} ()"),
+                Variance::Contravariant => write!(marker, ", fn(&{it} ())"),
+                Variance::Invariant => write!(marker, ", fn(&{it} ()) -> &{it} ()"),
+            };
         }
         let ty = self.ty(id)?;
         let (derive, field) = match destructor {
@@ -328,7 +345,6 @@ impl Emitter<'_, '_> {
             // Its methods may write through a `&`, which only this lets them. `mir::` types have no destructor.
             Some(_) => ("", format!("core::cell::UnsafeCell<mir::{ty}>")),
         };
-        // The marker takes `Send` and `Sync` away, and keeps a longer lifetime from becoming shorter.
         let docs = docs(&shape.docs, "");
         let mut text = format!(
             "{docs}/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.{reason}\n{derive}#[repr(transparent)]\n\

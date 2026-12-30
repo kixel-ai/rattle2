@@ -319,8 +319,23 @@ fn crates_that_no_library_can_have() {
             &format!("fn b::f() -> u32 {{ return 0:u32 }}\n{mir}"),
         );
     };
-    add("[rs.stand-ins]\nd = \"real\"\n", "");
+    repo.proven(
+        "b",
+        "exports = [\"b::f\"]\n[rs.stand-ins]\nd = \"real\"\n",
+        "public_fn b::f {\nresult \"u32\"\n}\ndeclared d::g {\nsource pub fn g() -> u32\n}\n",
+        "fn b::f() -> u32 { let _0: u32 _0 = call d::g() return _0 } fn d::g() -> u32 { return 0:u32 }",
+    );
+    repo.write(
+        "rattle/b/stand-ins.axioms",
+        "the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom d::g, of `::real::g`
+    // Why: nothing runs it.
+    pub fn g() -> u32
+",
+    );
     repo.refuses(BOTH, "for one with a stand-in, as of d");
+    std::fs::remove_file(repo.0.path().join("rattle/b/stand-ins.axioms")).expect("the axioms");
     // Joining the two would lose this.
     add(
         "",

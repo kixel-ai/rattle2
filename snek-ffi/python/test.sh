@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# test.sh [CRATE | TEST]...
+# test.sh [CRATE | TEST | tasks]...
 #
 # Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
 # position and by name, and compares the answers, on the newest CPython. test.py then has the threads, borrows and drops that no
 # recorded call has, and counts the allocations of a value that goes from one call into another. That and the calls of `boundary`,
 # which has the most shapes, by position, also run on the oldest CPython that the stable ABI allows, and on the newest without a
-# GIL. `ffi` is a library of several crates. Rattle's side runs with AddressSanitizer, which also finds what leaks, but on the oldest
+# GIL. So do the asynchronous calls and forks of tasks.py, which tsan.sh runs with ThreadSanitizer. `ffi` is a library of several crates. Rattle's side runs with AddressSanitizer, which also finds what leaks, but on the oldest
 # CPython: that one leaks by itself, as `python3 -c pass` shows. The stubs are checked against the classes and the calls.
 #
 # With arguments, it runs only those of them, and only on the newest CPython.
@@ -76,6 +76,8 @@ if [ $# != 0 ]; then
 		if [[ " ${crates[*]} " = *" $it "* ]]; then
 			writer "$it" python
 			replay newest "$it" python
+		elif [ "$it" = tasks ]; then
+			python newest snek-ffi/python/tasks.py
 		elif [ "$it" = stays ]; then
 			MALLOC=pymalloc python newest snek-ffi/python/test.py stays
 		else
@@ -106,6 +108,8 @@ typed() {
 jobs=()
 for version in oldest newest free-threaded; do
 	python "$version" snek-ffi/python/test.py &
+	jobs+=($!)
+	python "$version" snek-ffi/python/tasks.py &
 	jobs+=($!)
 	MALLOC=pymalloc python "$version" snek-ffi/python/test.py stays &
 	jobs+=($!)

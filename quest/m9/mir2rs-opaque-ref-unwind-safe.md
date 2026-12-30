@@ -56,7 +56,6 @@ Implementation steps:
 
 ## Related
 
-- [Emit sound covariant and contravariant PhantomData lifetimes on mir2rs opaque handles](/quest/m12/mir2rs-opaque-lifetime-variance.md) - companion opaque-handle quest (independent; this quest does not depend on `rpkg` v2)
 - [`moq-dev/kodecs#809`](https://github.com/moq-dev/kodecs/pull/809) - `kodecs-h264` `RowBins` `RefUnwindSafe` regression
 - [`moq-dev/kodecs#822`](https://github.com/moq-dev/kodecs/pull/822) - `kodecs-opus` `Streams` `RefUnwindSafe` regression
 - [`moq-dev/kodecs#831`](https://github.com/moq-dev/kodecs/issues/831) - Nightly `just semver` breakage from lost `RefUnwindSafe`

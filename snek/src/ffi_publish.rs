@@ -1155,7 +1155,7 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
     {
         let names = languages.iter().any(|it| {
             // A call in one of these can say the name of a parameter.
-            let named = matches!(it, Language::Python | Language::Kotlin | Language::Swift);
+            let named = matches!(it, Language::Python | Language::Kotlin);
             named && it.caller() == *caller
         });
         let arguments = match names {
@@ -1168,11 +1168,13 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
                 package: &old,
                 exports: old_exports,
                 refused: &[],
+                refused_by_python: &[],
             },
             Exported {
                 package: &new,
                 exports: new_exports,
                 refused: &[],
+                refused_by_python: &[],
             },
         );
         level = level.max(if !report.breaks.is_empty() {
@@ -3048,6 +3050,7 @@ mod test {
             package,
             exports,
             refused: &[],
+            refused_by_python: &[],
         };
         let only = std::slice::from_ref(&exported);
         let report = snek_semver::diff_releases(
@@ -3356,6 +3359,7 @@ mod test {
             package,
             exports: &exports,
             refused: &[],
+            refused_by_python: &[],
         };
         let report = snek_semver::diff_releases(Callers::Rust, of(&old), of(&new));
         assert_eq!(report.breaks.len(), 1);

@@ -652,7 +652,7 @@ impl<'a> Native<'a> {
                 .parameters
                 .iter()
                 .map(|it| match it.access {
-                    Use::Region => ts::Parameter::Region,
+                    Use::Region => ts::Parameter::Region(it.of),
                     _ => ts::Parameter::Value(it.of),
                 })
                 .collect(),

@@ -435,7 +435,7 @@ impl Repo<'_> {
         // Where the crate lived when it shipped, as Cargo recorded it, so commits from before a
         // move still count.
         let shipped_from = vcs(&baseline.dir)?
-            .map(|it| it.path_in_vcs)
+            .and_then(|it| it.path_in_vcs)
             .filter(|old| *old != dir);
         // Workspace members inside the crate now, relative to it.
         let nested_now: Vec<String> = nested
@@ -842,9 +842,8 @@ pub const VCS_INFO: &str = ".cargo_vcs_info.json";
 #[derive(Deserialize)]
 pub struct Vcs {
     pub git: Commitish,
-    /// The crate's folder in its repository.
-    #[serde(default)]
-    pub path_in_vcs: String,
+    /// The crate's folder in its repository, which an old Cargo doesn't say.
+    pub path_in_vcs: Option<String>,
 }
 
 /// Its commit.

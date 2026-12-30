@@ -41,8 +41,9 @@ struct RattleCrate {
 #[derive(Default, PartialEq)]
 struct Surface {
     exports: BTreeSet<String>,
-    /// Those that some binding doesn't have.
+    /// Those that no binding has, and those that Python's lacks beside them.
     refused: BTreeSet<String>,
+    refused_by_python: BTreeSet<String>,
     stand_ins: BTreeMap<String, String>,
 }
 
@@ -121,7 +122,10 @@ pub fn check(
                 .breaks
                 .extend(moved.breaks.into_iter().map(to_finding));
             let new = &rattle.surface;
-            if old_hash == hash && old.exports == new.exports && old.refused == new.refused {
+            let listed =
+                |it: &Surface| [&it.exports, &it.refused, &it.refused_by_python].map(Clone::clone);
+            let (was, is) = (listed(&old), listed(new));
+            if old_hash == hash && was == is {
                 continue;
             }
             let baseline = match load_hash_file(&hash_file, &cache, mir_url.as_deref())? {
@@ -143,8 +147,7 @@ pub fn check(
             };
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>();
-            let (was, is) = ([&old.exports, &old.refused], [&new.exports, &new.refused]);
+            let list = |all: BTreeSet<String>| all.into_iter().collect::<Vec<_>>();
             let (was, is) = (was.map(list), is.map(list));
             let diff = snek_semver::diff_releases(
                 snek_semver::Callers::Rust,
@@ -152,11 +155,13 @@ pub fn check(
                     package: &baseline,
                     exports: &was[0],
                     refused: &was[1],
+                    refused_by_python: &was[2],
                 },
                 snek_semver::Exported {
                     package: &current,
                     exports: &is[0],
                     refused: &is[1],
+                    refused_by_python: &is[2],
                 },
             );
             report.checked = true;
@@ -294,37 +299,83 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 
 /// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
 ///
-/// Generated files are deliberately created only when absent. The returned guard removes files
-/// it created when it goes out of scope, leaving a caller's checkout clean after a release step.
+/// The files of a folder, by their paths.
+type Files = BTreeMap<PathBuf, Vec<u8>>;
+
+/// When the returned guard goes out of scope it leaves each folder of generated files as it was, so a release step that fails, or
+/// that only plans, changes nothing in a caller's checkout.
 pub struct Materialized {
-    created: Vec<PathBuf>,
+    /// Each folder, with the files that it had, if it was there.
+    before: Vec<(PathBuf, Option<Files>)>,
 }
 
 impl Drop for Materialized {
     fn drop(&mut self) {
-        for path in self.created.iter().rev() {
-            let _ = fs::remove_dir_all(path);
+        for (folder, before) in self.before.iter().rev() {
+            if let Err(error) = restore(folder, before.as_ref()) {
+                eprintln!("warning: restoring {}: {error:#}", folder.display());
+            }
         }
     }
+}
+
+/// Every file below this folder, by its path.
+fn contents(folder: &Path) -> Result<Files> {
+    let mut all = BTreeMap::new();
+    let mut pending = vec![folder.to_owned()];
+    while let Some(at) = pending.pop() {
+        for it in fs::read_dir(&at).with_context(|| format!("reading {}", at.display()))? {
+            let it = it?;
+            match it.file_type()?.is_dir() {
+                true => pending.push(it.path()),
+                false => drop(all.insert(it.path(), fs::read(it.path())?)),
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// Only writes what differs, as Cargo builds what is newer again.
+fn restore(folder: &Path, before: Option<&Files>) -> Result<()> {
+    let Some(before) = before else {
+        return match fs::remove_dir_all(folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        };
+    };
+    let now = match folder.exists() {
+        true => contents(folder)?,
+        false => BTreeMap::new(),
+    };
+    for path in now.keys().filter(|it| !before.contains_key(*it)) {
+        fs::remove_file(path)?;
+    }
+    for (path, bytes) in before
+        .iter()
+        .filter(|(path, it)| now.get(*path) != Some(it))
+    {
+        fs::create_dir_all(path.parent().context("a file is in a folder")?)?;
+        fs::write(path, bytes)?;
+    }
+    Ok(())
 }
 
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
     let crates_dir = &root_table.crates_dir;
-    let mut guard = Materialized {
-        created: Vec::new(),
-    };
+    let mut guard = Materialized { before: Vec::new() };
     for krate in selected {
         for rattle in discover(&krate.dir)? {
             if enclosing_package(&rattle.source)? != krate.dir {
                 continue;
             }
             let generated = rattle.source.join("src/generated");
-            let absent = !generated.exists();
-            if absent {
-                guard.created.push(generated.clone());
-            }
+            let before = match generated.exists() {
+                true => Some(contents(&generated)?),
+                false => None,
+            };
+            guard.before.push((generated, before));
             let base = root.join(crates_dir);
             let relative = rattle
                 .source
@@ -492,17 +543,14 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
             continue;
         }
         enclosing_package(&source)?;
+        let ffi = entry.ffi.unwrap_or_default();
         found.push(RattleCrate {
             source,
             deps: entry.deps.into_iter().chain(entry.program_deps).collect(),
             surface: Surface {
                 exports: rs.exports.into_iter().collect(),
-                refused: entry
-                    .ffi
-                    .into_iter()
-                    .flat_map(|it| [it.refused, it.refused_by_python])
-                    .flatten()
-                    .collect(),
+                refused: ffi.refused.into_iter().collect(),
+                refused_by_python: ffi.refused_by_python.into_iter().collect(),
                 stand_ins: rs.stand_ins,
             },
         });
@@ -539,11 +587,10 @@ fn released_surface(text: &str) -> Result<Surface> {
             None => Ok(BTreeSet::new()),
         }
     };
-    let mut refused = list("ffi", "refused")?;
-    refused.extend(list("ffi", "refused-by-python")?);
     Ok(Surface {
         exports: list("rs", "exports")?,
-        refused,
+        refused: list("ffi", "refused")?,
+        refused_by_python: list("ffi", "refused-by-python")?,
         stand_ins: match of("rs", &table, "stand-ins")? {
             Some(it) => it.try_into().context("[rs.stand-ins]")?,
             None => BTreeMap::new(),
@@ -718,8 +765,9 @@ mod tests {
             );
             let found = released_surface(&text).expect("a manifest");
             assert_eq!(found.stand_ins["tls"], "ours::tls");
-            assert_eq!(found.refused, ["a::f".to_owned()].into());
-            assert_eq!(found.exports, found.refused);
+            assert_eq!(found.exports, ["a::f".to_owned()].into());
+            assert_eq!(found.exports, found.refused_by_python);
+            assert!(found.refused.is_empty());
         }
         assert!(released_surface("").expect("empty") == Surface::default());
         for text in ["[rs]\nexports = 1", "rs = 1", "[rs"] {

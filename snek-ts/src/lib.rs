@@ -23,7 +23,8 @@ pub struct Function<'a> {
 
 pub enum Parameter {
     Value(usize),
-    Region,
+    /// Bytes that a caller lends as a value of this type.
+    Region(usize),
 }
 
 pub enum Type<'a> {
@@ -95,11 +96,17 @@ export interface Api {
 #[serde(untagged)]
 enum Entry {
     Namespace(BTreeMap<String, Entry>),
-    Method(&'static str, usize, #[serde(skip)] Vec<String>),
+    Method(
+        &'static str,
+        usize,
+        #[serde(skip)] Vec<String>,
+        #[serde(skip)] Vec<String>,
+    ),
 }
 
 /// A method stores the operation and its function or type number. Its signatures
-/// are used only when printing the declarations, including enum overloads.
+/// are used only when printing the declarations, including enum overloads. The last
+/// is what Rust calls each number and region of it, which TypeScript has one type for.
 #[derive(Default, Serialize)]
 #[serde(transparent)]
 pub struct Bindings {
@@ -116,6 +123,7 @@ impl Bindings {
         op: &'static str,
         index: usize,
         signatures: Vec<String>,
+        exact: Vec<String>,
     ) -> Result<(), String> {
         let Some((method, parents)) = path.split_last() else {
             return Err("empty TypeScript path".into());
@@ -132,20 +140,25 @@ impl Bindings {
             entries = next;
         }
         if let Some(existing) = entries.get(*method) {
-            if let Entry::Method(old_op, _, old_signatures) = existing
+            if let Entry::Method(old_op, _, old_signatures, old_exact) = existing
                 && op != "call"
                 && *old_op == op
                 && *old_signatures == signatures
+                && *old_exact == exact
             {
                 return Ok(());
             }
             return Err(collision());
         }
-        entries.insert((*method).into(), Entry::Method(op, index, signatures));
+        entries.insert(
+            (*method).into(),
+            Entry::Method(op, index, signatures, exact),
+        );
         Ok(())
     }
 
-    /// Each declaration that is of this package alone, by its name: a type, or a method of the `Api` with the names above it.
+    /// Each declaration that is of this package alone, by its name: a type, or a method of the `Api` with the names above it. The
+    /// runtime refuses a number that its type in Rust can't have, so a method says those types too.
     pub fn declared(&self) -> BTreeMap<String, String> {
         fn walk(
             all: &mut BTreeMap<String, String>,
@@ -156,8 +169,12 @@ impl Bindings {
                 let name = format!("{above}.{name}");
                 match entry {
                     Entry::Namespace(children) => walk(all, &name, children),
-                    Entry::Method(_, _, signatures) => {
-                        all.insert(name, signatures.join("; "));
+                    Entry::Method(_, _, signatures, exact) => {
+                        let mut it = signatures.join("; ");
+                        if !exact.is_empty() {
+                            it.push_str(&format!(" // {}", exact.join(", ")));
+                        }
+                        all.insert(name, it);
                     }
                 }
             }
@@ -176,7 +193,7 @@ fn declare(out: &mut String, entries: &BTreeMap<String, Entry>, indent: &str) {
                 declare(out, children, &format!("{indent}  "));
                 out.push_str(&format!("{indent}}};\n"));
             }
-            Entry::Method(_, _, signatures) => {
+            Entry::Method(_, _, signatures, _) => {
                 for signature in signatures {
                     out.push_str(&format!("{indent}{name:?}{signature};\n"));
                 }
@@ -257,9 +274,10 @@ fn root(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// The types, and what the declarations call each.
+/// The types, and what Rust and the declarations call each.
 struct Names<'a, 'b> {
     types: &'a [Type<'b>],
+    rust: &'a [String],
     names: Vec<String>,
 }
 
@@ -283,6 +301,27 @@ impl Names<'_, '_> {
             Some(Type::Integer(..)) => "bigint",
             _ => self.output(i)?,
         })
+    }
+
+    /// What Rust calls a number, of which TypeScript only has the kind.
+    fn number(&self, name: &str, i: usize) -> Option<String> {
+        match self.types.get(i)? {
+            Type::Number | Type::Integer(..) => Some(format!("{name}: {}", self.rust[i])),
+            Type::Reference(of) => self.number(name, *of),
+            _ => None,
+        }
+    }
+
+    fn numbers(&self, all: &[&Variant<'_>]) -> Vec<String> {
+        let mut out = Vec::new();
+        for v in all {
+            for (at, &(name, of)) in v.fields.iter().enumerate() {
+                let name = name.map_or_else(|| format!("_{at}"), String::from);
+                let above = if v.tag.is_empty() { "" } else { "." };
+                out.extend(self.number(&format!("{}{above}{name}", v.tag), of));
+            }
+        }
+        out
     }
 
     fn fields(&self, v: &Variant<'_>, is_input: bool) -> Result<String, String> {
@@ -334,6 +373,7 @@ pub fn generate<'a>(
     let mut method_owners = BTreeMap::new();
     let mut all = Names {
         types,
+        rust: names,
         names: Vec::new(),
     };
     for (i, (ty, full)) in types.iter().zip(names).enumerate() {
@@ -397,6 +437,7 @@ pub fn generate<'a>(
                         "struct",
                         i,
                         vec![format!("(fields: {fields}): {name}")],
+                        all.numbers(&[v]),
                     )?;
                 }
                 let fields = all.fields(v, false)?;
@@ -407,9 +448,11 @@ pub fn generate<'a>(
                     vec![format!(
                         "(value: {name}): {{ readonly tag: \"\"; readonly fields: {fields} }}"
                     )],
+                    all.numbers(&[v]),
                 )?;
             }
             Type::Enum(variants, can_make) => {
+                let numbers = all.numbers(&variants.iter().collect::<Vec<_>>());
                 let mut makes = Vec::new();
                 let mut results = Vec::new();
                 for v in variants {
@@ -427,13 +470,14 @@ pub fn generate<'a>(
                     return Err(format!("empty enum {full}"));
                 }
                 if *can_make {
-                    bindings.add(&make, "enum", i, makes)?;
+                    bindings.add(&make, "enum", i, makes, numbers.clone())?;
                 }
                 bindings.add(
                     &split,
                     "split",
                     i,
                     vec![format!("(value: {name}): {}", results.join(" | "))],
+                    numbers,
                 )?;
             }
             Type::List {
@@ -442,6 +486,8 @@ pub fn generate<'a>(
                 can_make,
                 can_split,
             } => {
+                let of_numbers = all.number("element", *element).filter(|_| !text);
+                let element_number: Vec<String> = of_numbers.into_iter().collect();
                 if *can_make {
                     let items = if *text {
                         "string".into()
@@ -453,6 +499,7 @@ pub fn generate<'a>(
                         if *text { "encode" } else { "copyIn" },
                         i,
                         vec![format!("(values: {items}): {name}")],
+                        element_number.clone(),
                     )?;
                 }
                 if *can_split {
@@ -469,11 +516,12 @@ pub fn generate<'a>(
                         if *text { "decode" } else { "copyOut" },
                         i,
                         vec![format!("(value: {name}): {items}")],
+                        element_number,
                     )?;
                     if bytes {
                         let bytes = [namespace.as_str(), owner, "bytes"];
                         let text = format!("(value: {name}): Uint8Array");
-                        bindings.add(&bytes, "copyBytes", i, vec![text])?;
+                        bindings.add(&bytes, "copyBytes", i, vec![text], vec![])?;
                     }
                 }
             }
@@ -495,7 +543,7 @@ pub fn generate<'a>(
             .map(|(at, p)| {
                 let ty = match p {
                     Parameter::Value(of) => all.input(*of)?,
-                    Parameter::Region => "Region",
+                    Parameter::Region(_) => "Region",
                 };
                 Ok::<_, String>(format!("arg{at}: {ty}"))
             })
@@ -503,6 +551,13 @@ pub fn generate<'a>(
             .collect::<Result<Vec<_>, _>>()?
             .join(", ");
         let result = all.output(function.result)?;
+        let exact = (function.parameters.iter().enumerate())
+            .filter_map(|(at, it)| match it {
+                Parameter::Value(of) => all.number(&format!("arg{at}"), *of),
+                Parameter::Region(of) => Some(format!("arg{at}: {}", names.get(*of)?)),
+            })
+            .chain(all.number("result", function.result))
+            .collect();
         let signature = match function.is_async {
             true => format!("({params}): Promise<{result}>"),
             false => format!("({params}): {result}"),
@@ -525,7 +580,7 @@ pub fn generate<'a>(
             path.push(identifier(function.call));
         }
         let path: Vec<_> = path.iter().map(String::as_str).collect();
-        bindings.add(&path, "call", i, vec![signature])?;
+        bindings.add(&path, "call", i, vec![signature], exact)?;
     }
     // By the text and not by the name, which sorts `A_B` before `A`.
     let declared: BTreeSet<&String> = bindings.types.values().collect();

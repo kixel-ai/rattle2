@@ -171,7 +171,7 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 
 - **C, C++, Go and Swift** by C's declarations, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once.
 - **Python and Kotlin** by the items of their own binding, so an export in `refused` or `refused-by-python` is gone. The names of parameters count, as a call can say them. So do the [two facts of a leaf call](#leaf-calls), and the pair that Kotlin polls. The file has only what isn't as in C.
-- **Node and the web package** by their TypeScript declarations.
+- **Node and the web package** by their TypeScript declarations, with what Rust calls each number and lent region, as a `u8` refuses what a `u32` takes and both are a `number`.
 
 A language that has no binding for the crate is there with the reason, and losing one is a break. A lock that doesn't say what a language had counts as a break too. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](../snek-ffi/surface/boundary.h) is there for a review to read.
 
@@ -601,7 +601,7 @@ That is the thread's CPU time on one thread of a busy x86-64 host. It says nothi
 
 `snek ffi publish` validates a directory made by `snek ffi pack`, checks its source commit, version, committed MIR digests, Rattle pin, complete target coverage and per-archive `snek-ffi.json` attestations, then invokes the native ecosystem CLIs. Select targets with `--lang c,cpp,go,swift,python,kotlin,node,web` and use `--artifacts DIR` to resume from a particular pack. `--dry-run` runs validation and the platform dry-run commands without uploading or pushing the source baseline tag.
 
-The command discovers the previous `<library>-ffi-v<version>` tag from `origin` and refuses a missing local baseline. `--first-release` is accepted only when no earlier FFI tag exists. `--max` tightens `[release].policy`, while `--no-check` skips that policy ceiling. FFI changes are checked against both the Rattle `Interface` reachable from the configured exports, with the names of parameters for Python, Kotlin and Swift, and what `api.json`, when it exists, says of each published language. A breaking change requires an incompatible package version.
+The command discovers the previous `<library>-ffi-v<version>` tag from `origin` and refuses a missing local baseline. `--first-release` is accepted only when no earlier FFI tag exists. `--max` tightens `[release].policy`, while `--no-check` skips that policy ceiling. FFI changes are checked against both the Rattle `Interface` reachable from the configured exports, with the names of parameters for Python and Kotlin, and what `api.json`, when it exists, says of each published language. A breaking change requires an incompatible package version.
 
 Node and Web use `npm publish`, Python uses `uv publish` or `twine`, Kotlin uses Maven's deploy task, C and C++ use `gh release`, and Go and Swift commit and tag their configured destination repositories. Swift and Go require `--swift-repo` or `--go-repo` when no `[release.ffi.NAME]` destination is configured. Publishing always creates `<library>-ffi-v<version>` at the attested source commit, including npm- and PyPI-only releases.
 

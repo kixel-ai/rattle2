@@ -109,7 +109,7 @@ impl Lock {
             Err(error) => {
                 let source = rattle_lower::library::Library::read(folder)?;
                 let mut lock = Self::new(&Api::default(), source.name());
-                lock.callers.insert(Language::C, Surface::Refused(error));
+                lock.callers.insert(Language::C, refused(&error, folder));
                 lock
             }
         };
@@ -119,7 +119,7 @@ impl Lock {
                 Language::Web => web(folder).map(Surface::Declares),
                 _ => native(folder, *language, &base),
             };
-            let surface = surface.unwrap_or_else(Surface::Refused);
+            let surface = surface.unwrap_or_else(|error| refused(&error, folder));
             lock.callers.insert(*language, surface);
         }
         Ok(lock)
@@ -322,6 +322,17 @@ impl Surface {
             Self::Declares(all) => format!("{{\"declares\":{{{}}}}}", entries(all)?),
         })
     }
+}
+
+/// Why a language gets nothing, without where this checkout is: the file has to be the same in each.
+fn refused(error: &str, folder: &Path) -> Surface {
+    let own = format!("{}: ", folder.display());
+    let error = error.strip_prefix(&own).unwrap_or(error);
+    let root = folder.ancestors().find(|it| it.join(".git").exists());
+    Surface::Refused(match root {
+        Some(root) => error.replace(&format!("{}/", root.display()), ""),
+        None => error.to_owned(),
+    })
 }
 
 /// What this language gets of a library in this folder, by an extension of its own.

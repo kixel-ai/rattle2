@@ -123,3 +123,60 @@ fn a_later_export_renames_nothing() {
     assert!(old.is_object());
     assert_eq!(old, new);
 }
+
+/// Both are a `number`, and the runtime refuses what the narrower one can't have.
+#[test]
+fn what_is_declared_has_the_width_of_each_number() {
+    let declared = |bits, name: &str| {
+        let types = [
+            Type::Integer(bits, false),
+            Type::List {
+                element: 0,
+                text: false,
+                can_make: true,
+                can_split: true,
+            },
+            Type::Struct(
+                Variant {
+                    tag: "",
+                    fields: vec![(Some("size"), 0)],
+                },
+                true,
+            ),
+            Type::Undeclared,
+            Type::Unit,
+        ];
+        let names = [
+            name.to_owned(),
+            "demo::List".into(),
+            "demo::Item".into(),
+            format!("[{name}]"),
+            "()".into(),
+        ];
+        let function = Function {
+            export: "demo::run",
+            call: "run",
+            parameters: vec![Parameter::Value(0), Parameter::Region(3)],
+            result: 4,
+            is_async: false,
+        };
+        let (_, bindings) = generate(&names, &types, [function]).expect("bindings");
+        bindings.declared()
+    };
+    let (wide, narrow) = (declared(32, "u32"), declared(16, "u16"));
+    let changed: Vec<_> = wide.keys().filter(|it| wide[*it] != narrow[*it]).collect();
+    assert_eq!(
+        changed,
+        [
+            "Api.demo.Item.make",
+            "Api.demo.Item.split",
+            "Api.demo.List.make",
+            "Api.demo.List.split",
+            "Api.demo.run"
+        ]
+    );
+    assert_eq!(
+        narrow["Api.demo.run"],
+        "(arg0: number, arg1: Region): null // arg0: u16, arg1: [u16]"
+    );
+}

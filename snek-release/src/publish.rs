@@ -142,7 +142,7 @@ fn release(
     let _materialized = rattle::materialize(workspace, &selected)?;
     // Before a dry run ends too, and before any token exists.
     let archive = match (options.archive, &selected[..]) {
-        (Some(path), [krate]) => Some(verified_archive(workspace, root, krate, commit, path)?),
+        (Some(path), [krate]) => Some(verified_archive(workspace, krate, commit, path)?),
         _ => None,
     };
 
@@ -183,6 +183,12 @@ fn release(
                     ""
                 },
                 if step.tagged { " (already tagged)" } else { "" },
+            );
+        }
+        if archive.is_none() {
+            // It may need what an upload before it gives.
+            eprintln!(
+                "note: a dry run doesn't run `snek rs verify-package`, which each upload does first"
             );
         }
         return Ok(());
@@ -359,7 +365,6 @@ fn repackage(workspace: &Workspace, krate: &Crate, scratch: &Path) -> Result<Vec
 /// and the hash of its MIR among them, is the one that Cargo packages of this checkout.
 fn verified_archive(
     workspace: &Workspace,
-    root: &Path,
     krate: &Crate,
     commit: &str,
     path: &Path,
@@ -379,9 +384,10 @@ fn verified_archive(
         path.display(),
         vcs.git.sha1
     );
-    let dir = detect::relative(root, &krate.dir)?;
+    // The release commit may be in a worktree of its own.
+    let dir = detect::relative(&git::toplevel(&workspace.root)?, &krate.dir)?;
     ensure!(
-        vcs.path_in_vcs == dir,
+        vcs.path_in_vcs.as_ref() == Some(&dir),
         "{} is of {:?} in the repository, but {} is in {dir:?}",
         path.display(),
         vcs.path_in_vcs,
@@ -398,10 +404,10 @@ fn verified_archive(
         .map(String::as_str)
         .collect();
     for file in files.intersection(&wanted) {
+        let (is, was) = (given.join(file), made.join(file));
         // It also says whether the tree had changes, and those show in the files.
-        if file != detect::VCS_INFO
-            && std::fs::read(given.join(file))? != std::fs::read(made.join(file))?
-        {
+        let same = file == detect::VCS_INFO || std::fs::read(&is)? == std::fs::read(&was)?;
+        if !same || is_executable(&is)? != is_executable(&was)? {
             differ.push(file);
         }
     }
@@ -412,6 +418,18 @@ fn verified_archive(
         differ.join(", ")
     );
     Ok(bytes)
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> Result<bool> {
+    use std::os::unix::fs::PermissionsExt;
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o111 != 0)
+}
+
+/// Windows doesn't say.
+#[cfg(not(unix))]
+fn is_executable(_: &Path) -> Result<bool> {
+    Ok(false)
 }
 
 struct Step {

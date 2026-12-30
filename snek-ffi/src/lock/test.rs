@@ -320,3 +320,15 @@ fn the_contract_of_c_says_nothing_of_the_others() {
     assert!(text.starts_with(r#"{"library":"c","rules":4,"api":{"#));
     assert!(!text.contains("callers"));
 }
+
+/// `waits` has no C form, which the file says without the folder of this checkout.
+#[test]
+fn a_refusal_is_the_same_in_each_checkout() {
+    let relative = Path::new("../rattle/waits");
+    let whole = relative.canonicalize().unwrap();
+    let text = |folder| Lock::of(folder, &Language::ALL).unwrap().text().unwrap();
+    assert_eq!(text(relative), text(&whole));
+    let root = whole.parent().unwrap().parent().unwrap();
+    assert!(!text(&whole).contains(root.to_str().unwrap()));
+    assert!(text(&whole).contains(r#""c":{"refused":"no C form of opaque"#));
+}

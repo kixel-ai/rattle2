@@ -141,7 +141,7 @@ const UNCHECKED: [&str; 7] = [
     "re-exports",
     "non-From/TryFrom trait impls",
     "AnTT contract expression bodies",
-    "which traits bound a generic From/TryFrom impl that has as many bounds as before",
+    "which traits bound a generic From/TryFrom impl whose method has the same MIR",
 ];
 
 /// How callers name the arguments of a call.
@@ -159,8 +159,10 @@ pub struct Exported<'a> {
     pub package: &'a Package,
     /// The functions that they can call.
     pub exports: &'a [String],
-    /// Those of them that some binding doesn't have.
+    /// Those of them that no binding has.
     pub refused: &'a [String],
+    /// Those that only Python's lacks beside them.
+    pub refused_by_python: &'a [String],
 }
 
 /// Compare two snapshots without an export filter.
@@ -868,24 +870,30 @@ impl<'a> Comparator<'a> {
         }
     }
     /// Compare a conversion that had bounds and has some. Its method has a parameter for each type and each bound, and the package
-    /// says no more of them.
+    /// says no more of them, so what changed in another way may have other bounds.
     fn bounds(&mut self, key: &str, old: &Impl, new: &Impl) {
-        let count = |package: &Package, it: &Impl| {
-            let function = package.program.functions.get(&it.method_path)?;
-            Some(function.generics.parameters)
-        };
-        match (count(self.old, old), count(self.new, new)) {
-            (Some(was), Some(is)) if was < is => {
-                self.impl_finding(key, new, true, "From/TryFrom implementation has more bounds");
+        let old = self.old.program.functions.get(&old.method_path);
+        let is = self.new.program.functions.get(&new.method_path);
+        let count = |it: &rattle_ir::syntax::Function| it.generics.parameters;
+        match (old, is) {
+            (Some(was), Some(is)) if count(was) < count(is) => {
+                self.impl_finding(
+                    key,
+                    new,
+                    true,
+                    "From/TryFrom implementation has more bounds",
+                );
             }
-            (Some(was), Some(is)) if was > is => {
+            (Some(was), Some(is)) if count(was) > count(is) => {
                 let reason = "From/TryFrom implementation with fewer bounds added";
                 self.impl_finding(key, new, false, reason);
             }
-            (Some(_), Some(_)) => {}
-            _ => self.report.notes.push(format!(
-                "impl {key}: its bounds aren't compared, as the MIR of its method isn't in both packages"
-            )),
+            (Some(was), Some(is)) if was == is => {}
+            _ => {
+                let reason =
+                    "From/TryFrom implementation changed, and nothing says whether its bounds did";
+                self.impl_finding(key, new, true, reason);
+            }
         }
     }
     fn impl_finding(&mut self, key: &str, item: &Impl, old: bool, reason: &str) {
@@ -1031,13 +1039,19 @@ pub fn diff_releases(callers: Callers, old: Exported<'_>, new: Exported<'_>) -> 
             .additions
             .push(Finding::new(format!("export {path}"), "export added"));
     }
-    for path in new.refused.iter().filter(|path| {
-        !old.refused.contains(path) && old_set.contains(path) && new_set.contains(path)
-    }) {
-        report.breaks.push(Finding::new(
-            format!("ffi export {path}"),
-            "export was refused",
-        ));
+    // Each language by itself, as an export that Python lacked already can be gone for the others.
+    for path in old_set.intersection(&new_set) {
+        let of_python =
+            |it: Exported<'_>| it.refused.contains(path) || it.refused_by_python.contains(path);
+        let reason = if new.refused.contains(path) && !old.refused.contains(path) {
+            "export was refused"
+        } else if of_python(new) && !of_python(old) {
+            "export was refused by Python"
+        } else {
+            continue;
+        };
+        let path = format!("ffi export {path}");
+        report.breaks.push(Finding::new(path, reason));
     }
     report.finish()
 }

@@ -98,7 +98,7 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
             .parameters
             .iter()
             .map(|it| match (it.lent, &description.types[it.of]) {
-                (Some(_), _) => ts::Parameter::Region,
+                (Some(_), _) => ts::Parameter::Region(it.of),
                 (None, Is::Reference(memory)) => {
                     ts::Parameter::Value(description.memories[*memory].of)
                 }

@@ -15,6 +15,7 @@ fn diff_lists(
         package,
         exports,
         refused,
+        refused_by_python: &[],
     };
     diff_releases(
         Callers::Rust,
@@ -941,6 +942,7 @@ fn another_parameter_name_breaks_only_callers_that_say_it() {
         package,
         exports: &exports,
         refused: &[],
+        refused_by_python: &[],
     };
     let diff = |callers| diff_releases(callers, release(&old), release(&new));
     for callers in [Callers::Rust, Callers::Foreign(Arguments::Positional)] {
@@ -955,8 +957,8 @@ fn another_parameter_name_breaks_only_callers_that_say_it() {
 }
 
 #[test]
-fn more_bounds_of_a_bounded_conversion_are_breaking() {
-    let of = |parameters: Option<usize>| {
+fn a_bounded_conversion_that_may_have_more_bounds_is_breaking() {
+    let with = |parameters: Option<usize>, result: rattle_ir::syntax::Ty| {
         let mut package = package();
         package.interface.impls.push(Impl {
             method_path: "demo::from".into(),
@@ -976,7 +978,7 @@ fn more_bounds_of_a_bounded_conversion_are_breaking() {
                 },
                 locals: vec![],
                 parameters: 0,
-                result: rattle_ir::syntax::Ty::Unit,
+                result,
                 body: Ok(vec![]),
             };
             let functions = &mut package.program.functions;
@@ -984,6 +986,7 @@ fn more_bounds_of_a_bounded_conversion_are_breaking() {
         }
         package
     };
+    let of = |parameters| with(parameters, rattle_ir::syntax::Ty::Unit);
     let (two, three) = (of(Some(2)), of(Some(3)));
     let report = diff(&two, &three);
     assert_eq!(report.level, Level::Breaking);
@@ -991,5 +994,33 @@ fn more_bounds_of_a_bounded_conversion_are_breaking() {
     assert_eq!(diff(&three, &two).level, Level::Additive);
     let same = diff(&two, &two);
     assert_eq!((same.level, same.notes.len()), (Level::None, 0));
-    assert_eq!(diff(&of(None), &two).notes.len(), 1);
+    // Another bound in the place of one, or only another body: the package doesn't say.
+    for other in [with(Some(2), rattle_ir::syntax::Ty::Bool), of(None)] {
+        let report = diff(&other, &two);
+        assert_eq!(report.level, Level::Breaking);
+        assert!(report.breaks[0].reason.contains("nothing says"));
+    }
+}
+
+#[test]
+fn a_function_that_python_lacked_is_gone_for_the_others() {
+    let package = package();
+    let exports = ["demo::f".to_owned()];
+    let release = |refused, refused_by_python| Exported {
+        package: &package,
+        exports: &exports,
+        refused,
+        refused_by_python,
+    };
+    let (all, python) = (release(&exports, &[]), release(&[], &exports));
+    let reasons = |old, new| -> Vec<String> {
+        let diff = diff_releases(Callers::Rust, old, new);
+        diff.breaks.into_iter().map(|it| it.reason).collect()
+    };
+    assert_eq!(reasons(python, all), ["export was refused"]);
+    assert_eq!(
+        reasons(release(&[], &[]), python),
+        ["export was refused by Python"]
+    );
+    assert!(reasons(all, python).is_empty());
 }

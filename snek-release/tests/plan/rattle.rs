@@ -347,6 +347,37 @@ fn an_export_that_only_the_manifest_drops_or_refuses_is_a_break() {
 
 #[cfg(unix)]
 #[test]
+fn an_export_that_python_lacked_is_gone_for_the_others() {
+    let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
+    let refuse = |key| format!("{EXPORTS}[ffi]\n{key} = [\"mir2llvm_wide::roundeven\"]\n");
+    fixture.edit("alpha/snek.toml", &refuse("refused-by-python"));
+    fixture.commit("chore(alpha): refuse", "");
+    fixture.git(&["tag", "-f", "alpha-v0.1.0"]);
+    fixture.edit("alpha/snek.toml", &refuse("refused"));
+    fixture.commit("fix(alpha): refuse more", "");
+    let plan = plan_of(&fixture, &snek, &[]).unwrap();
+    let breaks = krate(&plan, "alpha")["breaks"].to_string();
+    assert!(breaks.contains("export was refused"), "{plan:#}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plan_leaves_generated_files_as_they_were() {
+    let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
+    let folder = fixture.root.join("alpha/src/generated");
+    write(&folder.join("lib.rs"), "// an edit of someone's\n");
+    write(&folder.join("own.rs"), "// theirs\n");
+    plan_of(&fixture, &snek, &[]).unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|it| std::fs::read_to_string(it.unwrap().path()).unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["// an edit of someone's\n", "// theirs\n"]);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_moved_rattle_crate_is_compared_with_where_it_was() {
     let (fixture, snek) = generated("old", "pub fn g() {}\n");
     fixture.git(&["mv", "old", "new"]);
@@ -431,9 +462,9 @@ fn changed_follows_the_rattle_crates_that_a_package_is_made_of() {
     assert_eq!(changed(), 1);
 }
 
-/// Rewrite the archive with other contents of its files.
+/// Rewrite the archive with other contents or modes of its files.
 #[cfg(unix)]
-fn rewrite(archive: &Path, edit: impl Fn(&str, &mut Vec<u8>)) -> PathBuf {
+fn rewrite(archive: &Path, edit: impl Fn(&str, &mut Vec<u8>, &mut tar::Header)) -> PathBuf {
     let bytes = std::fs::read(archive).unwrap();
     let mut from = tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]));
     let mut to = tar::Builder::new(flate2::write::GzEncoder::new(
@@ -445,8 +476,8 @@ fn rewrite(archive: &Path, edit: impl Fn(&str, &mut Vec<u8>)) -> PathBuf {
         let path = entry.path().unwrap().to_str().unwrap().to_owned();
         let mut contents = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut contents).unwrap();
-        edit(&path, &mut contents);
         let mut header = entry.header().clone();
+        edit(&path, &mut contents, &mut header);
         header.set_size(contents.len() as u64);
         to.append_data(&mut header, &path, &contents[..]).unwrap();
     }
@@ -480,7 +511,7 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
         std::fs::remove_dir_all(fixture.root.join("alpha/src/generated")).unwrap();
         fixture.packed().join("package/alpha-0.1.1.crate")
     };
-    let publish = |archive: &Path| {
+    let publish_at = |archive: &Path, more: &[&str]| {
         let output = fixture
             .command()
             .env("SNEK", &snek)
@@ -491,6 +522,7 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
             .arg(&fixture.index)
             .arg("--manifest-path")
             .arg(fixture.root.join("Cargo.toml"))
+            .args(more)
             .output()
             .unwrap();
         match output.status.success() {
@@ -498,11 +530,12 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
             false => Err(String::from_utf8(output.stderr).unwrap()),
         }
     };
+    let publish = |archive: &Path| publish_at(archive, &[]);
     let archive = pack();
     assert!(publish(&archive).unwrap().contains("alpha 0.1.1"));
 
     for file in ["src/generated/lib.rs", "mir/rpkg.sha256", "src/lib.rs"] {
-        let tampered = rewrite(&archive, |path, contents| {
+        let tampered = rewrite(&archive, |path, contents, _| {
             if path == format!("alpha-0.1.1/{file}") {
                 contents.extend_from_slice(b"// tampered\n");
             }
@@ -510,7 +543,7 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
         let error = publish(&tampered).unwrap_err();
         assert!(error.contains(&format!("{file} differ")), "{error}");
     }
-    let anonymous = rewrite(&archive, |path, contents| {
+    let anonymous = rewrite(&archive, |path, contents, _| {
         if path.ends_with(".cargo_vcs_info.json") {
             *contents = b"{}".to_vec();
         }
@@ -521,8 +554,20 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
             .contains(".cargo_vcs_info.json")
     );
 
+    let executable = rewrite(&archive, |path, _, header| {
+        if path.ends_with("src/lib.rs") {
+            header.set_mode(0o755);
+        }
+    });
+    let error = publish(&executable).unwrap_err();
+    assert!(error.contains("src/lib.rs differ"), "{error}");
+
     // The same files of another commit.
+    let of = fixture.git(&["rev-parse", "HEAD"]);
     fixture.commit("chore: nothing", "");
+    // It has a worktree of its own then.
+    let of = ["--commit", of.trim()];
+    assert!(publish_at(&archive, &of).unwrap().contains("alpha 0.1.1"));
     let error = publish(&archive).unwrap_err();
     assert!(error.contains("not of the release commit"), "{error}");
     publish(&pack()).unwrap();

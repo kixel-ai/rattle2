@@ -445,7 +445,7 @@ pub(crate) fn plan_workspace_options(
     let mut released = BTreeMap::new();
     for (name, entry) in &published {
         if let Some(baseline) = baselines.crates.get(name) {
-            let place = vcs(&baseline.dir)?.map(|it| it.path_in_vcs);
+            let place = vcs(&baseline.dir)?.and_then(|it| it.path_in_vcs);
             released.insert(
                 name.clone(),
                 rattle::Released {

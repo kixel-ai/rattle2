@@ -82,11 +82,9 @@ pub fn throttled<T>(
 ) -> Result<()> {
     let stamp = root.join(".collect-stamp");
     let lock = super::open_lock(root.join(".collect-lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => return Ok(()),
-        Err(fs::TryLockError::Error(error)) => return Err(error.into()),
-    }
+    let Some(_held) = super::Held::take(lock)? else {
+        return Ok(());
+    };
     if let Some(file) = there(fs::File::open(&stamp))?
         && now
             .duration_since(file.metadata()?.modified()?)

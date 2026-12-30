@@ -35,5 +35,4 @@ Non-goals: publishing the initial bundles to `https://snek.kixel.me/mir` or comm
 
 ## Related
 
-- [Standalone `snek toolchain` and `snek init` project scaffolding](/quest/m22/standalone-toolchain-and-init.md) - sibling `snek toolchain` UX
 - [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - runs `tools-bundle.yml` and commits `[tools.hosts]` hashes into `snek.toml`

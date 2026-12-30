@@ -76,7 +76,7 @@ pub struct Root<Pin = Option<Rattle>> {
     pub repository: Option<String>,
     /// How `snek release` plans and bumps the crates of Cargo, which reads it itself.
     pub release: Option<Release>,
-    /// Public HTTPS base for MIR, line maps and the pinned standard library.
+    /// Public HTTPS base for MIR and line maps, and for the standard library of a `[rattle]` that this file has.
     #[serde(rename = "mir-url")]
     pub mir_url: Option<String>,
     /// What proves all crates.
@@ -116,6 +116,8 @@ fn host_only() -> Vec<Runner> {
 pub struct Rattle {
     /// The commit of its source.
     pub commit: String,
+    /// Public HTTPS base for the bundles of its standard library, if that isn't the `mir-url` beside this pin.
+    pub url: Option<String>,
     /// What each host that proves runs of it, in the order of their names. The keys of a host's steps have its own, and no `sources.sha256`
     /// has any, so that it is the same whichever of them wrote it.
     pub hosts: BTreeMap<Host, Binaries>,

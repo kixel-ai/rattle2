@@ -983,3 +983,58 @@ fn a_byte_at_an_index_that_has_two_forms() {
         "the result",
     );
 }
+
+/// A local and a part of another have one value on each way, so only the order in which they are set says whose each `alloca` is.
+/// `_3` is the pair and `_4` the length, so where `_4` is set first the numbers are in the other order. `_7`, the pair's first part,
+/// is the number of a variant, for which LLVM has another term than MIR, so that the length is known before the pair is.
+fn set_together(first: &str, second: &str) -> String {
+    let arm = |n: u32| format!("{first} {second}").replace("LENGTH", &format!("{n}:u64"));
+    format!(
+        "type t::S {{ variant(u32, u64) }}
+         type t::E {{ variant() variant(i32) discriminants [-85, -79] tag i64 align 8 }}
+         fn t::f(_0: u8, _1: u64, _2: non_null) -> u64 {{
+           term t0 = t::S term t1 = t::E
+           let _3: t0 let _4: u64 let _5: u64 let _6: u64 let _7: u32 let _8: u32
+           _7 = variant_at *(_2: t1)
+           switch _0 {{ 0 => {{ {} }} 1 => {{ {} }} otherwise => {{ {} }} }}
+           _8 = extract _3.0.0
+           _5 = extract _3.0.1
+           _5 = bit_xor u64 _5, _1
+           _6 = bit_and u64 _4, _1
+           _5 = add.wrapping u64 _5, _6
+           _6 = cast u32 -> u64 _8
+           _5 = add.wrapping u64 _5, _6
+           return _5
+         }}",
+        arm(3),
+        arm(4),
+        arm(9)
+    )
+}
+
+const LENGTH: &str = "_4 = LENGTH";
+
+#[test]
+fn locals_that_are_set_to_one_value_in_each_arm() {
+    for first in ["7:u32", "_7"] {
+        let pair = format!("_3 = construct t0.0({first}, LENGTH)");
+        validates(&set_together(LENGTH, &pair));
+        validates(&set_together(&pair, LENGTH));
+    }
+    // Neither takes the other's `alloca` where one of them has something else on a way.
+    let mir = set_together(LENGTH, "_3 = construct t0.0(7:u32, LENGTH)");
+    let module = validates(&mir);
+    let stores: Vec<&str> = module
+        .lines()
+        .filter(|it| it.contains("store i64 4, "))
+        .collect();
+    assert_eq!(stores.len(), 2, "{module}");
+    for store in stores {
+        catches(
+            &mir,
+            store,
+            &store.replace("i64 4", "i64 5"),
+            "LLVM's memory for _",
+        );
+    }
+}

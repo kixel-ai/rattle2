@@ -75,7 +75,7 @@ just test [CRATE...]            # test generated Rust on all runnable host targe
 just test-fast [CRATE...]       # test generated Rust in debug on this host only
 just miri [-E 'package(slab)']  # run Miri on uncached crates or filtered tests
 just clippy [PACKAGE...]        # run Clippy with warnings denied on changed or named packages
-just test-prove                 # test snek against true/false contracts and damaged caches
+just test-prove                 # test snek against true/false contracts and damaged caches, as `just ci` does on Linux
 just test-runner                # test the native Rattle runner plus test-prove and test-external
 just test-standalone [SNEK]     # test snek in an isolated repository with none of our scripts
 just test-external              # test snek on crates using [external] pinned repositories

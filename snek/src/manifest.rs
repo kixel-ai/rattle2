@@ -329,6 +329,18 @@ fn check_commit(commit: &str) -> Result<(), Error> {
     }
 }
 
+/// Checks that this can be the `repository` of a root: an owner and a name, as GitHub has them.
+pub fn check_repository(repository: &str) -> Result<(), Error> {
+    check_word(repository)?;
+    let parts: Vec<_> = repository.split('/').collect();
+    let is_plain = |it: &&str| !it.is_empty() && *it != "." && *it != "..";
+    if parts.len() == 2 && parts.iter().all(is_plain) {
+        Ok(())
+    } else {
+        Err(Error::BadWord(repository.to_owned()))
+    }
+}
+
 /// Shell scripts and `gh` get these.
 fn check_word(word: &str) -> Result<(), Error> {
     let is_plain = |it: char| it.is_ascii_alphanumeric() || matches!(it, '-' | '_' | '.' | '/');

@@ -54,16 +54,11 @@ fn an_empty_path_names_each_missing_tool() {
 #[cfg(unix)]
 #[test]
 fn only_thinlto_needs_the_targets_linker() {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = tempfile::tempdir().unwrap();
     let install = |name: &str, args: &str| {
         let tool = path.path().join(name);
-        let script = format!(
-            "#!/bin/sh\n[ \"$*\" = '{args}' ] || exit 1\necho LLVM version {LLVM_MAJOR}.0\n"
-        );
-        fs::write(&tool, script).unwrap();
-        fs::set_permissions(tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = format!("[ \"$*\" = '{args}' ] || exit 1\necho LLVM version {LLVM_MAJOR}.0\n");
+        crate::stub::install(&tool, &script).unwrap();
     };
     for name in ["clang", "opt", "llvm-link", "llc"] {
         install(name, "--version");

@@ -49,7 +49,8 @@ pub struct Pins {
     pub stdlib_hash: String,
     /// What the unpacked bundle has to be, by `toolchain::contents`.
     pub manifest: Option<Digest>,
-    pub mir_url: Option<String>,
+    /// The HTTPS base of its bundle.
+    pub stdlib_url: Option<String>,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
     /// All of them, as assignments for the scripts.
@@ -143,11 +144,30 @@ pub fn manifest_folder<'a>(manifest: &'a Manifest, inside: &'a Path) -> Option<&
 impl Repo {
     /// The repository that `cargo run` is from, or that this folder is in.
     pub fn find() -> Result<Self> {
-        let start = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Self::above(&Self::start()?)
+    }
+
+    /// The same, or nothing where no folder above has any `snek.toml`. One that is no root, or that can't be read, may still pin
+    /// something, so that is an error.
+    pub fn find_any() -> Result<Option<Self>> {
+        Self::any_above(&Self::start()?)
+    }
+
+    fn start() -> Result<PathBuf> {
+        Ok(match std::env::var_os("CARGO_MANIFEST_DIR") {
             Some(it) => PathBuf::from(it),
             None => std::env::current_dir()?,
-        };
-        Self::above(&start)
+        })
+    }
+
+    /// That for this folder.
+    pub fn any_above(start: &Path) -> Result<Option<Self>> {
+        let has = |it: &Path| fs::symlink_metadata(it.join("snek.toml")).is_ok();
+        if start.ancestors().any(has) {
+            Self::above(start).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// The closest folder above whose `snek.toml` is a repository's, and not a crate's. It names its `repository` or has a
@@ -304,7 +324,7 @@ impl Repo {
             compiler: own.compiler,
             stdlib_hash: own.stdlib.to_string(),
             manifest: own.manifest,
-            mir_url: root.mir_url.clone(),
+            stdlib_url: rattle.url.as_ref().or(root.mir_url.as_ref()).cloned(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),
             shell: shell
@@ -342,15 +362,16 @@ impl Repo {
             None => read_toml(&file)?,
         };
         if !own.contains_key("rattle") {
-            let mut ours: toml::Table = toml::from_str(bundle::text("snek.toml")?)?;
-            let rattle = ours.remove("rattle").context("ours has one")?;
-            own.insert("rattle".to_owned(), rattle);
+            own.insert("rattle".to_owned(), bundle::rattle()?.into());
         }
-        if let Some(url) = own.get("mir-url").and_then(toml::Value::as_str) {
-            crate::http::base(url).context("invalid mir-url in snek.toml")?;
+        let read: Result<Root, _> = own.try_into();
+        let root = read.map_err(|it| anyhow!("{}: {it}", file.display()))?;
+        for (key, url) in [("mir-url", &root.mir_url), ("rattle.url", &root.rattle.url)] {
+            if let Some(url) = url {
+                crate::http::base(url).with_context(|| format!("invalid {key} in snek.toml"))?;
+            }
         }
-        let read = own.try_into();
-        read.map_err(|it: toml::de::Error| anyhow!("{}: {it}", file.display()))
+        Ok(root)
     }
 
     /// The hashes of this checkout's files that an earlier look took.

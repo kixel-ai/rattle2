@@ -920,6 +920,26 @@ fn what_a_method_is_of_and_what_it_converts_to_are_part_of_its_export() {
     let report = diff_lists(&old, &of("Other"), &exports, &exports, &[], &[]);
     assert_eq!(report.level, Level::None);
     assert_eq!(report.notes.len(), 1);
+
+    // No binding has a conversion, so nothing of one breaks its callers.
+    let mut without = of("");
+    without.interface.impls.clear();
+    let raw = of("Raw");
+    for (new, level) in [
+        (&of("Counter"), Level::Breaking),
+        (&raw, Level::None),
+        (&without, Level::None),
+    ] {
+        let release = |package| Exported {
+            package,
+            exports: &exports,
+            refused: &[],
+            refused_by_python: &[],
+        };
+        let callers = Callers::Foreign(Arguments::Positional);
+        let report = diff_releases(callers, release(&old), release(new));
+        assert_eq!(report.level, level);
+    }
 }
 
 #[test]
@@ -991,11 +1011,10 @@ fn a_bounded_conversion_that_may_have_more_bounds_is_breaking() {
     let report = diff(&two, &three);
     assert_eq!(report.level, Level::Breaking);
     assert!(report.breaks[0].reason.contains("more bounds"));
-    assert_eq!(diff(&three, &two).level, Level::Additive);
     let same = diff(&two, &two);
     assert_eq!((same.level, same.notes.len()), (Level::None, 0));
-    // Another bound in the place of one, or only another body: the package doesn't say.
-    for other in [with(Some(2), rattle_ir::syntax::Ty::Bool), of(None)] {
+    // Another bound in the place of one or of two, or only another body: the package doesn't say.
+    for other in [with(Some(2), rattle_ir::syntax::Ty::Bool), of(None), three] {
         let report = diff(&other, &two);
         assert_eq!(report.level, Level::Breaking);
         assert!(report.breaks[0].reason.contains("nothing says"));

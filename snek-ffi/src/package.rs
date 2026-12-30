@@ -39,7 +39,7 @@ pub fn read(folder: &Path, caller: Caller) -> Result<Library> {
 }
 
 /// What the `snek.toml` of a crate says of its bindings, if it is one and not a library.
-fn manifest(folder: &Path) -> Result<Ffi> {
+pub(crate) fn manifest(folder: &Path) -> Result<Ffi> {
     let path = folder.join("snek.toml");
     if !path.exists() {
         return Ok(Ffi::default());

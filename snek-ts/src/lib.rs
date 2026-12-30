@@ -22,9 +22,18 @@ pub struct Function<'a> {
 }
 
 pub enum Parameter {
-    Value(usize),
+    Value(usize, Access),
     /// Bytes that a caller lends as a value of this type.
-    Region(usize),
+    Region(usize, Access),
+}
+
+/// What a call does with a handle or the bytes that it gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// The caller has it no more.
+    Take,
+    Read,
+    Change,
 }
 
 pub enum Type<'a> {
@@ -154,7 +163,7 @@ enum Entry {
 
 /// A method stores the operation and its function or type number. Its signatures
 /// are used only when printing the declarations, including enum overloads. The last
-/// is what Rust calls each number and region of it, which TypeScript has one type for.
+/// says what TypeScript has one type for: what Rust calls each number, array and region of it, and what becomes of a handle.
 #[derive(Default, Serialize)]
 #[serde(transparent)]
 pub struct Bindings {
@@ -206,7 +215,7 @@ impl Bindings {
     }
 
     /// Each declaration that is of this package alone, by its name: a type, or a method of the `Api` with the names above it. The
-    /// runtime refuses a number that its type in Rust can't have, so a method says those types too.
+    /// runtime refuses a number or a length that its type in Rust can't have, and a handle that a call took, so a method says those too.
     pub fn declared(&self) -> BTreeMap<String, String> {
         fn walk(
             all: &mut BTreeMap<String, String>,
@@ -373,13 +382,36 @@ impl Names<'_, '_> {
         })
     }
 
-    /// What Rust calls a number, of which TypeScript only has the kind.
+    /// What Rust calls a number or an array of them, of which TypeScript only has the kind.
     fn number(&self, name: &str, i: usize) -> Option<String> {
         match self.types.get(i)? {
-            Type::Number | Type::Integer(..) => Some(format!("{name}: {}", self.rust[i])),
+            Type::Number | Type::Integer(..) | Type::Array(_) => {
+                Some(format!("{name}: {}", self.rust[i]))
+            }
             Type::Reference(of) => self.number(name, *of),
             _ => None,
         }
+    }
+
+    /// What TypeScript doesn't say of a parameter.
+    fn parameter(&self, name: &str, it: &Parameter) -> Option<String> {
+        let (of, access) = match it {
+            Parameter::Value(of, access) if is_branded(self.types.get(*of)?) => {
+                return Some(match access {
+                    Access::Take => format!("{name}: moved"),
+                    Access::Read => format!("{name}: &"),
+                    Access::Change => format!("{name}: &mut"),
+                });
+            }
+            Parameter::Value(of, _) => return self.number(name, *of),
+            Parameter::Region(of, access) => (self.rust.get(*of)?, access),
+        };
+        let is_changed = if *access == Access::Change {
+            "&mut "
+        } else {
+            ""
+        };
+        Some(format!("{name}: {is_changed}{of}"))
     }
 
     fn numbers(&self, all: &[&Variant<'_>]) -> Vec<String> {
@@ -615,8 +647,8 @@ pub fn generate<'a>(
             .enumerate()
             .map(|(at, p)| {
                 let ty = match p {
-                    Parameter::Value(of) => all.input(*of)?,
-                    Parameter::Region(_) => "Region",
+                    Parameter::Value(of, _) => all.input(*of)?,
+                    Parameter::Region(..) => "Region",
                 };
                 Ok::<_, String>(format!("arg{at}: {ty}"))
             })
@@ -625,10 +657,7 @@ pub fn generate<'a>(
             .join(", ");
         let result = all.output(function.result)?;
         let exact = (function.parameters.iter().enumerate())
-            .filter_map(|(at, it)| match it {
-                Parameter::Value(of) => all.number(&format!("arg{at}"), *of),
-                Parameter::Region(of) => Some(format!("arg{at}: {}", names.get(*of)?)),
-            })
+            .filter_map(|(at, it)| all.parameter(&format!("arg{at}"), it))
             .chain(all.number("result", function.result))
             .collect();
         let signature = match function.is_async {

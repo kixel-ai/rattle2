@@ -115,12 +115,21 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
         parameters: it
             .parameters
             .iter()
-            .map(|it| match (it.lent, &description.types[it.of]) {
-                (Some(_), _) => ts::Parameter::Region(it.of),
-                (None, Is::Reference(memory)) => {
-                    ts::Parameter::Value(description.memories[*memory].of)
+            .map(|it| {
+                let is = &description.types[it.of];
+                let access = match is {
+                    _ if it.is_changed => ts::Access::Change,
+                    // The caller keeps what these lead to.
+                    Is::Reference(_) | Is::Slice(_) | Is::Text(_) => ts::Access::Read,
+                    _ => ts::Access::Take,
+                };
+                match (it.lent, is) {
+                    (Some(_), _) => ts::Parameter::Region(it.of, access),
+                    (None, Is::Reference(memory)) => {
+                        ts::Parameter::Value(description.memories[*memory].of, access)
+                    }
+                    (None, _) => ts::Parameter::Value(it.of, access),
                 }
-                (None, _) => ts::Parameter::Value(it.of),
             })
             .collect(),
         result: it.result,

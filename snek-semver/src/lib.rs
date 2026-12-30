@@ -249,7 +249,7 @@ fn compare_for(
         old,
         new,
         filter,
-        reached: filter.map(|it| [old, new].map(|package| reached(package, &it.exports))),
+        reached: filter.map(|it| [old, new].map(|package| reached(callers, package, &it.exports))),
         report: Report::default(),
     };
     c.run();
@@ -257,15 +257,15 @@ fn compare_for(
 }
 
 /// The exports, and all types that callers get to by them: from their signatures and the types that their methods are of, by public
-/// fields, and by the conversions of each, which Rust gets with it.
-fn reached(package: &Package, exports: &[String]) -> BTreeSet<String> {
+/// fields, and by the conversions of each, which only Rust gets with it.
+fn reached(callers: Callers, package: &Package, exports: &[String]) -> BTreeSet<String> {
     let interface = &package.interface;
     let mut seen = BTreeSet::new();
     let mut queue: VecDeque<String> = exports.iter().cloned().collect();
     let conversions: Vec<(Vec<String>, Vec<String>)> = interface
         .impls
         .iter()
-        .filter(|it| is_conversion(it))
+        .filter(|it| callers == Callers::Rust && is_conversion(it))
         .map(|it| {
             let sides = it.arguments.iter().chain([&it.ty]);
             let sides: Vec<_> = sides.flat_map(type_paths).collect();
@@ -307,7 +307,10 @@ impl<'a> Comparator<'a> {
     fn run(&mut self) {
         self.functions();
         self.types();
-        self.impls();
+        // No other language has the conversions.
+        if self.callers == Callers::Rust {
+            self.impls();
+        }
         self.imports();
         self.targets();
     }
@@ -870,7 +873,7 @@ impl<'a> Comparator<'a> {
         }
     }
     /// Compare a conversion that had bounds and has some. Its method has a parameter for each type and each bound, and the package
-    /// says no more of them, so what changed in another way may have other bounds.
+    /// says no more of them, so what changed in another way may have other bounds, also if it has fewer.
     fn bounds(&mut self, key: &str, old: &Impl, new: &Impl) {
         let old = self.old.program.functions.get(&old.method_path);
         let is = self.new.program.functions.get(&new.method_path);
@@ -883,10 +886,6 @@ impl<'a> Comparator<'a> {
                     true,
                     "From/TryFrom implementation has more bounds",
                 );
-            }
-            (Some(was), Some(is)) if count(was) > count(is) => {
-                let reason = "From/TryFrom implementation with fewer bounds added";
-                self.impl_finding(key, new, false, reason);
             }
             (Some(was), Some(is)) if was == is => {}
             _ => {

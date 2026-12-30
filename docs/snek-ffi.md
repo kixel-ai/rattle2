@@ -171,7 +171,7 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 
 - **C, C++, Go and Swift** by C's declarations, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once.
 - **Python and Kotlin** by the items of their own binding, so an export in `refused` or `refused-by-python` is gone. The names of parameters count, as a call can say them. So do the [two facts of a leaf call](#leaf-calls), and the pair that Kotlin polls. The file has only what isn't as in C.
-- **Node and the web package** by their TypeScript declarations, with what Rust calls each number and lent region, as a `u8` refuses what a `u32` takes and both are a `number`.
+- **Node and the web package** by their TypeScript declarations, with what those leave out: what Rust calls each number, array and lent region, as a `u8` refuses what a `u32` takes and both are a `number`, and whether a call reads, changes or takes a handle. Which crates never panic counts too.
 
 A language that has no binding for the crate is there with the reason, and losing one is a break. A lock that doesn't say what a language had counts as a break too. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](../snek-ffi/surface/boundary.h) is there for a review to read.
 

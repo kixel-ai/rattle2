@@ -5,7 +5,7 @@
 //! `None` of an `Option` or a mistake, and a `&mut T` leaves a handle to its caller where a `T` takes it.
 //!
 //! Beside it is what each other language gets, which has its own refusals and its own rules: Python and Kotlin by the items of their
-//! own [`Api`], of which the file has only what isn't as C's, and JavaScript by its declarations. A caller there may say a parameter's
+//! own [`Api`], of which the file has only what isn't as C's, and JavaScript by its declarations and which crates never panic. A caller there may say a parameter's
 //! name, and a call that starts to wait or to run foreign code holds up others, so both count.
 
 use crate::abi::Abi;
@@ -116,7 +116,10 @@ impl Lock {
         let base = items(&lock.api, None)?;
         for language in languages.iter().filter(|it| **it != Language::C) {
             let surface = match language {
-                Language::Web => web(folder).map(Surface::Declares),
+                Language::Web => web(folder).and_then(|mut all| {
+                    all.extend(never_panics(folder)?);
+                    Ok(Surface::Declares(all))
+                }),
                 _ => native(folder, *language, &base),
             };
             let surface = surface.unwrap_or_else(|error| refused(&error, folder));
@@ -354,7 +357,9 @@ fn native(
         _ => {
             crate::native::node(&library)?;
             let native = crate::native::Native::new(&library.api, &library.sources)?;
-            return Ok(Surface::Declares(native.typescript()?.1.declared()));
+            let mut all = native.typescript()?.1.declared();
+            all.extend(never_panics(folder)?);
+            return Ok(Surface::Declares(all));
         }
     }
     let own = items(&library.api.without_docs(), poll(&library, language))?;
@@ -375,6 +380,30 @@ fn as_c(base: &BTreeMap<String, Value>, own: &BTreeMap<String, Value>) -> Surfac
 fn poll(library: &Library, language: Language) -> Option<&[String; 2]> {
     let poll = library.sources.poll.as_ref();
     poll.filter(|_| language == Language::Kotlin)
+}
+
+/// What JavaScript is told beside its declarations: which crates never panic, of which a caller misses one that may.
+fn never_panics(folder: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut all = BTreeMap::new();
+    let mut add = |name: &str, folder: &Path| -> Result<(), String> {
+        if !crate::package::manifest(folder)?.may_panic {
+            all.insert(format!("that {name} never panics"), String::new());
+        }
+        Ok(())
+    };
+    if !folder.join(rattle_lower::library::MANIFEST).is_file() {
+        add("it", folder)?;
+        return Ok(all);
+    }
+    let library = rattle_lower::library::Library::read(folder)?;
+    for module in library.modules().iter() {
+        let own = library.crate_folders().get(&module.of);
+        add(
+            &module.of,
+            own.ok_or_else(|| format!("{} has no folder", module.of))?,
+        )?;
+    }
+    Ok(all)
 }
 
 /// What JavaScript gets of the WebAssembly package of this folder.

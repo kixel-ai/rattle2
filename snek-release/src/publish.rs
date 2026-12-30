@@ -44,7 +44,9 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         .to_path_buf();
     let commit = git::commit(&root, options.commit.unwrap_or("HEAD"))?;
     let clean = git::git(&root, &["status", "--porcelain"])?.is_empty();
-    let checkout = if clean && git::commit(&root, "HEAD")? == commit {
+    // An ignored file of this checkout could be in a given archive and in the one that it is compared with, so that needs its own.
+    let is_here = clean && git::commit(&root, "HEAD")? == commit;
+    let checkout = if is_here && options.archive.is_none() {
         None
     } else {
         Some(git::Checkout::worktree(&root, &commit)?)
@@ -185,12 +187,10 @@ fn release(
                 if step.tagged { " (already tagged)" } else { "" },
             );
         }
-        if archive.is_none() {
-            // It may need what an upload before it gives.
-            eprintln!(
-                "note: a dry run doesn't run `snek rs verify-package`, which each upload does first"
-            );
-        }
+        // It may need what an upload before it gives.
+        eprintln!(
+            "note: a dry run doesn't run `snek rs verify-package`, which each upload does first"
+        );
         return Ok(());
     }
 
@@ -218,13 +218,11 @@ fn release(
     for step in &steps {
         let release_tag = tag(&step.name, &step.version);
         if !step.uploaded {
-            if archive.is_none() {
-                // What it depends on is in the registry by now.
-                let krate = selected.iter().find(|it| it.name == step.name);
-                let krate = krate.context("a step is of a selected crate")?;
-                for program in rattle::programs(workspace, &[krate])? {
-                    rattle::verify_package(&workspace.root, &program, None)?;
-                }
+            // What it depends on is in the registry by now. A given archive has the files that this packs.
+            let krate = selected.iter().find(|it| it.name == step.name);
+            let krate = krate.context("a step is of a selected crate")?;
+            for program in rattle::programs(workspace, &[krate])? {
+                rattle::verify_package(&workspace.root, &program, None)?;
             }
             let registry = registry.as_ref().context("registry setup was skipped")?;
             let (token, revoke) = registry.token(step.first)?;

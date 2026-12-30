@@ -554,6 +554,17 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
             .contains(".cargo_vcs_info.json")
     );
 
+    // Git ignores it and Cargo's `include` doesn't, so this checkout's own package has it too.
+    let ignored = fixture.root.join("alpha/src/other/generated/lib.rs");
+    write(&ignored, "");
+    let error = publish(&pack()).unwrap_err();
+    assert!(
+        error.contains("src/other/generated/lib.rs differ"),
+        "{error}"
+    );
+    std::fs::remove_file(&ignored).unwrap();
+    pack();
+
     for mode in [0o755, 0] {
         let other = rewrite(&archive, |path, _, header| {
             if path.ends_with("src/lib.rs") {
@@ -648,21 +659,38 @@ fn publish_verifies_a_rattle_package_before_it_uploads() {
         std::iter::once(tools).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
-    let output = fixture
-        .command()
-        .env("SNEK", fixture.root.join(snek))
-        .env("PATH", path)
-        .env("CARGO_NET_OFFLINE", "true")
-        .args(["publish", "--index", &serve(fixture.index.clone())])
-        .arg("--manifest-path")
-        .arg(fixture.root.join("Cargo.toml"))
-        .output()
+    let snek = fixture.root.join(snek);
+    materialize(&fixture, &snek, "alpha");
+    let status = fixture_command(env!("CARGO"))
+        .current_dir(&fixture.root)
+        .args(["package", "--no-verify", "--allow-dirty", "--offline"])
+        .args(["-p", "alpha", "--target-dir"])
+        .arg(fixture.packed())
+        .status()
         .unwrap();
-    let error = String::from_utf8(output.stderr).unwrap();
-    assert!(!output.status.success());
-    assert!(
-        error.contains("snek rs verify-package alpha failed"),
-        "{error}"
-    );
+    assert!(status.success());
+    let archive = fixture.packed().join("package/alpha-0.1.1.crate");
+    let archive = ["alpha@0.1.1", "--archive", archive.to_str().unwrap()];
+    let index = serve(fixture.index.clone());
+    // What a given archive lacks, the one that it is compared with may lack too.
+    for more in [&[][..], &archive] {
+        let output = fixture
+            .command()
+            .env("SNEK", &snek)
+            .env("PATH", &path)
+            .env("CARGO_NET_OFFLINE", "true")
+            .args(["publish", "--index", &index])
+            .args(more)
+            .arg("--manifest-path")
+            .arg(fixture.root.join("Cargo.toml"))
+            .output()
+            .unwrap();
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success());
+        assert!(
+            error.contains("snek rs verify-package alpha failed"),
+            "{error}"
+        );
+    }
     assert_eq!(fixture.git(&["ls-remote", "origin"]), "");
 }

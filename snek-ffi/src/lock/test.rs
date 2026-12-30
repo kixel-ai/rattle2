@@ -332,3 +332,23 @@ fn a_refusal_is_the_same_in_each_checkout() {
     assert!(!text(&whole).contains(root.to_str().unwrap()));
     assert!(text(&whole).contains(r#""c":{"refused":"no C form of opaque"#));
 }
+
+/// `boundary` says that it may panic.
+#[test]
+fn javascript_is_told_which_crates_never_panic() {
+    let all = |folder: &str| never_panics(Path::new(folder)).unwrap();
+    let slab = all("../rattle/slab");
+    assert_eq!(slab.keys().collect::<Vec<_>>(), ["that it never panics"]);
+    assert!(all("../rattle/boundary").is_empty());
+    let library = all("../ffi");
+    assert!(
+        library.contains_key("that slab never panics"),
+        "{library:?}"
+    );
+
+    let of = |all: BTreeMap<String, String>| locked(&[(Language::Node, Surface::Declares(all))]);
+    let (calm, not) = (of(slab), of(BTreeMap::new()));
+    let breaks = calm.breaks(&not, &[Language::Node]).unwrap();
+    assert_eq!(breaks, ["node: `that it never panics` is gone"]);
+    assert_eq!(not.breaks(&calm, &[Language::Node]).unwrap(), [""; 0]);
+}

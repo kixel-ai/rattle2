@@ -370,7 +370,7 @@ they created when the operation ends. `bump` stages packages in dependency order
 verify against sibling versions before any upload. `publish` runs `snek rs verify-package` on each Rattle-backed crate before its upload, uses `cargo publish --locked`, waits
 for sparse-index visibility, pushes `<crate>-v<version>` tags only after visibility, and creates
 the corresponding GitHub Releases. A prebuilt archive can be supplied with `--archive FILE
-NAME@VERSION`, which has to say that it is of the release commit and have exactly the files that Cargo packages there, generated Rust
+NAME@VERSION`, which has to say that it is of the release commit and have exactly the files that Cargo packages in a fresh checkout of it, generated Rust
 and MIR hashes included. Re-running the command resumes indexed and tagged steps.
 
 Rattle proves the MIR only. The release suite tests interface-record validation, baseline

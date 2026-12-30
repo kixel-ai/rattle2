@@ -56,7 +56,7 @@ for crate in test_double test_program test_shipped; do
 done
 touch rattle/test_double/snek.toml
 printf '%s\n' 'deps = ["test_double"]' '[rs]' 'exports = ["test_program::bytes_len", "test_program::read_once"]' 'interpreted = ["test_program::bytes_len", "test_program::read_once"]' >rattle/test_program/snek.toml
-printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'no-interp-reason = "The program only runs its main."' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
 cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
@@ -101,7 +101,7 @@ fn main() -> u8
 }
 RATTLE
 mkdir -p rattle/test_program/mir
-printf '%s\n' 'bytes_len 00 miri' 'bytes_len 0102' >rattle/test_program/mir/cases.txt
+printf '%s\n' 'bytes_len 00 miri' 'bytes_len 0102' 'read_once 00 miri' >rattle/test_program/mir/cases.txt
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
@@ -733,7 +733,7 @@ goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/
 exported() {
 	mkdir -p "rattle/$1"/{src,proofs}
 	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
-	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	printf '[rs]\nexports = [%s]\nno-interp-reason = "These fixtures only need the C functions."\n' "$2" >"rattle/$1/snek.toml"
 	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
 	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
 }

@@ -28,8 +28,8 @@ fn ours() -> Manifest {
     of(&[
         ("clock", ""),
         ("kio", "deps = [\"clock\"]"),
-        ("maps", "[rs]\nexports = []\ntargets = [\"host\", \"tsan\"]"),
-        ("track", "deps = [\"maps\", \"kio\"]\n[rs]\nexports = []\nwrappers = { rattle-track = [\"host\"] }"),
+        ("maps", "[rs]\nexports = ['p::f']\ntargets = [\"host\", \"tsan\"]"),
+        ("track", "deps = [\"maps\", \"kio\"]\n[rs]\nexports = ['p::f']\nwrappers = { rattle-track = [\"host\"] }"),
         ("kongest", "deps = [\"kio\"]"),
         ("kongest/facade", "deps = [\"kongest\", \"kio\"]\n[rs]\npackage = \"kongest\"\nexports = [\"facade::f\"]\nstand-ins = { clock = \"ours::clock\" }"),
     ])
@@ -99,7 +99,7 @@ fn a_program_names_its_foreign_code() {
 fn a_library_for_c_is_kept_beside_the_packages() {
     let c = "[c]\nsources = [\"b.c\"]\nopaque = [\"a::T\"]\nhost = [\"g\"]\nexports = { \"b::f\" = \"b_f\" }\nimports = { \"a::g\" = \"g\" }";
     let below = "deps = [\"a\"]\n".to_owned() + c;
-    let manifest = of(&[("a", ""), ("b", &below), ("d", "[rs]\nexports = []")]).unwrap();
+    let manifest = of(&[("a", ""), ("b", &below), ("d", "[rs]\nexports = ['p::f']")]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
     assert_eq!(kept, [("d", "d"), ("b", "b")]);
     assert_eq!(manifest.programs().count(), 1);
@@ -116,7 +116,7 @@ fn a_library_for_c_is_kept_beside_the_packages() {
 #[test]
 fn a_program_just_for_web_is_kept_too() {
     let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"";
-    let manifest = of(&[("b", js), ("d", "[rs]\nexports = []")]).unwrap();
+    let manifest = of(&[("b", js), ("d", "[rs]\nexports = ['p::f']")]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
     assert_eq!(kept, [("d", "d"), ("b", "b")]);
     assert_eq!(manifest.programs().count(), 1);
@@ -149,18 +149,21 @@ fn a_mistake_is_refused_and_named() {
     assert!(unknown.contains("snek status"));
     let same =
         |name: &str, a: &str, b: &str| Error::Same(name.to_owned(), [a.to_owned(), b.to_owned()]);
-    let rs = "[rs]\nexports = []";
+    let rs = "[rs]\nexports = ['p::f']";
     for (entries, expected) in [
         (&[("std", "")][..], Error::BadName("std".to_owned())),
         (&[("a/A", "")], Error::BadName("A".to_owned())),
         (&[("9a", "")], Error::BadName("9a".to_owned())),
         (
-            &[("a", "[rs]\npackage = \"a-b\"\nexports = []")],
+            &[("a", "[rs]\npackage = \"a-b\"\nexports = ['p::f']")],
             Error::BadName("a-b".to_owned()),
         ),
         (&[("a/x", ""), ("b/x", "")], same("x", "a/x", "b/x")),
         (
-            &[("a", rs), ("b", "[rs]\npackage = \"a\"\nexports = []")],
+            &[
+                ("a", rs),
+                ("b", "[rs]\npackage = \"a\"\nexports = ['p::f']"),
+            ],
             same("a", "a", "b"),
         ),
         (
@@ -181,7 +184,7 @@ fn a_mistake_is_refused_and_named() {
             Error::Cycle(["b", "c", "b"].map(ToOwned::to_owned).into()),
         ),
         (
-            &[("a", "[rs]\nexports = []\nstand-ins = { a = \"x\" }")],
+            &[("a", "[rs]\nexports = ['p::f']\nstand-ins = { a = \"x\" }")],
             Error::NoStandIn("a".to_owned(), "a".to_owned()),
         ),
         (
@@ -372,8 +375,7 @@ fn a_harness_has_the_sources_that_its_crates_name() {
     let ported: Vec<_> = manifest.ported().map(|it| (it.folder, it.path)).collect();
     assert_eq!(ported, [("a", "src/a.rs"), ("b", "src/b.rs")]);
 
-    let bench =
-        "[rs]\nexports = []\n[[rs.benches]]\npackage = \"parity/relay\"\ncheckout = \"moq.wire\"";
+    let bench = "[rs]\nexports = ['p::f']\n[[rs.benches]]\npackage = \"parity/relay\"\ncheckout = \"moq.wire\"";
     let manifest = of(&[("a", &whole), ("b", &whole), ("c", bench)]).unwrap();
     for harness in ["parity/wire", "parity/relay"] {
         let sources = manifest.sources(harness).unwrap();
@@ -479,7 +481,7 @@ fn a_crate_of_another_repository_is_none_of_ours() {
     let root = || with("rbsp", "https://a.b/c", REV, "rattle/rbsp");
     let entry = |folder: &str, text: &str| (folder.to_owned(), toml::from_str(text).unwrap());
     let ours = || {
-        let stands = "deps = [\"rbsp\"]\n[rs]\nexports = []\nstand-ins = { bits = \"x\" }";
+        let stands = "deps = [\"rbsp\"]\n[rs]\nexports = ['p::f']\nstand-ins = { bits = \"x\" }";
         [entry("a", "deps = [\"rbsp\"]"), entry("b", stands)].into()
     };
     let clash = Manifest::new(root(), [entry("x/rbsp", "")].into()).unwrap_err();
@@ -538,7 +540,7 @@ fn program_deps_stop_at_the_library_boundary() {
     let manifest = of(&[
         ("base", ""),
         ("tools/record", "deps = ['base']\n[oracle]\nharness = 'parity/x'\ncheckout = 'moq.wire'\nanswers = 'cases.txt'"),
-        ("dual", "deps = ['base']\nprogram-deps = ['tools/record']\n[rs]\nexports = []\nstand-ins = { record = 'ours::record' }"),
+        ("dual", "deps = ['base']\nprogram-deps = ['tools/record']\n[rs]\nexports = ['p::f']\nstand-ins = { record = 'ours::record' }"),
         ("consumer", "deps = ['dual']"),
     ]).unwrap();
     assert_eq!(
@@ -609,18 +611,41 @@ fn both_dispatch_modes_run_on_cpus_missing_a_feature() {
     let manifest = of(&[
         (
             "parser",
-            "[rs]\nexports = []\navx2 = \"leaves\"\navx2-roots = [\"parser::scan\"]",
+            "[rs]\nexports = ['p::f']\navx2 = \"leaves\"\navx2-roots = [\"parser::scan\"]",
         ),
-        ("kernel", "[rs]\nexports = []\navx2 = true"),
-        ("other", "[rs]\nexports = []\navx2 = false"),
+        ("kernel", "[rs]\nexports = ['p::f']\navx2 = true"),
+        ("other", "[rs]\nexports = ['p::f']\navx2 = false"),
     ])
     .unwrap();
     assert_eq!(manifest.tested_on(Runner::Avx2), ["kernel", "parser"]);
     assert!(
-        of(&[("other", "[rs]\nexports = []\navx2-roots = [\"other::f\"]")])
-            .unwrap_err()
-            .to_string()
-            .contains("avx2-roots")
+        of(&[(
+            "other",
+            "[rs]\nexports = ['p::f']\navx2-roots = [\"other::f\"]"
+        )])
+        .unwrap_err()
+        .to_string()
+        .contains("avx2-roots")
     );
     assert!(toml::from_str::<Rs>("exports = []\navx2 = \"leaf\"").is_err());
+}
+
+#[test]
+fn translations_cannot_have_empty_exports_targets_or_excuses() {
+    for (text, key) in [
+        ("[rs]\nexports = []", "exports"),
+        ("[c]\nexports = {}", "exports"),
+        ("[rs]\nexports = ['a::f']\ntargets = []", "targets"),
+        (
+            "[rs]\nexports = ['a::f']\nno-interp-reason = ' '",
+            "no-interp-reason",
+        ),
+        (
+            "[c]\nexports = { 'a::f' = 'f' }\nno-interp-reason = ''",
+            "no-interp-reason",
+        ),
+    ] {
+        let error = of(&[("a", text)]).unwrap_err().to_string();
+        assert!(error.contains(key), "{error}");
+    }
 }

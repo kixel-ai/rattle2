@@ -1,11 +1,11 @@
 //! Command-line parsing and process execution for `snek test`.
 
-use super::environment::{Environment, inherited};
+use super::environment::{Environment, inherited, which};
 use super::{miri, process};
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
-use snek::testing::targets::{Host, INTERPRETER, Tool, choose, named};
+use snek::testing::targets::{Chosen, Host, INTERPRETER, Tool, choose, named};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::process::ExitCode;
@@ -17,6 +17,9 @@ pub struct Words {
     /// Only on these targets: host, asan, tsan, wasm32, armv7, miri, interp, or one that host has, such as avx2
     #[arg(long = "target", value_name = "TARGET", value_delimiter = ',')]
     pub targets: Vec<String>,
+    /// Require all named group members and the tools for every native target
+    #[arg(long)]
+    pub strict_targets: bool,
     /// Take no earlier pass, and record none
     #[arg(long, env = "SNEK_NO_CACHE", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_cache: bool,
@@ -42,15 +45,53 @@ impl Words {
     /// Fails before anything runs if this host can't run one of the targets.
     pub fn check(&self) -> Result<()> {
         if self.cargo.is_empty() {
-            choose(&host(&inherited(), self.wants_armv7())?.0, &self.targets)?;
+            let environment = inherited();
+            self.choose(&host(&environment, self.wants_armv7())?.0, &environment)?;
         }
         Ok(())
+    }
+
+    pub(super) fn choose(&self, host: &Host, environment: &Environment) -> Result<Chosen> {
+        if self.strict_targets && self.wants_armv7() && host.arch == "aarch64" && host.os == "linux"
+        {
+            ensure!(
+                which(environment, "linux32").is_some(),
+                "armv7 needs linux32 to probe AArch32 support"
+            );
+        }
+        let chosen = choose(host, &self.targets)?;
+        if self.strict_targets {
+            // The default spans mutually exclusive architectures. An explicit group asks for every member.
+            if !self.targets.is_empty()
+                && let Some((name, why)) = chosen.skipped.first()
+            {
+                bail!("can't skip {name} with --strict-targets: {why}");
+            }
+            for target in &chosen.targets {
+                require_runner(target, environment)?;
+            }
+        }
+        Ok(chosen)
     }
 
     /// Whether there is anything else to do.
     pub fn is_only_interpreted(&self) -> bool {
         self.is_interpreted() && self.targets.iter().all(|it| it == INTERPRETER)
     }
+}
+
+fn require_runner(
+    target: &snek::testing::targets::Target,
+    environment: &Environment,
+) -> Result<()> {
+    if let Some(tool) = target.emulator {
+        ensure!(
+            which(environment, tool).is_some(),
+            "{} needs {tool} on PATH",
+            target.name
+        );
+    }
+    Ok(())
 }
 
 /// This host, and what its rustc says of itself.
@@ -96,6 +137,9 @@ pub(super) fn run_cargo(words: &Words) -> Result<ExitCode> {
     let environment = inherited();
     let host = host(&environment, name == "armv7")?.0;
     let target = named(&host, name)?;
+    if words.strict_targets {
+        require_runner(&target, &environment)?;
+    }
     let mut cargo = match target.tool {
         Tool::Cargo => process::command(&environment, OsStr::new("cargo"), &target.environment),
         Tool::Miri => {

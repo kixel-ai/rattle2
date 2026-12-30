@@ -1232,7 +1232,7 @@ pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {{
             functions: self.functions,
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\"napi_raw::Env\", \"napi_raw::Js\"]\n\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\nhandles = [\"{raw}::Value\"]\nopaque = [\"napi_raw::Env\", \"napi_raw::Js\"]\n\n",
             deps_of(&deps)
         );
         manifest += "[c.node]\n";

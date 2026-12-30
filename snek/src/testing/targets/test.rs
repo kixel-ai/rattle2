@@ -28,19 +28,19 @@ fn manifest_without(left_out: &str) -> Manifest {
     let entries = [
         (
             "plain",
-            "[rs]\nexports = []\n[rs.wrappers]\nwrapper = [\"host\"]",
+            "[rs]\nexports = ['p::f']\n[rs.wrappers]\nwrapper = [\"host\"]",
         ),
         (
             "spike",
-            "[rs]\ntargets = [\"host\", \"asan\"]\nexports = []",
+            "[rs]\ntargets = [\"host\", \"asan\"]\nexports = ['p::f']",
         ),
         (
             "kernel",
-            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = []\navx2 = true",
+            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = ['p::f']\navx2 = true",
         ),
         (
             "shared",
-            "[rs]\ntargets = [\"host\", \"tsan\"]\nexports = []",
+            "[rs]\ntargets = [\"host\", \"tsan\"]\nexports = ['p::f']",
         ),
     ];
     let entries = entries.into_iter().filter(|it| it.0 != left_out);

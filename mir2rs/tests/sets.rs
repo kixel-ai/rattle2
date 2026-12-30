@@ -358,7 +358,12 @@ fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
         .expect("it starts");
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
-    let text = std::fs::read_to_string(folder.path().join("lib.s")).expect("its text");
+    functions(&std::fs::read_to_string(folder.path().join("lib.s")).expect("its text"))
+}
+
+/// Each function of an assembly file, with its instructions.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn functions(text: &str) -> Vec<(String, Vec<String>)> {
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for line in text.lines() {
         if let Some(label) = line.strip_suffix(':')
@@ -431,6 +436,97 @@ fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
     // Nothing else there has a least or a greatest lane.
     for it in replaced {
         assert!(!has(it), "it still has {it}");
+    }
+}
+
+/// Eight lanes of `f32` and four of `f64` take a comparison for each register, and none for a single lane. The answers would be
+/// the same with a loop over the lanes, only later.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn comparisons_of_floats_are_an_instruction_for_each_register() {
+    const OPS: [(&str, &str); 6] = [
+        ("Eq", "=="),
+        ("Ne", "!="),
+        ("Lt", "<"),
+        ("Le", "<="),
+        ("Gt", ">"),
+        ("Ge", ">="),
+    ];
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, mut text) in crate_of(FLOATS, REACHES, false).expect("a translation") {
+        if name == "lib.rs" {
+            for (float, bits, count) in [("f32", "i32", 8), ("f64", "i64", 4)] {
+                for (op, operator) in OPS {
+                    // As `mir2rs` writes it.
+                    text += &format!(
+                        "\n#[unsafe(no_mangle)] pub fn {op}_{float}(a: [{float}; {count}], b: [{float}; {count}]) -> [{bits}; {count}] {{
+                            simd::zip(simd::BUILD, simd::Op::{op}, a, b, |a, b| if {{ a {operator} b }} {{ !(0 as {bits}) }} else {{ 0 }})
+                        }}\n"
+                    );
+                }
+            }
+        }
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    }
+    // The compiler's flags, the comparisons of one lane, and how many registers hold a vector.
+    let mut builds = vec![(
+        "wasm",
+        [
+            "--target=wasm32-unknown-unknown",
+            "-Ctarget-feature=+simd128",
+        ]
+        .as_slice(),
+        ["f32.", "f64."].as_slice(),
+        2,
+    )];
+    if cfg!(target_arch = "x86_64") {
+        let scalar = ["ucomis", "comis", "vucomis", "vcomis"].as_slice();
+        builds.push(("sse2", &["-Ctarget-cpu=x86-64"], scalar, 2));
+        builds.push(("avx2", &["-Ctarget-feature=+avx2"], scalar, 1));
+    } else {
+        builds.push(("neon", &[], &["fcmp", "fccmp"], 2));
+    }
+    for (set, flags, scalar, registers) in builds {
+        let output = std::process::Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "-O",
+                "--crate-type=lib",
+                "--emit=asm=lib.s",
+            ])
+            .args(flags)
+            .arg("lib.rs")
+            .current_dir(folder.path())
+            .output()
+            .expect("rustc starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{set}: {errors}");
+        let text = std::fs::read_to_string(folder.path().join("lib.s")).expect("assembly");
+        let functions = functions(&text);
+        for (float, suffix, lanes) in [("f32", "ps", "f32x4"), ("f64", "pd", "f64x2")] {
+            for (op, _) in OPS {
+                let name = format!("{op}_{float}");
+                let (_, own) = functions
+                    .iter()
+                    .find(|it| it.0.trim_start_matches('_') == name)
+                    .unwrap_or_else(|| panic!("no {name} for {set}"));
+                let op = op.to_lowercase();
+                let is_packed = |it: &str| match set {
+                    "wasm" => it == format!("{lanes}.{op}"),
+                    // Two of them are others with their operands the other way around.
+                    "neon" => ["fcmeq", "fcmgt", "fcmge"].contains(&it.split('.').next().unwrap()),
+                    _ => it.trim_start_matches('v').starts_with("cmp") && it.ends_with(suffix),
+                };
+                let mnemonics = || own.iter().filter_map(|it| it.split_whitespace().next());
+                let found = mnemonics().filter(|it| is_packed(it)).count();
+                assert_eq!(found, registers, "{name} for {set}: {own:#?}");
+                let slow = mnemonics().find(|it| {
+                    scalar.iter().any(|slow| it.starts_with(slow))
+                        || it.contains("cmp") && (it.ends_with("ss") || it.ends_with("sd"))
+                });
+                assert_eq!(slow, None, "{name} for {set}: {own:#?}");
+            }
+        }
     }
 }
 

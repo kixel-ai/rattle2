@@ -81,7 +81,7 @@ fn workspace() -> Workspace {
     let answers =
         "[oracle]\nharness = \"parity/it\"\ncheckout = \"moq.all\"\nanswers = \"moq.txt\"";
     let entries = [
-        ("deep/low", "deps = [\"part\"]\n[rs]\nexports = []"),
+        ("deep/low", "deps = [\"part\"]\n[rs]\nexports = ['p::f']"),
         ("other", answers),
         ("part", answers),
     ];
@@ -190,4 +190,54 @@ fn a_member_elsewhere_is_refused() {
     )
     .unwrap();
     assert!(Workspace::new(metadata, BTreeSet::new(), &manifest).is_err());
+}
+
+#[test]
+fn package_metadata_requires_a_known_role_and_individual_targets() {
+    let metadata = |fields: &str| {
+        let text = METADATA.replacen(r#""inputs": ["generated/sorted.rs"]"#, fields, 1);
+        serde_json::from_str::<Metadata>(&text)
+    };
+    for fields in [r#""target": ["debug"]"#, r#""role": "tools""#] {
+        assert!(metadata(fields).is_err(), "{fields}");
+    }
+    let root = toml::from_str(&format!(
+        "repository = 'a/b'\n[rattle]\ncommit = '{}'\nhosts = {{}}",
+        "0".repeat(40)
+    ))
+    .unwrap();
+    let manifest = Manifest::new(root, Vec::new()).unwrap();
+    for name in ["host", "debig", "wasm"] {
+        let data = metadata(&format!(r#""targets": ["debug", "{name}"]"#)).unwrap();
+        let error = Workspace::new(data, BTreeSet::new(), &manifest)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(name) && error.contains("/w/app/Cargo.toml"),
+            "{error}"
+        );
+    }
+    let data = metadata(r#""targets": ["debug", "neon", "avx2", "miri", "interp"]"#).unwrap();
+    Workspace::new(data, BTreeSet::new(), &manifest).unwrap();
+}
+
+#[test]
+fn a_workspace_package_cannot_claim_external_targets() {
+    let root = toml::from_str(&format!(
+        "repository = 'a/b'\n[rattle]\ncommit = '{}'\nhosts = {{}}",
+        "0".repeat(40)
+    ))
+    .unwrap();
+    let entry = toml::from_str("[rs]\nexports = ['app::f']\ntargets = 'external'").unwrap();
+    let manifest = Manifest::new(root, Vec::from([("app".to_owned(), entry)])).unwrap();
+    let error = Workspace::new(
+        serde_json::from_str(METADATA).unwrap(),
+        BTreeSet::new(),
+        &manifest,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("app is a workspace member"),
+        "{error}"
+    );
 }

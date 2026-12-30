@@ -1,7 +1,7 @@
 //! What each crate of the workspace, and its tests, are made of.
 
 use super::Error;
-use crate::manifest::Manifest;
+use crate::manifest::{Manifest, Targets};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -41,10 +41,16 @@ struct PackageMetadata {
     snek: SnekMetadata,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    Tool,
+}
+
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SnekMetadata {
-    #[serde(default)]
-    role: Option<String>,
+    role: Option<Role>,
     #[serde(default)]
     targets: Vec<String>,
     #[serde(default)]
@@ -115,6 +121,7 @@ impl Workspace {
         let (mut names, mut members) = (BTreeMap::new(), BTreeMap::new());
         let (mut specs, mut folders, mut package_metadata) =
             (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let targets = super::targets::names();
         for it in metadata.packages {
             if member_ids.contains(&it.id) {
                 let folder = it
@@ -130,7 +137,16 @@ impl Workspace {
                 folders.insert(it.name.clone(), folder.to_owned());
                 specs.insert(it.name.clone(), format!("{}@{}", it.name, it.version));
                 members.insert(it.name.clone(), it.id.clone());
-                package_metadata.insert(it.name.clone(), it.metadata.unwrap_or_default().snek);
+                let snek = it.metadata.unwrap_or_default().snek;
+                for target in &snek.targets {
+                    if !targets.contains(target.as_str()) {
+                        return Err(Error(format!(
+                            "{}: unknown [package.metadata.snek] target `{target}`; name individual targets such as debug and release",
+                            it.manifest_path
+                        )));
+                    }
+                }
+                package_metadata.insert(it.name.clone(), snek);
             }
             names.insert(it.id, it.name);
         }
@@ -139,6 +155,14 @@ impl Workspace {
         let (mut programs, mut answers) = (BTreeMap::new(), BTreeMap::new());
         for (name, folder) in manifest.programs() {
             if members.contains_key(name) {
+                if matches!(
+                    manifest.rs(folder).and_then(|it| it.targets.as_ref()),
+                    Some(Targets::External)
+                ) {
+                    return Err(Error(format!(
+                        "{name} is a workspace member, so its [rs] targets cannot be external"
+                    )));
+                }
                 let recorded = manifest.answers(folder);
                 answers.insert(
                     name.to_owned(),
@@ -207,7 +231,10 @@ impl Workspace {
 
     /// Whether a package is a tool that has its own checks instead of crate tests.
     pub fn is_tool(&self, name: &str) -> bool {
-        self.metadata.get(name).and_then(|it| it.role.as_deref()) == Some("tool")
+        matches!(
+            self.metadata.get(name).and_then(|it| it.role.as_ref()),
+            Some(Role::Tool)
+        )
     }
 
     /// Whether a package has opted into a target by name.

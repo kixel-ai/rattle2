@@ -1,13 +1,13 @@
 # What is tested
 
-**Each export has recorded calls**, which any language can replay without Rattle. A script, such as [`boundary`'s](../rattle/boundary/src/calls.rt), calls them in Rattle's interpreter, and [`calls.txt`](../rattle/boundary/mir/calls.txt) has each call on a line, with what it took and gave:
+**Recorded calls** let any language replay an export without Rattle. A script, such as [`boundary`'s](../rattle/boundary/src/calls.rt), runs in Rattle's interpreter, and [`calls.txt`](../rattle/boundary/mir/calls.txt) has each call on a line, with what it took and gave:
 
 ```json
 {"call":"Journal::push","args":[{"object":"journal"},65],"result":null}
 {"call":"reverse","args":["010203"],"result":null,"after":["030201"]}
 ```
 
-[`calls.rt`](../rattle/record/src/calls.rt) says how each value is written. The tests of the Rust [compile the same script](../generated/boundary/tests/calls.rs) and compare line by line, so a failure names the call. `calls` under `[rs]`, `[c]` or `[js]` in a crate's `snek.toml` turns this on, and then `just mir` and `just ci` refuse an export that neither a line nor an `interpreted` script calls. Most have only a call or a few, for which they answer the same: the whole scripts below cover far more inputs.
+[`calls.rt`](../rattle/record/src/calls.rt) says how each value is written. The tests of the Rust [compile the same script](../generated/boundary/tests/calls.rs) and compare line by line, so a failure names the call. Set `calls` under `[rs]`, `[c]` or `[js]` in a crate's `snek.toml` to name its script. Each export in `[rs]` or `[c]` needs a line in the call log or its own entry in `interpreted`. Without a call log, `no-interp-reason` can explain why the remaining exports cannot run directly, as with an API driven through a byte-input script or foreign bindings. This documents an exception to direct coverage. It makes no claim that a script reaches every export.
 
 | | `sum`, `tally` | `boundary`, with and without owned types | Wire codecs | Rattle's first programs |
 |---|---|---|---|---|
@@ -35,6 +35,10 @@ The standalone `rattle/interpret` helper accepts a positional seed for compatibi
 
 **`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. The full suite uses x86-64 on every host because Miri lacks NEON's shifts. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [the marks of its cases](#which-cases-miri-runs) say.
 
+Cargo's `[package.metadata.snek]` accepts `role = "tool"`, `inputs` and `targets`. Name individual targets such as `debug` and `release` there. The group `host` belongs in `snek.toml` or on the command line. An explicit `[rs]` target list must be nonempty. Use `targets = "external"` only for a program with no Cargo package in this workspace.
+
+`snek test --strict-targets` requires the tools for the host's default targets, including `linux32` to probe AArch32 on ARM64 Linux. The default still reports targets that need other hardware. Explicitly selecting a group with this flag requires every member of the group. Summaries count tested and build-only packages including cached passes, with refusal checks separate.
+
 ## Which tests run on 32 bits
 
 `just miri` also runs the following cached checks. Run just these with `just test --target miri-i686,miri-s390x,miri-i586`. They stay out of the default `just ci` run and require no cross-target hardware or QEMU.
@@ -47,7 +51,7 @@ The standalone `rattle/interpret` helper accepts a positional seed for compatibi
 
 The [portability fixture](../rattle/mir2rs_portability/README.md) compares with Rattle's interpreter and checks vector allocation addresses, native struct strides, enum payloads, niches and scalar and SIMD byte conversions against Rust. These are tests of [the translation](mir2rs.md#target-layouts). Rattle's proof covers the 64-bit MIR.
 
-On wasm32, in wasmtime, and on armv7, natively on `pi` (`public-aarch32`), `just ci` **runs the tests of 10 crates**: `boundary`, `h264_transform`, `kuic_base`, `moq_auth`, `moq_mux_core`, `moq_mux_fmp4`, `moq_wire`, `slab`, `views` and `wire_simd`. They reach what `mir2rs` writes differently there, or ship there. **All others only have to build there**, which shows that their layouts and constants fit, and not what they answer. On `pi`, `just test qmux --target wasm32,armv7` still runs the tests of any crate that you name. Other hosts compile-check `armv7-gnu` and its 32-bit refusal. The only emulator is `qemu-x86_64`, used for the `no-avx2` and `no-fma` fallback targets on x86-64 Linux.
+On wasm32, in wasmtime, and on armv7, natively on `pi` (`public-aarch32`), `just ci` **runs the tests of 10 crates**: `boundary`, `h264_transform`, `kuic_base`, `moq_auth`, `moq_mux_core`, `moq_mux_fmp4`, `moq_wire`, `slab`, `views` and `wire_simd`. They reach what `mir2rs` writes differently there, or ship there. The list comes from `test-32bit = true` in `[rs]` and may be empty. **All others only have to build there**, which shows that their layouts and constants fit, and not what they answer. On `pi`, `just test qmux --target wasm32,armv7` still runs the tests of any crate that you name. Other hosts compile-check `armv7-gnu` and its 32-bit refusal. The only emulator is `qemu-x86_64`, used for the `no-avx2` and `no-fma` fallback targets on x86-64 Linux.
 
 **Debug, wasm32 and armv7 take few random inputs**, as `snek test` sets `SNEK_SMOKE` when it compiles these tests. They still take every recorded one. Release, AddressSanitizer and each set of vector registers have all random inputs, and the last two the debug checks too. So has `cargo test` by itself.
 
@@ -62,6 +66,8 @@ lite_cases 010700 31 oracle miri
 - **`oracle`** says that the answer is the original's, such as moq-net's. `just record moq_wire` writes it, and nothing else may. `just mir` has the interpreter answer the same input, and fails if it says anything else. `just ci` does so too on x86-64 Linux, ARM64 Linux and ARM64 macOS.
 - **Without it**, the answer is the interpreter's own, which `just mir` writes and `just ci` checks. Hosts without Rattle replay both kinds.
 - **A name that no function of the interpreter has**, such as `stream` in [`kodecs_h264`](../rattle/kodecs_h264/mir/cases.txt), is of cases that only the original answered, for [a test by hand](../generated/kodecs_h264/tests/kodecs.rs). What would take the interpreter hours has a name that ends in `_long`.
+
+To start a new program without cases, use `snek prove --write --bootstrap-cases CRATE` to keep its first MIR locally. This cannot upload. Run `snek record CRATE` in this checkout on x86-64 Linux, or add `FUNCTION HEX miri` lines to `mir/cases.txt` by hand. Then run `snek prove --write CRATE`. Both writing and checking require at least one Miri input per interpreted function. The interpreter and replay checks are tests. Rattle's proof covers its 64-bit MIR.
 
 **`just record` picks the cases** by [`choose.py`](../record/choose.py), for each function its own, from all inputs that a harness or a crate's `cases.py` has for any function. They reach each region and each side of each branch that all of those reach, in debug, once for each function that rustc makes of a generic one, in both a build with vector registers and one with `--cfg mir2rs_scalar`. It fails if they don't. It adds the shortest and the longest input, those marked `keep`, such as moq-net's fuzz regressions, and then some that run code another number of times, for up to 48 cases if the first need no more.
 

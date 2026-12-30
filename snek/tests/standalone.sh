@@ -148,9 +148,26 @@ TOML
 	)
 fi
 
+# A new repository, in a folder that Git knows nothing of. Its crate is one of any host.
+(
+	mkdir "$work/new"
+	cd "$work/new"
+	run init demo --repository example/demo
+	says 'snek prove --write demo'
+	cd demo
+	[ -d .git ] || fail "snek init made no repository of Git's"
+	if "$snek" init --name other >"$work/log" 2>&1; then fail "snek init replaced a snek.toml"; fi
+	says 'replaces nothing'
+	run list
+	[ "$(cat "$work/log")" = demo ] || fail "it lists another crate than demo"
+	[ ! -e "$work/new/.git" ] || fail "snek init wrote outside its folder"
+)
+
 if ! "$snek" toolchain --can-prove; then
 	# Each release has to prove on these.
 	case $(uname -sm) in "Linux x86_64" | "Linux aarch64" | "Darwin arm64") fail "it can't prove on this host" ;; esac
+	(cd "$work/new/demo" && run status demo)
+	says 'rattle/demo mir: unknown'
 	run status rattle/spike
 	says 'rattle/spike mir: unknown'
 	says 'and so has this host'
@@ -181,7 +198,27 @@ for it in clang opt llvm-link llc; do
 done
 chmod +x "$work/no-llvm"/*
 PATH=$work/no-llvm:$PATH
+# Outside any repository the pins are those in this `snek`.
+(
+	mkdir "$work/empty"
+	cd "$work/empty"
+	run toolchain
+	[ -z "$(ls -A)" ] || fail "snek toolchain wrote to the folder it ran in"
+)
 run toolchain
+# What `snek init` says to run next, in that order.
+(
+	cd "$work/new/demo"
+	run check demo
+	says 'rattle/demo: trial passed, which proves nothing'
+	run prove --write demo
+	says 'rattle/demo: proven'
+	grep -qF '{"call":"double","args":[4294967295],"result":"8589934590"}' rattle/demo/mir/calls.txt || fail "the interpreter recorded no call of demo"
+	run rs emit demo
+	grep -q 'pub fn double' .tmp/generated/demo/api.rs || fail "the Rust of demo has no double"
+	run ffi demo --lang python
+	run prove --check demo
+)
 # A new crate may bootstrap local MIR, but ordinary writes and uploads always need cases.
 if "$snek" record spike >"$work/log" 2>&1; then fail "record ran without its chooser"; fi
 says 'record/choose.py'

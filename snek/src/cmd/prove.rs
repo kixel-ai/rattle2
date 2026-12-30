@@ -25,12 +25,12 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let mut host = Host::with(
-        Repo::find()?,
-        Policy::Reuse,
-        &chosen.selection,
-        write || upload,
-    )?;
+    let policy = if no_cache {
+        Policy::Afresh
+    } else {
+        Policy::Reuse
+    };
+    let mut host = Host::with(Repo::find()?, policy, &chosen.selection, write || upload)?;
     if write {
         let files = host.repo.listed(&host.repo.crates_dir)?;
         ensure!(
@@ -130,11 +130,6 @@ pub(crate) fn run(
             repo::TRANSLATED
         );
         chains
-    };
-    let policy = if no_cache {
-        Policy::Afresh
-    } else {
-        Policy::Reuse
     };
     let ran = host.run(
         &chains,

@@ -293,6 +293,50 @@ fn a_proof_sees_only_what_it_should() {
 }
 
 #[test]
+fn production_proofs_exclude_for_tests_files() {
+    let mut it = library("a");
+    for path in [
+        "proofs/ForTests.antt",
+        "proofs/ForTests/Sub.antt",
+        "src/ForTests/Helper.rt",
+        "specs/ForTests.antt",
+        "lemmas/ForTests/L.antt",
+        "proofs/ForTestsExtra.antt",
+    ] {
+        it.files.insert(path.to_owned(), file(path));
+    }
+
+    let production = plan(&[it.clone()], &PROVE);
+    for name in ["a.contracts", "a.theorem"] {
+        let step = step(&production, name);
+        assert!(!step.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            !step
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+        assert!(
+            step.inputs
+                .keys()
+                .any(|it| it.ends_with("src/ForTests/Helper.rt"))
+        );
+    }
+    let tested = plan(&[it], &Mode::Tests);
+    let contracts = step(&tested, "a-tests.contracts");
+    let theorem = step(&tested, "a-tests.theorem");
+    for planned in [contracts, theorem] {
+        assert!(planned.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            planned
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+    }
+}
+
+#[test]
 fn printing_sees_the_types_of_the_crates_below() {
     let mut plan = Plan::new();
     let printing = printing();
@@ -351,6 +395,39 @@ fn hosted_executable_depends_on_the_mir_package() {
     assert_eq!(made("proofs/b.mir").1.kind, Kind::Verdict);
     assert!(made("proofs/b.whole").1.inputs.contains_key("proofs/b.rtb"));
     assert_eq!(build.outputs, ["proofs/b"]);
+}
+
+/// A record finds a step of the last run by its name, so two of one name would be taken for each other.
+#[test]
+fn no_two_steps_of_a_plan_have_one_name() {
+    let modes = [
+        Mode::Prove { executable: None },
+        Mode::Prove {
+            executable: Some(Level::Default),
+        },
+        Mode::Tests,
+        Mode::Unproved,
+    ];
+    for hosted in [false, true] {
+        for mode in &modes {
+            let mut plan = Plan::new();
+            plan.hosted = hosted;
+            let last = match mode {
+                Mode::Tests => library("b"),
+                _ => program("b"),
+            };
+            let crates = stacked(&[library("a"), last]);
+            plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
+            let mut names = BTreeSet::new();
+            for (_, step) in plan.steps() {
+                assert!(
+                    names.insert(step.name()),
+                    "{hosted} {mode:?} {}",
+                    step.name()
+                );
+            }
+        }
+    }
 }
 
 #[test]

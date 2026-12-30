@@ -1,4 +1,4 @@
-// Same inputs and seven rounds of 50,000 operations as ffi/measure.py. Reuse direct
+// Same inputs and seven rounds of 50,000 operations as snek-ffi/python/measure.py. Reuse direct
 // input buffers. Include explicit close of each owned result, including moved handles.
 import org.kixel.rattle.snek_moq.*
 import org.kixel.rattle.snek_moq.Bindings as B

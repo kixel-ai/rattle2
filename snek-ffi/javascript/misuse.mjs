@@ -231,6 +231,10 @@ export function garbage(raw, { functions, types }, within) {
 		if (is.integer) return is.integer[0] > 32 ? BigInt(below(100)) : below(65);
 		// No function of a crate's has to give the bytes that another takes.
 		if (types[is.vec]?.is.integer?.[0] === 8 && !below(4)) keep(of, raw[types[of].handle.make](new Uint8Array(below(20))));
+		// Nor the list of others that one takes.
+		if (types[is.vec]?.is_copy && handles[is.vec].length && !below(4)) {
+			keep(of, raw[types[of].handle.make](Array.from({ length: below(4) }, () => one(handles[is.vec]))));
+		}
 		return is.lent !== undefined ? new Uint8Array(below(20)) : handles[of].length ? one(handles[of]) : undefined;
 	};
 	const wrong = () => {
@@ -245,12 +249,13 @@ export function garbage(raw, { functions, types }, within) {
 	for (let i = 0; i < 40000; i++) {
 		const fn = one(calls);
 		const isOther = below(12) === 0;
-		const args = isOther ? [wrong(), wrong()] : fn.parameters.map(({ of }) => below(20) ? right(of) : wrong());
-		// A cache makes slabs of the size that it is told.
-		if (fn.native.endsWith("::new") && args.some((it) => typeof it === "number" && it > 64)) continue;
 		try {
+			const args = isOther ? [wrong(), wrong()] : fn.parameters.map(({ of }) => below(20) ? right(of) : wrong());
+			if (fn.is_async && !isOther) args.push(below(20) ? () => {} : wrong());
+			// A cache makes slabs of the size that it is told.
+			if (fn.native.endsWith("::new") && args.some((it) => typeof it === "number" && it > 64)) continue;
 			const it = raw[isOther ? one(others) : fn.native](...args);
-			if (!isOther) keep(fn.result, it);
+			if (!isOther && !fn.is_async) keep(fn.result, it);
 			seen.went++;
 		} catch (error) {
 			if (!(error instanceof TypeError || error instanceof RangeError)) throw error;

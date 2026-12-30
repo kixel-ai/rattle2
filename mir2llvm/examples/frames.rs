@@ -2,6 +2,7 @@
 //! shell. `OUT/llvm` is a web package of the functions of `frames.mir`, of `next_unit` and of `messages::read`, and `OUT/rust` has the
 //! Rust that `mir2rs` makes of the same ones. No proof covers `frames.mir`.
 
+use mir2llvm::Features;
 use mir2llvm::web::{Built, Level, Source};
 use rattle_ir::proof;
 use std::path::Path;
@@ -108,7 +109,7 @@ fn main() -> Result<(), String> {
     ];
     let mut program = frames.program.clone();
     let mut entries = own.clone();
-    let mut sources = vec![Source::new(frames, own, Vec::new())?];
+    let mut sources = vec![Source::new(frames, own, Vec::new(), Default::default())?];
     for (name, export) in crates {
         let folder = Path::new("rattle").join(name);
         program.join(proof::package(&folder)?.program)?;
@@ -131,5 +132,5 @@ fn main() -> Result<(), String> {
     }
     let work = tempfile::tempdir().map_err(|it| it.to_string())?;
     let source = Source::join(sources)?;
-    Built::new(&source, "", Level::Speed, work.path())?.write(&out.join("llvm"))
+    Built::new(&source, Features::default(), Level::Speed, work.path())?.write(&out.join("llvm"))
 }

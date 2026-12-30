@@ -6,7 +6,6 @@
   self,
   swole,
   nixpkgs,
-  rust2,
 }:
 
 let
@@ -32,6 +31,7 @@ in
     // import ./go.nix { inherit pkgs; }
     // import ./kotlin.nix { inherit pkgs; }
     // import ./llvm.nix { inherit pkgs lib isLinux; }
+    // import ./packaging.nix { inherit pkgs; }
     // import ./tv.nix { inherit pkgs; }
     // import ./platforms.nix {
       inherit
@@ -88,7 +88,6 @@ in
       pkgs.rsync
       pkgs.typescript
       pkgs.wasmtime
-      rust2.packages.${system}.ffi
     ];
   # The cleared macOS bootstrap environment needs the library absent from the Nix SDK.
   shell.SNEK_ICONV_LIB = lib.optionalString (!isLinux) "${lib.getLib pkgs.libiconv}/lib";

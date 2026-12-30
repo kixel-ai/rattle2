@@ -18,9 +18,10 @@ mod typescript;
 use crate::abi;
 use crate::code::{Scalar, U32};
 use crate::emit::Emitter;
+use crate::tools::Image;
 use crate::value;
-use crate::{Module, Options, Request, Target};
-use rattle_ir::interface::Interface;
+use crate::{Module, Options, Request, Target, Wasm32Options};
+use rattle_ir::interface::Shape;
 use rattle_ir::layout::Width;
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Format;
@@ -28,9 +29,11 @@ use rattle_ir::types::{Id, Result, Type, Types};
 use rattle_lower::export::{
     self, ExportId, ExportSchema, ExportedField, ExportedTypeId, Structure,
 };
+use rattle_lower::library::{Avx2, LibraryModules, Module as LibraryModule};
 use rattle_lower::mono::{self, Item, MonoSignature, RuntimeHook};
+use rattle_lower::safe::{self, Boundary};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 pub use package::{Level, Package as Built, linker};
 pub use source::Source;
@@ -105,6 +108,13 @@ pub struct List {
     pub memory: usize,
 }
 
+/// A fixed-size array of numbers.
+#[derive(Debug, Serialize)]
+pub struct Array {
+    pub of: usize,
+    pub len: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Variant {
     pub name: String,
@@ -141,11 +151,13 @@ pub enum Is {
     String(List),
     Slice(List),
     Vec(List),
+    /// A typed array of JavaScript's, which is a copy.
+    Array(Array),
     Reference(usize),
     /// A tuple is a struct whose fields have no names.
     Struct(Variant),
     Enum(Vec<Variant>),
-    /// Only its crate looks into it.
+    /// Only its crate looks into it, so its fields may be of any type.
     Hidden,
 }
 
@@ -203,13 +215,6 @@ fn name_of(surface: &Surface) -> String {
         }
         it => it.rust(),
     }
-}
-
-/// The names of foundation crates as their public JavaScript packages expose them.
-fn public_name(name: &str) -> String {
-    name.replace("slab_store::store::", "slab::store::")
-        .replace("kuic_varint::coding::", "kuic_base::coding::")
-        .replace("kuic_varint::varint::", "kuic_base::varint::")
 }
 
 fn is_borrowed(surface: &Surface) -> bool {
@@ -307,21 +312,23 @@ fn check_export(exports: &ExportSchema, id: ExportId) -> Result<()> {
 }
 
 /// Translates the exports of a program, and all that they call, for JavaScript.
-pub fn translate(source: &Source, options: &Options) -> Result<Web> {
+pub fn translate(source: &Source, options: &Wasm32Options) -> Result<Web> {
     emit(source, options, &[])
 }
 
 /// Include ordinary export shells in the same unit for translation validation.
 /// Only the requested JavaScript exports contribute to the description.
-pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web> {
-    if options.target != Target::Wasm32 {
-        let name = options.target.name();
-        return Err(format!(
-            "JavaScript calls a module for wasm32, not for {name}"
-        ));
-    }
+pub fn emit(source: &Source, options: &Wasm32Options, plain: &[String]) -> Result<Web> {
     let program = &source.package.program;
     let interface = &source.package.interface;
+    let modules = LibraryModules::Root(LibraryModule {
+        of: interface.name.clone(),
+        exports: source.exports.clone(),
+        avx2: Avx2::Off,
+        avx2_roots: Vec::new(),
+    });
+    let stand_ins = BTreeMap::new();
+    let names = BTreeMap::new();
     let mut types = Types::new(program);
     if !types.has_own_heap() {
         return Err("no translation for a program with an allocator of its own".into());
@@ -331,7 +338,8 @@ pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web>
         interface: Some(interface),
         ..Request::default()
     };
-    let options = crate::check(&request, options)?;
+    let options = Options::from(options);
+    crate::check(program.into(), &request, &options, None)?;
 
     let own = export::Module {
         name: None,
@@ -339,21 +347,24 @@ pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web>
         interface,
     };
     let mut exports = ExportSchema::new(vec![own], None, &[]);
+    exports.aliases = source.aliases.clone();
+    let boundary = Boundary {
+        interface,
+        modules: &modules,
+        stand_ins: &stand_ins,
+        names: &names,
+    };
+    let mut entries = safe::prepare_web(boundary, &mut types, &mut exports)?;
+    entries.extend(plain.iter().map(|it| (it.clone(), vec![])));
     let mut ids = Vec::new();
     for path in &source.exports {
-        let id = exports.add(&mut types, path, &[]);
-        let id = id.and_then(|id| check_export(&exports, id).map(|()| id));
-        ids.push(id.map_err(|error| format!("can't export {path}: {error}"))?);
+        let id = exports
+            .functions()
+            .find_map(|(id, it)| (it.path == *path).then_some(id))
+            .ok_or_else(|| format!("can't export {path}: safe preparation omitted it"))?;
+        check_export(&exports, id).map_err(|error| format!("can't export {path}: {error}"))?;
+        ids.push(id);
     }
-    let drops: BTreeSet<&String> = exports
-        .types()
-        .filter_map(|(_, it)| it.shape?.drop.as_ref())
-        .collect();
-    let entries: Vec<_> = drops
-        .into_iter()
-        .chain(plain)
-        .map(|it| (it.clone(), vec![]))
-        .collect();
     let lowered = mono::lower(
         types,
         exports,
@@ -367,9 +378,8 @@ pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web>
     .finalize()?;
 
     let unit = &lowered;
-    let mut emitter = Emitter::new(unit, &request, &options, false);
+    let mut emitter = Emitter::new(unit, &request, &options, Image::Library);
     let mut describer = Describer {
-        interface,
         known: HashMap::new(),
         numbers: HashMap::new(),
         drops: Vec::new(),
@@ -503,8 +513,30 @@ fn drop_shell(emitter: &mut Emitter, number: usize, path: &str) -> Result<String
     Ok(emitter.defined(&head, code))
 }
 
+/// Whether one of JavaScript's typed arrays has these as its elements: a number of up to 64 bits, whose width isn't the target's.
+fn is_element(emitter: &Emitter, id: ExportedTypeId) -> Result<bool> {
+    let own = emitter.unit.exports.ty(id);
+    let is_word = matches!(emitter.types.get(own.ty), Type::Usize | Type::Isize);
+    Ok(match own.structure.clone()? {
+        Structure::Integer { bits, .. } => bits <= 64 && !is_word,
+        Structure::Float(_) | Structure::MaybeNan(_) => true,
+        _ => false,
+    })
+}
+
 fn drop_name(number: usize) -> String {
     format!("drop {number}")
+}
+
+fn visibility(shape: &Shape) -> (bool, bool) {
+    let has_private = shape.has_private();
+    let has_ghosts = {
+        let mut all = shape.variants.iter().flatten();
+        shape.has_owns || !shape.ghosts.is_empty() || all.any(|variant| !variant.ghosts.is_empty())
+    };
+    let opaque = has_private || has_ghosts;
+    let own_drop = shape.drop.is_some() && !shape.derives.iter().any(|it| it == "Drop");
+    (opaque, has_private || own_drop)
 }
 
 /// The register of a number, a `bool` or a reference, and how it is extended, with a space after that.
@@ -521,8 +553,7 @@ fn by_value(emitter: &Emitter, ty: Id) -> Option<(String, String)> {
 }
 
 /// Gives each type that the exports have a number.
-struct Describer<'i> {
-    interface: &'i Interface,
+struct Describer {
     /// By the schema's own number, of which there may be several for one type, as each lifetime has a name.
     known: HashMap<ExportedTypeId, usize>,
     numbers: HashMap<(String, Id), usize>,
@@ -531,7 +562,7 @@ struct Describer<'i> {
     description: Description,
 }
 
-impl Describer<'_> {
+impl Describer {
     fn function(&mut self, emitter: &Emitter, id: ExportId) -> Result<Function> {
         let own = emitter.unit.exports.function(id);
         let mut parameters = Vec::new();
@@ -558,7 +589,7 @@ impl Describer<'_> {
         let owner = parts.next().and_then(|it| it.strip_prefix("impl-"));
         Ok(Function {
             call: owner.map_or(last.into(), |owner| format!("{owner}::{last}")),
-            export: public_name(&own.path),
+            export: emitter.unit.exports.aliases.apply(&own.path),
             path: own.path.clone(),
             parameters,
             result: self.number(emitter, own.result.described.clone()?)?,
@@ -576,7 +607,8 @@ impl Describer<'_> {
             return Ok(it);
         }
         let number = self.description.types.len();
-        self.description.names.push(public_name(&key.0));
+        let name = emitter.unit.exports.aliases.apply(&key.0);
+        self.description.names.push(name);
         self.known.insert(id, number);
         self.numbers.insert(key, number);
         self.description.types.push(Is::Hidden);
@@ -604,6 +636,11 @@ impl Describer<'_> {
             Structure::MaybeNan(Format::F32) => Is::MaybeSingle,
             Structure::MaybeNan(Format::F64) => Is::MaybeDouble,
             Structure::Hidden => Is::Hidden,
+            Structure::Struct(_) if own.shape.is_some_and(Shape::has_private) => Is::Hidden,
+            Structure::Array(it, len) if is_element(emitter, it)? => Is::Array(Array {
+                of: self.number(emitter, it)?,
+                len,
+            }),
             Structure::Character | Structure::NonZero { .. } | Structure::Array(..) => {
                 return Err(format!("no web binding for `{}`", own.written.rust()));
             }
@@ -692,25 +729,18 @@ impl Describer<'_> {
     fn mark(&mut self, emitter: &Emitter, id: ExportedTypeId, number: usize) {
         let own = emitter.unit.exports.ty(id);
         let to = &mut self.description;
-        if let Surface::Named { path, .. } = &own.written {
-            let shape = self.interface.types.get(path);
-            let has_private =
-                |it: &rattle_ir::interface::Shape| it.fields.iter().any(|field| !field.is_public);
-            let has_ghosts = |it: &rattle_ir::interface::Shape| {
-                let mut all = it.variants.iter().flatten();
-                it.has_owns || !it.ghosts.is_empty() || all.any(|it| !it.ghosts.is_empty())
-            };
-            if shape.is_none_or(|it| has_private(it) || has_ghosts(it)) {
+        if matches!(&own.written, Surface::Named { .. }) {
+            // Nothing says what one is that no interface has, so nobody may look into it or make one.
+            let named = emitter.unit.exports.named_type(own.ty).ok();
+            let (is_opaque, is_private) = named.map_or((true, true), |it| visibility(it.shape));
+            if is_opaque {
                 to.opaque.push(number);
             }
             // Its crate's own `drop` may do more than to drop each field.
-            let has_own_drop = |it: &rattle_ir::interface::Shape| {
-                it.drop.is_some() && !it.derives.iter().any(|it| it == "Drop")
-            };
-            if shape.is_none_or(|it| has_private(it) || has_own_drop(it)) {
+            if is_private {
                 to.private.push(number);
             }
-            if shape.is_some_and(|it| it.derives.iter().any(|it| it == "Copy")) {
+            if named.is_some_and(|it| it.is_copy) {
                 to.copy.push(number);
             }
         }

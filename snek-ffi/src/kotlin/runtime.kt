@@ -57,6 +57,8 @@ internal class Lifetime(private val pointer: Long, private val free: (Long, Long
         return pointer
     }
 
+    @Synchronized fun pinIfOpen(): Long? = if (closed) null else pin()
+
     fun release() {
         if (synchronized(this) { --users == 0 && closed }) drop()
     }

@@ -5,8 +5,8 @@
 //!
 //! `«TERM»` stands for a type that MIR numbers in each function.
 
-use crate::rng::{Rng, mix, mix_name};
-use crate::tree::{self, Case, Items, Node, Wasm};
+use crate::rng::{Rng, mix};
+use crate::tree::{self, Case, Items, Node, Wasm, mix_name};
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,13 @@ const fn int(name: &'static str, bits: u32, is_signed: bool) -> Int {
 const U8: Int = int("u8", 8, false);
 const U32: Int = int("u32", 32, false);
 const U64: Int = int("u64", 64, false);
+
+/// `mir2llvm` refuses a cast from a float to one of these, and a signed product of two that has to say whether it fits. LLVM would call
+/// a helper for either that nobody proved. Its own tests have the refusals. What stands in for them here comes after the same random
+/// numbers, so that a seed gives the same program otherwise.
+fn is_wide(ty: Int) -> bool {
+    ty.bits == 128
+}
 
 /// The last two are words.
 const INTS: [Int; 12] = [
@@ -428,7 +435,10 @@ impl Writer<'_> {
         let op = match self.rng.below(5) {
             0 | 1 => {
                 let op = self.rng.pick(&["add", "sub", "mul"]);
-                let mode = self.rng.pick(&["wrapping", "saturating"]);
+                let mut mode = self.rng.pick(&["wrapping", "saturating"]);
+                if op == "mul" && is_wide(ty) && ty.is_signed {
+                    mode = "wrapping";
+                }
                 format!("{op}.{mode}")
             }
             2 => self
@@ -487,7 +497,11 @@ impl Writer<'_> {
             2 => {
                 let by = ty.bits / 2;
                 let (a, b) = (self.halved(text, ty, by), self.halved(text, ty, by));
-                say!(text, "{to} = mul.strict {name} {a}, {b}");
+                let mode = match is_wide(ty) && ty.is_signed {
+                    true => "wrapping",
+                    false => "strict",
+                };
+                say!(text, "{to} = mul.{mode} {name} {a}, {b}");
             }
             3 if ty.is_signed => {
                 let a = self.halved(text, ty, 1);
@@ -624,6 +638,9 @@ impl Writer<'_> {
             let mut more = String::new();
             if op != "mul" && self.rng.one_in(2) {
                 more = format!(", {}", self.variable("bool"));
+            }
+            if op == "mul" && is_wide(ty) && ty.is_signed {
+                op = "sub".into();
             }
             op.insert_str(0, "overflowing_");
             say!(text, "{both} = intrinsic {op}<{pair}>({a}, {b}{more})");
@@ -768,11 +785,9 @@ impl Writer<'_> {
                 );
             }
             2 => {
+                let ty = if is_wide(ty) { U64 } else { ty };
                 let (to, a) = (self.variable(ty.name), self.variable(float));
                 say!(text, "{to} = saturating_cast {float} -> {} {a}", ty.name);
-                if ty.bits == 128 {
-                    self.wasm = Wasm::Refused;
-                }
             }
             3 => {
                 let other = self.rng.pick(&FLOATS).0;

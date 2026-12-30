@@ -23,7 +23,29 @@ struct Piece {
     is_last: bool,
 }
 
-pub fn verify(root: &str, pinned: Digest) -> Result<(), String> {
+/// The unpacked library of this run, which reads all of it once at most.
+pub struct Library {
+    root: String,
+    pinned: Digest,
+    is_whole: bool,
+}
+
+impl Library {
+    pub fn new(root: &str, pinned: Digest) -> Library {
+        Library { root: root.to_string(), pinned, is_whole: false }
+    }
+
+    /// Reads every byte unless this run did, and refuses any other library than the pinned one.
+    pub fn confirm(&mut self) -> Result<(), String> {
+        if !self.is_whole {
+            verify(&self.root, self.pinned)?;
+            self.is_whole = true;
+        }
+        Ok(())
+    }
+}
+
+fn verify(root: &str, pinned: Digest) -> Result<(), String> {
     let files = inventory(root)?;
     let mut work: Vec<Vec<Piece>> = Vec::new();
     'threads: for _ in 0..THREADS {

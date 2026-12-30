@@ -1,23 +1,23 @@
-# Other languages without rust2
+# Language bindings
 
-<!-- proven: waits lent kept moq_wire_c snek_moq_c sessions_c slab_c kept_c boundary_c lent_c boundary_py moq_wire_py snek_moq_py slab_py waits_py moq_wire_node slab_node kept_node cpython_cases slab_kt moq_auth_kt moq_wire_kt moq_track_kt gates_kt snek_moq_kt -->
+<!-- proven: waits lent kept moq_wire_c snek_moq_c sessions_c slab_c kept_c boundary_c lent_c boundary_py moq_wire_py snek_moq_py slab_py waits_py moq_wire_node slab_node kept_node tasks_node cpython_cases slab_kt moq_auth_kt moq_wire_kt moq_track_kt gates_kt snek_moq_kt -->
 | Claim | How we know |
 |---|---|
-| [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go), [Python](#python), [Kotlin](#kotlinjvm-and-android) and [Node](#node) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested** against Rattle's interpreter, [in detail](#other-languages-without-rust2) |
+| [`snek ffi`](#language-bindings) gives C, C++, [Go](#go), [Python](#python), [Kotlin](#kotlinjvm-and-android) and [Node](#node) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested** against Rattle's interpreter, [in detail](#language-bindings) |
 | C and web wrappers agree with MIR before optimization | **Validated** by [`mir2llvm-tv`](mir2llvm.md#each-function-against-its-mir) for reached bodies and C guard paths. It checks symbolic argument and result bytes, ABI attributes and import symbols for the covered C bindings, and wasm32 wrapper layouts and exports. Clang agreement, runtimes and language engines remain **tested** only |
 | The binding test programs [`waits`](../rattle/waits) and [`lent`](../rattle/lent) never panic except for [`Tally::add` and `sum_after`](../rattle/lent/src/cases.rt) in `lent`, which call a callback that may panic | **Proven** by Rattle, about the MIR |
 | [`kept`](../rattle/kept), the binding test program for a value that borrows another, never panics | **Proven** by Rattle, about the MIR |
 | The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
 | The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms) |
 | The Python entry points in [`boundary_py`](../rattle/boundary_py), [`moq_wire_py`](../rattle/moq_wire_py), [`snek_moq_py`](../rattle/snek_moq_py), [`slab_py`](../rattle/slab_py), [`waits_py`](../rattle/waits_py) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_py](../rattle/boundary_py/imports.axioms), [moq_wire_py](../rattle/moq_wire_py/imports.axioms), [snek_moq_py](../rattle/snek_moq_py/imports.axioms), [slab_py](../rattle/slab_py/imports.axioms), [waits_py](../rattle/waits_py/imports.axioms) |
-| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the 18 foreign contracts about Node-API of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms) |
+| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
 | The hand-written CPython extension [`cpython_cases`](../rattle/cpython_cases) meets its Rattle contracts | **Proven** by Rattle, about the MIR assuming the foreign contracts of [cpython_cases](../rattle/cpython_cases/imports.axioms) |
 | The Rattle functions behind JNI in [`slab_kt`](../rattle/slab_kt), [`moq_auth_kt`](../rattle/moq_auth_kt), [`moq_wire_kt`](../rattle/moq_wire_kt), [`moq_track_kt`](../rattle/moq_track_kt), [`gates_kt`](../rattle/gates_kt) and [`snek_moq_kt`](../rattle/snek_moq_kt) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle about the MIR, assuming the `jni_raw::address` contract in [slab_kt](../rattle/slab_kt/imports.axioms), [moq_auth_kt](../rattle/moq_auth_kt/imports.axioms), [moq_wire_kt](../rattle/moq_wire_kt/imports.axioms), [moq_track_kt](../rattle/moq_track_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms), [snek_moq_kt](../rattle/snek_moq_kt/imports.axioms) |
 <!-- /proven -->
 
 **Contents:** [Borrowed values](#values-that-borrow-another) · [Packing releases](#packing-a-release) · [Multi-crate libraries](#a-library-of-several-crates) · [Go](#go) · [Swift](../snek-ffi/swift/README.md) · [Python](#python) · [Kotlin/JVM & Android](#kotlinjvm-and-android) · [Node](#node) · [Leaf calls](#leaf-calls)
 
-`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc` and no rust2. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). So no such library has Rust in it. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web), while `ffi/` still keeps a legacy [rust2](rust2.md#other-languages) TypeScript harness. Node's binding [refuses two of `snek-moq`'s functions](#node).
+`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc`. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). A pure library contains no Rust. A [driver facade](#foreign-drivers) adds an explicitly declared Rust static library. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web). Node's binding [refuses two of `snek-moq`'s functions](#node).
 
 ```bash
 rattle/snek.sh ffi slab --lang c     # slab.h and snek/std.h in .tmp/ffi/slab, and the functions under them as Rattle in rattle/slab_c
@@ -67,7 +67,7 @@ if (slab_Bytes_ref_hold(chunk, &held) == SNEK_STATUS_OK) { // nothing changes or
 - **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
 - **A value that borrows another**, such as `boundary`'s `Reader`, is a handle too, and keeps its lender borrowed until its value is freed or moves into a call. So nothing changes or moves the lender before. What the handle lends in turn is of the lender. [When it ends](#values-that-borrow-another), and what a program can do to the lender before, depends on the language. It needs a `from_parts` and an `into_parts`, named by `parts` in its crate's `snek.toml`, if its fields are private.
 - **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
-- **`==` and a hash** are there where Rattle derives the `==`, but no hash if the crate writes its own. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
+- **`==` and a hash** are there where Rattle derives the `==`, but the hash only if the type has a derived `Hash` too. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
 - **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps. So link all crates that an app uses into [one library](#a-library-of-several-crates).
 
 | Claim | How we know |
@@ -76,6 +76,7 @@ if (slab_Bytes_ref_hold(chunk, &held) == SNEK_STATUS_OK) { // nothing changes or
 | A C function calls the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does. Else it ends the process where C broke a rule that it can see, such as a null handle | **Proven** by Rattle, about the 64-bit MIR of [each glue crate](../rattle/slab_c). The C, C++, Go, Swift, Kotlin and Node wrappers and handshakes are tested only |
 | Who may use a value that has a handle, and how long a borrow stands | **Proven** [of the runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), for any number of threads |
 | No function leaks what it takes, frees it twice or uses it after | **Checked by Rattle's compiler**, by types that are linear. No theorem states it. `unsafe` could get around it, so [a test](../snek-ffi/tests/committed.rs) looks for it in all that `snek ffi` writes: no body has any |
+| Every binding does what Rattle's interpreter does for [random APIs](testing.md#random-apis-through-every-language), and refuses misuses of handles and borrows by name | **Tested** with fixed seeds in `just ci`, and with others by `just fuzz-ffi`. That proves nothing about an API that no seed made |
 | Each of the 1,670 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](../rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function. The interpreter calls nothing of [`kept`](../rattle/kept), which only tests by hand do, in [Swift](../snek-ffi/swift/kept.swift) and [JavaScript](../snek-ffi/javascript/kept.mjs). That leaves out the `==`, hash and `zeroed` of its `Bytes` |
 | Each of the 1,902 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](../snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | Enum values and tags match Rattle's `#[repr(i32)]` with `-fshort-enums` | **Tested** by compiling the generated headers and replaying [`boundary`'s recorded calls](../rattle/boundary/src/calls.rt) in C11, C23 and C++23 |
@@ -147,9 +148,9 @@ const auto held = chunk.hold(); // or until the guard goes: held.span()
 
 Three crates never crossed, as each exports one of those shapes: `fir`, `kodecs_h264` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Twenty-five of its exports](../snek-ffi/replay/refused.rs) are refused, [each by its reason](../snek-ffi/tests/committed.rs). The tests here replay the rest.
 
-rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+The binding surface leaves out futures, callback traits and constants because no proven crate exports any.
 
-**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
+**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
 
 ```c
 static void routed(void *user_data, bool cancelled, lent_Vec_Mark *error, lent_Vec_Mark *value); // owns both, and at most one is there
@@ -164,7 +165,7 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 - **The callback runs exactly once**, on the thread that runs the work, and maybe before the call returns. A cancelled call drops its result or its error first, and gives neither.
 - **A call that takes a handle returns a status**, as any checked call does, and gives the task through its last parameter. C++ returns the task, or throws. If a handle or a null output is refused, nothing started: the callback never runs, no task is written, and `user_data` stays the caller's. A call that takes no handle returns the task itself.
 - **`_shutdown` ends admission for good**, so a later call runs its callback before it returns, as cancelled. It waits until each dispatch and callback returned, so call it before the host's runtime goes away, and never from a callback. `_started` reads one atomic and no lock, so a child may call it after `fork`.
-- **It refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
+- **Every language refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
 - **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C and C++ around the library.
 
 **A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](../rattle/moq_wire/api.json), [`slab`](../rattle/slab/api.json) and [`ffi`'s library](../ffi/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](../snek-ffi/surface/boundary.h) is there for a review to read.
@@ -219,6 +220,20 @@ Only what a program can do to a lender by hand differs:
 
 The runtime's part is **proven**: [who has the value and its lender](../rattle/ffi_runtime/README.md#who-may-use-a-handle), and that a value which a call uses isn't disposed of. What the engines, `native.mjs` and the compiled addon do is only **tested**, [in detail](#node).
 
+## Foreign drivers
+
+Use a [facade like courier](../rattle/courier/README.md) to keep an OS resource behind a linear Rattle handle. Its [manifest](../rattle/courier/snek.toml) supplies the public methods in `[ffi].exports`, repository-relative Cargo manifests in `[c].drivers`, opaque handle types in `[c].opaque` and Rust C ABI symbols in `[c.imports]`. Only the facade and generated glue MIR are proven, conditional on the declared foreign contracts. The driver, its thread and the linked code are tested only, by [consumers on Linux](../snek-ffi/drivers/test.sh). Nobody has linked a driver for Apple, Windows or Android yet, which [a quest](../quest/m18/ffi-foreign-drivers.md) tracks.
+
+Without drivers the same LLVM tools can link all targets on one host without an SDK. With drivers, install the Rust target and its SDK for each requested `--target`. Cargo builds each locked static library in release mode. Linux uses Clang with a target sysroot, Android the NDK's API 26 Clang, Apple the corresponding Xcode SDK through `xcrun`, and Windows `lld-link` with the MSVC and Windows SDK libraries on `LIB`. Linux, Android and Windows honor Cargo's `CARGO_TARGET_<TRIPLE>_LINKER`. Windows also needs rustc's bitcode to match the LLVM tools. Each archive hides the driver definitions, and the shared library's actual exports must match the generated list. Static consumers inherit the SDK libraries Cargo reports. For reproducible releases use identical Rust toolchains, SDKs and Cargo home paths, since dependencies can include paths in panic messages. Linux Python wheel tags account for the versions of glibc the resulting extension imports.
+
+### Native dependencies of a driver
+
+For private native code, have the driver's Cargo build script emit `cargo::rustc-link-search=native=DIR` and `cargo::rustc-link-lib=static=NAME`. Keep rustc's default `+bundle` behavior so the archive travels inside the driver's `staticlib`. A static client can then link from a different checkout without access to `DIR`.
+
+For external SDK libraries, including `dylib=NAME` or an explicitly unbundled archive, install the SDK for both the build and the consumer. Cargo's search paths apply on the build host. Static packages record the library and framework names in order. The consumer supplies its own SDK paths, for example `LIBRARY_PATH=/opt/sdk/lib` for GCC, `LIB` for MSVC or `CGO_LDFLAGS=-L/opt/sdk/lib` for Go. Shared dependencies must also be discoverable by the runtime loader. The package never ships absolute build-host search paths or redistributes installed SDKs.
+
+`snek ffi pack` builds every target itself and can't merge packages from several hosts. A driver release for all targets therefore needs one Mac with the Apple, Android, Windows and Linux SDKs. An AAR with a driver needs Android API 26, and one without needs API 24.
+
 ## Packing a release
 
 `snek ffi pack CRATE` writes the packages of the seven native languages from the MIR of one clean checkout and publishes nothing. The Rust executable packs them directly in any repository with a root `snek.toml`, committed MIR for the crate and its glue, and a package `Cargo.toml` beside the crate or under `generated/NAME`. An omitted `[rattle]` uses the pin bundled with `snek`. Even packing Python distributions requires no Python interpreter, Nix flake or repository scripts.
@@ -246,7 +261,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 | Node | The npm package `NAME` | Linux, macOS and Android. Windows needs a list of Node-API's exports, which `snek c` doesn't write |
 | The web, by `--lang web` | The npm package `NAME-web`, of what `snek js` writes | Any with WebAssembly |
 
-- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the commit of Rattle that proved it, the targets, and the hash of each file.
+- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the foreign contracts that its proof assumes, the commit of Rattle that proved it, the targets, and the hash of each file.
 - **What it refuses:** a checkout with changes, a crate without committed MIR, bindings of other MIR, and a library that isn't the one it built of this commit and MIR. For C, C++, Go and Swift, it also refuses a library that lacks a function of the header.
 - **A break needs an incompatible version.** It compares what the crate exports to C with the `api.json` of the last release: the highest `NAME-ffi-vVERSION` tag below this commit, or `--baseline COMMIT`. Without either, there is nothing to break. If that release has no `api.json`, it counts as a break. This is so whichever native languages are packed.
 - **The license and the repository** in the metadata for npm, PyPI and Maven are those of the crate's `Cargo.toml`, or else of its workspace. Without them it packs nothing.
@@ -254,7 +269,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 - **Go 1.24** is the oldest that takes the module, as its cgo is the first with `noescape` and `nocallback`.
 - **The web's package of [several crates](#a-library-of-several-crates)** exports what `library.toml` picks of each, as `snek js FOLDER` does.
 - **A pack that fails** leaves the output folder as it was.
-- **Any host packs all of it**, also the XCFramework, as no step needs Xcode.
+- **Any host packs all of a library without [drivers](#foreign-drivers)**, also the XCFramework, as no step needs Xcode.
 
 | Claim | How we know |
 |---|---|
@@ -302,14 +317,14 @@ status = snek_moq_wire_read(version, kind, chunk, &read, &read_error, &matched);
 
 | Claim | How we know |
 |---|---|
-| Each of the four crates' MIR has what its section says | **Proven** by Rattle, and so are the library's C functions over them, as [those of one crate](#other-languages-without-rust2) |
+| Each of the four crates' MIR has what its section says | **Proven** by Rattle, and so are the library's C functions over them, as [those of one crate](#language-bindings) |
 | Each of the 1,007 C, 1,054 C++ and 916 Go functions of `ffi`'s does what Rattle's interpreter does | **Tested** by [`snek-ffi/libraries.sh`](../snek-ffi/libraries.sh), with AddressSanitizer, on the 409 calls that the interpreter recorded of them. [Tests by hand](../ffi/test.c) write and read a message of four kinds. It fails if no test calls a function |
 | Bytes of `moq_mux_core` move into a message of `moq_wire` and stay where they are. `slab` copies what `moq_wire` wrote only into its slab, and `moq_wire` reads it there | **Tested** there in C, C++ and Go, by the address, and in C and C++ by counting allocations |
 | A stream of `moq_session` is one of `moq_ietf_session` too | **Tested** in [C](../snek-ffi/replay/sessions/test.c) and [C++](../snek-ffi/replay/sessions/test.cpp). These are the only two crates whose exports share a type |
 
 The 33,480 calls that TypeScript and Python make no longer go through C. They vary what the crates compute, which is the same MIR, and not how a value crosses. A few errors are in no recorded call, so nothing checks their numbers in C but [the shared generator's tests](../snek-ffi/test.sh).
 
-**How large it is** is [above](#other-languages-without-rust2). Most of it is a C function for each getter, constructor, comparison, hash and text for debugging of each type, and an app that links the static library only gets those that it calls. This native FFI has no WebAssembly package. Browser packages use `mir2llvm` directly.
+**How large it is** is [above](#language-bindings). Most of it is a C function for each getter, constructor, comparison, hash and text for debugging of each type, and an app that links the static library only gets those that it calls. This native FFI has no WebAssembly package. Browser packages use `mir2llvm` directly.
 
 ## Go
 
@@ -338,37 +353,37 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 - **A `TRef` is a borrow**, which needs no `Free`, and keeps its lender from the garbage collector. It blocks nothing: a call that changes the lender ends it, and each later use returns `ErrOutlived`. Such a call only returns `ErrBorrowed` during a `Copy`, or while a `*T` that borrows the lender lives. `Free` that one or move it into a call, and don't leave it to the garbage collector.
 - **An `error` is only a call that Rattle's borrow checker would refuse**, and which did nothing: `ErrFreed`, `ErrExclusive`, `ErrBorrowed` or `ErrOutlived`. It never waits. What the crate itself returns as an error is in the `Result[T, E]`, a value.
 - **Only copies come out.** `Copy` makes a value of Go's own of text, bytes and lists of numbers. `CopyInto` fills as much of a slice as there is and allocates nothing, and `At` copies one item, and panics out of range as a slice does. `CopyFrom` writes over the first bytes of a `BytesMut`. None gives a slice of the library's memory, since Go can't keep a caller from writing to one or keeping it.
-- **`Bytes_View` borrows Go's own memory**, and only a call that gets it looks there. [Each call checks](#other-languages-without-rust2) that no `&mut` overlaps another view. Go can't check that no other goroutine writes there meanwhile.
-- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` unless their crate has its own, and can't be the key of a `map`.
+- **`Bytes_View` borrows Go's own memory**, and only a call that gets it looks there. [Each call checks](#language-bindings) that no `&mut` overlaps another view. Go can't check that no other goroutine writes there meanwhile.
+- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` if the crate derives that, and can't be the key of a `map`.
 - **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
 
-**None of the Go is proven**, only [the C functions that it calls](#other-languages-without-rust2). [The tests](../snek-ffi/go) are part of [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
+**None of the Go is proven**, only [the C functions that it calls](#language-bindings). [The tests](../snek-ffi/go) are part of [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
 
 - Go makes each call that Rattle's interpreter recorded of `boundary`, `moq_wire` and `slab`, and gets the same, through 1,514 functions. One that no test calls fails them.
 - [Others](../snek-ffi/go/uses_test.go) use values and borrows after and while another goroutine frees them, take them twice, overlap them, move the stack that they view, and leave them to the garbage collector.
 - [One](../snek-ffi/go/cut_test.go) has [a library written by hand](../snek-ffi/cut/cut.c) cut a borrow of nothing from the end of Go's own bytes, as no proven crate has such a function yet. Go gets the address of a constant for it, as its garbage collector stops the program for one behind the bytes.
 - On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free.
 
-**A borrow costs less than by rust2, and a message more**, as each message is a handle: about 190 ns with its memory in Go, the finalizer that ends it if nobody does, and the call that frees it. The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](../snek-ffi/go/bench_test.go) in the words of each:
+**A message costs more than a borrow**, as each message is a handle: about 190 ns with its memory in Go, the finalizer that ends it if nobody does, and the call that frees it. The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the benchmark](../snek-ffi/go/bench_test.go) in the words of each, with C's functions in Rattle and, before that, in Rust:
 
-| | In Rattle | In Rust | rust2 |
-|---|---:|---:|---:|
-| Call a function of numbers | 25 ns | 26 ns | 19 ns |
-| Call a method | 69 ns | 48 ns | 41 ns |
-| Borrow a chunk of `slab`, and look at it | 176 ns | 140 ns | 424 ns |
-| Look at it again | 77 ns | 64 ns | |
-| Borrow one, and copy it | 287 ns | 265 ns | 622 ns |
-| Get a plain value | 113 ns | 87 ns | 191 ns |
-| Make a handle, and free it | 191 ns | 152 ns | 159 ns |
-| Make one, and leave it to the garbage collector | 291 ns | 238 ns | 314 ns |
-| Read a `GROUP`, and look at it | 363 ns | 310 ns | 93 ns |
-| Write one, and look at it | 623 ns | 495 ns | 135 ns |
-| Read one, and write it | 890 ns | 704 ns | 238 ns |
-| Read a datagram, and look at it | 554 ns | 470 ns | 419 ns |
-| Write one, and look at it | 1,171 ns | 897 ns | 476 ns |
-| Read one, and write it again | 956 ns | 763 ns | 980 ns |
+| | In Rattle | In Rust |
+|---|---:|---:|
+| Call a function of numbers | 25 ns | 26 ns |
+| Call a method | 69 ns | 48 ns |
+| Borrow a chunk of `slab`, and look at it | 176 ns | 140 ns |
+| Look at it again | 77 ns | 64 ns |
+| Borrow one, and copy it | 287 ns | 265 ns |
+| Get a plain value | 113 ns | 87 ns |
+| Make a handle, and free it | 191 ns | 152 ns |
+| Make one, and leave it to the garbage collector | 291 ns | 238 ns |
+| Read a `GROUP`, and look at it | 363 ns | 310 ns |
+| Write one, and look at it | 623 ns | 495 ns |
+| Read one, and write it | 890 ns | 704 ns |
+| Read a datagram, and look at it | 554 ns | 470 ns |
+| Write one, and look at it | 1,171 ns | 897 ns |
+| Read one, and write it again | 956 ns | 763 ns |
 
-The first is the median of five rounds. The others are of nine earlier ones on the same shared Core Ultra 7 270K, when C's functions were Rust. rust2's function of numbers is another one, and it makes handles in batches, which we left out.
+The first is the median of five rounds. The others are of nine earlier ones on the same shared Core Ultra 7 270K, when C's functions were Rust.
 
 ## Python
 
@@ -412,34 +427,17 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 - **`view` takes `bytes`**, and a `memoryview` of those or of what `read` gave. Another thread may write to any other buffer, so `TypeError` asks for a copy.
 - **A plain value** has only numbers and never changes. It has `from_fields` and a `get_` for each field. Numbers, `bool`, tuples and enums without data, as an `IntEnum`, are Python's own.
 - **A `Result` raises** an exception of its error's class, whose `error` has the value. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
-- **`==`, `hash()` and `repr()`** use Rattle’s traits, without a conversion, [where they are there](#other-languages-without-rust2). `==` raises `TypeError` for any other type.
+- **`==`, `hash()` and `repr()`** use Rattle’s traits, without a conversion, [where they are there](#language-bindings). `==` raises `TypeError` for any other type.
 - **Losing the last reference drops a value**, and so does `free`, which raises `BorrowError` while something borrows it.
 - **A library of several crates** is one package with a module for each, as `snek_moq.wire`, which has the names of its own crate. What they share, such as `Bytes` and `BorrowError`, is one type.
 - **`BorrowError` doesn't say who** has the value, only how to end that.
-- **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart. A value that keeps a borrow has to keep one slice of numbers, and a call may only return it by itself, not in an `Option`, a `Result` or a tuple. If its fields are private, its crate needs a `from_parts` and an `into_parts`, named by `parts` in its `snek.toml`.
+- **It refuses, by name:** what [every language does](#language-bindings), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart. A value that keeps a borrow has to keep one slice of numbers, and a call may only return it by itself, not in an `Option`, a `Result` or a tuple. If its fields are private, its crate needs a `from_parts` and an `into_parts`, named by `parts` in its `snek.toml`.
 
-**A call takes 1.2 to 1.5 times as long as when this extension was Rust**, and copies as much. `just snek-ffi-python-measure` makes the same calls through this and through rust2's Python, in turn and in one process. Each starts from Python's `bytes`, `str` and `int` and looks at all that it gets:
-
-| With a payload of 1,200 bytes | Copies of it | By rust2 | `snek ffi` | In Rust | rust2 | `snek ffi` without a GIL | In Rust |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Read a `GROUP` | | | 526 ns | 394 ns | 430 ns | 670 ns | 451 ns |
-| Write one | | | 677 ns | 519 ns | 576 ns | 817 ns | 583 ns |
-| Read one, and write it | | | 908 ns | 630 ns | 756 ns | 1,075 ns | 794 ns |
-| Read a datagram | 1 | 1 | 969 ns | 668 ns | 623 ns | 1,121 ns | 788 ns |
-| Write a datagram | 2 | 2 | 1,161 ns | 805 ns | 734 ns | 1,327 ns | 902 ns |
-| Read one, and write it again | 2 | 3 | 1,018 ns | 734 ns | 1,170 ns | 1,106 ns | 861 ns |
-| Put a frame in the cache | 1 | 1 | 466 ns | 388 ns | 369 ns | 572 ns | 462 ns |
-| Get one | 0 | 1 | 299 ns | 220 ns | 260 ns | 388 ns | 308 ns |
-| Find the sample of a fragment | 0 | 0 | 726 ns | 582 ns | 876 ns | 860 ns | 626 ns |
-| Find an Annex B unit | 0 | 0 | 605 ns | 499 ns | 661 ns | 759 ns | 506 ns |
-| Rescale a timestamp | | | 129 ns | 111 ns | 507 ns | 202 ns | 147 ns |
-| Authorize a path | | | 1,399 ns | 908 ns | 915 ns | 1,566 ns | 976 ns |
-
-These are medians of nine rounds of CPU time on a shared and busy host, with CPython 3.15, so only compare them with each other. Python uses the shared handle lock. The [fast path for reads](../rattle/ffi_runtime/README.md#who-may-use-a-handle) applies to C-family callers.
+`just snek-ffi-python-measure` runs the same calls in CPython with and without the GIL. It reports copies and CPU time for the current `snek ffi` package. These are tests and measurements, not proof or a compatibility promise.
 
 ### Asynchronous calls in Python
 
-Each function that [`async-functions`](#other-languages-without-rust2) names is an `async def` too:
+Each function that [`async-functions`](#language-bindings) names is an `async def` too:
 
 ```python
 kept = await waits.chosen_async(one, other, True)  # moves both lists into the call
@@ -473,11 +471,18 @@ just mir slab_kt
 just c slab_kt
 ```
 
-Compile `compileOnly/FastNative.kt` as a separate jar on the compiler classpath. Leave it out of the application. Compile the generated `kotlin/*.kt` with Kotlin’s standard library and, for a reader pump, kotlinx.coroutines. Put the shared library on the JVM library path, or in the JAR as `lib/TARGET/`, where [the packager](#packing-a-release) has it. [Java](../snek-ffi/kotlin/Caller.java) can call the static methods on `Bindings` directly.
+**An async function is a `suspend` function**, such as `Bindings.lent_routed_async(marks, true)` of [the tests' library](../snek-ffi/kotlin/gates/library.toml). A thread of `Dispatchers.Default` makes the call.
+
+- **A cancellation resumes the coroutine at once.** It skips the call if that hasn't begun. Otherwise the call goes on to its end, and what it gives is dropped, also where the answer was already on its way back.
+- **It moves its arguments as it starts**, but not in a coroutine that is cancelled already. A refused argument throws, and the others stay the caller's.
+- **Native code never has a reference to a JVM object**, so there is none to release: one call moves the arguments into the work, and the other one, on the worker, ends the work and has its answer in that thread's own buffer. The first call has its handles pinned, as each call does.
+- **The task and its cancellation are proven**, [as C's are](../rattle/ffi_runtime/README.md#tasks), and the Rattle under both calls as above. The Kotlin and the JNI around them are only **tested**, by [cancellations against completions, refusals, and arguments that nothing else keeps](../snek-ffi/kotlin/tasks.kt) under `-Xcheck:jni`.
+
+Compile `compileOnly/FastNative.kt` as a separate jar on the compiler classpath. Leave it out of the application. Compile the generated `kotlin/*.kt` with Kotlin’s standard library and, for a reader pump or an async function, kotlinx.coroutines. Put the shared library on the JVM library path, or in the JAR as `lib/TARGET/`, where [the packager](#packing-a-release) has it. [Java](../snek-ffi/kotlin/Caller.java) can call the static methods on `Bindings` directly.
 
 For `moq_track`, `engine.readers.nextCopy(reader)` suspends and `stepsCopy(reader)` returns a `Flow`. A chunk includes a snapshot of the bytes copied before the next command invalidates the loan. Cancellation closes that reader. While using the pump, give each reader a single consumer, wait for writer capacity with `hold`, and run other commands through `change`. The pump owns the native wake queue. Use the underlying `Bindings` directly for a borrowed view with no copy. Generate a crate with a poll pair on its own. The generator refuses a combined library containing such a pair.
 
-Run `just snek-ffi-kotlin` for HotSpot or `just snek-ffi-kotlin-android` for ART. To reproduce the [ten timings](rust2.md#other-languages), run `just snek-ffi-kotlin-measure hotspot` or `just snek-ffi-kotlin-measure android`.
+Run `just snek-ffi-kotlin` for HotSpot or `just snek-ffi-kotlin-android` for ART. `just snek-ffi-kotlin-measure hotspot` and `just snek-ffi-kotlin-measure android` report local timings for the generated Kotlin bindings.
 
 ## Node
 
@@ -513,8 +518,10 @@ if (chunk.tag === "Some") send(api.types.Slice_u8.bytes(chunk.fields._0)); // co
 | A value that borrows keeps these rules: the lender's disposal before and after its borrower's, a second disposal, a use after one, exceptions, calls within calls, other threads, and collections in any order | **Tested** by [`snek-ffi/javascript/test.sh`](../snek-ffi/javascript/test.sh) in Node 24, Bun and Deno: [`kept.mjs`](../snek-ffi/javascript/kept.mjs) over [`kept`](../rattle/kept), with 40,000 random calls. AddressSanitizer checks the library in Node. The interpreter recorded none of these calls |
 | One program compiles against the packages for Node and the web, and answers the same | **Tested** there, by `tsc --strict` on [`consumer.ts`](../snek-ffi/javascript/consumer.ts) |
 | No number is rounded, and a handle that moved, was freed, or is of another type, library or thread is refused | **Tested** there too, by [`misuse.mjs`](../snek-ffi/javascript/misuse.mjs), with `u64`s up to 2^64 - 1, and forged handles below the API |
+| A list of each kind of number is the right array, and wrong numbers never get to native code | **Tested** there too, by [`handshake.mjs`](../snek-ffi/javascript/handshake.mjs), with JavaScript in place of the native functions of those lists, as no library there has one of other than bytes |
 
 - **Numbers:** 64 and 128 bits are `bigint`s, and at most 32 bits `number`s. A result of at most 32 unsigned bits has the type `U53`. No larger one has that type yet, also where a type says that it is at most 2^53 - 1. Any other argument throws, and none is converted.
+- **A list of fixed-width numbers is the matching typed array**, as in `snek js`: `Vec_u64.split` gives a `BigUint64Array`, and `make` takes one or whatever else gives numbers, each of which is checked. A list of `bool`, `usize` or `isize` stays an array, and a native library refuses one of `u128` or `i128`. Only bytes cross to native code as they are: `index.mjs` makes an array of any other list and back, so each number is still a call of Node-API. The `map` of a typed array gives another one, so use `Array.from(list, String)` for anything but numbers of its kind.
 - **Each conversion is a call.** `borrowBytes` lends JavaScript's bytes, `Vec_u8.make` and `String.make` copy to values of Rattle's, and `bytes` and `split` copy back.
 - **WebAssembly regions are checked views.** Use `region.write` for a checked copy, `region.readBytes` for a fresh copy, and synchronous `region.fill` for a zero-copy callback. `withView` gives a writable TypedArray only inside its callback, and only of an unborrowed `Vec<T>` or `&mut [T]` of fixed-width integers or `MaybeNan` floats. Any other list takes `copyOut`. Do not retain callback views, and do not re-enter the API or return a thenable from either callback.
 - **What a value keeps is never JavaScript's memory**, which a program may change, detach or transfer at any time. So a function whose result borrows its `&[u8]` or `&str` takes a `Vec_u8` or a `String`, and no region: `Reader.over(Vec_u8.make(bytes))`. `snek js` has a region there, and its wasm32 linear-memory handles are not garbage-collected.
@@ -524,27 +531,19 @@ if (chunk.tag === "Some") send(api.types.Slice_u8.bytes(chunk.fields._0)); // co
 - **A handle belongs to one `load`.** Each worker loads the library itself.
 - **It refuses, by name:** callbacks, arrays, a `&mut` of a plain value, a list to borrow of other than bytes, a borrow within another value, as two functions of `snek-moq` have, a value that borrows another inside an `Option`, a tuple or any other value, one that isn't `Sync` or borrows for two lifetimes, and a call that changes two such values, or changes one and gives a borrow. The package for Node has no `package.json` until [the packager](#packing-a-release) writes one.
 
-**A call costs less natively than through WebAssembly where it has a payload.** `just snek-ffi-javascript-measure` makes the same calls through rust2's Node addon, `snek ffi`'s, and the wasm32 package of `snek js` in one Node 24 process. The WebAssembly package has to copy a payload into its own memory first.
+**An async function gives a promise**, and takes an `AbortSignal` after its own arguments. Node-API's pool makes the call, on another thread:
 
-| With a payload of 1,200 bytes | rust2 copies | `snek ffi` copies | rust2 | `snek ffi` | WebAssembly by `snek js` |
-|---|---:|---:|---:|---:|---:|
-| Call a method that gives a number | 0 | 0 | 0.051 µs | 0.312 µs | 0.312 µs |
-| Read a `GROUP` | 0 | 0 | 0.234 µs | 4.245 µs | 6.015 µs |
-| Write one | 0 | 0 | 1.266 µs | 6.054 µs | 4.642 µs |
-| Read one, and write it | 0 | 0 | 1.487 µs | 7.274 µs | 8.850 µs |
-| Read a datagram | 3 | 2 | 1.479 µs | 7.006 µs | 12.436 µs |
-| Write a datagram | 4 | 3 | 1.748 µs | 6.516 µs | 25.115 µs |
-| Read one, and write it again | 7 | 3 | 2.997 µs | 9.342 µs | 25.979 µs |
-| Put a frame in the cache | 2 | 1 | 0.218 µs | 0.686 µs | 2.747 µs |
-| Get one, copied | 2 | 1 | 1.734 µs | 3.208 µs | 6.138 µs |
-| Make a cache, and drop it | 0 | 0 | 0.203 µs | 0.812 µs | 0.999 µs |
+```ts
+const sum = await api.lent.taken_async(marks, AbortSignal.timeout(100)); // rejects with the signal's reason
+```
 
-These are medians of nine rounds of CPU time on a shared and busy ARM64 Linux host, so only compare them with each other.
+- **An abort rejects the promise at once.** It skips the call if that hasn't begun. Otherwise the call goes on to its end, and what it gives is dropped.
+- **It moves its arguments before it returns**, but not for a signal that has aborted already. Whatever is refused rejects the promise too, and all arguments stay the caller's.
+- **A thread may end in the middle of one.** Node frees a thread-safe function as its environment ends, whether or not the pool still has it. So the addon waits there for those of its calls that have begun, which nothing interrupts, and drops their answers. The others are never made.
+- **The task and its cancellation are proven**, [as C's are](../rattle/ffi_runtime/README.md#tasks). [One more contract](../rattle/tasks_node/imports.axioms) is assumed, that the work gets to the pool and its answer back, or to be dropped. `mir2llvm` writes that over Node-API, and it is only **tested**, as is the JavaScript around it: by [`tasks.mjs`](../snek-ffi/javascript/tasks.mjs) in Node, Bun and Deno, with AddressSanitizer in Node, and by [a host of ours](../snek-ffi/javascript/host.c), in which each of those calls fails once, with ThreadSanitizer and LeakSanitizer. ThreadSanitizer doesn't see the addon's own accesses.
+- `snek js` has no async functions, as WebAssembly has no thread to run one.
 
-| Bytes of the addon for x86-64 Linux | `snek ffi` | rust2 |
-|---|---:|---:|
-| `slab` | 112,584 | 466,016 |
-| `moq_wire` | 1,513,768 | 875,872 |
+`just snek-ffi-javascript-measure` runs the same operations through the native Node addon and the WebAssembly package from `snek js`. It reports the size of the addons and of the combined `.wasm`, how often native code copies a payload, what crosses into and out of WebAssembly, and CPU time for the current build. These are local measurements, not guarantees.
 
 ## Leaf calls
 

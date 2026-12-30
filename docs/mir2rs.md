@@ -7,7 +7,7 @@
 | [`mirtext`](../rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](proving.md#the-package-of-a-crate), [`rattle-ir`](../rattle-ir) reads it, and [`mir2rs`](../mir2rs) translates it to Rust | **Tested.** [What we translate](testing.md#what-is-tested) gives the same answers as Rattle's interpreter on [these inputs](../rattle/spike/mir/cases.txt) |
 | The [safe functions](../mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](../generated/boundary/tests/safe.rs) [them](../generated/boundary/tests/owned.rs) [from](../generated/boundary/tests/crossing.rs) [Rust](../generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](../mir2rs/tests/refuse.rs) |
 | A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs. The generated Rust is [`conditional`](#stand-ins) on it |
-| rustc, LLVM, rust2, Node and Python | Trusted. A [test](../snek-ffi/python/test.py) calls `hash` from Python |
+| rustc, LLVM, Node and Python | Trusted. A [test](../snek-ffi/python/test.py) calls `hash` from Python |
 | [`boundary`](../rattle/boundary), which only exists to test the translators, never panics and always ends, but for the functions that say otherwise by `#[partial]` or `total_if` | **Proven** by Rattle, about its MIR. Its Rust is only tested, and `conditional` on [its stand-ins](../rattle/boundary/stand-ins.axioms). What it gives is only tested |
 <!-- /proven -->
 
@@ -220,7 +220,7 @@ The generated crate selects a layout at compile time. Rust must give `u64` and `
 - The pinned compiler accepts only `x86_64-linux` in `#![targets(...)]`. Such a crate requires 64-bit little-endian. The translator refuses unknown targets. A nonzero offset into a static requires its original layout.
 - Enum tags, niches and transmutes use native byte order. Rattle's byte conversion routines handle the requested byte order, including when the [scalar SIMD path](../mir2rs-rt/src/simd.rs) runs on big-endian targets.
 
-Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and big-endian execution are [tested](testing.md#which-tests-run-on-32-bits). Until [32-bit core and alloc proofs](https://github.com/kixel-ai/rattle/issues/11) are available, 32-bit `.strict` arithmetic checks for overflow and aborts on failure. Reaching an `unreachable` edge also aborts there, as does a `NonZero` that would leave by value as zero. Nothing checks one that MIR writes in place, as through a `&mut [NonZero<usize>; 2]` or in a `Vec` of them. A `usize` or `isize` literal or switch key outside the target’s range stops compilation. These target rules apply to `mir2rs` only.
+Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and big-endian execution are [tested](testing.md#which-tests-run-on-32-bits). Until [32-bit core and alloc proofs](https://github.com/kixel-ai/rattle/issues/11) are available, 32-bit `.strict` arithmetic checks for overflow and aborts on failure. Reaching an `unreachable` edge also aborts there, as does making a `NonZero` of zero, so one that MIR writes in place, as through a `&mut [NonZero<usize>; 2]` or in a `Vec` of them, is checked too. That is where MIR constructs one, or transmutes to one by itself: nothing checks a zero that unsafe Rattle writes through a pointer to another type. A `usize` or `isize` literal or switch key outside the target’s range stops compilation. These target rules apply to `mir2rs` only.
 
 ### Size
 
@@ -315,7 +315,7 @@ message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
 ```
 
-- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
+- **It has nothing to hide**, so anyone can make one, and each binding can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct is converted field by field.
 
@@ -365,12 +365,28 @@ boundary::price(weight);
 - **The crate that declares a type says what it is**: its fields, its docs, and whether it has an invariant or a destructor.
 - **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix. [A library of several crates](snek-ffi.md#a-library-of-several-crates) is one generated crate, so there they share it.
 - **An alias stands for the type behind it**, as Rattle's compiler resolves it, also if it takes arguments: `Result<Route>` of [`aliases.rt`](../rattle/boundary/src/aliases.rt) is a `Result<Route, (u16, bool)>` in Rust. So does a callback that takes one. What we refuse of a type, we refuse behind an alias too, by its own name: `Raw` there is a `*const u8`.
-- **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
+- **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one with generic arguments, one that its crate doesn't make public, and two types with one name in one module of a generated crate, unless [`[rs.types]`](#types-of-one-name) gives them others.
+
+### Types of one name
+
+`api.rs` is flat, so `node::Op` and `tap::Op` would both be `Op`. `mir2rs` refuses them until the crate's `snek.toml` says what to call them:
+
+```toml
+[rs.types]
+"lite08_cases::node::Op" = "NodeOp"
+"lite08_cases::tap::Op" = "TapOp"
+```
+
+- **Every place has the new name**: signatures, methods, fields, conversions and callbacks, and [the foreign bindings](snek-ffi.md) of `snek ffi`, but not JavaScript's, which keep Rattle's paths in Node and on the web. Rattle's source, its MIR and its proof keep theirs, and the doc comment of the type still says its path. That the names are right is only **tested**.
+- **A name starts with an uppercase ASCII letter**, and has only ASCII letters, digits and `_`. One that the generated Rust uses for something else is refused, such as `Option`, and so is one that another type or export of the module has. If either name comes from `[rs.types]`, no type can be called `TRef` beside a `T`, since that is what [a borrow of `T`](#borrowed-views) is called. Each foreign language refuses more by itself, such as `Handle` in Kotlin.
+- **A path has to be that of a public type**, of this crate or of one that it uses, and some export has to use it. A build of only a part of the exports skips the names that it has no type for, but still refuses a path that no public type has.
+- **In [a library of several crates](snek-ffi.md#a-library-of-several-crates)**, each crate's `[rs.types]` counts for all of them, so two that call one type differently are refused. Types in different modules can share a name.
+- **Changing a name breaks callers.** `cargo-semver-checks` in `snek release` finds that in the Rust, and `snek ffi publish` compares the names too. `snek-semver` by itself compares only Rattle's own paths.
 
 ### Names and docs
 
 - **A parameter keeps its name**, since Python and TypeScript show it. One without a plain name is refused: a pattern, `_`, `__` or `r#type`.
-- **A name that another language reserves gets changed by rust2**, never by `mir2rs`. TypeScript has `isWhole` for `is_whole`. C and Python put `_` behind a reserved word.
+- **A name that another language reserves gets changed by its binding**, never by `mir2rs`. TypeScript has `isWhole` for `is_whole`. C and Python put `_` behind a reserved word.
 - **Doc comments go along**, on functions, types, fields and variants. Code in them is marked as text, since it is Rattle's and Rust would run it as a test. A line on what Rattle proved follows.
 - **[The package](proving.md#the-package-of-a-crate) says which functions end**, with `is_total` for each that `#[total]` or its crate's `#![total]` has Rattle prove. That is false for one that only ends under a condition (`total_if`), or that is `#[partial]`. The function's doc comment in Rust says it too.
 
@@ -395,6 +411,15 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
 | A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+| An opaque type is `RefUnwindSafe` only if nothing that it owns can change through a `&` | **Tested**: [a walk of its MIR](../rattle-ir/src/unwind.rs), and [rustc takes or refuses each kind](../mir2rs/tests/unwind.rs) |
+
+A panic of Rust's own between two calls can leave a value half changed only if a `&` can change it. So `mir2rs` gives a type with a destructor `RefUnwindSafe`, and `catch_unwind` takes a borrow of one, if no field has any of these, however deep:
+
+- An `UnsafeCell`, which `Cell`, `RefCell`, `Mutex`, `RwLock`, `OnceLock` and the atomics have, or an `Rc`, an `Arc` or a `dyn`.
+- A pointer, a function or a reference to one value. MIR has the same address for a `&u32` and a `&Cell<u32>`, so it refuses both. `&[T]` and `&str` are fine, and so are the library's `Box`, `Vec`, `String`, `VecDeque`, maps and sets, if their elements, allocators and hashers are.
+- A public type with an `Owns` of its own, or a type that holds itself.
+
+A private field can take it away, so `snek-semver` calls that `lost RefUnwindSafe`, which is breaking for `snek release`. `snek ffi` ignores it, as no other language can see it.
 
 A `Reader<'a>` that shares what it borrows can stand for one of a shorter borrow, as a `&'a [u8]` can:
 

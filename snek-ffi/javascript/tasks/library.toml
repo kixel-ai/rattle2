@@ -1,0 +1,11 @@
+# The async functions of lent, without what takes a callback of JavaScript's.
+name = "tasks"
+
+[[crates]]
+crate = "lent"
+exports = [
+  "lent::cases::impl-Mark::new",
+  "lent::cases::either",
+  "lent::cases::routed",
+  "lent::cases::taken",
+]

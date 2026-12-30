@@ -139,3 +139,20 @@ fn a_declaration_without_a_body_is_seen() {
     // Which is no text at all.
     assert!(needs_image(b"extern\xff\"Rattle\""));
 }
+
+#[test]
+fn for_tests_paths_match_rattle() {
+    for (path, expected) in [
+        ("proofs/ForTests.antt", true),
+        ("proofs/ForTests/Sub.antt", true),
+        ("src/ForTests/Helper.rt", false),
+        ("specs/ForTests.antt", true),
+        ("lemmas/ForTests/L.antt", true),
+        ("proofs/sub/ForTests.antt", true),
+        ("proofs/ForTestsExtra.antt", false),
+        ("proofs/MyForTests.antt", false),
+        ("proofs/ForTests.antt/Sub.antt", false),
+    ] {
+        assert_eq!(is_for_tests(path), expected, "{path}");
+    }
+}

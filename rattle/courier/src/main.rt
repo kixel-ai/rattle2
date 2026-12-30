@@ -1,0 +1,29 @@
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod driver;
+pub mod queue;
+
+use queue::Queue;
+use record::{Log, Show, call, shown};
+
+struct Here;
+shown! { hidden Queue }
+
+#[unconfined]
+fn recorded() {
+    let mut log: Log<Here> = Log::empty();
+    log.gives("queue");
+    let mut queue = call!(log, Queue::new());
+    call!(log, Queue::send(log.object("queue", &mut queue), &[0, 255, 17]));
+    call!(log, Queue::view(log.object("queue", &queue)));
+    call!(log, Queue::take(log.object("queue", &mut queue)));
+    call!(log, Queue::view(log.object("queue", &queue)));
+    record::print(&log.into_text());
+}
+
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    0
+}

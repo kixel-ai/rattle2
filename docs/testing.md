@@ -53,11 +53,13 @@ The [portability fixture](../rattle/mir2rs_portability/README.md) compares with 
 
 On wasm32, in wasmtime, and on armv7, natively on `pi` (`public-aarch32`), `just ci` **runs the tests of 10 crates**: `boundary`, `h264_transform`, `kuic_base`, `moq_auth`, `moq_mux_core`, `moq_mux_fmp4`, `moq_wire`, `slab`, `views` and `wire_simd`. They reach what `mir2rs` writes differently there, or ship there. The list comes from `test-32bit = true` in `[rs]` and may be empty. **All others only have to build there**, which shows that their layouts and constants fit, and not what they answer. On `pi`, `just test qmux --target wasm32,armv7` still runs the tests of any crate that you name. Other hosts compile-check `armv7-gnu` and its 32-bit refusal. The only emulator is `qemu-x86_64`, used for the `no-avx2` and `no-fma` fallback targets on x86-64 Linux.
 
+**In another repository**, `snek test` runs the same crate tests. Each program's `snek.toml` has to be in the root's `crates-dir`, and its Cargo package has to have the folder's name, or the one that `package` in its `[rs]` gives. Its build script calls `mir2rs::build()`. `snek test` refuses any other layout by name, and `test-32bit = true` with no such package too. The runtime's own tests and the crates that a target refuses are only here.
+
 **Debug, wasm32 and armv7 take few random inputs**, as `snek test` sets `SNEK_SMOKE` when it compiles these tests. They still take every recorded one. Release, AddressSanitizer and each set of vector registers have all random inputs, and the last two the debug checks too. So has `cargo test` by itself.
 
 ## Recorded cases
 
-Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](../rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript (by rust2), WebAssembly, C, C++, Go and Python all read it.
+Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](../rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript, WebAssembly, C, C++, Go and Python all read it.
 
 ```
 lite_cases 010700 31 oracle miri
@@ -93,7 +95,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 - **AddressSanitizer in [Go](snek-ffi.md#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](snek-ffi.md#a-library-of-several-crates) isn't tested there.
 - **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](../mir2rs-rt/src/rt.rs).
-- **The tasks of `snek ffi` with ThreadSanitizer**: [`snek-ffi/async.sh`](../snek-ffi/async.sh) needs Linux. `snek-ffi/test.sh` runs the same programs with AddressSanitizer there. So does [`snek-ffi/python/tsan.sh`](../snek-ffi/python/tsan.sh), which also builds a CPython with ThreadSanitizer the first time.
+- **The tasks of `snek ffi` with ThreadSanitizer**: [`snek-ffi/async.sh`](../snek-ffi/async.sh) needs Linux. `snek-ffi/test.sh` runs the same programs with AddressSanitizer there. So does [`snek-ffi/python/tsan.sh`](../snek-ffi/python/tsan.sh), which also builds a CPython with ThreadSanitizer the first time, and [our Node-API host](../snek-ffi/javascript/host.c), which also has LeakSanitizer. Node, Bun and Deno run the same functions there.
 - **Two loom AddressSanitizer model subprocesses**: `fanout/wakes` and `lock_free/swaps` switch stacks, and ARM64 macOS AddressSanitizer reports a stack-buffer-overflow before their expected deadlock checks. `snek test` names these skips. Their surrounding crate tests still run, and the models run on the other targets.
 
 ## Rattle's own tests
@@ -143,6 +145,20 @@ It found no wrong answer of `mir2llvm` or `mir2rs` so far. What it did find is f
 
 - **LLVM 23 aborts without optimizations** on a signed saturating sum of 128 bits in a block that a branch on `x <= x` leaves out. Both `mir2llvm` and a debug build of `mir2rs` hit it, and now write such sums another way.
 - **`mir2llvm-tv` called right code wrong**, or never got done with it: a loop on wasm32 that would trap with its first number, a swizzle by a known index or of one number, and a byte at an index that LLVM and MIR have in two forms.
+
+## Random APIs through every language
+
+`just fuzz-ffi` writes random crates of Rattle with a script of calls, and has each language that `snek ffi` and `snek js` write bindings for make those calls. This is **tested**, and proves nothing: nothing proves the generated crates, and a mistake that no seed reaches stays unseen. It needs x86-64 or ARM64 Linux, where Rattle's compiler is staged.
+
+- **What a crate has**: plain structs and enums, also within each other, handles that are `Send + Sync` or only `Send`, values that borrow a handle, `Option`, `Result`, tuples, lists, text, and functions that take several of these by value or by reference.
+- **What has to agree**: each answer and each changed argument with what Rattle's interpreter gives. C, C++, Go, Swift, Node and both ABIs of Python run with AddressSanitizer in the library, C and C++ also with UBSan in the caller. Kotlin runs with `-Xcheck:jni`, and the web has no sanitizer.
+- **What has to be refused**, by the right error and with no effect: a use after a move or a free, a second free, a change of what is borrowed, a borrow that its lender outdates, no handle, a tag that no variant has, and no place for the answer. A language only makes the mistakes that its own compiler or types let it make. Swift's leave only the two about borrows.
+- **The validator** gets the crates that C and the web call: [`mir2llvm-tv`](mir2llvm.md#each-function-against-its-mir) compares their IR before `opt` with their MIR. A "wrong" fails the run, and a verdict that is **open**, or a function that it can't take, is only counted.
+- **What each language leaves out** is in [a table](../snek-ffi-fuzz/src/language.rs), as `snek ffi` refuses some types by name. A refusal of anything else is a failure. No seed has a callback, an async function or [a type without a size behind a reference](https://github.com/kixel-ai/snek/issues/755).
+- **When something fails**, it takes out calls, functions and types for as long as the same thing still fails with the same words, and writes what is left to `.tmp/fuzz/ffi-<seed>`, with the command that does it again. `--whole` leaves the case as it was. [Its own tests](../snek-ffi-fuzz/src/test.rs) put a bug into a binding of C and one of the web, which it has to find and make small.
+- **How long**: `--seeds N`, `--minutes M`, `--start SEED`, and `--lang c,web` for only some languages. `just ci` runs those tests and two fixed seeds in all languages. A scheduled workflow can run `just fuzz-ffi --start "$GITHUB_RUN_ID" --minutes 20` on a Linux runner with Nix, and keep `.tmp/fuzz/ffi-*` when that fails.
+
+What it found so far is fixed: `snek ffi` hashed a value whose type is `Eq` but not `Hash`, which Rattle refuses, panicked on a tuple within a tuple in Python, and wrote glue for Node that Rattle refuses for a `MaybeNan`.
 
 ## Programs that others wrote
 

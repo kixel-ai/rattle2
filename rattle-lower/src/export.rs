@@ -16,6 +16,7 @@ use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Format;
 use rattle_ir::types::{Id, Result, Type, Types};
 use rattle_ir::written::{check, id_of, intern, whole};
+use snek_manifest::Aliases;
 use std::collections::{BTreeSet, HashMap};
 
 const BOX: &str = "alloc::boxed::Box";
@@ -57,6 +58,8 @@ impl ExportedTypeId {
 pub struct ExportSchema<'p> {
     pub modules: Vec<Module<'p>>,
     pub binding: Option<&'p Binding>,
+    /// What bindings call the modules, from the crates' manifests.
+    pub aliases: Aliases,
     /// The crates that something else stands in for.
     pub stand_ins: Vec<&'p str>,
     has_own_heap: bool,
@@ -316,9 +319,9 @@ impl<'p> ExportSchema<'p> {
         let mut values = Vec::new();
         if let Some(it) = signature {
             let owner = it.owner.as_ref().map(|it| &it.ty);
-            let read = |ty: &interface::Type| match library {
-                Some(_) => Surface::read_for_rust(ty, owner),
-                None => whole(ty, |it| Surface::read(it, owner)),
+            let read = |ty: &interface::Type| match (library, self.for_rust) {
+                (Some(_), true) => Surface::read_for_rust(ty, owner),
+                _ => whole(ty, |it| Surface::read(it, owner)),
             };
             if let Some(it) = &it.receiver {
                 values.push(("self", Some(it), Surface::read(it, owner)));

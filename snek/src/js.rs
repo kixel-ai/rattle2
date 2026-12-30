@@ -3,9 +3,10 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
+use mir2llvm::Features;
 use mir2llvm::web::{Built, Level, Source};
 use rattle_ir::proof;
-use rattle_lower::library::{Library, MANIFEST};
+use rattle_lower::library::{Library, MANIFEST, config};
 use snek::manifest::Manifest;
 use std::path::{Path, PathBuf};
 
@@ -66,14 +67,21 @@ pub fn run(task: Task) -> Result<()> {
     };
     let source = if let Some(library) = library {
         let exports = library_exports(&library);
-        Source::new(library.into_package(), exports, manifest.model_only())
+        let aliases = library.aliases().clone();
+        Source::new(
+            library.into_package(),
+            exports,
+            manifest.model_only(),
+            aliases,
+        )
     } else {
         let mut sources = Vec::new();
         for folder in folders {
             let path = place(&folder);
             let exports = exports(&manifest, &folder, task.include_tests)?;
             let package = proof::package(&path).map_err(|it| anyhow!(it))?;
-            let source = Source::new(package, exports, manifest.model_only());
+            let aliases = config::aliases(&path).map_err(|it| anyhow!(it))?;
+            let source = Source::new(package, exports, manifest.model_only(), aliases);
             sources.push(source.map_err(|it| anyhow!(it))?);
         }
         Source::join(sources)
@@ -81,7 +89,7 @@ pub fn run(task: Task) -> Result<()> {
     let source = source.map_err(|it| anyhow!(it))?;
     let level = if task.size { Level::Size } else { Level::Speed };
     let work = tempfile::tempdir().context("can't create a web build folder")?;
-    Built::new(&source, "", level, work.path())
+    Built::new(&source, Features::default(), level, work.path())
         .map_err(|it| anyhow!(it))?
         .write(&task.out)
         .map_err(|it| anyhow!(it))

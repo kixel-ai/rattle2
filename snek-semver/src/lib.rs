@@ -5,6 +5,8 @@
 
 use rattle_ir::interface::{Impl, Shape, Signature, Type, Variance};
 use rattle_ir::pkg::Package;
+use rattle_ir::types::{Type as MirType, Types};
+use rattle_ir::unwind::RefUnwindSafety;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -123,6 +125,15 @@ impl ExportFilter {
     }
 }
 
+/// Who calls the exports, which says what they can see of a change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callers {
+    /// Rust, of what `mir2rs` writes.
+    Rust,
+    /// Another language, by `snek ffi`. It can't see `RefUnwindSafe`.
+    Foreign,
+}
+
 const UNCHECKED: [&str; 7] = [
     "public constants",
     "traits",
@@ -201,9 +212,19 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
     Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
-/// Compare two snapshots, optionally restricting gates to reachable export roots.
+/// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.
 pub fn compare(old: &Package, new: &Package, filter: Option<&ExportFilter>) -> Report {
+    compare_for(Callers::Rust, old, new, filter)
+}
+
+fn compare_for(
+    callers: Callers,
+    old: &Package,
+    new: &Package,
+    filter: Option<&ExportFilter>,
+) -> Report {
     let mut c = Comparator {
+        callers,
         old,
         new,
         filter,
@@ -219,6 +240,7 @@ pub fn diff_with_exports(old: &Package, new: &Package, exports: Option<&[String]
 }
 
 struct Comparator<'a> {
+    callers: Callers,
     old: &'a Package,
     new: &'a Package,
     filter: Option<&'a ExportFilter>,
@@ -523,6 +545,18 @@ impl<'a> Comparator<'a> {
                 ),
                 !new.is_sync,
             );
+        }
+        if self.callers == Callers::Rust
+            && let Some(was) = is_ref_unwind_safe(self.old, path, old)
+            && let Some(is) = is_ref_unwind_safe(self.new, path, new)
+            && was != is
+        {
+            let reason = if is {
+                "gained RefUnwindSafe"
+            } else {
+                "lost RefUnwindSafe"
+            };
+            self.gate(path, true, Finding::new(&p, reason), !is);
         }
         if old.has_owns != new.has_owns {
             self.gate(
@@ -942,6 +976,7 @@ pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, Str
 
 /// Compare snapshots while also comparing the old and new manifest export lists.
 pub fn diff_with_export_lists(
+    callers: Callers,
     old: &Package,
     new: &Package,
     old_exports: &[String],
@@ -950,7 +985,7 @@ pub fn diff_with_export_lists(
     new_refused: &[String],
 ) -> Report {
     let filter = ExportFilter::new(old_exports.iter().cloned());
-    let mut report = compare(old, new, Some(&filter));
+    let mut report = compare_for(callers, old, new, Some(&filter));
     let old_set: BTreeSet<_> = old_exports.iter().collect();
     let new_set: BTreeSet<_> = new_exports.iter().collect();
     for path in old_set.difference(&new_set) {
@@ -972,6 +1007,21 @@ pub fn diff_with_export_lists(
         ));
     }
     report.finish()
+}
+
+/// Whether `mir2rs` gives a struct `RefUnwindSafe`, or nothing if safe Rust can't have it, as it is generic or linear. An enum has no
+/// private part, so its own fields show what it is.
+fn is_ref_unwind_safe(package: &Package, path: &str, shape: &Shape) -> Option<bool> {
+    if shape.variants.is_some() || !shape.generics.is_empty() || shape.is_linear() {
+        return None;
+    }
+    // Its wrapper has no cell.
+    if shape.derives.iter().any(|it| it == "Copy") {
+        return Some(true);
+    }
+    let mut types = Types::new(&package.program);
+    let id = types.intern(MirType::Named(path.to_owned(), Vec::new()));
+    Some(RefUnwindSafety::new(&package.interface).holds(&mut types, id))
 }
 
 fn type_paths(ty: &Type) -> Vec<String> {
@@ -1147,7 +1197,15 @@ mod tests {
             .take(2)
             .cloned()
             .collect();
-        let scoped = diff_with_export_lists(&package, &package, &exports, &exports, &[], &[]);
+        let scoped = diff_with_export_lists(
+            Callers::Rust,
+            &package,
+            &package,
+            &exports,
+            &exports,
+            &[],
+            &[],
+        );
         assert_eq!(scoped.level, Level::None);
         assert!(scoped.breaks.is_empty() && scoped.additions.is_empty());
     }
@@ -1365,6 +1423,49 @@ mod tests {
         assert_eq!(level(Contravariant, Covariant), (1, 0));
     }
 
+    /// The package that `mirtext` wrote for `boundary`, with other private fields in its MIR.
+    #[test]
+    fn what_a_borrow_can_change_is_breaking() {
+        let mut root = std::env::current_dir().expect("current directory");
+        while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            let Some(parent) = root.parent() else { return };
+            root = parent.to_owned();
+        }
+        let journal = "boundary::owned::Journal";
+        let package = rattle_ir::proof::package(&root.join("rattle/boundary")).expect("a package");
+        let with = |of: &str| {
+            let mut package = package.clone();
+            let own = package.program.definitions[&format!("boundary::owned::{of}")].clone();
+            package.program.definitions.insert(journal.into(), own);
+            package
+        };
+        // A `Shelf` has a `Journal`.
+        let both = |reason: &str| {
+            [journal, "boundary::values::Shelf"]
+                .map(|it| Finding::new(format!("type {it}"), reason))
+        };
+        // A `Cell`, a `Mutex`, an `Rc` and a raw pointer.
+        for of in ["Counter", "Vault", "Shared", "Address"] {
+            let changed = with(of);
+            let report = diff(&package, &changed);
+            assert_eq!(report.level, Level::Breaking, "{of}");
+            assert_eq!(report.breaks, both("lost RefUnwindSafe"), "{of}");
+            let report = diff(&changed, &package);
+            assert_eq!(report.level, Level::Additive, "{of}");
+            assert_eq!(report.additions, both("gained RefUnwindSafe"), "{of}");
+            assert_eq!(diff(&changed, &changed).level, Level::None, "{of}");
+        }
+        // A `&[u8]`, and a number beside the bytes.
+        for of in ["Reader", "Loan"] {
+            assert_eq!(diff(&package, &with(of)).level, Level::None, "{of}");
+        }
+        // Outside the exports, it is only a note.
+        let exports = ["boundary::owned::impl-Counter::new".to_owned()];
+        let report = diff_with_exports(&package, &with("Counter"), Some(&exports));
+        assert_eq!(report.level, Level::None);
+        assert!(!report.notes.is_empty());
+    }
+
     #[test]
     fn self_diff_is_none() {
         let p = package();
@@ -1473,6 +1574,7 @@ mod tests {
     fn export_list_changes_are_reported() {
         let p = package();
         let r = diff_with_export_lists(
+            Callers::Rust,
             &p,
             &p,
             &["old".into(), "refused".into()],

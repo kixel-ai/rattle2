@@ -1,13 +1,17 @@
-//! Makes a library for C of some modules, the runtime and more C, in place of Cargo.
+//! Makes a library for C of some modules, the runtime and more C, optionally linked with Cargo drivers.
 //!
 //! All of it becomes one module, in which only the names on a list stay public. So a shared library exports those alone, and nothing
 //! else of a static one can clash with a program's own. LLVM then drops what nothing uses, and optimizes the rest as a whole.
+
+mod drivers;
 
 use crate::libcall::{self, Reach};
 use crate::python::Entry;
 use crate::system::{Part, import_library, linker, stand_ins};
 use crate::tools::{self, Image, run_within, save};
-use crate::{Binding, Module, Options, Request, Target, WINDOWS, translate, whole};
+use crate::{
+    Binding, Module, NativeOptions, NativeTarget, ProvenProgram, Request, WINDOWS, translate, whole,
+};
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +38,9 @@ pub struct Library<'t> {
     pub modules: Vec<Module>,
     /// More C files that are part of it, such as those with what the crates call.
     pub sources: Vec<PathBuf>,
+    /// Cargo manifests of companion static libraries, relative to the repository root.
+    /// An empty set selects the SDK-free linker.
+    pub drivers: BTreeSet<PathBuf>,
     /// The names of all that it exports.
     pub exports: BTreeSet<String>,
     /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused, and on Windows
@@ -53,7 +60,7 @@ pub struct Library<'t> {
 
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
-pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
+pub fn module(folder: &Path, binding: &Binding, options: &NativeOptions) -> Result<Module> {
     let package = proof::load(folder)?;
     let binding = binding
         .clone()
@@ -70,7 +77,7 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Mod
         lines: lines.as_ref(),
         ..Request::default()
     };
-    translate(&package.program, &request, options)
+    translate(ProvenProgram::from(&package), &request, options)
 }
 
 pub use rattle_lower::binding::{AXIOMS, check_axioms};
@@ -118,15 +125,19 @@ impl Library<'_> {
         Ok(())
     }
 
-    /// Writes the libraries for the options' target to this folder, and all that comes before them to a folder in it. This needs
-    /// nothing of that target's, and only sanitized ones have to be for this host.
-    pub fn build(&self, options: &Options, folder: &Path) -> Result<Built> {
-        let target = options.target;
-        if options.is_sanitized && Target::host() != Some(target) {
+    /// Writes the libraries for the options' target, which have to be those of each module's translation, to this folder, and all that comes before them to a folder in it. This needs
+    /// nothing of that target for a pure library, and drivers use the target SDK. Only sanitized ones have to be for this host.
+    pub fn build(&self, options: &NativeOptions, folder: &Path) -> Result<Built> {
+        let target = options.target();
+        if options.is_sanitized && NativeTarget::host() != Some(target) {
             return Err(format!(
                 "only a library for this host is sanitized, and not one for {}",
                 target.name()
             ));
+        }
+        tools::check_level(self.level)?;
+        for it in &self.modules {
+            it.check(options, Image::Library)?;
         }
         // Linkers write the paths that they get into debug information, so they run there and get none that starts elsewhere.
         let folder = &std::path::absolute(folder).map_err(|it| it.to_string())?;
@@ -136,7 +147,7 @@ impl Library<'_> {
 
         let mut modules = self.modules.clone();
         if modules.iter().any(|it| it.needs_wide) {
-            modules.push(libcall::module(options, Reach::Module)?);
+            modules.push(libcall::module(options.into(), Reach::Module)?);
         }
         let mut parts = Vec::new();
         for (index, own) in modules.iter().enumerate() {
@@ -171,7 +182,7 @@ impl Library<'_> {
             if options.has_debug {
                 // Its types would lead to the headers of this host.
                 clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
-                // As `Target::traceable` has them for the rest.
+                // The rest has `uwtable` for them.
                 clang.arg("-fasynchronous-unwind-tables");
                 clang.arg(match target.is_windows() {
                     true => "-gcodeview",
@@ -216,13 +227,43 @@ impl Library<'_> {
             // has no such name.
             let is_constant = |it: &str| {
                 let kinds = ["__real@", "__xmm@", "__ymm@", "__zmm@"];
-                target.is_windows() && kinds.iter().any(|kind| it.starts_with(kind))
+                // Rust std's ARM64 feature detector lives in .CRT$XCT.
+                // Link.exe needs the /INCLUDE symbol in the COFF object.
+                // It is never allowed in the DLL export table.
+                let lse = target == NativeTarget::WindowsArm64
+                    && it.starts_with("_RNvNtNtCs")
+                    && it.ends_with("_3std3sys18configure_builtins13RUST_LSE_INIT");
+                lse || (target.is_windows() && kinds.iter().any(|kind| it.starts_with(kind)))
             };
             let all = printed.lines().map(str::trim);
             Ok(all.filter(|it| !is_constant(it)).map(name).collect())
         };
         self.check_names(names(&object, "--defined-only")?)?;
         let mut undefined = names(&object, "--undefined-only")?;
+        if !self.drivers.is_empty() {
+            let drivers = self.compile_drivers(target)?;
+            let mut supplied = BTreeSet::new();
+            for archive in &drivers.archives {
+                supplied.extend(names(archive, "--defined-only")?);
+            }
+            undefined.retain(|it| !supplied.contains(it));
+            if target.is_android() {
+                // The NDK toolchain supplies emulated TLS on API 26.
+                undefined.remove("__emutls_get_address");
+            }
+            self.check_calls(options, &undefined, false)?;
+            let filtered = self.combine(options, &work, &drivers)?;
+            self.check_names(names(&filtered, "--defined-only")?)?;
+            let filtered = if target.is_windows() {
+                let references = names(&filtered, "--undefined-only")?;
+                self.coff_archive(&work, &drivers, !references.is_disjoint(&supplied))?
+            } else {
+                filtered
+            };
+            let shared = self.link_sdk(options, folder, &drivers)?;
+            self.check_shared(target, &shared)?;
+            return self.finish(options, folder, shared, &filtered);
+        }
         // llc introduces this call after globaldce, too late for a definition in runtime.c.
         let emulated = target.is_android() && undefined.remove("__emutls_get_address");
         if emulated {
@@ -238,6 +279,18 @@ impl Library<'_> {
             folder,
             emulated || (target.is_windows() && undefined.contains("_tls_index")),
         )?;
+        self.finish(options, folder, shared, &object)
+    }
+
+    fn finish(
+        &self,
+        options: &NativeOptions,
+        folder: &Path,
+        shared: PathBuf,
+        object: &Path,
+    ) -> Result<Built> {
+        let target = options.target();
+        let work = folder.join("work");
         let symbols = match options.has_debug {
             true => Some(self.split(target, folder, &shared)?),
             false => None,
@@ -250,13 +303,20 @@ impl Library<'_> {
             // Otherwise it would keep what an older one had.
             std::fs::remove_file(&archive).map_err(|it| format!("{}: {it}", archive.display()))?;
         }
-        // Windows' format has the name of the object as it is given here.
-        run(Command::new("llvm-ar")
-            .current_dir(&work)
-            // Without the time and the user, so that the same input gives the same file.
-            .arg("rcsD")
-            .arg(&archive)
-            .arg("whole.o"))?;
+        if object.ends_with("linked.lib") {
+            std::fs::copy(object, &archive).map_err(|e| e.to_string())?;
+        } else {
+            // Windows' format has the name of the object as it is given here.
+            run_within(
+                Command::new("llvm-ar")
+                    .current_dir(&work)
+                    // Without the time and the user, so that the same input gives the same file.
+                    .arg("rcsD")
+                    .arg(&archive)
+                    .arg(object.file_name().ok_or("no object name")?),
+                self.limit,
+            )?;
+        }
         Ok(Built {
             import: target.is_windows().then(|| import(&shared)),
             shared,
@@ -266,7 +326,7 @@ impl Library<'_> {
     }
 
     /// Moves what debuggers know out of the shared library, into a file beside it.
-    fn split(&self, target: Target, folder: &Path, shared: &Path) -> Result<PathBuf> {
+    fn split(&self, target: NativeTarget, folder: &Path, shared: &Path) -> Result<PathBuf> {
         let file = shared.file_name().unwrap_or_default().to_string_lossy();
         let run = |name: &str, arguments: &[&str]| {
             let mut tool = Command::new(name);
@@ -291,8 +351,8 @@ impl Library<'_> {
     }
 
     /// Makes the shared library of the object in this folder.
-    fn link(&self, options: &Options, folder: &Path, has_tls: bool) -> Result<PathBuf> {
-        let (target, name) = (options.target, self.name);
+    fn link(&self, options: &NativeOptions, folder: &Path, has_tls: bool) -> Result<PathBuf> {
+        let target = options.target();
         let work = folder.join("work");
         let mut linker = linker(options);
         linker.current_dir(folder).arg("work/whole.o");
@@ -304,9 +364,14 @@ impl Library<'_> {
         )? {
             linker.arg(it.strip_prefix(folder).unwrap_or(&it));
         }
+        self.add_dlls(&mut linker, target, folder)?;
+        self.link_pure(options, folder, has_tls, linker)
+    }
+
+    fn add_dlls(&self, linker: &mut Command, target: NativeTarget, folder: &Path) -> Result<()> {
         if !self.dlls.is_empty() {
             // Apart from the system's, of which one may have the same name.
-            let own = work.join("dlls");
+            let own = folder.join("work/dlls");
             std::fs::create_dir_all(&own).map_err(|it| format!("{}: {it}", own.display()))?;
             for (file, dll) in &self.dlls {
                 let mut names: Vec<String> = dll.functions.iter().cloned().collect();
@@ -315,6 +380,18 @@ impl Library<'_> {
                 linker.arg(it.strip_prefix(folder).unwrap_or(&it));
             }
         }
+        Ok(())
+    }
+
+    fn link_pure(
+        &self,
+        options: &NativeOptions,
+        folder: &Path,
+        has_tls: bool,
+        mut linker: Command,
+    ) -> Result<PathBuf> {
+        let (target, name) = (options.target(), self.name);
+        let work = folder.join("work");
         // Elsewhere the program that loads the library has it, which may be another compiler's. Two of them can't be in one process.
         if options.is_sanitized && target.is_apple() {
             // What loads the library may lack the path to it.
@@ -384,11 +461,11 @@ impl Library<'_> {
     /// Refuses what neither the system nor the process that loads the library has, and a name of the latter's that nothing calls.
     fn check_calls(
         &self,
-        options: &Options,
+        options: &NativeOptions,
         undefined: &BTreeSet<String>,
         emulated: bool,
     ) -> Result<()> {
-        let target = options.target;
+        let target = options.target();
         if let Some(it) = self.host.difference(undefined).next() {
             return Err(format!(
                 "the library doesn't take {it} from the program that loads it"
@@ -456,8 +533,8 @@ impl Library<'_> {
 }
 
 /// What a library may take of its target's system.
-fn system(options: &Options, emulated: bool) -> Vec<Part> {
-    let mut all = options.target.system().to_vec();
+fn system(options: &NativeOptions, emulated: bool) -> Vec<Part> {
+    let mut all = options.target().system().to_vec();
     if emulated {
         all.push((
             "libc.so",
@@ -469,7 +546,7 @@ fn system(options: &Options, emulated: bool) -> Vec<Part> {
             ],
         ));
     }
-    if options.is_sanitized && options.target.is_apple() {
+    if options.is_sanitized && options.target().is_apple() {
         // AddressSanitizer forgets the library's variables with it.
         all.push(("/usr/lib/libSystem.B.dylib", &["__cxa_atexit"]));
     }

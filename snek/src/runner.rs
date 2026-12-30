@@ -14,6 +14,7 @@ use crate::heavy::{Guard as HeavyGuard, HeavySlots};
 use crate::repo::{Pins, Repo};
 use crate::sandbox::Sandbox;
 use crate::store::{Store, Trust};
+use crate::toolchain::Check;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use snek::Digest;
 use snek::explain::{Record, Was, Why};
@@ -35,7 +36,7 @@ mod setup;
 #[cfg(test)]
 mod test;
 
-pub(crate) use setup::install;
+pub(crate) use setup::{install, is_missing};
 
 const LOOK: u8 = 1;
 const WANT: u8 = 2;
@@ -312,7 +313,7 @@ impl Program {
         store: &Store,
         sandbox: &Sandbox,
         pins: &Pins,
-        only_look: bool,
+        check: Check,
         selection: &crate::Selection,
         publish: bool,
     ) -> Result<Option<Self>> {
@@ -338,7 +339,7 @@ impl Program {
         for it in [stdlib, stdlib_hash, checkout, commit] {
             host.text(it.as_encoded_bytes());
         }
-        if only_look {
+        if check == Check::Never {
             host.text(executable.as_encoded_bytes());
         } else {
             // Pin this exact executable for the whole proof. A concurrent
@@ -353,7 +354,11 @@ impl Program {
             host.text(it.as_encoded_bytes());
         }
         host.digest(crate::toolchain::pinned(pins)?);
-        host.flag(only_look);
+        host.0.push(match check {
+            Check::First => 0,
+            Check::Never => 1,
+            Check::BeforeReuse => 2,
+        });
         host.number(hints.len() / 32);
         host.0.extend_from_slice(&hints);
         let it = Program {
@@ -363,7 +368,7 @@ impl Program {
             host,
             first: Mutex::default(),
         };
-        if only_look {
+        if check == Check::Never {
             return Ok(Some(it));
         }
         let first = it.start()?;

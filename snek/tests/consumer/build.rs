@@ -236,6 +236,11 @@ fn check_sources(here: &Path, text: &str) -> Result<(), String> {
     let local = local
         .into_iter()
         .filter(|path| path != "src/lib.rs" && (path.ends_with(".rt") || path.ends_with(".antt")))
+        // Only `snek prove --tests` reads these, so the ledger lacks them.
+        .filter(|path| {
+            let path = path.strip_suffix(".antt").unwrap_or(path);
+            path.starts_with("src/") || path.split('/').all(|it| it != "ForTests")
+        })
         .collect::<std::collections::BTreeSet<_>>();
     let mut matched = false;
     for prefix in candidates {

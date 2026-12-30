@@ -1,7 +1,7 @@
 //! This checkout: its crates, its pins, and what a run leaves in it.
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use rattle_ir::modules::{may_declare_foreign, of_program};
+use rattle_ir::modules::{is_for_tests, may_declare_foreign, of_program};
 use snek::Digest;
 use snek::answers::Wanted;
 use snek::cases::{self, Case};
@@ -49,7 +49,8 @@ pub struct Pins {
     pub stdlib_hash: String,
     /// What the unpacked bundle has to be, by `toolchain::contents`.
     pub manifest: Option<Digest>,
-    pub mir_url: Option<String>,
+    /// The HTTPS base of its bundle.
+    pub stdlib_url: Option<String>,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
     /// All of them, as assignments for the scripts.
@@ -143,11 +144,30 @@ pub fn manifest_folder<'a>(manifest: &'a Manifest, inside: &'a Path) -> Option<&
 impl Repo {
     /// The repository that `cargo run` is from, or that this folder is in.
     pub fn find() -> Result<Self> {
-        let start = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Self::above(&Self::start()?)
+    }
+
+    /// The same, or nothing where no folder above has any `snek.toml`. One that is no root, or that can't be read, may still pin
+    /// something, so that is an error.
+    pub fn find_any() -> Result<Option<Self>> {
+        Self::any_above(&Self::start()?)
+    }
+
+    fn start() -> Result<PathBuf> {
+        Ok(match std::env::var_os("CARGO_MANIFEST_DIR") {
             Some(it) => PathBuf::from(it),
             None => std::env::current_dir()?,
-        };
-        Self::above(&start)
+        })
+    }
+
+    /// That for this folder.
+    pub fn any_above(start: &Path) -> Result<Option<Self>> {
+        let has = |it: &Path| fs::symlink_metadata(it.join("snek.toml")).is_ok();
+        if start.ancestors().any(has) {
+            Self::above(start).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// The closest folder above whose `snek.toml` is a repository's, and not a crate's. It names its `repository` or has a
@@ -304,7 +324,7 @@ impl Repo {
             compiler: own.compiler,
             stdlib_hash: own.stdlib.to_string(),
             manifest: own.manifest,
-            mir_url: root.mir_url.clone(),
+            stdlib_url: rattle.url.as_ref().or(root.mir_url.as_ref()).cloned(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),
             shell: shell
@@ -342,15 +362,16 @@ impl Repo {
             None => read_toml(&file)?,
         };
         if !own.contains_key("rattle") {
-            let mut ours: toml::Table = toml::from_str(bundle::text("snek.toml")?)?;
-            let rattle = ours.remove("rattle").context("ours has one")?;
-            own.insert("rattle".to_owned(), rattle);
+            own.insert("rattle".to_owned(), bundle::rattle()?.into());
         }
-        if let Some(url) = own.get("mir-url").and_then(toml::Value::as_str) {
-            crate::http::base(url).context("invalid mir-url in snek.toml")?;
+        let read: Result<Root, _> = own.try_into();
+        let root = read.map_err(|it| anyhow!("{}: {it}", file.display()))?;
+        for (key, url) in [("mir-url", &root.mir_url), ("rattle.url", &root.rattle.url)] {
+            if let Some(url) = url {
+                crate::http::base(url).with_context(|| format!("invalid {key} in snek.toml"))?;
+            }
         }
-        let read = own.try_into();
-        read.map_err(|it: toml::de::Error| anyhow!("{}: {it}", file.display()))
+        Ok(root)
     }
 
     /// The hashes of this checkout's files that an earlier look took.
@@ -764,7 +785,16 @@ impl Sources<'_> {
         // Git's names for them start with a commit and a colon, as no path in rattle/ does.
         let all = manifest.chain(folder).unwrap_or_default();
         let outside = all.iter().filter_map(|it| manifest.outside(it));
-        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
+        // The folder of a crate can have any name, so only the path in it says which files are for tests.
+        let outside: BTreeMap<_, _> = outside
+            .flat_map(|it| {
+                let place = format!("{}/", it.from.place());
+                let files = it.files.iter();
+                files.filter(move |(file, _)| {
+                    !is_for_tests(file.strip_prefix(&place).unwrap_or(file))
+                })
+            })
+            .collect();
         for (file, digest) in outside {
             text.push_str(&format!("{digest}  {file}\n"));
         }
@@ -796,8 +826,10 @@ impl Sources<'_> {
             let mut owned = BTreeMap::<_, Vec<_>>::new();
             for file in self.files.iter().chain(self.brought.keys()) {
                 // Printing tools keep their bundled names even when crates_dir differs.
-                if file.strip_prefix("rattle/").is_some_and(is_printing) {
-                    owned.entry(None).or_default().push(file.clone());
+                if let Some(tool) = file.strip_prefix("rattle/").filter(|it| is_printing(it)) {
+                    if !tool.split_once('/').is_some_and(|it| is_for_tests(it.1)) {
+                        owned.entry(None).or_default().push(file.clone());
+                    }
                     continue;
                 }
                 let Some(inside) = self.repo.inside(file) else {
@@ -822,7 +854,7 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
-            if is_of_cargo(part) {
+            if is_of_cargo(part) || is_for_tests(part) {
                 return false;
             }
             // Of a crate below, only what a step sees of a library.

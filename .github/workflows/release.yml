@@ -1,6 +1,6 @@
 name: Release snek
 
-# Builds `snek` for the hosts that have no Nix, and tests each archive on its own platform. A run on `main` then publishes them as
+# Builds `snek` for the hosts that have no Nix, and tests each archive and package on its own platform. A run on `main` then publishes them as
 # the release `snek-vVERSION`: `gh workflow run release.yml --ref main -f version=0.1.0`. On another branch it only builds and tests.
 # Pull requests don't run this. Nothing here proves anything: `just ci` does that, on our own hosts.
 on:
@@ -68,6 +68,26 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           VERSION: ${{ inputs.version }}
         run: snek/release.sh "$PLATFORM" "$VERSION" release
+      # The version that flake.lock has, which `just ci` tests.
+      - name: Get nfpm
+        if: runner.os == 'Linux'
+        env:
+          VERSION: 2.49.1
+          ARCH: ${{ runner.arch == 'ARM64' && 'arm64' || 'x86_64' }}
+          SHA256: ${{ runner.arch == 'ARM64' && 'c28f963b7fca909f4cd26d2b3b0103bd091dcf528850e82bda9beb6ffd610a6d' || '381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_$ARCH.tar.gz"
+          echo "$SHA256  nfpm.tar.gz" | sha256sum --check
+          mkdir nfpm
+          tar -xzf nfpm.tar.gz -C nfpm nfpm
+          echo "$PWD/nfpm" >>"$GITHUB_PATH"
+      - name: Package
+        if: runner.os == 'Linux'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ inputs.version }}
+        run: packaging/package.sh "$PLATFORM" "$VERSION" release
       # From the archive, in a repository of its own. These runners have too little memory for the proofs, which `just ci` tests.
       - name: Test
         env:
@@ -77,18 +97,68 @@ jobs:
           SNEK_STANDALONE_PROVE: "0"
         run: |
           mkdir installed
-          tar -xzf "release/snek-$PLATFORM.tar.gz" -C installed
+          # As a user of Windows would.
+          if [ "$PLATFORM" = x86_64-windows ]; then
+            powershell -NoProfile -Command "\$ErrorActionPreference = 'Stop'; Expand-Archive release/snek-$PLATFORM.zip installed"
+          else
+            tar -xzf "release/snek-$PLATFORM.tar.gz" -C installed
+          fi
+          for it in COPYRIGHT LICENSE-APACHE LICENSE-MIT; do cmp "$it" "installed/$it"; done
           program=$(echo "$PWD"/installed/snek*)
           [ "$("$program" --version | tr -d '\r')" = "snek $VERSION" ]
           snek/tests/standalone.sh "$program"
+      - name: Test the .deb
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          sudo dpkg -i release/snek_*.deb
+          cmp /usr/bin/snek installed/snek
+          [ "$(/usr/bin/snek --version)" = "snek $VERSION" ]
+          /usr/bin/snek toolchain --can-prove
+      # On the oldest Red Hat that we name, with its own packages for what ours depends on.
+      - name: Test the .rpm
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ inputs.version }}
+          IMAGE: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+        run: |
+          docker run --rm -e VERSION -v "$PWD/release:/release:ro" "$IMAGE" bash -euxc '
+            rpm -qip /release/snek-*.rpm
+            dnf install -y --setopt=install_weak_deps=False /release/snek-*.rpm
+            [ "$(snek --version)" = "snek $VERSION" ]
+            snek toolchain --can-prove
+          '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: snek-${{ matrix.platform }}
-          path: release/snek-${{ matrix.platform }}.tar.gz
+          path: release/
           if-no-files-found: error
 
-  publish:
+  # Also on a branch, where nothing is published. The tap renders its own from the release.
+  formula:
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: snek-*
+          merge-multiple: true
+          path: release
+      - name: Render the Homebrew formula
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          packaging/render-brew.py "$VERSION" release >snek.rb
+          ruby -c snek.rb
+          cat snek.rb
+
+  publish:
+    needs: [build, formula]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -105,7 +175,12 @@ jobs:
           path: release
       - name: Sum
         working-directory: release
-        run: sha256sum snek-*.tar.gz >SHA256SUMS
+        env:
+          VERSION: ${{ inputs.version }}
+        # Each by its name, so that none is missing.
+        run: |
+          sha256sum snek-{x86_64-linux,aarch64-linux,aarch64-darwin}.tar.gz snek-x86_64-windows.zip \
+            "snek_${VERSION}_"{amd64,arm64}.deb "snek-$VERSION-1."{x86_64,aarch64}.rpm >SHA256SUMS
       # Before the release, so that none is published without it.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -118,6 +193,7 @@ jobs:
           TAG: snek-v${{ inputs.version }}
         run: |
           cd release
+          mapfile -t files < <(cut -d' ' -f3 SHA256SUMS)
           gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "$TAG" \
             --notes 'The `snek` of this commit for hosts without Nix. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with native or hosted `mir2llvm` execution. `snek` stages each trusted step in a fresh read-only directory without `bwrap` or Nix `rattle-root`.' \
-            snek-*.tar.gz SHA256SUMS
+            "${files[@]}" SHA256SUMS

@@ -7,12 +7,13 @@ from Rattle.snek_ledger.types use
     command-AN_CODEGEN_OUTPUT as AN_CODEGEN_OUTPUT, command-AN_CONTRACTS as AN_CONTRACTS, command-AN_CRATE_NAME as AN_CRATE_NAME,
     command-AN_EXPORT_OUTPUT as AN_EXPORT_OUTPUT, command-AN_INTERFACE as AN_INTERFACE,
     command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_LOGIC as AN_LOGIC, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
-    command-AN_MIR as AN_MIR, command-AN_O3 as AN_O3, command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
+    command-AN_MIR as AN_MIR, command-AN_NOTES as AN_NOTES, command-AN_NO_FALLBACK as AN_NO_FALLBACK, command-AN_O3 as AN_O3,
+    command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
     command-AN_TESTS as AN_TESTS, command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
     command-BODIES as BODIES, command-CONTRACTS as CONTRACTS, command-INTERFACE as INTERFACE, command-RATTLE as RATTLE,
     command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there, stem
+from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_visible, stem
 from Rattle.snek_plan.types use
     crates-ANTT as ANTT, crates-Crate as Crate, crates-LEMMAS as LEMMAS, crates-Logic as Logic, crates-PROOFS as PROOFS,
     crates-Part as Part, crates-SPECS as SPECS, draft-Draft as Draft, steps-Making as Making, steps-Planned as Planned,
@@ -154,7 +155,8 @@ abbrev pub see : Crate → Bool → Part → List types.crates-File → Draft �
 see _ _ _ [] it = it
 see one as_program part (first ∷ rest) it =
     see one as_program part rest
-      (cond (is_in part first.path && is_there as_program first) (read (at_path one first.path) (File first.digest) it) it)
+      (cond (is_in part first.path && is_visible one.is_tested as_program first)
+        (read (at_path one first.path) (File first.digest) it) it)
 
 abbrev pub is_antt : Text → Bool
 is_antt path = is_same ANTT (drop (length path - length ANTT) path)
@@ -164,7 +166,7 @@ abbrev pub name : Crate → Bool → Part → Text → List types.crates-File �
 name _ _ _ _ [] it = it
 name one as_program part before (first ∷ rest) it =
     name one as_program part before rest
-      (cond (is_in part first.path && is_there as_program first && is_antt first.path)
+      (cond (is_in part first.path && is_visible one.is_tested as_program first && is_antt first.path)
         (option before (named_file one part first.path) it) it)
 
 abbrev pub name_specs : Crate → Bool → Text → Draft → Draft
@@ -255,12 +257,15 @@ typing one logics made checked =
 abbrev pub made_by : Text → Making → Text
 made_by name Mir = in_proofs name DOT_MIR
 made_by name Executable = in_proofs name []
-made_by name Fast = in_proofs name []
+made_by name (Fast _ _) = in_proofs name []
 
 abbrev pub says : Making → Draft → Draft
 says Mir it = say AN_MIR it
 says Executable it = it
-says Fast it = say AN_WHOLE_PROGRAM (say AN_O3 it)
+says (Fast notes no_fallback) it =
+    let a = say AN_WHOLE_PROGRAM (say AN_O3 it) in
+    let b = cond notes (say AN_NOTES a) a in
+    cond no_fallback (say AN_NO_FALLBACK b) b
 
 abbrev pub starts_verdict : Crate → Logic → Text → Draft
 starts_verdict one logics output =

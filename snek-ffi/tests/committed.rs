@@ -210,6 +210,16 @@ fn glue() {
     let names = all_names();
     let all = [
         ("rattle/boundary", &[Caller::C, Caller::Python][..], WHOLE),
+        (
+            "rattle/courier",
+            &[
+                Caller::C,
+                Caller::Python,
+                Caller::JavaScript,
+                Caller::Kotlin,
+            ],
+            HASHES,
+        ),
         ("rattle/kept", &[Caller::C, Caller::JavaScript], WHOLE),
         ("rattle/lent", &[Caller::C], WHOLE),
         (

@@ -361,7 +361,29 @@ class Catalog(unittest.TestCase):
         self.refuses({}, "`a`", "is `missing`", status=self.standings(target="linux"))
         self.refuses({}, "`low`", "is `missing`", status=self.standings()[:2])
         self.refuses({}, "there twice", status=self.standings() + self.standings()[:1])
-        for text in ("", "{}x", '{"ok": false}', "[1]", '[{"crate": "rattle/a"}]'):
+        self.refuses(
+            {},
+            "status is from an unverified runner",
+            "unverified (x86-64 rust override)",
+            status={"runner_warning": "unverified (x86-64 rust override)", "crates": []},
+        )
+        for text in (
+            "",
+            "{}x",
+            '{"ok": false}',
+            '{"runner_warning": "", "crates": []}',
+            '{"runner_warning": "   ", "crates": []}',
+            '{"runner_warning": 123, "crates": []}',
+            '{"runner_warning": "warning", "crates": {}}',
+            '{"runner_warning": "warning", "crates": [], "extra": true}',
+            '""',
+            '"abc"',
+            "123",
+            "null",
+            "{}",
+            "[1]",
+            '[{"crate": "rattle/a"}]',
+        ):
             self.refuses({}, "isn't what `snek status --json` writes", status=text)
         # A row that claims no proof needs none.
         tested = {"rattle/a/mir/rpkg.sha256": None} | self.page("| `a` ends | **Tested** |\n| `low` ends | **Proven** |")

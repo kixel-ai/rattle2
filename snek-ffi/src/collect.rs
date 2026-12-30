@@ -14,6 +14,7 @@ use rattle_lower::export::ExportedFunction;
 use rattle_lower::library::short;
 use rattle_lower::mono::{LoweredUnit, effects::EffectFlags};
 use rattle_lower::safe::{Conversion, Kind, Named};
+use snek_manifest::Aliases;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 type Result<T> = std::result::Result<T, String>;
@@ -139,6 +140,7 @@ pub(crate) fn check_opaque(api: &Api) -> Result<()> {
 /// name for aren't here, nor is what the glue adds.
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
+    pub(crate) drivers: crate::glue::Drivers,
     /// Reader poll method and the method returning queued wake tokens.
     pub poll: Option<[String; 2]>,
     pub types: HashMap<Vec<String>, String>,
@@ -148,6 +150,8 @@ pub struct Sources {
     /// The number `T` for each type that borrows a `&[T]` in a private field, by its path in Rattle. The type has a `from_parts` that
     /// makes one of the slice, and an `into_parts` that gives the slice back.
     pub parts: BTreeMap<String, String>,
+    /// What JavaScript calls the modules, from the crates' manifests.
+    pub aliases: Aliases,
 }
 
 fn sources(name: &str, unit: &LoweredUnit) -> Sources {
@@ -175,11 +179,13 @@ fn sources(name: &str, unit: &LoweredUnit) -> Sources {
     });
     let functions = functions.collect();
     Sources {
+        drivers: Default::default(),
         poll: None,
         types,
         functions,
         copies,
         parts: BTreeMap::new(),
+        aliases: made.aliases.clone(),
     }
 }
 
@@ -215,7 +221,7 @@ fn convert<'a>(
             .map_err(|error| format!("no C form of {}: {error}", it.path))?;
     }
     for it in &made.conversions {
-        let (from, to) = (it.from.rust(), it.to.rust());
+        let [from, to] = [&it.from, &it.to].map(|it| collector.rust(it));
         collector
             .conversion(it)
             .map_err(|error| format!("no C form of `From<{from}> for {to}`: {error}"))?;
@@ -320,6 +326,18 @@ impl<'a> Collector<'a> {
     /// The type that MIR has at this path.
     fn made(&self, path: &str) -> Option<&'a Named<'a>> {
         self.unit.exports.named.iter().find(|it| it.path == path)
+    }
+
+    /// What the type at this path is called, which `[rs.types]` may say.
+    fn name(&self, path: &str) -> Result<&'a str> {
+        let made = self.made(path);
+        let made = made.ok_or_else(|| format!("{path} isn't one of the crate's types"))?;
+        Ok(&made.name)
+    }
+
+    /// Its Rust, for people to read. A type that no export has keeps the source's name.
+    fn rust(&self, surface: &Surface) -> String {
+        surface.rust_with(&|name, path| self.name(path).unwrap_or(name).to_owned())
     }
 
     /// The path of a method of a type.
@@ -670,7 +688,8 @@ impl<'a> Collector<'a> {
         Traits {
             clone: made.is_some_and(|it| it.is_copy || clone(it)),
             eq: made.is_some_and(|it| it.is_eq),
-            hash: made.is_some_and(|it| it.is_hash),
+            // Glue calls the crate's own `Hash`, so it needs one, where a translation can write it for any `Eq`.
+            hash: made.is_some_and(|it| it.is_hash && implements(it, "Hash")),
         }
     }
 
@@ -743,7 +762,8 @@ impl<'a> Collector<'a> {
             None => it.to.clone(),
             Some(error) => Surface::Result(Box::new(it.to.clone()), Box::new(error.clone())),
         };
-        if let Surface::Named { name, .. } = &it.to {
+        if let Surface::Named { path, .. } = &it.to {
+            let name = self.name(path)?;
             let fallible = it.error.is_some();
             let (verb, docs) = match fallible {
                 true => ("try_from", format!("A `{name}` of `value`, if it is one.")),
@@ -763,9 +783,10 @@ impl<'a> Collector<'a> {
         let (Surface::Named { .. }, None) = (&it.from, &it.error) else {
             return Err("neither is one of the crate's own types, passed by value".into());
         };
+        let made = self.rust(&it.to);
         let function = self.finish(Raw {
             path: self.below(&from, &join("into", &snake(&self.key(&to)))),
-            docs: format!("What `{}` makes of it.", it.to.rust()),
+            docs: format!("What `{made}` makes of it."),
             receiver: Some(it.from.clone()),
             params: Vec::new(),
             result,

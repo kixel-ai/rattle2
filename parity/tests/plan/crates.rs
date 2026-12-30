@@ -17,7 +17,15 @@ pub struct Subject {
 pub fn full(mut one: Crate) -> Crate {
     let paths = [
         "README.md",
+        "lemmas/ForTests/L.antt",
+        "proofs/ForTests.antt",
+        "proofs/ForTests/Sub.antt",
+        "proofs/ForTestsExtra.antt",
+        "proofs/Impls/ForTests.antt",
         "proofs/Impls.antt",
+        "specs/ForTests.antt",
+        "src/ForTests/Helper.rt",
+        "specs/MyForTests.antt",
         "proofs/Impls/It.antt",
         "proofs/Implsx.antt",
         "proofs/lib.antt",
@@ -79,6 +87,18 @@ pub fn proving(of: &Subject) -> Vec<Mode> {
         .collect()
 }
 
+/// Whether an executable at `-O3` is made with `--notes` and with `--no-fallback`, in each way that `snek prove` can. No other has them.
+pub fn diagnosed(mode: &Mode) -> impl Iterator<Item = (bool, bool)> {
+    let is_fast = matches!(
+        mode,
+        Mode::Prove {
+            executable: Some(Level::O3)
+        }
+    );
+    let all = [(false, false), (true, false), (false, true), (true, true)];
+    all.into_iter().take(if is_fast { 4 } else { 1 })
+}
+
 /// The plans that `snek` makes for these crates in these modes, each with its claim.
 fn remade(of: &Subject, modes: &[Mode]) -> Vec<(Plan, Aim)> {
     let Some((last, others)) = of.chain.split_last() else {
@@ -95,8 +115,11 @@ fn remade(of: &Subject, modes: &[Mode]) -> Vec<(Plan, Aim)> {
     if !has_all || of.as_program && !last.files.contains_key("src/main.rt") {
         return Vec::new();
     }
-    let made = modes.iter().filter_map(|mode| {
-        let mut plan = Plan::new();
+    let made = modes
+        .iter()
+        .flat_map(|mode| diagnosed(mode).map(move |it| (mode, it)));
+    let made = made.filter_map(|(mode, (notes, no_fallback))| {
+        let mut plan = Plan::new().o3_options(notes, no_fallback);
         plan.add(&crates, mode, &of.logic, &tools(), None).ok()?;
         let aim = plan.aims().get(others.len())?.clone();
         Some((plan, aim))

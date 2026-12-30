@@ -1,11 +1,221 @@
 //! A library has one dispatcher and one linear work type, with an arm per exported call.
 //! Only owned values go into the box. Neither the dispatcher nor a worker needs the caller's stack.
+//!
+//! JNI has no dispatcher: each call gives its work to the caller, who runs it once on a thread of its own and gets the answer there.
 
 use super::functions::refusal;
 use super::*;
+use crate::abi::AsyncSig;
 use crate::ir::AsyncFunction;
 
+/// The arguments of a call on their way into its work.
+struct Packed {
+    /// The type of each there.
+    fields: Vec<String>,
+    params: Vec<String>,
+    /// Reserves each, or gives back those before it.
+    checks: String,
+    /// Takes them, once nothing can be refused any more.
+    ready: String,
+    values: Vec<String>,
+}
+
 impl Writer<'_> {
+    fn packed(&self, adapter: &AsyncFunction, sig: &AsyncSig) -> Result<Packed> {
+        let f = &adapter.function;
+        let mut packed = Packed {
+            fields: Vec::new(),
+            params: Vec::new(),
+            checks: String::new(),
+            ready: String::new(),
+            values: Vec::new(),
+        };
+        let mut passes: Vec<Pass> = Vec::new();
+        for (n, (param, (word, ty))) in f.params.iter().zip(&sig.params).enumerate() {
+            packed.fields.push(self.own(&param.ty)?);
+            packed
+                .params
+                .push(format!("{}: {}", raw(word), self.parameter(ty)?));
+            let pass = self.argument(
+                f,
+                Arg::Param(n),
+                &param.ty,
+                &refusal(&passes),
+                &mut packed.checks,
+                &mut Vec::new(),
+            )?;
+            if let Some(line) = &pass.ready {
+                let _ = writeln!(packed.ready, "    {line}");
+            }
+            packed.values.push(pass.value.clone());
+            passes.push(pass);
+        }
+        Ok(packed)
+    }
+
+    /// Each call as two functions. The first takes what the call owns, and gives the task and the work. The second ends the work and
+    /// writes what became of it, on whichever thread the JVM runs it. So nothing native keeps a reference to an object of the JVM's.
+    pub(super) fn jni_tasks(&mut self) -> Result<()> {
+        let task = self.abi.rt("task");
+        let _ = write!(
+            self.types,
+            "pub struct {task} {{\n    pub(crate) task: std::boxed::Box<ffi_runtime::task::Task>,\n}}\n\n"
+        );
+        self.pointers.insert(task.clone());
+        let (cancel, free) = (self.abi.rt("task_cancel"), self.abi.rt("task_free"));
+        self.line(
+            "tasks",
+            format!(
+                r#"use ffi_runtime::task;
+use std::boxed::Box;
+
+pub unsafe fn {cancel}(c_task: Option<&{task}>)
+    requires {{ ⊤ }}
+    panics_only_if {{ c_task ≡ None }}
+{{
+    let Some(c_task) = c_task else {{ missing() }};
+    c_task.task.cancel();
+}}
+
+pub unsafe fn {free}(c_task: Option<{task}>)
+    requires {{ ⊤ }}
+{{
+    let Some(c_task) = c_task else {{ return }};
+    let {task} {{ task }} = c_task;
+    std::mem::drop(task);
+}}
+"#
+            ),
+        );
+        for name in [cancel, free] {
+            self.exports.insert(format!("tasks::{name}"), name);
+        }
+        for adapter in &self.abi.api.async_functions {
+            self.jni_task(adapter, &task)?;
+        }
+        Ok(())
+    }
+
+    fn jni_task(&mut self, adapter: &AsyncFunction, task: &str) -> Result<()> {
+        let f = &adapter.function;
+        let sig = self.abi.async_sig(adapter);
+        let name = &sig.name;
+        let (call, work, run) = (join(name, "call"), join(name, "work"), join(name, "run"));
+        let mut packed = self.packed(adapter, &sig)?;
+        let public = |it: &String| format!("pub(crate) {it}");
+        let fields = std::iter::once(&"ffi_runtime::task::Completion".to_string())
+            .chain(&packed.fields)
+            .map(public)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = write!(
+            self.types,
+            "pub struct {call}({fields});\n\npub struct {work} {{\n    pub(crate) work: std::boxed::Box<{call}>,\n}}\n\n"
+        );
+        self.pointers.insert(work.clone());
+        packed
+            .params
+            .push(format!("c_work: Option<&mut Slot<{work}>>"));
+        packed
+            .params
+            .push(format!("c_task: Option<&mut Slot<{task}>>"));
+        let list = |all: &[String]| all.iter().map(|it| format!(", {it}")).collect::<String>();
+        self.line(
+            "tasks",
+            format!(
+                r#"pub unsafe fn {name}({}) -> i32
+    requires {{ ((it : _) → c_work ≡ Some it → it.old ≡ None) × ((it : _) → c_task ≡ Some it → it.old ≡ None) }}
+    panics_only_if {{ ⊤ }}
+{{
+    let Some(c_work) = c_work else {{ return call::NULL_OUT }};
+    let Some(c_task) = c_task else {{ return call::NULL_OUT }};
+{}{}    // Only a shutdown ends admission, and the JVM has none.
+    let Some((handle, dispatch, completion)) = task::start() else {{ missing() }};
+    c_work.put({work} {{ work: Box::new({call}(completion{})) }});
+    c_task.put({task} {{ task: Box::new(handle) }});
+    dispatch.returned();
+    0
+}}
+"#,
+                packed.params.join(", "),
+                packed.checks,
+                packed.ready,
+                list(&packed.values),
+            ),
+        );
+        self.exports.insert(format!("tasks::{name}"), name.clone());
+
+        let args: Vec<String> = (0..f.params.len()).map(|n| format!("a{n}")).collect();
+        let value = self.value(f, None, &args)?;
+        let empty = |ty: &Type| if *ty == Type::Unit { "false" } else { "None" };
+        let present = |ty: &Type| {
+            if *ty == Type::Unit {
+                "true"
+            } else {
+                "Some(it)"
+            }
+        };
+        let err = f.err.as_ref().unwrap_or(&Type::Unit);
+        let arms = match &f.err {
+            Some(_) => format!(
+                "Some(Ok(it)) => (false, {}, {}),\n            Some(Err(it)) => (false, {}, {}),",
+                empty(err),
+                present(&f.ok),
+                present(err),
+                empty(&f.ok)
+            ),
+            None => format!("Some(it) => (false, false, {}),", present(&f.ok)),
+        };
+        let (mut outs, mut puts) = (Vec::new(), String::new());
+        for ((word, ty), of) in sig.callback.iter().zip(&adapter.callback.params).skip(1) {
+            outs.push(format!(
+                "c_{word}: {}",
+                self.parameter(&Ty::Out(Box::new(ty.clone())))?
+            ));
+            let given = match of.some() {
+                Type::Object(i) => format!(
+                    "match {word} {{ None => None, Some(it) => Some({}) }}",
+                    self.handle(*i, "it")
+                ),
+                _ => self.lower(of, word),
+            };
+            let _ = writeln!(puts, "    c_{word}.put({given});");
+        }
+        self.line(
+            "tasks",
+            format!(
+                r#"pub unsafe fn {run}(c_run: Option<{work}>, {}) -> bool
+    requires {{ (c_error.old ≡ None) × (c_value.old ≡ None) }}
+    panics_only_if {{ c_run ≡ None }}
+{{
+    let Some(c_run) = c_run else {{ missing() }};
+    let {work} {{ work }} = c_run;
+    let {call}(completion{}) = *work;
+    let value = if completion.cancelled() {{ None }} else {{ Some({value}) }};
+    let mut given = (true, {}, {});
+    let answer = &mut given;
+    completion.finish(value, move |cancelled, value| {{
+        *answer = match value {{
+            None => (cancelled, {}, {}),
+            {arms}
+        }};
+    }});
+    let (cancelled, error, value) = given;
+{puts}    cancelled
+}}
+"#,
+                outs.join(", "),
+                list(&args),
+                empty(err),
+                empty(&f.ok),
+                empty(err),
+                empty(&f.ok),
+            ),
+        );
+        self.exports.insert(format!("tasks::{run}"), run);
+        Ok(())
+    }
+
     pub(super) fn tasks(&mut self) -> Result<()> {
         let lib = &self.abi.prefix;
         let dispatcher = self.abi.rt("dispatcher");
@@ -117,34 +327,22 @@ pub unsafe fn {lib}_started() -> bool
         let name = &sig.name;
         let callback = join(name, "callback");
         let deliver = self.closure(&callback, &adapter.callback)?;
-        let mut params = Vec::new();
-        let mut fields = vec![
-            "ffi_runtime::task::Completion".into(),
-            format!("&'static {callback}"),
-            format!("Option<&'static {callback}_data>"),
-        ];
-        let mut checks = String::new();
-        let mut ready = String::new();
-        let mut args = Vec::new();
-        let mut passes: Vec<Pass> = Vec::new();
-        for (n, (param, (word, ty))) in f.params.iter().zip(&sig.params).enumerate() {
-            fields.push(self.own(&param.ty)?);
-            params.push(format!("{}: {}", raw(word), self.parameter(ty)?));
-            let pass = self.argument(
-                f,
-                Arg::Param(n),
-                &param.ty,
-                &refusal(&passes),
-                &mut checks,
-                &mut Vec::new(),
-            )?;
-            if let Some(line) = &pass.ready {
-                let _ = writeln!(ready, "    {line}");
-            }
-            args.push(format!("a{n}"));
-            passes.push(pass);
-        }
-        let _ = writeln!(self.work, "    Call{index}({}),", fields.join(", "));
+        let Packed {
+            fields,
+            mut params,
+            checks,
+            ready,
+            values,
+        } = self.packed(adapter, &sig)?;
+        let args: Vec<String> = (0..values.len()).map(|n| format!("a{n}")).collect();
+        let _ = writeln!(
+            self.work,
+            "    Call{index}(ffi_runtime::task::Completion, &'static {callback}, Option<&'static {callback}_data>{}),",
+            fields
+                .iter()
+                .map(|it| format!(", {it}"))
+                .collect::<String>()
+        );
         params.push(format!("function: Option<&'static {callback}>"));
         params.push(format!("data: Option<&'static {callback}_data>"));
         // As any checked call, it then returns a status, and what it gives goes through `out`.
@@ -167,8 +365,9 @@ pub unsafe fn {lib}_started() -> bool
         let empty = |ty: &Type| if *ty == Type::Unit { "false" } else { "None" };
         let err = f.err.as_ref().unwrap_or(&Type::Unit);
         let dispatcher = self.abi.rt("dispatcher");
-        let packed = (passes.iter())
-            .map(|it| format!(", {}", it.value))
+        let packed = values
+            .iter()
+            .map(|it| format!(", {it}"))
             .collect::<String>();
         self.line(
             "tasks",

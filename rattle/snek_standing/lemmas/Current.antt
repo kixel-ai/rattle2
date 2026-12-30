@@ -12,7 +12,7 @@ from Rattle.snek_ledger.specs.Steps use Has, at, find, found_in, is_fine, reques
 from Rattle.snek_ledger.types use
     Conditional, Done, File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Step as Step, settle-Aim as Aim, settle-Claim as Claim,
     settle-Place as Place
-from Rattle.snek_plan.specs.Crates use is_there
+from Rattle.snek_plan.specs.Crates use is_visible
 from Rattle.snek_plan.specs.Lemmas.Current use
     IsInput, IsLast, IsSource, entry, input, is_an_input, read_ours, role
 from Rattle.snek_plan.specs.Lemmas.Reading use last_one, still
@@ -68,12 +68,12 @@ last_of Library given = inl (given.last.0, given.last.1)
 last_of (Joined joining) given = of_program given.last.0 given.last.1
 last_of (Linked foreign) given = of_program given.last.0 given.last.2
 
--- If `settle` says `conditional` of these crates, then every file of each, under src/, specs/, lemmas/ and proofs/, was read as it is now
+-- If `settle` says `conditional` of these crates, then every file visible to its role, under src/, specs/, lemmas/ and proofs/, was read as it is now, except a ForTests file in production proofs
 -- by a process that finished, whose command is that of a step of the proof.
 pub nothing_is_stale : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (asked : Role) (list : Option Text)
     (given : Assumes it.steps aim of asked) → IsConditional h it aim list
     → (i : ℕ) (one : Crate) (file : CrateFile)
-    → at of.chain i ≡ Some one → Has one.files file → is_there (role of i) file ≡ true → IsSource file.path
+    → at of.chain i ≡ Some one → Has one.files file → is_visible one.is_tested (role of i) file ≡ true → IsSource file.path
     → IsRead h it aim.needs of.logic given.made one (role of i) file
 nothing_is_stale h it aim of asked list given holds i one file is there present inside =
     let read = is_an_input of given.made given.below (last_of asked given) i one file is there present inside in

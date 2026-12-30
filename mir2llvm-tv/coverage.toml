@@ -54,6 +54,7 @@ shadow-exempt = [
 # Permanent crates that the checker has no rule for yet, and what it says of each. The check fails once it says something else.
 # A JNI entry gets addresses as `jlong`, and calls through the JVM's table of functions. No contract here describes either.
 [excluded]
+"rattle/courier_kt" = "no rule for steps of Pointer"
 "rattle/gates_kt" = "no rule for steps of Pointer"
 "rattle/slab_kt" = "no rule for steps of Pointer"
 
@@ -240,6 +241,10 @@ exports = [
   "boundary::cases::reverse_cases",
   "boundary::crossing::crossing_cases",
   "boundary::parcels::parcels_cases",
+  "boundary::values::scaled",
+  "boundary::values::impl-Message::new",
+  "boundary::values::impl-Message::number",
+  "boundary::values::impl-Message::into_parts",
 ]
 untranslated = [
   "boundary::aliases::asked",
@@ -261,124 +266,124 @@ untranslated = [
 
 ]
 unreached = [
-  "f2874.swap_bytes",
-  "f2892.reversed",
+  "f2876.swap_bytes",
   "f2893.reversed",
-  "f2894.rotated",
+  "f2894.reversed",
   "f2895.rotated",
-  "f2897.woven",
+  "f2896.rotated",
   "f2898.woven",
-  "f2900.alternate",
+  "f2899.woven",
   "f2901.alternate",
-  "f2922.reversed",
-  "f2924.rotated",
-  "f2927.woven",
-  "f2930.alternate",
-  "f2944.reversed",
-  "f2946.rotated",
-  "f2949.woven",
-  "f2952.alternate",
-  "f2969.reversed",
-  "f2971.rotated",
-  "f2974.woven",
-  "f2976.alternate",
-  "f2981.reversed",
-  "f2983.rotated",
-  "f2986.woven",
-  "f2988.alternate",
-  "f2993.reversed",
+  "f2902.alternate",
+  "f2923.reversed",
+  "f2925.rotated",
+  "f2928.woven",
+  "f2931.alternate",
+  "f2945.reversed",
+  "f2947.rotated",
+  "f2950.woven",
+  "f2953.alternate",
+  "f2970.reversed",
+  "f2972.rotated",
+  "f2975.woven",
+  "f2977.alternate",
+  "f2982.reversed",
+  "f2984.rotated",
+  "f2987.woven",
+  "f2989.alternate",
   "f2994.reversed",
-  "f2995.rotated",
+  "f2995.reversed",
   "f2996.rotated",
-  "f2998.woven",
+  "f2997.rotated",
   "f2999.woven",
-  "f3001.alternate",
+  "f3000.woven",
   "f3002.alternate",
-  "f3018.reversed",
-  "f3020.rotated",
-  "f3023.woven",
-  "f3025.alternate",
-  "f3034.reversed",
-  "f3036.rotated",
-  "f3039.woven",
-  "f3041.alternate",
-  "f3052.reversed",
-  "f3054.rotated",
-  "f3057.woven",
-  "f3059.alternate",
-  "f3064.reversed",
-  "f3066.rotated",
-  "f3069.woven",
-  "f3071.alternate",
-  "f3076.reversed",
+  "f3003.alternate",
+  "f3019.reversed",
+  "f3021.rotated",
+  "f3024.woven",
+  "f3026.alternate",
+  "f3035.reversed",
+  "f3037.rotated",
+  "f3040.woven",
+  "f3042.alternate",
+  "f3053.reversed",
+  "f3055.rotated",
+  "f3058.woven",
+  "f3060.alternate",
+  "f3065.reversed",
+  "f3067.rotated",
+  "f3070.woven",
+  "f3072.alternate",
   "f3077.reversed",
-  "f3078.rotated",
+  "f3078.reversed",
   "f3079.rotated",
-  "f3081.woven",
+  "f3080.rotated",
   "f3082.woven",
-  "f3084.alternate",
+  "f3083.woven",
   "f3085.alternate",
-  "f3102.reversed",
-  "f3104.rotated",
-  "f3107.woven",
-  "f3109.alternate",
-  "f3118.reversed",
-  "f3120.rotated",
-  "f3123.woven",
-  "f3125.alternate",
-  "f3136.reversed",
-  "f3138.rotated",
-  "f3141.woven",
-  "f3143.alternate",
-  "f3148.reversed",
-  "f3150.rotated",
-  "f3153.woven",
-  "f3155.alternate",
-  "f3161.reversed",
-  "f3163.rotated",
-  "f3166.woven",
-  "f3168.alternate",
-  "f3178.reversed",
-  "f3180.rotated",
-  "f3183.woven",
-  "f3185.alternate",
-  "f3196.reversed",
-  "f3198.rotated",
-  "f3201.woven",
-  "f3203.alternate",
-  "f3208.reversed",
-  "f3210.rotated",
-  "f3213.woven",
-  "f3215.alternate",
-  "f3340.recount",
-  "f3342.recount",
+  "f3086.alternate",
+  "f3103.reversed",
+  "f3105.rotated",
+  "f3108.woven",
+  "f3110.alternate",
+  "f3119.reversed",
+  "f3121.rotated",
+  "f3124.woven",
+  "f3126.alternate",
+  "f3137.reversed",
+  "f3139.rotated",
+  "f3142.woven",
+  "f3144.alternate",
+  "f3149.reversed",
+  "f3151.rotated",
+  "f3154.woven",
+  "f3156.alternate",
+  "f3162.reversed",
+  "f3164.rotated",
+  "f3167.woven",
+  "f3169.alternate",
+  "f3179.reversed",
+  "f3181.rotated",
+  "f3184.woven",
+  "f3186.alternate",
+  "f3197.reversed",
+  "f3199.rotated",
+  "f3202.woven",
+  "f3204.alternate",
+  "f3209.reversed",
+  "f3211.rotated",
+  "f3214.woven",
+  "f3216.alternate",
+  "f3341.recount",
   "f3343.recount",
-  "f3345.recount",
-  "f3372.recount",
+  "f3344.recount",
+  "f3346.recount",
   "f3373.recount",
-  "f3397.recount",
-  "f3399.recount",
-  "f3411.recount",
-  "f3413.recount",
+  "f3374.recount",
+  "f3398.recount",
+  "f3400.recount",
+  "f3412.recount",
   "f3414.recount",
-  "f3416.recount",
-  "f3434.recount",
+  "f3415.recount",
+  "f3417.recount",
   "f3435.recount",
-  "f3459.recount",
-  "f3461.recount",
-  "f3473.recount",
-  "f3475.recount",
+  "f3436.recount",
+  "f3460.recount",
+  "f3462.recount",
+  "f3474.recount",
   "f3476.recount",
-  "f3478.recount",
-  "f3496.recount",
+  "f3477.recount",
+  "f3479.recount",
   "f3497.recount",
-  "f3521.recount",
-  "f3523.recount",
-  "f3537.recount",
-  "f3539.recount",
-  "f3569.recount",
-  "f3571.recount",
-  "f3665.to_mut_array",
+  "f3498.recount",
+  "f3522.recount",
+  "f3524.recount",
+  "f3538.recount",
+  "f3540.recount",
+  "f3570.recount",
+  "f3572.recount",
+  "f3666.to_mut_array",
   "s4.LEDGER",
 ]
 
@@ -461,6 +466,16 @@ native = [
   "android-arm64",
   "windows-x64",
   "windows-arm64",
+]
+
+["rattle/tasks_node"]
+c = true
+unreached = [
+  "f303.swap_bytes",
+  "f746.empty_mut",
+  "f747.to_mut_array",
+  "f793.to_mut_array",
+  "s61.LEDGER",
 ]
 
 ["rattle/varint"]
@@ -833,6 +848,30 @@ unreached = [
   "s3.LEDGER",
 ]
 
+["rattle/courier_c"]
+c = true
+unreached = ["f410.swap_bytes", "s10.LEDGER"]
+
+["rattle/courier_node"]
+c = true
+unreached = [
+  "f347.swap_bytes",
+  "f848.to_mut_array",
+  "f910.to_mut_array",
+  "s32.LEDGER",
+]
+
+["rattle/courier_py"]
+c = true
+unreached = [
+  "f1121.to_mut_array",
+  "f1346.to_mut_array",
+  "f447.empty_mut",
+  "f448.to_mut_array",
+  "f612.swap_bytes",
+  "s112.LEDGER",
+]
+
 ["rattle/cpython_cases"]
 c = true
 unreached = [
@@ -994,10 +1033,10 @@ unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
 unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
 
 ["rattle/snek_plan"]
-unreached = ["f543.to_mut_array", "f616.to_mut_array", "s9.LEDGER"]
+unreached = ["f546.to_mut_array", "f621.to_mut_array", "s9.LEDGER"]
 
 ["rattle/snek_plan".wasm32]
-unreached = ["f543.to_mut_array", "f616.to_mut_array", "s9.LEDGER"]
+unreached = ["f546.to_mut_array", "f621.to_mut_array", "s9.LEDGER"]
 
 ["rattle/snek_schedule"]
 unreached = ["s0.LEDGER"]
@@ -1006,10 +1045,10 @@ unreached = ["s0.LEDGER"]
 unreached = ["s0.LEDGER"]
 
 ["rattle/snek_standing"]
-unreached = ["f638.to_mut_array", "f917.to_mut_array", "s2.LEDGER"]
+unreached = ["f638.to_mut_array", "f918.to_mut_array", "s2.LEDGER"]
 
 ["rattle/snek_standing".wasm32]
-unreached = ["f638.to_mut_array", "f917.to_mut_array", "s2.LEDGER"]
+unreached = ["f638.to_mut_array", "f918.to_mut_array", "s2.LEDGER"]
 
 ["rattle/wait"]
 untranslated = [

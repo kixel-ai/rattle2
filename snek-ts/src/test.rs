@@ -5,6 +5,12 @@ fn paths_ignore_generic_arguments_and_tuple_members() {
     assert_eq!(parts("Result<foo::Bar, baz::Error>"), ("types", "Result"));
     assert_ne!(qualified("Option<&m::T>"), qualified("Option<m::T>"));
     assert_ne!(qualified("Option<[u8]>"), qualified("Option<u8>"));
+    assert_eq!(qualified("Vec<[u8; 4]>"), "Vec_Array_u8_4");
+    assert_eq!(
+        qualified("([[u8; 4]], [u8])"),
+        "Tuple_Slice_Array_u8_4_Slice_u8"
+    );
+    assert_eq!(qualified("[[u8; 4]; 2]"), "Array_Array_u8_4_2");
     assert_eq!(parts("Option<foo::Bar>"), ("types", "Option"));
     assert_eq!(parts("foo::Map<bar::Key>"), ("foo", "Map"));
     assert_eq!(parts("(foo::Bar, baz::Qux)"), ("types", "Tuple"));
@@ -19,10 +25,30 @@ fn duplicate_qualified_names_fail_closed() {
         can_make: true,
         can_split: true,
     };
-    let types = [Type::Integer(8, false), list(), list(), list()];
+    let types = [Type::Number(TypedArray::Uint8), list(), list(), list()];
     assert!(
         matches!(generate(&names, &types, []), Err(error) if error.contains("duplicate TypeScript name Vec_u8"))
     );
+}
+
+/// Its promise takes a signal last, which no web function has.
+#[test]
+fn an_async_function_takes_a_signal() {
+    let function = |is_async| Function {
+        export: "demo::run",
+        call: "run",
+        parameters: vec![Parameter::Value(0)],
+        result: 0,
+        is_async,
+    };
+    let made = |is_async| {
+        let made = generate(&["bool".into()], &[Type::Bool], [function(is_async)]);
+        made.expect("a function").0
+    };
+    let text = made(true);
+    let own = "(arg0: boolean, signal?: AbortSignal): Promise<boolean>;";
+    assert!(text.contains(own), "{text}");
+    assert!(!made(false).contains("AbortSignal"));
 }
 
 #[test]
@@ -39,6 +65,7 @@ fn refuses_an_export_that_would_overwrite_a_helper() {
         call: "Item::make",
         parameters: vec![],
         result: 0,
+        is_async: false,
     };
     assert!(
         matches!(generate(&["demo::Item".into()], &[ty], [function]), Err(e) if e.contains("demo.Item.make"))
@@ -56,8 +83,8 @@ fn qualified_names_survive_a_different_export_order() {
     for reversed in [false, true] {
         let mut names = ["u8", "u64", "Vec<u8>", "Vec<u64>"].map(String::from);
         let mut types = [
-            Type::Integer(8, false),
-            Type::Integer(64, false),
+            Type::Number(TypedArray::Uint8),
+            Type::Number(TypedArray::BigUint64),
             list(0),
             list(1),
         ];
@@ -68,9 +95,103 @@ fn qualified_names_survive_a_different_export_order() {
         let (out, _) = generate(&names, &types, []).unwrap();
         assert!(out.contains("\"make\"(values: Iterable<number>): Vec_u8;"));
         assert!(out.contains("\"make\"(values: Iterable<bigint>): Vec_u64;"));
-        assert!(out.contains("\"split\"(value: Vec_u64): U64[];"));
+        assert!(out.contains("\"split\"(value: Vec_u64): BigUint64Array;"));
         assert!(!out.contains("readonly Vec:"));
     }
+}
+
+#[test]
+fn a_fixed_size_array_is_a_typed_array() {
+    let mut names: Vec<String> = TypedArray::ALL
+        .map(|it| format!("[{}; 4]", it.name()))
+        .into();
+    let mut types: Vec<Type> = TypedArray::ALL.map(Type::Array).into();
+    let fields = (0..types.len()).map(|at| (None, at)).collect();
+    names.extend(["t::Held", "t::Uint8Array"].map(String::from));
+    types.push(Type::Struct(Variant { tag: "", fields }, true));
+    // A type of Rattle's with the name of one of JavaScript's.
+    types.push(Type::Hidden);
+    let functions = (0..TypedArray::ALL.len()).map(|of| Function {
+        export: "t::same",
+        call: TypedArray::ALL[of].name(),
+        parameters: vec![Parameter::Value(of)],
+        result: of,
+        is_async: false,
+    });
+    let (out, _) = generate(&names, &types, functions).unwrap();
+    for (at, it) in TypedArray::ALL
+        .map(TypedArray::name)
+        .into_iter()
+        .enumerate()
+    {
+        assert!(
+            out.contains(&format!("\"{it}\"(arg0: {it}): {it};")),
+            "{out}"
+        );
+        assert!(out.contains(&format!("readonly \"_{at}\": {it};")), "{out}");
+    }
+    assert!(!out.contains("interface Uint8Array "));
+    assert!(out.contains("interface t_Uint8Array extends Owned"));
+}
+
+/// Every kind of element with what a list of it takes and gives. Only bytes have `bytes` besides.
+#[test]
+fn a_list_of_fixed_width_numbers_is_a_typed_array() {
+    let integer = |bits, is_signed| Type::integer(bits, is_signed, false).unwrap();
+    let word = |is_signed| Type::integer(64, is_signed, true).unwrap();
+    let all = [
+        ("i8", integer(8, true), "number", "Int8Array"),
+        ("u8", integer(8, false), "number", "Uint8Array"),
+        ("i16", integer(16, true), "number", "Int16Array"),
+        ("u16", integer(16, false), "number", "Uint16Array"),
+        ("i32", integer(32, true), "number", "Int32Array"),
+        ("u32", integer(32, false), "number", "Uint32Array"),
+        ("i64", integer(64, true), "bigint", "BigInt64Array"),
+        ("u64", integer(64, false), "bigint", "BigUint64Array"),
+        (
+            "f32",
+            Type::Number(TypedArray::Float32),
+            "number",
+            "Float32Array",
+        ),
+        (
+            "f64",
+            Type::Number(TypedArray::Float64),
+            "number",
+            "Float64Array",
+        ),
+        ("isize", word(true), "bigint", "I64[]"),
+        ("usize", word(false), "bigint", "U64[]"),
+        ("i128", integer(128, true), "bigint", "I128[]"),
+        ("u128", integer(128, false), "bigint", "U128[]"),
+        ("bool", Type::Bool, "boolean", "boolean[]"),
+    ];
+    let (mut names, mut types, mut wanted) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, ty, takes, gives) in all {
+        names.extend([name.to_string(), format!("Vec<{name}>")]);
+        types.push(ty);
+        types.push(Type::List {
+            element: types.len() - 1,
+            text: false,
+            can_make: true,
+            can_split: true,
+        });
+        wanted.push((name, takes, gives));
+    }
+    let (out, _) = generate(&names, &types, []).unwrap();
+    for (name, takes, gives) in wanted {
+        let list = format!("Vec_{name}");
+        for line in [
+            format!("\"make\"(values: Iterable<{takes}>): {list};"),
+            format!("\"split\"(value: {list}): {gives};"),
+        ] {
+            assert!(out.contains(&line), "no {line} in {out}");
+        }
+        let bytes = format!("\"bytes\"(value: {list}): Uint8Array;");
+        assert_eq!(out.contains(&bytes), name == "u8", "{name}");
+    }
+    assert!(out.contains("copyOut(value: Owned): Field[] | NumericArray;"));
+    assert!(Type::integer(24, false, false).is_err());
 }
 
 #[test]
@@ -83,9 +204,9 @@ fn a_later_export_renames_nothing() {
     };
     let names = ["u8", "Vec<u8>", "u64", "Vec<u64>"].map(String::from);
     let types = [
-        Type::Integer(8, false),
+        Type::Number(TypedArray::Uint8),
         list(0),
-        Type::Integer(64, false),
+        Type::Number(TypedArray::BigUint64),
         list(2),
     ];
     let (before, old) = generate(&names[..2], &types[..2], []).unwrap();

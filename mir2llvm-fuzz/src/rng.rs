@@ -12,12 +12,6 @@ pub fn mix(value: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// The same for a name. A variable's first value comes from this, so it stays the same whatever else a reduction removes.
-pub fn mix_name(seed: u64, name: &str) -> u64 {
-    name.bytes()
-        .fold(mix(seed), |all, it| mix(all ^ u64::from(it)))
-}
-
 impl Rng {
     pub fn new(seed: u64) -> Self {
         Rng(mix(seed))

@@ -188,6 +188,26 @@ fn a_mistake_is_refused_and_named() {
             Error::NoStandIn("a".to_owned(), "a".to_owned()),
         ),
         (
+            &[
+                (
+                    "a",
+                    "aliases = { \"b::m\" = \"a::m\" }\n[rs]\nexports = ['p::f']",
+                ),
+                ("b", ""),
+            ],
+            Error::BadAliases(
+                "a".to_owned(),
+                "`b::m` is of a crate that it doesn't use".to_owned(),
+            ),
+        ),
+        (
+            &[("a", "aliases = { \"a::m\" = \"a::n\" }")],
+            Error::BadAliases(
+                "a".to_owned(),
+                "it has no [rs] or [js], so no binding is made of it".to_owned(),
+            ),
+        ),
+        (
             &[("a", "model-only = true\n[rs]\nexports = []")],
             Error::TranslatedModel("a".to_owned()),
         ),
@@ -628,6 +648,27 @@ fn both_dispatch_modes_run_on_cpus_missing_a_feature() {
         .contains("avx2-roots")
     );
     assert!(toml::from_str::<Rs>("exports = []\navx2 = \"leaf\"").is_err());
+}
+
+#[test]
+fn driver_facades_need_both_a_local_manifest_and_imports() {
+    let valid = r#"
+[ffi]
+exports = ["a::queue"]
+[c]
+drivers = ["rattle/a/Cargo.toml"]
+exports = {}
+imports = { "raw::new" = "new_driver" }
+"#;
+    assert!(of(&[("a", valid)]).is_ok());
+    for bad in [
+        valid.replace("rattle/a", "../a"),
+        valid.replace("\"rattle/a/Cargo.toml\"", ""),
+        valid.replace("\"raw::new\" = \"new_driver\"", ""),
+        valid.replace("exports = {}", "exports = { \"a::queue\" = \"queue\" }"),
+    ] {
+        assert!(of(&[("a", &bad)]).is_err(), "{bad}");
+    }
 }
 
 #[test]

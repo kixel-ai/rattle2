@@ -720,6 +720,7 @@ name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "jni-sys",
+ "mir2llvm-ir",
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
@@ -743,10 +744,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2llvm-ir"
+version = "0.0.0"
+
+[[package]]
 name = "mir2llvm-tv"
 version = "0.0.0"
 dependencies = [
  "mir2llvm",
+ "mir2llvm-ir",
  "rattle-ir",
  "rattle-lower",
  "snek-manifest",
@@ -1049,25 +1055,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pyo3-build-config"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70130e2b6dd1ee589a8788026a429561ca5c40fa7a2fa7914c2282eddae24700"
-dependencies = [
- "target-lexicon",
-]
-
-[[package]]
-name = "pyo3-ffi"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4"
-dependencies = [
- "libc",
- "pyo3-build-config",
-]
-
-[[package]]
 name = "qmux"
 version = "0.0.0"
 dependencies = [
@@ -1366,15 +1353,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust2-std"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9de68b74b063eca8338ef99226ae2ac57e8649a4280e427a78f254f22df9df71"
-dependencies = [
- "bytes",
-]
-
-[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1650,6 +1628,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek-ffi-fuzz"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "mir2llvm-tv",
+ "rattle-ir",
+ "rattle-lower",
+ "serde_json",
+ "snek-ffi",
+ "snek-manifest",
+ "toml",
+]
+
+[[package]]
 name = "snek-manifest"
 version = "0.0.0"
 dependencies = [
@@ -1662,15 +1654,12 @@ dependencies = [
 name = "snek-moq"
 version = "0.0.0"
 dependencies = [
- "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
- "pyo3-ffi",
  "rand",
  "rand_pcg",
  "record",
- "rust2-std",
  "serde_json",
  "slab",
  "swole",
@@ -1820,12 +1809,6 @@ dependencies = [
  "filetime",
  "libc",
 ]
-
-[[package]]
-name = "target-lexicon"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"

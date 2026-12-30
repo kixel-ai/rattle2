@@ -12,7 +12,7 @@ mod engines;
 use engines::{Engine, at_once};
 use kit::Crate;
 use mir2llvm::web::{self, Built, Level, Source};
-use mir2llvm::{Options, Request, Target};
+use mir2llvm::{Features, Request, Wasm32Options};
 use serde_json::{Value, json};
 use std::fmt::Write;
 use std::fs;
@@ -45,7 +45,7 @@ fn source(name: &str) -> PathBuf {
 
 fn build(source: &Source, level: Level, to: &Path) {
     let work = tempfile::tempdir().expect("a folder");
-    let package = Built::new(source, "", level, work.path()).expect("a package");
+    let package = Built::new(source, Features::default(), level, work.path()).expect("a package");
     package.write(to).expect("its files");
 }
 
@@ -108,8 +108,7 @@ fn agrees(name: &str, exports: Option<Vec<String>>) {
             build(source, level, out.path());
             let given = json!({
                 "run": "replay", "folder": out.path(), "crate": folder, "cases": cases, "hasCalls": has_calls,
-                // Its recording has a `Weights`, which no export makes.
-                "makesOpaque": name == "fir",
+                "makesWeights": name == "fir",
             });
             for (engine, seen) in engines.iter().zip(everywhere(engines, &given)) {
                 assert_eq!(&seen, wanted, "{name} in {engine:?} with {level:?}");
@@ -327,7 +326,7 @@ fn operators() -> Source {
         }
     }
     let package = rattle_fixtures::package("ops", &interface, &mir).expect("a package");
-    Source::new(package, exports, vec![]).expect("a source")
+    Source::new(package, exports, vec![], Default::default()).expect("a source")
 }
 
 /// LLVM never gets to count on what Rattle proved for 64 bits: a number that doesn't fit in fewer traps, and so does each other mistake.
@@ -373,9 +372,8 @@ fn a_half_goes_away_from_zero() {
     passes("rounds", &interface, &mir);
 }
 
-/// JavaScript can write to each view, so a list has one only where no write breaks what Rattle proved.
-#[test]
-fn a_view_is_only_of_what_any_write_leaves_whole() {
+/// The interface and the MIR of a crate that takes and gives lists of each kind of number, and slices of them.
+fn lists() -> (String, String) {
     let mut interface = "public_fn t::lent {
         lifetime \"a\"
         parameter it \"&'a Vec<u8>\"
@@ -404,14 +402,15 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
     type alloc::alloc::Global {{ variant() }}"
     );
     let elements = [
-        ("u8", "u8", "u8"),
-        ("i64", "i64", "i64"),
-        ("usize", "usize", "usize"),
+        ("nan_f32", "MaybeNan<f32>", "maybe_nan_f32"),
+        ("nan_f64", "MaybeNan<f64>", "maybe_nan_f64"),
         ("f32", "f32", "f32"),
         ("f64", "f64", "f64"),
-        ("maybe_f32", "MaybeNan<f32>", "maybe_nan_f32"),
-        ("maybe_f64", "MaybeNan<f64>", "maybe_nan_f64"),
+        ("bool", "bool", "bool"),
     ];
+    let elements = elements
+        .into_iter()
+        .chain(TYPES.into_iter().map(|it| (it, it, it)));
     for (name, written, element) in elements {
         let vec = vec.replacen("u8", element, 1);
         write!(
@@ -424,7 +423,10 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
             "\nfn t::vec_{name}(_0: t3) -> t3 {{ {vec} return _0 }}"
         )
         .expect("room");
-        for (kind, prefix, path) in [("shared", "", "RefSlice"), ("unique", "mut ", "MutSlice")] {
+        // Nobody lends a `bool` of JavaScript's.
+        let is_lent = name != "bool";
+        let kinds = [("shared", "", "RefSlice"), ("unique", "mut ", "MutSlice")];
+        for (kind, prefix, path) in kinds.into_iter().filter(|_| is_lent) {
             let ty = format!("&'a {prefix}[{written}]");
             write!(
                 interface,
@@ -438,7 +440,53 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
             .expect("room");
         }
     }
+    (interface, mir)
+}
+
+/// JavaScript can write to each view, so a list has one only where no write breaks what Rattle proved.
+#[test]
+fn a_view_is_only_of_what_any_write_leaves_whole() {
+    let (interface, mir) = lists();
     passes("views", &interface, &mir);
+}
+
+/// JavaScript has a list of fixed-width numbers as the typed array for them, and any other as an array.
+#[test]
+fn numeric_lists() {
+    let (interface, mir) = lists();
+    let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
+    let exports = package.interface.functions.keys().cloned().collect();
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
+    let level = |level: Level| {
+        let source = &source;
+        move || {
+            let out = tempfile::tempdir().expect("a folder");
+            build(source, level, out.path());
+            let own = include_str!("web/lists.mts");
+            fs::write(out.path().join("lists.mts"), own).expect("a file");
+            engines::succeeds(
+                Command::new("tsc")
+                    .args(["--strict", "--module", "nodenext", "--noEmit"])
+                    .args(["--lib", "esnext,esnext.disposable,dom", "lists.mts"])
+                    .current_dir(out.path()),
+            );
+            let passes = |is_little: bool| {
+                let given = json!({ "run": "lists", "folder": out.path(), "isLittle": is_little });
+                for seen in everywhere(&Engine::ALL, &given) {
+                    assert_eq!(seen, json!(true), "{level:?}, {is_little}");
+                }
+            };
+            passes(true);
+            // What a host with another order of bytes does is right on this one too, only slower.
+            let index = out.path().join("index.mjs");
+            let text = fs::read_to_string(&index).expect("a module");
+            let own = "const isLittle = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;";
+            assert_eq!(text.matches(own).count(), 1);
+            fs::write(&index, text.replace(own, "const isLittle = false;")).expect("a file");
+            passes(false);
+        }
+    };
+    at_once(vec![level(Level::Speed), level(Level::Size)]);
 }
 
 /// A lent `&[usize]` or `&mut [isize]` has four bytes for each, in both directions.
@@ -660,7 +708,7 @@ fn a_borrow_ends_with_its_memory() {
     type alloc::alloc::Global { variant() }";
     let package = rattle_fixtures::package("t", interface, mir).expect("a package");
     let exports = vec!["t::same".into(), "t::all".into(), "t::nothing".into()];
-    let source = Source::new(package, exports, vec![]).expect("a source");
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
     let out = tempfile::tempdir().expect("a folder");
     build(&source, Level::Speed, out.path());
     let given = json!({ "run": "borrows", "folder": out.path() });
@@ -674,7 +722,7 @@ fn a_borrow_ends_with_its_memory() {
 fn passes(run: &str, interface: &str, mir: &str) {
     let package = rattle_fixtures::package("t", interface, mir).expect("a package");
     let exports = package.interface.functions.keys().cloned().collect();
-    let source = Source::new(package, exports, vec![]).expect("a source");
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
     let out = tempfile::tempdir().expect("a folder");
     build(&source, Level::Speed, out.path());
     let given = json!({ "run": run, "folder": out.path() });
@@ -746,6 +794,187 @@ fn a_change_ends_each_borrow_of_a_region() {
     passes("lends", interface, mir);
 }
 
+/// The interface and the MIR of a crate that takes and gives each kind of array, and one whose private fields have the other kinds.
+fn arrays() -> (String, String) {
+    let mut interface = "public_fn t::none {
+        parameter it \"[u8; 0]\"
+        result \"[u8; 0]\"
+    }
+    public_fn t::maybe {
+        parameter it \"Option<[u8; 4]>\"
+        result \"Option<[u8; 4]>\"
+    }
+    public_fn t::all {
+        parameter it \"Vec<[u16; 2]>\"
+        result \"Vec<[u16; 2]>\"
+    }
+    public_fn t::block {
+        parameter it \"Block\" \"t::Block\"
+        result \"Block\" \"t::Block\"
+    }
+    public_fn t::open {
+        parameter hash \"[u8; 32]\"
+        parameter body \"Vec<u8>\"
+        result \"Footer\" \"t::Footer\"
+    }
+    public_fn t::passed {
+        parameter it \"Footer\" \"t::Footer\"
+        result \"Footer\" \"t::Footer\"
+    }
+    public_fn t::kept {
+        parameter it \"Option<Footer>\" \"t::Footer\"
+        result \"Option<Footer>\" \"t::Footer\"
+    }
+    public_fn t::hash {
+        parameter it \"&Footer\" \"t::Footer\"
+        result \"[u8; 32]\"
+    }
+    public_type t::Block {
+        derive \"Copy\"
+        field \"small\" \"u8\" public
+        field \"parts\" \"[u64; 2]\" public
+        field \"hash\" \"[u8; 32]\" public
+    }
+    public_type t::Hash {
+        derive \"Copy\"
+        field \"bytes\" \"[u8; 32]\" private
+    }
+    public_type t::Footer {
+        derive \"Drop\"
+        drop \"t::impl-Drop-for-Footer::drop\"
+        field \"hashes\" \"[Hash; 2]\" private
+        field \"flags\" \"[bool; 3]\" private
+        field \"words\" \"[usize; 2]\" private
+        field \"body\" \"Vec<u8>\" private
+    }
+"
+    .to_string();
+    let mut mir = "fn t::none(_0: t0) -> t0 { term t0 = [u8; 0] return _0 }
+    fn t::maybe(_0: t1) -> t1 { term t0 = [u8; 4] term t1 = core::option::Option<t0> return _0 }
+    fn t::all(_0: t3) -> t3 {
+        term t0 = [u16; 2] term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+        term t3 = alloc::vec::Vec<t0, t1, t2> return _0
+    }
+    fn t::block(_0: t0) -> t0 { term t0 = t::Block return _0 }
+    fn t::open(_0: t0, _1: t4) -> t5 {
+        term t0 = [u8; 32] term t1 = u8 term t2 = alloc::alloc::Global term t3 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+        term t4 = alloc::vec::Vec<t1, t2, t3> term t5 = t::Footer term t6 = t::Hash term t7 = [t6; 2] term t8 = [bool; 3] term t9 = [usize; 2]
+        let _2: t6 let _3: t7 let _4: t8 let _5: t9 let _6: t5
+        _2 = construct t6.0(_0)
+        _3 = construct t7.0(_2, _2)
+        _4 = construct t8.0(1:bool, 0:bool, 1:bool)
+        _5 = construct t9.0(7:usize, 8:usize)
+        _6 = construct t5.0(_3, _4, _5, _1)
+        return _6
+    }
+    fn t::passed(_0: t0) -> t0 { term t0 = t::Footer return _0 }
+    fn t::kept(_0: t1) -> t1 { term t0 = t::Footer term t1 = core::option::Option<t0> return _0 }
+    fn t::hash(_0: non_null) -> t1 {
+        term t0 = t::Footer term t1 = [u8; 32] let _1: t1
+        _1 = load *(_0: t0).0.0[1:usize].0.0
+        return _1
+    }
+    fn \"t::impl-Drop-for-Footer::drop\"(_0: non_null) -> unit {
+        term t0 = t::Footer let _1: raw_pointer let _2: usize let _3: unit
+        _1 = load *(_0: t0).0.3.0.0.0.0
+        _2 = load *(_0: t0).0.3.0.0.0.1
+        _3 = call \"heap::alloc::impl-Allocator-for-Heap::deallocate\"(_0, _1, _2, 1:usize)
+        return _3
+    }
+    fn \"heap::alloc::impl-Allocator-for-Heap::deallocate\"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit { return 0:unit }
+    type t::Block { term t0 = [u64; 2] term t1 = [u8; 32] variant(u8, t0, t1) }
+    type t::Hash { term t0 = [u8; 32] variant(t0) }
+    type t::Footer {
+        term t0 = t::Hash term t1 = [t0; 2] term t2 = [bool; 3] term t3 = [usize; 2]
+        term t4 = u8 term t5 = alloc::alloc::Global term t6 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+        term t7 = alloc::vec::Vec<t4, t5, t6> variant(t1, t2, t3, t7)
+    }
+    type core::option::Option<t0> { variant() variant(t0) }
+    type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+    type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+    type alloc::alloc::Global { variant() }
+"
+    .to_string();
+    for (name, own, written) in [
+        ("i8", "i8", "i8"),
+        ("u8", "u8", "u8"),
+        ("i16", "i16", "i16"),
+        ("u16", "u16", "u16"),
+        ("i32", "i32", "i32"),
+        ("u32", "u32", "u32"),
+        ("i64", "i64", "i64"),
+        ("u64", "u64", "u64"),
+        ("f32", "f32", "f32"),
+        ("f64", "f64", "f64"),
+        ("nan_f32", "maybe_nan_f32", "MaybeNan<f32>"),
+        ("nan_f64", "maybe_nan_f64", "MaybeNan<f64>"),
+    ] {
+        writeln!(
+            mir,
+            "fn t::same_{name}(_0: t1) -> t1 {{ term t0 = {own} term t1 = [t0; 3] return _0 }}"
+        )
+        .expect("room");
+        writeln!(interface, "public_fn t::same_{name} {{\nparameter it \"[{written}; 3]\"\nresult \"[{written}; 3]\"\n}}").expect("room");
+    }
+    (interface, mir)
+}
+
+/// JavaScript has each array of numbers as a typed array of just as many, and never sees what a private field is made of.
+#[test]
+fn fixed_size_arrays() {
+    let (interface, mir) = arrays();
+    let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
+    let exports = package.interface.functions.keys().cloned().collect();
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
+    let level = |level: Level| {
+        let source = &source;
+        move || {
+            let out = tempfile::tempdir().expect("a folder");
+            build(source, level, out.path());
+            let own = include_str!("web/arrays.mts");
+            fs::write(out.path().join("arrays.mts"), own).expect("a file");
+            engines::succeeds(
+                Command::new("tsc")
+                    .args(["--strict", "--module", "nodenext", "--noEmit"])
+                    .args(["--lib", "esnext,esnext.disposable,dom", "arrays.mts"])
+                    .current_dir(out.path()),
+            );
+            let given = json!({ "run": "arrays", "folder": out.path() });
+            for seen in everywhere(&Engine::ALL, &given) {
+                assert_eq!(seen, json!(true), "{level:?}");
+            }
+        }
+    };
+    at_once(vec![level(Level::Speed), level(Level::Size)]);
+}
+
+/// What Rattle's interpreter recorded of the exports of `boundary` with an array of their own or in a public field.
+#[test]
+fn recorded_arrays() {
+    let folder = source("boundary");
+    let exports = [
+        "scaled",
+        "impl-Message::new",
+        "impl-Message::number",
+        "impl-Message::into_parts",
+    ];
+    let exports = exports.map(|it| format!("boundary::values::{it}")).to_vec();
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "recorded", "folder": out.path(), "crate": folder });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert!(seen["calls"].as_u64() >= Some(4), "{seen}");
+        for (name, wanted) in [
+            ("wrong", json!(0)),
+            ("uncalled", json!([])),
+            ("left", json!(0)),
+        ] {
+            assert_eq!(seen[name], wanted, "{seen}");
+        }
+    }
+}
+
 /// Memory that runs out takes nothing from the caller: each handle that a call would have consumed is as before.
 #[test]
 fn a_call_without_memory_changes_nothing() {
@@ -800,10 +1029,7 @@ fn a_thread_local() {
         return _2
     }
     thread_local t::KEPT: u32 { }";
-    let options = Options {
-        target: Target::Wasm32,
-        ..Options::default()
-    };
+    let options = Wasm32Options::default();
     let request = Request {
         exports: &["t::swapped".to_string()],
         ..Request::default()

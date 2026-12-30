@@ -306,7 +306,7 @@ fn package_name(folder: &Path, library: bool) -> Result<String> {
             .map(str::to_owned)
             .context("library.toml has no name");
     }
-    Ok(rattle_lower::library::Library::read(folder)
+    Ok(rattle_lower::library::Library::read_ffi(folder)
         .map_err(anyhow::Error::msg)?
         .name()
         .to_owned())
@@ -1140,7 +1140,7 @@ fn check_baseline(
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("the MIR of the baseline {reference} can't be compared"))?,
     };
-    let new = Library::read(folder).map_err(anyhow::Error::msg)?;
+    let new = Library::read_ffi(folder).map_err(anyhow::Error::msg)?;
     Ok(level.max(compare(old, new, languages)?))
 }
 
@@ -1157,11 +1157,26 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
         all.map_err(anyhow::Error::msg)
     };
     let (old_exports, new_exports) = (exports(&old)?, exports(&new)?);
-    let (old, new) = (old.into_package(), new.into_package());
     let (mut level, mut lines) = (Level::None, BTreeSet::new());
+    // The packages have only Rattle's names. This also counts a type that no export of a part has, which is on the safe side.
+    for path in old.interface().types.keys() {
+        let [before, now] = [&old, &new].map(|it| it.type_name(path));
+        if new.interface().types.contains_key(path) && before != now {
+            level = Level::Breaking;
+            lines.insert(format!("[rs.types]: {path} was `{before}`, and is `{now}`"));
+        }
+    }
+    let (old, new) = (old.into_package(), new.into_package());
     for (old_exports, new_exports) in old_exports.iter().zip(&new_exports) {
-        let report =
-            snek_semver::diff_with_export_lists(&old, &new, old_exports, new_exports, &[], &[]);
+        let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
+            &old,
+            &new,
+            old_exports,
+            new_exports,
+            &[],
+            &[],
+        );
         level = level.max(if !report.breaks.is_empty() {
             Level::Breaking
         } else if !report.additions.is_empty() {
@@ -3040,6 +3055,7 @@ mod test {
             .remove(&exported)
             .expect("remove exported function");
         let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
             &package,
             &interface_break,
             std::slice::from_ref(&exported),
@@ -3068,6 +3084,7 @@ mod test {
             .expect("internal signature");
         signature.is_total = !signature.is_total;
         let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
             &package,
             &internal_change,
             std::slice::from_ref(&exported),
@@ -3279,6 +3296,16 @@ mod test {
         "[[crates]]\ncrate = \"session_edge\"\n[[crates]]\ncrate = \"moq_session\"\n";
 
     #[test]
+    fn a_driver_facade_can_be_published() {
+        let mut checkout = std::env::current_dir().expect("current directory");
+        while !checkout.join("rattle/courier").exists() {
+            checkout = checkout.parent().expect("repository root").to_owned();
+        }
+        let name = package_name(&checkout.join("rattle/courier"), false);
+        assert_eq!(name.expect("a facade has no [rs]"), "courier");
+    }
+
+    #[test]
     fn an_unchanged_library_changes_nothing() {
         let same = || library(|_| (), BOTH);
         let old = same();
@@ -3307,6 +3334,75 @@ mod test {
         assert_eq!(level, Level::Breaking);
         let level = compare(same(), refuse("refused-by-python"), &both[1..]).unwrap();
         assert_eq!(level, Level::None);
+    }
+
+    /// `RefUnwindSafe` is only Rust's, so a private `Mutex` in place of bytes breaks nothing here.
+    #[test]
+    fn a_private_cell_breaks_only_rust() {
+        let mut checkout = std::env::current_dir().expect("current directory");
+        while !checkout.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            checkout = checkout.parent().expect("repository root").to_owned();
+        }
+        let folder = checkout.join("rattle/boundary");
+        let library = |of: &str| {
+            let library = Library::baseline(&folder, &|folder| {
+                let mut package = rattle_ir::proof::package(folder)?;
+                let own = package.program.definitions[&format!("boundary::owned::{of}")].clone();
+                let journal = "boundary::owned::Journal".to_owned();
+                package.program.definitions.insert(journal, own);
+                Ok(package)
+            });
+            library.expect("library")
+        };
+        for language in [
+            Language::C,
+            Language::Python,
+            Language::Kotlin,
+            Language::Node,
+        ] {
+            let level = compare(library("Journal"), library("Vault"), &[language]).unwrap();
+            assert_eq!(level, Level::None, "{language:?}");
+        }
+        // The same change, of an export that each of them has.
+        let exports = ["boundary::owned::impl-Journal::new".to_owned()];
+        let refused = snek_ffi::refused_for_library(&library("Journal"), Caller::C).unwrap();
+        assert!(!refused.contains(&exports[0]));
+        let (old, new) = (library("Journal"), library("Vault"));
+        let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Rust,
+            &old.into_package(),
+            &new.into_package(),
+            &exports,
+            &exports,
+            &[],
+            &[],
+        );
+        assert_eq!(report.breaks.len(), 1);
+        assert_eq!(report.breaks[0].reason, "lost RefUnwindSafe");
+    }
+
+    #[test]
+    fn a_library_calls_a_type_differently() {
+        let named = |name: &str| {
+            let types = format!("\"session_edge::Stream\" = \"{name}\"");
+            let types: toml::Table = types.parse().unwrap();
+            library(
+                |it| {
+                    let rs = it["rs"].as_table_mut().expect("[rs]");
+                    rs.insert("types".into(), types.clone().into());
+                },
+                BOTH,
+            )
+        };
+        let plain = || library(|_| (), BOTH);
+        for (old, new, level) in [
+            (named("Flow"), named("Flow"), Level::None),
+            (named("Stream"), plain(), Level::None),
+            (plain(), named("Flow"), Level::Breaking),
+            (named("Flow"), named("Pipe"), Level::Breaking),
+        ] {
+            assert_eq!(compare(old, new, &[Language::Kotlin]).unwrap(), level);
+        }
     }
 
     #[test]

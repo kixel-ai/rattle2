@@ -7,7 +7,7 @@
 //! `lib`, with `lib/libclang_rt.builtins.a`, and with `lib/malloc.o`, an allocator, as `MIR2LLVM_MUSL` in that shell.
 
 use mir2llvm::hosted::Allocator;
-use mir2llvm::{Facts, Lto, Options, Target, hosted, tools};
+use mir2llvm::{Facts, Lto, Machine, NativeOptions, NativeTarget, UnprovedProgram, hosted, tools};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,10 +18,7 @@ fn main() -> Result<(), String> {
     let mut args = args.as_slice();
     let (mut plain, mut level, mut musl, mut lto_name, mut allocator_name) =
         (false, 2, None, None, None);
-    let mut options = Options {
-        target: Target::host().ok_or("unsupported host")?,
-        ..Options::default()
-    };
+    let mut options = NativeOptions::new(NativeTarget::host().ok_or("unsupported host")?);
     while let [flag, rest @ ..] = args {
         let Some(name) = flag.to_str().filter(|it| it.starts_with("--")) else {
             break;
@@ -48,7 +45,7 @@ fn main() -> Result<(), String> {
         let word = value.to_str().unwrap_or_default();
         match name {
             "--musl" => musl = Some(Path::new(value)),
-            "--cpu" => options.cpu = word.into(),
+            "--cpu" => options.machine = Machine::parse(options.target(), word, "")?,
             "--level" => level = word.parse().map_err(|_| "a level is from 0 to 3")?,
             "--lto" => {
                 lto_name = Some(match word {
@@ -93,16 +90,18 @@ fn main() -> Result<(), String> {
     } else {
         rattle_ir::pkg::hosted(&bytes)?
     };
+    // `--facts` says so.
+    let program = UnprovedProgram::new(&program).assume_proven_for_testing();
     eprintln!("Translating {entry} in {count} units");
-    let units = hosted::translate_units(&program, entry, &options, count)?;
+    let units = hosted::translate_units(program, entry, &options, count)?;
     let folder = tempfile::tempdir().map_err(|it| it.to_string())?;
     let folder = folder.path();
     eprintln!("Compiling {entry} with up to {jobs} LLVM jobs");
     let objects =
         hosted::objects_with_lto(&units, folder, level, &options, jobs, Duration::MAX, lto)?;
-    let hosted = tools::save(folder.join("hosted.c"), hosted::RUNTIME)?;
+    let hosted = hosted::save_runtime(folder)?;
     if let Some(root) = musl {
-        if sanitized || options.target.is_apple() {
+        if sanitized || options.target().is_apple() {
             return Err("--musl links neither a sanitizer nor for macOS".into());
         }
         let mut link = static_link(root, &options);
@@ -117,9 +116,9 @@ fn main() -> Result<(), String> {
         tools::run_within(&mut link, Duration::MAX)?;
         return Ok(());
     }
-    let mut link = tools::clang(options.target);
+    let mut link = tools::clang(options.target());
     link.args(["-std=c23", "-O2", "-fPIE", "-pthread"]);
-    if !options.target.is_apple() {
+    if !options.target().is_apple() {
         link.args(["-pie", "-fuse-ld=lld", "-Wl,--build-id=sha1", "-ldl"]);
     }
     if sanitized {
@@ -172,10 +171,10 @@ fn parse_allocator(name: Option<&str>, musl: Option<&Path>) -> Result<Allocator,
 }
 
 /// `clang` with musl alone, and nothing of the host. The start files go first and `crtn.o` last.
-fn static_link(root: &Path, options: &Options) -> Command {
+fn static_link(root: &Path, options: &NativeOptions) -> Command {
     let plain = std::env::var_os("MIR2LLVM_CLANG").unwrap_or("clang".into());
     let mut link = Command::new(plain);
-    let triple = options.target.triple().replace("-gnu", "-musl");
+    let triple = options.target().triple().replace("-gnu", "-musl");
     link.args(["-target", &triple, "-std=c23", "-O2", "-static"]);
     link.args(["-nostdlibinc", "-isystem"])
         .arg(root.join("include"));

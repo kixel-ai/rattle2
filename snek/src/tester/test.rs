@@ -21,11 +21,12 @@ fn checkout() -> (TempDir, PathBuf) {
     );
     let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\", \"serde\"]\n\
                 [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n\
+                [[package]]\nname = \"mir2rs\"\nversion = \"0.0.0\"\n\
                 [[package]]\nname = \"serde\"\nversion = \"0.0.0\"\n";
     for (path, text) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+            "[workspace]\nmembers = [\"app\", \"generated/low\", \"mir2rs\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
         ),
         ("Cargo.lock", lock),
         ("snek.toml", &snek),
@@ -44,7 +45,7 @@ fn checkout() -> (TempDir, PathBuf) {
         ("generated/low/src/lib.rs", ""),
         ("external/serde/Cargo.toml", &package("serde", "")),
         ("external/serde/src/lib.rs", ""),
-        ("mir2rs/Cargo.toml", ""),
+        ("mir2rs/Cargo.toml", &package("mir2rs", "")),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
         ("rattle-ir/src/proof.rs", ""),
@@ -268,6 +269,155 @@ fn all_that_a_test_depends_on_is_in_its_key() {
     changed(&keys, "a tool");
     fs::write(&tool, "#!/bin/sh\necho version2\n").unwrap();
     changed(&keys, "new version at the same path");
+}
+
+/// Makes the [`checkout`] one of another repository, whose crates have their Cargo packages beside their `snek.toml`, and
+/// whose root has only the `members` that Cargo needs.
+fn external() -> (TempDir, PathBuf) {
+    let (folder, root) = checkout();
+    for it in [
+        "mir2rs",
+        "rattle-ir",
+        "rattle-lower",
+        "snek-manifest",
+        "generated",
+    ] {
+        fs::remove_dir_all(root.join(it)).unwrap();
+    }
+    let edit = |path: &str, from: &str, to: &str| {
+        let text = fs::read_to_string(root.join(path)).unwrap();
+        assert!(text.contains(from), "{path}");
+        fs::write(root.join(path), text.replace(from, to)).unwrap();
+    };
+    edit("app/Cargo.toml", "../generated/low", "../rattle/low");
+    edit(
+        "Cargo.lock",
+        "[[package]]\nname = \"mir2rs\"\nversion = \"0.0.0\"\n",
+        "",
+    );
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"app\", \"rattle/low\"]\nresolver = \"3\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("rattle/low/Cargo.toml"),
+        "[package]\nname = \"low\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("rattle/low/src")).unwrap();
+    fs::write(root.join("rattle/low/src/lib.rs"), "").unwrap();
+    fs::write(
+        root.join("rattle/low/snek.toml"),
+        "[rs]\ntargets = [\"host\", \"wasm32\"]\ntest-32bit = true\nexports = ['p::f']\n",
+    )
+    .unwrap();
+    (folder, root)
+}
+
+/// Cargo needs none of the three lists.
+#[test]
+fn a_workspace_needs_no_exclude_or_dependencies() {
+    let (folder, root) = external();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("wasm32"),
+    };
+    let (app, low) = (keys.of("app"), keys.of("low"));
+    let rewrite = |text: &str| {
+        fs::write(root.join("Cargo.toml"), text).unwrap();
+        (keys.of("app"), keys.of("low"))
+    };
+    for lists in [
+        "exclude = [\".tmp\"]",
+        "[workspace.dependencies]",
+        "exclude = [\".tmp\"]\n[workspace.dependencies]",
+    ] {
+        let members = "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"rattle/low\"]";
+        assert_eq!(
+            rewrite(&format!("{members}\n{lists}\n")),
+            (app, low),
+            "{lists}"
+        );
+    }
+    let changed = rewrite("[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"rattle/low\"]\n");
+    assert!(changed.0 != app && changed.1 != low, "the resolver");
+    // The key still has what this crate's Rust and its build are made of.
+    let before = keys.of("app");
+    for file in ["rattle/low/build.rs", "rattle/low/mir/calls.txt"] {
+        let before = keys.of("app");
+        fs::write(root.join(file), "// changed").unwrap();
+        assert_ne!(keys.of("app"), before, "{file}");
+    }
+    assert_ne!(keys.of("app"), before);
+}
+
+/// Another repository's crates are tested where `test-32bit` says so, or refused by name.
+#[test]
+fn a_layout_that_has_no_test_is_refused_by_name() {
+    let (_folder, root) = external();
+    let parts = |packages: &[&str]| {
+        let checkout =
+            Checkout::open(&Repo::at(root.clone()).unwrap(), &processes(&[]), None).unwrap();
+        let packages = packages.iter().map(|it| (*it).to_owned()).collect();
+        deciding::parts(&checkout, &target("wasm32"), &packages).map_err(|it| format!("{it:#}"))
+    };
+    // Neither the runtime nor `spike`, which only the repository of `mir2rs` has.
+    let of = |name: &str| Part::Crate(name.to_owned());
+    let build = |name: &str| Part::Build(name.to_owned());
+    assert_eq!(
+        parts(&[]).unwrap(),
+        [of("low"), build("app"), build("serde")].into()
+    );
+    assert_eq!(parts(&["low"]).unwrap(), [of("low")].into());
+
+    let refused = |packages: &[&str], why: &str| {
+        let error = parts(packages).unwrap_err();
+        assert!(error.contains(why), "{why}: {error}");
+    };
+    // `app` has Rust of its own, and nothing below it is elsewhere, so only it is refused.
+    fs::write(root.join("app/snek.toml"), "[rs]\nexports = ['p::f']\n").unwrap();
+    let outside = "`app`: app/snek.toml is outside of the root's `crates-dir`";
+    refused(&[], outside);
+    refused(&["app"], outside);
+    assert_eq!(parts(&["low"]).unwrap(), [of("low")].into());
+    fs::remove_file(root.join("app/snek.toml")).unwrap();
+
+    // Only 32-bit tests are asked for here, and no crate of the workspace has the name.
+    fs::create_dir(root.join("rattle/alone")).unwrap();
+    fs::write(
+        root.join("rattle/alone/snek.toml"),
+        "[rs]\ntargets = [\"host\"]\ntest-32bit = true\nexports = ['p::f']\n",
+    )
+    .unwrap();
+    refused(&[], "`alone`");
+    fs::remove_dir_all(root.join("rattle/alone")).unwrap();
+
+    // The package has another name than its folder, as `kodecs-yuv` in kodecs_yuv has.
+    for file in ["rattle/low/Cargo.toml", "Cargo.lock"] {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        let text = text.replace("name = \"low\"", "name = \"the_low\"");
+        fs::write(
+            root.join(file),
+            text.replace("[\"low\",", "[\"serde\",")
+                .replace(", \"serde\"]", ", \"the_low\"]"),
+        )
+        .unwrap();
+    }
+    let app = fs::read_to_string(root.join("app/Cargo.toml")).unwrap();
+    let app = app.replace("low = { path", "the_low = { path");
+    fs::write(root.join("app/Cargo.toml"), app).unwrap();
+    refused(
+        &[],
+        "`the_low`: the `[rs]` of rattle/low/snek.toml is for the package `low`",
+    );
+    let renamed = "[rs]\npackage = \"the_low\"\ntargets = [\"wasm32\"]\nexports = ['p::f']\n";
+    fs::write(root.join("rattle/low/snek.toml"), renamed).unwrap();
+    assert!(parts(&["the_low"]).unwrap().contains(&of("the_low")));
 }
 
 #[test]
@@ -573,9 +723,12 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         "mir2llvm-tv",
         "mir2llvm-tv-heavy",
         "mir2llvm-web",
+        "packaging",
         "plans",
         "plans-standing",
+        "prove-end-to-end",
         "snek-ffi-c",
+        "snek-ffi-fuzz",
         "snek-ffi-javascript",
         "snek-ffi-kotlin",
         "snek-ffi-libraries",
@@ -909,7 +1062,8 @@ fn thirty_two_bit_execution_is_an_opt_in_or_an_explicit_selection() -> Result<()
             assert_eq!(all.contains(&Part::Build("low".into())), !opt_in);
             assert_eq!(all.contains(&Part::Crate("low".into())), opt_in);
             let tested = usize::from(opt_in) + usize::from(name == "armv7");
-            let built = if opt_in { 1 } else { 2 };
+            // `app` and `mir2rs`, and `low` unless it runs.
+            let built = if opt_in { 2 } else { 3 };
             assert_eq!(
                 deciding::summary(&target, &all),
                 format!("{name}: {tested} tested, {built} build-only")

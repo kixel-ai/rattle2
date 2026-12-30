@@ -9,8 +9,9 @@
 use crate::abi::{self, Value, Way};
 use crate::code::{Kind, POINTER, U64};
 use crate::crossing::result_text;
-use crate::{Binding, Module, Target};
+use crate::{Binding, Module, NativeTarget};
 use rattle_ir::interface::{Access, Interface, OPTION, RESULT, Type, is_elided};
+use rattle_ir::layout::Width;
 use rattle_ir::pkg::Package;
 use rattle_ir::types::{Type as MirType, Types};
 use std::collections::BTreeSet;
@@ -362,7 +363,7 @@ pub struct Entry {
 pub fn add(
     extension: &Extension,
     module: &mut Module,
-    target: Target,
+    target: NativeTarget,
     binding: &Binding,
     package: &Package,
     host: &BTreeSet<String>,
@@ -536,7 +537,7 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
             types.hide(opaque);
         }
         let value = types.intern(MirType::Named(path.to_owned(), vec![]));
-        let layout = types.layout(value, target.width())?;
+        let layout = types.layout(value, Width::Bits64)?;
         let room = instance_size(layout.size, layout.align)?;
         let data = match abi {
             Abi::Abi3 => DATA,
@@ -982,7 +983,7 @@ struct Slice {
 }
 
 impl Slice {
-    fn new(target: Target) -> Result<Self> {
+    fn new(target: NativeTarget) -> Result<Self> {
         let value = Value {
             size: 16,
             align: 8,
@@ -1126,7 +1127,7 @@ const HOST: &[(&str, &str, &str)] = &[
 fn join(
     module: &mut String,
     own: &str,
-    target: Target,
+    target: NativeTarget,
     host: &mut BTreeSet<String>,
 ) -> BTreeSet<String> {
     let (long, variable) = match target.is_windows() {

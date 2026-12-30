@@ -9,7 +9,7 @@ fn c_module() -> (Subject, String) {
     let subject = Subject::of_crate(
         &root().join("rattle/c_abi_models"),
         rattle_ir::proof::package(&root().join("rattle/c_abi_models")).unwrap(),
-        Target::LinuxX64,
+        mir2llvm::NativeTarget::LinuxX64.into(),
         &[],
     )
     .unwrap();
@@ -160,11 +160,7 @@ fn wire_web_subject() -> Subject {
 
 fn web_parts(subject: &Subject) -> mir2llvm::web::Web {
     let source = subject.web.as_ref().unwrap();
-    let options = Options {
-        target: Target::Wasm32,
-        facts: Facts::default(),
-        ..Options::default()
-    };
+    let options = Wasm32Options::default();
     mir2llvm::web::emit(source, &options, &subject.plain).unwrap()
 }
 
@@ -352,7 +348,7 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
     let subject = Subject::of_crate(
         &root().join("rattle/slab_c"),
         rattle_ir::proof::package(&root().join("rattle/slab_c")).unwrap(),
-        Target::LinuxX64,
+        mir2llvm::NativeTarget::LinuxX64.into(),
         &[],
     )
     .unwrap();
@@ -452,7 +448,13 @@ fn checks_web_variant_discriminant() {
 fn glue(name: &str) -> (Subject, String) {
     let folder = root().join("rattle").join(name);
     let package = rattle_ir::proof::package(&folder).unwrap();
-    let subject = Subject::of_crate(&folder, package, Target::LinuxX64, &[]).unwrap();
+    let subject = Subject::of_crate(
+        &folder,
+        package,
+        mir2llvm::NativeTarget::LinuxX64.into(),
+        &[],
+    )
+    .unwrap();
     let module = subject.translate(&subject.exports).unwrap();
     (subject, module)
 }
@@ -550,6 +552,101 @@ fn only_padding_may_be_undefined() {
         let wrong = changed(&module, name, from, to);
         c_fails(&subject, &wrong, &name[1..], why);
     }
+}
+
+/// Each branch doubles the ways through a wrapper, which nobody may wait minutes for. It is open, and never passes.
+#[test]
+fn refuses_a_wrapper_with_too_many_ways() {
+    let (subject, module) = c_module();
+    let call = "  %v8 = call fastcc i32 @f5.picked(";
+    assert!(module.contains(call), "the wrapper changed");
+    let mut branches = String::new();
+    for n in 1..=13 {
+        branches += &format!(
+            "  br i1 %v5, label %one{n}, label %other{n}\none{n}:\n  br label %both{n}\n\
+             other{n}:\n  br label %both{n}\nboth{n}:\n"
+        );
+    }
+    let wrong = module.replacen(call, &(branches + call), 1);
+    let interface = subject.interface.as_ref().unwrap();
+    let reports = walk_c(
+        &subject.program,
+        &wrong,
+        interface,
+        subject.binding.as_ref().unwrap(),
+    )
+    .unwrap();
+    let mut refused = reports.iter().filter(|it| {
+        matches!(&it.outcome, Outcome::Refused(why, _) if why.contains("too many ways through"))
+    });
+    let one = refused.next().expect("nobody refused it");
+    assert!(one.path.contains("c_abi::picked") && refused.next().is_none());
+}
+
+/// Exports with fixed-size arrays in public fields and by value, and one with private fields.
+fn array_web_subject() -> Subject {
+    let folder = root().join("rattle/boundary");
+    let exports = [
+        "values::scaled",
+        "values::impl-Message::new",
+        "values::impl-Code::gap",
+    ]
+    .map(|it| format!("boundary::{it}"));
+    let untranslated = ["boundary::aliases::asked".to_string()];
+    let package = rattle_ir::proof::package(&folder).unwrap();
+    let mut subject = Subject::of_web_crate(&folder, package, &untranslated, &exports).unwrap();
+    // Only the wrappers of JavaScript's have a description.
+    subject.plain.clear();
+    subject
+}
+
+#[test]
+fn catches_a_wrong_web_array() {
+    use mir2llvm::web::Is;
+    let subject = array_web_subject();
+    let right = web_parts(&subject);
+    description::validate(&subject, &right.description).unwrap();
+    let named = |name: &str| {
+        let all = &right.description.names;
+        all.iter().position(|it| it == name).unwrap()
+    };
+    let (parts, key, code) = (
+        named("[u16; 3]"),
+        named("[u8; 4]"),
+        named("boundary::values::Code"),
+    );
+    let (short, byte) = (named("u16"), named("u8"));
+    let fails = |change: &dyn Fn(&mut Description), reason: &str| {
+        let mut web = web_parts(&subject);
+        change(&mut web.description);
+        let error = description::validate(&subject, &web.description).unwrap_err();
+        assert!(error.contains(reason), "{error} instead of {reason}");
+    };
+    let array = |at: usize, of: usize, len: u64| {
+        move |it: &mut Description| it.types[at] = Is::Array(mir2llvm::web::Array { of, len })
+    };
+    fails(&array(parts, short, 4), "another kind");
+    fails(&array(key, byte, 3), "another kind");
+    // As many bytes, but of other elements.
+    fails(&array(parts, byte, 6), "another kind");
+    // Another element of as many, which is one that its own signature has.
+    fails(&array(parts, byte, 3), "references");
+    fails(&array(key, short, 4), "references");
+    fails(&|it| it.layouts[parts].size += 2, "differs from MIR");
+    fails(&|it| it.types[parts] = Is::Hidden, "another kind");
+    // A type with private fields says nothing of them, and one without any hides nothing.
+    assert!(matches!(right.description.types[code], Is::Hidden));
+    let empty = |name: &str| mir2llvm::web::Variant {
+        name: name.into(),
+        members: Vec::new(),
+        tag: None,
+    };
+    fails(
+        &|it| it.types[code] = Is::Struct(empty("")),
+        "private fields",
+    );
+    let scale = named("boundary::values::Scale");
+    fails(&|it| it.types[scale] = Is::Hidden, "another kind");
 }
 
 /// CPython gives `t0_chosen` a slice of objects, and the wrapper looks for null in each before the call.

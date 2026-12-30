@@ -3,7 +3,7 @@
 
 use super::{Description, Is, Variant};
 use rattle_ir::types::Result;
-use snek_ts::{self as ts, Bindings, Type};
+use snek_ts::{self as ts, Bindings, Type, TypedArray};
 
 const OWN: &str = "export interface Api {
   /**
@@ -11,7 +11,7 @@ const OWN: &str = "export interface Api {
    * width or a `MaybeNan`. It refuses what a write could break, for which there is `copyOut`: a `&[T]`, a list of `f32` or `f64`, and
    * a list that something still borrows. The view must not escape the callback.
    */
-  withView<T>(value: Owned, run: (view: Uint8Array | Int8Array | Uint16Array | Int16Array | Uint32Array | Int32Array | BigUint64Array | BigInt64Array | Float32Array | Float64Array) => T): T;
+  withView<T>(value: Owned, run: (view: NumericArray) => T): T;
   copyText(value: Owned): string;
   /** Frees a region of `reserve`. */
   release(region: Region): void;
@@ -36,6 +36,28 @@ fn variant(it: &Variant) -> ts::Variant<'_> {
     ts::Variant {
         tag: &it.name,
         fields: fields.collect(),
+    }
+}
+
+/// An integer's kind, as its layout says whether it is a word.
+fn integer(description: &Description, at: usize, bits: u32, is_signed: bool) -> Result<Type<'_>> {
+    Type::integer(bits, is_signed, description.layouts[at].word)
+}
+
+/// The array that has numbers of this type.
+fn typed(description: &Description, at: usize) -> Result<TypedArray> {
+    let number = match description.types[at] {
+        Is::Integer(bits, is_signed) => integer(description, at, bits, is_signed)?,
+        Is::Single | Is::MaybeSingle => Type::Number(TypedArray::Float32),
+        Is::Double | Is::MaybeDouble => Type::Number(TypedArray::Float64),
+        _ => Type::Undeclared,
+    };
+    match number {
+        Type::Number(it) => Ok(it),
+        _ => Err(format!(
+            "no typed array has elements like {:?}",
+            description.types[at]
+        )),
     }
 }
 
@@ -76,9 +98,12 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
             _ if !declared[at] => Type::Undeclared,
             Is::Unit => Type::Unit,
             Is::Boolean => Type::Bool,
-            Is::Single | Is::Double | Is::MaybeSingle | Is::MaybeDouble => Type::Number,
-            Is::Integer(bits, is_signed) => Type::Integer(*bits, *is_signed),
+            Is::Single | Is::Double | Is::MaybeSingle | Is::MaybeDouble => {
+                Type::Number(typed(description, at)?)
+            }
+            Is::Integer(bits, is_signed) => integer(description, at, *bits, *is_signed)?,
             Is::Reference(memory) => Type::Reference(description.memories[*memory].of),
+            Is::Array(it) => Type::Array(typed(description, it.of)?),
             Is::Hidden => Type::Hidden,
             _ if description.private.contains(&at) => Type::Hidden,
             Is::Struct(it) => Type::Struct(variant(it), can_make),
@@ -106,6 +131,7 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
             })
             .collect(),
         result: it.result,
+        is_async: false,
     });
     let (text, bindings) = ts::generate(&description.names, &types, functions)?;
     Ok((format!("{text}{}{OWN}", ts::LOAD), bindings))

@@ -233,6 +233,7 @@ pub(super) fn run(request: Request) -> Result<()> {
     let libraries = staged.join("libraries");
     fs::create_dir_all(&libraries)
         .with_context(|| format!("create library staging {}", libraries.display()))?;
+    let mir = mir_inputs(&repo, &manifest, &library, &languages)?;
     let pack = Pack {
         may_panic: &library.api.may_panic,
         root: &staged,
@@ -240,7 +241,8 @@ pub(super) fn run(request: Request) -> Result<()> {
         facts: &facts,
         source_commit: commit,
         rattle_commit: &settings.rattle.commit,
-        mir: mir_inputs(&repo, &manifest, &library, &languages)?,
+        axioms: axioms(&repo, &manifest, mir.keys())?,
+        mir,
         maven_group: group,
         kotlin,
     };
@@ -387,6 +389,31 @@ fn mir_inputs(
         }
     }
     Ok(result)
+}
+
+/// What the `imports.axioms` of each of these crates names, if it has one.
+fn axioms<'a>(
+    repo: &Repo,
+    manifest: &Manifest,
+    crates: impl Iterator<Item = &'a String>,
+) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut found = BTreeMap::new();
+    for name in crates {
+        let folder = repo.folder(manifest.folder(name)?);
+        let path = folder.join(rattle_lower::binding::AXIOMS);
+        if path.exists() {
+            let text = fs::read_to_string(&path).with_context(|| path.display().to_string())?;
+            found.insert(name.clone(), axiom_paths(&text));
+        }
+    }
+    Ok(found)
+}
+
+fn axiom_paths(text: &str) -> Vec<String> {
+    let lines = text.lines().filter_map(|it| it.strip_prefix("axiom "));
+    lines
+        .filter_map(|it| Some(it.split_once(',')?.0.to_owned()))
+        .collect()
 }
 
 fn cargo_manifest(repo: &Repo, folder: &Path, name: &str) -> Result<PathBuf> {
@@ -769,6 +796,8 @@ struct Pack<'a> {
     source_commit: &'a str,
     rattle_commit: &'a str,
     mir: BTreeMap<String, String>,
+    /// The foreign functions whose contracts the proof of each of those crates assumes.
+    axioms: BTreeMap<String, Vec<String>>,
     maven_group: &'a str,
     kotlin: Option<kotlin::Tools>,
 }
@@ -799,11 +828,13 @@ impl Pack<'_> {
 
     fn metadata(&self, language: Option<Language>) -> BTreeMap<&'static str, Value> {
         // Packing another language alongside this one must not change its bytes.
-        let mut mir = self.mir.clone();
+        let (mut mir, mut axioms) = (self.mir.clone(), self.axioms.clone());
         if let Some(language) = language {
             for kind in LANGUAGES.into_iter().flat_map(kinds) {
                 if !kinds(language).iter().any(|own| own.suffix == kind.suffix) {
-                    mir.remove(&format!("{}_{}", self.name, kind.suffix));
+                    let glue = format!("{}_{}", self.name, kind.suffix);
+                    mir.remove(&glue);
+                    axioms.remove(&glue);
                 }
             }
         }
@@ -814,11 +845,12 @@ impl Pack<'_> {
             ("cargo_name", json!(self.facts.cargo_name)),
             ("source_commit", json!(self.source_commit)),
             ("mir", json!(mir)),
+            ("axioms", json!(axioms)),
             ("rattle_commit", json!(self.rattle_commit)),
             (
                 "proof",
                 json!(
-                    "Rattle proves the MIR. Translation, native code, packaging layouts and generated bindings are tested."
+                    "Rattle proves the 64-bit MIR, assuming the contracts of the foreign functions in `axioms`. Those functions, translation, native code, packaging layouts and generated bindings are tested."
                 ),
             ),
         ])

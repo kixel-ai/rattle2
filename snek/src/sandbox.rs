@@ -373,11 +373,7 @@ fn sweep_stale(root: &Path, grace: Duration) -> Result<()> {
 // before deleting anything on Windows. The sweep still holds .gate.
 fn unlocked(path: &Path) -> io::Result<bool> {
     let lock = File::options().read(true).write(true).open(path)?;
-    match lock.try_lock() {
-        Ok(()) => Ok(true),
-        Err(fs::TryLockError::WouldBlock) => Ok(false),
-        Err(fs::TryLockError::Error(error)) => Err(error),
-    }
+    Ok(crate::store::Held::take(lock)?.is_some())
 }
 
 fn sweep_entry(entry: &fs::DirEntry, grace: Duration) -> io::Result<()> {

@@ -123,6 +123,7 @@ pub fn check(
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
             let old_exports = exports(&old_manifest);
             let diff = snek_semver::diff_with_export_lists(
+                snek_semver::Callers::Rust,
                 &baseline,
                 &current,
                 &old_exports,

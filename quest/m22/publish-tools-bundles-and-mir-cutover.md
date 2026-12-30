@@ -28,7 +28,6 @@ Non-goals: modifying or retiring `https://mir.moq.dev` (which stays live for `mo
 
 ## Related
 
-- [Standalone `snek toolchain` and `snek init` project scaffolding](/quest/m22/standalone-toolchain-and-init.md) - automatically inherits `https://snek.kixel.me/mir` from embedded `snek.toml`
 - [Release `snek-v0.4.0` across all channels](/quest/m22/release-snek-v0-4-0.md) - ships the cutover and pinned `[tools.hosts]` hashes to users
 
 ## Hosts

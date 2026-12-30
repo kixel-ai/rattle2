@@ -6,7 +6,7 @@ use clap::Args;
 use mir2llvm::library::{self, Library};
 use mir2llvm::node::Host;
 use mir2llvm::python::Abi;
-use mir2llvm::{Facts, Options, Target};
+use mir2llvm::{Facts, NativeOptions, NativeTarget};
 use rattle_ir::proof;
 use snek::manifest::{C, Manifest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,12 +56,12 @@ pub struct Task {
 }
 
 #[derive(Clone)]
-struct Targets(Vec<Target>);
+struct Targets(Vec<NativeTarget>);
 
 fn targets(name: &str) -> Result<Targets, String> {
     Ok(Targets(match name {
-        "all" => Target::ALL.into(),
-        _ => vec![Target::named(name)?],
+        "all" => NativeTarget::ALL.into(),
+        _ => vec![NativeTarget::named(name)?],
     }))
 }
 
@@ -131,7 +131,7 @@ pub fn run(task: Task) -> Result<()> {
         None => repo.root.join(".tmp/c").join(&name),
     };
     if task.targets.is_empty() {
-        let host = Target::host().context("this host needs a --target")?;
+        let host = NativeTarget::host().context("this host needs a --target")?;
         return build(&repo, &manifest, &task, &name, host, &out);
     }
     for target in task.targets.iter().flat_map(|it| &it.0) {
@@ -148,22 +148,22 @@ fn build(
     manifest: &Manifest,
     task: &Task,
     name: &str,
-    target: Target,
+    target: NativeTarget,
     out: &Path,
 ) -> Result<()> {
-    let options = Options {
-        target,
+    let options = NativeOptions {
         facts: Facts::ALL,
         has_debug: task.debug,
         is_sanitized: task.sanitize,
         has_simd_report: task.simd_report,
-        ..Options::default()
+        ..NativeOptions::new(target)
     };
     let mut library = Library {
         name,
         root: &repo.root,
         modules: Vec::new(),
         sources: Vec::new(),
+        drivers: BTreeSet::new(),
         exports: BTreeSet::new(),
         host: BTreeSet::new(),
         may_take: BTreeSet::new(),
@@ -174,7 +174,13 @@ fn build(
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
         let folder = repo.folder(folder);
-        let binding = mir2llvm::Binding::from(c);
+        if c.exports.is_empty() {
+            bail!(
+                "{program} is a driver facade. Build its generated glue with `snek c {program}_c`"
+            );
+        }
+        library.drivers.extend(c.drivers.iter().map(PathBuf::from));
+        let mut binding = mir2llvm::Binding::from(c);
         let module = library::module(&folder, &binding, &options);
         let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if task.simd_report {
@@ -184,6 +190,13 @@ fn build(
                 target.name()
             );
             module.scalarized.iter().for_each(|it| println!("  {it}"));
+        }
+        // Translation checked every import, including the driver's. Only the
+        // host imports and runtime adapters belong in the extension tables.
+        if !c.drivers.is_empty() && (task.python.is_some() || task.node) {
+            binding
+                .imports
+                .retain(|_, symbol| symbol.starts_with("mir2llvm_") || c.host.contains(symbol));
         }
         if let Some(abi) = task.python {
             let tables = c.python.as_ref();
@@ -321,5 +334,6 @@ fn addon_exports(addon: &mir2llvm::node::Addon) -> BTreeSet<&str> {
         .values()
         .map(String::as_str)
         .chain(addon.end.iter().map(String::as_str))
+        .chain((addon.tasks.iter()).flat_map(|it| it.paths().map(String::as_str)))
         .collect()
 }

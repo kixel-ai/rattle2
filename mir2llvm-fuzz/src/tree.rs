@@ -5,7 +5,14 @@
 //! pieces**, and a reduction can never turn a real difference into a program that reads what nothing set. A strict operator's
 //! condition is made true in the same piece for the same reason.
 
+use crate::rng::mix;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// A number that looks random, and is always the same for this name. A variable's first value comes from this, so it stays the same whatever else a reduction removes.
+pub fn mix_name(seed: u64, name: &str) -> u64 {
+    name.bytes()
+        .fold(mix(seed), |all, it| mix(all ^ u64::from(it)))
+}
 
 /// The variables that each piece may read and write.
 pub const POOL: [&str; 2] = ["a", "b"];

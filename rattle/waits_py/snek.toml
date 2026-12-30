@@ -123,7 +123,7 @@ compare = "waits_py::of_count::incomparable_CountRef"
 [[c.python.classes.methods]]
 name = "after"
 passes = "fast"
-path = "waits_py::of_count::f6_after"
+path = "waits_py::of_count::f5_after"
 docs = "after($self, /, gate)\n--\n\nCounts one more once the gate is open, and returns how many there were.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes]]
@@ -133,7 +133,7 @@ docs = "A count that one call at a time may use, as it isn't `Sync`.\n\nIt owns 
 [[c.python.classes.methods]]
 name = "new"
 passes = "alone"
-path = "waits_py::of_count::f7_new"
+path = "waits_py::of_count::f6_new"
 docs = "new()\n--\n\nAllocates a handle for what it gives."
 is_static = true
 
@@ -152,25 +152,25 @@ compare = "waits_py::of_gate::incomparable_GateRef"
 [[c.python.classes.methods]]
 name = "guest"
 passes = "alone"
-path = "waits_py::of_gate::f8_guest"
+path = "waits_py::of_gate::f7_guest"
 docs = "guest($self, /)\n--\n\nAllocates a handle for what it gives."
 
 [[c.python.classes.methods]]
 name = "open"
 passes = "alone"
-path = "waits_py::of_gate::f10_open"
+path = "waits_py::of_gate::f9_open"
 docs = "open($self, /)\n--\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
 name = "pass_"
 passes = "alone"
-path = "waits_py::of_gate::f11_pass"
+path = "waits_py::of_gate::f10_pass"
 docs = "pass_($self, /)\n--\n\nWaits until the gate is open.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
 name = "waiting"
 passes = "alone"
-path = "waits_py::of_gate::f12_waiting"
+path = "waits_py::of_gate::f11_waiting"
 docs = "waiting($self, /)\n--\n\nHow many threads wait for the gate now, in a call or a drop.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes]]
@@ -180,7 +180,7 @@ docs = "It opens once, and stays open.\n\nIt owns its value."
 [[c.python.classes.methods]]
 name = "new"
 passes = "alone"
-path = "waits_py::of_gate::f9_new"
+path = "waits_py::of_gate::f8_new"
 docs = "new()\n--\n\nAllocates a handle for what it gives."
 is_static = true
 
@@ -199,7 +199,7 @@ compare = "waits_py::of_guest::incomparable_GuestRef"
 [[c.python.classes.methods]]
 name = "visits"
 passes = "alone"
-path = "waits_py::of_guest::f15_visits"
+path = "waits_py::of_guest::f14_visits"
 docs = "visits($self, /)\n--\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes]]
@@ -209,13 +209,13 @@ docs = "It leaves only through an open gate: its drop waits for that.\n\nIt owns
 [[c.python.classes.methods]]
 name = "leave"
 passes = "alone"
-path = "waits_py::of_guest::f13_leave"
+path = "waits_py::of_guest::f12_leave"
 docs = "leave($self, /)\n--\n\nTakes the guest, and returns how often it came.\n\nMoves self into the call, with no copy."
 
 [[c.python.classes.methods]]
 name = "visit"
 passes = "alone"
-path = "waits_py::of_guest::f14_visit"
+path = "waits_py::of_guest::f13_visit"
 docs = "visit($self, /)\n--\n\nCounts one more, and returns how many there were.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
@@ -233,19 +233,19 @@ compare = "waits_py::of_exporter::incomparable_ExporterRef"
 [[c.python.classes.methods]]
 name = "left"
 passes = "fast"
-path = "waits_py::of_exporter::f16_left"
+path = "waits_py::of_exporter::f15_left"
 docs = "left($self, /, gate)\n--\n\nHow many are left once the gate is open.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
 name = "get_type"
 passes = "alone"
-path = "waits_py::of_exporter::f19_get_type"
+path = "waits_py::of_exporter::f18_get_type"
 docs = "get_type($self, /)\n--\n\nIts `type`.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
 name = "get_items"
 passes = "alone"
-path = "waits_py::of_exporter::f20_get_items"
+path = "waits_py::of_exporter::f19_get_items"
 docs = "get_items($self, /)\n--\n\nIts `items`.\n\nWhat it lends is not a copy."
 
 [[c.python.classes]]
@@ -255,13 +255,13 @@ docs = "It reads on from a list.\n\nIt owns its value."
 [[c.python.classes.methods]]
 name = "next"
 passes = "alone"
-path = "waits_py::of_exporter::f17_next"
+path = "waits_py::of_exporter::f16_next"
 docs = "next($self, /)\n--\n\nThe first one that is left, which then isn't.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.classes.methods]]
 name = "from_fields"
 passes = "fast"
-path = "waits_py::of_exporter::f18_from_fields"
+path = "waits_py::of_exporter::f17_from_fields"
 docs = "from_fields(type, items)\n--\n\nA new `Exporter` of its fields.\n\nAllocates a handle for what it gives.\nWhat it returns keeps `items` borrowed until it is freed, so nothing changes or moves `items` before."
 is_static = true
 
@@ -275,14 +275,14 @@ docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if so
 name = "waits.Vec_usizeRef"
 docs = "`&Vec_usize`: a borrow of a `Vec_usize`, or one itself."
 is_base = true
-compare = "waits_py::of_vec_usize::f23_eq"
-hash = "waits_py::of_vec_usize::f24_hash"
+compare = "waits_py::of_vec_usize::f22_eq"
+hash = "waits_py::of_vec_usize::f23_hash"
 len = "waits_py::of_vec_usize::len"
 
 [[c.python.classes.methods]]
 name = "clone"
 passes = "alone"
-path = "waits_py::of_vec_usize::f22_clone"
+path = "waits_py::of_vec_usize::f21_clone"
 docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
 
 [[c.python.classes.methods]]
@@ -298,7 +298,7 @@ docs = "A `Vec`.\n\nIt owns its value."
 [[c.python.classes.methods]]
 name = "zeroed"
 passes = "fast"
-path = "waits_py::of_vec_usize::f21_zeroed"
+path = "waits_py::of_vec_usize::f20_zeroed"
 docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
 is_static = true
 
@@ -319,14 +319,14 @@ is_static = true
 name = "waits.Vec_isizeRef"
 docs = "`&Vec_isize`: a borrow of a `Vec_isize`, or one itself."
 is_base = true
-compare = "waits_py::of_vec_isize::f27_eq"
-hash = "waits_py::of_vec_isize::f28_hash"
+compare = "waits_py::of_vec_isize::f26_eq"
+hash = "waits_py::of_vec_isize::f27_hash"
 len = "waits_py::of_vec_isize::len"
 
 [[c.python.classes.methods]]
 name = "clone"
 passes = "alone"
-path = "waits_py::of_vec_isize::f26_clone"
+path = "waits_py::of_vec_isize::f25_clone"
 docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
 
 [[c.python.classes.methods]]
@@ -342,7 +342,7 @@ docs = "A `Vec`.\n\nIt owns its value."
 [[c.python.classes.methods]]
 name = "zeroed"
 passes = "fast"
-path = "waits_py::of_vec_isize::f25_zeroed"
+path = "waits_py::of_vec_isize::f24_zeroed"
 docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
 is_static = true
 
@@ -362,49 +362,49 @@ is_static = true
 [[c.python.functions]]
 name = "live"
 passes = "alone"
-path = "waits_py::functions::f29_live"
+path = "waits_py::functions::f28_live"
 docs = "live()\n--\n\nHow many guests haven't left. Each leaves once.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.functions]]
 name = "ticket"
 passes = "fast"
-path = "waits_py::functions::f30_ticket"
+path = "waits_py::functions::f29_ticket"
 docs = "ticket(number)\n--\n\nThe ticket of this number.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.functions]]
 name = "below"
 passes = "fast"
-path = "waits_py::functions::f31_below"
+path = "waits_py::functions::f30_below"
 docs = "below(count)\n--\n\nSo many numbers, from 0 down.\n\nAllocates a handle for what it gives."
 
 [[c.python.functions]]
 name = "chosen"
 passes = "fast"
-path = "waits_py::functions::f32_chosen"
+path = "waits_py::functions::f31_chosen"
 docs = "chosen(one, other, first)\n--\n\nOne of the two lists, and it drops the other. A caller that wants the first and has none gets why.\n\nMoves one and other into the call, with no copy.\nAllocates a handle for what it gives.\n\nRaises `PhaseException` for an `Err`, whose `Phase` is its `error`."
 
 [[c.python.functions]]
 name = "dropped"
 passes = "fast"
-path = "waits_py::functions::f33_dropped"
+path = "waits_py::functions::f32_dropped"
 docs = "dropped(count)\n--\n\nDrops a count.\n\nMoves count into the call, with no copy."
 
 [[c.python.functions]]
 name = "exporter"
 passes = "fast"
-path = "waits_py::functions::f34_exporter"
+path = "waits_py::functions::f33_exporter"
 docs = "exporter(items, number)\n--\n\nAllocates a handle for what it gives.\nWhat it returns keeps `items` borrowed until it is freed, so nothing changes or moves `items` before."
 
 [[c.python.functions]]
 name = "is_level"
 passes = "fast"
-path = "waits_py::functions::f35_is_level"
+path = "waits_py::functions::f34_is_level"
 docs = "is_level(one, other)\n--\n\nWhether both read on from as many.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.functions]]
 name = "spun"
 passes = "fast"
-path = "waits_py::functions::f36_spun"
+path = "waits_py::functions::f35_spun"
 docs = "spun(rounds)\n--\n\nTakes as long as it takes to count so far, for a call that others race with.\n\nPassing its values copies and allocates nothing."
 
 [[c.python.functions]]
@@ -452,14 +452,14 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 
 [c.exports]
 "cpython::init" = "cpython_init"
-"waits_py::functions::f29_live" = "waits_py_functions_f29_live"
-"waits_py::functions::f30_ticket" = "waits_py_functions_f30_ticket"
-"waits_py::functions::f31_below" = "waits_py_functions_f31_below"
-"waits_py::functions::f32_chosen" = "waits_py_functions_f32_chosen"
-"waits_py::functions::f33_dropped" = "waits_py_functions_f33_dropped"
-"waits_py::functions::f34_exporter" = "waits_py_functions_f34_exporter"
-"waits_py::functions::f35_is_level" = "waits_py_functions_f35_is_level"
-"waits_py::functions::f36_spun" = "waits_py_functions_f36_spun"
+"waits_py::functions::f28_live" = "waits_py_functions_f28_live"
+"waits_py::functions::f29_ticket" = "waits_py_functions_f29_ticket"
+"waits_py::functions::f30_below" = "waits_py_functions_f30_below"
+"waits_py::functions::f31_chosen" = "waits_py_functions_f31_chosen"
+"waits_py::functions::f32_dropped" = "waits_py_functions_f32_dropped"
+"waits_py::functions::f33_exporter" = "waits_py_functions_f33_exporter"
+"waits_py::functions::f34_is_level" = "waits_py_functions_f34_is_level"
+"waits_py::functions::f35_spun" = "waits_py_functions_f35_spun"
 "waits_py::functions::t0_chosen" = "waits_py_functions_t0_chosen"
 "waits_py::functions::t1_dropped" = "waits_py_functions_t1_dropped"
 "waits_py::functions::t2_spun" = "waits_py_functions_t2_spun"
@@ -467,27 +467,27 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 "waits_py::module::dropped" = "waits_py_module_dropped"
 "waits_py::module::execute" = "waits_py_module_execute"
 "waits_py::module::release" = "waits_py_module_release"
-"waits_py::of_count::f6_after" = "waits_py_of_count_f6_after"
-"waits_py::of_count::f7_new" = "waits_py_of_count_f7_new"
+"waits_py::of_count::f5_after" = "waits_py_of_count_f5_after"
+"waits_py::of_count::f6_new" = "waits_py_of_count_f6_new"
 "waits_py::of_count::free" = "waits_py_of_count_free"
 "waits_py::of_count::incomparable_CountRef" = "waits_py_of_count_incomparable_CountRef"
-"waits_py::of_exporter::f16_left" = "waits_py_of_exporter_f16_left"
-"waits_py::of_exporter::f17_next" = "waits_py_of_exporter_f17_next"
-"waits_py::of_exporter::f18_from_fields" = "waits_py_of_exporter_f18_from_fields"
-"waits_py::of_exporter::f19_get_type" = "waits_py_of_exporter_f19_get_type"
-"waits_py::of_exporter::f20_get_items" = "waits_py_of_exporter_f20_get_items"
+"waits_py::of_exporter::f15_left" = "waits_py_of_exporter_f15_left"
+"waits_py::of_exporter::f16_next" = "waits_py_of_exporter_f16_next"
+"waits_py::of_exporter::f17_from_fields" = "waits_py_of_exporter_f17_from_fields"
+"waits_py::of_exporter::f18_get_type" = "waits_py_of_exporter_f18_get_type"
+"waits_py::of_exporter::f19_get_items" = "waits_py_of_exporter_f19_get_items"
 "waits_py::of_exporter::free" = "waits_py_of_exporter_free"
 "waits_py::of_exporter::incomparable_ExporterRef" = "waits_py_of_exporter_incomparable_ExporterRef"
-"waits_py::of_gate::f10_open" = "waits_py_of_gate_f10_open"
-"waits_py::of_gate::f11_pass" = "waits_py_of_gate_f11_pass"
-"waits_py::of_gate::f12_waiting" = "waits_py_of_gate_f12_waiting"
-"waits_py::of_gate::f8_guest" = "waits_py_of_gate_f8_guest"
-"waits_py::of_gate::f9_new" = "waits_py_of_gate_f9_new"
+"waits_py::of_gate::f10_pass" = "waits_py_of_gate_f10_pass"
+"waits_py::of_gate::f11_waiting" = "waits_py_of_gate_f11_waiting"
+"waits_py::of_gate::f7_guest" = "waits_py_of_gate_f7_guest"
+"waits_py::of_gate::f8_new" = "waits_py_of_gate_f8_new"
+"waits_py::of_gate::f9_open" = "waits_py_of_gate_f9_open"
 "waits_py::of_gate::free" = "waits_py_of_gate_free"
 "waits_py::of_gate::incomparable_GateRef" = "waits_py_of_gate_incomparable_GateRef"
-"waits_py::of_guest::f13_leave" = "waits_py_of_guest_f13_leave"
-"waits_py::of_guest::f14_visit" = "waits_py_of_guest_f14_visit"
-"waits_py::of_guest::f15_visits" = "waits_py_of_guest_f15_visits"
+"waits_py::of_guest::f12_leave" = "waits_py_of_guest_f12_leave"
+"waits_py::of_guest::f13_visit" = "waits_py_of_guest_f13_visit"
+"waits_py::of_guest::f14_visits" = "waits_py_of_guest_f14_visits"
 "waits_py::of_guest::free" = "waits_py_of_guest_free"
 "waits_py::of_guest::incomparable_GuestRef" = "waits_py_of_guest_incomparable_GuestRef"
 "waits_py::of_phase::f1_is_open" = "waits_py_of_phase_f1_is_open"
@@ -495,18 +495,18 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 "waits_py::of_phase::f3_or" = "waits_py_of_phase_f3_or"
 "waits_py::of_ticket::f0_number" = "waits_py_of_ticket_f0_number"
 "waits_py::of_ticket::incomparable_Ticket" = "waits_py_of_ticket_incomparable_Ticket"
-"waits_py::of_vec_isize::f25_zeroed" = "waits_py_of_vec_isize_f25_zeroed"
-"waits_py::of_vec_isize::f26_clone" = "waits_py_of_vec_isize_f26_clone"
-"waits_py::of_vec_isize::f27_eq" = "waits_py_of_vec_isize_f27_eq"
-"waits_py::of_vec_isize::f28_hash" = "waits_py_of_vec_isize_f28_hash"
+"waits_py::of_vec_isize::f24_zeroed" = "waits_py_of_vec_isize_f24_zeroed"
+"waits_py::of_vec_isize::f25_clone" = "waits_py_of_vec_isize_f25_clone"
+"waits_py::of_vec_isize::f26_eq" = "waits_py_of_vec_isize_f26_eq"
+"waits_py::of_vec_isize::f27_hash" = "waits_py_of_vec_isize_f27_hash"
 "waits_py::of_vec_isize::free" = "waits_py_of_vec_isize_free"
 "waits_py::of_vec_isize::len" = "waits_py_of_vec_isize_len"
 "waits_py::of_vec_isize::read" = "waits_py_of_vec_isize_read"
 "waits_py::of_vec_isize::view" = "waits_py_of_vec_isize_view"
-"waits_py::of_vec_usize::f21_zeroed" = "waits_py_of_vec_usize_f21_zeroed"
-"waits_py::of_vec_usize::f22_clone" = "waits_py_of_vec_usize_f22_clone"
-"waits_py::of_vec_usize::f23_eq" = "waits_py_of_vec_usize_f23_eq"
-"waits_py::of_vec_usize::f24_hash" = "waits_py_of_vec_usize_f24_hash"
+"waits_py::of_vec_usize::f20_zeroed" = "waits_py_of_vec_usize_f20_zeroed"
+"waits_py::of_vec_usize::f21_clone" = "waits_py_of_vec_usize_f21_clone"
+"waits_py::of_vec_usize::f22_eq" = "waits_py_of_vec_usize_f22_eq"
+"waits_py::of_vec_usize::f23_hash" = "waits_py_of_vec_usize_f23_hash"
 "waits_py::of_vec_usize::free" = "waits_py_of_vec_usize_free"
 "waits_py::of_vec_usize::len" = "waits_py_of_vec_usize_len"
 "waits_py::of_vec_usize::read" = "waits_py_of_vec_usize_read"

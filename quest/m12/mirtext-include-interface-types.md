@@ -34,7 +34,7 @@ Implementation steps:
 
 4. **Add direct regression fixtures in `mir2rs` and `snek ffi`:**
    - Add unread-borrowed fixtures directly in `mir2rs` and `snek ffi` covering ZST enums (`Bare1`), non-empty structs, structs with nested `Option`/`Vec` fields, and a crate whose unread public type references an impl calling `usize::to_le_bytes` (asserting `needs_64bit` and `declared` stay unchanged and `wasm32` still builds), plus negative refusal cases that must remain rejected under [`rattle-lower/src/safe.rs`](/rattle-lower/src/safe.rs)'s existing borrowed-view rules.
-   - Note: [`snek-ffi-differential-api-fuzzer.md`](/quest/m12/snek-ffi-differential-api-fuzzer.md) is deferred behind `moq-dev/moq#13782`, so removing its `Maker::lent` filter in `snek-ffi-fuzz/src/generate.rs` and replaying seed 104 happens when that fuzzer quest runs rather than blocking `#755`.
+   - Remove the `Maker::lent` filter of [`snek-ffi-fuzz`](/snek-ffi-fuzz/src/generate.rs), which avoids this, and replay seed 104 with `just fuzz-ffi --start 104 --seeds 1`.
 
 5. **Verification (proven vs tested):**
    - **Proven:** Rattle's 64-bit MIR proofs for any refreshed crates (`just mir --upload`); `mirtext` itself is unproved host tooling.
@@ -46,7 +46,6 @@ Implementation steps:
 
 ## Related
 
-- [Build Tier-3 snek ffi differential API fuzzer across all 7 native languages and web](/quest/m12/snek-ffi-differential-api-fuzzer.md) - deferred behind `moq-dev/moq#13782`; drops its `Maker::lent` workaround and replays seed 104 once it runs
 - [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - coordinate ARM64 helper bundle rebuilds around the `v0.3.0` cut
 
 ## Hosts

@@ -26,6 +26,7 @@ shell = [
   "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
   "nix/shells/nightly.nix",
+  "nix/shells/packaging.nix",
   "nix/shells/platforms.nix",
   "nix/shells/third-party.nix",
   "nix/shells/tv.nix",
@@ -107,6 +108,20 @@ tier = "gate"
 phase = "fast"
 paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
 run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
+
+# The .deb, the .rpm and the Homebrew formula of a release, with a script for `snek`.
+[tests.packaging]
+tier = "gate"
+phase = "fast"
+paths = [
+  ".github/homebrew/**",
+  "packaging/**",
+  "COPYRIGHT",
+  "LICENSE-*",
+  "flake.nix",
+  "nix/shells/packaging.nix",
+]
+run = "nix develop .#packaging --command packaging/test.sh"
 
 # What `curl https://snek.kixel.me/install.sh | sh` does, with releases and a network that the test makes up.
 # `install.test.ps1` beside it is the same for Windows. Our dev shell has no PowerShell, so that one runs by hand.
@@ -440,6 +455,74 @@ if [ "$(uname -s)" = Linux ] && rattle/snek.sh toolchain --can-prove; then
   mir2llvm-fuzz/run.sh --tier2 --validated --functions 24 -- --tier2 --start 1 --functions 12
 else
   echo "Skipped: --tier2 needs x86-64 or ARM64 Linux"
+fi
+'''
+
+# Random APIs of Rattle, called by every language that `snek ffi` and `snek js` write bindings for. Fixed seeds, so that a failure is of the change. First it has to find the bugs that its own tests put into a binding. `just fuzz-ffi` runs other seeds.
+[tests.snek-ffi-fuzz]
+tier = "gate"
+after = ["snek"]
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.lock",
+  "flake.nix",
+  "mir2llvm-fuzz/src/**",
+  "mir2llvm-tv/**",
+  "mir2llvm/**",
+  "mir2llvm-ir/**",
+  "nix/pythons.nix",
+  "nix/shells/default.nix",
+  "nix/shells/go.nix",
+  "nix/shells/kotlin.nix",
+  "nix/shells/llvm.nix",
+  "nix/shells/tv.nix",
+  "nix/with-llvm.sh",
+  "quest.toml",
+  "rattle-ir/**",
+  "rattle-lower/**",
+  "rust-toolchain.toml",
+  "snek-ffi-fuzz/**",
+  "snek-ffi/**",
+  "snek-manifest/**",
+  "snek-ts/**",
+  "snek.toml",
+  # What the generated crates and their glue use.
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/jni_raw/**",
+  "rattle/mir2llvm_wasm_rt/**",
+  "rattle/mir2llvm_wide/**",
+  "rattle/napi_raw/**",
+  "rattle/napi_values/**",
+  "rattle/record/**",
+  # What `stage.sh` stages, and hashes for an ARM64 bundle.
+  "rattle/corpus/helpers.py",
+  "rattle/corpus/join/**",
+  "rattle/corpus/stage.sh",
+  "rattle/helpers.sh",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/mirtext/**",
+  "rattle/sandbox.sh",
+  "rattle/snek.sh",
+  "rattle/steps.py",
+]
+run = '''
+export CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi-fuzz"
+export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+cargo test -q -p snek-ffi-fuzz
+if [ "$(uname -s)" = Linux ] && rattle/snek.sh toolchain --can-prove; then
+  snek-ffi-fuzz/run.sh --test
+  snek-ffi-fuzz/run.sh --start 1 --seeds 2
+else
+  echo "Skipped: the compiler of Rattle is only staged on x86-64 and ARM64 Linux"
 fi
 '''
 

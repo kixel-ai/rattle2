@@ -313,7 +313,7 @@ mir-url = "https://mir.moq.dev" # public MIR and line maps
 - **Publishing** checks public availability at `mir-url` with HEAD and creates missing keys in Cloudflare R2 using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing.
 - **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets `stdlib-<sha256>.tar.zst` from the store of this `snek`, whatever the `mir-url` here, and checks each hash. It also works outside any repository. A `[rattle]` in that file takes its place, with a `[rattle.hosts]` entry for each host that proves, and has its bundles at its own `url` or else at the `mir-url` here. Each such entry has to have the `manifest` key, the hash of the library's files, which `snek toolchain` says when it is missing. Either way its commit is in each `sources.sha256`, so with a `snek` of another commit the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for `snek ffi`, with `cpython`, `cpython_glue`, `cpython_raw` and `cpython_values` for Python, `jni_raw` for Kotlin, and `napi_raw` and `napi_values` for Node, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for `snek ffi` refuse one of the others that isn't.
-- **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/snek#llvm` has them.
+- **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which only the `snek` of the flake brings: `nix develop github:kixel-ai/snek#llvm` has them.
 - **`snek ffi CRATE --lang python`** writes the extension as Rattle to `rattle/CRATE_py` and `rattle/CRATE_pyraw`, and the package to `.tmp/ffi/CRATE/python`. `snek prove --write CRATE_py` proves it, and `snek c CRATE_py --python abi3` makes the extension.
 - **`snek ffi CRATE --lang kotlin`** writes the JNI crate to `rattle/CRATE_kt` and the wrappers to `.tmp/ffi/CRATE/kotlin`. Run `snek prove --write CRATE_kt` and `snek c CRATE_kt` to build the [direct JNI library](snek-ffi.md#kotlinjvm-and-android).
 - **`mir/cases.txt`** has the inputs that the interpreter runs, with a line `FUNCTION INPUT` for each. `snek record` picks them only in this repository, so write them by hand: `snek prove --write` adds the answers. At least one line of each function has to end in ` miri`, [for Miri to run](testing.md#which-cases-miri-runs), or both `snek prove --write` and `snek prove --check` refuse it. See [bootstrapping local MIR](testing.md#recorded-cases) for a new program.
@@ -322,12 +322,17 @@ mir-url = "https://mir.moq.dev" # public MIR and line maps
 
 | Where | How to get it | What it does |
 | --- | --- | --- |
-| x86-64 Linux | The flake or [release archive](https://github.com/kixel-ai/snek/releases), with a C compiler for runner setup | Proofs run directly without `bwrap` or Nix `rattle-root` |
-| ARM64 Linux | The flake or release archive | The same proofs, with [other binaries](#the-arm64-bundle). A hosted executable needs LLVM 23's `clang`, `opt`, `llvm-link` and `llc` on `PATH`, plus `ld.lld` for ThinLTO |
+| x86-64 Linux | The flake, or a [release](https://github.com/kixel-ai/snek/releases) archive, `.deb` or `.rpm`, with a C compiler for runner setup | Proofs run directly without `bwrap` or Nix `rattle-root` |
+| ARM64 Linux | The flake, or a release archive, `.deb` or `.rpm` | The same proofs, with [other binaries](#the-arm64-bundle). A hosted executable needs LLVM 23's `clang`, `opt`, `llvm-link` and `llc` on `PATH`, plus `ld.lld` for ThinLTO |
 | ARM64 macOS | The flake or release archive | The same proofs, with [other binaries](#the-arm64-bundle). A hosted executable needs LLVM 23's `clang`, `opt`, `llvm-link` and `llc` on `PATH`, plus `llvm-lto2` for ThinLTO |
 | Other hosts | The flake on Unix, or a release archive for x86-64 Windows | `fetch`, `rs`, `ffi`, `drift`, `status` and `lookup`. It refuses `prove` and `check` |
 
 `snek toolchain --can-prove` exits with 0 where it proves, and needs no repository.
+
+`nix profile add github:kixel-ai/snek` installs the flake's `snek` with LLVM 23 and Binaryen 133. The others don't bring them:
+
+- **The Linux executable is static**, so the archive, `.deb` and `.rpm` need no glibc, and `fetch`, `rs` and `ffi` run on any distribution, Alpine included. The packages depend on `curl`, `git` and `ca-certificates`, and recommend `gcc`, which proofs link their runner with.
+- **`snek c`, `snek js`, `snek ffi pack` and hosted executables on ARM64** also need LLVM 23, and those for the web Binaryen 133, on `PATH`. Builds of these have a libc of their own to match. The bundles that [m22](../quest/m22/README.md) plans are for glibc of Debian 12, Ubuntu 22.04, Fedora 39, RHEL 9 or later. With musl or an older glibc, use Nix or the LLVM 23 of the system.
 
 Hosted builds on ARM64 Linux use `ld.lld --thinlto-jobs=<jobs>` for optimized
 multi-CGU programs. Apple and Windows targets use LLVM 23's `llvm-lto2` with
@@ -335,7 +340,7 @@ parallel ThinLTO backend threads. The linker and LTO tool must come from the
 same pinned shell as `clang`, `opt`, `llvm-link` and `llc`. ThinLTO, linking and allocator selection are tested after Rattle has
 proved the MIR. They do not extend the proof claim beyond that MIR.
 
-What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](../snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](../.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any, but without the proofs, which take more memory than those hosts have.
+What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](../snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](../.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any, but without the proofs, which take more memory than those hosts have. It also installs each `.deb` on Ubuntu and each `.rpm` on AlmaLinux 9.
 
 ## The Rattle compiler
 

@@ -554,6 +554,35 @@ fn only_padding_may_be_undefined() {
     }
 }
 
+/// Each branch doubles the ways through a wrapper, which nobody may wait minutes for. It is open, and never passes.
+#[test]
+fn refuses_a_wrapper_with_too_many_ways() {
+    let (subject, module) = c_module();
+    let call = "  %v8 = call fastcc i32 @f5.picked(";
+    assert!(module.contains(call), "the wrapper changed");
+    let mut branches = String::new();
+    for n in 1..=13 {
+        branches += &format!(
+            "  br i1 %v5, label %one{n}, label %other{n}\none{n}:\n  br label %both{n}\n\
+             other{n}:\n  br label %both{n}\nboth{n}:\n"
+        );
+    }
+    let wrong = module.replacen(call, &(branches + call), 1);
+    let interface = subject.interface.as_ref().unwrap();
+    let reports = walk_c(
+        &subject.program,
+        &wrong,
+        interface,
+        subject.binding.as_ref().unwrap(),
+    )
+    .unwrap();
+    let mut refused = reports.iter().filter(|it| {
+        matches!(&it.outcome, Outcome::Refused(why, _) if why.contains("too many ways through"))
+    });
+    let one = refused.next().expect("nobody refused it");
+    assert!(one.path.contains("c_abi::picked") && refused.next().is_none());
+}
+
 /// Exports with fixed-size arrays in public fields and by value, and one with private fields.
 fn array_web_subject() -> Subject {
     let folder = root().join("rattle/boundary");

@@ -81,11 +81,42 @@ pub fn is_in(part: Part, path: &[u8]) -> bool
     }
 }
 
+/// Whether this path contains a component named `ForTests`, matching Rattle's prover.
+pub fn is_for_tests(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_for_tests path.now }
+{
+    path == b"ForTests"
+        || path == b"ForTests.antt"
+        || path.starts_with(b"ForTests/")
+        || contains(path, b"/ForTests/")
+        || path.ends_with(b"/ForTests")
+        || path.ends_with(b"/ForTests.antt")
+}
+
+pub fn contains(path: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.contains path.now word.now }
+{
+    if word.is_empty() {
+        return true;
+    }
+    if path.len() < word.len() {
+        return false;
+    }
+    path.starts_with(word) || contains(&path[1..], word)
+}
+
 /// Whether a proof of the crate as a program, or only as the library that it is for others, has this file.
 pub fn is_there(file: &File, as_program: bool) -> bool
     ensures { result ≡ specs.is_there as_program file.now }
 {
     as_program || !file.is_of_program
+}
+
+/// Whether a proof step may see this file. Rattle asks only of proofs whether they are for tests, so a module can have that name.
+pub fn is_visible(file: &File, as_program: bool, is_tested: bool) -> bool
+    ensures { result ≡ specs.is_visible is_tested as_program file.now }
+{
+    is_there(file, as_program) && (is_tested || is_in(Part::Src, &file.path) || !is_for_tests(&file.path))
 }
 
 /// Whether these are the same bytes.

@@ -47,6 +47,12 @@ snek-ffi-kotlin-measure runtime="hotspot":
 snek-ffi-javascript *parts:
     quest gate snek-ffi/javascript/test.sh {{ parts }}
 
+# Have every language call random APIs of Rattle, and compare the answers with its interpreter, on Linux. `--seeds N` or `--minutes M` makes it longer, `--lang c,web` takes only those, and `--start SEED` runs one again.
+[group('ffi')]
+[positional-arguments]
+fuzz-ffi *args:
+    quest gate snek-ffi-fuzz/run.sh "$@"
+
 # Pack a crate by `snek ffi pack` in two new checkouts, and compare the bytes: all native languages and targets, or those of these arguments.
 [group('ffi')]
 ffi-release crate="slab" *args:

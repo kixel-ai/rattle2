@@ -13,7 +13,7 @@
 
 | Theorem | If it says `conditional`, then |
 |---|---|
-| [`nothing_is_stale`](lemmas/Current.antt) | A process that finished read each file of the crates' proofs as it is now, and its command was that of a step of the proof |
+| [`nothing_is_stale`](lemmas/Current.antt) | A process that finished read each file visible to its role in the crates' proofs as it is now, except `ForTests` proofs, and its command was that of a step of the proof. |
 | `the_list_is_its` | The list of axioms that the claim names was written by the verdict of this program, which may take those of its foreign crates, or those that were asked for, and no others |
 | `the_image_is_current` | The program's own image was linked by the script that was asked for, from each source as it is now |
 

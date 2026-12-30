@@ -14,7 +14,7 @@
 
 - **Front-end & lowering:** `rattle/mirtext` packs MIR + resolved signatures into `.rpkg.zst`; `rattle-ir` decodes it; `rattle-lower` monomorphizes once into `LoweredUnit`.
 - **Backends:** `mir2llvm` builds native libraries (`snek c` / `snek ffi`), web wasm32 packages (`snek js`), and non-x86-64 hosted executables; `mir2rs` (`snek rs`) emits unchecked 64-bit `unsafe` Rust with safe wrappers for Rust/`crates.io` callers; Rattle's native `x86-model` backend is the verified x86-64 Linux default.
-- **Verification & release:** `rattle/snek_runner` is the proven certificate-checking kernel; `mir2llvm-tv` (`just tv`, `just snek-tv` behind `--features tv`) SMT-validates pre-`opt` LLVM IR; `mir2llvm-fuzz` (`just fuzz-mir`) differentially fuzzes MIR/Rattle across backends; `snek-release` / `snek-semver` (`snek release`, `snek ffi pack`) gate semver and releases.
+- **Verification & release:** `rattle/snek_runner` is the proven certificate-checking kernel; `mir2llvm-tv` (`just tv`, `just snek-tv` behind `--features tv`) SMT-validates pre-`opt` LLVM IR; `mir2llvm-fuzz` (`just fuzz-mir`) differentially fuzzes MIR/Rattle across backends, and `snek-ffi-fuzz` (`just fuzz-ffi`) random APIs across every binding; `snek-release` / `snek-semver` (`snek release`, `snek ffi pack`) gate semver and releases.
 
 # Writing Rattle & AnTT
 

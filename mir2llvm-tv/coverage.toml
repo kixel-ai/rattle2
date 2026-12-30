@@ -1033,10 +1033,10 @@ unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
 unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
 
 ["rattle/snek_plan"]
-unreached = ["f544.to_mut_array", "f617.to_mut_array", "s9.LEDGER"]
+unreached = ["f546.to_mut_array", "f621.to_mut_array", "s9.LEDGER"]
 
 ["rattle/snek_plan".wasm32]
-unreached = ["f544.to_mut_array", "f617.to_mut_array", "s9.LEDGER"]
+unreached = ["f546.to_mut_array", "f621.to_mut_array", "s9.LEDGER"]
 
 ["rattle/snek_schedule"]
 unreached = ["s0.LEDGER"]

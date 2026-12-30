@@ -293,6 +293,50 @@ fn a_proof_sees_only_what_it_should() {
 }
 
 #[test]
+fn production_proofs_exclude_for_tests_files() {
+    let mut it = library("a");
+    for path in [
+        "proofs/ForTests.antt",
+        "proofs/ForTests/Sub.antt",
+        "src/ForTests/Helper.rt",
+        "specs/ForTests.antt",
+        "lemmas/ForTests/L.antt",
+        "proofs/ForTestsExtra.antt",
+    ] {
+        it.files.insert(path.to_owned(), file(path));
+    }
+
+    let production = plan(&[it.clone()], &PROVE);
+    for name in ["a.contracts", "a.theorem"] {
+        let step = step(&production, name);
+        assert!(!step.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            !step
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+        assert!(
+            step.inputs
+                .keys()
+                .any(|it| it.ends_with("src/ForTests/Helper.rt"))
+        );
+    }
+    let tested = plan(&[it], &Mode::Tests);
+    let contracts = step(&tested, "a-tests.contracts");
+    let theorem = step(&tested, "a-tests.theorem");
+    for planned in [contracts, theorem] {
+        assert!(planned.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            planned
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+    }
+}
+
+#[test]
 fn printing_sees_the_types_of_the_crates_below() {
     let mut plan = Plan::new();
     let printing = printing();

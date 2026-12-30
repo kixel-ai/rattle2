@@ -17,7 +17,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f16_left(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f15_left(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0] = arguments(python, "Exporter.left", &["gate"], given, names)?;
     let own = read_Exporter(python, this, "Exporter.left", "Exporter.left() argument 'self'")?;
@@ -38,7 +38,7 @@ pub fn f16_left(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     give_usize(python, given)
 }
 
-pub fn f17_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f16_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let own = taken_Exporter(python, this, "Exporter.next", "Exporter.next() argument 'self'")?;
     let given = cpython::detached(python, move || {
@@ -69,7 +69,7 @@ pub fn f17_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match given { None => Ok(known(python, Known::None)), Some(it) => give_usize(python, it) }
 }
 
-pub fn f18_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f17_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0, o1] = arguments(python, "Exporter.from_fields", &["type", "items"], given, names)?;
     let a0 = take_u8(python, o0, "Exporter.from_fields() argument 'type'")?;
@@ -90,7 +90,7 @@ pub fn f18_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
     give_Exporter(python, given, keeper(python, o1))
 }
 
-pub fn f19_get_type(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f18_get_type(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let own = read_Exporter(python, this, "Exporter.get_type", "Exporter.get_type() argument 'self'")?;
     let given = {
@@ -102,7 +102,7 @@ pub fn f19_get_type(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
     give_u8(python, given)
 }
 
-pub fn f20_get_items(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f19_get_items(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let own = read_Exporter(python, this, "Exporter.get_items", "Exporter.get_items() argument 'self'")?;
     let owner = own.owner(python);

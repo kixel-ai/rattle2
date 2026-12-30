@@ -28,6 +28,11 @@ def raises(kind: type[E], call: Callable[[], object]) -> E:
     raise AssertionError(f"{got!r} and no {kind.__name__}")
 
 
+def refused(kind: type[Exception], why: str, call: Callable[[], object]) -> None:
+    error = raises(kind, call)
+    assert why in str(error), error
+
+
 def is_number(it: int, number: int) -> bool:
     """`True` is equal to 1, and an `IntEnum` to its number."""
     return type(it) is int and it == number

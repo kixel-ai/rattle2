@@ -459,6 +459,15 @@ fn a_build_takes_only_rust_that_is_not_stale() {
         Some("package/src/lib.rt changed since its MIR was proved"),
     );
 
+    // The ledger lacks what only `snek prove --tests` reads, and no other proof.
+    whole();
+    write("proofs/ForTests.antt", "");
+    write("proofs/ForTests/Helper.antt", "");
+    run(None, None);
+    write("proofs/ForTestsExtra.antt", "");
+    run(None, Some("no source files from this package"));
+    fs::remove_dir_all(package.join("proofs")).unwrap();
+
     // Whoever builds a published crate may have a `snek` for something else.
     whole();
     write("Cargo.toml.orig", "");

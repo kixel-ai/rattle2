@@ -9,7 +9,7 @@ from Rattle.snek_ledger.types use
     command-AN_CONTRACTS as AN_CONTRACTS, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
     command-AN_SPEC as AN_SPEC, command-VERDICT as VERDICT, ledger-Input as Input, ledger-Source as Source
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there
+from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there, is_visible
 from Rattle.snek_plan.specs.Steps use
     all_bodies, all_typings, at_path, bodies, common, contracts, contracts_below, each_contracts, each_interface, interface, interfaces, is_antt,
     libraries, library, library_theorems, logic, name, name_specs, made_by,
@@ -42,20 +42,20 @@ pub see_keeps : (one : Crate) (as_program : Bool) (part : Part) (files : List Cr
     → Has it.inputs x → Has (see one as_program part files it).inputs x
 see_keeps _ _ _ [] _ there = there
 see_keeps one as_program part (first ∷ rest) it {x} there =
-    see_keeps one as_program part rest _ (go (is_in part first.path && is_there as_program first))
+    see_keeps one as_program part rest _ (go (is_in part first.path && is_visible one.is_tested as_program first))
   where
     go : (seen : Bool) → Has (cond seen (read (at_path one first.path) (File first.digest) it) it).inputs x
     go true = still it.inputs _ there
     go false = there
 
 pub see_reads : (one : Crate) (as_program : Bool) (part : Part) (files : List CrateFile) (it : Draft) (file : CrateFile)
-    → Has files file → is_in part file.path ≡ true → is_there as_program file ≡ true
+    → Has files file → is_in part file.path ≡ true → is_visible one.is_tested as_program file ≡ true
     → Has (see one as_program part files it).inputs (record { path = at_path one file.path; source = File file.digest })
 see_reads _ _ _ [] _ _ there _ _ = absurd (grind_qf only there.1)
 see_reads one as_program part (first ∷ rest) it file (zero, is) inside present =
     let same : first ≡ file = same_some is in
-    let taken : (is_in part first.path && is_there as_program first) ≡ true =
-      ap (λ it. is_in part it.path && is_there as_program it) same ∙ both _ _ inside present in
+    let taken : (is_in part first.path && is_visible one.is_tested as_program first) ≡ true =
+      ap (λ it. is_in part it.path && is_visible one.is_tested as_program it) same ∙ both _ _ inside present in
     see_keeps one as_program part rest _
       (subst (λ c. Has (cond c (read (at_path one first.path) (File first.digest) it) it).inputs
           (record { path = at_path one file.path; source = File file.digest })) (sym taken)
@@ -76,7 +76,7 @@ same_file is = cc
 abbrev pub Only : Crate → Bool → List Input → Type 0
 Only one as_program inputs =
     (x : Input) (digest : Text) → Has inputs x → x.source ≡ File digest
-    → (file : CrateFile) × Has one.files file × (is_there as_program file ≡ true) × (x.path ≡ at_path one file.path) × (file.digest ≡ digest)
+    → (file : CrateFile) × Has one.files file × (is_visible one.is_tested as_program file ≡ true) × (x.path ≡ at_path one file.path) × (file.digest ≡ digest)
 
 mod _ (one : Crate) (as_program : Bool) where
   -- What another step wrote is none of them.
@@ -130,7 +130,7 @@ mod _ (one : Crate) (as_program : Bool) where
   name_only _ _ [] _ only = only
   name_only part before (first ∷ rest) it only =
       name_only part before rest _
-        (maybe (is_in part first.path && is_there as_program first && is_antt first.path) _ it only only)
+        (maybe (is_in part first.path && is_visible one.is_tested as_program first && is_antt first.path) _ it only only)
 
   name_specs_only : (before : Text) (it : Draft) → Only one as_program it.inputs → Only one as_program (name_specs one as_program before it).inputs
   name_specs_only before it only =
@@ -142,9 +142,9 @@ mod _ (one : Crate) (as_program : Bool) where
   see_only _ [] _ _ only = only
   see_only part (first ∷ rest) it own only =
       see_only part rest _ (λ file there. own file (suc there.0, there.1))
-        (go (is_in part first.path) (is_there as_program first) refl)
+        (go (is_in part first.path) (is_visible one.is_tested as_program first) refl)
     where
-      go : (inside present : Bool) → is_there as_program first ≡ present
+      go : (inside present : Bool) → is_visible one.is_tested as_program first ≡ present
           → Only one as_program (cond (inside && present) (read (at_path one first.path) (File first.digest) it) it).inputs
       go true true is = λ x digest there from. elim (at_pushed it.inputs _ there.0 there.1) [
           | inl before ↦ only x digest (there.0, before) from

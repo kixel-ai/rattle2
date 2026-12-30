@@ -500,7 +500,11 @@ impl<'a> Glue<'a> {
     /// The functions of the tuples and arrays, each of which may need another.
     fn write_tuples(&mut self) -> Result<()> {
         let mut n = 0;
-        while let Some(ty) = self.tuples.borrow().get(n).cloned() {
+        loop {
+            // In the head of a `while let`, the borrow would last for the whole body, which notes the tuples in this one.
+            let Some(ty) = self.tuples.borrow().get(n).cloned() else {
+                break;
+            };
             let own = self.writer.own(&ty)?;
             let (parts, open, close): (Vec<&Type>, _, _) = match &ty {
                 Type::Tuple(all) => (all.iter().collect(), "(", ",)"),

@@ -688,7 +688,8 @@ impl<'a> Collector<'a> {
         Traits {
             clone: made.is_some_and(|it| it.is_copy || clone(it)),
             eq: made.is_some_and(|it| it.is_eq),
-            hash: made.is_some_and(|it| it.is_hash),
+            // Glue calls the crate's own `Hash`, so it needs one, where a translation can write it for any `Eq`.
+            hash: made.is_some_and(|it| it.is_hash && implements(it, "Hash")),
         }
     }
 

@@ -3,6 +3,7 @@
 import atexit
 import contextlib
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -37,9 +38,14 @@ else:
             raise AssertionError("accepted a stalled grandchild")
         output.seek(0)
         report = output.read()
-    assert "in hang" in report and report.count("exit -9") >= 2, report
-    assert report.count("/wchan") >= 3 and "/status" in report and "/fd/" in report, report
-    assert "gdb unavailable" in report or report.count("gdb pid") >= 2, report
+    assert "in hang" in report and "exit -9" in report, report
+    assert report.count("/wchan") == 3 and "/status" in report and "/fd/" in report, report
+    # The native stack of the grandchild, which is first, and an attempt at each of the others.
+    if shutil.which("gdb"):
+        assert report.count("gdb pid") == 3 and " in pause ()" in report, report
+    else:
+        assert "gdb unavailable" in report, report
+    # A dying parent may reap its own child first, so what counts is that none is left, not how many exits were seen.
     try:
         raise AssertionError(os.waitpid(-1, os.WNOHANG))
     except ChildProcessError:

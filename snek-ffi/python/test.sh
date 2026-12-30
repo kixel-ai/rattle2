@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test.sh [CRATE | TEST | tasks]...
+# test.sh [CRATE | TEST | tasks | watchdog]...
 #
 # Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
 # position and by name, and compares the answers, on the newest CPython. test.py then has the threads, borrows and drops that no
@@ -78,6 +78,8 @@ if [ $# != 0 ]; then
 			replay newest "$it" python
 		elif [ "$it" = tasks ]; then
 			python newest snek-ffi/python/tasks.py
+		elif [ "$it" = watchdog ]; then
+			python newest snek-ffi/python/watchdog_test.py
 		elif [ "$it" = stays ]; then
 			MALLOC=pymalloc python newest snek-ffi/python/test.py stays
 		else
@@ -126,5 +128,10 @@ for mode in python python_names; do
 done
 typed &
 jobs+=($!)
+# What takes the native stacks of a test that hangs, on one that does.
+if [ "$(uname)" = Linux ]; then
+	python newest snek-ffi/python/watchdog_test.py &
+	jobs+=($!)
+fi
 for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 exit "$failed"

@@ -297,8 +297,6 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
     crate::detect::relative(root, path)
 }
 
-/// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
-///
 /// The files of a folder, by their paths.
 type Files = BTreeMap<PathBuf, Vec<u8>>;
 
@@ -360,6 +358,7 @@ fn restore(folder: &Path, before: Option<&Files>) -> Result<()> {
     Ok(())
 }
 
+/// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;

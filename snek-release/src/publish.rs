@@ -5,7 +5,7 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -394,42 +394,30 @@ fn verified_archive(
         krate.name
     );
     let made = scratch.path().join("made");
-    let wanted = archive::unpack(
-        &repackage(workspace, krate, scratch.path())?,
-        &prefix,
-        &made,
-    )?;
-    let mut differ: Vec<&str> = files
-        .symmetric_difference(&wanted)
-        .map(String::as_str)
-        .collect();
+    let packed = repackage(workspace, krate, scratch.path())?;
+    let wanted = archive::unpack(&packed, &prefix, &made)?;
+    let mut differ: BTreeSet<String> = files.symmetric_difference(&wanted).cloned().collect();
     for file in files.intersection(&wanted) {
-        let (is, was) = (given.join(file), made.join(file));
         // It also says whether the tree had changes, and those show in the files.
-        let same = file == detect::VCS_INFO || std::fs::read(&is)? == std::fs::read(&was)?;
-        if !same || is_executable(&is)? != is_executable(&was)? {
-            differ.push(file);
+        if file != detect::VCS_INFO
+            && std::fs::read(given.join(file))? != std::fs::read(made.join(file))?
+        {
+            differ.insert(file.clone());
         }
+    }
+    let (is, was) = (archive::modes(&bytes)?, archive::modes(&packed)?);
+    let paths = is.keys().chain(was.keys());
+    for path in paths.filter(|it| is.get(*it) != was.get(*it)) {
+        let inner = path.strip_prefix(&format!("{prefix}/")).unwrap_or(path);
+        differ.insert(inner.to_owned());
     }
     ensure!(
         differ.is_empty(),
         "{} isn't what {commit} packages: {} differ",
         path.display(),
-        differ.join(", ")
+        differ.into_iter().collect::<Vec<_>>().join(", ")
     );
     Ok(bytes)
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> Result<bool> {
-    use std::os::unix::fs::PermissionsExt;
-    Ok(std::fs::metadata(path)?.permissions().mode() & 0o111 != 0)
-}
-
-/// Windows doesn't say.
-#[cfg(not(unix))]
-fn is_executable(_: &Path) -> Result<bool> {
-    Ok(false)
 }
 
 struct Step {

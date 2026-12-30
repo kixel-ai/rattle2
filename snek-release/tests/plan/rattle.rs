@@ -554,13 +554,15 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
             .contains(".cargo_vcs_info.json")
     );
 
-    let executable = rewrite(&archive, |path, _, header| {
-        if path.ends_with("src/lib.rs") {
-            header.set_mode(0o755);
-        }
-    });
-    let error = publish(&executable).unwrap_err();
-    assert!(error.contains("src/lib.rs differ"), "{error}");
+    for mode in [0o755, 0] {
+        let other = rewrite(&archive, |path, _, header| {
+            if path.ends_with("src/lib.rs") {
+                header.set_mode(mode);
+            }
+        });
+        let error = publish(&other).unwrap_err();
+        assert!(error.contains("src/lib.rs differ"), "{error}");
+    }
 
     // The same files of another commit.
     let of = fixture.git(&["rev-parse", "HEAD"]);

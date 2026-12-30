@@ -517,12 +517,18 @@ fn verify_artifact(
             commit
         );
         ensure!(
-            attestation.glue.is_none()
-                && !attestation.mir.is_empty()
-                && attestation.mir == *expected_mir,
+            attestation.glue.is_none() && !attestation.mir.is_empty(),
             "{} has an invalid snek-ffi.json MIR attestation",
             path.display()
         );
+        let names: BTreeSet<_> = expected_mir.keys().chain(attestation.mir.keys()).collect();
+        for name in names {
+            ensure!(
+                attestation.mir.get(name) == expected_mir.get(name),
+                "{} attests {name} from the wrong MIR",
+                path.display()
+            );
+        }
         if let Some(attestation_targets) = &attestation.targets {
             targets.extend(attestation_targets.iter().cloned());
         }

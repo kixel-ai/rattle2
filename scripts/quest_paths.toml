@@ -94,7 +94,7 @@ files = [
   "rattle/slab/**",
   "rattle/slab_store/**",
   "rattle/spike/**",
-  "rattle/wire_simd/mir/**",
+  "rattle/wire_simd/**",
 ]
 
 [plans-standing]
@@ -222,7 +222,7 @@ glue = ["c", "kt", "node", "py"]
 [ffi-release-consume]
 files = [
   "ffi/release/**",
-  "mir2llvm/tests/*.mjs",
+  "mir2llvm/tests/**",
   "nix/pythons.nix",
   "snek-ffi/**",
   "stand-ins/**",

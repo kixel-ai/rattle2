@@ -2,7 +2,6 @@ use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
 use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::time::{Duration, Instant};

@@ -554,8 +554,6 @@ struct Host {
     seen: Seen,
     sandbox: Sandbox,
     library: Library,
-    /// When this reads all of that library.
-    check: Check,
     /// What decides instead of this, if it is there.
     runner: Option<Program>,
     toolchain: Toolchain,
@@ -666,7 +664,7 @@ impl Host {
         let library = Library::new(pins);
         let pins = &library.pins;
         match (check, &runner) {
-            // It reads all of it itself, before it does anything.
+            // It reads all of it itself, before it does anything. Of a hosted plan, `drive` does before the first step.
             (Check::First, Some(_)) => {}
             (Check::First, None) => library.confirm()?,
             // Each file with the same stamp counts as read. Before a step that others may reuse, the runner or `drive` reads the bytes.
@@ -697,7 +695,6 @@ impl Host {
             seen,
             sandbox,
             library,
-            check,
             runner,
             toolchain,
             budget,
@@ -1106,10 +1103,6 @@ impl Host {
     ) -> Result<drive::Printed> {
         let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
         let is_isolated = self.is_isolated(session.plan());
-        if is_isolated && self.check == Check::First {
-            // `Host::with` leaves this to the runner, which this doesn't ask.
-            self.library.confirm()?;
-        }
         drive::run(
             session,
             is_isolated,

@@ -14,7 +14,8 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 
 ```bash
 nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
-just fix                        # format all files checked by `just ci`
+just fix                        # write the file lists of quest.toml and format all files checked by `just ci`
+just quest-paths                # derive the `paths` and `inputs` of quest.toml from what each task runs, also after a merge with conflicts in them
 just fmt-check                  # check formatting without modifying files
 just docs                       # regenerate docs/catalog.md and root README index, check all links
 just site                       # serve the website in site/public, which has no build step

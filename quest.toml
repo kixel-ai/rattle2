@@ -257,6 +257,7 @@ if rattle/snek.sh toolchain --can-prove; then
     rattle/snek.sh status --runner "$PWD/.tmp/proofs/snek_runner-unproved" --json $own | diff .tmp/rust.json -
     # The runner also has to refuse the plans of a planner that lies.
     SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved" SNEK_WORKER="$SNEK_BIN" cargo test -q --target-dir .tmp/targets/setup -p snek --bin snek runner:: -- --ignored
+    rattle/test_library.sh
     # One that fails must fail this too, or the Rust was compared with itself.
     if rattle/snek.sh status --runner "$(type -P false)" snek_plan > .tmp/failed.txt 2>&1; then exit 1; fi
   fi
@@ -1022,6 +1023,7 @@ paths = [
   "rattle/**/snek.toml",
   "rattle/*/mir/**",
   "rattle/*/src/**",
+  "rattle/*/imports.axioms",
   "rattle/corpus/join/**",
   "rattle/*_kt/**",
   "rattle/*_c/**",
@@ -1927,6 +1929,7 @@ paths = [
   "rattle/paths/src/**",
   "rattle/moq_wire/api.json",
   "rattle/corpus/join/**",
+  "rattle/courier*/**",
   "rattle/cpython/**",
   "rattle/cpython_glue/**",
   "rattle/cpython_raw/**",
@@ -1973,6 +1976,7 @@ export SNEK_FFI_TEST=ffi-release-consume
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/checked"
 export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
 ffi/release/consume.sh
+snek-ffi/drivers/test.sh
 '''
 
 # moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript and Python.

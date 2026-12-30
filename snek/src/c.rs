@@ -163,6 +163,7 @@ fn build(
         root: &repo.root,
         modules: Vec::new(),
         sources: Vec::new(),
+        drivers: BTreeSet::new(),
         exports: BTreeSet::new(),
         host: BTreeSet::new(),
         may_take: BTreeSet::new(),
@@ -173,7 +174,13 @@ fn build(
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
         let folder = repo.folder(folder);
-        let binding = mir2llvm::Binding::from(c);
+        if c.exports.is_empty() {
+            bail!(
+                "{program} is a driver facade. Build its generated glue with `snek c {program}_c`"
+            );
+        }
+        library.drivers.extend(c.drivers.iter().map(PathBuf::from));
+        let mut binding = mir2llvm::Binding::from(c);
         let module = library::module(&folder, &binding, &options);
         let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if task.simd_report {
@@ -183,6 +190,13 @@ fn build(
                 target.name()
             );
             module.scalarized.iter().for_each(|it| println!("  {it}"));
+        }
+        // Translation checked every import, including the driver's. Only the
+        // host imports and runtime adapters belong in the extension tables.
+        if !c.drivers.is_empty() && (task.python.is_some() || task.node) {
+            binding
+                .imports
+                .retain(|_, symbol| symbol.starts_with("mir2llvm_") || c.host.contains(symbol));
         }
         if let Some(abi) = task.python {
             let tables = c.python.as_ref();

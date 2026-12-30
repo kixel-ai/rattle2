@@ -147,6 +147,8 @@ pub enum Error {
     BadFfi(String, String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
+    /// A driver must name its imports and a facade needs drivers.
+    BadDriver(String),
     /// A translation has no exports, targets or explanation for missing coverage.
     Coverage(String, &'static str),
     /// A web test crate needs exports of its own and no other target.
@@ -197,6 +199,10 @@ impl fmt::Display for Error {
                     "`{it}` has a stand-in for `{name}`, which it doesn't use"
                 )
             }
+            Error::BadDriver(it) => write!(
+                f,
+                "`{it}` needs [c] drivers and imports for [ffi] exports, or [c] exports for generated glue"
+            ),
             Error::BadPath(it, path) => {
                 write!(
                     f,
@@ -522,8 +528,16 @@ impl Manifest {
                         return Err(Error::OtherThanC(folder.clone(), other));
                     }
                 }
-                let mut sources = c.sources.iter();
+                let mut sources = c.sources.iter().chain(&c.drivers);
                 sources.try_for_each(|it| check_path(folder, it))?;
+            }
+            let facade = entry.ffi.as_ref().is_some_and(|it| !it.exports.is_empty());
+            let drivers = entry.c.as_ref().filter(|it| !it.drivers.is_empty());
+            if (facade && drivers.is_none())
+                || drivers
+                    .is_some_and(|it| it.imports.is_empty() || facade != it.exports.is_empty())
+            {
+                return Err(Error::BadDriver(folder.clone()));
             }
             if let Some(js) = &entry.js
                 && (js.exports.is_empty()
@@ -567,7 +581,7 @@ impl Manifest {
                     ));
                 }
             }
-            if entry.c.as_ref().is_some_and(|c| c.exports.is_empty()) {
+            if !facade && entry.c.as_ref().is_some_and(|c| c.exports.is_empty()) {
                 return Err(Error::Coverage(
                     folder.clone(),
                     "needs nonempty [c] exports",
@@ -848,7 +862,10 @@ impl Manifest {
         if let Some(it) = self.c(folder) {
             return Some(Wanted {
                 shown: it.shown.clone(),
-                exports: it.exports.keys().cloned().collect(),
+                exports: match self.facade(folder) {
+                    Some(exports) => exports.to_vec(),
+                    None => it.exports.keys().cloned().collect(),
+                },
                 interpreted: it.interpreted.clone(),
                 calls: it.calls.clone(),
             });
@@ -900,6 +917,12 @@ impl Manifest {
     /// The library that C calls of this folder's crate, if there is one.
     pub fn c(&self, folder: &str) -> Option<&C> {
         self.crates.get(folder)?.c.as_ref()
+    }
+
+    /// What a driver facade exports to its generated glue, if this folder's crate is one.
+    pub fn facade(&self, folder: &str) -> Option<&[String]> {
+        let ffi = self.crates.get(folder)?.ffi.as_ref()?;
+        (!ffi.exports.is_empty()).then_some(&ffi.exports)
     }
 
     /// The exports of a program kept only for web tests.

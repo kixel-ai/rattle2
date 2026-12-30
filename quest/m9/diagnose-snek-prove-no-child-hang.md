@@ -46,7 +46,7 @@ Implementation steps:
 
 ## Related
 
-- [Fast stdlib verify on check and warm prove](/quest/m9/fast-stdlib-verify-on-check-and-warm-prove.md) - open PR `#763` edits `snek/src/drive.rs` and `snek/src/runner.rs`
+- [#763](https://github.com/kixel-ai/snek/pull/763) - whole-library checks only before a reusable step, also in `snek/src/drive.rs` and `snek/src/runner.rs`
 
 ## Hosts
 

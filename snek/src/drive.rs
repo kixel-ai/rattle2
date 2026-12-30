@@ -10,6 +10,7 @@ use crate::repo::{Repo, place};
 use crate::sandbox::Done;
 use crate::sandbox::Sandbox;
 use crate::store::{Store, Trust, copy};
+use crate::toolchain::Library;
 #[cfg(feature = "llvm")]
 use anyhow::{Context, ensure};
 use anyhow::{Result, bail};
@@ -84,17 +85,19 @@ struct ExecutionContext<'a> {
     heavy: Result<HeavySlots, String>,
 }
 
-/// Runs all that the session wants. Each step's progress goes to stderr. An isolated run takes the native runner's receipts, and
-/// keeps its own where that runner finds none.
+/// Runs all that the session wants. Each step's progress goes to stderr. If the library isn't the pinned one, nothing starts that
+/// others may reuse, and this ends. An isolated run takes the native runner's receipts, and keeps its own where that runner finds none.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     session: &mut Session<'_>,
     is_isolated: bool,
     repo: &Repo,
     store: &Store,
     sandbox: &Sandbox,
+    library: &Library,
     folders: &BTreeMap<String, String>,
     #[cfg(feature = "llvm")] hosted: Option<&Builder>,
-) -> Printed {
+) -> Result<Printed> {
     let mut printed = Printed::default();
     let plan = session.plan();
     let (sender, events) = mpsc::channel();
@@ -116,7 +119,7 @@ pub fn run(
         is_isolated,
         heavy: HeavySlots::new(store.cache_root(), JOBS).map_err(|it| format!("{it:#}")),
     };
-    thread::scope(|scope| {
+    thread::scope(|scope| -> Result<()> {
         // The threads that look steps up end when this does.
         let asker = asker;
         let lookers = crate::store::lookers();
@@ -144,8 +147,11 @@ pub fn run(
                         continue;
                     }
                     Order::Run(id, resolved) => (id, resolved),
-                    _ => return,
+                    _ => return Ok(()),
                 };
+                if plan.step(id).is_none_or(|it| it.kind.is_reusable()) {
+                    library.confirm()?;
+                }
                 let sender = sender.clone();
                 let context = context.clone();
                 let is_fresh = session.policy() == Policy::Afresh || session.is_forced(id);
@@ -162,9 +168,11 @@ pub fn run(
                 });
             }
             if busy == 0 {
-                return;
+                return Ok(());
             }
-            let Ok(event) = events.recv() else { return };
+            let Ok(event) = events.recv() else {
+                return Ok(());
+            };
             busy = busy.saturating_sub(1);
             match event {
                 Event::Found(id, found) => session.found(id, found),
@@ -177,8 +185,8 @@ pub fn run(
                 }
             }
         }
-    });
-    printed
+    })?;
+    Ok(printed)
 }
 
 fn execute(

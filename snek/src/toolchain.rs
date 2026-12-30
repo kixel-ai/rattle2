@@ -2,7 +2,7 @@
 
 use crate::chains::in_threads;
 use crate::http;
-use crate::repo::{Pins, output};
+use crate::repo::{Pins, looked, output};
 use crate::seen::{Reading, Seen, Stamp};
 use crate::store::{Store, hash};
 use anyhow::{Context, Result, ensure};
@@ -14,7 +14,7 @@ use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 #[cfg(test)]
@@ -135,6 +135,54 @@ fn check(pins: &Pins, folder: &Path) -> Result<()> {
         pins.compiler
     );
     verify_files(pins, folder, None)
+}
+
+/// When a run reads the bytes of the unpacked library, and doesn't go by its files' stamps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Check {
+    /// Never, as it runs nothing.
+    Never,
+    /// Before the first step that others may reuse.
+    BeforeReuse,
+    /// Before anything else, as it publishes, or takes nothing from an earlier run.
+    First,
+}
+
+/// The unpacked library of a run, which reads all of it once at most.
+pub(crate) struct Library {
+    pub(crate) pins: Pins,
+    whole: OnceLock<()>,
+}
+
+impl Library {
+    pub(crate) fn new(pins: Pins) -> Self {
+        Library {
+            pins,
+            whole: OnceLock::new(),
+        }
+    }
+
+    /// Refuses a changed library by the stamps of its files, and reads only those that have another one than they had.
+    pub(crate) fn look(&self, seen: &Seen) -> Result<()> {
+        let pins = &self.pins;
+        verify_files(pins, &pins.stdlib, Some(seen))?;
+        ensure!(
+            looked(&pins.stdlib.join("rattle"), seen)? == pins.compiler,
+            "the compiler in {} isn't the pinned one",
+            pins.stdlib.display()
+        );
+        Ok(())
+    }
+
+    /// Reads every byte, unless this run did. A stamp can't show that a disk lost a bit, and what a step makes of that would stay in
+    /// the cache for a proof.
+    pub(crate) fn confirm(&self) -> Result<()> {
+        if self.whole.get().is_none() {
+            check(&self.pins, &self.pins.stdlib)?;
+            self.whole.get_or_init(|| ());
+        }
+        Ok(())
+    }
 }
 
 /// That this is the unpacked bundle, each file of it. With what this host has seen, one whose stamp is the same counts as read.

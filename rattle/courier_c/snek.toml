@@ -1,0 +1,48 @@
+# Written by `snek ffi`. Do not edit.
+generated = { from = "courier", lang = "c" }
+deps = ["courier", "ffi_free", "ffi_runtime", "history"]
+
+[c]
+drivers = ["rattle/courier/Cargo.toml"]
+opaque = ["courier_raw::Worker"]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+pointers = [
+  "courier_c::types::courier_Bytes",
+  "courier_c::types::courier_Queue",
+]
+borrows = [
+  "courier_c::types::courier_Bytes_mut",
+  "courier_c::types::courier_Bytes_ref",
+  "courier_c::types::courier_Queue_ref",
+]
+
+[c.values]
+
+[c.exports]
+"courier_c::library::courier_abi_81beca71de7cb20e" = "courier_abi_81beca71de7cb20e"
+"courier_c::library::courier_contract" = "courier_contract"
+"courier_c::library::courier_hold_len" = "courier_hold_len"
+"courier_c::library::courier_hold_ptr" = "courier_hold_ptr"
+"courier_c::library::courier_hold_release" = "courier_hold_release"
+"courier_c::library::courier_status_message" = "courier_status_message"
+"courier_c::of_bytes::courier_Bytes_as_mut" = "courier_Bytes_as_mut"
+"courier_c::of_bytes::courier_Bytes_as_ref" = "courier_Bytes_as_ref"
+"courier_c::of_bytes::courier_Bytes_clone" = "courier_Bytes_clone"
+"courier_c::of_bytes::courier_Bytes_eq" = "courier_Bytes_eq"
+"courier_c::of_bytes::courier_Bytes_free" = "courier_Bytes_free"
+"courier_c::of_bytes::courier_Bytes_hash" = "courier_Bytes_hash"
+"courier_c::of_bytes::courier_Bytes_mut_hold" = "courier_Bytes_mut_hold"
+"courier_c::of_bytes::courier_Bytes_ref_hold" = "courier_Bytes_ref_hold"
+"courier_c::of_bytes::courier_Bytes_zeroed" = "courier_Bytes_zeroed"
+"courier_c::of_queue::courier_Queue_as_ref" = "courier_Queue_as_ref"
+"courier_c::of_queue::courier_Queue_free" = "courier_Queue_free"
+"courier_c::of_queue::courier_Queue_new" = "courier_Queue_new"
+"courier_c::of_queue::courier_Queue_send" = "courier_Queue_send"
+"courier_c::of_queue::courier_Queue_take" = "courier_Queue_take"
+"courier_c::of_queue::courier_Queue_view" = "courier_Queue_view"
+
+[c.imports]
+"courier_raw::close" = "courier_driver_close"
+"courier_raw::exchange" = "courier_driver_exchange"
+"courier_raw::open" = "courier_driver_open"

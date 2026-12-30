@@ -173,7 +173,19 @@ fn pack<'a>(root: &'a Path, facts: &'a Facts) -> Pack<'a> {
         mir: ["demo", "demo_c", "demo_py", "demo_node"]
             .map(|name| (name.into(), "mir".into()))
             .into(),
+        axioms: [("demo_c", "raw::open"), ("demo_py", "raw::other")]
+            .map(|(name, path)| (name.into(), vec![path.into()]))
+            .into(),
     }
+}
+
+#[test]
+fn an_attestation_names_the_axioms_of_its_own_language() {
+    let facts = facts();
+    let info = pack(Path::new(""), &facts).metadata(Some(Language::C));
+    assert_eq!(info["axioms"], json!({"demo_c": ["raw::open"]}));
+    let text = "head\n\naxiom raw::open, of the symbol `open`\n    // Why: it is.\n";
+    assert_eq!(super::axiom_paths(text), ["raw::open"]);
 }
 
 fn write(path: &Path, bytes: impl AsRef<[u8]>) -> Tested {
@@ -594,6 +606,7 @@ fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
     assert!(aar.contains_key("classes.jar") && aar.contains_key("jni/arm64-v8a/libdemo_kt.so"));
     let manifest = String::from_utf8_lossy(&aar["AndroidManifest.xml"]);
     assert!(manifest.contains("package=\"org.kixel.rattle.demo\""));
+    assert!(manifest.contains("minSdkVersion=\"24\""));
     assert!(!pom(&unzip(&root.join(&artifacts[1]))?).contains("coroutines"));
     assert!(!fs::read_to_string(&log)?.contains("coroutines"));
     let mut left: Vec<_> = root
@@ -602,6 +615,13 @@ fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
         .collect::<Result<_, _>>()?;
     left.sort();
     assert_eq!(left, ["bindings", &*artifacts[0], &*artifacts[1]]);
+
+    // A driver is linked for a newer system.
+    let mut driven = native.clone();
+    driven.insert("android-arm64/native-libs".into(), b"-llog".to_vec());
+    let aar = unzip(&root.join(&pack.kotlin(&driven)?[0]))?;
+    let manifest = String::from_utf8_lossy(&aar["AndroidManifest.xml"]);
+    assert!(manifest.contains("minSdkVersion=\"26\""));
 
     // Readers have it, and so do async functions. Either is enough.
     let suspends = |readers: bool| {
@@ -687,5 +707,43 @@ fn xcframework_describes_the_slices_it_contains() -> Tested {
         let size = field(20 + 20 * i);
         assert_eq!(&both[at..at + size], target.as_bytes());
     }
+    Ok(())
+}
+
+#[test]
+fn static_sdk_dependencies_are_ordered_names() -> Tested {
+    let mut files = Entries::new();
+    let key = "mac-arm64/native-libs".to_owned();
+    files.insert(
+        key.clone(),
+        b"-lSystem -framework Security -liconv".to_vec(),
+    );
+    let libs = native::dependencies(&files, "mac-arm64")?;
+    assert_eq!(
+        libs.iter().map(|it| it.name).collect::<Vec<_>>(),
+        ["System", "Security", "iconv"]
+    );
+    assert!(libs[1].framework);
+    files.insert("windows-x64/native-libs".into(), b"kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib /defaultlib:msvcrt".to_vec());
+    let windows = native::dependencies(&files, "windows-x64")?;
+    assert_eq!(windows.last().unwrap().name, "msvcrt");
+    assert!(windows.iter().any(|it| it.name == "synchronization"));
+    for invalid in ["-framework", "-L/tmp", "-l../path", "-lSystem;message"] {
+        files.insert(key.clone(), invalid.as_bytes().to_vec());
+        assert!(native::dependencies(&files, "mac-arm64").is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn wheels_require_the_glibc_versions_they_import() -> Tested {
+    let old = "manylinux_2_28_aarch64";
+    assert_eq!(super::python::linux_tag(old, "")?, old);
+    let read = "Name: GLIBC_2.2.5\n    Name: GLIBC_2.34\nName: GLIBC_2.17\n";
+    assert_eq!(
+        super::python::linux_tag(old, read)?,
+        "manylinux_2_34_aarch64"
+    );
+    assert!(super::python::linux_tag(old, "Name: GLIBC_PRIVATE").is_err());
     Ok(())
 }

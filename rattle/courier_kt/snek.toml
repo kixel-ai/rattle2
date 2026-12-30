@@ -1,0 +1,45 @@
+# Written by `snek ffi`. Do not edit.
+generated = { from = "courier", lang = "kotlin" }
+deps = ["courier", "ffi_free", "ffi_runtime", "history", "jni_raw"]
+
+[c]
+drivers = ["rattle/courier/Cargo.toml"]
+opaque = ["courier_raw::Worker"]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
+jni = true
+pointers = [
+  "courier_kt::types::courier_Bytes",
+  "courier_kt::types::courier_Queue",
+]
+borrows = [
+  "courier_kt::types::courier_Bytes_mut",
+  "courier_kt::types::courier_Bytes_ref",
+  "courier_kt::types::courier_Queue_ref",
+]
+
+[c.values]
+
+[c.imports]
+"courier_raw::close" = "courier_driver_close"
+"courier_raw::exchange" = "courier_driver_exchange"
+"courier_raw::open" = "courier_driver_open"
+"jni_raw::address" = "GetDirectBufferAddress"
+
+[c.exports]
+"courier_kt::jni::address" = "Java_org_kixel_rattle_courier_Native_address"
+"courier_kt::jni::contract" = "Java_org_kixel_rattle_courier_Native_contract"
+"courier_kt::jni::courier_Bytes_copy" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1copy"
+"courier_kt::jni::courier_Bytes_copy_mut" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1copy_1mut"
+"courier_kt::jni::courier_Bytes_write" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1write"
+"courier_kt::of_bytes::courier_Bytes_as_mut" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1as_1mut"
+"courier_kt::of_bytes::courier_Bytes_as_ref" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1as_1ref"
+"courier_kt::of_bytes::courier_Bytes_clone" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1clone"
+"courier_kt::of_bytes::courier_Bytes_eq" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1eq"
+"courier_kt::of_bytes::courier_Bytes_free" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1free"
+"courier_kt::of_bytes::courier_Bytes_zeroed" = "Java_org_kixel_rattle_courier_Native_courier_1Bytes_1zeroed"
+"courier_kt::of_queue::courier_Queue_as_ref" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1as_1ref"
+"courier_kt::of_queue::courier_Queue_free" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1free"
+"courier_kt::of_queue::courier_Queue_new" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1new"
+"courier_kt::of_queue::courier_Queue_send" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1send"
+"courier_kt::of_queue::courier_Queue_take" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1take"
+"courier_kt::of_queue::courier_Queue_view" = "Java_org_kixel_rattle_courier_Native_courier_1Queue_1view"

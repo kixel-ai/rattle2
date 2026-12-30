@@ -1,0 +1,15 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom courier_raw::close, of the symbol `courier_driver_close`
+    // Why: the linear Box is returned once. Dropping the only sender ends the receive loop before join.
+    pub safe fn close(worker: Box<Worker>);
+
+axiom courier_raw::exchange, of the symbol `courier_driver_exchange`
+    // Why: one exclusive caller sends a copy and waits for that same owned message. It copies all bytes back before returning and retains neither borrow.
+    pub safe fn exchange(worker: &mut Worker, bytes: &[u8], reply: &mut [u8])
+        requires { length reply.old ≡ length bytes.now }
+        ensures { reply.new ≡ bytes.now };
+
+axiom courier_raw::open, of the symbol `courier_driver_open`
+    // Why: spawn failure returns null. The fresh worker can move between threads. Only exclusive borrows reach it and only close frees it.
+    pub safe fn open() -> Option<Box<Worker>>;

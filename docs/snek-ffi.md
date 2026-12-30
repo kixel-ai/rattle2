@@ -7,10 +7,10 @@
 | C and web wrappers agree with MIR before optimization | **Validated** by [`mir2llvm-tv`](mir2llvm.md#each-function-against-its-mir) for reached bodies and C guard paths. It checks symbolic argument and result bytes, ABI attributes and import symbols for the covered C bindings, and wasm32 wrapper layouts and exports. Clang agreement, runtimes and language engines remain **tested** only |
 | The binding test programs [`waits`](../rattle/waits) and [`lent`](../rattle/lent) never panic except for [`Tally::add` and `sum_after`](../rattle/lent/src/cases.rt) in `lent`, which call a callback that may panic | **Proven** by Rattle, about the MIR |
 | [`kept`](../rattle/kept), the binding test program for a value that borrows another, never panics | **Proven** by Rattle, about the MIR |
-| The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
-| The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms) |
+| The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
+| The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms), [kept_c](../rattle/kept_c/imports.axioms) |
 | The Python entry points in [`boundary_py`](../rattle/boundary_py), [`moq_wire_py`](../rattle/moq_wire_py), [`snek_moq_py`](../rattle/snek_moq_py), [`slab_py`](../rattle/slab_py), [`waits_py`](../rattle/waits_py) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_py](../rattle/boundary_py/imports.axioms), [moq_wire_py](../rattle/moq_wire_py/imports.axioms), [snek_moq_py](../rattle/snek_moq_py/imports.axioms), [slab_py](../rattle/slab_py/imports.axioms), [waits_py](../rattle/waits_py/imports.axioms) |
-| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
+| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last two, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
 | The hand-written CPython extension [`cpython_cases`](../rattle/cpython_cases) meets its Rattle contracts | **Proven** by Rattle, about the MIR assuming the foreign contracts of [cpython_cases](../rattle/cpython_cases/imports.axioms) |
 | The Rattle functions behind JNI in [`slab_kt`](../rattle/slab_kt), [`moq_auth_kt`](../rattle/moq_auth_kt), [`moq_wire_kt`](../rattle/moq_wire_kt), [`moq_track_kt`](../rattle/moq_track_kt), [`gates_kt`](../rattle/gates_kt) and [`snek_moq_kt`](../rattle/snek_moq_kt) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle about the MIR, assuming the `jni_raw::address` contract in [slab_kt](../rattle/slab_kt/imports.axioms), [moq_auth_kt](../rattle/moq_auth_kt/imports.axioms), [moq_wire_kt](../rattle/moq_wire_kt/imports.axioms), [moq_track_kt](../rattle/moq_track_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms), [snek_moq_kt](../rattle/snek_moq_kt/imports.axioms) |
 <!-- /proven -->
@@ -150,7 +150,7 @@ Three crates never crossed, as each exports one of those shapes: `fir`, `kodecs_
 
 The binding surface leaves out futures, callback traits and constants because no proven crate exports any.
 
-**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
+**A call can also run elsewhere, and be cancelled**, in C, C++, [Python](#asynchronous-calls-in-python), [Go](#calls-with-a-context) and [Swift](../snek-ffi/swift/README.md#asynchronous-calls), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
 
 ```c
 static void routed(void *user_data, bool cancelled, lent_Vec_Mark *error, lent_Vec_Mark *value); // owns both, and at most one is there
@@ -166,7 +166,7 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 - **A call that takes a handle returns a status**, as any checked call does, and gives the task through its last parameter. C++ returns the task, or throws. If a handle or a null output is refused, nothing started: the callback never runs, no task is written, and `user_data` stays the caller's. A call that takes no handle returns the task itself.
 - **`_shutdown` ends admission for good**, so a later call runs its callback before it returns, as cancelled. It waits until each dispatch and callback returned, so call it before the host's runtime goes away, and never from a callback. `_started` reads one atomic and no lock, so a child may call it after `fork`.
 - **Every language refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
-- **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C and C++ around the library.
+- **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C, C++ and Go around the library.
 
 **A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](../rattle/moq_wire/api.json), [`slab`](../rattle/slab/api.json) and [`ffi`'s library](../ffi/api.json). Each later run compares what the languages that it is for get with that:
 
@@ -362,6 +362,24 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 - **`Bytes_View` borrows Go's own memory**, and only a call that gets it looks there. [Each call checks](#language-bindings) that no `&mut` overlaps another view. Go can't check that no other goroutine writes there meanwhile.
 - **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` if the crate derives that, and can't be the key of a `map`.
 - **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
+
+### Calls with a context
+
+Each of a crate's [`async-functions`](#language-bindings) also has a form with `Context` at the end of its name, which runs on another goroutine:
+
+```go
+got, err := lent.RoutedContext(ctx, marks, true) // the Result of Routed, or ctx.Err()
+lent.Close() // ends all such calls for good, and waits until the library is done with them
+```
+
+- **The context wins.** Once it is done, the call returns `context.Canceled` or `context.DeadlineExceeded` at once. If a result or an error of the crate came first, that is freed. The library skips work that hasn't begun, and finishes what has.
+- **After `Close`, or if that comes while it waits, a call returns `ErrClosed`** and never panics. Other calls, and the values that the library gave, still work. A `Free` that races with a call returns `ErrFreed` from that, as anywhere.
+- **What the call took is gone** if it returns `ErrClosed` or the context's error once it began. It isn't if either came before. `Free` is right in both cases.
+- **The package installs the library's dispatcher** at the first such call, so nothing else in the process may. At most `GOMAXPROCS` calls run at once, as none ever waits.
+
+[The tests](../snek-ffi/go/tasks/tasks_test.go) race calls with their cancellation, `Free` and `Close`, under AddressSanitizer with its leak check, and under Go's race detector by [`async.sh`](../snek-ffi/async.sh). Like all of the Go, this is only **tested**. What is proven is [the task's state machine](../rattle/ffi_runtime/README.md#tasks) below it.
+
+### What is tested
 
 **None of the Go is proven**, only [the C functions that it calls](#language-bindings). [The tests](../snek-ffi/go) are part of [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
 

@@ -12,10 +12,20 @@ exports = [
   "kept::cases::impl-Reader-a::next",
   "kept::cases::impl-Reader-a::over",
   "kept::cases::impl-Reader-a::rest",
+  "kept::cases::doubled",
+  "kept::cases::either",
+  "kept::cases::ended",
   "kept::cases::label",
+  "kept::cases::routed",
   "kept::cases::sum",
 ]
 
 [ffi]
+async-functions = [
+  "kept::cases::doubled",
+  "kept::cases::either",
+  "kept::cases::ended",
+  "kept::cases::routed",
+]
 # A `Reader` has a private field, so the glue makes one again with its `from_parts` and `into_parts`, which are of a slice of these.
 parts = { "kept::cases::Reader" = "u8" }

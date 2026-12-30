@@ -1,0 +1,174 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::types::*;
+use ffi_runtime::call;
+use ffi_runtime::cross::Borrow;
+use napi_values::number::*;
+use napi_values::raw::{self, Env, Js, Raised};
+use ffi_runtime::task;
+use napi_values::error::unexpected;
+use napi_values::parts::put;
+use std::boxed::Box;
+use kept_node_raw::{Answer, Value, Work};
+
+/// `doubled_async`, whose answer `then` gets.
+pub fn t0_doubled<'s>(env: &mut Env<'s>, o0: &'s Js, then: &'s Js) -> Result<&'s Js, Raised> {
+    if raw::kind(env, then) != raw::FUNCTION {
+        return Err(unexpected(env, "doubled_async() argument 'then'", "a function", then));
+    }
+    let a0 = take_u32(env, o0, "doubled_async() argument 'number'")?;
+    let Some((task, dispatch, completion)) = task::start() else {
+        return Err(raw::throw(env, raw::TYPE_ERROR, b"doubled_async() needs a runtime that isn't shut down"));
+    };
+    let queued = queue(env, then, Box::new(Work::Call0(completion, a0)));
+    dispatch.returned();
+    queued?;
+    made(env, Value::task(task))
+}
+
+/// `either_async`, whose answer `then` gets.
+pub fn t1_either<'s>(env: &mut Env<'s>, o0: &'s Js, o1: &'s Js, o2: &'s Js, then: &'s Js) -> Result<&'s Js, Raised> {
+    if raw::kind(env, then) != raw::FUNCTION {
+        return Err(unexpected(env, "either_async() argument 'then'", "a function", then));
+    }
+    let a2 = take_bool(env, o2, "either_async() argument 'first'")?;
+    let a0 = taken_kept_cases_Page(env, o0, "either_async() argument 'one'")?;
+    let a1 = match taken_kept_cases_Page(env, o1, "either_async() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let Some((task, dispatch, completion)) = task::start() else {
+        a1.undo();
+        a0.undo();
+        return Err(raw::throw(env, raw::TYPE_ERROR, b"either_async() needs a runtime that isn't shut down"));
+    };
+    let a0 = a0.into_value();
+    let a1 = a1.into_value();
+    let queued = queue(env, then, Box::new(Work::Call1(completion, a0, a1, a2)));
+    dispatch.returned();
+    queued?;
+    made(env, Value::task(task))
+}
+
+/// `ended_async`, whose answer `then` gets.
+pub fn t2_ended<'s>(env: &mut Env<'s>, o0: &'s Js, then: &'s Js) -> Result<&'s Js, Raised> {
+    if raw::kind(env, then) != raw::FUNCTION {
+        return Err(unexpected(env, "ended_async() argument 'then'", "a function", then));
+    }
+    let a0 = taken_kept_cases_Page(env, o0, "ended_async() argument 'page'")?;
+    let Some((task, dispatch, completion)) = task::start() else {
+        a0.undo();
+        return Err(raw::throw(env, raw::TYPE_ERROR, b"ended_async() needs a runtime that isn't shut down"));
+    };
+    let a0 = a0.into_value();
+    let queued = queue(env, then, Box::new(Work::Call2(completion, a0)));
+    dispatch.returned();
+    queued?;
+    made(env, Value::task(task))
+}
+
+/// `routed_async`, whose answer `then` gets.
+pub fn t3_routed<'s>(env: &mut Env<'s>, o0: &'s Js, o1: &'s Js, then: &'s Js) -> Result<&'s Js, Raised> {
+    if raw::kind(env, then) != raw::FUNCTION {
+        return Err(unexpected(env, "routed_async() argument 'then'", "a function", then));
+    }
+    let a1 = take_bool(env, o1, "routed_async() argument 'success'")?;
+    let a0 = taken_kept_cases_Page(env, o0, "routed_async() argument 'page'")?;
+    let Some((task, dispatch, completion)) = task::start() else {
+        a0.undo();
+        return Err(raw::throw(env, raw::TYPE_ERROR, b"routed_async() needs a runtime that isn't shut down"));
+    };
+    let a0 = a0.into_value();
+    let queued = queue(env, then, Box::new(Work::Call3(completion, a0, a1)));
+    dispatch.returned();
+    queued?;
+    made(env, Value::task(task))
+}
+
+/// Asks a task to give nothing. One that is done stays so.
+pub fn cancel<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {
+    match value(env, js) {
+        Some(Value::task(it)) => it.cancel(),
+        _ => return Err(unexpected(env, "the task", "a task", js)),
+    }
+    give_unit(env, ())
+}
+
+/// Has the work run on another thread, and `then` get its answer. If that fails, the work ends without its call.
+fn queue<'s>(env: &Env<'s>, then: &'s Js, work: Box<Work>) -> Result<(), Raised> {
+    kept_node_raw::queue(env, then, work).finish()
+}
+
+/// Ends the work, on whichever thread this is.
+pub fn run(work: Box<Work>) -> Box<Answer> {
+    let mut answer = Answer::Cancelled;
+    let given = &mut answer;
+    match *work {
+        Work::Call0(completion, a0) => {
+            let value = if completion.cancelled() { None } else { Some(kept::doubled(a0)) };
+            completion.finish(value, move |_cancelled, value| {
+                if let Some(it) = value {
+                    *given = Answer::Call0(it);
+                }
+            });
+        }
+        Work::Call1(completion, a0, a1, a2) => {
+            let value = if completion.cancelled() { None } else { Some(kept::either(a0, a1, a2)) };
+            completion.finish(value, move |_cancelled, value| {
+                if let Some(it) = value {
+                    *given = Answer::Call1(it);
+                }
+            });
+        }
+        Work::Call2(completion, a0) => {
+            let value = if completion.cancelled() { None } else { Some(kept::ended(a0)) };
+            completion.finish(value, move |_cancelled, value| {
+                if let Some(it) = value {
+                    *given = Answer::Call2(it);
+                }
+            });
+        }
+        Work::Call3(completion, a0, a1) => {
+            let value = if completion.cancelled() { None } else { Some(kept::routed(a0, a1)) };
+            completion.finish(value, move |_cancelled, value| {
+                if let Some(it) = value {
+                    *given = Answer::Call3(it);
+                }
+            });
+        }
+    }
+    Box::new(answer)
+}
+
+/// Ends work that nobody has begun and nobody waits for. Its arguments are dropped.
+pub fn skip(work: Box<Work>) {
+    match *work {
+        Work::Call0(completion, _a0) => completion.finish(None::<bool>, move |_cancelled, _value| ()),
+        Work::Call1(completion, _a0, _a1, _a2) => completion.finish(None::<bool>, move |_cancelled, _value| ()),
+        Work::Call2(completion, _a0) => completion.finish(None::<bool>, move |_cancelled, _value| ()),
+        Work::Call3(completion, _a0, _a1) => completion.finish(None::<bool>, move |_cancelled, _value| ()),
+    }
+}
+
+/// `null` of a cancelled call, and otherwise an array of what it gave.
+pub fn deliver<'s>(env: &mut Env<'s>, answer: Box<Answer>) -> Result<&'s Js, Raised> {
+    let it = match *answer {
+        Answer::Cancelled => return raw::null(env),
+        Answer::Call0(it) => give_u32(env, it)?,
+        Answer::Call1(it) => give_kept_cases_Page(env, it)?,
+        Answer::Call2(it) => give_unit(env, it)?,
+        Answer::Call3(it) => give_Result_kept_cases_Page_u64(env, it)?,
+    };
+    let array = raw::array(env, 1)?;
+    put(env, array, 0, it)?;
+    Ok(array)
+}
+
+/// JavaScript is gone, and gets no answer any more.
+pub fn lose(answer: Box<Answer>) {
+    drop(answer);
+}
+

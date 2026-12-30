@@ -1224,6 +1224,18 @@ impl Host {
                 }
             )
         {
+            // The proofs can take long, so what the build would refuse anyway ends this first.
+            for folder in hosted.iter().filter_map(|it| it.folders.last()) {
+                ensure!(
+                    self.repo.root.join(folder).join("src/main.rt").is_file(),
+                    "{} is not a program",
+                    folder
+                        .strip_prefix(&self.repo.root)
+                        .unwrap_or(folder)
+                        .display()
+                );
+            }
+            hosted_codegen_config(true)?;
             let keys = Mutex::default();
             let proof = Mode::Prove { executable: None };
             let group = Group::ProofOfHosted(&keys);
@@ -1424,10 +1436,6 @@ impl Host {
                     .resolved(id)
                     .context("a passing step has inputs")?
                     .key;
-                let key = match self.is_isolated(&plan) {
-                    true => self.store.receipt(key),
-                    false => key,
-                };
                 outcome.dependencies.steps.insert(key);
                 outcome.dependencies.objects.extend(outputs.values());
             }

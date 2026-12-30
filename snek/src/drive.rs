@@ -131,7 +131,11 @@ pub fn run(
                     // Nobody listens only if the main thread panicked.
                     let mut found = store.look(key, trust);
                     if is_isolated && !matches!(found, Found::Whole(_)) {
-                        found = store.look(Store::isolated(key), trust);
+                        let own = store.look(Store::isolated(key), trust);
+                        // Without one of its own, a damaged receipt still says why the step runs again.
+                        if own != Found::Nothing {
+                            found = own;
+                        }
                     }
                     let _ = sender.send(Event::Found(id, found));
                 }

@@ -147,7 +147,6 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// Adds what came of a second run after this one.
     /// That of a run of nothing.
     pub fn new() -> Self {
         Outcome {
@@ -168,6 +167,7 @@ impl Outcome {
         }
     }
 
+    /// Adds what came of a second run after this one.
     pub fn extend(&mut self, then: Outcome) {
         self.ok &= then.ok;
         self.is_narrow |= then.is_narrow;

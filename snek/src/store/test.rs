@@ -46,14 +46,12 @@ fn an_isolated_receipt_is_no_receipt_of_the_step() {
     let store = open(root.path());
     let outputs: Outputs = [("proofs/a".to_owned(), store.add_bytes(b"a").unwrap())].into();
     let key = Digest::of(b"a step");
-    assert_eq!(store.receipt(key), key);
     store
         .keep(Store::isolated(key), "a.theorem", &outputs)
         .unwrap();
     assert_eq!(store.look(key, Trust::Bytes), Found::Nothing);
-    let own = store.receipt(key);
-    assert_ne!(own, key);
-    assert_eq!(store.look(own, Trust::Bytes), Found::Whole(outputs));
+    let own = store.look(Store::isolated(key), Trust::Bytes);
+    assert_eq!(own, Found::Whole(outputs));
 }
 
 #[test]

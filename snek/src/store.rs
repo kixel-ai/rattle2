@@ -455,12 +455,6 @@ impl Store {
         Digest::of_parts([b"not the native runner".as_slice(), key.as_bytes()])
     }
 
-    /// The key of the receipt that such a run found or kept for this step.
-    pub fn receipt(&self, key: Digest) -> Digest {
-        let own = Self::isolated(key);
-        if self.entry(own).exists() { own } else { key }
-    }
-
     /// What a step with this key made, if all of it is still as it was.
     pub fn look(&self, key: Digest, trust: Trust) -> Found {
         let checked = self.find(key).and_then(|entry| {

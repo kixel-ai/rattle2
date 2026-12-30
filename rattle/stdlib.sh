@@ -90,6 +90,7 @@ listings() {
 		rattle/sandbox.sh --build "$work/build" /ours/fetch.sh
 	fi
 	if [ "$native" = 1 ]; then
+		# shellcheck disable=SC2016 # The inner Bash expands it.
 		native_exec "$work/build/rattle" bash -euo pipefail -c '
 			PATH=$1:$PATH cargo build --manifest-path ../antt/Cargo.toml --release --offline --locked --package antt \
 				--target-dir build/cargo \

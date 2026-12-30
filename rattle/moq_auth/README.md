@@ -32,8 +32,8 @@ Every function ends, and none panics or overflows.
 
 **It does the same as moq's own crate**, by [`just parity moq_auth`](../../parity/auth/src): on every text of up to 7 of the characters `a`, `.`, `/`, `\` and `*`, every root, prefix and path of up to 3 of `a`, `b`, `/` and `\`, every scope and token of up to 2 of `a`, `/` and `\`, all pairs of 191 small sets, the tree and corpus of moq's own tests, and 4 million random inputs of each of five kinds. [Some of them](mir/cases.txt) are recorded, where Rattle's interpreter and our Rust give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes [a part](../../docs/testing.md#which-cases-miri-runs), and finds no undefined behavior or leak.
 
-What stays in Rust, and is trusted: signatures and the check of a token's times, serde, which refuses a field that it doesn't know, HTTP, wakers, and reading the clocks. [Read the monotonic clock first](../AUTH_PORTING.md#2-the-boundary), or a pause makes a grant longer.
+What stays in Rust, and is trusted: signatures and the check of a token's times, serde, which refuses a field that it doesn't know, HTTP, wakers, and reading the clocks. Read the monotonic clock before the wall clock, and pass that one pair to the lease: in the other order, a pause between them makes a grant longer. No proof covers that order.
 
 What differs from moq's code: a caller passes in the time and the jitter. The jitter is in thousandths, so a delay may be a nanosecond longer. An expiry past the clock's range is `OutOfRange` and not `None`, though a lease never ends by it either. `Scope::authorize` is new. A whole grant is written by Rust, so moq's error for one that is too long to write isn't here.
 
-As in moq, `authorize` doesn't check the token's root. [A malformed one](../AUTH_PORTING.md#prefix-confinement-and-delegation) is read literally at or beneath it.
+As in moq, `authorize` doesn't check the token's root. A malformed one, such as `demo/*`, is read literally at or beneath it.

@@ -1,6 +1,6 @@
 # Writing native Rattle here
 
-What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals. [PORTING.md](PORTING.md) has the plan for `moq-net`, [KUIC_PORTING.md](KUIC_PORTING.md) for `kuic`, and [AUTH_PORTING.md](AUTH_PORTING.md) for `moq-auth`.
+What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals.
 
 Paths that start with `$R` are in the pinned checkout, `~/.cache/snek/rattle/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
 
@@ -181,6 +181,7 @@ let mut index: HashMap<Tagged<Vec<u8>>, usize> = HashMap::new();
 index.insert(seeds.tag(key), node);
 ```
 
+- **A type that is a key has to come from native `.rt`,** also in a stand-in for a dependency: the dialect of Rust derives a loose `Ord`, which native `BTreeMap` and `BTreeSet` refuse. `Debug` of these two is `#[partial]`, so a derived `Debug` over one leaves a goal open under `#![never_panics]`.
 - A written `Eq`, `Ord` or `Hash` proves its laws. `impl Ord for T as ByX` is a second order for one type, with no newtype.
 - Generic `clone()` says nothing by default. Add `ExactClone`, or for `Copy` types call `extend_from_copies` and `resize_with_copies`. `extend_zeroed` can skip the `memset`.
 - `core::slice::pairs_mut` lends the values and shows that the keys stay. `core::slice::chunk_at_mut` lends `N` items as an array. (`chunk_at_mut` isn't in `std::slice`.)

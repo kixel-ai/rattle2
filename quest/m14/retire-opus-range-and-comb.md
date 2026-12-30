@@ -34,10 +34,6 @@ Implementation steps:
 
 - [Retire opus_range and comb shadow ports after kodecs-opus is fully native Rattle](https://github.com/kixel-ai/snek/issues/607)
 
-## Related
-
-- [Prune historical porting diaries, dropped-backend docs, and stale counts](/quest/m9/prune-historical-porting-docs.md) - sibling dead-doc cleanup
-
 ## Hosts
 
 - linux - proves replacement float fixture if added and runs `just llvm-web` and `just ci`

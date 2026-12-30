@@ -7,7 +7,7 @@
 {"call":"reverse","args":["010203"],"result":null,"after":["030201"]}
 ```
 
-[`calls.rt`](../rattle/record/src/calls.rt) says how each value is written. The tests of the Rust [compile the same script](../generated/boundary/tests/calls.rs) and compare line by line, so a failure names the call. `calls` in a crate's `snek.toml` turns this on, for 16 crates so far, and then `just mir` and `just ci` refuse an export that neither a line nor an `interpreted` script calls. Most have only a call or a few, for which they answer the same: the whole scripts below cover far more inputs.
+[`calls.rt`](../rattle/record/src/calls.rt) says how each value is written. The tests of the Rust [compile the same script](../generated/boundary/tests/calls.rs) and compare line by line, so a failure names the call. `calls` under `[rs]`, `[c]` or `[js]` in a crate's `snek.toml` turns this on, and then `just mir` and `just ci` refuse an export that neither a line nor an `interpreted` script calls. Most have only a call or a few, for which they answer the same: the whole scripts below cover far more inputs.
 
 | | `sum`, `tally` | `boundary`, with and without owned types | Wire codecs | Rattle's first programs |
 |---|---|---|---|---|

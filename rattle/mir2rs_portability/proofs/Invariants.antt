@@ -1,0 +1,11 @@
+-- Why the loop over the input ends: each step takes a byte.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.mir2rs_portability.crate.given as given
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+
+abbrev pub lent-lent_cases {𝓁} : given.lent-lent_cases-given {𝓁, _}
+lent-lent_cases = record { loop-rest = λ now. ⊤; loop-rest-measure = λ now. length now.rest; }

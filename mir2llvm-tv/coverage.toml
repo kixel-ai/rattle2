@@ -976,10 +976,10 @@ unreached = ["f104.swap_bytes", "s1.LEDGER"]
 untranslated = ["loudness::levels::amplitudes", "loudness::levels::decibels"]
 
 ["rattle/mir2rs_portability"]
-unreached = ["f94.empty_mut", "s1.LEDGER"]
+unreached = ["s3.LEDGER"]
 
 ["rattle/mir2rs_portability".wasm32]
-unreached = ["f94.empty_mut", "s1.LEDGER"]
+unreached = ["s3.LEDGER"]
 
 ["rattle/native_relay/shard"]
 unreached = [

@@ -1119,6 +1119,37 @@ pub trait Inspect {
         }
     }
 
+    /// Each lifetime that a value of this type has, or `None` if one has no name, or if the source may have left one out.
+    fn named_lifetimes(&self, surface: &Surface) -> Option<BTreeSet<String>> {
+        let mut found = BTreeSet::new();
+        let mut left = vec![surface];
+        while let Some(it) = left.pop() {
+            let own = match it {
+                Surface::Slice { lifetime, .. }
+                | Surface::Str { lifetime }
+                | Surface::Reference { lifetime, .. } => std::slice::from_ref(lifetime.as_ref()?),
+                Surface::Named {
+                    path, lifetimes, ..
+                } => {
+                    let shape = self.public(path)?;
+                    if !shape.generics.is_empty() || shape.lifetimes.len() != lifetimes.len() {
+                        return None;
+                    }
+                    lifetimes
+                }
+                // It is only for one call.
+                Surface::Callback(_) => return None,
+                _ => &[],
+            };
+            if own.iter().any(|it| interface::is_elided(it)) {
+                return None;
+            }
+            found.extend(own.iter().cloned());
+            left.extend(it.parts());
+        }
+        Some(found)
+    }
+
     fn is_wide(&self, id: Id) -> bool {
         match self.get(id) {
             Type::Int(it) => it.bits() == 128,

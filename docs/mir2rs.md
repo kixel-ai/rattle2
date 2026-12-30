@@ -248,7 +248,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 
 | In Rattle | In Rust |
 |---|---|
-| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `[u8; 4]`, tuples, `Option`, `Result` | The same. An array's length has to be a number in the source |
+| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `[u8; 4]`, tuples, `Option`, `Result` | The same. An array's length can be a constant, which Rust sees as its number, but no `const` parameter |
 | `&[T; N]` and `&mut [T; N]` of what a slice can have, `&T` and `&mut T` of a number or a `bool` | [The same](#numbers-and-arrays-by-reference), with no copy |
 | `NonZero<u32>` and that of any other integer, `Range<u32>` and that of any other number | [The same](#numbers-and-arrays-by-reference), as `core::num::NonZero` and `core::ops::Range` |
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](../rattle/spike/src/main.rt) |
@@ -258,6 +258,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A function that gives `&T` of a public struct or enum | The same if both [lay it out in one way](#one-layout), and otherwise [a view](#borrowed-views), `TRef<'_>`, with no copy. A `&mut T` of the latter is refused |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to one type, number or array. One with an invariant is refused |
 | `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
+| `&Option<T>` | [The same](#what-lasts-for-one-call), if MIR can read each `Vec` in it where Rust has it. There is no `&mut Option<T>` |
 | `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. It can take and give any type here by value, but no reference to one type, number or array. A function that could keep it is refused |
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
@@ -288,7 +289,19 @@ match boundary::decode(&out)? {
 - **An enum has no secrets in Rust**, since anyone can make any of its values. So `mir2rs` refuses one with a `ghost` field, an `Owns` or a destructor of its own, and names it. Put an invariant in a struct, which an enum can hold.
 - **By value it is converted variant by variant.** Behind a reference, in a slice or in a `Vec` it stays where it is if both [lay it out in one way](#one-layout).
 - **A `Vec` or a `String` keeps its block.** Rattle's allocator is Rust's here, and both give it the same size and alignment, so either side can grow or free what the other made. Only a `Vec` of what Rust lays out in its own way, such as a `Vec<String>`, has each element converted, when it crosses by value.
-- **A `&` or `&mut` that a function takes, to a `Vec`, a `String` or an enum that Rust lays out in its own way, lasts for one call**, in which MIR has a value of its own in its place. That moves a few words and copies no block. A function that could keep one is refused, and so is a `&` to something that could change behind it.
+
+### What lasts for one call
+
+```rust
+let mut out = Vec::new();
+let event = session.receive(&message, &mut out)?; // an `Event<'a>` that borrows from `message`
+out.clear();                                      // and not from `out`
+```
+
+- **MIR has a value of its own in place of what Rust lays out in its own way**: what a `&` or `&mut` parameter to a `Vec`, a `String` or a struct or enum without [one layout](#one-layout) leads to, and a `&` to an `Option`. That moves a few words and copies no block. It is gone after the call.
+- **So such a reference can't have a lifetime with a name**, `'static` included, by which a receiver or another argument could keep it. Leave the lifetime out.
+- **A result beside one may borrow from another argument**, as in `receive<'a>(&mut self, data: &'a [u8], out: &mut Vec<u8>) -> Result<Event<'a>, Short>`. Each of its lifetimes needs a name, also that of a type such as `Event`, which has to be one of an argument that MIR has as Rust does, and of no argument that it has only for the call. Otherwise the function is refused.
+- **Refused, by name:** a `&` to something that could change behind it, and a reference to a `Vec` whose elements would each need a conversion, also deep inside a struct. A `Vec` of structs that have a `Vec` themselves is one. Take it by value, or keep it in an owned type of the crate, which can lend [a view](#borrowed-views).
 
 ### Numbers and arrays by reference
 
@@ -349,7 +362,7 @@ let own: views::Entry = entry.to_owned();         // only this copies the blocks
 - **Each field is a method** with the field's name, or `field0` and so on for those without one. It gives a number, an `Option` or a tuple by value, and the rest where it is: `&[E]`, `&str`, `&F` of what has [one layout](#one-layout), and an `FRef` of any other struct. An enum without a block is a copy.
 - **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
 - **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.
-- **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#enums-and-buffers) and its result borrows nothing.
+- **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#what-lasts-for-one-call) and its result borrows nothing.
 - **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`.
 - **Refused, by name:** a `&mut T` of such a type, a view of a field that is a `&mut [T]`, a field with the name of a method, and a `&'a self` whose `'a` is also the type's.
 

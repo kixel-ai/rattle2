@@ -11,4 +11,5 @@ exports = [
   "mir2rs_portability::impl-Bulk::mark",
 ]
 zeroed = ["mir2rs_portability::Bulk"]
-interpreted = ["mir2rs_portability::exercise"]
+# Rust makes the calls of `bulk_cases` itself, as a value of that size is too much for its stack.
+interpreted = ["mir2rs_portability::exercise", "mir2rs_portability::bulk_cases"]

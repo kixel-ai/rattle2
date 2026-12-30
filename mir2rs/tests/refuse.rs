@@ -2162,6 +2162,39 @@ fn zeros_that_are_no_value() {
     }
 }
 
+/// A crate may have a name like those that the compiler gives its tuples, and its type the fields of one.
+#[test]
+fn zeros_of_what_only_looks_like_a_tuple() {
+    let mir = "type c::S { term t0 = u32 term t1 = generated_codec::Wrapper<t0> variant(t1) }
+               type generated_codec::Wrapper<t0> { variant(t0) }";
+    let types = "public_type c::S {\nderive \"Copy\"\nfield \"it\" \"u32\" private\n}
+        public_type generated_codec::Wrapper {\ngeneric \"T\"\nderive \"Copy\"\nfield \"n\" \"u32\" private\nghost \"positive\"\n}\n";
+    let error = zeroed(types, mir).expect_err("an invariant");
+    assert!(error.contains("whose invariant `positive`"), "{error}");
+    let error = zeroed_field(mir).expect_err("a type that no interface has");
+    assert!(error.contains("which isn't a public type"), "{error}");
+}
+
+/// What the compiler knows of a number stops zeros, also if no source line says so.
+#[test]
+fn zeros_out_of_a_valid_range() {
+    let types = "public_type c::S {\nderive \"Copy\"\nfield \"it\" \"u32\" private\n}
+        public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
+    let nested = |valid: &str| {
+        let mir = format!(
+            "type c::S {{ term t0 = c::T term t1 = [t0; 2] variant(t1) }} type c::T {{ variant(u32) {valid} }}"
+        );
+        zeroed(types, &mir)
+    };
+    nested("valid 0 9").expect("zero is one of them");
+    let error = nested("valid 1 4294967295").expect_err("zero isn't");
+    let why = "`S.it[_]` is a `c::T`, whose number is from 1 to 4294967295";
+    assert!(error.contains(why), "{error}");
+    let own = "public_type c::S {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
+    let error = zeroed(own, "type c::S { variant(u32) valid 1 4294967295 }").expect_err("nor here");
+    assert!(error.contains("`S` is a `c::S`, whose number"), "{error}");
+}
+
 /// A type with parameters is here with what they are in MIR, and its fields' sources only have the names.
 #[test]
 fn zeros_of_an_instance() {

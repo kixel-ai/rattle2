@@ -63,7 +63,7 @@ pub fn bytes(input: [u8; 8]) -> ([u8; 8], [u8; 8], [u8; 8], [u32; 2]) {
     (little.to_be_bytes(), big.to_le_bytes(), lanes.to_le_bytes().to_array(), read.to_array())
 }
 
-/// Numbers that a cursor goes around in. Its size is a parameter for the interpreter's cases to run with a small one.
+/// Numbers that a cursor goes around in.
 #[derive(Clone, Copy)]
 pub struct Ring<const N: usize> {
     words: [u64; N],
@@ -108,33 +108,35 @@ impl Bulk {
 
     /// Whether the cell and the last level were set before.
     pub fn mark(&mut self, row: u8, level: i16) -> (bool, bool) {
-        mark(&mut self.cells, &mut self.last, row, level)
+        let cell = &mut self.cells[(row % 16) as usize][(row / 16) as usize];
+        let was = (cell.is_set, self.last.1);
+        *cell = Cell { level: cell.level.wrapping_add(level), is_set: true };
+        self.last = (cell.level as f64, true);
+        was
     }
 }
 
-fn mark(cells: &mut [[Cell; 16]; 16], last: &mut (f64, bool), row: u8, level: i16) -> (bool, bool) {
-    let cell = &mut cells[(row % 16) as usize][(row / 16) as usize];
-    let was = (cell.is_set, last.1);
-    *cell = Cell { level: cell.level.wrapping_add(level), is_set: true };
-    *last = (cell.level as f64, true);
-    was
-}
-
-/// All that `Bulk` does, on values that a small stack can hold.
-fn exercise_bulk(x: u8) -> u64 {
-    let mut ring = Ring::<2> { words: [0; 2], cursor: 0 };
-    let word = x as u64;
-    let new = ring.swap(word) ^ ring.swap(5);
-    // The third starts again, and the others give the first two back.
-    let none = ring.swap(6);
-    let one = ring.swap(7);
-    let sum = new ^ none ^ one.wrapping_mul(31).wrapping_add(ring.swap(8));
-    let mut cells = [[Cell { level: 0, is_set: false }; 16]; 16];
-    let mut last = (0.0, false);
-    let (a, b) = mark(&mut cells, &mut last, x, 7);
-    let (c, d) = mark(&mut cells, &mut last, x, 8);
-    let level = last.0.to_bits();
-    sum.wrapping_mul(31).wrapping_add(level) ^ (a as u64) ^ (b as u64) << 1 ^ (c as u64) << 2 ^ (d as u64) << 3
+/// The calls that `zeros_in_place` makes in Rust of a value that is zeros in place. This one is on the stack, so only the
+/// interpreter runs it.
+pub fn bulk_cases(input: &[u8]) -> u64 {
+    let x = match input { &[x, ..] => x, _ => 0 };
+    let mut bulk = Bulk {
+        ring: Ring { words: [0; 65536], cursor: 0 },
+        cells: [[Cell { level: 0, is_set: false }; 16]; 16],
+        last: (0.0, false),
+    };
+    let mut sum = 0u64;
+    // One more than there are, which starts the ring again.
+    for _ in 0..65537 {
+        sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(sum ^ x as u64));
+    }
+    sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(7));
+    sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(8));
+    let (a, b) = bulk.mark(x, 7);
+    let (c, d) = bulk.mark(x, 8);
+    let (e, f) = bulk.mark(x ^ 1, 9);
+    let marks = (a as u64) | (b as u64) << 1 | (c as u64) << 2 | (d as u64) << 3 | (e as u64) << 4 | (f as u64) << 5;
+    sum.wrapping_mul(64).wrapping_add(marks)
 }
 
 pub fn exercise(input: &[u8]) -> u64 {
@@ -155,9 +157,9 @@ pub fn exercise(input: &[u8]) -> u64 {
     let low = (wide.bits % 18446744073709551616) as u64;
     let w = words.first().copied().unwrap_or(0);
     let r = reals.first().copied().unwrap_or(0.0);
-    high.wrapping_add(low).wrapping_add(w).wrapping_add(r.to_bits()) ^ u64::from_be_bytes(c) ^ d[0] as u64 ^ exercise_bulk(x)
+    high.wrapping_add(low).wrapping_add(w).wrapping_add(r.to_bits()) ^ u64::from_be_bytes(c) ^ d[0] as u64
 }
 
 fn main() -> u8 {
-    if exercise(&[1]) == 0 { 1 } else { 0 }
+    if exercise(&[1]) == 0 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
 }

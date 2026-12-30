@@ -15,8 +15,6 @@ use std::rc::Rc;
 /// The allocator of a `Vec` that crosses. Rust frees its block, so this has to be the one that `rt` has.
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
-/// How a type that the compiler made starts, such as a tuple.
-const GENERATED: &str = "generated_";
 
 /// The crates that come with Rattle. It proves them for 64 bits.
 const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
@@ -455,6 +453,14 @@ impl<'p> Builder<'_, 'p> {
         }
         if path == NON_ZERO {
             return refused("is a `NonZero`, which can't be zero");
+        }
+        let definition = self.types.program.definitions.get(&path);
+        if let Some((first, last)) = definition.and_then(|it| it.repr.valid)
+            && first != 0
+        {
+            return refused(&format!(
+                "is a `{path}`, whose number is from {first} to {last}"
+            ));
         }
         let interface: &Interface = self.interface;
         // Rattle records the invariants of no other type.
@@ -1292,7 +1298,7 @@ impl Inspect for Builder<'_, '_> {
         let Type::Named(path, arguments) = self.types.get(id).clone() else {
             return Ok(None);
         };
-        if !path.starts_with(GENERATED) || !self.is_struct(id)? {
+        if !rattle_ir::written::is_generated(&path) || !self.is_struct(id)? {
             return Ok(None);
         }
         let variants = self.types.variants(&path, &arguments)?;
@@ -1359,7 +1365,7 @@ impl Inspect for &ValidatedUnit<'_> {
         let Type::Named(path, arguments) = self.get(id) else {
             return Ok(None);
         };
-        if !path.starts_with(GENERATED) || !self.is_struct(id)? {
+        if !rattle_ir::written::is_generated(path) || !self.is_struct(id)? {
             return Ok(None);
         }
         let fields = self.program.types.variants(id)?;

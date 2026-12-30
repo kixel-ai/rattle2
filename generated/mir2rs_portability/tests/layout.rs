@@ -59,32 +59,34 @@ fn scalar_and_vector_byte_order() {
     assert_eq!(read, [0x0403_0201, 0x0807_0605]);
 }
 
-/// What proven code finds in a value that it didn't make, and does to it.
-fn use_bulk(bulk: &mut Bulk) {
-    assert_eq!(bulk.mark(0x23, 5), (false, false));
-    assert_eq!(bulk.mark(0x23, 5), (true, true));
-    assert_eq!(bulk.mark(0x32, 5), (false, true));
-    // Miri would take minutes for all of them.
-    let count = if cfg!(miri) { 100 } else { 65536 };
-    for word in 0..count {
-        assert_eq!(bulk.swap(word + 1), 0);
+/// The calls of `bulk_cases`, on a value that is zeros in place instead of one that Rattle's interpreter made.
+fn use_bulk(bulk: &mut Bulk, input: &[u8]) -> u64 {
+    let x = input[0];
+    let next = |sum: u64, old: u64| sum.wrapping_mul(31).wrapping_add(old);
+    let mut sum = 0;
+    for _ in 0..65537 {
+        sum = next(sum, bulk.swap(sum ^ u64::from(x)));
     }
-    if !cfg!(miri) {
-        // It starts again.
-        assert_eq!(bulk.swap(0), 0);
-        assert_eq!((bulk.swap(9), bulk.swap(9)), (1, 2));
-    }
+    sum = next(sum, bulk.swap(7));
+    sum = next(sum, bulk.swap(8));
+    let marks = [bulk.mark(x, 7), bulk.mark(x, 8), bulk.mark(x ^ 1, 9)];
+    let bits = marks.iter().flat_map(|&(a, b)| [a, b]);
+    let marks: u64 = bits.enumerate().map(|(i, it)| u64::from(it) << i).sum();
+    sum.wrapping_mul(64).wrapping_add(marks)
 }
 
 #[test]
 fn zeros_in_place() {
+    const CASES: &str = include_str!("../../../rattle/mir2rs_portability/mir/cases.txt");
     let run = || {
         const { assert!(size_of::<Bulk>() > 512 << 10) };
-        use_bulk(&mut Bulk::zeroed_box());
-        let mut all = Bulk::zeroed_vec(3);
-        assert_eq!((all.len(), all.capacity()), (3, 3));
-        use_bulk(&mut all[2]);
-        use_bulk(&mut all[0]);
+        record::replay(CASES, "bulk_cases", |input| {
+            let answer = use_bulk(&mut Bulk::zeroed_box(), input);
+            let mut all = Bulk::zeroed_vec(2);
+            assert_eq!((all.len(), all.capacity()), (2, 2));
+            assert_eq!(use_bulk(&mut all[1], input), answer);
+            answer
+        });
         assert!(Bulk::zeroed_vec(0).is_empty());
     };
     // The default stack of a wasm32 program has no room for two of them either.

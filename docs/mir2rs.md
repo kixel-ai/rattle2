@@ -324,8 +324,8 @@ Rattle **proved** the MIR behind these functions, for any value of these types. 
 
 ```toml
 [rs]
-exports = ["codec::impl-State::init"]
-zeroed = ["codec::State"]
+exports = ["codec::impl-State::init", "codec::impl-Path::adapt"]
+zeroed = ["codec::State", "codec::Path"]
 ```
 
 ```rust
@@ -338,7 +338,7 @@ A `new()` gives its value by the stack, which a debug build copies more than onc
 
 - **Only a type that zeros are surely a value of can be there.** It is a `Copy` struct, and each field is an integer, a float, a `bool`, or an array, a tuple or such a struct of these. MIR says so of private fields too, with each generic argument filled in.
 - **Refused, by the path of the field:** a `NonZero`, any enum, `Option` among them, a pointer, a reference, a vector register, a cell, and a type with a destructor or a lifetime.
-- **Nor can a type or any part of it have an invariant**, a `ghost` field or an `Owns` of its own, even one that zeros would keep. Nothing here proves that they do.
+- **Nor can a type or any part of it have an invariant**, a `ghost` field or an `Owns` of its own, even one that zeros would keep, or a number that the compiler knows isn't zero. Nothing here proves that they do.
 - **A struct inside it has to be `pub`, in a `pub` module**, since a package has the invariants of public types only.
 - **A type isn't there unasked**, as its private fields may mean something that no invariant says. By naming it, the crate says that zeros are fine.
 - `snek release` takes the loss of either constructor for a breaking change.

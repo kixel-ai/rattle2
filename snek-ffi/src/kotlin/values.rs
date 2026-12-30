@@ -9,6 +9,9 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub(super) fn align(self) -> usize {
+        self.align
+    }
     fn word(size: usize) -> Self {
         Self { size, align: size }
     }

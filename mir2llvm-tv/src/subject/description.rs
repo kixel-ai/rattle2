@@ -56,11 +56,7 @@ pub(super) fn validate(subject: &Subject, desc: &Description) -> Result<Drops, S
     let mut roots = Vec::new();
     let mut exports = HashSet::new();
     for ((_, own), function) in graph.schema.functions().zip(&desc.functions) {
-        let public = own
-            .path
-            .replace("slab_store::store::", "slab::store::")
-            .replace("kuic_varint::coding::", "kuic_base::coding::")
-            .replace("kuic_varint::varint::", "kuic_base::varint::");
+        let public = subject.aliases.apply(&own.path);
         if function.path != own.path
             || function.export != public
             || !exports.insert(public)

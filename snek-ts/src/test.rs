@@ -25,6 +25,26 @@ fn duplicate_qualified_names_fail_closed() {
     );
 }
 
+/// Its promise takes a signal last, which no web function has.
+#[test]
+fn an_async_function_takes_a_signal() {
+    let function = |is_async| Function {
+        export: "demo::run",
+        call: "run",
+        parameters: vec![Parameter::Value(0)],
+        result: 0,
+        is_async,
+    };
+    let made = |is_async| {
+        let made = generate(&["bool".into()], &[Type::Bool], [function(is_async)]);
+        made.expect("a function").0
+    };
+    let text = made(true);
+    let own = "(arg0: boolean, signal?: AbortSignal): Promise<boolean>;";
+    assert!(text.contains(own), "{text}");
+    assert!(!made(false).contains("AbortSignal"));
+}
+
 #[test]
 fn refuses_an_export_that_would_overwrite_a_helper() {
     let ty = Type::Struct(
@@ -39,6 +59,7 @@ fn refuses_an_export_that_would_overwrite_a_helper() {
         call: "Item::make",
         parameters: vec![],
         result: 0,
+        is_async: false,
     };
     assert!(
         matches!(generate(&["demo::Item".into()], &[ty], [function]), Err(e) if e.contains("demo.Item.make"))

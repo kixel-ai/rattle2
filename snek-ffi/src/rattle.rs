@@ -64,6 +64,9 @@ pub fn jni(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result
     writer
         .exports
         .insert("jni::contract".into(), "contract".into());
+    if !abi.api.async_functions.is_empty() {
+        writer.jni_tasks()?;
+    }
     operations(writer, true)
 }
 

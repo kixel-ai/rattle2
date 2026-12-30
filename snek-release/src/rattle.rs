@@ -146,8 +146,8 @@ pub fn check(
             let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>();
             let (was, is) = ([&old.exports, &old.refused], [&new.exports, &new.refused]);
             let (was, is) = (was.map(list), is.map(list));
-            // Those who call the crate are Rust's.
             let diff = snek_semver::diff_releases(
+                snek_semver::Callers::Rust,
                 snek_semver::Exported {
                     package: &baseline,
                     exports: &was[0],
@@ -158,7 +158,6 @@ pub fn check(
                     exports: &is[0],
                     refused: &is[1],
                 },
-                snek_semver::Arguments::Positional,
             );
             report.checked = true;
             report

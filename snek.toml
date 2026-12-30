@@ -81,12 +81,6 @@ h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 
-# Native-Rattle exhaustive safety and fair-liveness model checking.
-[external.klaw]
-git = "https://github.com/kixel-ai/klaw"
-rev = "c426da04064d32f3ae99ec5b961a7c1635bfc2ab"
-path = "rattle/klaw"
-
 # kodecs' own H.265 parser and the reader of bits that H.264, AV1 and the muxers share. Both pins are one commit, as `rbsp` is below
 # both.
 [external.kodecs_h265]

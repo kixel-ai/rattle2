@@ -188,6 +188,26 @@ fn a_mistake_is_refused_and_named() {
             Error::NoStandIn("a".to_owned(), "a".to_owned()),
         ),
         (
+            &[
+                (
+                    "a",
+                    "aliases = { \"b::m\" = \"a::m\" }\n[rs]\nexports = ['p::f']",
+                ),
+                ("b", ""),
+            ],
+            Error::BadAliases(
+                "a".to_owned(),
+                "`b::m` is of a crate that it doesn't use".to_owned(),
+            ),
+        ),
+        (
+            &[("a", "aliases = { \"a::m\" = \"a::n\" }")],
+            Error::BadAliases(
+                "a".to_owned(),
+                "it has no [rs] or [js], so no binding is made of it".to_owned(),
+            ),
+        ),
+        (
             &[("a", "model-only = true\n[rs]\nexports = []")],
             Error::TranslatedModel("a".to_owned()),
         ),

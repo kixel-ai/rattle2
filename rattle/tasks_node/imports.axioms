@@ -1,0 +1,96 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom napi_raw::array, of the symbol `mir2llvm_node_array`
+    // Why: it gives a new array. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn array(env: &Env<'_>, len: u32) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::bigint, of the symbol `mir2llvm_node_bigint`
+    // Why: it gives a new `bigint` of these words, the highest of which isn't 0 unless it is the only one. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn bigint(env: &Env<'_>, is_negative: bool, low: u64, high: u64) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::boolean, of the symbol `mir2llvm_node_boolean`
+    // Why: it gives JavaScript's `true` or `false`. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn boolean(env: &Env<'_>, value: bool) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::bytes, of the symbol `mir2llvm_node_bytes`
+    // Why: Node-API gives the address and the length of a view of an `ArrayBuffer`, whose memory only code of JavaScript's frees, moves or changes. That needs a `&mut Env`, and the slice borrows the `Env`. It refuses a view of a `SharedArrayBuffer`, which other threads change.
+    #[never_panics]
+    pub unsafe fn bytes(env: &Env<'_>, js: &Js) -> Option<&'static [u8]>;
+
+axiom napi_raw::copied, of the symbol `mir2llvm_node_copied`
+    // Why: it copies the bytes to a new `ArrayBuffer` and makes a view of that. It keeps no pointer to them. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn copied(env: &Env<'_>, bytes: &[u8]) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::get_bigint, of the symbol `mir2llvm_node_get_bigint`
+    // Why: it only reads the value, of which Node-API writes at most the two words that there is room for.
+    #[never_panics]
+    pub safe fn get_bigint(env: &Env<'_>, js: &Js) -> Words;
+
+axiom napi_raw::get_boolean, of the symbol `mir2llvm_node_get_boolean`
+    // Why: it only reads the value, and gives `false` where Node-API says that it is none.
+    #[never_panics]
+    pub safe fn get_boolean(env: &Env<'_>, js: &Js) -> bool;
+
+axiom napi_raw::get_integer, of the symbol `mir2llvm_node_get_integer`
+    // Why: it only reads the value, and gives 0 where Node-API says that it is none.
+    #[never_panics]
+    pub safe fn get_integer(env: &Env<'_>, js: &Js) -> i64;
+
+axiom napi_raw::get_number, of the symbol `mir2llvm_node_get_number`
+    // Why: it only reads the value, and gives a NaN where Node-API says that it is none.
+    #[never_panics]
+    pub safe fn get_number(env: &Env<'_>, js: &Js) -> MaybeNan<f64>;
+
+axiom napi_raw::item, of the symbol `mir2llvm_node_item`
+    // Why: it gives an item of the array, as a handle of the call's scope. It may run a getter, so it asks for a `&mut Env`. Where that fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn item(env: &mut Env<'_>, array: &Js, at: u32) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::kind, of the symbol `mir2llvm_node_kind`
+    // Why: it only says which kind of value this is, and gives 0 to 9.
+    #[never_panics]
+    pub safe fn kind(env: &Env<'_>, js: &Js) -> i32;
+
+axiom napi_raw::length, of the symbol `mir2llvm_node_length`
+    // Why: it only reads the length, and gives -1 where Node-API says that this is no array.
+    #[never_panics]
+    pub safe fn length(env: &Env<'_>, js: &Js) -> i64;
+
+axiom napi_raw::null, of the symbol `mir2llvm_node_null`
+    // Why: it gives JavaScript's `null`. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn null(env: &Env<'_>) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::number, of the symbol `mir2llvm_node_number`
+    // Why: it gives a new number of these bits. Where Node-API fails, an exception is pending.
+    #[never_panics]
+    pub unsafe fn number(env: &Env<'_>, value: MaybeNan<f64>) -> Result<&'static Js, Raised>;
+
+axiom napi_raw::put, of the symbol `mir2llvm_node_put`
+    // Why: it puts the item into the array. It may run a setter, so it asks for a `&mut Env`. Where that fails it gives another number than 0, and an exception is pending.
+    #[never_panics]
+    pub safe fn put(env: &mut Env<'_>, array: &Js, at: u32, item: &Js) -> Done;
+
+axiom napi_raw::throw, of the symbol `mir2llvm_node_throw`
+    // Why: an exception is pending after it, whatever failed. The `Raised` that it gives has no bytes, and C's function gives nothing.
+    #[never_panics]
+    pub safe fn throw(env: &Env<'_>, class: i32, message: &[u8]) -> Raised;
+
+axiom tasks_node_raw::queue, of the symbol `mir2llvm_node_queue`
+    // Why: `mir2llvm` gives the work to the addon's own `run` once, on the thread pool of Node-API, or to `skip` if it can't queue it or the environment ends before a thread begins. A thread-safe function then gives the answer to `deliver` on JavaScript's thread, or to `lose` once the environment ends, which waits for a thread that has begun. Where Node-API fails, it gives another number than 0, and an exception is pending. `mir2llvm` compares the types that these take with this one.
+    #[never_panics]
+    pub safe fn queue(env: &Env<'_>, then: &Js, work: Box<Work>) -> Done;
+
+axiom tasks_node_raw::store, of the symbol `mir2llvm_node_store`
+    // Why: Node-API makes an external that has the box, which `mir2llvm` tags. The finalizer gives the box to the addon's own `end` once JavaScript has lost the external, or as the environment ends. If there is no external, `end` gets the box at once, and an exception is pending. `mir2llvm` compares the type that `end` takes with this one.
+    #[never_panics]
+    pub unsafe fn store(env: &Env<'_>, it: Box<Value>) -> Result<&'static Js, Raised>;
+
+axiom tasks_node_raw::value, of the symbol `mir2llvm_node_value`
+    // Why: only an external that `store` made has the tag of this library. The value stays where it is until the finalizer runs, which waits for each scope with a handle of the external, and nobody else writes to it.
+    #[never_panics]
+    pub unsafe fn value(env: &Env<'_>, js: &Js) -> Option<&'static Value>;

@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256, Sha512};
 use snek_ffi::Caller;
 use snek_ffi::lock::{self, Lock};
 use snek_manifest::{Ceiling, LibraryRelease, Release};
-use snek_semver::{Arguments, Exported};
+use snek_semver::{Arguments, Callers, Exported};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -1158,7 +1158,12 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
             let named = matches!(it, Language::Python | Language::Kotlin | Language::Swift);
             named && it.caller() == *caller
         });
+        let arguments = match names {
+            true => Arguments::Named,
+            false => Arguments::Positional,
+        };
         let report = snek_semver::diff_releases(
+            Callers::Foreign(arguments),
             Exported {
                 package: &old,
                 exports: old_exports,
@@ -1168,10 +1173,6 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
                 package: &new,
                 exports: new_exports,
                 refused: &[],
-            },
-            match names {
-                true => Arguments::Named,
-                false => Arguments::Positional,
             },
         );
         level = level.max(if !report.breaks.is_empty() {
@@ -3050,9 +3051,9 @@ mod test {
         };
         let only = std::slice::from_ref(&exported);
         let report = snek_semver::diff_releases(
+            Callers::Foreign(Arguments::Positional),
             of(&package, only),
             of(&interface_break, &[]),
-            Arguments::Positional,
         );
         assert!(
             !report.breaks.is_empty(),
@@ -3075,9 +3076,9 @@ mod test {
             .expect("internal signature");
         signature.is_total = !signature.is_total;
         let report = snek_semver::diff_releases(
+            Callers::Foreign(Arguments::Positional),
             of(&package, only),
             of(&internal_change, only),
-            Arguments::Positional,
         );
         assert!(
             report.breaks.is_empty(),
@@ -3316,6 +3317,49 @@ mod test {
         assert_eq!(level, Level::Breaking);
         let level = compare(same(), refuse("refused-by-python"), &both[1..]).unwrap();
         assert_eq!(level, Level::None);
+    }
+
+    /// `RefUnwindSafe` is only Rust's, so a private `Mutex` in place of bytes breaks nothing here.
+    #[test]
+    fn a_private_cell_breaks_only_rust() {
+        let mut checkout = std::env::current_dir().expect("current directory");
+        while !checkout.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            checkout = checkout.parent().expect("repository root").to_owned();
+        }
+        let folder = checkout.join("rattle/boundary");
+        let library = |of: &str| {
+            let library = Library::baseline(&folder, &|folder| {
+                let mut package = rattle_ir::proof::package(folder)?;
+                let own = package.program.definitions[&format!("boundary::owned::{of}")].clone();
+                let journal = "boundary::owned::Journal".to_owned();
+                package.program.definitions.insert(journal, own);
+                Ok(package)
+            });
+            library.expect("library")
+        };
+        for language in [
+            Language::C,
+            Language::Python,
+            Language::Kotlin,
+            Language::Node,
+        ] {
+            let level = compare(library("Journal"), library("Vault"), &[language]).unwrap();
+            assert_eq!(level, Level::None, "{language:?}");
+        }
+        // The same change, of an export that each of them has.
+        let exports = ["boundary::owned::impl-Journal::new".to_owned()];
+        let refused = snek_ffi::refused_for_library(&library("Journal"), Caller::C).unwrap();
+        assert!(!refused.contains(&exports[0]));
+        let (old, new) = (library("Journal"), library("Vault"));
+        let (old, new) = (old.into_package(), new.into_package());
+        let of = |package| Exported {
+            package,
+            exports: &exports,
+            refused: &[],
+        };
+        let report = snek_semver::diff_releases(Callers::Rust, of(&old), of(&new));
+        assert_eq!(report.breaks.len(), 1);
+        assert_eq!(report.breaks[0].reason, "lost RefUnwindSafe");
     }
 
     #[test]

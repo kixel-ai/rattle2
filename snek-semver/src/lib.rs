@@ -5,6 +5,8 @@
 
 use rattle_ir::interface::{Impl, Shape, Signature, Type, Variance};
 use rattle_ir::pkg::Package;
+use rattle_ir::types::{Type as MirType, Types};
+use rattle_ir::unwind::RefUnwindSafety;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -123,6 +125,15 @@ impl ExportFilter {
     }
 }
 
+/// Who calls the exports, which says what they can see of a change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callers {
+    /// Rust, of what `mir2rs` writes.
+    Rust,
+    /// Another language, by `snek ffi`. It can't see `RefUnwindSafe`.
+    Foreign(Arguments),
+}
+
 const UNCHECKED: [&str; 7] = [
     "public constants",
     "traits",
@@ -220,22 +231,22 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
     Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
-/// Compare two snapshots, optionally restricting gates to reachable export roots.
+/// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.
 pub fn compare(old: &Package, new: &Package, filter: Option<&ExportFilter>) -> Report {
-    compare_for(old, new, filter, Arguments::Positional)
+    compare_for(Callers::Rust, old, new, filter)
 }
 
 fn compare_for(
+    callers: Callers,
     old: &Package,
     new: &Package,
     filter: Option<&ExportFilter>,
-    arguments: Arguments,
 ) -> Report {
     let mut c = Comparator {
+        callers,
         old,
         new,
         filter,
-        arguments,
         reached: filter.map(|it| [old, new].map(|package| reached(package, &it.exports))),
         report: Report::default(),
     };
@@ -282,10 +293,10 @@ fn reached(package: &Package, exports: &[String]) -> BTreeSet<String> {
 }
 
 struct Comparator<'a> {
+    callers: Callers,
     old: &'a Package,
     new: &'a Package,
     filter: Option<&'a ExportFilter>,
-    arguments: Arguments,
     /// What callers get to in the old package and in the new one, with a filter.
     reached: Option<[BTreeSet<String>; 2]>,
     report: Report,
@@ -367,7 +378,7 @@ impl<'a> Comparator<'a> {
                 Finding::new(&p, "parameter types or count changed"),
                 true,
             );
-        } else if self.arguments == Arguments::Named {
+        } else if self.callers == Callers::Foreign(Arguments::Named) {
             for (was, is) in old.parameters.iter().zip(&new.parameters) {
                 if was.name != is.name {
                     let reason = format!("parameter {} renamed to {}", was.name, is.name);
@@ -548,6 +559,18 @@ impl<'a> Comparator<'a> {
                 ),
                 !new.is_sync,
             );
+        }
+        if self.callers == Callers::Rust
+            && let Some(was) = is_ref_unwind_safe(self.old, path, old)
+            && let Some(is) = is_ref_unwind_safe(self.new, path, new)
+            && was != is
+        {
+            let reason = if is {
+                "gained RefUnwindSafe"
+            } else {
+                "lost RefUnwindSafe"
+            };
+            self.gate(path, true, Finding::new(&p, reason), !is);
         }
         if old.has_owns != new.has_owns {
             self.gate(
@@ -993,9 +1016,9 @@ pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, Str
 }
 
 /// Compare what callers get of two releases, also by the exports that their manifests have.
-pub fn diff_releases(old: Exported<'_>, new: Exported<'_>, arguments: Arguments) -> Report {
+pub fn diff_releases(callers: Callers, old: Exported<'_>, new: Exported<'_>) -> Report {
     let filter = ExportFilter::new(old.exports.iter().cloned());
-    let mut report = compare_for(old.package, new.package, Some(&filter), arguments);
+    let mut report = compare_for(callers, old.package, new.package, Some(&filter));
     let old_set: BTreeSet<_> = old.exports.iter().collect();
     let new_set: BTreeSet<_> = new.exports.iter().collect();
     for path in old_set.difference(&new_set) {
@@ -1017,6 +1040,21 @@ pub fn diff_releases(old: Exported<'_>, new: Exported<'_>, arguments: Arguments)
         ));
     }
     report.finish()
+}
+
+/// Whether `mir2rs` gives a struct `RefUnwindSafe`, or nothing if safe Rust can't have it, as it is generic or linear. An enum has no
+/// private part, so its own fields show what it is.
+fn is_ref_unwind_safe(package: &Package, path: &str, shape: &Shape) -> Option<bool> {
+    if shape.variants.is_some() || !shape.generics.is_empty() || shape.is_linear() {
+        return None;
+    }
+    // Its wrapper has no cell.
+    if shape.derives.iter().any(|it| it == "Copy") {
+        return Some(true);
+    }
+    let mut types = Types::new(&package.program);
+    let id = types.intern(MirType::Named(path.to_owned(), Vec::new()));
+    Some(RefUnwindSafety::new(&package.interface).holds(&mut types, id))
 }
 
 fn type_paths(ty: &Type) -> Vec<String> {

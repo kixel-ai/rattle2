@@ -321,5 +321,6 @@ fn addon_exports(addon: &mir2llvm::node::Addon) -> BTreeSet<&str> {
         .values()
         .map(String::as_str)
         .chain(addon.end.iter().map(String::as_str))
+        .chain((addon.tasks.iter()).flat_map(|it| it.paths().map(String::as_str)))
         .collect()
 }

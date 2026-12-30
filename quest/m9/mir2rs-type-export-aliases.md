@@ -36,7 +36,7 @@ Implementation steps:
 
 3. **Substitute resolved `Named.name` across [`mir2rs`](/mir2rs) and verify [`snek-ffi`](/snek-ffi) / caching:**
    - Pass a deterministic `path -> public_name` map from `unit.exports.named` into [`mir2rs/src/modules.rs`](/mir2rs/src/modules.rs) `Modules::new`, so `Modules::named(name, path)` always emits the aliased `Named.name` for `path`. Verify every site in [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs) and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) (signatures, `impl Type`, `from_mir`/`to_mir` helpers, `From`/`TryFrom` conversions, callbacks, `Value` fields, and `TRef<'a>` views) resolves through `Modules::named` / `Named.name`.
-   - Verify `snek-ffi` (`snek-ffi/src/collect.rs` and language emitters, including Kotlin reserved-name checks in `snek-ffi/src/kotlin.rs`) and `snek js` (if [`/quest/m9/web-on-rattle-lower-export-schema.md`](/quest/m9/web-on-rattle-lower-export-schema.md) has landed) emit aliased names cleanly and reject backend-reserved collisions.
+   - Verify `snek-ffi` (`snek-ffi/src/collect.rs` and language emitters, including Kotlin reserved-name checks in `snek-ffi/src/kotlin.rs`) and `snek js` (on the shared `ExportSchema` since [#641](https://github.com/kixel-ai/snek/pull/641)) emit aliased names cleanly and reject backend-reserved collisions.
    - Confirm `snek rs` cache keys hash `snek.toml` so editing `[rs.types]` invalidates cached output. Note that `snek-semver` compares Rattle `.rpkg` interface paths, while `snek release`'s Rust-side `cargo-semver-checks` / `api.json` catches breaking renames introduced via `[rs.types]`.
 
 4. **Verification (proven vs tested):**

@@ -1,0 +1,82 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "lent",
+  "napi_raw",
+  "napi_values",
+  "tasks_node_raw",
+]
+
+[c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
+handles = [
+  "tasks_node_raw::Value",
+  "tasks_node_raw::Work",
+  "tasks_node_raw::Answer",
+]
+opaque = ["napi_raw::Env", "napi_raw::Js"]
+
+[c.node]
+end = "tasks_node::types::end"
+
+[c.node.tasks]
+run = "tasks_node::tasks::run"
+skip = "tasks_node::tasks::skip"
+deliver = "tasks_node::tasks::deliver"
+lose = "tasks_node::tasks::lose"
+
+[c.node.functions]
+"::cancel" = "tasks_node::tasks::cancel"
+"::contract" = "tasks_node::values::contract"
+"::free" = "tasks_node::values::free"
+"::make_Vec_lent_Mark" = "tasks_node::values::make_Vec_lent_Mark"
+"::split_Vec_lent_Mark" = "tasks_node::values::split_Vec_lent_Mark"
+"lent::Mark::new" = "tasks_node::of_lent_mark::f0_new"
+"lent::either" = "tasks_node::functions::f1_either"
+"lent::either_async" = "tasks_node::tasks::t0_either"
+"lent::routed" = "tasks_node::functions::f2_routed"
+"lent::routed_async" = "tasks_node::tasks::t1_routed"
+"lent::taken" = "tasks_node::functions::f3_taken"
+"lent::taken_async" = "tasks_node::tasks::t2_taken"
+
+[c.exports]
+"tasks_node::functions::f1_either" = "tasks_node_functions_f1_either"
+"tasks_node::functions::f2_routed" = "tasks_node_functions_f2_routed"
+"tasks_node::functions::f3_taken" = "tasks_node_functions_f3_taken"
+"tasks_node::of_lent_mark::f0_new" = "tasks_node_of_lent_mark_f0_new"
+"tasks_node::tasks::cancel" = "tasks_node_tasks_cancel"
+"tasks_node::tasks::deliver" = "tasks_node_tasks_deliver"
+"tasks_node::tasks::lose" = "tasks_node_tasks_lose"
+"tasks_node::tasks::run" = "tasks_node_tasks_run"
+"tasks_node::tasks::skip" = "tasks_node_tasks_skip"
+"tasks_node::tasks::t0_either" = "tasks_node_tasks_t0_either"
+"tasks_node::tasks::t1_routed" = "tasks_node_tasks_t1_routed"
+"tasks_node::tasks::t2_taken" = "tasks_node_tasks_t2_taken"
+"tasks_node::types::end" = "tasks_node_types_end"
+"tasks_node::values::contract" = "tasks_node_values_contract"
+"tasks_node::values::free" = "tasks_node_values_free"
+"tasks_node::values::make_Vec_lent_Mark" = "tasks_node_values_make_Vec_lent_Mark"
+"tasks_node::values::split_Vec_lent_Mark" = "tasks_node_values_split_Vec_lent_Mark"
+
+[c.imports]
+"tasks_node_raw::store" = "mir2llvm_node_store"
+"tasks_node_raw::value" = "mir2llvm_node_value"
+"napi_raw::array" = "mir2llvm_node_array"
+"napi_raw::bigint" = "mir2llvm_node_bigint"
+"napi_raw::boolean" = "mir2llvm_node_boolean"
+"napi_raw::bytes" = "mir2llvm_node_bytes"
+"napi_raw::copied" = "mir2llvm_node_copied"
+"napi_raw::get_bigint" = "mir2llvm_node_get_bigint"
+"napi_raw::get_boolean" = "mir2llvm_node_get_boolean"
+"napi_raw::get_integer" = "mir2llvm_node_get_integer"
+"napi_raw::get_number" = "mir2llvm_node_get_number"
+"napi_raw::item" = "mir2llvm_node_item"
+"napi_raw::kind" = "mir2llvm_node_kind"
+"napi_raw::length" = "mir2llvm_node_length"
+"napi_raw::null" = "mir2llvm_node_null"
+"napi_raw::number" = "mir2llvm_node_number"
+"napi_raw::put" = "mir2llvm_node_put"
+"napi_raw::throw" = "mir2llvm_node_throw"
+"tasks_node_raw::queue" = "mir2llvm_node_queue"

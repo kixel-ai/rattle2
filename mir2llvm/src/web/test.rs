@@ -1,6 +1,7 @@
 use super::RUNTIME;
 use super::source::place;
 use crate::emit::WASM32_DECLARATIONS;
+use rattle_ir::interface::{Field, Shape, Type};
 
 /// The runtime defines just what a module's text says that it can call. `wasm-ld` compares the types.
 #[test]
@@ -41,4 +42,33 @@ fn a_source_of_another_repository_is_in_its_commit() {
         "{error}"
     );
     assert!(place("rattle/other/src/lib.rt").is_err());
+}
+
+#[test]
+fn a_ghost_does_not_hide_public_fields() {
+    let shape = Shape {
+        derives: Vec::new(),
+        docs: Vec::new(),
+        drop: None,
+        is_derived_drop: false,
+        c_order: Vec::new(),
+        variances: Vec::new(),
+        exposed: Vec::new(),
+        fields: vec![Field {
+            docs: Vec::new(),
+            is_public: true,
+            name: "value".into(),
+            ty: Type::Scalar("u64".into()),
+        }],
+        generics: Vec::new(),
+        ghosts: vec!["invariant".into()],
+        has_owns: false,
+        implements: Vec::new(),
+        is_send: true,
+        is_sync: true,
+        lifetimes: Vec::new(),
+        reprs: Vec::new(),
+        variants: None,
+    };
+    assert_eq!(super::visibility(&shape), (true, false));
 }

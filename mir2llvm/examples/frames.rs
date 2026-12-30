@@ -108,7 +108,7 @@ fn main() -> Result<(), String> {
     ];
     let mut program = frames.program.clone();
     let mut entries = own.clone();
-    let mut sources = vec![Source::new(frames, own, Vec::new())?];
+    let mut sources = vec![Source::new(frames, own, Vec::new(), Default::default())?];
     for (name, export) in crates {
         let folder = Path::new("rattle").join(name);
         program.join(proof::package(&folder)?.program)?;

@@ -21,13 +21,6 @@ use serde::Serialize;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The names of foundation crates as their public JavaScript packages expose them.
-fn public_name(name: &str) -> String {
-    name.replace("slab_store::store::", "slab::store::")
-        .replace("kuic_varint::coding::", "kuic_base::coding::")
-        .replace("kuic_varint::varint::", "kuic_base::varint::")
-}
-
 /// The crates of Rattle with the functions of a Node-API addon, for the folder of all crates.
 pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::for_names(&library.api, &library.name)?;
@@ -48,6 +41,9 @@ pub const RUNTIME: &str = include_str!("native/native.mjs");
 
 /// What JavaScript calls to end what a handle has, as [`ours`].
 pub const FREE: &str = "free";
+
+/// What JavaScript calls to cancel the task of an async function.
+pub const CANCEL: &str = "cancel";
 
 /// What JavaScript calls one of the addon's own functions, which no function of a crate's can be called.
 pub fn ours(name: &str) -> String {
@@ -158,6 +154,8 @@ pub struct Call {
     pub call: String,
     pub parameters: Vec<Parameter>,
     pub result: usize,
+    /// Whether it gives a promise.
+    pub is_async: bool,
 }
 
 /// One type, whose number is its place among all.
@@ -238,6 +236,21 @@ impl<'a> Native<'a> {
                 )),
             }
         }
+        for adapter in &api.async_functions {
+            match native.call(None, &adapter.function) {
+                Ok(it) => native.calls.push(Call {
+                    export: format!("{}_async", it.export),
+                    native: format!("{}_async", it.native),
+                    call: format!("{}_async", it.call),
+                    is_async: true,
+                    ..it
+                }),
+                Err(error) => refused.push(format!(
+                    "no async native binding for {}: {error}",
+                    adapter.function.path.join("::")
+                )),
+            }
+        }
         match refused.is_empty() {
             true => Ok(native),
             false => Err(refused.join("\n")),
@@ -246,7 +259,10 @@ impl<'a> Native<'a> {
 
     fn call(&mut self, owner: Option<&Type>, function: &Function) -> Result<Call> {
         let source = self.sources.functions.get(&function.path);
-        let export = public_name(source.ok_or("no source has it")?);
+        let export = self
+            .sources
+            .aliases
+            .apply(source.ok_or("no source has it")?);
         let call = match (export.rsplit_once("::impl-"), owner) {
             // Rattle names the lifetimes of an `impl` too, and JavaScript has its type without any.
             (Some((_, it)), Some(owner)) if self.keeps(owner) => {
@@ -281,6 +297,7 @@ impl<'a> Native<'a> {
             call,
             parameters,
             result: self.number(&result)?,
+            is_async: false,
         })
     }
 
@@ -412,9 +429,8 @@ impl<'a> Native<'a> {
     fn path(&self, ty: &Type) -> Result<String> {
         let path = self.api.path(ty).ok_or("it has no name")?;
         let source = self.sources.types.get(path);
-        Ok(public_name(source.ok_or_else(|| {
-            format!("no source has the type {}", path.join("::"))
-        })?))
+        let source = source.ok_or_else(|| format!("no source has the type {}", path.join("::")))?;
+        Ok(self.sources.aliases.apply(source))
     }
 
     fn shape(&mut self, name: &str, fields: &[Field]) -> Result<Shape> {
@@ -641,6 +657,7 @@ impl<'a> Native<'a> {
                 })
                 .collect(),
             result: it.result,
+            is_async: it.is_async,
         });
         let (text, bindings) = ts::generate(&names, &types, functions)?;
         Ok((

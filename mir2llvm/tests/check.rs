@@ -502,11 +502,14 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
         name: "crossings".into(),
         run: Box::new(|folder| crossings(folder, runtimes)),
     }];
-    for target in Target::ALL {
-        jobs.push(Job {
-            name: format!("node-abi-{}", target.name()),
-            run: Box::new(move |folder| node_abi(root, folder, target)),
-        });
+    // The second has what async functions need.
+    for own in ["slab_node", "tasks_node"] {
+        for target in Target::ALL {
+            jobs.push(Job {
+                name: format!("node-abi-{own}-{}", target.name()),
+                run: Box::new(move |folder| node_abi(root, folder, own, target)),
+            });
+        }
     }
     for variant in [tested(), all()] {
         jobs.push(Job {
@@ -1104,11 +1107,11 @@ fn extension(root: &Path, folder: &Path, target: Target, abi: Abi) -> Result<Str
 }
 
 /// Makes the Node-API addon for every target and checks every helper declaration, call and definition against one another.
-fn node_abi(root: &Path, folder: &Path, target: Target) -> Result<String> {
+fn node_abi(root: &Path, folder: &Path, name: &str, target: Target) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let own = root.join("rattle/slab_node");
+    let own = root.join("rattle").join(name);
     let foreign = kit::foreign(&own)?;
-    let addon = foreign.node.as_ref().ok_or("slab_node has no [c.node]")?;
+    let addon = (foreign.node.as_ref()).ok_or_else(|| format!("{name} has no [c.node]"))?;
     let Package { program, interface } = proof::package(&own)?;
     let options = Options {
         target,

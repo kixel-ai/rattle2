@@ -375,7 +375,9 @@ fn web(folder: &Path) -> Result<BTreeMap<String, String>, String> {
         let library = rattle_lower::library::Library::read(folder)?;
         let modules = library.modules().iter();
         let exports = modules.flat_map(|it| it.exports.iter().cloned()).collect();
-        return declared(&Source::new(library.into_package(), exports, model_only)?);
+        let aliases = library.aliases().clone();
+        let source = Source::new(library.into_package(), exports, model_only, aliases)?;
+        return declared(&source);
     }
     let path = folder.join("snek.toml");
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
@@ -387,6 +389,7 @@ fn web(folder: &Path) -> Result<BTreeMap<String, String>, String> {
         rattle_ir::proof::package(folder)?,
         exports,
         model_only,
+        rattle_lower::library::config::aliases(folder)?,
     )?)
 }
 

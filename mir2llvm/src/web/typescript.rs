@@ -106,6 +106,7 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
             })
             .collect(),
         result: it.result,
+        is_async: false,
     });
     let (text, bindings) = ts::generate(&description.names, &types, functions)?;
     Ok((format!("{text}{}{OWN}", ts::LOAD), bindings))

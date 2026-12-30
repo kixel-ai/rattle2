@@ -1264,7 +1264,16 @@ fn addon(
     host: Host,
     change: impl FnOnce(&mut Addon, &mut Binding, &mut Interface),
 ) -> Result<(String, BTreeSet<String>), String> {
-    let folder = folder("slab_node");
+    addon_of("slab_node", host, change)
+}
+
+/// The same of another crate.
+fn addon_of(
+    name: &str,
+    host: Host,
+    change: impl FnOnce(&mut Addon, &mut Binding, &mut Interface),
+) -> Result<(String, BTreeSet<String>), String> {
+    let folder = folder(name);
     let mut foreign = kit::foreign(&folder).expect("its `[c]`");
     let mut addon = foreign.node.take().expect("its `[c.node]`");
     let Package {
@@ -1367,6 +1376,85 @@ fn an_addon_refuses_what_its_calls_do_not_fit() {
     ];
     for (message, change) in cases {
         let error = addon(Host::Process, change).expect_err(message);
+        assert!(error.contains(message), "{message}: {error}");
+    }
+}
+
+/// A thread of the pool runs an addon's work, so an addon without any asks its host for no thread.
+#[test]
+fn an_addon_has_threads_only_for_tasks() {
+    let threads = [
+        "napi_add_env_cleanup_hook",
+        "napi_create_async_work",
+        "napi_create_threadsafe_function",
+    ];
+    let (_, calls) = addon(Host::Process, |_, _, _| ()).expect("an addon");
+    assert!(threads.iter().all(|it| !calls.contains(*it)), "{calls:?}");
+    let (text, calls) = addon_of("tasks_node", Host::Process, |_, _, _| ()).expect("an addon");
+    // Work that nobody has begun ends without its call.
+    let skip =
+        "@node.task.skip(ptr %work) {\n  call void @tasks_node_tasks_skip(ptr %work)\n  ret void";
+    assert!(text.contains(skip), "{text}");
+    assert!(threads.iter().all(|it| calls.contains(*it)), "{calls:?}");
+}
+
+/// The work and the answer cross as addresses, so each function has to know the type that the others do.
+#[test]
+fn an_addon_refuses_tasks_of_other_types() {
+    type Change = fn(&mut Addon, &mut Binding, &mut Interface);
+    fn tasks(addon: &mut Addon) -> &mut snek_manifest::Tasks {
+        addon.tasks.as_mut().expect("its tasks")
+    }
+    let cases: [(&str, Change); 10] = [
+        ("task signature for tasks_node::tasks::lose", |it, _, _| {
+            tasks(it).skip = "tasks_node::tasks::lose".into();
+        }),
+        ("task signature for tasks_node::nothing", |it, _, _| {
+            tasks(it).run = "tasks_node::nothing".into();
+        }),
+        ("task signature for tasks_node::tasks::lose", |it, _, _| {
+            tasks(it).run = "tasks_node::tasks::lose".into();
+        }),
+        ("task signature for tasks_node::tasks::lose", |it, _, _| {
+            tasks(it).deliver = "tasks_node::tasks::lose".into();
+        }),
+        ("task signature for tasks_node::tasks::run", |it, _, _| {
+            tasks(it).lose = "tasks_node::tasks::run".into();
+        }),
+        (
+            "task signature for tasks_node::tasks::run",
+            |it, _, interface| {
+                let own = interface.functions.get_mut(&tasks(it).run);
+                own.expect("a function").is_unsafe = true;
+            },
+        ),
+        (
+            "task signature for tasks_node::tasks::deliver",
+            |it, _, interface| {
+                let own = interface.functions.get_mut(&tasks(it).deliver);
+                own.expect("a function").clauses.push("requires".into());
+            },
+        ),
+        (
+            "task signature for tasks_node::tasks::lose",
+            |it, _, interface| {
+                let own = interface.functions.get_mut(&tasks(it).lose);
+                own.expect("a function").result = Type::Scalar("u32".into());
+            },
+        ),
+        (
+            "tasks_node_raw::queue has another type",
+            |_, _, interface| {
+                let own = interface.imports.get_mut("tasks_node_raw::queue");
+                own.expect("an import").parameters.pop();
+            },
+        ),
+        ("nothing runs the work that the addon queues", |it, _, _| {
+            it.tasks = None;
+        }),
+    ];
+    for (message, change) in cases {
+        let error = addon_of("tasks_node", Host::Process, change).expect_err(message);
         assert!(error.contains(message), "{message}: {error}");
     }
 }

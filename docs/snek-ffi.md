@@ -1,6 +1,6 @@
 # Other languages without rust2
 
-<!-- proven: waits lent kept moq_wire_c snek_moq_c sessions_c slab_c kept_c boundary_c lent_c boundary_py moq_wire_py snek_moq_py slab_py waits_py moq_wire_node slab_node kept_node cpython_cases slab_kt moq_auth_kt moq_wire_kt moq_track_kt gates_kt snek_moq_kt -->
+<!-- proven: waits lent kept moq_wire_c snek_moq_c sessions_c slab_c kept_c boundary_c lent_c boundary_py moq_wire_py snek_moq_py slab_py waits_py moq_wire_node slab_node kept_node tasks_node cpython_cases slab_kt moq_auth_kt moq_wire_kt moq_track_kt gates_kt snek_moq_kt -->
 | Claim | How we know |
 |---|---|
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go), [Python](#python), [Kotlin](#kotlinjvm-and-android) and [Node](#node) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested** against Rattle's interpreter, [in detail](#other-languages-without-rust2) |
@@ -10,7 +10,7 @@
 | The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
 | The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms) |
 | The Python entry points in [`boundary_py`](../rattle/boundary_py), [`moq_wire_py`](../rattle/moq_wire_py), [`snek_moq_py`](../rattle/snek_moq_py), [`slab_py`](../rattle/slab_py), [`waits_py`](../rattle/waits_py) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_py](../rattle/boundary_py/imports.axioms), [moq_wire_py](../rattle/moq_wire_py/imports.axioms), [snek_moq_py](../rattle/snek_moq_py/imports.axioms), [slab_py](../rattle/slab_py/imports.axioms), [waits_py](../rattle/waits_py/imports.axioms) |
-| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the 18 foreign contracts about Node-API of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms) |
+| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
 | The hand-written CPython extension [`cpython_cases`](../rattle/cpython_cases) meets its Rattle contracts | **Proven** by Rattle, about the MIR assuming the foreign contracts of [cpython_cases](../rattle/cpython_cases/imports.axioms) |
 | The Rattle functions behind JNI in [`slab_kt`](../rattle/slab_kt), [`moq_auth_kt`](../rattle/moq_auth_kt), [`moq_wire_kt`](../rattle/moq_wire_kt), [`moq_track_kt`](../rattle/moq_track_kt), [`gates_kt`](../rattle/gates_kt) and [`snek_moq_kt`](../rattle/snek_moq_kt) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle about the MIR, assuming the `jni_raw::address` contract in [slab_kt](../rattle/slab_kt/imports.axioms), [moq_auth_kt](../rattle/moq_auth_kt/imports.axioms), [moq_wire_kt](../rattle/moq_wire_kt/imports.axioms), [moq_track_kt](../rattle/moq_track_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms), [snek_moq_kt](../rattle/snek_moq_kt/imports.axioms) |
 <!-- /proven -->
@@ -149,7 +149,7 @@ Three crates never crossed, as each exports one of those shapes: `fir`, `kodecs_
 
 rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
 
-**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
+**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
 
 ```c
 static void routed(void *user_data, bool cancelled, lent_Vec_Mark *error, lent_Vec_Mark *value); // owns both, and at most one is there
@@ -164,7 +164,7 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 - **The callback runs exactly once**, on the thread that runs the work, and maybe before the call returns. A cancelled call drops its result or its error first, and gives neither.
 - **A call that takes a handle returns a status**, as any checked call does, and gives the task through its last parameter. C++ returns the task, or throws. If a handle or a null output is refused, nothing started: the callback never runs, no task is written, and `user_data` stays the caller's. A call that takes no handle returns the task itself.
 - **`_shutdown` ends admission for good**, so a later call runs its callback before it returns, as cancelled. It waits until each dispatch and callback returned, so call it before the host's runtime goes away, and never from a callback. `_started` reads one atomic and no lock, so a child may call it after `fork`.
-- **It refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
+- **Every language refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
 - **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C and C++ around the library.
 
 **A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](../rattle/moq_wire/api.json), [`slab`](../rattle/slab/api.json) and [`ffi`'s library](../ffi/api.json). Each later run compares what the languages that it is for get with that:
@@ -479,7 +479,14 @@ just mir slab_kt
 just c slab_kt
 ```
 
-Compile `compileOnly/FastNative.kt` as a separate jar on the compiler classpath. Leave it out of the application. Compile the generated `kotlin/*.kt` with Kotlin’s standard library and, for a reader pump, kotlinx.coroutines. Put the shared library on the JVM library path, or in the JAR as `lib/TARGET/`, where [the packager](#packing-a-release) has it. [Java](../snek-ffi/kotlin/Caller.java) can call the static methods on `Bindings` directly.
+**An async function is a `suspend` function**, such as `Bindings.lent_routed_async(marks, true)` of [the tests' library](../snek-ffi/kotlin/gates/library.toml). A thread of `Dispatchers.Default` makes the call.
+
+- **A cancellation resumes the coroutine at once.** It skips the call if that hasn't begun. Otherwise the call goes on to its end, and what it gives is dropped, also where the answer was already on its way back.
+- **It moves its arguments as it starts**, but not in a coroutine that is cancelled already. A refused argument throws, and the others stay the caller's.
+- **Native code never has a reference to a JVM object**, so there is none to release: one call moves the arguments into the work, and the other one, on the worker, ends the work and has its answer in that thread's own buffer. The first call has its handles pinned, as each call does.
+- **The task and its cancellation are proven**, [as C's are](../rattle/ffi_runtime/README.md#tasks), and the Rattle under both calls as above. The Kotlin and the JNI around them are only **tested**, by [cancellations against completions, refusals, and arguments that nothing else keeps](../snek-ffi/kotlin/tasks.kt) under `-Xcheck:jni`.
+
+Compile `compileOnly/FastNative.kt` as a separate jar on the compiler classpath. Leave it out of the application. Compile the generated `kotlin/*.kt` with Kotlin’s standard library and, for a reader pump or an async function, kotlinx.coroutines. Put the shared library on the JVM library path, or in the JAR as `lib/TARGET/`, where [the packager](#packing-a-release) has it. [Java](../snek-ffi/kotlin/Caller.java) can call the static methods on `Bindings` directly.
 
 For `moq_track`, `engine.readers.nextCopy(reader)` suspends and `stepsCopy(reader)` returns a `Flow`. A chunk includes a snapshot of the bytes copied before the next command invalidates the loan. Cancellation closes that reader. While using the pump, give each reader a single consumer, wait for writer capacity with `hold`, and run other commands through `change`. The pump owns the native wake queue. Use the underlying `Bindings` directly for a borrowed view with no copy. Generate a crate with a poll pair on its own. The generator refuses a combined library containing such a pair.
 
@@ -529,6 +536,18 @@ if (chunk.tag === "Some") send(api.types.Slice_u8.bytes(chunk.fields._0)); // co
 - **`[Symbol.dispose]()` drops a value**, also at the end of a `using`, and does nothing the second time. It throws while [something borrows the value](#values-that-borrow-another). Native bindings eventually drop a value that their engine collects. WebAssembly has no finalizer, so web callers must use `using`, call `dispose`, or wrap synchronous work in `arena`. Otherwise linear memory grows until allocation fails.
 - **A handle belongs to one `load`.** Each worker loads the library itself.
 - **It refuses, by name:** callbacks, arrays, a `&mut` of a plain value, a list to borrow of other than bytes, a borrow within another value, as two functions of `snek-moq` have, a value that borrows another inside an `Option`, a tuple or any other value, one that isn't `Sync` or borrows for two lifetimes, and a call that changes two such values, or changes one and gives a borrow. The package for Node has no `package.json` until [the packager](#packing-a-release) writes one.
+
+**An async function gives a promise**, and takes an `AbortSignal` after its own arguments. Node-API's pool makes the call, on another thread:
+
+```ts
+const sum = await api.lent.taken_async(marks, AbortSignal.timeout(100)); // rejects with the signal's reason
+```
+
+- **An abort rejects the promise at once.** It skips the call if that hasn't begun. Otherwise the call goes on to its end, and what it gives is dropped.
+- **It moves its arguments before it returns**, but not for a signal that has aborted already. Whatever is refused rejects the promise too, and all arguments stay the caller's.
+- **A thread may end in the middle of one.** Node frees a thread-safe function as its environment ends, whether or not the pool still has it. So the addon waits there for those of its calls that have begun, which nothing interrupts, and drops their answers. The others are never made.
+- **The task and its cancellation are proven**, [as C's are](../rattle/ffi_runtime/README.md#tasks). [One more contract](../rattle/tasks_node/imports.axioms) is assumed, that the work gets to the pool and its answer back, or to be dropped. `mir2llvm` writes that over Node-API, and it is only **tested**, as is the JavaScript around it: by [`tasks.mjs`](../snek-ffi/javascript/tasks.mjs) in Node, Bun and Deno, with AddressSanitizer in Node, and by [a host of ours](../snek-ffi/javascript/host.c), in which each of those calls fails once, with ThreadSanitizer and LeakSanitizer. ThreadSanitizer doesn't see the addon's own accesses.
+- `snek js` has no async functions, as WebAssembly has no thread to run one.
 
 **A call costs less natively than through WebAssembly where it has a payload.** `just snek-ffi-javascript-measure` makes the same calls through rust2's Node addon, `snek ffi`'s, and the wasm32 package of `snek js` in one Node 24 process. The WebAssembly package has to copy a payload into its own memory first.
 

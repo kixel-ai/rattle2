@@ -4,11 +4,12 @@ import { handshake } from "./handshake.mjs";
 import { borrowers } from "./kept.mjs";
 import { misuse } from "./misuse.mjs";
 import { recorded } from "./replay.mjs";
+import { promises } from "./tasks.mjs";
 
 // `packages` has the `load`, the table and the recorded case functions of each crate. `kept` has the first two, of a crate that the
-// interpreter recorded no call of. `bindNative` is what loads `slab` itself. `raw` has the native functions of `slab` and of `kept`. `read` gives the text of one of a crate's
+// interpreter recorded no call of, and so has `tasks`. `bindNative` is what loads `slab` itself. `raw` has the native functions of `slab`, `kept` and `tasks`. `read` gives the text of one of a crate's
 // files, and `consumer` is the program over this engine's packages.
-export async function suite({ bindNative, packages, kept, raw, read, collect, consumer, only }) {
+export async function suite({ bindNative, packages, kept, tasks, raw, read, collect, consumer, only }) {
 	const lines = [];
 	const apis = {};
 	for (const [crate, { load, table, cases }] of Object.entries(packages)) {
@@ -26,6 +27,10 @@ export async function suite({ bindNative, packages, kept, raw, read, collect, co
 	if (!only || only === "kept") {
 		await borrowers({ kept: await kept.load(), raw: raw.kept, table: kept.table, collect });
 		lines.push("kept: each borrow stands until it is ended, and no longer");
+	}
+	if (!only || only === "tasks") {
+		await promises({ tasks: await tasks.load(), raw: raw.tasks, table: tasks.table, collect });
+		lines.push("tasks: each promise gets its answer or its abort");
 	}
 	if (!only || only === "consumer") lines.push(`consumer: ${await consumer.run()}`);
 	return lines;

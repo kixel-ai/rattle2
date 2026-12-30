@@ -132,6 +132,8 @@ pub enum Error {
     Cycle(Vec<String>),
     /// This crate has a stand-in for one that it doesn't use.
     NoStandIn(String, String),
+    /// The `aliases` of this crate say this, which makes no sense.
+    BadAliases(String, String),
     /// This crate is `model-only`, and something is made of its MIR.
     TranslatedModel(String),
     /// This crate names a file or folder that could be anywhere.
@@ -214,6 +216,7 @@ impl fmt::Display for Error {
                     "{a} and {b} are both `{name}`, and Rattle tells crates apart only by name"
                 )
             }
+            Error::BadAliases(it, why) => write!(f, "the aliases of `{it}`: {why}"),
             Error::BadFfi(it, why) => write!(f, "the [ffi] of `{it}`: {why}"),
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
             Error::ForeignRs(it) => {
@@ -517,6 +520,10 @@ impl Manifest {
             {
                 return Err(Error::TranslatedModel(folder.clone()));
             }
+            if !entry.aliases.is_empty() && entry.rs.is_none() && entry.js.is_none() {
+                let why = "it has no [rs] or [js], so no binding is made of it";
+                return Err(Error::BadAliases(folder.clone(), why.into()));
+            }
             if let Some(rs) = &entry.rs {
                 if rs.exports.is_empty() {
                     return Err(Error::Coverage(
@@ -583,6 +590,13 @@ impl Manifest {
             for name in entry.rs.iter().flat_map(|it| it.stand_ins.keys()) {
                 if !chain.iter().any(|it| it != folder && name_of(it) == name) {
                     return Err(Error::NoStandIn(folder.clone(), name.clone()));
+                }
+            }
+            for path in entry.aliases.sources() {
+                let name = path.split("::").next().unwrap_or(path);
+                if !chain.iter().any(|it| name_of(it) == name) {
+                    let why = format!("`{path}` is of a crate that it doesn't use");
+                    return Err(Error::BadAliases(folder.clone(), why));
                 }
             }
         }

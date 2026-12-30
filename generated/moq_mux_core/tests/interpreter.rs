@@ -8,7 +8,7 @@ macro_rules! agree {
         $(
             #[test]
             fn $name() {
-                record::each_set(moq_mux_core::allow_avx2, || {
+                record::each_set!(moq_mux_core, || {
                     record::replay(CASES, stringify!($name), moq_mux_core::$name);
                 });
             }

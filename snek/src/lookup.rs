@@ -27,13 +27,16 @@ const IN_TEXT: usize = 3;
 
 #[derive(Args)]
 pub struct Lookup {
-    /// What the name has inside, such as `length append`. `-` and `_` are the same, and so are capitals. What has some of
-    /// them only in its module comes last, and what has them only in its text is for when nothing else has
-    #[arg(value_name = "WORD", required = true)]
+    /// Match all words, ignoring case and treating `-` and `_` alike. Names rank before modules, then text.
+    /// Without --rulesets, text matches appear only if nothing else fits
+    #[arg(value_name = "WORD", required_unless_present = "rulesets")]
     words: Vec<String>,
-    /// Print this many lemmas, and this many contracts
-    #[arg(long, value_name = "COUNT", default_value_t = 10)]
-    limit: usize,
+    /// List importable rulesets with their full bodies. Optionally filter by WORDs
+    #[arg(long)]
+    rulesets: bool,
+    /// Print at most this many of each kind (default: 10 each, or all with --rulesets)
+    #[arg(long, value_name = "COUNT")]
+    limit: Option<usize>,
     /// Print everything as JSON
     #[arg(long)]
     json: bool,
@@ -135,19 +138,14 @@ fn crates(folder: &Path, proved: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
-fn find(
-    folders: Folders,
-    proved: &Path,
-    logic: &[String],
-    words: &[String],
-    limit: usize,
-) -> Result<Found> {
-    let words: Vec<String> = words
+fn find(folders: Folders, proved: &Path, logic: &[String], query: &Lookup) -> Result<Found> {
+    let words: Vec<String> = query
+        .words
         .iter()
         .flat_map(|it| it.split_whitespace())
         .map(plain)
         .collect();
-    ensure!(!words.is_empty(), "say what to look for");
+    ensure!(query.rulesets || !words.is_empty(), "say what to look for");
     let crates = crates(&folders.library, proved)?;
 
     let mut index = antt::Index::default();
@@ -163,6 +161,9 @@ fn find(
     }
     let mut lemmas = Vec::new();
     for (module, it) in index.importable() {
+        if query.rulesets && !it.is_ruleset {
+            continue;
+        }
         if let Some(rank) = rank(&words, &it.name, module, &it.text) {
             let lemma = Lemma {
                 import: format!("from {module} use {}", it.name),
@@ -176,22 +177,27 @@ fn find(
     }
 
     let mut contracts = Vec::new();
-    for (name, folder) in &crates {
-        for mut it in contracts::read(name, &folder.join("src"))? {
-            let place = format!("{} {}", it.module, it.owner.as_deref().unwrap_or_default());
-            if let Some(rank) = rank(&words, &it.name, &place, &it.text) {
-                it.file = folders.shown(Path::new(&it.file));
-                contracts.push((rank, place, it));
+    if !query.rulesets {
+        for (name, folder) in &crates {
+            for mut it in contracts::read(name, &folder.join("src"))? {
+                let place = format!("{} {}", it.module, it.owner.as_deref().unwrap_or_default());
+                if let Some(rank) = rank(&words, &it.name, &place, &it.text) {
+                    it.file = folders.shown(Path::new(&it.file));
+                    contracts.push((rank, place, it));
+                }
             }
         }
+        // What has the words only in its text is for when nothing else has them.
+        let ranks = lemmas.iter().map(|it| it.0.0);
+        let mut ranks = ranks.chain(contracts.iter().map(|it| it.0.0));
+        if ranks.any(|it| it < IN_TEXT) {
+            lemmas.retain(|it| it.0.0 < IN_TEXT);
+            contracts.retain(|it| it.0.0 < IN_TEXT);
+        }
     }
-    // What has the words only in its text is for when nothing else has them.
-    let ranks = lemmas.iter().map(|it| it.0.0);
-    let mut ranks = ranks.chain(contracts.iter().map(|it| it.0.0));
-    if ranks.any(|it| it < IN_TEXT) {
-        lemmas.retain(|it| it.0.0 < IN_TEXT);
-        contracts.retain(|it| it.0.0 < IN_TEXT);
-    }
+    let limit = query
+        .limit
+        .unwrap_or(if query.rulesets { usize::MAX } else { 10 });
     let (lemmas, of_lemmas) = best(lemmas, limit);
     let (contracts, of_contracts) = best(contracts, limit);
     Ok(Found {
@@ -202,20 +208,20 @@ fn find(
     })
 }
 
-fn indented(text: &mut String, block: &str) {
-    for line in block.lines().take(LINES) {
+fn indented(text: &mut String, block: &str, lines: usize) {
+    for line in block.lines().take(lines) {
         text.push_str("    ");
         text.push_str(line);
         text.push('\n');
     }
-    let more = block.lines().count().saturating_sub(LINES);
+    let more = block.lines().count().saturating_sub(lines);
     if more > 0 {
         text.push_str(&format!("    … and {more} more lines\n"));
     }
 }
 
 impl Found {
-    fn text(&self) -> String {
+    fn text(&self, rulesets: bool) -> String {
         let mut text = format!(
             "logic is {}\nlibrary is {}\n",
             self.folders.logic.display(),
@@ -226,22 +232,29 @@ impl Found {
             for section in &it.sections {
                 text.push_str(&format!("    -- first takes what this does: {section}\n"));
             }
-            indented(&mut text, &it.signature);
+            indented(
+                &mut text,
+                &it.signature,
+                if rulesets { usize::MAX } else { LINES },
+            );
             text.push_str(&format!("    -- {}:{}\n", it.file, it.line));
         }
         for it in &self.contracts {
             let owner = it.owner.as_ref().map(|it| format!(", {it}"));
             text.push_str(&format!("\n{}{}\n", it.module, owner.unwrap_or_default()));
-            indented(&mut text, &it.text);
+            indented(&mut text, &it.text, LINES);
             text.push_str(&format!("    -- {}:{}\n", it.file, it.line));
         }
-        text.push_str(&format!(
-            "\n{} of {} lemmas and specs, {} of {} contracts",
-            self.lemmas.len(),
-            self.total.0,
-            self.contracts.len(),
-            self.total.1
-        ));
+        text.push_str(&format!("\n{} of {} ", self.lemmas.len(), self.total.0));
+        if rulesets {
+            text.push_str("rulesets");
+        } else {
+            text.push_str(&format!(
+                "lemmas and specs, {} of {} contracts",
+                self.contracts.len(),
+                self.total.1
+            ));
+        }
         let is_cut = (self.lemmas.len(), self.contracts.len()) != self.total;
         text.push_str(if is_cut {
             ". More words or --limit give others\n"
@@ -266,17 +279,11 @@ pub fn run(it: &Lookup) -> Result<ExitCode> {
         logic: pins.stdlib.join("logic"),
         library: pins.checkout.join("rattle/library"),
     };
-    let found = find(
-        folders,
-        &pins.stdlib.join("crates"),
-        &logic,
-        &it.words,
-        it.limit,
-    )?;
+    let found = find(folders, &pins.stdlib.join("crates"), &logic, it)?;
     if it.json {
         println!("{}", json(&found)?);
     } else {
-        print!("{}", found.text());
+        print!("{}", found.text(it.rulesets));
     }
     Ok(ExitCode::from(u8::from(found.total == (0, 0))))
 }

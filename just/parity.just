@@ -27,16 +27,6 @@ relay-test:
     rattle/snek.sh upstream parity/relay
     cd parity/relay && nix develop ../.. --command quest gate cargo test --release --test groups
 
-# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
-[group('parity')]
-comb mode:
-    quest gate generated/comb/kodecs.sh {{ mode }}
-
-# Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
-[group('parity')]
-opus-range mode:
-    quest gate generated/opus_range/kodecs.sh {{ mode }}
-
 # Record the kio and rand_pcg stand-ins' answers and compare them with the real crates on x86-64 Linux.
 [group('parity')]
 stand-ins: toolchain

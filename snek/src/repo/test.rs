@@ -13,6 +13,7 @@ fn checkout() -> (TempDir, Repo, Store) {
         ("README.md", "no part"),
         ("src/generated/lib.rs", "no part"),
         ("src/generated/snek.toml", "no part"),
+        ("src/generated/manifest.sha256", "no part"),
     ] {
         let path = root.join("rattle/a").join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -198,12 +199,14 @@ fn program() -> (TempDir, Repo) {
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
         ),
         ("rattle/p/src/main.rt", "fn main() {}"),
+        ("rattle/p/stand-ins.axioms", ""),
         ("rattle/p/mir/cases.txt", "00"),
         // The package of its Rust.
         ("rattle/p/Cargo.toml", ""),
         ("rattle/p/build.rs", ""),
         ("rattle/p/src/generated/lib.rs", ""),
         ("rattle/p/src/generated/snek.toml", ""),
+        ("rattle/p/src/generated/manifest.sha256", ""),
         // What `cargo package` leaves, whose name no crate can have.
         ("rattle/a/target/package/a-0.1.0/snek.toml", ""),
         ("rattle/other/snek.toml", ""),
@@ -240,16 +243,18 @@ fn the_sources_are_all_that_the_mir_comes_from() {
         names.map(str::to_owned).collect()
     };
     let before = sources_of_p(&repo);
-    let programs = bundle::PRINTING.into_iter().flat_map(bundle::ours);
+    // Nothing of `p` runs in the interpreter.
+    let programs = bundle::ours("mirtext").into_iter();
     let mut expected: Vec<_> = programs.map(|it| it.0).collect();
     expected.extend([
         "rattle/a/proofs/lib/f.antt",
         "rattle/a/src/lib.rt",
         "rattle/p/src/main.rt",
+        "rattle/p/stand-ins.axioms",
     ]);
     expected.sort_unstable();
     expected.insert(0, "snek.toml");
-    expected.splice(1..1, ["SNEK_PRINT_DIGEST", "SNEK_INTERPRET_DIGEST"]);
+    expected.insert(1, "SNEK_PRINT_DIGEST");
     assert_eq!(names(&before), expected);
     // The programs are those of `snek`, whatever the repository has in their place.
     assert!(!before.contains("rattle/print.sh"));
@@ -258,6 +263,10 @@ fn the_sources_are_all_that_the_mir_comes_from() {
     let (intel, arm) = hosts.split_once("[rattle.hosts.aarch64-linux]").unwrap();
     let reordered =
         format!("{rest}[rattle.hosts.aarch64-linux]{arm}[rattle.hosts.x86_64-linux]{intel}");
+    let (compiler, stdlib) = ("c".repeat(64), "d".repeat(64));
+    let darwin = format!(
+        "{ROOT}[rattle.hosts.aarch64-darwin]\ncompiler = \"{compiler}\"\nstdlib = \"{stdlib}\"\n"
+    );
     // What the MIR and the answers depend on, and what they don't.
     for (file, text, is_same) in [
         ("rattle/a/proofs/lib/f.antt", "module g", false),
@@ -276,27 +285,36 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\ntargets = [\"host\", \"asan\"]",
             true,
         ),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\nstand-ins = { a = \"ours::a\" }",
+            false,
+        ),
+        ("rattle/p/stand-ins.axioms", "axiom a::f", false),
+        ("rattle/a/snek.toml", "model-only = true", false),
+        ("rattle/a/snek.toml", "model-only = false", true),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
         ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
-        // The binaries of either host, whichever this one is, but not the order that the file has them in.
-        ("snek.toml", &ROOT.replace("f33002fb", "e33002fb"), false),
-        ("snek.toml", &ROOT.replace("ed0eff63", "dd0eff63"), false),
+        // Another bundle of any host, whichever this one is, or one more or fewer. The keys of its steps have it.
+        ("snek.toml", &ROOT.replace("f33002fb", "e33002fb"), true),
+        ("snek.toml", &ROOT.replace("ed0eff63", "dd0eff63"), true),
         (
             "snek.toml",
             &ROOT.replace(&"a".repeat(64), &"c".repeat(64)),
-            false,
+            true,
         ),
         (
             "snek.toml",
             &ROOT.replace(&"b".repeat(64), &"c".repeat(64)),
-            false,
+            true,
         ),
         (
             "snek.toml",
             ROOT.split_once("[rattle.hosts.aarch64").unwrap().0,
-            false,
+            true,
         ),
+        ("snek.toml", &darwin, true),
         ("snek.toml", &reordered, true),
         ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
     ] {
@@ -327,11 +345,7 @@ fn a_crate_without_a_manifest_is_noticed() {
     );
 }
 
-/// An older commit has the same folders, and nobody can add the key to it.
-#[test]
-fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
-    let (_folder, repo) = program();
-    write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
+fn commit(repo: &Repo) {
     let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
     git(&["add", "-A"]).unwrap();
     let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
@@ -342,11 +356,67 @@ fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
         "core.hooksPath=/dev/null",
     ];
     git(&[&author[..], &plain, &["commit", "-q", "-m", "old"]].concat()).unwrap();
+}
+
+#[test]
+fn only_a_base_commit_can_use_an_empty_list_for_external_targets() {
+    let (_folder, repo) = program();
+    let file = repo.folder("p").join("snek.toml");
+    fs::write(&file, "[rs]\nexports = ['p::f']\ntargets = []").unwrap();
+    commit(&repo);
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert!(refused.contains("needs nonempty [rs] targets"), "{refused}");
+
+    let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
+    let base = tree.repo().unwrap();
+    let there = base.manifest().unwrap();
+    assert!(matches!(
+        there.rs("p").unwrap().targets,
+        Some(manifest::Targets::External)
+    ));
+    // The base's own build scripts still read the old syntax.
+    assert_eq!(
+        fs::read(base.folder("p").join("snek.toml")).unwrap(),
+        fs::read(file).unwrap()
+    );
+}
+
+/// An older commit has the same folders, and nobody can add the key to it.
+#[test]
+fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
+    let (_folder, repo) = program();
+    write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
+    commit(&repo);
     let skips = format!("skipped = [\"old\"]\n{ROOT}");
     fs::write(repo.root.join("snek.toml"), skips).unwrap();
     let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
     let there = tree.repo().unwrap().manifest().unwrap();
     assert!(there.crates().eq(repo.manifest().unwrap().crates()));
+    // The commit has none of what a later one skips.
+    fs::create_dir_all(repo.root.join("rattle/later")).unwrap();
+    let skips = format!("skipped = [\"later\", \"old\"]\n{ROOT}");
+    fs::write(repo.root.join("snek.toml"), skips).unwrap();
+    let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
+    assert!(tree.repo().unwrap().manifest().is_ok());
+}
+
+/// The older `mir2rs` that builds an older commit reads the key of then.
+#[test]
+fn an_older_commit_keeps_its_own_file() {
+    let now = "repository = \"o/r\"\ncrates-dir = \"cores\"\n";
+    let old = now.replace("crates-dir", "crates_dir");
+    let (_folder, repo) = another(now, &[("cores/p/snek.toml", "")]);
+    let file = repo.root.join("snek.toml");
+    let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
+    fs::write(&file, &old).unwrap();
+    git(&["add", "-A"]).unwrap();
+    let files = git(&["write-tree"]).unwrap().trim().to_owned();
+    fs::write(&file, now).unwrap();
+    let tree = Tree::of(&repo, files).unwrap();
+    let there = tree.repo().unwrap();
+    assert_eq!(there.manifest().unwrap().path("p"), "cores/p");
+    let kept = fs::read_to_string(there.root.join("snek.toml")).unwrap();
+    assert_eq!(kept, old);
 }
 
 /// So `--base` still compares with the commits from when only x86-64 Linux proved.
@@ -355,6 +425,8 @@ fn an_older_commit_has_the_pins_of_x86_64_linux() {
     let old = r#"
 targets = ["host"]
 repository = "o/r"
+mir_url = "https://store.test"
+crates_dir = "cores"
 upstream = {}
 [rattle]
 commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
@@ -367,6 +439,8 @@ sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa"
     let mut root = toml::from_str(old).unwrap();
     adapt(&mut root, now.clone()).unwrap();
     let there: Root = toml::from_str(&root.to_string()).unwrap();
+    assert_eq!(there.mir_url.as_deref(), Some("https://store.test"));
+    assert_eq!(there.crates_dir, "cores");
     let shell =
         |root: &Root| Repo::pins_for(root, Path::new("/c"), "x86_64", "linux").map(|it| it.shell);
     let ours = toml::from_str(ROOT).unwrap();
@@ -449,9 +523,8 @@ fn each_host_gets_its_own_pins() {
     let error = pins(&without, "x86_64", "linux").unwrap_err().to_string();
     assert!(error.ends_with("which has none"), "{error}");
     // What only reads the libraries takes those.
-    for (arch, os) in [("aarch64", "macos"), ("x86_64", "windows")] {
-        assert_eq!(pins(&root, arch, os).unwrap(), intel);
-    }
+    let (arch, os) = ("x86_64", "windows");
+    assert_eq!(pins(&root, arch, os).unwrap(), intel);
 }
 
 /// What each `[oracle]` names is here.
@@ -593,6 +666,63 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
     assert_eq!((left.sources.len(), left.axioms.1), (1, None));
 }
 
+#[test]
+fn another_library_makes_the_mir_of_every_program_stale() {
+    let (_folder, repo) = program();
+    let before = sources_of_p(&repo);
+    let manifest = repo.manifest().unwrap();
+    let mut sources = repo.sources().unwrap();
+    assert_eq!(sources.stdlib, stdlib_digest().unwrap());
+    sources.stdlib = Digest::of(b"one with another crate");
+    let after = sources.of(&manifest, "p").unwrap();
+    let rest = |text: &str| text.split_once('\n').unwrap().1.to_owned();
+    assert_ne!(after, before);
+    assert_eq!(rest(&after), rest(&before));
+}
+
+#[test]
+fn only_what_the_interpreter_runs_has_its_sources() {
+    let (_folder, repo) = program();
+    let interpreter: Vec<_> = bundle::ours(bundle::INTERPRETING)
+        .into_iter()
+        .map(|(path, _)| format!("  {path}\n"))
+        .chain(["  SNEK_INTERPRET_DIGEST\n".to_owned()])
+        .collect();
+    assert!(interpreter.len() > 1);
+    for (table, is_run) in [
+        ("[rs]\nexports = [\"p::f\"]", false),
+        ("[js]\nexports = { \"p::f\" = \"f\" }", false),
+        ("[rs]\nexports = [\"p::f\"]\ninterpreted = [\"p::f\"]", true),
+        ("[rs]\nexports = [\"p::f\"]\nshown = [\"p::f\"]", true),
+        // The interpreter gives `calls.txt` too.
+        ("[rs]\nexports = [\"p::f\"]\ncalls = \"p::calls\"", true),
+        (
+            "[js]\nexports = { \"p::f\" = \"f\" }\ncalls = \"p::calls\"",
+            true,
+        ),
+    ] {
+        let text = format!("deps = [\"a\"]\n{table}");
+        fs::write(repo.root.join("rattle/p/snek.toml"), text).unwrap();
+        let sources = sources_of_p(&repo);
+        for line in &interpreter {
+            assert_eq!(sources.contains(line), is_run, "{table}: {line}");
+        }
+        assert!(sources.contains("  SNEK_PRINT_DIGEST\n"), "{table}");
+        assert!(
+            sources.contains("  rattle/mirtext/src/main.rt\n"),
+            "{table}"
+        );
+
+        // So an edit of the interpreter shows in those alone.
+        let manifest = repo.manifest().unwrap();
+        let mut edited = repo.sources().unwrap();
+        let edit = Cow::Borrowed(&b"// An edit."[..]);
+        let file = "rattle/interpret/src/main.rt".to_owned();
+        assert!(edited.brought.insert(file, edit).is_some());
+        assert_eq!(edited.of(&manifest, "p").unwrap() != sources, is_run);
+    }
+}
+
 /// A repository with only this at its root and these files, that Git knows of.
 fn another(root: &str, files: &[(&str, &str)]) -> (TempDir, Repo) {
     let folder = TempDir::new().unwrap();
@@ -675,7 +805,7 @@ fn the_crates_can_be_in_another_folder() {
         ("proofs/rt/p/src/main.rt", "fn main() {}"),
         ("rattle/print.sh", "of something else"),
     ];
-    let root = "repository = \"o/r\"\ncrates_dir = \"proofs/rt\"";
+    let root = "repository = \"o/r\"\ncrates-dir = \"proofs/rt\"";
     let (_folder, repo) = another(root, &files);
     let manifest = repo.manifest().unwrap();
     assert_eq!(manifest.path("p"), "proofs/rt/p");
@@ -691,7 +821,7 @@ fn the_crates_can_be_in_another_folder() {
     let other = Digest::of(b"of something else").to_string();
     assert!(!sources.contains(&other));
     for bad in ["..", "/a", "a//b", "a b", ""] {
-        let text = format!("repository = \"o/r\"\ncrates_dir = \"{bad}\"");
+        let text = format!("repository = \"o/r\"\ncrates-dir = \"{bad}\"");
         fs::write(repo.root.join("snek.toml"), text).unwrap();
         let refused = Repo::at(repo.root.clone()).unwrap().manifest();
         assert!(refused.is_err(), "{bad}");
@@ -946,4 +1076,14 @@ fn a_repository_may_only_have_releases() {
     fs::create_dir(repo.folder("p").join(".git")).unwrap();
     let inner = Repo::above(&repo.folder("p").join("src")).unwrap();
     assert_eq!(inner.root, repo.folder("p"));
+}
+
+#[test]
+fn a_skipped_folder_must_be_there() {
+    for skipped in ["gone", "../rattle", "", "a/./b"] {
+        let root = format!("repository = \"o/r\"\nskipped = [\"{skipped}\"]");
+        let (_folder, repo) = another(&root, &[("rattle/p/snek.toml", "")]);
+        let error = repo.manifest().expect_err(skipped).to_string();
+        assert!(error.contains("skipped directory"), "{error}");
+    }
 }

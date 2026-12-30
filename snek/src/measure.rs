@@ -6,6 +6,7 @@ use crate::repo::Tree;
 use crate::rs;
 use crate::store::{Store, Trust};
 use crate::{Host, drive};
+use crate::{O3Options, Selection};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
@@ -56,6 +57,12 @@ pub struct Bench {
     /// Print everything as JSON
     #[arg(long)]
     pub json: bool,
+    /// Print functions that Rattle's O3 optimizer declines
+    #[arg(long)]
+    pub notes: bool,
+    /// Refuse Rattle's O3 fallback path
+    #[arg(long)]
+    pub no_fallback: bool,
 }
 
 /// What a cost is of.
@@ -167,10 +174,23 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
         !words.compare_rs || !wanted.iter().any(|(folder, _)| host.hosted_for(folder)),
         "--compare-rs requires native Rattle benchmarks"
     );
+    ensure!(
+        !(words.notes || words.no_fallback)
+            || !wanted.iter().any(|(folder, _)| host.hosted_for(folder)),
+        "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend, not hosted mir2llvm"
+    );
     let valgrind = (!words.wall).then(valgrind).transpose()?;
     let rustc = words.compare_rs.then(rustc).transpose()?;
     let mut programs = Vec::new();
-    let built = build(host, &wanted, words.compare_rs)?;
+    let built = build(
+        host,
+        &wanted,
+        words.compare_rs,
+        O3Options {
+            notes: words.notes,
+            no_fallback: words.no_fallback,
+        },
+    )?;
     for ((folder, _), built) in wanted.iter().zip(&built) {
         programs.push(program(host, folder, built.native)?);
     }
@@ -250,12 +270,14 @@ struct Built {
 }
 
 /// Compiles each program with our `main`, and gives the MIR of what that runs too.
-fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
+fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<Vec<Built>> {
     let (allocator, allocator_digest, cgus) =
         crate::hosted_codegen_config(wanted.iter().any(|(folder, _)| host.hosted_for(folder)))?;
     let (mut known, mut plan, mut names) = (
         BTreeMap::new(),
-        Plan::new().hosted_codegen(allocator, allocator_digest, cgus),
+        Plan::new()
+            .hosted_codegen(allocator, allocator_digest, cgus)
+            .o3_options(o3.notes, o3.no_fallback),
         BTreeMap::new(),
     );
     for (folder, entries) in wanted {
@@ -290,7 +312,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
             })?;
         }
     }
-    let made = go(host, &plan, host.budget(), &names)?;
+    let made = go(host, &plan, host.budget(), &names, o3.notes)?;
     let find = |folder: &str, kind: Kind| {
         let is_it = |it: &(StepId, &snek::plan::Step)| {
             it.1.kind == kind
@@ -320,7 +342,13 @@ fn at_base(
     programs: &mut [Program],
     hosted_requested: bool,
 ) -> Result<()> {
-    let host = Host::with(tree.repo()?, Policy::Reuse, hosted_requested)?;
+    let host = Host::with(
+        tree.repo()?,
+        Policy::Reuse,
+        &Selection::default(),
+        false,
+        hosted_requested,
+    )?;
     let mut shared = Vec::new();
     let mut wanted = Wanted::new();
     for it in programs {
@@ -344,7 +372,7 @@ fn at_base(
             shared.push(it);
         }
     }
-    let built = build(&host, &wanted, false)?;
+    let built = build(&host, &wanted, false, O3Options::default())?;
     for ((it, (_, entries)), built) in shared.into_iter().zip(wanted).zip(built) {
         // Its folder in the shared cache goes with that run, and this one still needs the file.
         let program = fs::read(host.store.file(built.native)?)?;
@@ -480,7 +508,7 @@ fn measure(
     }
     // While one program is timed, no other of ours takes the processor.
     let jobs = if valgrind.is_some() { host.budget() } else { 1 };
-    let made = go(host, &plan, jobs, &BTreeMap::new())?;
+    let made = go(host, &plan, jobs, &BTreeMap::new(), false)?;
     let read = |steps: &Vec<StepId>| {
         let mut all = Vec::new();
         for (index, step) in steps.iter().enumerate() {

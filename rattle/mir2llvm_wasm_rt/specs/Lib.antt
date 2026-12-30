@@ -1,0 +1,29 @@
+pub mod Allows
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, max, min, pos, true, ℕ, ℤ,
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.mir2llvm_wasm_rt.types use Heap, Plan
+from native.List use replicate, set
+
+abbrev pub lex : List ℕ → List ℕ → ℤ
+lex [] [] = pos 0
+lex [] (_ ∷ _) = pos 0 -ℤ pos 1
+lex (_ ∷ _) [] = pos 1
+lex (x ∷ xs) (y ∷ ys) =
+    cond (ltb x y) (pos 0 -ℤ pos 1) (cond (ltb y x) (pos 1) (lex xs ys))
+
+-- Four classes in each doubling after the first 64 bytes.
+abbrev pub width : ℕ → ℕ
+width i = cond (ltb i 4) ((i + 1) * 16) ((5 + i % 4) * 2 ^ (i / 4 + 3))
+
+abbrev pub fits : ℕ → ℕ → ℕ → Type 0
+fits size i whole =
+    (i < 104) × (whole ≡ width i) × (16 ≤ whole) × (size ≤ whole)
+    × (whole % 16 ≡ 0) × (whole ≤ 2 ^ 31)
+    × (0 < i → width (i - 1) < size)
+
+abbrev pub padded : ℕ → ℕ → ℕ
+padded size align = cond (ltb 16 align) (size + align) size
+
+abbrev pub empty : List ℕ
+empty = replicate 104 0

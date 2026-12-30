@@ -58,13 +58,11 @@ impl Scratch {
         })
     }
 
-    /// Opens the persistent Cargo target directory for this target. The lock makes targets that
-    /// share a compilation directory wait for the current Cargo process to finish.
+    /// Wait for a target directory already used by this run. If another run holds
+    /// it on our first attempt, build in a private directory instead.
     pub fn target(&self, name: &str) -> Result<CargoDir> {
         let parent = self.root.join(".tmp/targets/crates");
         fs::create_dir_all(&parent)?;
-        let folder = parent.join(name);
-        fs::create_dir_all(&folder)?;
         let lock_path = parent.join(format!("{name}.lock"));
         let lock = File::options()
             .create(true)
@@ -76,28 +74,26 @@ impl Scratch {
             .active
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let same_process = active.contains(name);
-        if same_process {
+        if active.contains(name) {
             drop(active);
             lock.lock()?;
-            Ok(CargoDir {
-                folder,
-                _lock: Some(lock),
-            })
         } else if lock.try_lock().is_ok() {
             active.insert(name.to_owned());
-            Ok(CargoDir {
-                folder,
-                _lock: Some(lock),
-            })
+            drop(active);
         } else {
             drop(active);
             let folder = tempfile::tempdir_in(&self.folder)?.keep();
-            Ok(CargoDir {
+            return Ok(CargoDir {
                 folder,
                 _lock: None,
-            })
+            });
         }
+        let folder = parent.join(name);
+        fs::create_dir_all(&folder)?;
+        Ok(CargoDir {
+            folder,
+            _lock: Some(lock),
+        })
     }
 
     /// Has whatever gets these variables use it.

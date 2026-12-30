@@ -552,7 +552,8 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
     let mut printing = printing();
     let more = "b::m::g_cases".to_owned();
     printing.wanted.interpreted.push(more.clone());
-    printing.cases.insert(more, file("more"));
+    let cases = printing.cases.as_mut().unwrap();
+    cases.insert(more, file("more"));
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
@@ -577,6 +578,14 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         assert_eq!(step.inputs["proofs/cases.txt"], From::File(file(cases)));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
+    // A run that only wants the package takes it from the very same step, and has the interpreter run nothing.
+    let printed = plan.step(print).cloned().unwrap();
+    printing.cases = None;
+    let mut plan = Plan::new();
+    plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
+        .unwrap();
+    assert!(plan.steps().any(|it| *it.1 == printed));
+    assert!(plan.steps().all(|it| it.1.kind != Kind::Answers));
 }
 
 #[test]
@@ -694,6 +703,50 @@ fn only_o3_optimizes_and_never_the_mir() {
                 .any(|it| plan.step(*it).unwrap().outputs == ["proofs/b"])
         );
     }
+}
+
+#[test]
+fn o3_diagnostics_reach_verdict_and_build() {
+    let mut plan = Plan::new().o3_options(true, true);
+    plan.add(
+        &stacked(&[library("a"), program("b")]),
+        &Mode::Prove {
+            executable: Some(Level::O3),
+        },
+        &logic(),
+        &tools(),
+        None,
+    )
+    .unwrap();
+    let executable = step(&plan, "b.executable");
+    assert!(
+        executable
+            .command
+            .windows(4)
+            .any(|it| { it == ["-O3", "--whole-program", "--notes", "--no-fallback"] })
+    );
+
+    let mut plan = Plan::new().o3_options(true, true);
+    plan.add(
+        &stacked(&[program("b")]),
+        &Mode::Unproved,
+        &logic(),
+        &tools(),
+        None,
+    )
+    .unwrap();
+    let build = plan
+        .steps()
+        .find(|(_, step)| step.kind == Kind::Build)
+        .unwrap()
+        .1;
+    assert!(
+        build
+            .command
+            .windows(4)
+            .any(|it| { it == ["-O3", "--notes", "--no-fallback", "--crate-name"] })
+    );
+    assert!(!build.command.contains(&"--whole-program".to_owned()));
 }
 
 #[test]

@@ -296,6 +296,8 @@ impl Programs {
     fn crossings(&mut self) -> Result<()> {
         let cases = cases::Cases::new(1, cases::COUNT);
         let (interface, binding) = (cases.interface(), cases.binding());
+        let program = rattle_ir::parse::parse(&cases.mir())?;
+        let binding = super::checked(&binding, &program, &interface)?;
         for level in [0, 3] {
             let request = Request {
                 binding: Some(&binding),

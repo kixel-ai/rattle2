@@ -9,11 +9,12 @@ use crate::bundle;
 use crate::repo::{PARTS, Reader, crate_of, is_of_cargo, output};
 use crate::store::set_mode;
 use crate::upstream::{Blobs, git, listed};
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sha1::{Digest as _, Sha1};
 use snek::Digest;
+use snek::manifest::CheckExternal as _;
 use snek::manifest::{self, External, Manifest, Outside, name_of, outside_folder};
 use snek::plan::Crate;
 use std::collections::BTreeMap;
@@ -29,8 +30,11 @@ struct Root {
     #[serde(default)]
     external: BTreeMap<String, External>,
     /// The folder with its crates.
-    #[serde(default = "manifest::crates_dir")]
-    crates_dir: String,
+    #[serde(rename = "crates-dir")]
+    crates_dir: Option<String>,
+    /// What that was called. Nobody can edit a commit, and reading on without it would look in the wrong folder.
+    #[serde(rename = "crates_dir")]
+    old_crates_dir: Option<String>,
 }
 
 /// The same of a crate's.
@@ -38,6 +42,8 @@ struct Root {
 struct Entry {
     #[serde(default)]
     deps: Vec<String>,
+    #[serde(default, rename = "model-only")]
+    model_only: bool,
 }
 
 /// A commit of another repository.
@@ -219,18 +225,6 @@ impl Externals {
         found.map(|it| it.0.as_str())
     }
 
-    /// Reads a file by the commit and path recorded in a proof's `sources.sha256`.
-    #[cfg(feature = "llvm")]
-    pub fn source(&self, commit: &str, path: &str) -> Result<Option<Vec<u8>>> {
-        let Some(tree) = self.trees.get(commit) else {
-            return Ok(None);
-        };
-        if !tree.blobs.contains_key(path) {
-            return Ok(None);
-        }
-        tree.read(path).map(Some)
-    }
-
     /// Reads the crate that this stands for, as `Repo::read` does one of ours. Its bytes are checked against its commit for
     /// a look too.
     pub fn read(&self, folder: &str, reader: Reader<'_>) -> Result<Crate> {
@@ -257,7 +251,7 @@ pub fn resolve(
     if manifest.is_resolved() {
         return Ok((manifest, all));
     }
-    // The runner bootstrap also has our root manifest, but none of the crates that use klaw.
+    // The runner bootstrap shares the root manifest but needs only the pins its crates use.
     let mut wanted = Vec::new();
     for (_, entry) in manifest.entries() {
         for dep in entry.deps.iter().chain(&entry.program_deps) {
@@ -327,10 +321,17 @@ fn brought(
 fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, External)>)> {
     let own = format!("{}/snek.toml", from.path);
     let (entry, root): (Entry, Root) = (tree.toml(&own)?, tree.toml("snek.toml")?);
+    let crates_dir = match (root.crates_dir, root.old_crates_dir) {
+        (Some(_), Some(_)) => bail!(
+            "{}:snek.toml has both `crates-dir` and `crates_dir`",
+            from.rev
+        ),
+        (new, old) => new.or(old).unwrap_or_else(manifest::crates_dir),
+    };
     let (mut deps, mut names) = (Vec::new(), Vec::new());
     for dep in &entry.deps {
         names.push(name_of(dep).to_owned());
-        let path = format!("{}/{dep}", root.crates_dir);
+        let path = format!("{crates_dir}/{dep}");
         let beside = External {
             path,
             ..from.clone()
@@ -372,6 +373,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
     let it = Outside {
         from: from.clone(),
         deps: names,
+        is_model_only: entry.model_only,
         files,
     };
     Ok((it, deps))

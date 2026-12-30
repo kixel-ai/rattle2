@@ -2,12 +2,14 @@
 
 use crate::export::{self, ExportSchema};
 use crate::mono::{self, LoweredUnit, RuntimeHook};
+use crate::safe::Boundary;
 use rattle_ir::interface::Interface;
-use rattle_ir::pkg::Package;
+use rattle_ir::pkg::{Package, UnverifiedPackage, VerifiedPackage};
 use rattle_ir::proof::{self, HASH, read};
 use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use serde::Deserialize;
+use snek_manifest::Aliases;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,9 @@ type Result<T> = std::result::Result<T, String>;
 
 /// The manifest of a library of several crates, in a folder of its own.
 pub const MANIFEST: &str = "library.toml";
+
+/// The crates that come with Rattle, whose proofs are its own.
+pub const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
 
 /// What the crate that a library is has of its own, beside its modules.
 const TAKEN: [&str; 4] = ["api", "mir", "rt", "simd"];
@@ -43,39 +48,197 @@ struct Listed {
 /// One crate of Rust, made of one proven crate or of several.
 #[derive(Debug)]
 pub struct Library {
-    pub name: String,
+    name: String,
     /// All items of its crates. One that two have is there once.
-    pub program: Program,
-    pub interface: Interface,
+    program: Program,
+    interface: Interface,
     /// The crates, as MIR names them, whose proofs these are.
-    pub crates: Vec<String>,
+    crates: Vec<String>,
     /// The resolved folders of the crates listed by a `library.toml`, and of unlisted dependencies
     /// whose names resolve uniquely.
-    pub crate_folders: BTreeMap<String, PathBuf>,
-    pub modules: Vec<Module>,
+    crate_folders: BTreeMap<String, PathBuf>,
+    modules: LibraryModules,
     /// The Rust module that takes the place of a Rattle crate.
-    pub stand_ins: BTreeMap<String, String>,
+    stand_ins: BTreeMap<String, String>,
+    /// The crates whose bodies are only for proofs.
+    model_only: Vec<String>,
+    /// What bindings call the modules of its crates.
+    aliases: Aliases,
+}
+
+/// A lone crate exports at the root. Every module of a multi-crate library has a name.
+#[derive(Debug)]
+pub enum LibraryModules {
+    Root(Module),
+    Named(Vec<NamedModule>),
+}
+
+#[derive(Debug)]
+pub struct NamedModule {
+    pub name: String,
+    pub module: Module,
+}
+
+impl LibraryModules {
+    pub fn iter(&self) -> impl Iterator<Item = &Module> {
+        let (root, named): (_, &[NamedModule]) = match self {
+            Self::Root(root) => (Some(root), &[]),
+            Self::Named(named) => (None, named),
+        };
+        root.into_iter().chain(named.iter().map(|it| &it.module))
+    }
+    pub fn name(&self, index: usize) -> Option<&str> {
+        match self {
+            Self::Root(_) => None,
+            Self::Named(named) => named.get(index).map(|it| it.name.as_str()),
+        }
+    }
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Root(_) => 1,
+            Self::Named(all) => all.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+impl std::ops::Index<usize> for LibraryModules {
+    type Output = Module;
+    fn index(&self, index: usize) -> &Module {
+        match self {
+            Self::Root(root) => &std::slice::from_ref(root)[index],
+            Self::Named(named) => &named[index].module,
+        }
+    }
 }
 
 impl Library {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn interface(&self) -> &Interface {
+        &self.interface
+    }
+    pub fn crates(&self) -> &[String] {
+        &self.crates
+    }
+    pub fn modules(&self) -> &LibraryModules {
+        &self.modules
+    }
+    pub fn stand_ins(&self) -> &BTreeMap<String, String> {
+        &self.stand_ins
+    }
+    pub fn aliases(&self) -> &Aliases {
+        &self.aliases
+    }
+    pub fn crate_folders(&self) -> &BTreeMap<String, PathBuf> {
+        &self.crate_folders
+    }
+    pub fn into_package(self) -> Package {
+        Package {
+            program: self.program,
+            interface: self.interface,
+        }
+    }
+    /// A binding may omit exports, never introduce a new one.
+    pub fn omit(&mut self, path: &str) -> Result<()> {
+        let remove = |module: &mut Module| {
+            let at = module.exports.iter().position(|it| it == path)?;
+            Some(module.exports.remove(at))
+        };
+        let removed = match &mut self.modules {
+            LibraryModules::Root(root) => remove(root),
+            LibraryModules::Named(named) => named.iter_mut().find_map(|it| remove(&mut it.module)),
+        };
+        removed
+            .map(|_| ())
+            .ok_or_else(|| format!("it doesn't export {path}, which is to be left out"))
+    }
+
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
     pub fn read(folder: &Path) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::of_several(folder, &proof::package),
-            false => Library::of_crate(folder, proof::package(folder)?, None),
+            true => Library::several(folder, &|folder, model_only| {
+                Self::one(
+                    folder,
+                    proof::load(folder)?.into_package(),
+                    None,
+                    model_only,
+                )
+            }),
+            false => Library::of_crate(proof::load(folder)?, None),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
 
-    /// The crate in this folder alone, if this is its package. Safe Rust can call these exports, or those of its `snek.toml`.
-    pub fn of_crate(
+    /// The library that this folder of an older checkout was, whose packages this gives, to compare its exports with those of now.
+    /// Nothing translates it, so no stand-in's contract is checked again.
+    pub fn baseline(folder: &Path, package: &dyn Fn(&Path) -> Result<Package>) -> Result<Library> {
+        let one =
+            |folder: &Path, model_only| Self::declared(folder, package(folder)?, None, model_only);
+        let read = || match folder.join(MANIFEST).exists() {
+            true => Library::several(folder, &one),
+            false => one(folder, config::model_only(folder)?),
+        };
+        read().map_err(|error| format!("{}: {error}", folder.display()))
+    }
+
+    /// The library of a crate, or of only these of its functions. It is refused if `stand-ins.axioms` doesn't have the contract of
+    /// each function that Rust stands in for.
+    pub fn of_crate(package: VerifiedPackage, exports: Option<&[String]>) -> Result<Self> {
+        let folder = package.folder().to_owned();
+        let model_only = config::model_only(&folder)?;
+        Self::one(&folder, package.into_package(), exports, model_only)
+    }
+
+    /// Checks what the translation of a crate that was just proven takes as given, before its folder has the hash of the package.
+    /// `model_only` has the crates that are, of other repositories too, which nothing in this one's folders says.
+    pub fn check(folder: &Path, package: Package, model_only: Vec<String>) -> Result<()> {
+        let library = Self::one(folder, package, None, model_only)?;
+        library.lower(&[])?.refuse_models()
+    }
+
+    pub fn for_testing(
+        folder: &Path,
+        package: UnverifiedPackage,
+        exports: Option<&[String]>,
+    ) -> Result<Self> {
+        Self::one(
+            folder,
+            package.into_package(),
+            exports,
+            config::model_only(folder)?,
+        )
+    }
+
+    fn one(
         folder: &Path,
         package: Package,
         exports: Option<&[String]>,
-    ) -> Result<Library> {
+        model_only: Vec<String>,
+    ) -> Result<Self> {
+        let mut library = Self::declared(folder, package, exports, model_only)?;
+        // The file is of all that the crate exports, whichever of it this library has.
+        library.check_stand_ins(folder)?;
+        if let (Some(exports), LibraryModules::Root(root)) = (exports, &mut library.modules) {
+            root.exports = exports.to_vec();
+        }
+        Ok(library)
+    }
+
+    /// What its manifest says, with no check of what stands in for a crate.
+    fn declared(
+        folder: &Path,
+        package: Package,
+        exports: Option<&[String]>,
+        model_only: Vec<String>,
+    ) -> Result<Self> {
         let own = config::of(folder)?.ok_or("its snek.toml has no [rs]")?;
-        let exports = exports.unwrap_or(&own.exports);
-        let first = exports.first().ok_or("the config has no exports")?;
+        let first = exports
+            .unwrap_or(&own.exports)
+            .first()
+            .ok_or("the config has no exports")?;
         let (name, _) = first
             .split_once("::")
             .ok_or("an export has to be a path that starts at its crate")?;
@@ -91,6 +254,7 @@ impl Library {
                 "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
             ));
         }
+        crate::stand_ins::check(name, &own.stand_ins)?;
         Ok(Library {
             name: name.to_string(),
             program,
@@ -99,36 +263,57 @@ impl Library {
             crate_folders: [(name.to_string(), folder.to_path_buf())]
                 .into_iter()
                 .collect(),
-            modules: vec![Module {
-                name: None,
+            modules: LibraryModules::Root(Module {
                 of: name.to_string(),
-                exports: exports.to_vec(),
+                exports: own.exports.clone(),
                 avx2: own.avx2,
                 avx2_roots: own.avx2_roots,
-            }],
+            }),
             stand_ins: own.stand_ins,
+            model_only,
+            aliases: config::aliases(folder)?,
         })
     }
 
-    /// The library whose `library.toml` is in this folder, where `package` gives that of a crate's folder.
-    pub fn of_several(
+    fn check_stand_ins(&self, folder: &Path) -> Result<()> {
+        if self.stand_ins.is_empty() {
+            return crate::stand_ins::check_none(folder);
+        }
+        let expected =
+            crate::stand_ins::axioms(&self.lower(&[])?, &self.interface, &self.stand_ins)?;
+        crate::stand_ins::check_axioms(folder, &expected)
+    }
+
+    pub fn several_for_testing(
         folder: &Path,
-        package: &dyn Fn(&Path) -> Result<Package>,
-    ) -> Result<Library> {
+        package: &dyn Fn(&Path) -> Result<UnverifiedPackage>,
+    ) -> Result<Self> {
+        Self::several(folder, &|path, model_only| {
+            Self::one(path, package(path)?.into_package(), None, model_only)
+        })
+    }
+
+    fn several(
+        folder: &Path,
+        read_crate: &dyn Fn(&Path, Vec<String>) -> Result<Self>,
+    ) -> Result<Self> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
         let rattle = config::rattle(&here)?;
+        let model_only = config::model_only_in(config::root(&here)?)?;
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
         let mut crate_folders = BTreeMap::new();
+        let mut aliases = Aliases::default();
         for it in &manifest.crates {
             let folder = config::named(&rattle, &it.of)?;
             crate_folders.insert(it.of.clone(), folder.clone());
             let own = config::of(&folder)?;
+            aliases = aliases.join(config::aliases(&folder)?)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one = Library::of_crate(&folder, package(&folder)?, None).map_err(failed)?;
+                let one = read_crate(&folder, model_only.clone()).map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
@@ -151,8 +336,10 @@ impl Library {
             }
         }
         library.crate_folders = crate_folders;
-        library.modules = modules(&manifest.name, &manifest.crates, &configs)?;
-        for it in &library.modules {
+        library.aliases = aliases;
+        library.modules =
+            LibraryModules::Named(modules(&manifest.name, &manifest.crates, &configs)?);
+        for it in library.modules.iter() {
             let start = format!("{}::", it.of);
             let interface = &library.interface;
             let mut paths = interface.functions.keys().chain(interface.types.keys());
@@ -174,16 +361,12 @@ impl Library {
                     "no library of several crates for one with a stand-in, as of {name}"
                 ));
             }
-            if !Types::new(&it.program).has_own_heap() {
-                return Err(
-                    "no library of several crates for one with a `#[global_allocator]`".into(),
-                );
-            }
         }
         self.program.join(more.program)?;
         self.interface.join(more.interface)?;
         self.crates.extend(more.crates);
         self.crate_folders.extend(more.crate_folders);
+        self.aliases = self.aliases.join(more.aliases)?;
         Ok(self)
     }
 
@@ -193,18 +376,25 @@ impl Library {
         let modules = self
             .modules
             .iter()
-            .map(|it| export::Module {
-                name: it.name.as_deref(),
+            .enumerate()
+            .map(|(index, it)| export::Module {
+                name: self.modules.name(index),
                 of: &it.of,
                 interface: &self.interface,
             })
             .collect();
         let mut exports = ExportSchema::new(modules, None, self.stand_ins.keys());
-        exports.has_own_heap = types.has_own_heap();
-        let entries = crate::safe::prepare(self, &mut types, &mut exports)?;
+        exports.aliases = self.aliases.clone();
+        let boundary = Boundary {
+            interface: &self.interface,
+            modules: &self.modules,
+            stand_ins: &self.stand_ins,
+        };
+        let entries = crate::safe::prepare(boundary, &mut types, &mut exports)?;
         let request = mono::Request {
             entries: &entries,
             hooks,
+            model_only: &self.model_only,
             ..mono::Request::default()
         };
         Ok(mono::lower(types, exports, &request))
@@ -212,8 +402,12 @@ impl Library {
 }
 
 /// What each module exports. A function is in the module of its own crate, whichever crate's exports it is one of.
-fn modules(library: &str, listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>> {
-    let mut modules: Vec<Module> = Vec::new();
+fn modules(
+    library: &str,
+    listed: &[Listed],
+    configs: &[Option<Config>],
+) -> Result<Vec<NamedModule>> {
+    let mut modules: Vec<NamedModule> = Vec::new();
     for (it, config) in listed.iter().zip(configs) {
         let name = it.module.as_ref().unwrap_or(&it.of).clone();
         is_name(&name)?;
@@ -223,21 +417,23 @@ fn modules(library: &str, listed: &[Listed], configs: &[Option<Config>]) -> Resu
             ));
         }
         for other in &modules {
-            if other.name.as_ref() == Some(&name) {
+            if other.name == name {
                 return Err(format!("two modules are called `{name}`"));
             }
-            if other.of == it.of {
+            if other.module.of == it.of {
                 return Err(format!("it lists {} twice", it.of));
             }
         }
-        modules.push(Module {
-            name: Some(name),
-            of: it.of.clone(),
-            exports: Vec::new(),
-            avx2: config.as_ref().map_or(Avx2::Off, |it| it.avx2),
-            avx2_roots: config
-                .as_ref()
-                .map_or_else(Vec::new, |it| it.avx2_roots.clone()),
+        modules.push(NamedModule {
+            name,
+            module: Module {
+                of: it.of.clone(),
+                exports: Vec::new(),
+                avx2: config.as_ref().map_or(Avx2::Off, |it| it.avx2),
+                avx2_roots: config
+                    .as_ref()
+                    .map_or_else(Vec::new, |it| it.avx2_roots.clone()),
+            },
         });
     }
     // Each crate's own tests cover its exports, and nothing else.
@@ -250,19 +446,22 @@ fn modules(library: &str, listed: &[Listed], configs: &[Option<Config>]) -> Resu
     let mut others: BTreeMap<String, usize> = BTreeMap::new();
     for (at, (it, config)) in listed.iter().zip(configs).enumerate() {
         for path in chosen(it, config.as_ref(), &tested)? {
-            match modules.iter().position(|it| it.of == crate_of(&path)) {
+            match modules
+                .iter()
+                .position(|it| it.module.of == crate_of(&path))
+            {
                 Some(home) => {
-                    let exports = &mut modules[home].exports;
+                    let exports = &mut modules[home].module.exports;
                     if !exports.contains(&path) {
                         exports.push(path);
                     }
                 }
                 None => {
                     if let Some(other) = others.insert(path.clone(), at).filter(|it| *it != at) {
-                        let names = [other, at].map(|it| modules[it].name.as_deref());
-                        return Err(twice(&path, names.map(Option::unwrap_or_default)));
+                        let names = [other, at].map(|it| modules[it].name.as_str());
+                        return Err(twice(&path, names));
                     }
-                    modules[at].exports.push(path);
+                    modules[at].module.exports.push(path);
                 }
             }
         }
@@ -319,8 +518,6 @@ fn is_name(name: &str) -> Result<()> {
 /// A crate of the library, and what safe Rust can call of it.
 #[derive(Clone, Debug)]
 pub struct Module {
-    /// None for the library's root, where a crate is alone.
-    pub name: Option<String>,
     /// The crate, as MIR names it.
     pub of: String,
     pub exports: Vec<String>,
@@ -329,36 +526,7 @@ pub struct Module {
 }
 
 /// Where Rust checks the CPU for AVX2 and FMA, independently for each module of a library.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(try_from = "toml::Value")]
-pub enum Avx2 {
-    #[default]
-    Off,
-    Exports,
-    Leaves,
-}
-
-impl TryFrom<toml::Value> for Avx2 {
-    type Error = &'static str;
-
-    fn try_from(value: toml::Value) -> std::result::Result<Self, Self::Error> {
-        match value {
-            toml::Value::Boolean(false) => Ok(Self::Off),
-            toml::Value::Boolean(true) => Ok(Self::Exports),
-            toml::Value::String(it) if it == "leaves" => Ok(Self::Leaves),
-            _ => Err(r#"`avx2` must be false, true or "leaves""#),
-        }
-    }
-}
-
-impl Avx2 {
-    pub fn check(self, roots: &[String]) -> Result<()> {
-        if self != Self::Leaves && !roots.is_empty() {
-            return Err(r#"`avx2_roots` requires `avx2 = "leaves"`"#.into());
-        }
-        Ok(())
-    }
-}
+pub use snek_manifest::Avx2;
 
 /// Why two modules can't both have an item of a crate that the library doesn't list.
 pub fn twice(path: &str, modules: [&str; 2]) -> String {
@@ -382,37 +550,11 @@ pub fn short(path: &str) -> String {
 
 use config::Config;
 pub mod config {
-    use super::{Avx2, BTreeMap, Deserialize, Path, PathBuf, Result, read};
-    /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
-    #[derive(Debug, Deserialize)]
-    struct Manifest {
-        rs: Option<Config>,
-    }
+    use super::{Path, PathBuf, Result, read};
+    /// The canonical strict `[rs]` schema shared with the other manifest readers.
+    pub type Config = snek_manifest::Rs;
 
-    #[derive(Debug, Deserialize)]
-    #[serde(rename_all = "kebab-case")]
-    pub struct Config {
-        /// The name of its package, if that isn't its folder's.
-        pub package: Option<String>,
-        /// The functions that safe Rust can call. The first is of the crate itself, and the others may be of crates that it uses.
-        pub exports: Vec<String>,
-        /// Those that a file in `mir/` has the interpreter's answers of.
-        #[serde(default)]
-        pub interpreted: Vec<String>,
-        /// The Rust module that takes the place of a Rattle crate.
-        #[serde(default)]
-        pub stand_ins: BTreeMap<String, String>,
-        #[serde(default)]
-        pub avx2: Avx2,
-        #[serde(default, rename = "avx2_roots")]
-        pub avx2_roots: Vec<String>,
-    }
-
-    /// The `snek.toml` at a repository's root, of which `snek` has the rest.
-    #[derive(Debug, Deserialize)]
-    struct Root {
-        crates_dir: Option<PathBuf>,
-    }
+    use snek_manifest::Root;
 
     /// The root of the repository that has this folder, which isn't a proven crate's.
     pub fn root(here: &Path) -> Result<&Path> {
@@ -426,7 +568,7 @@ pub mod config {
         let config = root.join("snek.toml");
         let own: Root = toml::from_str(&read(&config)?)
             .map_err(|error| format!("{}: {error}", config.display()))?;
-        Ok(root.join(own.crates_dir.unwrap_or_else(|| "rattle".into())))
+        Ok(root.join(own.crates_dir))
     }
 
     /// The `[rs]` of the crate in this folder.
@@ -436,6 +578,11 @@ pub mod config {
             it.avx2.check(&it.avx2_roots)?;
         }
         Ok(rs)
+    }
+
+    /// What the bindings of the crate in this folder call the modules of others.
+    pub fn aliases(folder: &Path) -> Result<snek_manifest::Aliases> {
+        Ok(parse_config(&folder.join("snek.toml"))?.aliases)
     }
 
     /// The folders of all crates that have a `snek.toml`.
@@ -451,6 +598,47 @@ pub mod config {
             folders.extend(subfolders(&folder)?);
             found.push(folder);
         }
+        Ok(found)
+    }
+
+    /// The crates of the repository around a proven crate's folder whose `snek.toml` says that they are `model-only`. `snek prove`
+    /// knows those of other repositories too, and keeps no MIR that reaches one.
+    pub fn model_only(folder: &Path) -> Result<Vec<String>> {
+        let here = std::path::absolute(folder).map_err(|error| error.to_string())?;
+        for root in here.ancestors() {
+            let config = root.join("snek.toml");
+            if !config.is_file() {
+                continue;
+            }
+            let own = snek_manifest::repository(&read(&config)?)
+                .map_err(|error| format!("{}: {error}", config.display()))?;
+            // A crate without any key looks like a root that says nothing.
+            if own.is_some_and(|it| it.repository.is_some() || it.release.is_some()) {
+                return model_only_in(root);
+            }
+        }
+        // Outside of a repository there is no other crate that could say so, and nothing that `snek` proved.
+        Ok(Vec::new())
+    }
+
+    /// The same for the repository with this root.
+    pub fn model_only_in(root: &Path) -> Result<Vec<String>> {
+        let config = root.join("snek.toml");
+        let own: Root = toml::from_str(&read(&config)?)
+            .map_err(|error| format!("{}: {error}", config.display()))?;
+        let rattle = root.join(&own.crates_dir);
+        let mut found = Vec::new();
+        for folder in crates(&rattle)? {
+            let is_skipped = |it: &String| folder.starts_with(rattle.join(it));
+            if own.skipped.iter().any(is_skipped) {
+                continue;
+            }
+            if parse_config(&folder.join("snek.toml"))?.model_only {
+                let name = folder.file_name().and_then(|it| it.to_str());
+                found.push(name.ok_or("a crate's folder isn't UTF-8")?.to_owned());
+            }
+        }
+        found.sort();
         Ok(found)
     }
 
@@ -476,7 +664,7 @@ pub mod config {
         Ok(found)
     }
 
-    fn parse_config(config: &Path) -> Result<Manifest> {
+    fn parse_config(config: &Path) -> Result<snek_manifest::Entry> {
         toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
     }
 }

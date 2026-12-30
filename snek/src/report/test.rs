@@ -15,6 +15,8 @@ fn outcome(crate_name: &str, printed: &str, is_narrow: bool) -> Outcome {
     };
     Outcome {
         ok: false,
+        runner_warning: None,
+        foreign_image_unchecked: false,
         dependencies: Default::default(),
         is_narrow,
         ran: vec!["it.trial".to_owned()],
@@ -238,6 +240,23 @@ fn a_rejected_claim_says_why_in_a_run_and_in_the_ledger() {
     }
     let json = serde_json::to_value(line()).unwrap();
     assert_eq!(json["rejection"], why.to_string());
+}
+
+/// Only a run can make a proven standing, so this has the word that comes after one.
+#[test]
+fn the_rust_with_stand_ins_has_a_word_of_its_own() {
+    let line = |standing| Line::new("rattle/it".to_owned(), Some(Target::Mir), Ok(standing));
+    // Nothing is conditional on contracts where nothing is proven.
+    for it in [Standing::Unknown, Standing::rejected(), Standing::Unproved] {
+        assert_eq!(line(it).with_rust(true).rust, None);
+    }
+    let mut line = line(Standing::Unproved);
+    line.rust = Some(rattle_lower::stand_ins::CONDITIONAL);
+    let text = ledger(std::slice::from_ref(&line), &BTreeMap::new());
+    let word = "its Rust, which is only tested: conditional (stand-ins.axioms)";
+    assert!(text.contains(word), "{text}");
+    let json = serde_json::to_value(&line).unwrap();
+    assert_eq!(json["rust"], "conditional (stand-ins.axioms)");
 }
 
 #[test]

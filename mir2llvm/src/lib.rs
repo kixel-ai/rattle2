@@ -56,9 +56,10 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroUsize;
 
+pub use emit::{translate_text, typed_vertical_slice};
 #[doc(hidden)]
 pub use libcall::wide;
-pub use rattle_lower::binding::{AXIOMS, Binding};
+pub use rattle_lower::binding::{AXIOMS, Binding, CheckedBinding};
 pub use target::Target;
 
 /// How optimized code-generation units are combined.
@@ -114,8 +115,11 @@ pub struct Options {
     /// Writes what debuggers and crash reports ask for, and the tables that go up the stack where a system needs them. The code is the
     /// same.
     pub has_debug: bool,
-    /// Has LLVM make each function small before it makes it fast.
+    /// Has LLVM make each function small before it makes it fast. Only wasm32 takes it.
     pub is_small: bool,
+    /// For runtime helpers, prevent LLVM from folding a body to a call to itself.
+    /// Keep explicit inline requests even when optimizing these helpers for size.
+    pub no_builtins: bool,
     /// Lists in [`Module::scalarized`] each vector operation that goes lane by lane. The code is the same.
     pub has_simd_report: bool,
 }
@@ -168,8 +172,8 @@ impl fmt::Display for Scalarized {
 /// What to translate.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Request<'t> {
-    /// The functions that cross to C and from it.
-    pub binding: Option<&'t Binding>,
+    /// The functions that cross to C and from it, checked against this program and the axioms of its imports.
+    pub binding: Option<&'t CheckedBinding>,
     /// More functions that become C's, by path, with the names that [`symbol`] gives. None may have a generic parameter.
     pub exports: &'t [String],
     /// The public items of the exports' crate, if it is at hand. MIR doesn't say that a parameter is a callback, or that C knows how
@@ -177,10 +181,11 @@ pub struct Request<'t> {
     pub interface: Option<&'t Interface>,
     /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
     pub stand_ins: &'t [String],
+    /// The crates whose bodies are only for proofs, as [`model_only`](rattle_lower::library::config::model_only) finds them. What
+    /// reaches one is refused.
+    pub model_only: &'t [String],
     /// Where the functions are written, for `has_debug` and `has_simd_report`. Without it, a debugger sees only their names.
     pub lines: Option<&'t Lines>,
-    /// Additional functions that the program links from C, by their source path and C symbol.
-    pub foreign: &'t [(&'t str, &'t str)],
 }
 
 /// The name that C has for an export: `wire_simd::impl-Read::count` is `wire_simd_Read_count`.
@@ -222,14 +227,8 @@ pub fn translate_units(
 
 fn check(request: &Request, options: &Options) -> Result<Options, String> {
     options.check()?;
-    if options.target.is_wasm() {
-        let imports = [
-            (request.binding.is_some(), "a binding of C's"),
-            (!request.foreign.is_empty(), "a function of C's"),
-        ];
-        if let Some((_, what)) = imports.iter().find(|it| it.0) {
-            return Err(format!("wasm32 takes no {what}"));
-        }
+    if options.target.is_wasm() && request.binding.is_some() {
+        return Err("wasm32 cannot take a binding of C's".into());
     }
     let mut symbols = BTreeSet::new();
     for path in request.exports {

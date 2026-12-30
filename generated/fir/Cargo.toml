@@ -1,0 +1,19 @@
+[package]
+name = "fir"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+license.workspace = true
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+record = { workspace = true }
+
+[lints]
+workspace = true

@@ -48,6 +48,13 @@ fn an_answer_without_a_number_says_so() {
 }
 
 #[test]
+fn explicit_jobs_limit_solver_races() {
+    for (jobs, races) in [(1, 1), (2, 1), (3, 2), (8, 4)] {
+        assert_eq!(pairs(NonZeroUsize::new(jobs)), races);
+    }
+}
+
+#[test]
 fn both_solvers_give_numbers() {
     let it = asks("(declare-const x0 (_ BitVec 8))\n(assert (= x0 #x2a))\n", 1);
     for solver in SOLVERS {
@@ -69,13 +76,13 @@ fn a_question_that_no_solver_can_read() {
     assert!(why.contains("nobody"), "{why}");
     let why = model(&it, Solver::Z3, 20).expect_err("it has no such name");
     assert!(why.contains("nobody"), "{why}");
-    solve(&[it], 20).expect_err("neither answers");
+    solve(&[it], 20, None).expect_err("neither answers");
 }
 
 /// It isn't a goal that is too hard for them.
 #[test]
 fn solvers_that_end_early() {
-    let why = solve(&[asks("(exit)\n", 0)], 20).expect_err("neither answers");
+    let why = solve(&[asks("(exit)\n", 0)], 20, None).expect_err("neither answers");
     assert!(why.contains("ended after 0 of 1 answers"), "{why}");
 }
 

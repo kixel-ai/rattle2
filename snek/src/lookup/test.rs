@@ -26,14 +26,22 @@ impl Pinned {
     }
 
     fn find(&self, words: &str) -> Found {
+        self.lookup(&words.split_whitespace().collect::<Vec<_>>())
+    }
+
+    fn lookup(&self, args: &[&str]) -> Found {
+        use clap::Parser;
+        let cli = crate::Cli::try_parse_from(["snek", "lookup"].iter().chain(args)).unwrap();
+        let crate::Task::Lookup(query) = cli.command else {
+            unreachable!()
+        };
         let at = |it: &str| self.folder.path().join(it);
         let folders = Folders {
             logic: at("logic"),
             library: at("library"),
         };
         let logic = ["lib".to_owned()];
-        let words: Vec<_> = words.split(' ').map(str::to_owned).collect();
-        find(folders, &at("crates"), &logic, &words, 10).unwrap()
+        find(folders, &at("crates"), &logic, &query).unwrap()
     }
 
     fn imports(&self, words: &str) -> Vec<String> {
@@ -215,4 +223,56 @@ fn a_library_that_lacks_a_module_is_an_error() {
     let folder = it.folder.path().join("logic/lib/src");
     let error = index.add("lib", &folder).unwrap_err().to_string();
     assert!(error.ends_with("of lib.Gone"), "{error}");
+}
+
+#[test]
+fn rulesets_list_all_public_bodies_and_accept_filters() {
+    let long = format!(
+        "pub ruleset long = (\n{}    last)",
+        "    first,\n".repeat(LINES)
+    );
+    let mut specs = long.clone();
+    for i in 0..10 {
+        specs.push_str(&format!("\npub ruleset group_{i} = (first)"));
+    }
+    let it = Pinned::new(&[
+        (
+            "logic/lib/src/Lib.antt",
+            "mod Inner\npub from Inner use passed\npub first : ℕ\nruleset private = (first)\n",
+        ),
+        (
+            "logic/lib/src/Inner.antt",
+            "pub ruleset passed = (first)\npub ruleset hidden = (first)\n",
+        ),
+        ("library/core/specs/Lib.antt", &specs),
+        (
+            "library/spare/specs/Lib.antt",
+            "pub ruleset missing = (first)",
+        ),
+        ("library/core/src/lib.rt", "pub fn first() {}"),
+    ]);
+
+    let all = it.lookup(&["--rulesets"]);
+    assert_eq!(all.total, (12, 0));
+    assert_eq!(all.lemmas.len(), 12);
+    assert!(all.text(true).contains("    last)"));
+    let by_body = it.lookup(&["--rulesets", "last"]);
+    assert_eq!(by_body.total, (1, 0));
+    assert_eq!(by_body.lemmas[0].signature, long);
+    assert_eq!(by_body.lemmas[0].import, "from Rattle.core.specs use long");
+    let limited = it.lookup(&["--rulesets", "core", "GROUP-", "--limit", "2"]);
+    assert_eq!(limited.total, (10, 0));
+    assert_eq!(limited.lemmas.len(), 2);
+    assert_eq!(
+        it.lookup(&["--rulesets", "passed"]).lemmas[0].import,
+        "from lib use passed"
+    );
+    assert_eq!(it.lookup(&["--rulesets", "first"]).total, (12, 0));
+    assert_eq!(it.find("ruleset").lemmas.len(), 10);
+}
+
+#[test]
+fn words_are_required_without_rulesets() {
+    use clap::Parser;
+    assert!(crate::Cli::try_parse_from(["snek", "lookup"]).is_err());
 }

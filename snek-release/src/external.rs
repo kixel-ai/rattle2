@@ -49,6 +49,7 @@ pub fn run(
         // A scratch checkout, as `plan --candidate` plans in, builds warm too.
         check.env("CARGO_TARGET_DIR", target_dir);
     }
+    check.env("SNEK_ALLOW_MATERIALIZED", "1");
     let output = check
         .args(args)
         .stdin(Stdio::null())

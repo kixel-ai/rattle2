@@ -3,6 +3,7 @@
 use crate::bytes::total;
 use crate::code;
 use crate::journal::{Journal, all, all_mut};
+use ffi_runtime::call::lend_whole_value;
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::gate::{Status, unseen};
 
@@ -21,6 +22,19 @@ pub struct Room {
 /// A journal, or one inside of another value.
 pub struct JournalRef {
     lent: Near<Vec<u8>>,
+}
+
+/// All of a journal, as long as nothing changes, moves or frees it.
+pub unsafe fn journal_lent(journal: &Journal, status: &mut u32) -> JournalRef
+    requires { ⊤ }
+{
+    match lend_whole_value(&journal.handle) {
+        Err(why) => {
+            *status = code(why);
+            JournalRef { lent: Near::none() }
+        }
+        Ok(lent) => JournalRef { lent },
+    }
 }
 
 pub unsafe fn journal_bytes(journal: &mut JournalRef, status: &mut u32) -> Bytes

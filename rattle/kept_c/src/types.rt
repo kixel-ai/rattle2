@@ -156,3 +156,12 @@ pub struct kept_Bytes_mut {
     pub(crate) lent: Loan,
 }
 
+pub struct kept_String {
+    pub(crate) handle: Handle<std::string::String>,
+}
+
+#[derive(Drop)]
+pub struct kept_String_ref {
+    pub(crate) lent: Text,
+}
+

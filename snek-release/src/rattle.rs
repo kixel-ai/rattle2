@@ -33,6 +33,7 @@ pub struct Report {
 struct RattleCrate {
     source: PathBuf,
     exports: Vec<String>,
+    stand_ins: BTreeMap<String, String>,
 }
 
 /// Check every changed Rattle package in `crates` against its crate tag.
@@ -42,15 +43,9 @@ pub fn check(
     published: &BTreeMap<String, Version>,
 ) -> Result<BTreeMap<String, Report>> {
     let root = git::toplevel(&workspace.root)?;
-    let mir_url = root_manifest(&root)?
-        .get("mir_url")
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned);
-    let crates_dir = root_manifest(&root)?
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle")
-        .to_owned();
+    let settings = root_manifest(&root)?;
+    let mir_url = settings.mir_url;
+    let crates_dir = settings.crates_dir;
     let cache = cache_dir()?;
     let mut reports = BTreeMap::new();
     for krate in crates {
@@ -86,23 +81,7 @@ pub fn check(
                     continue;
                 }
             };
-            if baseline_hash == hash {
-                continue;
-            }
-            let baseline_hash_bytes = git::bytes(&root, &["show", &format!("{tag}:{path}")])?;
-            let baseline = match load_hash_file(&baseline_hash_bytes, &cache, mir_url.as_deref())? {
-                Baseline::OlderSchema { version } => {
-                    report.notes.push(format!(
-                        "{}: Rattle baseline uses older schema {version}, so the interface diff is skipped",
-                        krate.name
-                    ));
-                    continue;
-                }
-                Baseline::Loaded(package) => *package,
-            };
-            let current = load(&hash, &cache, mir_url.as_deref())
-                .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let old_exports = git::bytes(
+            let old_manifest = git::bytes(
                 &root,
                 &["show", &format!("{tag}:{}/snek.toml", relative.display())],
             )
@@ -113,9 +92,38 @@ pub fn check(
                     .parse::<toml::Table>()
                     .ok()
             })
-            .map(|table| exports(&table));
-            let old_exports = old_exports.unwrap_or_default();
+            .unwrap_or_default();
+            // The MIR is the same with other Rust in the place of a crate.
+            let moved = snek_semver::diff_stand_ins(&stand_ins(&old_manifest), &rattle.stand_ins);
+            report
+                .breaks
+                .extend(moved.breaks.into_iter().map(to_finding));
+            if baseline_hash == hash {
+                continue;
+            }
+            let baseline_hash_bytes = git::bytes(&root, &["show", &format!("{tag}:{path}")])?;
+            let baseline = match load_hash_file(&baseline_hash_bytes, &cache, mir_url.as_deref())? {
+                Baseline::OlderSchema { version } => {
+                    report.notes.push(format!(
+                        "{}: Rattle baseline uses older unsupported schema {version}",
+                        krate.name
+                    ));
+                    continue;
+                }
+                Baseline::Loaded(package) => *package,
+                Baseline::First(package) => {
+                    report.notes.push(format!(
+                        "{}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error or a Drop by derive_where, so those aren't compared",
+                        krate.name
+                    ));
+                    *package
+                }
+            };
+            let current = load(&hash, &cache, mir_url.as_deref())
+                .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
+            let old_exports = exports(&old_manifest);
             let diff = snek_semver::diff_with_export_lists(
+                snek_semver::Callers::Rust,
                 &baseline,
                 &current,
                 &old_exports,
@@ -158,10 +166,7 @@ impl Drop for Materialized {
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
-    let crates_dir = root_table
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle");
+    let crates_dir = &root_table.crates_dir;
     let mut guard = Materialized {
         created: Vec::new(),
     };
@@ -204,10 +209,7 @@ pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materia
 pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String>> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
-    let crates_dir = root_table
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle");
+    let crates_dir = &root_table.crates_dir;
     let base = root.join(crates_dir);
     let mut programs = Vec::new();
     for krate in selected {
@@ -243,7 +245,11 @@ fn to_finding(finding: InterfaceFinding) -> Finding {
 
 enum Baseline {
     Loaded(Box<Package>),
-    OlderSchema { version: u32 },
+    /// Of schema 1, which only a baseline may have.
+    First(Box<Package>),
+    OlderSchema {
+        version: u32,
+    },
 }
 
 fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
@@ -272,13 +278,23 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
     let mut found = Vec::new();
     for source in manifests {
         let text = fs::read_to_string(source.join("snek.toml"))?;
-        let table: toml::Table = text.parse().with_context(|| source.display().to_string())?;
-        if table.get("rs").is_none() || !source.join("mir/rpkg.sha256").is_file() {
+        if snek_manifest::repository(&text)
+            .with_context(|| source.display().to_string())?
+            .is_some()
+        {
+            continue;
+        }
+        let entry: snek_manifest::Entry = toml::from_str(&text)?;
+        let Some(rs) = entry.rs else { continue };
+        if !source.join("mir/rpkg.sha256").is_file() {
             continue;
         }
         enclosing_package(&source)?;
-        let exports = exports(&table);
-        found.push(RattleCrate { source, exports });
+        found.push(RattleCrate {
+            source,
+            exports: rs.exports,
+            stand_ins: rs.stand_ins,
+        });
     }
     Ok(found)
 }
@@ -305,14 +321,25 @@ fn exports(table: &toml::Table) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn root_manifest(root: &Path) -> Result<toml::Table> {
+/// The `[rs.stand-ins]` of a released manifest, which may have the key of before.
+fn stand_ins(table: &toml::Table) -> BTreeMap<String, String> {
+    let rs = table.get("rs");
+    let own = rs.and_then(|rs| rs.get("stand-ins").or_else(|| rs.get("stand_ins")));
+    let all = own.and_then(toml::Value::as_table).into_iter().flatten();
+    all.filter_map(|(name, it)| Some((name.clone(), it.as_str()?.to_owned())))
+        .collect()
+}
+
+fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {
     let path = root.join("snek.toml");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(toml::Table::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(toml::from_str("")?);
+        }
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    Ok(text.parse()?)
+    Ok(toml::from_str(&text)?)
 }
 
 fn cache_dir() -> Result<PathBuf> {
@@ -472,6 +499,7 @@ fn load(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<Package> {
     }
     match load_bytes(&json)? {
         Baseline::Loaded(package) => Ok(*package),
+        Baseline::First(_) => bail!("MIR package uses older schema 1"),
         Baseline::OlderSchema { version } => bail!("MIR package uses older schema {version}"),
     }
 }
@@ -503,7 +531,7 @@ fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, b
         return Ok((fs::read(&path)?, false));
     }
     let base = mir_url
-        .context("the MIR package is absent and mir_url is not configured")?
+        .context("the MIR package is absent and mir-url is not configured")?
         .trim_end_matches('/');
     let url = format!("{base}/{hash}.rpkg.zst");
     let output = Command::new("curl")
@@ -549,6 +577,11 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
         .context("MIR package has no schema_version")?
         .schema_version;
     if version < pkg::SCHEMA_VERSION {
+        if version == 1 {
+            return Ok(Baseline::First(Box::new(
+                snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
+            )));
+        }
         return Ok(Baseline::OlderSchema { version });
     }
     ensure!(
@@ -564,6 +597,16 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stand_ins_of_a_release_have_either_key() {
+        for key in ["stand-ins", "stand_ins"] {
+            let table = format!("[rs]\nexports = []\n[rs.{key}]\ntls = \"ours::tls\"");
+            let found = stand_ins(&table.parse().expect("a manifest"));
+            assert_eq!(found.get("tls").map(String::as_str), Some("ours::tls"));
+        }
+        assert!(stand_ins(&toml::Table::new()).is_empty());
+    }
 
     #[test]
     fn committed_accepts_snek_hash_records() {

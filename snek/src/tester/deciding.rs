@@ -77,18 +77,14 @@ pub(super) fn parts(
         .cloned()
         .collect();
     let crates = target.crates_with_tools(&checkout.manifest, &members, &tools, &without)?;
-    let run: BTreeSet<_> = matches!(target.name, "wasm32" | "armv7")
-        .then(|| {
-            checkout
-                .manifest
-                .programs()
-                .filter(|(package, folder)| {
-                    members.contains(*package) && checkout.manifest.test_32bit(folder)
-                })
-                .map(|(package, _)| package.to_owned())
-                .collect()
+    let run = checkout
+        .manifest
+        .programs()
+        .filter(|(package, folder)| {
+            members.contains(*package) && checkout.manifest.test_32bit(folder)
         })
-        .unwrap_or_default();
+        .map(|(package, _)| package.to_owned())
+        .collect();
     let only_built = target.only_built(&crates, &run)?;
     let mut parts: BTreeSet<_> = crates
         .into_iter()
@@ -120,12 +116,34 @@ pub(super) struct GateReport {
     pub name: &'static str,
     pub good: bool,
     pub count: usize,
+    pub summary: String,
     pub cached: usize,
     pub passed: Vec<Part>,
     pub tests: usize,
     pub only_built: bool,
     pub problems: Vec<String>,
     pub changed: bool,
+}
+
+/// Count the full selection before looking up passes. A refusal is neither a build nor a test run.
+pub(super) fn summary(target: &Target, parts: &BTreeSet<Part>) -> String {
+    let tested = parts
+        .iter()
+        .filter(|it| match it {
+            Part::Crate(_) => !target.is_only_built,
+            Part::Runtime => true,
+            _ => false,
+        })
+        .count();
+    let built = parts
+        .iter()
+        .filter(|it| match it {
+            Part::Crate(_) => target.is_only_built,
+            Part::Build(_) => true,
+            _ => false,
+        })
+        .count();
+    format!("{}: {tested} tested, {built} build-only", target.name)
 }
 
 pub(super) fn gate(
@@ -135,6 +153,7 @@ pub(super) fn gate(
     parts: BTreeSet<Part>,
     written: &BTreeMap<bool, Written>,
 ) -> Result<GateReport> {
+    let summary = summary(target, &parts);
     let checkout = tester.checkout;
     let how = passes.of_target(target);
     let own = written.get(&target.is_for_size());
@@ -158,6 +177,7 @@ pub(super) fn gate(
             name,
             good: true,
             count,
+            summary,
             cached: count,
             passed: Vec::new(),
             tests: 0,
@@ -210,6 +230,7 @@ pub(super) fn gate(
         name,
         good: problems.is_empty(),
         count,
+        summary,
         cached,
         passed,
         tests: usize::try_from(outcome.count)?,

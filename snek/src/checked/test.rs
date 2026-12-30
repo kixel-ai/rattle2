@@ -179,3 +179,22 @@ fn eviction_keeps_another_checkouts_pass() {
     let store = Store::open(cache, now).unwrap();
     assert_eq!(recent.said(&folder, &store, now).as_deref(), Some("new"));
 }
+
+#[test]
+fn the_running_program_hashes_the_same_on_all_threads() {
+    #[cfg(target_os = "macos")]
+    open_own().unwrap();
+    let file = File::open(std::env::current_exe().unwrap()).unwrap();
+    let whole = hash(&file).unwrap();
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                start.wait();
+                for _ in 0..4 {
+                    assert_eq!(own().unwrap(), whole);
+                }
+            });
+        }
+    });
+}

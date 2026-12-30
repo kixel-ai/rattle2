@@ -5,6 +5,7 @@ use crate::smt::{self, Answer, Question};
 use crate::walk::{Obligation, Place};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 #[cfg(test)]
@@ -74,7 +75,11 @@ pub struct Work {
 }
 
 /// Has the solvers settle all that these reports leave open. Each goal has this long.
-pub fn settle(all: &[Vec<Report>], seconds: u64) -> Result<(Vec<Vec<Verdict>>, Work), String> {
+pub fn settle(
+    all: &[Vec<Report>],
+    seconds: u64,
+    jobs: Option<NonZeroUsize>,
+) -> Result<(Vec<Vec<Verdict>>, Work), String> {
     let mut places: HashMap<&str, usize> = HashMap::new();
     let mut questions: Vec<Question> = Vec::new();
     let mut work = Work::default();
@@ -86,7 +91,7 @@ pub fn settle(all: &[Vec<Report>], seconds: u64) -> Result<(Vec<Vec<Verdict>>, W
         });
     }
     work.questions = questions.len();
-    let answers = smt::solve(&questions, seconds)?;
+    let answers = smt::solve(&questions, seconds, jobs)?;
     let verdict = |report: &Report| {
         let goals = report.obligations.iter().filter_map(|it| {
             let number = places[it.question.text.as_str()];

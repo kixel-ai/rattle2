@@ -37,11 +37,18 @@ def package_random():
 
 def main():
     mode = sys.argv[1]
-    if mode not in ("mirtext", "corpus", "random"):
-        sys.exit("usage: helpers.py mirtext | corpus | random")
-    names = ["mirtext"] if mode == "mirtext" else ["mirtext", "join"]
+    # What it stages, and the steps that make them on x86-64.
+    modes = {
+        "mirtext": (["mirtext"], ["mirtext"]),
+        "corpus": (["mirtext", "join"], ["mirtext", "corpus"]),
+        "random": (["mirtext", "join"], ["mirtext", "corpus"]),
+        "fuzz": (["mirtext", "join", "interpret"], ["mirtext", "corpus", "interpret"]),
+    }
+    if mode not in modes:
+        sys.exit("usage: helpers.py mirtext | corpus | random | fuzz")
+    names, made = modes[mode]
     if os.uname().machine == "x86_64":
-        for step in (["mirtext"] if mode == "mirtext" else ["mirtext", "corpus"]):
+        for step in made:
             subprocess.run([sys.executable, "-I", "/ours/steps.py", step], check=True)
         for name in names:
             check_native(steps.PROOFS / name)

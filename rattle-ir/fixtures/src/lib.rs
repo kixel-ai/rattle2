@@ -17,6 +17,10 @@
 //!     field "n" "u32" public
 //! }
 //! public_impl c "From<u32>" for "T"
+//! declared d::g {
+//!     total
+//!     source pub fn g(it: u32) -> u32
+//! }
 //! ```
 //!
 //! [`Paths::read`] says what a type can be.
@@ -27,7 +31,8 @@ mod test;
 mod types;
 
 use rattle_ir::interface::{
-    Field, Form, Impl, Interface, Owner, Parameter, Shape, Signature, Type, Variant,
+    Declaration, Field, Form, Impl, Interface, Owner, Parameter, Shape, Signature, Type, Variance,
+    Variant,
 };
 use rattle_ir::pkg::Package;
 use std::collections::BTreeMap;
@@ -60,6 +65,9 @@ pub fn interface(name: &str, text: &str) -> Result<Interface> {
         }
     }
     let mut all = Interface {
+        drop_trait: "#bb6fbcc5043d0a1c".into(),
+        fn_trait: "#439e1941fee4bcdf".into(),
+        fn_mut_trait: "#3021f60df3e50959".into(),
         name: name.to_owned(),
         ..Interface::default()
     };
@@ -79,7 +87,21 @@ pub fn interface(name: &str, text: &str) -> Result<Interface> {
                 else {
                     return Err(format!("`{bound}` is no trait"));
                 };
+                let (method_path, error) = match end {
+                    [method, "error", error] => (method.to_string(), Some(paths.read(error, &[])?)),
+                    [method] if *method != "where" => (method.to_string(), None),
+                    _ => {
+                        let method = if path == "TryFrom" {
+                            "try_from"
+                        } else {
+                            "from"
+                        };
+                        (format!("{module}::impl-{path}-for-{ty}::{method}"), None)
+                    }
+                };
                 all.impls.push(Impl {
+                    method_path,
+                    error,
                     arguments,
                     is_bounded: *end == ["where"],
                     module: module.to_owned(),
@@ -99,8 +121,21 @@ pub fn interface(name: &str, text: &str) -> Result<Interface> {
                 let path = path.to_owned();
                 match kind {
                     "public_fn" => drop(all.functions.insert(path, signature(&paths, &body)?)),
+                    "declared" => {
+                        let it = signature(&paths, &body)?;
+                        let declaration = Declaration {
+                            is_total: it.is_total,
+                            source: it.source,
+                        };
+                        all.declared.insert(path, declaration);
+                    }
                     "public_import" => drop(all.imports.insert(path, signature(&paths, &body)?)),
-                    "public_type" => drop(all.types.insert(path, shape(&paths, &body)?)),
+                    "public_type" => {
+                        let mut value = shape(&paths, &body)?;
+                        value.is_derived_drop =
+                            value.drop == Some(format!("{path}::impl-Drop::drop"));
+                        all.types.insert(path, value);
+                    }
                     _ => return Err(format!("no item is a `{kind}`")),
                 }
             }
@@ -216,6 +251,8 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
         derives: Vec::new(),
         docs: Vec::new(),
         drop: None,
+        is_derived_drop: false,
+        c_order: Vec::new(),
         exposed: Vec::new(),
         fields: Vec::new(),
         generics: Vec::new(),
@@ -226,6 +263,7 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
         is_sync: false,
         lifetimes: Vec::new(),
         reprs: Vec::new(),
+        variances: Vec::new(),
         variants: None,
     };
     let mut reader = Reader::new(paths);
@@ -243,7 +281,10 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
         let words: Vec<&str> = line.words.iter().map(String::as_str).collect();
         match words[..] {
             [] => {}
-            ["lifetime", name] => it.lifetimes.push(name.to_owned()),
+            ["lifetime", name] => {
+                it.lifetimes.push(name.to_owned());
+                it.variances.push(Variance::Invariant);
+            }
             ["generic", name] => {
                 reader.generics.push(name.to_owned());
                 it.generics.push(name.to_owned());

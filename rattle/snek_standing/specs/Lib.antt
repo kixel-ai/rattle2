@@ -18,6 +18,6 @@ unfoldable pub from Rattle.sha256.specs use sha256
 unfoldable pub from Rattle.snek_builds.specs.Foreign use foreign_of
 unfoldable pub from Rattle.snek_ledger.specs use Grounded, IsConditional, IsProven
 pub from Rattle.snek_ledger.specs use Run
-pub from Rattle.snek_plan.specs.Plans use Covers
+pub from Rattle.snek_plan.specs.Plans use Covers, CoversAnswers, CoversTested
 unfoldable pub from Words use *
 pub from native.List use get_elem? as at

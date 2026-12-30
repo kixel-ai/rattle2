@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
+	"replay/by_hand/go/lent"
 	"replay/go/boundary"
 	"replay/go/moqwire"
 	"replay/go/slab"
@@ -52,14 +52,14 @@ func TestMoves(t *testing.T) {
 	must(journal.Finish())
 	fails(t, ok(journal.Finish()), boundary.ErrFreed)
 	fails(t, journal.Push(7), boundary.ErrFreed)
-	fails(t, ok(journal.AsRef().Bytes()), boundary.ErrFreed)
+	fails(t, ok(journal.AsRef()), boundary.ErrFreed)
 	journal.Free()
 
 	// A call that is refused takes nothing.
 	one, other := boundary.NewJournal(), boundary.NewJournal()
-	fails(t, must(one.AsRef().Bytes()).Read(func([]byte) {
-		fails(t, one.Append(other), boundary.ErrBorrowed)
-	}), nil)
+	reader := must(one.Reader())
+	fails(t, one.Append(other), boundary.ErrBorrowed)
+	reader.Free()
 	fails(t, other.Append(other), boundary.ErrBorrowed)
 	fails(t, other.Push(7), nil)
 	fails(t, one.Append(other), nil)
@@ -75,22 +75,23 @@ func TestMoves(t *testing.T) {
 	fails(t, ok(lent.Hash()), boundary.ErrFreed)
 	// It isn't that variant, and stays.
 	check(!must(event.IntoNoted()).Some, "it isn't Noted")
-	same(t, "the variant", must(event.AsRef().Which()), boundary.EventKind_Data)
+	same(t, "the variant", must(must(event.AsRef()).Which()), boundary.EventKind_Data)
 	own = must(event.IntoData())
 	same(t, "the bytes", string(must(must(own.AsRef()).Copy())), "ab")
-	fails(t, ok(event.AsRef().Which()), boundary.ErrFreed)
+	fails(t, ok(event.AsRef()), boundary.ErrFreed)
 	own.Free()
 }
 
 func TestUseAfterFree(t *testing.T) {
 	journal := journal_of(7)
-	lent := must(journal.AsRef().Bytes())
+	lent := must(must(journal.AsRef()).Bytes())
 	journal.Free()
 	journal.Free()
 	fails(t, journal.Push(7), boundary.ErrFreed)
-	fails(t, ok(journal.AsRef().Bytes()), boundary.ErrFreed)
+	fails(t, ok(journal.AsRef()), boundary.ErrFreed)
 	fails(t, ok(lent.Copy()), boundary.ErrFreed)
-	fails(t, lent.Read(func([]byte) { t.Error("it lent what was freed") }), boundary.ErrFreed)
+	fails(t, ok(lent.CopyInto(make([]byte, 1))), boundary.ErrFreed)
+	fails(t, ok(lent.At(0)), boundary.ErrFreed)
 	var none *boundary.Journal
 	none.Free()
 	// What failed doesn't hold the other argument.
@@ -106,7 +107,7 @@ func TestCopiedHandle(t *testing.T) {
 	defer journal.Free()
 	saved := *journal
 	fails(t, saved.Push(8), boundary.ErrFreed)
-	fails(t, ok(saved.AsRef().Bytes()), boundary.ErrFreed)
+	fails(t, ok(saved.AsRef()), boundary.ErrFreed)
 	saved.Free()
 	fails(t, new(boundary.Journal).Push(8), boundary.ErrFreed)
 	new(boundary.Journal).Free()
@@ -126,21 +127,6 @@ func TestCopiedHandle(t *testing.T) {
 }
 
 const large = 50021
-
-// at is where a borrow leads.
-func at(got any) (out unsafe.Pointer) {
-	var err error
-	switch it := got.(type) {
-	case boundary.StringRef:
-		err = it.Read(func(it string) { out = unsafe.Pointer(unsafe.StringData(it)) })
-	case boundary.BytesRef:
-		err = it.Read(func(it []byte) { out = unsafe.Pointer(&it[0]) })
-	case boundary.VecU32Ref:
-		err = it.Read(func(it []uint32) { out = unsafe.Pointer(&it[0]) })
-	}
-	check(err == nil && out != nil, "a borrow can be read")
-	return out
-}
 
 // costs says that the library and Go allocated this often in `run`, and `larges` of the library's and `copied` bytes or more of Go's were large.
 func costs(t *testing.T, rust, larges, in_go, copied int, run func()) {
@@ -195,7 +181,6 @@ func TestStays(t *testing.T) {
 	numbers := make([]uint32, large)
 	numbers[large-1] = 9
 	view, view_numbers := boundary.String_View(own).Value, boundary.VecU32_View(numbers)
-	check(at(view) == unsafe.Pointer(unsafe.StringData(own)), "a view is no copy")
 	costs(t, 0, 0, 0, 0, func() { must(view.Hash()) })
 
 	// Only these copy.
@@ -207,7 +192,11 @@ func TestStays(t *testing.T) {
 	costs(t, 0, 0, 1, large, func() { own = must(must(name.AsRef()).Copy()) })
 	costs(t, 0, 0, 1, 4*large, func() { numbers = must(must(levels.AsRef()).Copy()) })
 	body := bytes_of(own)
-	at_name, at_body, at_levels := at(must(name.AsRef())), at(must(body.AsRef())), at(must(levels.AsRef()))
+	// Into a slice that is there already, nothing is allocated on either side.
+	room := make([]uint32, large)
+	costs(t, 0, 0, 0, 0, func() { same(t, "what was copied", must(must(levels.AsRef()).CopyInto(room)), large) })
+	same(t, "the last copied", room[large-1], 9)
+	costs(t, 0, 0, 0, 0, func() { same(t, "one of them", must(must(levels.AsRef()).At(large-1)), 9) })
 
 	// A message of them, through a call of the crate's and back.
 	samples := boundary.NewVecSample(0)
@@ -226,55 +215,58 @@ func TestStays(t *testing.T) {
 		}]{}))
 	})
 	costs(t, 0, 0, 0, 0, func() {
-		lent := message.AsRef()
+		lent := must(message.AsRef())
 		got, err := lent.GetName()
 		check(err == nil && got.Len() == large, "a name")
 		check(must(must(lent.GetBody()).Hash()) != 0, "a hash")
 	})
-	check(at(must(message.AsRef().GetName())) == at_name && at(must(message.AsRef().GetBody())) == at_body, "the fields stay")
-	check(at(must(must(message.AsRef().GetKind()).GetLevelsLevels()).Value) == at_levels, "the levels stay")
 	costs(t, 3, 0, 3, 0, func() {
 		parts := must(message.IntoParts())
 		name, body, kind = parts.V0, parts.V1, parts.V2
 	})
-	check(at(must(name.AsRef())) == at_name && at(must(body.AsRef())) == at_body, "the parts stay")
 	costs(t, 1, 0, 1, 0, func() { levels = must(kind.IntoLevels()).Value.V0 })
-	check(at(must(levels.AsRef())) == at_levels, "the taken levels stay")
 	same(t, "the last number", number(must(levels.AsRef()), large-1), 9)
 	name.Free()
 	body.Free()
 	levels.Free()
 }
 
-// Rust's rules of borrowing, as long as something reads or writes in place.
+// Rust's rules of borrowing.
 func TestBorrows(t *testing.T) {
 	journal := journal_of(7)
 	defer journal.Free()
-	lent := must(journal.AsRef().Bytes())
-	fails(t, lent.Read(func(it []byte) {
-		// Any number may read, and none may change it, on this goroutine or another.
-		fails(t, lent.Read(func(again []byte) { check(&again[0] == &it[0], "a second read") }), nil)
-		fails(t, journal.Push(8), boundary.ErrBorrowed)
-		done := make(chan error)
-		go func() { done <- journal.Push(8) }()
-		fails(t, <-done, boundary.ErrBorrowed)
-		same(t, "what it reads", string(it), "\x07")
-	}), nil)
+	lent := must(must(journal.AsRef()).Bytes())
+	same(t, "what it reads", string(must(lent.Copy())), "\x07")
 	fails(t, journal.Push(8), nil)
-	fails(t, lent.Read(func([]byte) { t.Error("it lent what has changed") }), boundary.ErrOutlived)
+	fails(t, ok(lent.Copy()), boundary.ErrOutlived)
 	fails(t, ok(lent.Hash()), boundary.ErrOutlived)
 
 	place := must(journal.BytesMut())
-	fails(t, place.Write(func(it []byte) {
-		copy(it, "wx")
-		// Nothing else uses it.
-		fails(t, place.Write(func([]byte) { t.Error("two write") }), boundary.ErrBorrowed)
-		fails(t, boundary.Reverse(place), boundary.ErrBorrowed)
-		fails(t, journal.Push(9), boundary.ErrBorrowed)
-	}), nil)
+	same(t, "what was written", must(place.CopyFrom([]byte("wx"))), 2)
 	fails(t, boundary.Reverse(place), nil)
-	same(t, "what was written", string(must(must(journal.AsRef().Bytes()).Copy())), "xw")
+	same(t, "what the holder reads", string(must(place.Copy())), "xw")
+	same(t, "one of them", must(place.At(1)), 'w')
+	// Only as much as fits goes either way.
+	same(t, "what fits", must(place.CopyFrom([]byte("yzz"))), 2)
+	one := make([]byte, 1)
+	same(t, "what there is room for", must(place.CopyInto(one)), 1)
+	same(t, "the first", one[0], 'y')
+	same(t, "what was written", string(must(must(must(journal.AsRef()).Bytes()).Copy())), "yz")
 	fails(t, boundary.Reverse(place), boundary.ErrOutlived)
+	fails(t, ok(place.CopyFrom(one)), boundary.ErrOutlived)
+	fails(t, ok(place.Copy()), boundary.ErrOutlived)
+	// A copy is the caller's own, whatever it does to it.
+	lent = must(must(journal.AsRef()).Bytes())
+	must(lent.Copy())[0] = 0
+	same(t, "what it was a copy of", string(must(lent.Copy())), "yz")
+	// No item is there, as with a slice. The panic leaves nothing held.
+	for _, at := range []int{-1, 2} {
+		func() {
+			defer func() { check(recover() != nil, "an index out of range panics") }()
+			_, _ = lent.At(at)
+		}()
+	}
+	fails(t, journal.Push(8), nil)
 	// The library changes bytes of Go's too.
 	own := []byte("abc")
 	fails(t, boundary.Reverse(boundary.Bytes_ViewMut(own)), nil)
@@ -282,7 +274,7 @@ func TestBorrows(t *testing.T) {
 
 	// One of a part lasts as long as the whole.
 	shelf := must(boundary.Shelf_FromFields(journal_of(5), boundary.Column_TryFromU32(3).Value))
-	inside := must(must(shelf.AsRef().GetJournal()).Bytes())
+	inside := must(must(must(shelf.AsRef()).GetJournal()).Bytes())
 	same(t, "what is in a part", string(must(inside.Copy())), "\x05")
 	shelves := boundary.NewVecShelf(1)
 	fails(t, shelves.Push(shelf), nil)
@@ -292,33 +284,84 @@ func TestBorrows(t *testing.T) {
 	shelves.Free()
 }
 
-// A goroutine frees everything while another reads the bytes. That neither waits nor takes them away.
-func TestFreeDuringRead(t *testing.T) {
-	journal := journal_of('a', 'b', 'c')
-	lent := must(journal.AsRef().Bytes())
-	reads, freed := make(chan bool), make(chan bool)
-	go func() {
-		<-reads
-		journal.Free()
-		freed <- true
-	}()
-	fails(t, lent.Read(func(it []byte) {
-		reads <- true
-		<-freed
-		same(t, "what it reads", string(it), "abc")
-		fails(t, ok(lent.Copy()), boundary.ErrFreed)
-	}), nil)
-	fails(t, journal.Push(1), boundary.ErrFreed)
+// Goroutines free everything while others copy the bytes. Those get all of them, or none.
+func TestFreeDuringCopy(t *testing.T) {
+	for range 200 {
+		journal := journal_of('a', 'b', 'c')
+		lent := must(must(journal.AsRef()).Bytes())
+		var all sync.WaitGroup
+		for range 4 {
+			all.Go(func() {
+				var room [3]byte
+				for {
+					n, err := lent.CopyInto(room[:])
+					if err != nil {
+						if err != boundary.ErrFreed {
+							t.Error(err)
+						}
+						return
+					}
+					if string(room[:n]) != "abc" {
+						t.Errorf("it reads %q", room[:n])
+					}
+				}
+			})
+		}
+		all.Go(journal.Free)
+		all.Wait()
+		fails(t, journal.Push(1), boundary.ErrFreed)
+	}
 }
 
-func TestPanicInRead(t *testing.T) {
-	journal := journal_of(7)
-	defer journal.Free()
-	func() {
-		defer func() { check(recover() == any("stop"), "the panic comes through") }()
-		must(journal.AsRef().Bytes()).Read(func([]byte) { panic("stop") })
+// No type of this package shows a caller where its items lie, as Go couldn't keep them from being changed or kept.
+func TestNothingEscapes(t *testing.T) {
+	for _, it := range []any{boundary.BytesRef{}, boundary.BytesMut{}, boundary.StringRef{}, boundary.VecU32Ref{}} {
+		of := reflect.TypeOf(it)
+		for n := range of.NumMethod() {
+			method := of.Method(n)
+			for i := range method.Type.NumIn() {
+				check(method.Type.In(i).Kind() != reflect.Func, method.Name+" calls back")
+			}
+			check(method.Name != "Read" && method.Name != "Write", method.Name+" is gone")
+		}
+	}
+}
+
+// A call that changes Go's own bytes has them alone.
+func TestOverlaps(t *testing.T) {
+	own := []byte{1, 2, 3, 4}
+	all, first, last := lent.Bytes_ViewMut(own), lent.Bytes_ViewMut(own[:3]), lent.Bytes_ViewMut(own[2:])
+	fails(t, lent.Exchange(all, all), lent.ErrExclusive)
+	fails(t, lent.Exchange(first, last), lent.ErrExclusive)
+	fails(t, lent.Exchange(last, first), lent.ErrExclusive)
+	fails(t, lent.Copied(all, lent.Bytes_View(own)), lent.ErrBorrowed)
+	fails(t, lent.Copied(first, lent.Bytes_View(own[2:])), lent.ErrBorrowed)
+	fails(t, ok(lent.Same(lent.Bytes_View(own))), lent.ErrOutlived)
+	same(t, "what a refused call leaves", string(own), "\x01\x02\x03\x04")
+	fails(t, lent.Exchange(lent.Bytes_ViewMut(own[:2]), last), nil)
+	same(t, "what is side by side", string(own), "\x03\x04\x01\x02")
+	fails(t, lent.Copied(lent.Bytes_ViewMut(own[:2]), lent.Bytes_View(own[2:])), nil)
+	same(t, "what was copied", string(own), "\x01\x02\x01\x02")
+	kept := must(lent.Bytes_View(own).Clone())
+	defer kept.Free()
+	same(t, "what lends on what it has", string(must(must(lent.Same(must(kept.AsRef()))).Copy())), string(own))
+	fails(t, lent.Exchange(must(kept.AsMut()), must(kept.AsMut())), lent.ErrOutlived)
+}
+
+// A view of what is on the stack leads there still once Go has moved that.
+func TestMovedStack(t *testing.T) {
+	done := make(chan bool)
+	go func() {
+		// A new goroutine starts with a small stack.
+		var own [16]byte
+		own[0] = 1
+		view := lent.Bytes_ViewMut(own[:8])
+		deep(1000)
+		check(lent.Exchange(view, lent.Bytes_ViewMut(own[8:])) == nil, "both halves are there")
+		check(own[8] == 1 && own[0] == 0, "it changes what is there now")
+		close(done)
 	}()
-	fails(t, journal.Push(8), nil)
+	<-done
 }
 
 // Goroutines that share, change and free the same cache. Each call either answers right or says why not.
@@ -330,9 +373,12 @@ func TestGoroutines(t *testing.T) {
 			all.Go(func() {
 				for i := range 50 {
 					var got []byte
-					lent, err := cache.AsRef().Chunk(id, 0)
+					own, err := cache.AsRef()
 					if err == nil {
-						got, err = lent.Value.Copy()
+						var lent slab.Option[slab.BytesRef]
+						if lent, err = own.Chunk(id, 0); err == nil {
+							got, err = lent.Value.Copy()
+						}
 					}
 					switch err {
 					case nil:
@@ -353,7 +399,7 @@ func TestGoroutines(t *testing.T) {
 			})
 		}
 		all.Wait()
-		fails(t, ok(cache.AsRef().Used()), slab.ErrFreed)
+		fails(t, ok(cache.AsRef()), slab.ErrFreed)
 	}
 }
 
@@ -418,54 +464,54 @@ func TestKeeps(t *testing.T) {
 	fails(t, ok(journal.Finish()), boundary.ErrBorrowed)
 	same(t, "the first", must(reader.Next()), boundary.Option[uint8]{Some: true, Value: 7})
 	// What it lends is the journal's, and lasts without it.
-	rest := must(reader.AsRef().Rest())
+	rest := must(must(reader.AsRef()).Rest())
 	reader.Free()
 	fails(t, ok(reader.Next()), boundary.ErrFreed)
-	fails(t, ok(reader.AsRef().Rest()), boundary.ErrFreed)
+	fails(t, ok(reader.AsRef()), boundary.ErrFreed)
 	same(t, "the rest", string(must(rest.Copy())), "\x08")
 	fails(t, journal.Push(9), nil)
 	fails(t, ok(rest.Copy()), boundary.ErrOutlived)
 	reader = must(journal.Reader())
-	rest = must(reader.AsRef().Rest())
+	rest = must(must(reader.AsRef()).Rest())
 	journal.Free()
 	fails(t, ok(reader.Next()), boundary.ErrOutlived)
-	fails(t, ok(reader.AsRef().Rest()), boundary.ErrOutlived)
+	fails(t, ok(must(reader.AsRef()).Rest()), boundary.ErrOutlived)
 	fails(t, ok(rest.Copy()), boundary.ErrFreed)
 	reader.Free()
 
 	bytes := bytes_of("\x04ab")
 	slip := must(boundary.Slip_(bytes))
-	other := must(slip.AsRef().Clone())
+	other := must(must(slip.AsRef()).Clone())
 	must(boundary.SlipNumber(slip))
 	fails(t, ok(boundary.SlipNumber(slip)), boundary.ErrFreed)
 	fails(t, ok(bytes.AsMut()), boundary.ErrBorrowed)
-	same(t, "to whom", string(must(must(other.AsRef().GetWrittenTo()).Value.Copy())), "ab")
+	same(t, "to whom", string(must(must(must(other.AsRef()).GetWrittenTo()).Value.Copy())), "ab")
 	other.Free()
 	fails(t, ok(bytes.AsMut()), nil)
 	bytes.Free()
 	blank := boundary.Slip_NewBlank()
-	check(!must(blank.AsRef().GetWrittenTo()).Some, "a blank one is to nobody")
+	check(!must(must(blank.AsRef()).GetWrittenTo()).Some, "a blank one is to nobody")
 	blank.Free()
 }
 
 // The collector ends what lent something only after all that keeps it, and then does.
 func TestKeptIsNoGarbage(t *testing.T) {
 	reader := must(journal_of('a', 'b').Reader())
-	slip := must(must(boundary.Slip_(bytes_of("\x04ab"))).AsRef().Clone())
+	slip := must(must(must(boundary.Slip_(bytes_of("\x04ab"))).AsRef()).Clone())
 	settle(t)
-	rest := must(reader.AsRef().Rest())
+	rest := must(must(reader.AsRef()).Rest())
 	same(t, "the first", must(reader.Next()).Value, 'a')
 	reader = nil
 	settle(t)
 	same(t, "the rest", string(must(rest.Copy())), "ab")
-	same(t, "to whom", string(must(must(slip.AsRef().GetWrittenTo()).Value.Copy())), "ab")
+	same(t, "to whom", string(must(must(must(slip.AsRef()).GetWrittenTo()).Value.Copy())), "ab")
 	if heap.Used() == 0 {
 		t.Skip("only AddressSanitizer says what is allocated")
 	}
 	round := func() {
 		for range 100 {
 			text := strings.Repeat("x", 1000)
-			must(must(boundary.Slip_(bytes_of(text))).AsRef().Clone())
+			must(must(must(boundary.Slip_(bytes_of(text))).AsRef()).Clone())
 		}
 	}
 	before := heap.Used()
@@ -519,18 +565,22 @@ func TestKeptRaces(t *testing.T) {
 			})
 			all.Go(func() {
 				for range 20 {
-					if rest, err := reader.AsRef().Rest(); !is_refused(err) {
-						is_refused(rest.Read(func(it []byte) {
-							if len(it) != 0 && it[len(it)-1] != 40 {
+					if lent, err := reader.AsRef(); !is_refused(err) {
+						if rest, err := lent.Rest(); !is_refused(err) {
+							if it, err := rest.Copy(); !is_refused(err) && len(it) != 0 && it[len(it)-1] != 40 {
 								t.Errorf("the last is %d", it[len(it)-1])
 							}
-						}))
+						}
 					}
-					own, err := slip.AsRef().Clone()
+					lent, err := slip.AsRef()
 					if is_refused(err) {
 						continue
 					}
-					if to, err := own.AsRef().GetWrittenTo(); !is_refused(err) {
+					own, err := lent.Clone()
+					if is_refused(err) {
+						continue
+					}
+					if to, err := must(own.AsRef()).GetWrittenTo(); !is_refused(err) {
 						check(to.Some && to.Value.Len() == 2, "to whom")
 					}
 					own.Free()
@@ -554,12 +604,9 @@ func TestKeptRaces(t *testing.T) {
 func TestNoEarlyFree(t *testing.T) {
 	cache, id := filled("abc")
 	settle(t)
-	lent := must(cache.AsRef().Chunk(id, 0)).Value
+	lent := must(must(cache.AsRef()).Chunk(id, 0)).Value
 	settle(t)
-	fails(t, lent.Read(func(it []byte) {
-		settle(t)
-		same(t, "a chunk", string(it), "abc")
-	}), nil)
+	same(t, "a chunk", string(must(lent.Copy())), "abc")
 	all := boundary.NewVecString(1)
 	fails(t, all.Push(must(boundary.String_View("inside").Value.Clone())), nil)
 	inside := must(must(all.AsRef()).Get(0))
@@ -578,7 +625,7 @@ func TestBytesInside(t *testing.T) {
 	cache, id := filled("abc")
 	defer cache.Free()
 	check(must(cache.Push(id, slab.Bytes_View(it.bytes[1:]))), "it fits")
-	check(is_bytes(must(cache.AsRef().Chunk(id, 1)).Value, "\x02\x03\x04"), "the bytes in it")
+	check(is_bytes(must(must(cache.AsRef()).Chunk(id, 1)).Value, "\x02\x03\x04"), "the bytes in it")
 	same(t, "a peer", *it.from, "a peer")
 }
 
@@ -596,7 +643,7 @@ func deep(n int) (sum byte) {
 func TestEmpty(t *testing.T) {
 	journal := boundary.NewJournal()
 	defer journal.Free()
-	empty := must(journal.AsRef().Bytes())
+	empty := must(must(journal.AsRef()).Bytes())
 	done := make(chan bool)
 	go func() {
 		// A new goroutine starts with a small stack.
@@ -612,7 +659,7 @@ func TestEmpty(t *testing.T) {
 	piece := must(stream.Append(slab.Bytes_View([]byte("abc"))))
 	other := slab.NewStreamSlab(8, 2)
 	defer other.Free()
-	check(!must(other.AsRef().Get(piece.AsRef())).Some, "another stream has none")
+	check(!must(must(other.AsRef()).Get(must(piece.AsRef()))).Some, "another stream has none")
 	fails(t, stream.Release(piece), nil)
 	fails(t, stream.Release(piece), slab.ErrFreed)
 }
@@ -652,14 +699,14 @@ func TestMessages(t *testing.T) {
 		{moqwire.Kind_Datagram, must(moqwire.Message_NewDatagram(datagram))},
 		{moqwire.Kind_AuthError, must(moqwire.Message_NewAuthError(must(moqwire.AuthError_FromFields(6, text("expired")))))},
 	} {
-		wanted := must(it.message.AsRef().Clone())
+		wanted := must(must(it.message.AsRef()).Clone())
 		written := must(moqwire.Write(moqwire.Version_Lite07, it.message))
 		check(written.Ok, "it can be written")
 		lent := must(written.Value.AsRef())
 		read := must(moqwire.Read_(moqwire.Version_Lite07, it.kind, lent))
 		check(read.Ok, "it can be read")
-		same(t, "how much was read", int(must(read.Value.AsRef().GetConsumed())), lent.Len())
-		check(must(must(read.Value.AsRef().GetMessage()).Equal(wanted.AsRef())), "it comes back")
+		same(t, "how much was read", int(must(must(read.Value.AsRef()).GetConsumed())), lent.Len())
+		check(must(must(must(read.Value.AsRef()).GetMessage()).Equal(must(wanted.AsRef()))), "it comes back")
 	}
 	short := must(moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Group, moqwire.Bytes_View(nil)))
 	check(!short.Ok && short.Value == nil && short.Error.Tag == moqwire.ReadError_Short, "nothing is no message")

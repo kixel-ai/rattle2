@@ -1,11 +1,61 @@
 # What the gate checks, and each function there that isn't validated. A function that fails, or that no solver settles, is never fine.
 #
-# Each path is checked for x86-64 Linux, by its own lists, and for wasm32, by those of its `wasm32`. A path without that has nothing to list
-# for wasm32, and is checked for it all the same.
+# Native builds share the top-level lists. wasm32 has independent lists. `native` adds targets to Linux x64.
+# `simd` adds x86-64-v3 and wasm32 +simd128. `units` adds split Linux builds on x64 and ARM64.
+# C bindings run on Linux x64, Linux ARM64 and Windows x64 by default.
+# A web subject adds web wrappers to the plain wasm32 roots. Its exports list selects
+# JavaScript paths independently of untranslated, which only excludes plain wrappers.
 #
 # `untranslated` are exports that `mir2llvm` refuses, so they have no LLVM. `unreached` are functions and statics that nothing
 # validated ever calls or names, where MIR lets it get to: mostly a generic's branch that its arguments rule out. `refused` are those
-# that this has no rule for, and there are none now.
+# that this has no rule for, and there are none now. Use exact LLVM symbols from column four of --report for unreached items.
+
+# `--check-coverage` requires each crate below `rattle` with an [rs], a [c] or a [js] to be in exactly one place of this file.
+# `shadow-exempt` has the frozen ports that leave with their repositories. It only gets shorter: the check refuses any other name.
+shadow-exempt = [
+  "rattle/av1_sequence",
+  "rattle/doorbell",
+  "rattle/hls",
+  "rattle/hls_export",
+  "rattle/kuic_base",
+  "rattle/kuic_buffer",
+  "rattle/kuic_endpoint",
+  "rattle/kuic_ids",
+  "rattle/kuic_recovery",
+  "rattle/kuic_streams",
+  "rattle/moq_archive_objects",
+  "rattle/moq_auth_kt",
+  "rattle/moq_ietf_session",
+  "rattle/moq_jitter",
+  "rattle/moq_json",
+  "rattle/moq_msf",
+  "rattle/moq_mux_core",
+  "rattle/moq_mux_fmp4",
+  "rattle/moq_origin",
+  "rattle/moq_priority",
+  "rattle/moq_quic_checks",
+  "rattle/moq_reconnect",
+  "rattle/moq_relay",
+  "rattle/moq_session",
+  "rattle/moq_track_kt",
+  "rattle/moq_webrtc",
+  "rattle/moq_wire_c",
+  "rattle/moq_wire_kt",
+  "rattle/moq_wire_node",
+  "rattle/moq_wire_py",
+  "rattle/qmux",
+  "rattle/rangemap",
+  "rattle/sessions_c",
+  "rattle/snek_moq_c",
+  "rattle/snek_moq_kt",
+  "rattle/snek_moq_py",
+]
+
+# Permanent crates that the checker has no rule for yet, and what it says of each. The check fails once it says something else.
+# A JNI entry gets addresses as `jlong`, and calls through the JVM's table of functions. No contract here describes either.
+[excluded]
+"rattle/gates_kt" = "no rule for steps of Pointer"
+"rattle/slab_kt" = "no rule for steps of Pointer"
 
 ["mir2llvm/tests/local.mir"]
 exports = ["local::next"]
@@ -23,14 +73,29 @@ exports = [
 ]
 
 ["mir2llvm/tests/small.mir"]
-exports = ["small::exclusive", "small::steps", "small::through"]
+exports = [
+  "small::constants",
+  "small::exclusive",
+  "small::saturated",
+  "small::steps",
+  "small::through",
+]
 
 ["mir2llvm/tests/wide.mir"]
 exports = ["wide::floats", "wide::rounds", "wide::signed", "wide::unsigned"]
 
 ["rattle/mir2llvm_wide"]
 
+["rattle/c_abi_models"]
+c = true
+
+["rattle/slab_c"]
+c = true
+unreached = ["f1086.swap_bytes", "s17.LEDGER"]
+
 ["rattle/boundary"]
+native = ["linux-arm64"]
+units = 4
 untranslated = [
   "boundary::aliases::asked",
   "boundary::cases::count_if",
@@ -43,17 +108,139 @@ untranslated = [
   "boundary::values::values_cases",
 ]
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::simd::shuffles::alternate",
-  "core::simd::shuffles::recount",
-  "core::simd::shuffles::reversed",
-  "core::simd::shuffles::rotated",
-  "core::simd::shuffles::woven",
-  "core::slice::views::to_mut_array",
+  "f2687.swap_bytes",
+  "f3789.reversed",
+  "f3790.reversed",
+  "f3791.rotated",
+  "f3792.rotated",
+  "f3794.woven",
+  "f3795.woven",
+  "f3797.alternate",
+  "f3798.alternate",
+  "f3813.reversed",
+  "f3815.rotated",
+  "f3818.woven",
+  "f3821.alternate",
+  "f3833.reversed",
+  "f3835.rotated",
+  "f3838.woven",
+  "f3841.alternate",
+  "f3858.reversed",
+  "f3860.rotated",
+  "f3863.woven",
+  "f3865.alternate",
+  "f3870.reversed",
+  "f3872.rotated",
+  "f3875.woven",
+  "f3877.alternate",
+  "f3882.reversed",
+  "f3883.reversed",
+  "f3884.rotated",
+  "f3885.rotated",
+  "f3887.woven",
+  "f3888.woven",
+  "f3890.alternate",
+  "f3891.alternate",
+  "f3907.reversed",
+  "f3909.rotated",
+  "f3912.woven",
+  "f3914.alternate",
+  "f3923.reversed",
+  "f3925.rotated",
+  "f3928.woven",
+  "f3930.alternate",
+  "f3941.reversed",
+  "f3943.rotated",
+  "f3946.woven",
+  "f3948.alternate",
+  "f3953.reversed",
+  "f3955.rotated",
+  "f3958.woven",
+  "f3960.alternate",
+  "f3965.reversed",
+  "f3966.reversed",
+  "f3967.rotated",
+  "f3968.rotated",
+  "f3970.woven",
+  "f3971.woven",
+  "f3973.alternate",
+  "f3974.alternate",
+  "f3991.reversed",
+  "f3993.rotated",
+  "f3996.woven",
+  "f3998.alternate",
+  "f4007.reversed",
+  "f4009.rotated",
+  "f4012.woven",
+  "f4014.alternate",
+  "f4025.reversed",
+  "f4027.rotated",
+  "f4030.woven",
+  "f4032.alternate",
+  "f4037.reversed",
+  "f4039.rotated",
+  "f4042.woven",
+  "f4044.alternate",
+  "f4050.reversed",
+  "f4052.rotated",
+  "f4055.woven",
+  "f4057.alternate",
+  "f4067.reversed",
+  "f4069.rotated",
+  "f4072.woven",
+  "f4074.alternate",
+  "f4085.reversed",
+  "f4087.rotated",
+  "f4090.woven",
+  "f4092.alternate",
+  "f4097.reversed",
+  "f4099.rotated",
+  "f4102.woven",
+  "f4104.alternate",
+  "f4348.recount",
+  "f4350.recount",
+  "f4351.recount",
+  "f4353.recount",
+  "f4371.recount",
+  "f4372.recount",
+  "f4392.recount",
+  "f4394.recount",
+  "f4406.recount",
+  "f4408.recount",
+  "f4409.recount",
+  "f4411.recount",
+  "f4429.recount",
+  "f4430.recount",
+  "f4454.recount",
+  "f4456.recount",
+  "f4468.recount",
+  "f4470.recount",
+  "f4471.recount",
+  "f4473.recount",
+  "f4491.recount",
+  "f4492.recount",
+  "f4516.recount",
+  "f4518.recount",
+  "f4532.recount",
+  "f4534.recount",
+  "f4564.recount",
+  "f4566.recount",
+  "f4652.to_mut_array",
+  "s27.LEDGER",
 ]
 
 ["rattle/boundary".wasm32]
+web = true
+exports = [
+  "boundary::cases::zoo",
+  "boundary::cases::vectors",
+  "boundary::cases::count_cases",
+  "boundary::cases::digit_cases",
+  "boundary::cases::mask_cases",
+  "boundary::cases::reverse_cases",
+  "boundary::crossing::crossing_cases",
+  "boundary::parcels::parcels_cases",
+]
 untranslated = [
   "boundary::aliases::asked",
   "boundary::cases::count_if",
@@ -71,94 +258,846 @@ untranslated = [
   "boundary::values::piped",
   "boundary::values::sent",
   "boundary::values::values_cases",
+
 ]
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::simd::shuffles::alternate",
-  "core::simd::shuffles::recount",
-  "core::simd::shuffles::reversed",
-  "core::simd::shuffles::rotated",
-  "core::simd::shuffles::woven",
-  "core::slice::views::to_mut_array",
+  "f2874.swap_bytes",
+  "f2892.reversed",
+  "f2893.reversed",
+  "f2894.rotated",
+  "f2895.rotated",
+  "f2897.woven",
+  "f2898.woven",
+  "f2900.alternate",
+  "f2901.alternate",
+  "f2922.reversed",
+  "f2924.rotated",
+  "f2927.woven",
+  "f2930.alternate",
+  "f2944.reversed",
+  "f2946.rotated",
+  "f2949.woven",
+  "f2952.alternate",
+  "f2969.reversed",
+  "f2971.rotated",
+  "f2974.woven",
+  "f2976.alternate",
+  "f2981.reversed",
+  "f2983.rotated",
+  "f2986.woven",
+  "f2988.alternate",
+  "f2993.reversed",
+  "f2994.reversed",
+  "f2995.rotated",
+  "f2996.rotated",
+  "f2998.woven",
+  "f2999.woven",
+  "f3001.alternate",
+  "f3002.alternate",
+  "f3018.reversed",
+  "f3020.rotated",
+  "f3023.woven",
+  "f3025.alternate",
+  "f3034.reversed",
+  "f3036.rotated",
+  "f3039.woven",
+  "f3041.alternate",
+  "f3052.reversed",
+  "f3054.rotated",
+  "f3057.woven",
+  "f3059.alternate",
+  "f3064.reversed",
+  "f3066.rotated",
+  "f3069.woven",
+  "f3071.alternate",
+  "f3076.reversed",
+  "f3077.reversed",
+  "f3078.rotated",
+  "f3079.rotated",
+  "f3081.woven",
+  "f3082.woven",
+  "f3084.alternate",
+  "f3085.alternate",
+  "f3102.reversed",
+  "f3104.rotated",
+  "f3107.woven",
+  "f3109.alternate",
+  "f3118.reversed",
+  "f3120.rotated",
+  "f3123.woven",
+  "f3125.alternate",
+  "f3136.reversed",
+  "f3138.rotated",
+  "f3141.woven",
+  "f3143.alternate",
+  "f3148.reversed",
+  "f3150.rotated",
+  "f3153.woven",
+  "f3155.alternate",
+  "f3161.reversed",
+  "f3163.rotated",
+  "f3166.woven",
+  "f3168.alternate",
+  "f3178.reversed",
+  "f3180.rotated",
+  "f3183.woven",
+  "f3185.alternate",
+  "f3196.reversed",
+  "f3198.rotated",
+  "f3201.woven",
+  "f3203.alternate",
+  "f3208.reversed",
+  "f3210.rotated",
+  "f3213.woven",
+  "f3215.alternate",
+  "f3340.recount",
+  "f3342.recount",
+  "f3343.recount",
+  "f3345.recount",
+  "f3372.recount",
+  "f3373.recount",
+  "f3397.recount",
+  "f3399.recount",
+  "f3411.recount",
+  "f3413.recount",
+  "f3414.recount",
+  "f3416.recount",
+  "f3434.recount",
+  "f3435.recount",
+  "f3459.recount",
+  "f3461.recount",
+  "f3473.recount",
+  "f3475.recount",
+  "f3476.recount",
+  "f3478.recount",
+  "f3496.recount",
+  "f3497.recount",
+  "f3521.recount",
+  "f3523.recount",
+  "f3537.recount",
+  "f3539.recount",
+  "f3569.recount",
+  "f3571.recount",
+  "f3665.to_mut_array",
+  "s4.LEDGER",
 ]
 
 ["rattle/h264_transform"]
-unreached = [
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
-]
+native = ["linux-arm64"]
+simd = true
+unreached = ["f109.empty_mut", "f110.to_mut_array", "f114.to_mut_array"]
 
 ["rattle/h264_transform".wasm32]
-unreached = [
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
-]
+unreached = ["f109.empty_mut", "f110.to_mut_array", "f114.to_mut_array"]
 
 ["rattle/kuic_wire"]
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::to_mut_array",
+  "f1025.to_mut_array",
+  "f539.swap_bytes",
+  "f993.to_mut_array",
+  "s23.LEDGER",
 ]
 
 ["rattle/kuic_wire".wasm32]
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::to_mut_array",
+  "f1025.to_mut_array",
+  "f539.swap_bytes",
+  "f993.to_mut_array",
+  "s23.LEDGER",
 ]
 
 ["rattle/moq_auth"]
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
+  "f1228.empty_mut",
+  "f1229.to_mut_array",
+  "f1327.swap_bytes",
+  "f1403.to_mut_array",
+  "s110.LEDGER",
 ]
 
 ["rattle/moq_auth".wasm32]
+web = true
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
+  "f1231.empty_mut",
+  "f1232.to_mut_array",
+  "f1330.swap_bytes",
+  "f1406.to_mut_array",
+  "s110.LEDGER",
 ]
 
 ["rattle/moq_track"]
-unreached = ["LEDGER"]
+unreached = ["s70.LEDGER"]
 
 ["rattle/moq_track".wasm32]
-unreached = ["LEDGER", "core::num::overflow::impl-Overflow-for-usize::overflow"]
+unreached = ["f1327.overflow", "s70.LEDGER"]
 
 ["rattle/moq_wire"]
+native = ["linux-arm64"]
+units = 4
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::to_mut_array",
+  "f5036.swap_bytes",
+  "f5389.to_mut_array",
+  "f5993.to_mut_array",
+  "s94.LEDGER",
 ]
 
 ["rattle/moq_wire".wasm32]
+web = true
 unreached = [
-  "LEDGER",
-  "core::mem::swapping::swap_bytes",
-  "core::slice::views::to_mut_array",
+  "f5075.swap_bytes",
+  "f5428.to_mut_array",
+  "f6032.to_mut_array",
+  "s94.LEDGER",
 ]
 
 ["rattle/spike"]
+native = [
+  "linux-arm64",
+  "mac-x64",
+  "mac-arm64",
+  "ios-arm64",
+  "ios-simulator-arm64",
+  "android-x64",
+  "android-arm64",
+  "windows-x64",
+  "windows-arm64",
+]
+
+["rattle/tasks_node"]
+c = true
+unreached = [
+  "f303.swap_bytes",
+  "f746.empty_mut",
+  "f747.to_mut_array",
+  "f793.to_mut_array",
+  "s61.LEDGER",
+]
 
 ["rattle/varint"]
 
 ["rattle/wire_simd"]
+native = ["linux-arm64"]
+simd = true
 unreached = [
-  "core::process::abort",
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
+  "f100.to_mut_array",
+  "f104.to_mut_array",
+  "f70.empty_mut",
+  "f71.to_mut_array",
+  "f73.abort",
 ]
 
 ["rattle/wire_simd".wasm32]
 unreached = [
-  "core::process::abort",
-  "core::slice::views::empty_mut",
-  "core::slice::views::to_mut_array",
+  "f100.to_mut_array",
+  "f104.to_mut_array",
+  "f70.empty_mut",
+  "f71.to_mut_array",
+  "f73.abort",
 ]
+
+["rattle/mir2llvm_wasm_rt"]
+# copy_chunk_at reads eight bytes here. Only the zero-length branch uses these views.
+unreached = ["f30.empty_mut", "f31.to_mut_array"]
+
+["rattle/flate"]
+unreached = ["s5.LEDGER"]
+
+["rattle/kodecs_h264"]
+unreached = ["f401.to_mut_array", "f506.to_mut_array", "s11.LEDGER"]
+
+["rattle/moq_model"]
+unreached = ["f3256.swap_bytes", "f3730.to_mut_array", "s2.LEDGER"]
+
+["rattle/moq_route"]
+unreached = [
+  "f12158.to_mut_array",
+  "f16499.to_mut_array",
+  "f2698.swap_bytes",
+  "f6334.overflow",
+  "s12.LEDGER",
+]
+
+["rattle/kuic_connection"]
+untranslated = [
+  "kuic_connection::edge::impl-Connection::handle_timeout",
+  "kuic_connection::edge::impl-Connection::insecure",
+  "kuic_connection::edge::impl-Connection::is_connected",
+  "kuic_connection::edge::impl-Connection::new",
+  "kuic_connection::edge::impl-Connection::open_path",
+  "kuic_connection::edge::impl-Connection::receive",
+  "kuic_connection::edge::impl-Connection::set_congestion",
+  "kuic_connection::edge::impl-Connection::transmit",
+  "kuic_connection::edge::impl-Connection::update_keys",
+  "kuic_connection::script::pair_cases",
+]
+unreached = ["f1485.swap_values", "s9.LEDGER"]
+
+["rattle/mir2llvm_wasm_rt".wasm32]
+unreached = ["f30.empty_mut", "f31.to_mut_array"]
+
+["rattle/flate".wasm32]
+unreached = ["s5.LEDGER"]
+
+["rattle/kodecs_h264".wasm32]
+unreached = ["f401.to_mut_array", "f506.to_mut_array", "s11.LEDGER"]
+
+["rattle/moq_model".wasm32]
+unreached = ["f3256.swap_bytes", "f3730.to_mut_array", "s2.LEDGER"]
+
+["rattle/moq_route".wasm32]
+unreached = [
+  "f12158.to_mut_array",
+  "f16499.to_mut_array",
+  "f2698.swap_bytes",
+  "s12.LEDGER",
+]
+
+# These exports reach kuic_provider, which only has a Rust stand-in.
+
+["rattle/kuic_connection".wasm32]
+untranslated = [
+  "kuic_connection::edge::impl-Connection::handle_timeout",
+  "kuic_connection::edge::impl-Connection::insecure",
+  "kuic_connection::edge::impl-Connection::is_connected",
+  "kuic_connection::edge::impl-Connection::new",
+  "kuic_connection::edge::impl-Connection::open_path",
+  "kuic_connection::edge::impl-Connection::receive",
+  "kuic_connection::edge::impl-Connection::set_congestion",
+  "kuic_connection::edge::impl-Connection::transmit",
+  "kuic_connection::edge::impl-Connection::update_keys",
+  "kuic_connection::script::pair_cases",
+]
+unreached = ["f1485.swap_values", "f847.overflow", "s9.LEDGER"]
+
+["rattle/boundary_c"]
+c = true
+unreached = [
+  "f10236.to_mut_array",
+  "f11160.to_mut_array",
+  "f6356.swap_bytes",
+  "f8596.reversed",
+  "f8597.reversed",
+  "f8598.rotated",
+  "f8599.rotated",
+  "f8601.woven",
+  "f8602.woven",
+  "f8604.alternate",
+  "f8605.alternate",
+  "f8620.reversed",
+  "f8622.rotated",
+  "f8625.woven",
+  "f8628.alternate",
+  "f8640.reversed",
+  "f8642.rotated",
+  "f8645.woven",
+  "f8648.alternate",
+  "f8665.reversed",
+  "f8667.rotated",
+  "f8670.woven",
+  "f8672.alternate",
+  "f8677.reversed",
+  "f8679.rotated",
+  "f8682.woven",
+  "f8684.alternate",
+  "f8689.reversed",
+  "f8690.reversed",
+  "f8691.rotated",
+  "f8692.rotated",
+  "f8694.woven",
+  "f8695.woven",
+  "f8697.alternate",
+  "f8698.alternate",
+  "f8714.reversed",
+  "f8716.rotated",
+  "f8719.woven",
+  "f8721.alternate",
+  "f8730.reversed",
+  "f8732.rotated",
+  "f8735.woven",
+  "f8737.alternate",
+  "f8748.reversed",
+  "f8750.rotated",
+  "f8753.woven",
+  "f8755.alternate",
+  "f8760.reversed",
+  "f8762.rotated",
+  "f8765.woven",
+  "f8767.alternate",
+  "f8772.reversed",
+  "f8773.reversed",
+  "f8774.rotated",
+  "f8775.rotated",
+  "f8777.woven",
+  "f8778.woven",
+  "f8780.alternate",
+  "f8781.alternate",
+  "f8797.reversed",
+  "f8799.rotated",
+  "f8802.woven",
+  "f8804.alternate",
+  "f8813.reversed",
+  "f8815.rotated",
+  "f8818.woven",
+  "f8820.alternate",
+  "f8831.reversed",
+  "f8833.rotated",
+  "f8836.woven",
+  "f8838.alternate",
+  "f8843.reversed",
+  "f8845.rotated",
+  "f8848.woven",
+  "f8850.alternate",
+  "f8856.reversed",
+  "f8858.rotated",
+  "f8861.woven",
+  "f8863.alternate",
+  "f8873.reversed",
+  "f8875.rotated",
+  "f8878.woven",
+  "f8880.alternate",
+  "f8891.reversed",
+  "f8893.rotated",
+  "f8896.woven",
+  "f8898.alternate",
+  "f8903.reversed",
+  "f8905.rotated",
+  "f8908.woven",
+  "f8910.alternate",
+  "f9669.recount",
+  "f9671.recount",
+  "f9672.recount",
+  "f9674.recount",
+  "f9692.recount",
+  "f9693.recount",
+  "f9713.recount",
+  "f9715.recount",
+  "f9727.recount",
+  "f9729.recount",
+  "f9730.recount",
+  "f9732.recount",
+  "f9750.recount",
+  "f9751.recount",
+  "f9775.recount",
+  "f9777.recount",
+  "f9789.recount",
+  "f9791.recount",
+  "f9792.recount",
+  "f9794.recount",
+  "f9812.recount",
+  "f9813.recount",
+  "f9837.recount",
+  "f9839.recount",
+  "f9853.recount",
+  "f9855.recount",
+  "f9885.recount",
+  "f9887.recount",
+  "s24.LEDGER",
+]
+
+["rattle/boundary_py"]
+c = true
+unreached = [
+  "f10026.to_mut_array",
+  "f10275.recount",
+  "f10277.recount",
+  "f10278.recount",
+  "f10280.recount",
+  "f10298.recount",
+  "f10299.recount",
+  "f10319.recount",
+  "f10321.recount",
+  "f10333.recount",
+  "f10335.recount",
+  "f10336.recount",
+  "f10338.recount",
+  "f10356.recount",
+  "f10357.recount",
+  "f10381.recount",
+  "f10383.recount",
+  "f10395.recount",
+  "f10397.recount",
+  "f10398.recount",
+  "f10400.recount",
+  "f10418.recount",
+  "f10419.recount",
+  "f10443.recount",
+  "f10445.recount",
+  "f10459.recount",
+  "f10461.recount",
+  "f10491.recount",
+  "f10493.recount",
+  "f11338.to_mut_array",
+  "f2418.empty_mut",
+  "f2419.to_mut_array",
+  "f2425.to_mut_array",
+  "f2500.to_mut_array",
+  "f3218.to_mut_array",
+  "f3908.swap_bytes",
+  "f9433.reversed",
+  "f9434.reversed",
+  "f9435.rotated",
+  "f9436.rotated",
+  "f9438.woven",
+  "f9439.woven",
+  "f9441.alternate",
+  "f9442.alternate",
+  "f9457.reversed",
+  "f9459.rotated",
+  "f9462.woven",
+  "f9465.alternate",
+  "f9477.reversed",
+  "f9479.rotated",
+  "f9482.woven",
+  "f9485.alternate",
+  "f9502.reversed",
+  "f9504.rotated",
+  "f9507.woven",
+  "f9509.alternate",
+  "f9514.reversed",
+  "f9516.rotated",
+  "f9519.woven",
+  "f9521.alternate",
+  "f9526.reversed",
+  "f9527.reversed",
+  "f9528.rotated",
+  "f9529.rotated",
+  "f9531.woven",
+  "f9532.woven",
+  "f9534.alternate",
+  "f9535.alternate",
+  "f9551.reversed",
+  "f9553.rotated",
+  "f9556.woven",
+  "f9558.alternate",
+  "f9567.reversed",
+  "f9569.rotated",
+  "f9572.woven",
+  "f9574.alternate",
+  "f9585.reversed",
+  "f9587.rotated",
+  "f9590.woven",
+  "f9592.alternate",
+  "f9597.reversed",
+  "f9599.rotated",
+  "f9602.woven",
+  "f9604.alternate",
+  "f9609.reversed",
+  "f9610.reversed",
+  "f9611.rotated",
+  "f9612.rotated",
+  "f9614.woven",
+  "f9615.woven",
+  "f9617.alternate",
+  "f9618.alternate",
+  "f9635.reversed",
+  "f9637.rotated",
+  "f9640.woven",
+  "f9642.alternate",
+  "f9651.reversed",
+  "f9653.rotated",
+  "f9656.woven",
+  "f9658.alternate",
+  "f9669.reversed",
+  "f9671.rotated",
+  "f9674.woven",
+  "f9676.alternate",
+  "f9681.reversed",
+  "f9683.rotated",
+  "f9686.woven",
+  "f9688.alternate",
+  "f9694.reversed",
+  "f9696.rotated",
+  "f9699.woven",
+  "f9701.alternate",
+  "f9711.reversed",
+  "f9713.rotated",
+  "f9716.woven",
+  "f9718.alternate",
+  "f9729.reversed",
+  "f9731.rotated",
+  "f9734.woven",
+  "f9736.alternate",
+  "f9741.reversed",
+  "f9743.rotated",
+  "f9746.woven",
+  "f9748.alternate",
+  "s1163.LEDGER",
+]
+
+["rattle/collections"]
+unreached = [
+  "f1221.empty_mut",
+  "f1222.to_mut_array",
+  "f1232.to_mut_array",
+  "f159.swap_values",
+  "s3.LEDGER",
+]
+
+["rattle/collections".wasm32]
+web = true
+unreached = [
+  "f1246.empty_mut",
+  "f1247.to_mut_array",
+  "f1257.to_mut_array",
+  "f165.swap_values",
+  "s3.LEDGER",
+]
+
+["rattle/cpython_cases"]
+c = true
+unreached = [
+  "f1129.to_mut_array",
+  "f505.empty_mut",
+  "f506.to_mut_array",
+  "f612.swap_bytes",
+  "f947.empty_mut",
+  "f948.to_mut_array",
+  "s80.LEDGER",
+]
+
+["rattle/cpython_models"]
+c = true
+
+["rattle/fanout"]
+untranslated = [
+  "fanout::export::impl-Publisher::close",
+  "fanout::export::impl-Publisher::publish",
+]
+unreached = ["f237.swap_bytes", "s7.LEDGER"]
+
+["rattle/fanout".wasm32]
+untranslated = [
+  "fanout::cases::fanout_cases",
+  "fanout::export::impl-Log::alarm",
+  "fanout::export::impl-Log::subscribe",
+  "fanout::export::impl-Log::subscribe_live",
+  "fanout::export::impl-Publisher::close",
+  "fanout::export::impl-Publisher::expire",
+  "fanout::export::impl-Publisher::publish",
+  "fanout::export::impl-Subscription::poll",
+]
+unreached = ["f70.swap_bytes", "s0.LEDGER"]
+
+["rattle/ffi_cases"]
+c = true
+unreached = ["f575.swap_bytes", "s1.LEDGER"]
+
+["rattle/kept"]
+unreached = ["s0.LEDGER"]
+
+["rattle/kept".wasm32]
+unreached = ["s0.LEDGER"]
+
+["rattle/kept_c"]
+c = true
+unreached = ["f1538.to_mut_array", "f900.swap_bytes", "s11.LEDGER"]
+
+["rattle/kept_node"]
+c = true
+unreached = [
+  "f1011.to_mut_array",
+  "f1174.to_mut_array",
+  "f514.swap_bytes",
+  "s52.LEDGER",
+]
+
+["rattle/lent"]
+untranslated = [
+  "lent::cases::handed",
+  "lent::cases::impl-Tally::add",
+  "lent::cases::sum_after",
+]
+unreached = ["s0.LEDGER"]
+
+["rattle/lent".wasm32]
+untranslated = [
+  "lent::cases::handed",
+  "lent::cases::impl-Tally::add",
+  "lent::cases::sum_after",
+]
+unreached = ["s0.LEDGER"]
+
+["rattle/lent_c"]
+c = true
+unreached = ["f972.swap_bytes", "s12.LEDGER"]
+
+["rattle/lock_free"]
+unreached = ["f234.swap_bytes", "s1.LEDGER"]
+
+["rattle/lock_free".wasm32]
+untranslated = [
+  "lock_free::cases::ring_cases",
+  "lock_free::costs::impl-Costs::add",
+  "lock_free::costs::impl-Costs::keyed",
+  "lock_free::costs::impl-Costs::load",
+  "lock_free::costs::impl-Costs::mutex",
+  "lock_free::costs::impl-Costs::publish",
+  "lock_free::costs::impl-Costs::read",
+  "lock_free::costs::impl-Costs::write",
+  "lock_free::ring::impl-Reader::read",
+  "lock_free::ring::impl-Writer::push",
+]
+unreached = ["f104.swap_bytes", "s1.LEDGER"]
+
+["rattle/fir"]
+
+["rattle/loudness"]
+
+["rattle/loudness".wasm32]
+untranslated = ["loudness::levels::amplitudes", "loudness::levels::decibels"]
+
+["rattle/mir2rs_portability"]
+unreached = ["f94.empty_mut", "s1.LEDGER"]
+
+["rattle/mir2rs_portability".wasm32]
+unreached = ["f94.empty_mut", "s1.LEDGER"]
+
+["rattle/native_relay/shard"]
+unreached = [
+  "f12483.to_mut_array",
+  "f18585.to_mut_array",
+  "f779.swap_bytes",
+  "s15.LEDGER",
+]
+
+["rattle/native_relay/shard".wasm32]
+unreached = [
+  "f12483.to_mut_array",
+  "f18585.to_mut_array",
+  "f352.overflow",
+  "f779.swap_bytes",
+  "s15.LEDGER",
+]
+
+["rattle/slab"]
+unreached = ["s3.LEDGER"]
+
+["rattle/slab".wasm32]
+unreached = ["f229.overflow", "s3.LEDGER"]
+
+["rattle/slab_node"]
+c = true
+unreached = [
+  "f1622.to_mut_array",
+  "f1689.to_mut_array",
+  "f891.swap_bytes",
+  "s115.LEDGER",
+]
+
+["rattle/slab_py"]
+c = true
+unreached = [
+  "f1163.swap_bytes",
+  "f2019.to_mut_array",
+  "f2343.to_mut_array",
+  "f696.empty_mut",
+  "f697.to_mut_array",
+  "f901.to_mut_array",
+  "f939.to_mut_array",
+  "s306.LEDGER",
+]
+
+["rattle/snek_ledger"]
+unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
+
+["rattle/snek_ledger".wasm32]
+unreached = ["f273.to_mut_array", "f310.to_mut_array", "s1.LEDGER"]
+
+["rattle/snek_plan"]
+unreached = ["f543.to_mut_array", "f616.to_mut_array", "s9.LEDGER"]
+
+["rattle/snek_plan".wasm32]
+unreached = ["f543.to_mut_array", "f616.to_mut_array", "s9.LEDGER"]
+
+["rattle/snek_schedule"]
+unreached = ["s0.LEDGER"]
+
+["rattle/snek_schedule".wasm32]
+unreached = ["s0.LEDGER"]
+
+["rattle/snek_standing"]
+unreached = ["f638.to_mut_array", "f917.to_mut_array", "s2.LEDGER"]
+
+["rattle/snek_standing".wasm32]
+unreached = ["f638.to_mut_array", "f917.to_mut_array", "s2.LEDGER"]
+
+["rattle/wait"]
+untranslated = [
+  "wait::export::impl-Notifier::close",
+  "wait::export::impl-Notifier::publish",
+  "wait::export::impl-Numbers::close",
+  "wait::export::impl-Numbers::poll_pop",
+  "wait::export::impl-Numbers::poll_push",
+]
+unreached = ["f267.swap_bytes", "s0.LEDGER"]
+
+["rattle/wait".wasm32]
+untranslated = [
+  "wait::cases::wait_cases",
+  "wait::export::impl-Notifier::cancel",
+  "wait::export::impl-Notifier::close",
+  "wait::export::impl-Notifier::copy",
+  "wait::export::impl-Notifier::poll",
+  "wait::export::impl-Notifier::publish",
+  "wait::export::impl-Notifier::register",
+  "wait::export::impl-Notifier::snapshot",
+  "wait::export::impl-Numbers::cancel",
+  "wait::export::impl-Numbers::close",
+  "wait::export::impl-Numbers::copy",
+  "wait::export::impl-Numbers::poll_pop",
+  "wait::export::impl-Numbers::poll_push",
+  "wait::export::impl-Numbers::register",
+  "wait::export::impl-Numbers::snapshot",
+  "wait::export::impl-Scheduler::copy",
+  "wait::export::impl-Scheduler::finish",
+  "wait::export::impl-Scheduler::next",
+  "wait::export::impl-Scheduler::park",
+  "wait::export::impl-Scheduler::snapshot",
+  "wait::export::impl-Scheduler::spawn",
+  "wait::export::impl-Scheduler::wake",
+]
+
+["rattle/waits"]
+unreached = ["s2.LEDGER"]
+
+["rattle/waits".wasm32]
+untranslated = [
+  "waits::gate::impl-Count::after",
+  "waits::gate::impl-Gate::guest",
+  "waits::gate::impl-Gate::open",
+  "waits::gate::impl-Gate::pass",
+  "waits::gate::impl-Gate::waiting",
+  "waits::gate::impl-Guest::leave",
+  "waits::gate::impl-Phase::of",
+  "waits::gate::live",
+  "waits::lists::impl-Exporter-a::left",
+]
+unreached = ["s1.LEDGER"]
+
+["rattle/waits_py"]
+c = true
+unreached = [
+  "f1146.swap_bytes",
+  "f2094.empty_mut",
+  "f2095.to_mut_array",
+  "f2260.write_u64",
+  "f2499.to_mut_array",
+  "f714.empty_mut",
+  "f715.to_mut_array",
+  "f758.to_mut_array",
+  "f794.to_mut_array",
+  "s282.LEDGER",
+]
+
+["rattle/worker"]
+unreached = ["f346.swap_bytes", "s7.LEDGER"]
+
+["rattle/worker".wasm32]
+unreached = ["f190.overflow", "f346.swap_bytes", "s7.LEDGER"]
+
+["rattle/views"]
+native = ["linux-arm64"]
+unreached = ["s2.LEDGER"]
+
+["rattle/views".wasm32]
+unreached = ["s2.LEDGER"]

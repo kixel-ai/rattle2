@@ -178,7 +178,7 @@ fn rewrites_agree_with_the_solvers() {
         );
         questions.push(smt::question(&pair.terms, &pair.facts, goal));
     }
-    let answers = smt::solve(&questions, 20).expect("the solvers answer");
+    let answers = smt::solve(&questions, 20, None).expect("the solvers answer");
     for (seed, (question, answer)) in questions.iter().zip(answers).enumerate() {
         assert!(
             matches!(answer, Answer::Proved(_)),

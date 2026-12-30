@@ -5,6 +5,8 @@
 
 mod cases;
 pub mod levels;
+pub mod vary;
+pub mod width;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {

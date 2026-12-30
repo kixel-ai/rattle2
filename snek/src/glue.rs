@@ -29,6 +29,18 @@ pub fn among<'a>(
         .collect()
 }
 
+/// Rebuild generated crates for the named packages before anything checks or
+/// consumes their source ledgers.
+pub fn stage_for_names(repo: &Repo, manifest: &Manifest, names: &[String]) -> Result<()> {
+    let folders: Vec<_> = names
+        .iter()
+        .map(|name| manifest.folder(name).map(str::to_owned))
+        .collect::<std::result::Result<_, _>>()?;
+    let chains: Vec<_> = folders.iter().filter_map(|it| manifest.chain(it)).collect();
+    let generated = among(manifest, chains.iter().flatten().map(String::as_str));
+    write_all(repo, manifest, &generated)
+}
+
 /// The folders in rattle/ of the crates whose MIR this is written from.
 pub fn given(repo: &Repo, manifest: &Manifest, it: &Generated) -> Result<Vec<String>> {
     let path = repo.root.join(&it.from).join(LIBRARY);

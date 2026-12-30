@@ -203,15 +203,28 @@ pub fn give(code: &mut Code, form: &Form, value: &Value) {
     returns(code, &typed);
 }
 
+/// The type in front of a register or a constant. No type of a register has a space outside of its brackets, but a constant
+/// can, as `float bitcast (i32 0 to float)` does.
+fn type_of(typed: &str) -> &str {
+    let mut depth = 0usize;
+    let end = typed.find(|it| {
+        match it {
+            '<' | '[' | '{' => depth += 1,
+            '>' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        it == ' ' && depth == 0
+    });
+    end.map_or(typed, |it| &typed[..it])
+}
+
 /// Returns these registers, each after its type.
 pub fn returns(code: &mut Code, typed: &[String]) {
     match typed {
         [] => code.line(format_args!("ret void")),
         [only] => code.line(format_args!("ret {only}")),
         _ => {
-            // No type of a register here has a space outside of its brackets.
-            let ty = |it: &String| it.rsplit_once(' ').map_or(String::new(), |it| it.0.into());
-            let types: Vec<String> = typed.iter().map(ty).collect();
+            let types: Vec<&str> = typed.iter().map(|it| type_of(it)).collect();
             let types = types.join(", ");
             let mut whole = "undef".to_string();
             for (index, it) in typed.iter().enumerate() {

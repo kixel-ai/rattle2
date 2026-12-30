@@ -2,6 +2,7 @@ deps = ["rangemap", "moq_coding", "moq_archive"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as written_cases for interpreter replay."
 # One package for both, so that they share their types.
 package = "moq_archive"
 # What safe Rust can call.

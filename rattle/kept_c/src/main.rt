@@ -9,6 +9,7 @@ pub mod of_bytes;
 pub mod of_label;
 pub mod of_page;
 pub mod of_reader;
+pub mod of_string;
 pub mod types;
 
 fn main() {}

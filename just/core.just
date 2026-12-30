@@ -15,12 +15,12 @@ check *arguments: toolchain
 check-changed: toolchain
     @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate rattle/snek.sh check $crates; else echo "no crate changed"; fi
 
-# Find lemmas, specs and contracts of the pinned Rattle's libraries whose names have all these words, each with the line that imports it.
+# Find lemmas, specs and contracts by word, or list public rulesets and their imports with --rulesets [WORD...].
 [group('core')]
 [positional-arguments]
 lookup +words:
     # Looking up lemmas must still work while the runner's own proofs are open.
-    SNEK_RUNNER=rust quest gate rattle/snek.sh toolchain
+    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
     rattle/snek.sh lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
@@ -58,12 +58,12 @@ migrate from to *options: toolchain
 mir *arguments: toolchain
     quest gate rattle/snek.sh prove --write --affected {{ arguments }}
 
-# Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 or ARM64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
+# Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux, ARM64 Linux or ARM64 macOS. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 [group('core')]
 lines +programs: toolchain
     quest gate rattle/snek.sh lines {{ programs }}
 
-# Upload the MIR that this host proved to mir_url (`SNEK_R2_*`), for hosts that can't run Rattle. `just ci` on x86-64 or ARM64 Linux fails if the store lacks some.
+# Upload the MIR that this host proved to mir-url (`SNEK_R2_*`), for hosts that can't run Rattle. `just ci` on x86-64 Linux, ARM64 Linux or ARM64 macOS fails if the store lacks some.
 [group('core')]
 upload *programs: toolchain
     quest gate rattle/snek.sh upload {{ programs }}

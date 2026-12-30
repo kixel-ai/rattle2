@@ -16,7 +16,7 @@ pub struct Subject {
     pub refused: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 8] = [
+pub const SUBJECTS: [Subject; 9] = [
     Subject {
         name: "spike",
         is_optimized: true,
@@ -72,6 +72,12 @@ pub const SUBJECTS: [Subject; 8] = [
         name: "moq_track",
         is_optimized: false,
         tests: &["calls", "interpreter"],
+        refused: &[],
+    },
+    Subject {
+        name: "mir2llvm_wasm_rt",
+        is_optimized: true,
+        tests: &["interpreter"],
         refused: &[],
     },
     Subject {
@@ -229,7 +235,11 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
 /// The files of `mir2rs`, by name. Our object has one copy of each function, so nothing picks between two, but the tests can still
 /// ask for either.
 fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
-    let files = mir2rs::generate(&own.folder, own.package.clone(), mir2rs::Goal::Speed, None)?;
+    let files = mir2rs::generate(
+        rattle_ir::proof::load(&own.folder)?,
+        mir2rs::Goal::Speed,
+        None,
+    )?;
     let mut texts: BTreeMap<&str, String> = files.into_iter().collect();
     for (file, from, to) in [
         ("api.rs", "mir::pick!(f", "(mir::f"),

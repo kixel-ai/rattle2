@@ -100,6 +100,7 @@ fn spike::sum(_0: t1) -> u64 {
 
 type spike::Rect {
     variant(u32, u32)
+    discriminants [0]
 }
 
 type spike::Packet {
@@ -108,24 +109,29 @@ type spike::Packet {
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
     variant(t3)
+    discriminants [0]
 }
 
 type alloc::alloc::Global {
     variant()
+    discriminants [0]
 }
 
 type alloc::vec::Vec<t0, t1, t2> {
     term t3 = alloc::vec::Header<t0>
     variant(t3, t1)
+    discriminants [0]
 }
 
 type core::slice::RefSlice<t0> {
     term t1 = non_null
     variant(non_null, usize)
+    discriminants [0]
 }
 
 type alloc::vec::Header<t0> {
     term t1 = non_null
     variant(non_null, usize, usize)
+    discriminants [0]
 }
 

@@ -8,14 +8,10 @@ build = "../build.rs"
 [lib]
 path = "../lib.rs"
 
-[features]
-sets = []
-
 [build-dependencies]
 mir2rs = { workspace = true }
 
 [dev-dependencies]
-kodecs_h264 = { path = ".", features = ["sets"] }
 record = { workspace = true }
 
 [lints]

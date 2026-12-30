@@ -42,6 +42,8 @@ pub enum Standing {
 /// What a plan shows of its last crate, given what was asked for. Both come from whoever asks, and never from the plan.
 pub fn settle(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>) -> Standing
     ensures same { plan.new.it ≡ plan.old.it }
+    ensures answered { result ≡ types.Answered → specs.CoversAnswers plan.old.it.now aim.now of.now }
+    ensures tested { (report : _) → result ≡ types.Tested report → specs.CoversTested plan.old.it.now aim.now of.now }
     ensures proven {
         (mir : _) → result ≡ types.Proven mir
         → specs.Covers plan.old.it.now.steps aim.now of.now

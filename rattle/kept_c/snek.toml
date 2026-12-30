@@ -2,12 +2,14 @@
 deps = ["ffi_free", "ffi_runtime", "history", "kept"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "kept_c::types::kept_Bytes",
   "kept_c::types::kept_Label",
   "kept_c::types::kept_Page",
   "kept_c::types::kept_Reader",
+  "kept_c::types::kept_String",
 ]
 borrows = [
   "kept_c::types::kept_Bytes_mut",
@@ -15,6 +17,7 @@ borrows = [
   "kept_c::types::kept_Label_ref",
   "kept_c::types::kept_Page_ref",
   "kept_c::types::kept_Reader_ref",
+  "kept_c::types::kept_String_ref",
 ]
 
 [c.values]
@@ -22,10 +25,11 @@ borrows = [
 [c.exports]
 "kept_c::functions::kept_label" = "kept_label"
 "kept_c::functions::kept_sum" = "kept_sum"
+"kept_c::library::kept_abi_d7688ae5fe60610d" = "kept_abi_d7688ae5fe60610d"
 "kept_c::library::kept_contract" = "kept_contract"
-"kept_c::library::kept_hold" = "kept_hold"
-"kept_c::library::kept_release" = "kept_release"
-"kept_c::library::kept_status_holder" = "kept_status_holder"
+"kept_c::library::kept_hold_len" = "kept_hold_len"
+"kept_c::library::kept_hold_ptr" = "kept_hold_ptr"
+"kept_c::library::kept_hold_release" = "kept_hold_release"
 "kept_c::library::kept_status_message" = "kept_status_message"
 "kept_c::of_bytes::kept_Bytes_as_mut" = "kept_Bytes_as_mut"
 "kept_c::of_bytes::kept_Bytes_as_ref" = "kept_Bytes_as_ref"
@@ -33,7 +37,10 @@ borrows = [
 "kept_c::of_bytes::kept_Bytes_eq" = "kept_Bytes_eq"
 "kept_c::of_bytes::kept_Bytes_free" = "kept_Bytes_free"
 "kept_c::of_bytes::kept_Bytes_hash" = "kept_Bytes_hash"
+"kept_c::of_bytes::kept_Bytes_mut_hold" = "kept_Bytes_mut_hold"
+"kept_c::of_bytes::kept_Bytes_ref_hold" = "kept_Bytes_ref_hold"
 "kept_c::of_bytes::kept_Bytes_zeroed" = "kept_Bytes_zeroed"
+"kept_c::of_label::kept_Label_as_ref" = "kept_Label_as_ref"
 "kept_c::of_label::kept_Label_clone" = "kept_Label_clone"
 "kept_c::of_label::kept_Label_free" = "kept_Label_free"
 "kept_c::of_label::kept_Label_get_written_number" = "kept_Label_get_written_number"
@@ -41,11 +48,21 @@ borrows = [
 "kept_c::of_label::kept_Label_new_blank" = "kept_Label_new_blank"
 "kept_c::of_label::kept_Label_new_written" = "kept_Label_new_written"
 "kept_c::of_label::kept_Label_which" = "kept_Label_which"
+"kept_c::of_page::kept_Page_as_ref" = "kept_Page_as_ref"
 "kept_c::of_page::kept_Page_free" = "kept_Page_free"
 "kept_c::of_page::kept_Page_new" = "kept_Page_new"
 "kept_c::of_page::kept_Page_push" = "kept_Page_push"
 "kept_c::of_page::kept_Page_reader" = "kept_Page_reader"
+"kept_c::of_page::kept_Page_titled" = "kept_Page_titled"
+"kept_c::of_reader::kept_Reader_as_ref" = "kept_Reader_as_ref"
 "kept_c::of_reader::kept_Reader_free" = "kept_Reader_free"
 "kept_c::of_reader::kept_Reader_next" = "kept_Reader_next"
 "kept_c::of_reader::kept_Reader_over" = "kept_Reader_over"
 "kept_c::of_reader::kept_Reader_rest" = "kept_Reader_rest"
+"kept_c::of_string::kept_String_as_ref" = "kept_String_as_ref"
+"kept_c::of_string::kept_String_clone" = "kept_String_clone"
+"kept_c::of_string::kept_String_eq" = "kept_String_eq"
+"kept_c::of_string::kept_String_free" = "kept_String_free"
+"kept_c::of_string::kept_String_hash" = "kept_String_hash"
+"kept_c::of_string::kept_String_ref_hold" = "kept_String_ref_hold"
+"kept_c::of_string::kept_String_view" = "kept_String_view"

@@ -13,7 +13,7 @@ const CASES: &str = include_str!("../../../rattle/loudness/mir/cases.txt");
 
 #[test]
 fn level_cases() {
-    record::each_set(loudness::allow_avx2, || {
+    record::each_set!(loudness, || {
         record::replay(CASES, "level_cases", cases::level_cases);
     });
 }

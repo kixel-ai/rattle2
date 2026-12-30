@@ -20,11 +20,6 @@ pub(super) fn package(
         }
     }
     let tool = || work.executable("proofs/mirtext");
-    let list = process::output(tool()?.args(["list", &mir]))?;
-    if !list.status.success() {
-        return finish(list, text);
-    }
-    let names = std::str::from_utf8(&list.stdout)?;
     let mut cmd = tool()?;
     cmd.args([
         "package",
@@ -43,17 +38,6 @@ pub(super) fn package(
         ]);
     }
     cmd.arg("--").args(exports.split_whitespace());
-    let namespace = format!("{name}::");
-    for path in names.lines() {
-        if path.starts_with(&namespace)
-            && (path.ends_with("::from") || path.ends_with("::try_from"))
-            && path
-                .split("::")
-                .any(|it| it.starts_with("impl-From-") || it.starts_with("impl-TryFrom-"))
-        {
-            cmd.arg(path);
-        }
-    }
     let package = process::output(cmd.args(shown.split_whitespace()))?;
     if !package.status.success() {
         return finish(package, text);

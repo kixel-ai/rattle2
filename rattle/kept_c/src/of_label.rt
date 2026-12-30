@@ -1,13 +1,13 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
@@ -21,23 +21,40 @@ pub unsafe fn kept_Label_free(c_self: Option<kept_Label>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn kept_Label_which(c_self: &mut kept_Label_ref, c_status: Option<&mut i32>) -> kept_Label_Kind
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn kept_Label_as_ref(c_self: Option<&kept_Label>, c_out: Option<&mut Slot<kept_Label_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole_value(&c_self.handle) {
+        Err(why) => return call::code(why),
+        Ok(it) => it,
+    };
+    kept_Label_ref { lent }
+    };
+    c_out.put(result);
+    0
+}
+
+pub unsafe fn kept_Label_which(c_self: &mut kept_Label_ref, c_out: Option<&mut Slot<kept_Label_Kind>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let hown = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return kept_Label_Kind::Blank;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match hown.get().share() {
         Err(why) => {
             hown.end();
-            refused(c_status, why);
-            return kept_Label_Kind::Blank;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -45,23 +62,28 @@ pub unsafe fn kept_Label_which(c_self: &mut kept_Label_ref, c_status: Option<&mu
     let given = match &kown { kept::Label::Blank => kept_Label_Kind::Blank, kept::Label::Written { .. } => kept_Label_Kind::Written, };
     own.end(); hown.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn kept_Label_new_blank() -> Option<kept_Label>
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let (rest, items) = split_kept_Label(kept::Label::Blank);
     Some(kept_Label { handle: call::handle(retained::Kept::new(retained::viewed(items, rest))) })
 }
 
-pub unsafe fn kept_Label_new_written(c_text: Option<&kept_Bytes>, c_number: u32, c_status: Option<&mut i32>) -> Option<kept_Label>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_text ≡ None) }
+pub unsafe fn kept_Label_new_written(c_text: Option<&kept_Bytes>, c_number: u32, c_out: Option<&mut Slot<Option<kept_Label>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_text ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let a0 = match c_text { None => missing(), Some(it) => match call::share(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -76,31 +98,33 @@ pub unsafe fn kept_Label_new_written(c_text: Option<&kept_Bytes>, c_number: u32,
     a0.end();
     let made = match made {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     Some(kept_Label { handle: call::handle(retained::Kept::new(made)) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Label_get_written_text(c_self: &mut kept_Label_ref, c_status: Option<&mut i32>) -> kept_Bytes_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn kept_Label_get_written_text(c_self: &mut kept_Label_ref, c_out: Option<&mut Slot<kept_Bytes_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let hown = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return kept_Bytes_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match hown.get().share() {
         Err(why) => {
             hown.end();
-            refused(c_status, why);
-            return kept_Bytes_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -114,27 +138,30 @@ pub unsafe fn kept_Label_get_written_text(c_self: &mut kept_Label_ref, c_status:
         }
     });
     own.end(); hown.end();
-    if !is_some { return kept_Bytes_ref { lent: Borrow::none() }; }
+    if !is_some { c_out.put(kept_Bytes_ref { lent: Borrow::none() }); return 0; }
     kept_Bytes_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Label_get_written_number(c_self: &mut kept_Label_ref, c_status: Option<&mut i32>) -> kept_option_u32
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn kept_Label_get_written_number(c_self: &mut kept_Label_ref, c_out: Option<&mut Slot<kept_option_u32>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let hown = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return kept_option_u32::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match hown.get().share() {
         Err(why) => {
             hown.end();
-            refused(c_status, why);
-            return kept_option_u32::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -142,25 +169,28 @@ pub unsafe fn kept_Label_get_written_number(c_self: &mut kept_Label_ref, c_statu
     let given = match &kown { kept::Label::Written { number: it, .. } => Some(it.clone()), _ => None };
     own.end(); hown.end();
     lower_kept_option_u32(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Label_clone(c_self: &mut kept_Label_ref, c_status: Option<&mut i32>) -> Option<kept_Label>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn kept_Label_clone(c_self: &mut kept_Label_ref, c_out: Option<&mut Slot<Option<kept_Label>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let hown = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match hown.get().share() {
         Err(why) => {
             hown.end();
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -175,11 +205,13 @@ pub unsafe fn kept_Label_clone(c_self: &mut kept_Label_ref, c_status: Option<&mu
     own.end(); hown.end();
     let made = match made {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     Some(kept_Label { handle: call::handle(retained::Kept::new(made)) })
+    };
+    c_out.put(result);
+    0
 }
 

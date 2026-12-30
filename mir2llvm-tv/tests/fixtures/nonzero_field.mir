@@ -1,0 +1,18 @@
+fn "typed_fixture::impl-Record::second"(_0: non_null) -> u64 {
+    term t0 = typed_fixture::Record
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.1
+    return _1
+}
+
+type typed_fixture::Record {
+    variant(u64, u64)
+}

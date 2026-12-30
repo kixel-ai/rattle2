@@ -2,6 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "slab"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "slab_c::types::slab_Bytes",
@@ -25,10 +26,11 @@ borrows = [
 [c.exports]
 "slab_c::functions::slab_cache_cases" = "slab_cache_cases"
 "slab_c::functions::slab_store_cases" = "slab_store_cases"
+"slab_c::library::slab_abi_0eacebce33e0d75e" = "slab_abi_0eacebce33e0d75e"
 "slab_c::library::slab_contract" = "slab_contract"
-"slab_c::library::slab_hold" = "slab_hold"
-"slab_c::library::slab_release" = "slab_release"
-"slab_c::library::slab_status_holder" = "slab_status_holder"
+"slab_c::library::slab_hold_len" = "slab_hold_len"
+"slab_c::library::slab_hold_ptr" = "slab_hold_ptr"
+"slab_c::library::slab_hold_release" = "slab_hold_release"
 "slab_c::library::slab_status_message" = "slab_status_message"
 "slab_c::of_bytes::slab_Bytes_as_mut" = "slab_Bytes_as_mut"
 "slab_c::of_bytes::slab_Bytes_as_ref" = "slab_Bytes_as_ref"
@@ -36,10 +38,13 @@ borrows = [
 "slab_c::of_bytes::slab_Bytes_eq" = "slab_Bytes_eq"
 "slab_c::of_bytes::slab_Bytes_free" = "slab_Bytes_free"
 "slab_c::of_bytes::slab_Bytes_hash" = "slab_Bytes_hash"
+"slab_c::of_bytes::slab_Bytes_mut_hold" = "slab_Bytes_mut_hold"
+"slab_c::of_bytes::slab_Bytes_ref_hold" = "slab_Bytes_ref_hold"
 "slab_c::of_bytes::slab_Bytes_zeroed" = "slab_Bytes_zeroed"
 "slab_c::of_cache::slab_Cache_advance" = "slab_Cache_advance"
 "slab_c::of_cache::slab_Cache_allocated" = "slab_Cache_allocated"
 "slab_c::of_cache::slab_Cache_append" = "slab_Cache_append"
+"slab_c::of_cache::slab_Cache_as_ref" = "slab_Cache_as_ref"
 "slab_c::of_cache::slab_Cache_begin" = "slab_Cache_begin"
 "slab_c::of_cache::slab_Cache_chunk" = "slab_Cache_chunk"
 "slab_c::of_cache::slab_Cache_close" = "slab_Cache_close"
@@ -65,11 +70,13 @@ borrows = [
 "slab_c::of_frame::slab_Frame_is_finished" = "slab_Frame_is_finished"
 "slab_c::of_group_id::slab_GroupId_eq" = "slab_GroupId_eq"
 "slab_c::of_group_id::slab_GroupId_hash" = "slab_GroupId_hash"
+"slab_c::of_slice_ref::slab_SliceRef_as_ref" = "slab_SliceRef_as_ref"
 "slab_c::of_slice_ref::slab_SliceRef_free" = "slab_SliceRef_free"
 "slab_c::of_slice_ref::slab_SliceRef_len" = "slab_SliceRef_len"
 "slab_c::of_stream_slab::slab_StreamSlab_allocated" = "slab_StreamSlab_allocated"
 "slab_c::of_stream_slab::slab_StreamSlab_append" = "slab_StreamSlab_append"
 "slab_c::of_stream_slab::slab_StreamSlab_append_whole" = "slab_StreamSlab_append_whole"
+"slab_c::of_stream_slab::slab_StreamSlab_as_ref" = "slab_StreamSlab_as_ref"
 "slab_c::of_stream_slab::slab_StreamSlab_extend" = "slab_StreamSlab_extend"
 "slab_c::of_stream_slab::slab_StreamSlab_free" = "slab_StreamSlab_free"
 "slab_c::of_stream_slab::slab_StreamSlab_get" = "slab_StreamSlab_get"

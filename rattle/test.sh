@@ -25,13 +25,20 @@ fail() {
 	exit 1
 }
 
-# Rattle's own cache stays the same, and `snek` gets a new one.
-mkdir -p "$work/cache/snek" "$work/one/rattle"
-ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
-# Elsewhere the Rust decides, and the toolchain has no runner.
-if [ "$(uname -m)" != x86_64 ]; then export SNEK_RUNNER="${SNEK_RUNNER:-rust}"; fi
-# Keep the toolchain's runner but none of the receipts of other runs.
-if [ -z "${SNEK_RUNNER:-}" ]; then
+# A copy of the standard library in this folder, as nothing takes one through a link.
+library() {
+	cp -a --reflink=auto "$STDLIB" "$1/"
+	chmod -R u+w "$1/${STDLIB##*/}"
+}
+
+# Rattle's own cache stays the same, and `snek` gets a new one, with the pinned library and no other that this host has.
+mkdir -p "$work/cache/snek" "$work/one/rattle/corpus"
+eval "$("$snek" pins)"
+mkdir -p "$work/cache/snek/rattle/$RATTLE_COMMIT"
+for shared in roots "$RATTLE_COMMIT/src"; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
+library "$work/cache/snek/rattle/$RATTLE_COMMIT"
+# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
+if [ "$(uname -m)" = x86_64 ]; then
 	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 fi
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
@@ -48,14 +55,20 @@ for crate in test_double test_program test_shipped; do
 	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"rattle/$crate/proofs/Lib.antt"
 done
 touch rattle/test_double/snek.toml
-echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
-printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'exports = ["test_program::bytes_len", "test_program::read_once"]' 'interpreted = ["test_program::bytes_len", "test_program::read_once"]' >rattle/test_program/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'no-interp-reason = "The program only runs its main."' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
 cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
     ensures { result ≡ 2 * x }
 {
     x as u64 * 2
+}
+RATTLE
+cat >>rattle/test_double/src/lib.rt <<'RATTLE'
+
+pub fn bytes_len(input: &[u8]) -> u64 {
+    input.len() as u64
 }
 RATTLE
 cat >rattle/test_program/src/main.rt <<'RATTLE'
@@ -65,6 +78,16 @@ fn main() -> u8
     ensures { result ≡ 6 }
 {
     double(3) as u8
+}
+
+pub fn bytes_len(input: &[u8]) -> u64 {
+    input.len() as u64
+}
+
+#[unconfined]
+pub fn read_once(_input: &[u8]) -> u64 {
+    let mut byte = [0; 1];
+    if std::io::Read::read(&mut std::io::stdin(), &mut byte).is_err() { 1 } else { 0 }
 }
 RATTLE
 # One that we would translate, to a package of another name, and which has to end well.
@@ -77,10 +100,13 @@ fn main() -> u8
     (double(3) - 6) as u8
 }
 RATTLE
+mkdir -p rattle/test_program/mir
+printf '%s\n' 'bytes_len 00 miri' 'bytes_len 0102' 'read_once 00 miri' >rattle/test_program/mir/cases.txt
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
 git init -q .
+printf 'rattle/** -text\n' >.gitattributes
 git add .
 
 prove() { "$snek" prove "$@" rattle/test_program >"$work/log" 2>&1; }
@@ -139,8 +165,8 @@ ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/snek/rattle/roots/rattle
 sandboxes "whose root is gone" 2
 
 # Only the scripts build the loader cache. A concurrent status never needs it.
-if [ -z "${SNEK_RUNNER:-}" ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
-ln -s "$STDLIB" "$new/"
+if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
+library "$new"
 roots=$work/new/snek/rattle/roots
 cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
 cold "$snek" status || fail "a status with a new cache"
@@ -162,6 +188,99 @@ says 'rattle/test_program: proven'
 [ -s "$mir" ] || fail "no MIR"
 runs test_program
 cp "$mir" "$work/mir"
+
+# `--write` plans the real print and interpreter steps. Their helper binaries are inputs to the
+# sandbox, not public proof exports, so recover the freshly recorded object by its output path.
+# The print step runs the program, which has to end well.
+cp "$program" "$work/main.rt"
+sed -i 's/result ≡ 6/result ≡ 0/; s/double(3) as u8/(double(3) - 6) as u8/' "$program"
+prove --write || fail "write answers"
+says 'rattle/test_program: proven'
+helper() {
+	local name=$1 entry digest packed
+	for entry in "$work/cache/snek/steps"/*; do
+		[ -f "$entry" ] || continue
+		digest=$(sed '1d' "$entry" | jq -r --arg path "proofs/$name" '.outputs[$path] // empty')
+		[ -n "$digest" ] || continue
+		packed="$work/cache/snek/objects/$digest.zst"
+		if [ -f "$work/cache/snek/unpacked/$digest" ]; then
+			cp "$work/cache/snek/unpacked/$digest" "$work/$name"
+		else
+			zstd -q -d -c "$packed" >"$work/$name"
+		fi
+		chmod +x "$work/$name"
+		return 0
+	done
+	fail "the cache has no $name helper"
+}
+helper mirtext
+helper interpret
+
+# The standalone interpreter accepts both the old positional seed and the explicit option. Its
+# reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
+# injects a short read or EINTR over a small seed range.
+slice=$work/test_program.bytes_len.slice
+"$work/mirtext" slice "$mir" test_program::bytes_len "$slice" >"$work/mirtext.log" 2>&1 || {
+	cat "$work/mirtext.log" >&2
+	fail "slice for interpret"
+}
+printf '00\n0102\n' >"$work/interpreter.cases"
+for mode in positional named unreliable; do
+	case $mode in
+	positional) args=("$slice" test_program::bytes_len 1) ;;
+	named) args=(--seed 1 "$slice" test_program::bytes_len) ;;
+	unreliable) args=(--unreliable --seed 1 "$slice" test_program::bytes_len) ;;
+	esac
+	"$work/interpret" "${args[@]}" <"$work/interpreter.cases" >"$work/interpreter.$mode" 2>"$work/log" || fail "interpret $mode"
+done
+
+read_slice=$work/test_program.read_once.slice
+"$work/mirtext" slice "$mir" test_program::read_once "$read_slice" >"$work/mirtext.log" 2>&1 || {
+	cat "$work/mirtext.log" >&2
+	fail "slice for unreliable interpret"
+}
+printf '00\n' >"$work/read.cases"
+faulted=
+for seed in {0..31}; do
+	"$work/interpret" --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.reliable" 2>"$work/log" || fail "reliable read seed $seed"
+	printf '0\n' >"$work/read.expected"
+	diff -u "$work/read.expected" "$work/read.reliable" >"$work/log" || fail "reliable read seed $seed answers"
+	"$work/interpret" --unreliable --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.unreliable" 2>"$work/log" || fail "unreliable read seed $seed"
+	if grep -qx '1' "$work/read.unreliable"; then faulted=$seed; fi
+done
+[ -n "$faulted" ] || fail "unreliable mode injected no read fault over seeds 0..31"
+printf '1\n2\n' >"$work/interpreter.expected"
+for mode in positional named unreliable; do
+	diff -u "$work/interpreter.expected" "$work/interpreter.$mode" >"$work/log" || fail "interpret $mode answers"
+done
+
+# The fixture manifest above only exists to make Snek build its real interpreter helper. Return to
+# the ordinary proof-only fixture before the rest of this script exercises release and fetch flows.
+echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
+cp "$work/main.rt" "$program"
+
+# The write-only pass intentionally removes executable exports. Restore this output before the
+# cache-hit check below, so that the check compares two identical executable plans.
+prove --executable || fail "restore executable after write"
+says 'rattle/test_program: proven'
+
+# `--notes` deliberately reruns only diagnostic steps after a cached pass. The JSON output makes
+# that coordination observable even when this small fixture has no optimizer declines to print.
+if [ "$(uname -m)" = x86_64 ]; then
+	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.first" 2>"$work/log" || fail "first notes run"
+	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.second" 2>"$work/log" || fail "repeated notes run"
+	jq -e '.ran | length > 0' "$work/notes.second" >/dev/null || fail "notes did not rerun a diagnostic step"
+fi
+
+# Hosted ARM64 refuses the native-only diagnostics before it reads a crate.
+if [ "$(uname -m)" = aarch64 ]; then
+	for option in --notes --no-fallback; do
+		if "$snek" prove --o3 "$option" rattle/test_program >"$work/log" 2>&1; then
+			fail "hosted prove accepted $option"
+		fi
+		says "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend"
+	done
+fi
 
 # The same again writes neither the MIR, nor an executable, nor an unpacked object.
 inodes() { find .tmp/proofs "$work/cache/snek/unpacked" -type f -printf '%p %i\n' | sort; }
@@ -215,7 +334,7 @@ grep -q '^fn test_shipped::main() -> u8 {$' "$work/program.mir" || fail "it is n
 # A host that only fetched it has the same bytes, and nothing proven.
 elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
 mkdir -p "$work/elsewhere/snek"
-if [ -z "${SNEK_RUNNER:-}" ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
+if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
 ln -s "$work/cache/snek/rattle" "$work/elsewhere/snek/rattle"
 elsewhere fetch || fail "a fetch"
 says 'fetched the MIR of shipped, which proves nothing here'
@@ -330,20 +449,16 @@ again
 says "$checked"
 says 'rattle/test_shipped: proven'
 # Even a pass has to check the compiler from its first block to its last. Keep the real toolchain read-only.
-if [ -z "${SNEK_RUNNER:-}" ]; then
+if [ "$(uname -m)" = x86_64 ]; then
 	changed=$work/changed/snek/rattle/$RATTLE_COMMIT
 	private_lib=$changed/${STDLIB##*/}
-	mkdir -p "$private_lib"
+	mkdir -p "$changed"
 	for entry in "$XDG_CACHE_HOME/snek"/*; do
 		name=${entry##*/}
 		if [ "$name" != rattle ]; then ln -s "$entry" "$work/changed/snek/$name"; fi
 	done
 	ln -s "$RATTLE_CACHE/src" "$changed/src"
-	for file in "$STDLIB"/*; do
-		if [ "${file##*/}" != rattle ]; then ln -s "$file" "$private_lib/"; fi
-	done
-	cp "$STDLIB/rattle" "$private_lib/rattle"
-	chmod u+w "$private_lib/rattle"
+	library "$changed"
 	XDG_CACHE_HOME=$work/changed again
 	says "$checked"
 	size=$(stat -c %s "$private_lib/rattle")
@@ -358,9 +473,23 @@ with open(sys.argv[1], "r+b") as f:
     f.write(bytes([byte ^ 1]))' "$private_lib/rattle" "$at"
 		if XDG_CACHE_HOME=$work/changed "$snek" prove --check >"$work/log" 2>&1; then fail "a pass with a changed compiler"; fi
 		silent "$checked"
-		says "the compiler isn't the pinned one"
+		says 'differs from the pinned library'
 	done
-	chmod u+w "$private_lib"
+	cp "$STDLIB/rattle" "$private_lib/rattle"
+	XDG_CACHE_HOME=$work/changed again
+	# So is any other file of it, for a look, for a run and for a check of the whole cache.
+	theorem=$(basename "$(find "$private_lib/crates" -name '*.theorem' | sort | head -n 1)")
+	for file in "crates/$theorem" "$(cd "$private_lib" && find checked_logic -type f | sort | head -n 1)"; do
+		echo >>"$private_lib/$file"
+		for command in 'prove --check' 'prove test_double' status; do
+			# shellcheck disable=SC2086 # Each is a few words.
+			if XDG_CACHE_HOME=$work/changed "$snek" $command >"$work/log" 2>&1; then fail "$command with a changed $file"; fi
+			says 'differs from the pinned library'
+		done
+		if XDG_CACHE_HOME=$work/changed "$snek" cache verify >"$work/log" 2>&1; then fail "a changed $file was verified"; fi
+		says 'differs from the pinned library'
+		cp "$STDLIB/$file" "$private_lib/$file"
+	done
 fi
 again --recheck
 silent "$checked"
@@ -604,7 +733,7 @@ goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/
 exported() {
 	mkdir -p "rattle/$1"/{src,proofs}
 	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
-	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	printf '[rs]\nexports = [%s]\nno-interp-reason = "These fixtures only need the C functions."\n' "$2" >"rattle/$1/snek.toml"
 	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
 	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
 }

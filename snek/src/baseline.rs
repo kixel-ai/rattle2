@@ -1,4 +1,4 @@
-//! Load a Rattle package from a Git baseline without changing Git state.
+//! Load a Rattle package of a release baseline.
 
 use anyhow::{Context, Result, bail, ensure};
 use rattle_ir::pkg::{self, Package};
@@ -6,7 +6,6 @@ use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
 use tempfile::NamedTempFile;
 
 /// The baseline state used by release checks.
@@ -14,60 +13,20 @@ use tempfile::NamedTempFile;
 #[derive(Debug)]
 pub enum Baseline {
     Loaded(Package),
-    Missing,
-    OlderSchema { version: u32 },
+    /// One of schema 1, whose readers know less than now.
+    First(Package),
+    OlderSchema {
+        version: u32,
+    },
 }
 
-/// Load a package named by `mir/rpkg.sha256` at `reference`.
+/// Load the package that the `mir/rpkg.sha256` of a crate in an extracted baseline names.
 ///
-/// The reference is read with `git show`, so this helper never checks out or edits a
-/// worktree. `cache` is normally `~/.cache/snek`; a missing object is fetched from
-/// `mir_url` and installed atomically.
-pub fn load(
-    reference: &str,
-    crate_path: &Path,
-    cache: &Path,
-    mir_url: Option<&str>,
-) -> Result<Baseline> {
-    let relative = crate_path.join("mir/rpkg.sha256");
-    let relative = relative.to_str().context("baseline path is not UTF-8")?;
-    let root = std::env::current_dir()?
-        .ancestors()
-        .find(|path| path.join(".git").exists())
-        .map(Path::to_owned)
-        .context("can't find repository root")?;
-    let valid = Command::new("git")
-        .current_dir(&root)
-        .args(["rev-parse", "--verify", &format!("{reference}^{{commit}}")])
-        .output()?;
-    ensure!(
-        valid.status.success(),
-        "baseline reference `{reference}` is not available"
-    );
-    let output = Command::new("git")
-        .current_dir(&root)
-        .args(["show", &format!("{reference}:{relative}")])
-        .output()
-        .with_context(|| format!("can't read baseline {reference}"))?;
-    if !output.status.success() {
-        return Ok(Baseline::Missing);
-    }
-    load_hash(&output.stdout, cache, mir_url)
-}
-
-/// Load a baseline from an unpacked crate archive directory.
-pub fn load_from_archive(
-    archive: &Path,
-    crate_path: &Path,
-    cache: &Path,
-    mir_url: Option<&str>,
-) -> Result<Baseline> {
-    let path = archive.join(crate_path).join("mir/rpkg.sha256");
-    match fs::read(&path) {
-        Ok(bytes) => load_hash(&bytes, cache, mir_url),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Baseline::Missing),
-        Err(error) => Err(error).with_context(|| format!("can't read {}", path.display())),
-    }
+/// `cache` is normally `~/.cache/snek`; a missing object is fetched from `mir-url` and installed atomically.
+pub fn load(folder: &Path, cache: &Path, mir_url: Option<&str>) -> Result<Baseline> {
+    let path = folder.join(rattle_ir::proof::HASH);
+    let hashes = fs::read(&path).with_context(|| format!("can't read {}", path.display()))?;
+    load_hash(&hashes, cache, mir_url)
 }
 
 fn is_hash(text: &str) -> bool {
@@ -103,7 +62,7 @@ fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Ba
     let path = folder.join(format!("{hash}.rpkg.zst"));
     if !path.is_file() {
         let base = mir_url
-            .context("baseline package is absent and mir_url is not configured")?
+            .context("baseline package is absent and mir-url is not configured")?
             .trim_end_matches('/');
         let url = format!("{base}/{hash}.rpkg.zst");
         let temporary = NamedTempFile::new_in(&folder)?;
@@ -123,8 +82,17 @@ fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Ba
         snek::Digest::of(&json).to_string() == hash,
         "baseline package {hash} has the wrong SHA-256"
     );
-    let version = schema_version(&json)?;
+    load_bytes(&json)
+}
 
+/// The same loader for an already available package object.
+fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
+    let version = schema_version(bytes)?;
+    if version == 1 {
+        return Ok(Baseline::First(
+            snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
+        ));
+    }
     if version < pkg::SCHEMA_VERSION {
         return Ok(Baseline::OlderSchema { version });
     }
@@ -133,17 +101,6 @@ fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Ba
         "baseline MIR schema version {version} is newer than {}",
         pkg::SCHEMA_VERSION
     );
-    Ok(Baseline::Loaded(
-        Package::read(&json).map_err(|error| anyhow::anyhow!(error))?,
-    ))
-}
-
-/// The same loader for an already available package object.
-pub fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
-    let version = schema_version(bytes)?;
-    if version < pkg::SCHEMA_VERSION {
-        return Ok(Baseline::OlderSchema { version });
-    }
     Ok(Baseline::Loaded(
         Package::read(bytes).map_err(|error| anyhow::anyhow!(error))?,
     ))
@@ -166,16 +123,10 @@ mod test {
         assert!(result.is_err());
     }
 
+    /// A release of before schema 2 is compared, and never passes as one that changed nothing.
     #[test]
-    fn missing_archive_baseline_is_reported() {
-        let archive = tempfile::tempdir().expect("temporary archive");
-        let result = load_from_archive(
-            archive.path(),
-            Path::new("missing-crate"),
-            archive.path(),
-            None,
-        )
-        .expect("missing baseline is not an error");
-        assert!(matches!(result, Baseline::Missing));
+    fn schema_1_is_read_by_its_own_reader() {
+        let error = load_bytes(br#"{"schema_version":1}"#).expect_err("it has no program");
+        assert!(!error.to_string().contains("only reads"), "{error}");
     }
 }

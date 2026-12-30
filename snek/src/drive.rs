@@ -33,7 +33,8 @@ use tempfile::NamedTempFile;
 #[cfg(all(test, feature = "llvm"))]
 mod test;
 
-/// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
+/// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorem takes 8.1 GiB, as [`crate::heavy`]
+/// measured.
 pub const JOBS: usize = 5;
 
 /// Show the same trust boundary when reusing a cached executable.
@@ -79,14 +80,15 @@ struct ExecutionContext<'a> {
     trials: Digest,
     #[cfg(feature = "llvm")]
     hosted: Option<&'a Builder>,
-    #[cfg(feature = "llvm")]
-    policy: Policy,
+    is_isolated: bool,
     heavy: Result<HeavySlots, String>,
 }
 
-/// Runs all that the session wants. Each step's progress goes to stderr.
+/// Runs all that the session wants. Each step's progress goes to stderr. An isolated run takes the native runner's receipts, and
+/// keeps its own where that runner finds none.
 pub fn run(
     session: &mut Session<'_>,
+    is_isolated: bool,
     repo: &Repo,
     store: &Store,
     sandbox: &Sandbox,
@@ -111,8 +113,7 @@ pub fn run(
         trials: session.toolchain().trials(),
         #[cfg(feature = "llvm")]
         hosted,
-        #[cfg(feature = "llvm")]
-        policy: session.policy(),
+        is_isolated,
         heavy: HeavySlots::new(store.cache_root(), JOBS).map_err(|it| format!("{it:#}")),
     };
     thread::scope(|scope| {
@@ -125,7 +126,11 @@ pub fn run(
                 let next = || asked.lock().unwrap_or_else(PoisonError::into_inner).recv();
                 while let Ok((id, key)) = next() {
                     // Nobody listens only if the main thread panicked.
-                    let _ = sender.send(Event::Found(id, store.look(key, trust)));
+                    let mut found = store.look(key, trust);
+                    if is_isolated && !matches!(found, Found::Whole(_)) {
+                        found = store.look(Store::isolated(key), trust);
+                    }
+                    let _ = sender.send(Event::Found(id, found));
                 }
             });
         }
@@ -143,9 +148,10 @@ pub fn run(
                 };
                 let sender = sender.clone();
                 let context = context.clone();
+                let is_fresh = session.policy() == Policy::Afresh || session.is_forced(id);
                 scope.spawn(move || {
                     let (ended, text, status) = match plan.step(id) {
-                        Some(step) => execute(step, &resolved, &context),
+                        Some(step) => execute(step, &resolved, is_fresh, &context),
                         None => (
                             Ended::Broken("no such step".to_owned()),
                             String::new(),
@@ -178,6 +184,7 @@ pub fn run(
 fn execute(
     step: &Step,
     resolved: &Resolved,
+    is_fresh: bool,
     context: &ExecutionContext<'_>,
 ) -> (Ended, String, u8) {
     let start = Instant::now();
@@ -185,12 +192,12 @@ fn execute(
         match context.heavy.as_ref() {
             Err(error) => Err(anyhow::anyhow!(error.clone())),
             Ok(pool) => match pool.acquire() {
-                Ok(_slot) => try_execute(step, resolved, context),
+                Ok(_slot) => try_execute(step, resolved, is_fresh, context),
                 Err(error) => Err(error),
             },
         }
     } else {
-        try_execute(step, resolved, context)
+        try_execute(step, resolved, is_fresh, context)
     };
     let (word, ended, text, status) = match done {
         Ok((status, outputs, text)) if status == 0 => {
@@ -260,6 +267,7 @@ fn only<'a>(inputs: &'a Outputs, extension: &str) -> Result<Option<&'a Digest>> 
 fn try_execute(
     step: &Step,
     resolved: &Resolved,
+    is_fresh: bool,
     context: &ExecutionContext<'_>,
 ) -> Result<(u8, Outputs, String)> {
     let kept_at = trial_cache(step, context.trials, context.repo, context.folders);
@@ -369,14 +377,7 @@ fn try_execute(
             };
             let package = read(package)?;
             let executable = hosted.build_with(
-                &package,
-                entry,
-                level,
-                context.policy == Policy::Afresh,
-                proven,
-                lto,
-                allocator,
-                count,
+                &package, entry, level, is_fresh, proven, lto, allocator, count,
             )?;
             let bytes = fs::read(executable)?;
             let digest = context.store.add_bytes(&bytes)?;
@@ -408,9 +409,11 @@ fn try_execute(
         pack(&path, &mut kept.reopen()?)?;
     }
     if done.status == 0 && step.kind.is_reusable() {
-        context
-            .store
-            .keep(resolved.key, &step.name(), &done.outputs)?;
+        let key = match context.is_isolated {
+            true => Store::isolated(resolved.key),
+            false => resolved.key,
+        };
+        context.store.keep(key, &step.name(), &done.outputs)?;
     }
     Ok((done.status, done.outputs, done.text))
 }

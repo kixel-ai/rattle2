@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f90_add(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f90_add(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Counter.add", &["amount"], given, names)?;
     let a0 = take_u32(python, o0, "Counter.add() argument 'amount'")?;
     let own = taken_Counter(python, this, "Counter.add", "Counter.add() argument 'self'")?;
@@ -30,7 +32,9 @@ pub fn f90_add(python: Python<'_>, this: &Object, given: &[&Object], names: Opti
     give_u32(python, given)
 }
 
-pub fn f91_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f91_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::owned::Counter::new();
         given

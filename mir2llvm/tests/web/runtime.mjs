@@ -1,4 +1,4 @@
-// The functions of `wasm32.c` by themselves.
+// The linked Wasm runtime by itself.
 
 function assert(ok, message) {
 	if (!ok) throw new Error(message);
@@ -93,6 +93,9 @@ function allocator(own, below) {
 }
 
 function bytesInOrder(own, below) {
+	for (const name of ["mir2llvm_compare_bytes", "memcmp", "bcmp"]) {
+		assert(own[name](0, 0, 0) === 0, name);
+	}
 	const [a, b] = [own.allocate(64, 1) >>> 0, own.allocate(64, 1) >>> 0];
 	const bytes = new Uint8Array(own.memory.buffer);
 	for (let i = 0; i < 20_000; i++) {
@@ -121,21 +124,42 @@ function wide(own, below) {
 		own[name](at, ...all);
 		return BigInt.asIntN(128, (view[1] << 64n) | view[0]);
 	};
-	for (let i = 0; i < 20_000; i++) {
-		const [a, b] = [number(), number()];
+	const check = (a, b, by) => {
 		assert(call("__multi3", low(a), high(a), low(b), high(b)) === BigInt.asIntN(128, a * b), `${a} * ${b}`);
 		const [product, flag] = [call("__muloti4", low(a), high(a), low(b), high(b), at + 16), new Int32Array(own.memory.buffer, at + 16, 1)[0]];
 		assert(product === BigInt.asIntN(128, a * b), `${a} * ${b} without what overflows`);
-		assert((flag !== 0) === (product !== a * b), `whether ${a} * ${b} overflows`);
-		const by = below(128);
+		assert(flag === Number(product !== a * b), `whether ${a} * ${b} overflows`);
+
 		const shift = BigInt(by);
 		assert(call("__ashlti3", low(a), high(a), by) === BigInt.asIntN(128, a << shift), `${a} << ${by}`);
 		assert(call("__ashrti3", low(a), high(a), by) === a >> shift, `${a} >> ${by}`);
 		assert(call("__lshrti3", low(a), high(a), by) === BigInt.asIntN(128, BigInt.asUintN(128, a) >> shift), `${a} >>> ${by}`);
+	};
+	const min = -(1n << 127n);
+	for (const a of [min, min + 1n, -1n, 0n, 1n, -min - 1n]) {
+		for (const b of [-1n, 0n, 1n, 2n, 1n << 64n]) {
+			for (const by of [0, 1, 63, 64, 65, 127]) check(a, b, by);
+		}
 	}
+	for (let i = 0; i < 20_000; i++) check(number(), number(), below(128));
 }
 
-export async function runtime({ module }, host) {
+function limitedGrowth(own) {
+	const size = 1 << 20;
+	assert(own.arena_start() && !own.arena_start(), "arena before the first allocation");
+	own.arena_end();
+	const ptr = own.allocate(size, 16);
+	assert(ptr && own.memory.buffer.byteLength === 33 * 65536, "grew by the exact request");
+	new Uint8Array(own.memory.buffer)[ptr] = 77;
+	assert(!own.mir2llvm_reallocate(ptr, size, size * 2, 16), "resize beyond maximum");
+	assert(own.live() === 1 && new Uint8Array(own.memory.buffer)[ptr] === 77, "failed growth preserved owner");
+	assert(own.mir2llvm_reallocate(ptr, size, 0, 16) === 16 && !own.live(), "zero-sized reallocation");
+	assert(own.mir2llvm_reallocate(16, 0, size, 16) === ptr, "reused after failed growth");
+	own.deallocate(ptr, size, 16);
+}
+
+export async function runtime({ module, limited }, host) {
+	limitedGrowth((await WebAssembly.instantiate(await host.bytes(limited))).instance.exports);
 	const { instance } = await WebAssembly.instantiate(await host.bytes(module));
 	const below = random(20261227);
 	for (const part of [allocator, bytesInOrder, wide]) {

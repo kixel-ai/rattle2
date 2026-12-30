@@ -2,7 +2,19 @@
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
 import { bind, check, decode, regions } from "./shared.mjs";
 
-export function bindNative(native, { functions, types, bindings }) {
+export function bindNative(native, { contract, functions, types, bindings }) {
+	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
+	if (functions.some((fn) => fn.is_async)) expected.add("::cancel");
+	for (const { handle } of types) for (const name of [handle?.make, handle?.split, handle?.write]) if (name) expected.add(name);
+	const actual = Object.keys(native).sort();
+	const wanted = [...expected].sort();
+	if (actual.length !== wanted.length || actual.some((name, i) => name !== wanted[i])) {
+		throw new TypeError("native export table mismatch");
+	}
+	const expectedContract = BigInt(contract);
+	if (typeof native["::contract"] !== "function" || native["::contract"]() !== expectedContract) {
+		throw new TypeError("native ABI contract mismatch");
+	}
 	const exports = new Map(functions.map((fn) => [fn.export, fn]));
 	// The parts of each type that has some, as `variants` of the web's description: an `Option` has two.
 	const none = { name: "None", members: [] };
@@ -55,9 +67,15 @@ export function bindNative(native, { functions, types, bindings }) {
 		[Symbol.dispose]() {
 			const item = Handle.get(this);
 			if (!item) return;
+			// Reserve a composite before freeing any member. If a later member refuses,
+			// the caller cannot retain a half-moved live composite. Opaque handles
+			// retain the old failure-atomic native check.
+			const { of, raw } = item;
+			const composite = !types[of].handle;
+			if (composite) Handle.end(this);
 			// It throws while something borrows the value, which stays as it was then.
-			free(item.of, item.raw);
-			Handle.end(this);
+			free(of, raw);
+			if (!composite) Handle.end(this);
 		}
 	}
 	class View {
@@ -66,8 +84,20 @@ export function bindNative(native, { functions, types, bindings }) {
 			this.#own = own;
 			this.at = own.byteOffset;
 			this.length = own.length;
-			this.bytes = own;
 			Object.freeze(this);
+		}
+		write(source, offset = 0) {
+			if (!(source instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+			if (!Number.isSafeInteger(offset) || offset < 0 || offset > this.length) throw new RangeError("invalid byte offset");
+			if (source.byteLength > this.length - offset) throw new RangeError("too many bytes");
+			this.#own.set(source, offset);
+		}
+		readBytes() { return new Uint8Array(this.#own); }
+		fill(run) {
+			if (typeof run !== "function") throw new TypeError("expected fill callback");
+			const result = run(this.#own);
+			if (typeof result?.then === "function") throw new TypeError("a region fill can't wait");
+			return result;
 		}
 		static get(it) { return typeof it === "object" && it !== null && #own in it ? it.#own : undefined; }
 	}
@@ -84,7 +114,12 @@ export function bindNative(native, { functions, types, bindings }) {
 			return;
 		}
 		const { parts, members } = open(of, raw);
-		members.forEach((member, i) => free(member.of, parts[i]));
+		// One that refuses keeps none of the others alive: the caller has no handle left to end them with.
+		const refused = [];
+		members.forEach((member, i) => {
+			try { free(member.of, parts[i]); } catch (error) { refused.push(error); }
+		});
+		if (refused.length) throw refused[0];
 	}
 
 	// `keep` has what lent the borrows in it, which has to stay for as long as they do.
@@ -128,6 +163,9 @@ export function bindNative(native, { functions, types, bindings }) {
 				if (check(types[of].is, value)) return value;
 				const item = get(value);
 				if (item.of !== of) throw new TypeError("wrong handle type");
+				// Copy records are passed by value. Treat a move-shaped binding as a
+				// shared use so `f(x, x)` does not consume the caller's copy.
+				if (types[of].is_copy && access === "move") access = "shared";
 				const prior = uses.get(value);
 				if (prior && (access !== "shared" || prior !== "shared")) throw new TypeError("overlapping object borrows");
 				uses.set(value, access);
@@ -156,8 +194,9 @@ export function bindNative(native, { functions, types, bindings }) {
 	const { range, api } = regions(memory);
 
 	// The caller's own bytes as a region, without a copy.
-	function view(bytes) {
+	function borrowBytes(bytes) {
 		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+		if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError("expected an ArrayBuffer-backed Uint8Array");
 		return new View(bytes);
 	}
 
@@ -172,11 +211,44 @@ export function bindNative(native, { functions, types, bindings }) {
 
 	function call(path, ...args) {
 		const fn = exports.get(path);
+		if (fn?.is_async) return start(fn, args);
 		if (!fn || args.length !== fn.parameters.length) throw new TypeError("unknown export or wrong arity");
 		const input = inputs();
 		const given = fn.parameters.map(({ of, access }, i) => access === "region" ? bytesOf(args[i]) : input.take(of, args[i], access));
 		const raw = native[fn.native](...given);
 		return wrap(fn.result, raw, input.commit());
+	}
+
+	// The work of an async function runs on another thread, and a signal cancels it. The promise is rejected as soon as the signal aborts:
+	// whatever the native code gives later has no owner, and is dropped here if it lost the race too late to be dropped there.
+	function start(fn, args) {
+		return new Promise((resolve, reject) => {
+			const { length } = fn.parameters;
+			if (args.length !== length && args.length !== length + 1) throw new TypeError("unknown export or wrong arity");
+			const signal = args[length];
+			if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError("expected an AbortSignal");
+			// Before anything moves.
+			signal?.throwIfAborted();
+			const input = inputs();
+			const given = fn.parameters.map(({ of, access }, i) => input.take(of, args[i], access));
+			let isAborted = false;
+			function abort() {
+				isAborted = true;
+				reject(signal.reason);
+				native["::cancel"](task);
+			}
+			// It gives `null` if it was cancelled, an array of one otherwise, and an error if there was no memory for that.
+			const task = native[fn.native](...given, (answer, ...error) => {
+				signal?.removeEventListener("abort", abort);
+				if (error.length) reject(error[0]);
+				if (!answer) return;
+				const it = wrap(fn.result, answer[0], null);
+				if (!isAborted) resolve(it);
+				else if (Handle.get(it)) it[Symbol.dispose]();
+			});
+			input.commit();
+			signal?.addEventListener("abort", abort, { once: true });
+		});
 	}
 
 	function make(of, tag, ...fields) {
@@ -260,5 +332,5 @@ export function bindNative(native, { functions, types, bindings }) {
 		copyOut,
 		copyBytes,
 	});
-	return { ...api, view, call, make, split, duplicate, copyIn, copyOut, copyBytes, copyInto, ...tree };
+	return { ...api, borrowBytes, call, make, split, duplicate, copyIn, copyOut, copyBytes, copyInto, ...tree };
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # consume.sh [LANGUAGE]...
 #
-# Has reproduce.sh pack `moq_wire` for this host, installs each package as its user would, and has a program make the calls that
+# Has snek pack `moq_wire` for this host, installs each package as its user would, and has a program make the calls that
 # Rattle's interpreter recorded. That is in a folder outside of this checkout, whose programs only get the installed package and the
 # recorded answers. Swift's needs a Mac. With PACKED, it takes the packages of that folder instead.
 set -euo pipefail
@@ -27,9 +27,28 @@ Linux-x86_64) target=linux-x64 ;;
 esac
 packed=${PACKED:-$work/packed}
 if [ -z "${PACKED:-}" ]; then
-	mkdir "$packed"
-	KEEP=$work/host ffi/release/reproduce.sh moq_wire --lang "$(IFS=, && echo "${names[*]}")" --target "$target"
-	find "$work/host" -maxdepth 1 -name 'moq_wire-*' -exec mv {} "$packed/" \;
+	(
+		# Pack the working files, including uncommitted edits, without changing the caller's index.
+		status=$(git status --porcelain)
+		if [ -n "$status" ]; then
+			cp "$(git rev-parse --git-path index)" "$work/index"
+			tree=$(export GIT_INDEX_FILE=$work/index && git add -A && git write-tree)
+			commit=$(git -c user.name=test -c user.email=test@example.com commit-tree "$tree" -p HEAD -m "consumer test")
+			git clone -q --shared --no-checkout . "$work/repo"
+			cd "$work/repo"
+			git checkout -q --detach "$commit"
+			unset CARGO_TARGET_DIR
+		fi
+		# Quest already fetched the MIR and generated glue in the original checkout.
+		if [ -n "$status" ] || [ -z "${QUEST_TIER:-}" ]; then
+			rattle/snek.sh fetch moq_wire moq_wire_c moq_wire_kt moq_wire_node moq_wire_py
+		fi
+		pack=(rattle/snek.sh ffi pack moq_wire)
+		if [[ " ${names[*]} " = *" kotlin "* ]]; then
+			pack=(nix develop .#kotlin --command "${pack[@]}")
+		fi
+		"${pack[@]}" --lang "$(IFS=, && echo "${names[*]}")" --target "$target" --out "$packed" >/dev/null
+	)
 fi
 packed=$(realpath "$packed")
 # What the development shell sets for its own Python would mislead another one.

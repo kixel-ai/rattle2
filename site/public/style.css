@@ -42,8 +42,8 @@ header a:hover { color: var(--lime) }
 .brand svg { height: 2.6rem }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); align-items: end; gap: 2.25rem 3rem; padding-bottom: 3.5rem }
 /* The k stands up into the header, and the whole hero fits on a laptop. */
-.word { grid-column: 1 / -1; width: min(100%, max(20rem, (100svh - 17.5rem) * 2.35)); margin-top: -2.6rem; color: var(--lime); pointer-events: none }
-main p { font-size: 1.25rem; line-height: 1.42; font-weight: 500 }
+.word { grid-column: 1 / -1; width: min(100%, max(20rem, (100svh - 19.2rem) * 2.35)); margin-top: -2.6rem; color: var(--lime); pointer-events: none }
+main p { font-size: clamp(1.7rem, 2.8vw, 2.1rem); line-height: 1.15; font-weight: 600; letter-spacing: -.01em }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.4rem }
 .actions > * { border: 2px solid #fff; border-radius: .6rem; background: none; padding: .65em 1.2em; font-weight: 600; line-height: 1.3; text-decoration: none }
 .actions > :hover { background: #fff; color: var(--violet) }
@@ -74,8 +74,12 @@ section { padding-block: clamp(4.5rem, 9vw, 7rem) }
 .note { margin-top: 1rem; font-size: 1.05rem; color: var(--dim) }
 pre { overflow-x: auto; background: var(--night); color: #e4dcff; border-radius: .9rem; padding: 1.3rem 1.5rem; font-size: .95rem; line-height: 1.65; tab-size: 4 }
 pre code { font-size: inherit }
-pre b { font-weight: inherit; color: var(--lime) }
-pre i { font-style: normal; color: var(--pink) }
+::highlight(comment), ::highlight(attribute) { color: #a596dc }
+::highlight(string), ::highlight(contract) { color: var(--lime) }
+::highlight(number) { color: #ffc56e }
+::highlight(keyword) { color: var(--pink) }
+::highlight(call) { color: #8adcff }
+::highlight(type) { color: #7df0c8 }
 
 .rattle pre { align-self: start }
 .rattle ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem 2.25rem; margin-top: 4rem }
@@ -98,7 +102,6 @@ tbody td { padding: .55rem 1rem; line-height: 1.35; border-radius: .5rem }
 .languages { background: var(--night); color: #fff }
 .languages p { color: #dcd3f8 }
 .languages pre { background: #24165a; font-size: .84rem }
-.languages pre i { color: var(--haze) }
 .tabs legend { padding: 0; margin-bottom: .6rem; color: var(--haze) }
 .tablist { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .9rem }
 .tablist input { position: absolute; opacity: 0; pointer-events: none }
@@ -109,6 +112,9 @@ tbody td { padding: .55rem 1rem; line-height: 1.35; border-radius: .5rem }
 .tabs pre { display: none }
 .tabs:has(#python:checked) .python, .tabs:has(#go:checked) .go, .tabs:has(#swift:checked) .swift, .tabs:has(#kotlin:checked) .kotlin,
 .tabs:has(#node:checked) .node, .tabs:has(#c:checked) .c, .tabs:has(#cpp:checked) .cpp { display: block }
+
+.gil { margin-top: 2.5rem; border-top: 2px solid #46348f; padding-top: 1.25rem }
+.gil p { margin-top: .5rem }
 
 .pair .wrap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4rem clamp(3rem, 7vw, 6rem) }
 .pair .wrap > div { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 4; grid-template-rows: subgrid; row-gap: 0 }
@@ -155,7 +161,6 @@ footer nav { display: flex; flex-wrap: wrap; align-content: start; gap: .5rem 1.
 	.wrap { width: calc(100% - 2.25rem) }
 	.word { margin-top: 1rem }
 	.targets { justify-content: start; padding-inline: 1.125rem; gap: .15rem 1.2rem }
-	main p { font-size: 1.15rem }
 	.lead { font-size: 1.25rem }
 	.additions ul, .rattle ul { grid-template-columns: minmax(0, 1fr) }
 	pre { font-size: .8rem; padding: 1rem 1.1rem }

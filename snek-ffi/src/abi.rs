@@ -8,9 +8,11 @@
 //! lent it, so that each use checks that Rust would still allow it.
 
 use crate::collect::key;
-use crate::ir::{Api, Arg, Closure, Enum, Form, Function, Int, Mutability, Param, Type, each};
+use crate::ir::{
+    Api, Arg, AsyncFunction, Closure, Enum, Form, Function, Int, Mutability, Param, Type, each,
+};
 use crate::name::{escape, join, member, parameter, single, snake};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A C type, as a parameter, field or return value takes it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -35,7 +37,7 @@ pub enum Ty {
     Ref(usize),
     /// A checked `&mut [u8]` of this object, which is the library's `Bytes`.
     Mut(usize),
-    /// `snek_status`: why a call failed a check of a handle, which it writes through its last parameter.
+    /// `snek_status`: why a call failed a check of a handle, returned directly.
     Status,
     /// A pointer that the callee writes a result through.
     Out(Box<Ty>),
@@ -59,15 +61,43 @@ pub struct Sig {
     pub ret: Ty,
 }
 
-impl Sig {
-    /// Whether it takes a `status` last, as it does if it takes a handle or a borrow, whose check may fail.
-    pub fn has_status(&self) -> bool {
-        (self.params.last()).is_some_and(|it| it.1 == status_out())
-    }
+/// The C declaration of an asynchronous callback. It is separate from [`Sig`] because its
+/// `cancelled` bit and callback-owned output slots are part of the wire contract.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct AsyncSig {
+    pub name: String,
+    pub params: Vec<(String, Ty)>,
+    pub callback: Vec<(String, Ty)>,
+    /// Whether it returns a status and gives the task through `out`, as it does if it takes a handle, whose check may fail.
+    pub has_status: bool,
 }
 
-pub fn status_out() -> Ty {
-    Ty::Out(Box::new(Ty::Status))
+impl Sig {
+    pub fn has_status(&self) -> bool {
+        self.ret == Ty::Status
+    }
+
+    /// A single value or discriminant returned directly or through the final output.
+    pub fn value(&self) -> &Ty {
+        if !self.has_status() {
+            return &self.ret;
+        }
+        match self.params.last() {
+            Some((name, Ty::Out(ty))) if name == "out" || name == "matched" => ty,
+            _ => &Ty::Void,
+        }
+    }
+
+    fn checked(mut self, checked: bool, discriminant: bool) -> Self {
+        if checked {
+            let value = std::mem::replace(&mut self.ret, Ty::Status);
+            if value != Ty::Void {
+                let name = if discriminant { "matched" } else { "out" };
+                self.params.push((name.into(), Ty::Out(Box::new(value))));
+            }
+        }
+        self
+    }
 }
 
 /// A function that each object has for its handle, or for a borrow of what it has. None is of the crate's.
@@ -268,13 +298,33 @@ impl<'a> Abi<'a> {
                 false => Ty::Void,
             }
         };
-        if is_checked {
-            params.push(("status".to_string(), status_out()));
-        }
         Sig {
             name: self.name(&function.path),
             params,
             ret,
+        }
+        .checked(is_checked, function.err.is_some() || function.is_group())
+    }
+
+    /// The input slots of the initiating call and the three output slots of its callback.
+    pub fn async_sig(&self, it: &AsyncFunction) -> AsyncSig {
+        let f = &it.function;
+        let params = f
+            .params
+            .iter()
+            .map(|p| (parameter(&p.name), self.ty(&p.ty)))
+            .collect::<Vec<_>>();
+        let has_status = params.iter().any(|it| matches!(it.1, Ty::Handle { .. }));
+        let callback = ["cancelled", "error", "value"]
+            .into_iter()
+            .zip(&it.callback.params)
+            .map(|(name, ty)| (name.to_string(), self.ty(ty)))
+            .collect();
+        AsyncSig {
+            name: join(&self.name(&f.path), "async"),
+            params,
+            callback,
+            has_status,
         }
     }
 
@@ -303,19 +353,21 @@ impl<'a> Abi<'a> {
             Own::Free,
             sig("free", vec![("self", handle(false))], Ty::Void),
         )];
-        let mut own = vec![("self", handle(true))];
-        if object.form.is_sliced() {
-            own.push(("status", status_out()));
-        }
-        all.push((Own::AsRef, sig("as_ref", own, Ty::Ref(i))));
+        all.push((
+            Own::AsRef,
+            sig("as_ref", vec![("self", handle(true))], Ty::Ref(i)).checked(true, false),
+        ));
         if let Some(item) = object.form.block() {
             let ptr = ("ptr", Ty::In(Box::new(self.ty(item))));
             let params = vec![ptr, len.clone()];
             all.push((Own::View, sig("view", params, Ty::Ref(i))));
         }
         if object.form.is_bytes() {
-            let params = vec![("self", handle(false)), ("status", status_out())];
-            all.push((Own::AsMut, sig("as_mut", params, Ty::Mut(i))));
+            let params = vec![("self", handle(false))];
+            all.push((
+                Own::AsMut,
+                sig("as_mut", params, Ty::Mut(i)).checked(true, false),
+            ));
             let params = vec![("ptr", Ty::InOut(Box::new(Ty::Int(Int::U8)))), len.clone()];
             all.push((Own::ViewMut, sig("view_mut", params, Ty::Mut(i))));
         }
@@ -350,6 +402,26 @@ impl<'a> Abi<'a> {
             self.claim(self.rt(name), "the runtime".into())?;
         }
         let mut types = Vec::new();
+        if !api.async_functions.is_empty() {
+            for name in ASYNC_RUNTIME {
+                self.claim(self.rt(name), "the async runtime".into())?;
+            }
+        }
+        for it in &api.async_functions {
+            let what = format!("the async adapter of {}", it.function.path.join("::"));
+            if &crate::collect::adapter(api, &it.function)? != it {
+                return Err(format!("invalid callback signature for {what}"));
+            }
+            let sig = self.async_sig(it);
+            let own = ["callback", "user_data"].into_iter();
+            let own = own.chain(sig.has_status.then_some("out"));
+            let params = sig.params.into_iter().map(|it| it.0);
+            apart(params.chain(own.map(String::from)), &what)?;
+            self.claim(join(&sig.name, "callback"), what.clone())?;
+            self.claim(sig.name, what)?;
+            types.extend(it.callback.params.iter().cloned());
+            types.extend(it.function.params.iter().map(|p| p.ty.clone()));
+        }
         for (i, it) in api.records.iter().enumerate() {
             let what = format!("the struct {}", it.path.join("::"));
             self.claim(self.record(i), what.clone())?;
@@ -373,13 +445,28 @@ impl<'a> Abi<'a> {
         for (i, it) in api.objects.iter().enumerate() {
             let what = format!("the type {}", it.path.join("::"));
             self.claim(self.object(i), what.clone())?;
-            self.claim(join(&self.object(i), "ref"), what.clone())?;
+            let mut borrows = vec!["ref"];
             if it.form.is_bytes() {
-                self.claim(join(&self.object(i), "mut"), what.clone())?;
+                borrows.push("mut");
+            }
+            for borrow in borrows {
+                let borrow = join(&self.object(i), borrow);
+                self.claim(borrow.clone(), what.clone())?;
+                self.claim(format!("{borrow}_is_some"), what.clone())?;
+                if it.form.is_sliced() {
+                    self.claim(format!("{borrow}_len"), what.clone())?;
+                }
+                if it.form.is_readable() {
+                    self.claim(format!("{borrow}_hold"), what.clone())?;
+                }
             }
             for (_, sig) in self.own(i) {
                 self.claim(sig.name, what.clone())?;
             }
+        }
+        for i in self.returned() {
+            let what = format!("the type {}", api.objects[i].path.join("::"));
+            self.claim(format!("{}_callback_check", self.object(i)), what)?;
         }
         for (owner, it) in api.all() {
             let what = format!("the function {}", it.path.join("::"));
@@ -398,6 +485,21 @@ impl<'a> Abi<'a> {
             self.claim_type(&ty)?;
         }
         Ok(())
+    }
+
+    /// The types with a handle that a callback returns, which C++ checks before the library takes one.
+    pub fn returned(&self) -> BTreeSet<usize> {
+        let mut all = BTreeSet::new();
+        for param in self.api.all().flat_map(|(_, it)| &it.params) {
+            if let Type::Closure(closure) = param.ty.base() {
+                for ty in [&closure.ok].into_iter().chain(&closure.err) {
+                    if let Type::Object(i) = ty.some() {
+                        all.insert(*i);
+                    }
+                }
+            }
+        }
+        all
     }
 
     fn claim_enum(&mut self, i: usize, it: &Enum, what: &str) -> Result<(), String> {
@@ -434,14 +536,27 @@ impl<'a> Abi<'a> {
 }
 
 /// What each library has of its own.
-const RUNTIME: [&str; 7] = [
+const RUNTIME: [&str; 8] = [
     "contract",
     "status_message",
-    "status_holder",
+    "abi_witness",
     "must_use",
     "hold",
-    "hold_room",
-    "release",
+    "hold_release",
+    "hold_ptr",
+    "hold_len",
+];
+
+const ASYNC_RUNTIME: [&str; 9] = [
+    "dispatcher",
+    "task",
+    "task_cancel",
+    "task_free",
+    "work",
+    "work_run",
+    "set_dispatcher",
+    "shutdown",
+    "started",
 ];
 
 /// Refuses two names of one scope that are the same in C.

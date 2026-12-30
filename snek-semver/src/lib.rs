@@ -3,8 +3,12 @@
 //! Rattle proves the MIR that produced these snapshots. This crate is a tested
 //! input-side check of the snapshot interface and makes no proof claim.
 
-use rattle_ir::interface::{Impl, Shape, Signature, Type};
+use rattle_ir::interface::{Impl, Shape, Signature, Type, Variance};
 use rattle_ir::pkg::Package;
+use rattle_ir::types::{Type as MirType, Types};
+use rattle_ir::unwind::RefUnwindSafety;
+use serde::Deserialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
@@ -121,6 +125,15 @@ impl ExportFilter {
     }
 }
 
+/// Who calls the exports, which says what they can see of a change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callers {
+    /// Rust, of what `mir2rs` writes.
+    Rust,
+    /// Another language, by `snek ffi`. It can't see `RefUnwindSafe`.
+    Foreign,
+}
+
 const UNCHECKED: [&str; 7] = [
     "public constants",
     "traits",
@@ -135,9 +148,83 @@ const UNCHECKED: [&str; 7] = [
 pub fn diff(old: &Package, new: &Package) -> Report {
     compare(old, new, None)
 }
-/// Compare two snapshots, optionally restricting gates to reachable export roots.
+
+/// Reads the v1 package shape for release-baseline comparison only. Translators never call this
+/// adapter. Fields introduced in v2 are marked unavailable with their neutral values, while the
+/// v1 program and all common interface fields still go through the strict v2 decoder.
+pub fn read_v1(json: &[u8]) -> Result<Package, String> {
+    let damaged = |error: serde_json::Error| format!("this isn't a v1 mirtext package: {error}");
+    let mut from = serde_json::Deserializer::from_slice(json);
+    // Statements are nested as deeply as their source.
+    from.disable_recursion_limit();
+    let mut value = Value::deserialize(&mut from).map_err(damaged)?;
+    from.end().map_err(damaged)?;
+    if value.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err("this isn't a schema v1 mirtext package".into());
+    }
+    let object = value
+        .as_object_mut()
+        .ok_or("this isn't a schema v1 mirtext package")?;
+    object.insert(
+        "schema_version".into(),
+        Value::from(rattle_ir::pkg::SCHEMA_VERSION),
+    );
+    let interface = object
+        .get_mut("interface")
+        .and_then(Value::as_object_mut)
+        .ok_or("schema v1 package has no interface")?;
+    interface.insert("declared".into(), Value::Object(Default::default()));
+    interface.insert("drop_trait".into(), Value::String(String::new()));
+    interface.insert("fn_trait".into(), Value::String(String::new()));
+    interface.insert("fn_mut_trait".into(), Value::String(String::new()));
+    interface.insert("needs_64bit".into(), Value::Array(Vec::new()));
+    if let Some(types) = interface.get_mut("types").and_then(Value::as_object_mut) {
+        for shape in types.values_mut().filter_map(Value::as_object_mut) {
+            let derives = shape.get("derives").and_then(Value::as_array);
+            let is_derived = derives.is_some_and(|all| all.iter().any(|it| it == "Drop"));
+            shape.insert("is_derived_drop".into(), Value::Bool(is_derived));
+            // As `mir2rs` had them for each v1 package.
+            let lifetimes = shape.get("lifetimes").and_then(Value::as_array);
+            let variances = vec![Value::from("invariant"); lifetimes.map_or(0, Vec::len)];
+            shape.insert("variances".into(), Value::Array(variances));
+            // v1 did not record private fields, so its C layout is unavailable.
+            shape.insert("c_order".into(), Value::Array(Vec::new()));
+        }
+    }
+    if let Some(impls) = interface.get_mut("impls").and_then(Value::as_array_mut) {
+        for item in impls.iter_mut().filter_map(Value::as_object_mut) {
+            item.insert("method_path".into(), Value::String(String::new()));
+            item.insert("error".into(), Value::Null);
+        }
+    }
+    if let Some(program) = object.get_mut("program").and_then(Value::as_array_mut) {
+        for item in program.iter_mut() {
+            if let Some(definition) = item.get_mut("type").and_then(Value::as_object_mut)
+                && let Some(variants) = definition.get("variants").and_then(Value::as_array)
+                // v1 left out only the implicit numbering.
+                && definition.get("discriminants") == Some(&Value::Array(Vec::new()))
+            {
+                let discriminants = (0..variants.len()).map(Value::from).collect();
+                definition.insert("discriminants".into(), Value::Array(discriminants));
+            }
+        }
+    }
+    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+}
+
+/// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.
 pub fn compare(old: &Package, new: &Package, filter: Option<&ExportFilter>) -> Report {
+    compare_for(Callers::Rust, old, new, filter)
+}
+
+fn compare_for(
+    callers: Callers,
+    old: &Package,
+    new: &Package,
+    filter: Option<&ExportFilter>,
+) -> Report {
     let mut c = Comparator {
+        callers,
         old,
         new,
         filter,
@@ -153,6 +240,7 @@ pub fn diff_with_exports(old: &Package, new: &Package, exports: Option<&[String]
 }
 
 struct Comparator<'a> {
+    callers: Callers,
     old: &'a Package,
     new: &'a Package,
     filter: Option<&'a ExportFilter>,
@@ -378,9 +466,28 @@ impl<'a> Comparator<'a> {
                 );
             }
         }
+        if old.lifetimes == new.lifetimes {
+            let pairs = old.variances.iter().zip(&new.variances);
+            for (name, (was, is)) in new.lifetimes.iter().zip(pairs) {
+                if was != is {
+                    // Whoever has an invariant lifetime may use it for no other.
+                    let is_break = *was != Variance::Invariant;
+                    let reason = format!("lifetime {name} was {was} and is {is}");
+                    self.gate(path, is_break, Finding::new(&p, reason), is_break);
+                }
+            }
+        }
         for tr in ["Clone", "Debug", "PartialEq", "Eq", "Hash"] {
             let a = old.implements.iter().any(|x| x == tr);
             let b = new.implements.iter().any(|x| x == tr);
+            if a && !old.has_own(tr) && new.has_own(tr) {
+                self.gate(
+                    path,
+                    true,
+                    Finding::new(&p, format!("derived {tr} became manual")),
+                    true,
+                );
+            }
             if a && !b {
                 self.gate(path, true, Finding::new(&p, format!("lost {tr}")), true);
             } else if !a && b {
@@ -400,6 +507,14 @@ impl<'a> Comparator<'a> {
             } else if !a && b {
                 self.gate(path, false, Finding::new(&p, format!("gained {tr}")), false);
             }
+        }
+        if old.is_derived_drop && new.drop.is_some() && !new.is_derived_drop {
+            self.gate(
+                path,
+                true,
+                Finding::new(&p, "derived Drop became custom"),
+                true,
+            );
         }
         if old.is_send != new.is_send {
             self.gate(
@@ -430,6 +545,18 @@ impl<'a> Comparator<'a> {
                 ),
                 !new.is_sync,
             );
+        }
+        if self.callers == Callers::Rust
+            && let Some(was) = is_ref_unwind_safe(self.old, path, old)
+            && let Some(is) = is_ref_unwind_safe(self.new, path, new)
+            && was != is
+        {
+            let reason = if is {
+                "gained RefUnwindSafe"
+            } else {
+                "lost RefUnwindSafe"
+            };
+            self.gate(path, true, Finding::new(&p, reason), !is);
         }
         if old.has_owns != new.has_owns {
             self.gate(
@@ -532,6 +659,23 @@ impl<'a> Comparator<'a> {
             }
         }
         if old.reprs.iter().any(|x| x == "C") && new.reprs.iter().any(|x| x == "C") {
+            let layout = |shape: &Shape| {
+                shape
+                    .fields
+                    .iter()
+                    .map(|f| (f.name.clone(), f.ty.clone()))
+                    .collect::<Vec<_>>()
+            };
+            let c_layout_changed =
+                !old.c_order.is_empty() && !new.c_order.is_empty() && old.c_order != new.c_order;
+            if layout(old) != layout(new) || c_layout_changed {
+                self.gate(
+                    path,
+                    true,
+                    Finding::new(&p, "repr(C) field layout changed"),
+                    true,
+                );
+            }
             let a: Vec<_> = old
                 .fields
                 .iter()
@@ -694,6 +838,13 @@ impl<'a> Comparator<'a> {
                     "From/TryFrom implementation removed or tightened",
                 );
             }
+            // A v1 baseline has none.
+            if let Some(new_item) = new.get(key)
+                && let (Some(was), Some(is)) = (&old_item.error, &new_item.error)
+                && was != is
+            {
+                self.impl_finding(key, new_item, true, "TryFrom error type changed");
+            }
         }
     }
     fn impl_finding(&mut self, key: &str, item: &Impl, old: bool, reason: &str) {
@@ -797,8 +948,35 @@ impl<'a> Comparator<'a> {
     }
 }
 
+/// Compare the Rust modules that take the place of the crates a proof used, by crate, as `[rs.stand-ins]` has them.
+///
+/// No signature shows such a change, and no proof covers what the new Rust does, so someone has to review each. All count as breaking.
+pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Report {
+    let mut report = Report::default();
+    let names: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+    for name in names {
+        let reason = match (old.get(name), new.get(name)) {
+            (Some(old), Some(new)) if old == new => continue,
+            (Some(old), Some(new)) => {
+                format!("`{new}` stands in for it instead of `{old}`, which needs a review")
+            }
+            (None, Some(new)) => format!(
+                "`{new}` stands in for it now, so its Rust is only conditional, which needs a review"
+            ),
+            (Some(old), None) => {
+                format!("`{old}` no longer stands in for it, which needs a review")
+            }
+            (None, None) => continue,
+        };
+        let path = format!("stand-in {name}");
+        report.breaks.push(Finding::new(path, reason));
+    }
+    report.finish()
+}
+
 /// Compare snapshots while also comparing the old and new manifest export lists.
 pub fn diff_with_export_lists(
+    callers: Callers,
     old: &Package,
     new: &Package,
     old_exports: &[String],
@@ -807,7 +985,7 @@ pub fn diff_with_export_lists(
     new_refused: &[String],
 ) -> Report {
     let filter = ExportFilter::new(old_exports.iter().cloned());
-    let mut report = compare(old, new, Some(&filter));
+    let mut report = compare_for(callers, old, new, Some(&filter));
     let old_set: BTreeSet<_> = old_exports.iter().collect();
     let new_set: BTreeSet<_> = new_exports.iter().collect();
     for path in old_set.difference(&new_set) {
@@ -829,6 +1007,21 @@ pub fn diff_with_export_lists(
         ));
     }
     report.finish()
+}
+
+/// Whether `mir2rs` gives a struct `RefUnwindSafe`, or nothing if safe Rust can't have it, as it is generic or linear. An enum has no
+/// private part, so its own fields show what it is.
+fn is_ref_unwind_safe(package: &Package, path: &str, shape: &Shape) -> Option<bool> {
+    if shape.variants.is_some() || !shape.generics.is_empty() || shape.is_linear() {
+        return None;
+    }
+    // Its wrapper has no cell.
+    if shape.derives.iter().any(|it| it == "Copy") {
+        return Some(true);
+    }
+    let mut types = Types::new(&package.program);
+    let id = types.intern(MirType::Named(path.to_owned(), Vec::new()));
+    Some(RefUnwindSafety::new(&package.interface).holds(&mut types, id))
 }
 
 fn type_paths(ty: &Type) -> Vec<String> {
@@ -969,6 +1162,8 @@ mod tests {
             derives: vec![],
             docs: vec![],
             drop: None,
+            is_derived_drop: false,
+            c_order: vec![],
             exposed: vec![],
             fields: vec![],
             generics: vec![],
@@ -979,6 +1174,7 @@ mod tests {
             is_sync: true,
             lifetimes: vec![],
             reprs: vec![],
+            variances: vec![],
             variants: None,
         }
     }
@@ -1001,9 +1197,273 @@ mod tests {
             .take(2)
             .cloned()
             .collect();
-        let scoped = diff_with_export_lists(&package, &package, &exports, &exports, &[], &[]);
+        let scoped = diff_with_export_lists(
+            Callers::Rust,
+            &package,
+            &package,
+            &exports,
+            &exports,
+            &[],
+            &[],
+        );
         assert_eq!(scoped.level, Level::None);
         assert!(scoped.breaks.is_empty() && scoped.additions.is_empty());
+    }
+
+    #[test]
+    fn v1_baseline_adapter_compares_with_v2() {
+        let mut root = std::env::current_dir().expect("current directory");
+        while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            let Some(parent) = root.parent() else { return };
+            root = parent.to_owned();
+        }
+        let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
+        let current = Package::read(&bytes).expect("v2 package");
+        let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
+        old["schema_version"] = Value::from(1);
+        let interface = old["interface"].as_object_mut().expect("interface");
+        interface.remove("declared");
+        interface.remove("drop_trait");
+        interface.remove("fn_trait");
+        interface.remove("fn_mut_trait");
+        interface.remove("needs_64bit");
+        for shape in interface["types"]
+            .as_object_mut()
+            .expect("types")
+            .values_mut()
+            .filter_map(Value::as_object_mut)
+        {
+            shape.remove("is_derived_drop");
+            shape.remove("c_order");
+            shape.remove("variances");
+        }
+        for item in interface["impls"].as_array_mut().expect("impls") {
+            let item = item.as_object_mut().expect("impl");
+            item.remove("method_path");
+            item.remove("error");
+        }
+        for item in old["program"].as_array_mut().expect("program") {
+            let Some(definition) = item.get_mut("type").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let Some(discriminants) = definition.get("discriminants").and_then(Value::as_array)
+            else {
+                continue;
+            };
+            let implicit: Vec<_> = (0..discriminants.len()).map(Value::from).collect();
+            if *discriminants == implicit {
+                definition.insert("discriminants".into(), Value::Array(Vec::new()));
+            }
+        }
+        let old = read_v1(&serde_json::to_vec(&old).expect("v1 JSON")).expect("v1 baseline");
+        let same = diff(&old, &current);
+        assert!(same.breaks.is_empty(), "{same:?}");
+        // What v1 took for invariant.
+        let mut additions = same.additions.iter();
+        assert!(additions.any(|it| it.path == "type boundary::owned::Reader"));
+        assert!(additions.all(|it| it.reason.contains("was invariant and is ")));
+
+        let mut changed = current.clone();
+        let removed = changed
+            .interface
+            .functions
+            .keys()
+            .next()
+            .cloned()
+            .expect("a function");
+        changed.interface.functions.remove(&removed);
+        let report = diff(&old, &changed);
+        assert!(
+            report
+                .breaks
+                .iter()
+                .any(|finding| finding.path == format!("function {removed}")),
+            "{report:?}"
+        );
+    }
+
+    #[test]
+    fn v1_baseline_keeps_explicit_discriminants_and_deep_bodies() {
+        let depth = 500;
+        let body = format!(
+            r#"{}{{"return":0}}{}"#,
+            r#"{"block":["#.repeat(depth),
+            "]}".repeat(depth)
+        );
+        let json = format!(
+            r#"{{"schema_version":1,"targets":{{}},"interface":{{"functions":{{}},"impls":[],"imports":{{}},"name":"demo","types":{{"demo::S":{{"derives":["Drop"],"docs":[],"drop":"demo::S::impl-Drop::drop","exposed":[],"fields":[],"generics":[],"ghosts":[],"has_owns":false,"implements":[],"is_send":true,"is_sync":true,"lifetimes":[],"reprs":[],"variants":null}}}}}},
+            "program":[{{"function":{{"body":[{body}],"entry":null,"generics":{{"parameters":0,"terms":[]}},"hint":[],"name":"demo::f","parameters":["u32"],"result":"u32","variables":[]}}}},
+            {{"type":{{"align":1,"discriminants":[4,9],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::E","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}},
+            {{"type":{{"align":1,"discriminants":[],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::I","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}}]}}"#
+        );
+        let old = read_v1(json.as_bytes()).expect("v1 baseline");
+        let numbers = |name: &str| &old.program.definitions[name].repr.discriminants;
+        assert_eq!(numbers("demo::E"), &[4, 9]);
+        assert_eq!(numbers("demo::I"), &[0, 1]);
+        assert!(old.program.functions["demo::f"].body.is_ok());
+        assert!(old.interface.types["demo::S"].is_derived_drop);
+        read_v1(
+            json.replace(r#""schema_version":1"#, r#""schema_version":2"#)
+                .as_bytes(),
+        )
+        .expect_err("only v1");
+    }
+
+    #[test]
+    fn v2_type_metadata_has_breaking_changes() {
+        let report = |old: Shape, new: Shape| {
+            let (mut a, mut b) = (package(), package());
+            a.interface.types.insert("T".into(), old);
+            b.interface.types.insert("T".into(), new);
+            diff(&a, &b)
+        };
+        let breaks = |report: &Report, reason: &str| {
+            report.breaks.iter().any(|it| it.reason.contains(reason))
+        };
+
+        let derived = Shape {
+            derives: vec!["PartialEq".into()],
+            implements: vec!["PartialEq".into()],
+            ..shape()
+        };
+        let manual = Shape {
+            derives: vec![],
+            ..derived.clone()
+        };
+        assert!(breaks(
+            &report(derived.clone(), manual.clone()),
+            "derived PartialEq became manual"
+        ));
+        assert!(report(manual, derived).breaks.is_empty());
+
+        let derived = Shape {
+            drop: Some("T::impl-Drop::drop".into()),
+            is_derived_drop: true,
+            ..shape()
+        };
+        // The path of a written impl can be the same.
+        let custom = Shape {
+            is_derived_drop: false,
+            ..derived.clone()
+        };
+        assert!(breaks(
+            &report(derived.clone(), custom.clone()),
+            "derived Drop became custom"
+        ));
+        assert!(report(custom, derived).breaks.is_empty());
+
+        let private = |name: &str, ty: Type| Field {
+            docs: vec![],
+            is_public: false,
+            name: name.into(),
+            ty,
+        };
+        let c = |fields: Vec<Field>, order: [&str; 2]| Shape {
+            reprs: vec!["C".into()],
+            c_order: order.map(String::from).to_vec(),
+            fields,
+            ..shape()
+        };
+        let number = || Type::Scalar("u32".into());
+        let old = c(
+            vec![private("a", number()), private("b", number())],
+            ["a", "b"],
+        );
+        let layout = "repr(C) field layout changed";
+        let moved = c(
+            vec![private("b", number()), private("a", number())],
+            ["b", "a"],
+        );
+        assert!(breaks(&report(old.clone(), moved), layout));
+        let retyped = c(
+            vec![private("a", number()), private("b", Type::Unit)],
+            ["a", "b"],
+        );
+        assert!(breaks(&report(old.clone(), retyped), layout));
+        // MIR has the public fields first, so only the source order shows that one moved past a private one.
+        let mut mixed = old.clone();
+        mixed.fields[0].is_public = true;
+        let past = Shape {
+            c_order: vec!["b".into(), "a".into()],
+            ..mixed.clone()
+        };
+        assert!(breaks(&report(mixed.clone(), past.clone()), layout));
+        // A v1 baseline has no source order.
+        let v1 = Shape {
+            c_order: vec![],
+            ..mixed
+        };
+        assert!(report(v1, past).breaks.is_empty());
+    }
+
+    #[test]
+    fn a_lifetime_that_varies_less_is_breaking() {
+        use Variance::{Contravariant, Covariant, Invariant};
+        let level = |old, new| {
+            let (mut a, mut b) = (package(), package());
+            for (package, variance) in [(&mut a, old), (&mut b, new)] {
+                let shape = Shape {
+                    lifetimes: vec!["'a".into(), "'b".into()],
+                    variances: vec![Covariant, variance],
+                    ..shape()
+                };
+                package.interface.types.insert("T".into(), shape);
+            }
+            let report = diff(&a, &b);
+            let all: Vec<_> = report.breaks.iter().chain(&report.additions).collect();
+            assert!(all.iter().all(|it| it.reason.contains("lifetime 'b was")));
+            (report.breaks.len(), report.additions.len())
+        };
+        for it in [Covariant, Contravariant] {
+            assert_eq!(level(Invariant, it), (0, 1));
+            assert_eq!(level(it, Invariant), (1, 0));
+            assert_eq!(level(it, it), (0, 0));
+        }
+        assert_eq!(level(Covariant, Contravariant), (1, 0));
+        assert_eq!(level(Contravariant, Covariant), (1, 0));
+    }
+
+    /// The package that `mirtext` wrote for `boundary`, with other private fields in its MIR.
+    #[test]
+    fn what_a_borrow_can_change_is_breaking() {
+        let mut root = std::env::current_dir().expect("current directory");
+        while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            let Some(parent) = root.parent() else { return };
+            root = parent.to_owned();
+        }
+        let journal = "boundary::owned::Journal";
+        let package = rattle_ir::proof::package(&root.join("rattle/boundary")).expect("a package");
+        let with = |of: &str| {
+            let mut package = package.clone();
+            let own = package.program.definitions[&format!("boundary::owned::{of}")].clone();
+            package.program.definitions.insert(journal.into(), own);
+            package
+        };
+        // A `Shelf` has a `Journal`.
+        let both = |reason: &str| {
+            [journal, "boundary::values::Shelf"]
+                .map(|it| Finding::new(format!("type {it}"), reason))
+        };
+        // A `Cell`, a `Mutex`, an `Rc` and a raw pointer.
+        for of in ["Counter", "Vault", "Shared", "Address"] {
+            let changed = with(of);
+            let report = diff(&package, &changed);
+            assert_eq!(report.level, Level::Breaking, "{of}");
+            assert_eq!(report.breaks, both("lost RefUnwindSafe"), "{of}");
+            let report = diff(&changed, &package);
+            assert_eq!(report.level, Level::Additive, "{of}");
+            assert_eq!(report.additions, both("gained RefUnwindSafe"), "{of}");
+            assert_eq!(diff(&changed, &changed).level, Level::None, "{of}");
+        }
+        // A `&[u8]`, and a number beside the bytes.
+        for of in ["Reader", "Loan"] {
+            assert_eq!(diff(&package, &with(of)).level, Level::None, "{of}");
+        }
+        // Outside the exports, it is only a note.
+        let exports = ["boundary::owned::impl-Counter::new".to_owned()];
+        let report = diff_with_exports(&package, &with("Counter"), Some(&exports));
+        assert_eq!(report.level, Level::None);
+        assert!(!report.notes.is_empty());
     }
 
     #[test]
@@ -1114,6 +1574,7 @@ mod tests {
     fn export_list_changes_are_reported() {
         let p = package();
         let r = diff_with_export_lists(
+            Callers::Rust,
             &p,
             &p,
             &["old".into(), "refused".into()],
@@ -1275,6 +1736,8 @@ mod tests {
         let mut old = package();
         let new = old.clone();
         old.interface.impls.push(Impl {
+            method_path: "from".into(),
+            error: None,
             arguments: vec![Type::Unit],
             is_bounded: false,
             module: "m".into(),
@@ -1285,6 +1748,8 @@ mod tests {
         let old = package();
         let mut new = package();
         new.interface.impls.push(Impl {
+            method_path: "try_from".into(),
+            error: Some(Type::Unit),
             arguments: vec![Type::Unit],
             is_bounded: false,
             module: "m".into(),
@@ -1338,6 +1803,37 @@ mod tests {
         old.interface.functions.insert("f".into(), old_function);
         new.interface.functions.insert("f".into(), new_function);
         assert_eq!(level(old, new), Level::Additive);
+    }
+
+    #[test]
+    fn each_change_of_a_stand_in_is_breaking() {
+        let map = |all: &[(&str, &str)]| {
+            all.iter()
+                .map(|it| (it.0.to_owned(), it.1.to_owned()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let old = map(&[("clock", "ours::clock"), ("tls", "ours::tls")]);
+        assert_eq!(diff_stand_ins(&old, &old).level, Level::None);
+        for (new, why) in [
+            (map(&[("clock", "ours::clock")]), "no longer stands in"),
+            (
+                map(&[("clock", "ours::clock"), ("tls", "other::tls")]),
+                "instead of `ours::tls`",
+            ),
+            (
+                map(&[
+                    ("clock", "ours::clock"),
+                    ("tls", "ours::tls"),
+                    ("aead", "ours::aead"),
+                ]),
+                "only conditional",
+            ),
+        ] {
+            let report = diff_stand_ins(&old, &new);
+            assert_eq!(report.level, Level::Breaking);
+            assert_eq!(report.breaks.len(), 1);
+            assert!(report.breaks[0].reason.contains(why), "{report:?}");
+        }
     }
 
     #[test]
@@ -1439,8 +1935,34 @@ mod tests {
     }
 
     #[test]
+    fn another_error_of_a_conversion_is_breaking() {
+        let of = |error: Option<Type>| {
+            let mut package = package();
+            package.interface.impls.push(Impl {
+                method_path: "try_from".into(),
+                error,
+                arguments: vec![Type::Unit],
+                is_bounded: false,
+                module: "m".into(),
+                trait_name: "TryFrom".into(),
+                ty: Type::Unit,
+            });
+            package
+        };
+        let (unit, never) = (of(Some(Type::Unit)), of(Some(Type::Never)));
+        let report = diff(&unit, &never);
+        assert_eq!(report.breaks.len(), 1);
+        assert!(report.breaks[0].reason.contains("error type changed"));
+        assert!(diff(&unit, &unit).breaks.is_empty());
+        // A v1 baseline has none.
+        assert!(diff(&of(None), &unit).breaks.is_empty());
+    }
+
+    #[test]
     fn conversion_bounds_are_breaking_when_tightened() {
         let conversion = |bounded| Impl {
+            method_path: "from".into(),
+            error: None,
             arguments: vec![Type::Unit],
             is_bounded: bounded,
             module: "m".into(),

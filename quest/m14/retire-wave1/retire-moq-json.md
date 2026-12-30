@@ -14,7 +14,7 @@ Steps once native-Rattle `rs/moq-json` lands on `moq-dev/moq` `main`:
 
 ## Waiting
 
-- moq-dev/moq: native-Rattle `rs/moq-json` graduation (replacement Rust-only issue not filed yet — to be filed in `moq-dev/moq` once `#13783` lands, replacing closed-`NOT_PLANNED` [moq-dev/moq#14293](https://github.com/moq-dev/moq/issues/14293)) lands on `moq-dev/moq` `main`. Check `moq-dev/moq` `main` for native-Rattle `rs/moq-json` and migrated `parity/json` vectors.
+- moq-dev/moq: native-Rattle `rs/moq-json` graduation ([moq-dev/moq#14982](https://github.com/moq-dev/moq/issues/14982), replacing closed-`NOT_PLANNED` [moq-dev/moq#14293](https://github.com/moq-dev/moq/issues/14293)) lands on `moq-dev/moq` `main` (or closes No-Go). Check `gh issue view 14982 --repo moq-dev/moq --json state` and `moq-dev/moq` `main` for native-Rattle `rs/moq-json` and migrated `parity/json` vectors.
 
 ## Hosts
 

@@ -1,13 +1,13 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
@@ -20,22 +20,39 @@ pub unsafe fn moq_auth_Scope_free(c_self: Option<moq_auth_Scope>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn moq_auth_Scope_allows(c_self: Option<&moq_auth_Scope>, c_claims: Option<&moq_auth_Claims>, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_claims ≡ None) }
+pub unsafe fn moq_auth_Scope_as_ref(c_self: Option<&moq_auth_Scope>, c_out: Option<&mut Slot<moq_auth_Scope_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    let Some(c_self) = c_self else { missing() };
+    let lent = match call::lend_whole_value(&c_self.handle) {
+        Err(why) => return call::code(why),
+        Ok(it) => it,
+    };
+    moq_auth_Scope_ref { lent }
+    };
+    c_out.put(result);
+    0
+}
+
+pub unsafe fn moq_auth_Scope_allows(c_self: Option<&moq_auth_Scope>, c_claims: Option<&moq_auth_Claims>, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) ⊎ (c_claims ≡ None) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a0 = match c_claims { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
             own.undo();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -43,25 +60,31 @@ pub unsafe fn moq_auth_Scope_allows(c_self: Option<&moq_auth_Scope>, c_claims: O
     let a0 = a0.into_value();
     let given = moq_auth::decide::Scope::allows(own, a0);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_authorize(c_self: Option<&moq_auth_Scope>, c_claims: Option<&moq_auth_Claims>, c_path: moq_auth_String_ref, c_out: &mut Slot<Option<moq_auth_Permissions>>, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    requires { c_out.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_claims ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) }
+pub unsafe fn moq_auth_Scope_authorize(c_self: Option<&moq_auth_Scope>, c_claims: Option<&moq_auth_Claims>, c_path: moq_auth_String_ref, c_out: Option<&mut Slot<Option<moq_auth_Permissions>>>, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) ⊎ (c_claims ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a0 = match c_claims { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
             own.undo();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -70,8 +93,7 @@ pub unsafe fn moq_auth_Scope_authorize(c_self: Option<&moq_auth_Scope>, c_claims
         Err(why) => {
             a0.undo();
             own.undo();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -89,16 +111,22 @@ pub unsafe fn moq_auth_Scope_authorize(c_self: Option<&moq_auth_Scope>, c_claims
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_validate(c_self: Option<&moq_auth_Scope>, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_auth_Scope_validate(c_self: Option<&moq_auth_Scope>, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -113,41 +141,48 @@ pub unsafe fn moq_auth_Scope_validate(c_self: Option<&moq_auth_Scope>, c_err: &m
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_debug(c_self: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> Option<moq_auth_String>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_auth_Scope_debug(c_self: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<Option<moq_auth_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = call::debug(own.get());
     own.end();
     Some(moq_auth_String { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_from_fields(c_root: Option<&moq_auth_String>, c_publish: Option<&moq_auth_Vec_String>, c_subscribe: Option<&moq_auth_Vec_String>, c_status: Option<&mut i32>) -> Option<moq_auth_Scope>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_root ≡ None) ⊎ (c_publish ≡ None) ⊎ (c_subscribe ≡ None) }
+pub unsafe fn moq_auth_Scope_from_fields(c_root: Option<&moq_auth_String>, c_publish: Option<&moq_auth_Vec_String>, c_subscribe: Option<&moq_auth_Vec_String>, c_out: Option<&mut Slot<Option<moq_auth_Scope>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_root ≡ None) ⊎ (c_publish ≡ None) ⊎ (c_subscribe ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let a0 = match c_root { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a1 = match c_publish { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
             a0.undo();
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -155,8 +190,7 @@ pub unsafe fn moq_auth_Scope_from_fields(c_root: Option<&moq_auth_String>, c_pub
         Err(why) => {
             a1.undo();
             a0.undo();
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -165,63 +199,81 @@ pub unsafe fn moq_auth_Scope_from_fields(c_root: Option<&moq_auth_String>, c_pub
     let a2 = a2.into_value();
     let given = moq_auth::decide::Scope { root: a0, publish: a1, subscribe: a2 };
     Some(moq_auth_Scope { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_get_root(c_self: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> moq_auth_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_auth_Scope_get_root(c_self: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<moq_auth_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let lent = match c_self.lent.lend_text(move |it| it.root.as_str()) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_String_ref { lent: Text::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     moq_auth_String_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_get_publish(c_self: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> moq_auth_Vec_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_auth_Scope_get_publish(c_self: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<moq_auth_Vec_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let lent = match c_self.lent.lend(move |it| it.publish.as_slice()) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_Vec_String_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     moq_auth_Vec_String_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_get_subscribe(c_self: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> moq_auth_Vec_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_auth_Scope_get_subscribe(c_self: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<moq_auth_Vec_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let lent = match c_self.lent.lend(move |it| it.subscribe.as_slice()) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_Vec_String_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     moq_auth_Vec_String_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_into_fields(c_self: Option<&moq_auth_Scope>, c_out0: &mut Slot<Option<moq_auth_String>>, c_out1: &mut Slot<Option<moq_auth_Vec_String>>, c_out2: &mut Slot<Option<moq_auth_Vec_String>>, c_status: Option<&mut i32>)
-    requires { c_out2.old ≡ None }
-    requires { c_out1.old ≡ None }
-    requires { c_out0.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_auth_Scope_into_fields(c_self: Option<&moq_auth_Scope>, c_out0: Option<&mut Slot<Option<moq_auth_String>>>, c_out1: Option<&mut Slot<Option<moq_auth_Vec_String>>>, c_out2: Option<&mut Slot<Option<moq_auth_Vec_String>>>) -> i32
+    requires { (it : _) → c_out2 ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out1 ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out0 ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out0) = c_out0 else { return call::NULL_OUT };
+    let Some(c_out1) = c_out1 else { return call::NULL_OUT };
+    let Some(c_out2) = c_out2 else { return call::NULL_OUT };
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -231,34 +283,41 @@ pub unsafe fn moq_auth_Scope_into_fields(c_self: Option<&moq_auth_Scope>, c_out0
             c_out0.put(Some(moq_auth_String { handle: call::handle(r0) }));
             c_out1.put(Some(moq_auth_Vec_String { handle: call::handle(r1) }));
             c_out2.put(Some(moq_auth_Vec_String { handle: call::handle(r2) }));
+    };
+    0
 }
 
-pub unsafe fn moq_auth_Scope_clone(c_self: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Scope>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_auth_Scope_clone(c_self: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<Option<moq_auth_Scope>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = own.get().clone();
     own.end();
     Some(moq_auth_Scope { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Scope_eq(c_self: &mut moq_auth_Scope_ref, c_other: &mut moq_auth_Scope_ref, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+pub unsafe fn moq_auth_Scope_eq(c_self: &mut moq_auth_Scope_ref, c_other: &mut moq_auth_Scope_ref, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -266,8 +325,7 @@ pub unsafe fn moq_auth_Scope_eq(c_self: &mut moq_auth_Scope_ref, c_other: &mut m
     let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -275,5 +333,8 @@ pub unsafe fn moq_auth_Scope_eq(c_self: &mut moq_auth_Scope_ref, c_other: &mut m
     own.end();
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

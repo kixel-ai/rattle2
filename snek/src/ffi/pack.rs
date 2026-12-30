@@ -1,21 +1,25 @@
-//! Deterministic distribution of the files emitted by `snek ffi`.
-//!
-//! The package formats themselves are deliberately kept in the small Python builder in
-//! `ffi/release`.  This module owns the repository-facing part of the operation.  It resolves
-//! the same library that the binding command resolves, materializes every requested language,
-//! builds native libraries from committed MIR when they are available, and passes the attested
-//! inputs to the builder.
+//! Build bindings and native libraries from one checkout and package only the attested files.
+
+mod archive;
+mod kotlin;
+mod native;
+mod node;
+mod python;
+mod swift;
 
 use super::{Language, Task, place};
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use archive::{Entries, directory, stamp};
+use native::Libraries;
 use semver::Version;
+use serde_json::Value;
 use serde_json::json;
+use snek::Digest;
 use snek::manifest::{Manifest, name_of};
 use snek_ffi::Caller;
 use snek_ffi::lock::Lock;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,6 +49,7 @@ pub(super) struct Request<'a> {
     pub targets: Vec<String>,
     /// The commit of the release to compare `api.json` with, instead of that of the last tag.
     pub baseline: Option<String>,
+    pub maven_group: Option<String>,
 }
 
 pub(super) fn run(request: Request) -> Result<()> {
@@ -54,6 +59,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         out,
         targets,
         baseline,
+        maven_group,
     } = request;
     let repo = Repo::find()?;
     ensure!(
@@ -65,6 +71,27 @@ pub(super) fn run(request: Request) -> Result<()> {
     let commit = git(&repo.root, ["rev-parse", "HEAD"])?;
     let manifest = repo.manifest()?;
     let (folder, is_several) = place(&repo, &manifest, program)?;
+    let names = if is_several {
+        let text = fs::read_to_string(folder.join(snek_ffi::MANIFEST))?;
+        #[derive(serde::Deserialize)]
+        struct Library {
+            crates: Vec<CrateName>,
+        }
+        #[derive(serde::Deserialize)]
+        struct CrateName {
+            #[serde(rename = "crate")]
+            name: String,
+        }
+        toml::from_str::<Library>(&text)?
+            .crates
+            .into_iter()
+            .map(|it| it.name)
+            .collect()
+    } else {
+        vec![program.to_owned()]
+    };
+    crate::glue::stage_for_names(&repo, &manifest, &names)?;
+    crate::ensure_named_fresh(&repo, &manifest, &names)?;
     let languages = if requested.is_empty() {
         LANGUAGES.to_vec()
     } else {
@@ -88,13 +115,25 @@ pub(super) fn run(request: Request) -> Result<()> {
 
     let package_name = library.name.clone();
     let source = cargo_manifest(&repo, &folder, &library.name)?;
-    let package_version = cargo_version(&source)?;
+    let facts = Facts::read(&source, &repo.root)?;
+    let package_version = &facts.version;
+    if languages.contains(&Language::Python) {
+        python::check_version(package_version)?;
+    }
+    let settings = manifest.root();
+    let group = kotlin::group(
+        maven_group.as_deref(),
+        settings.release.as_ref(),
+        &package_name,
+    )?;
+    let commit = commit.trim();
+    check_commits(commit, &settings.rattle.commit)?;
     let is_default_output = out.is_none();
     let output = out.unwrap_or_else(|| {
         repo.root
             .join(".tmp/ffi-pack")
             .join(program.replace('/', "_"))
-            .join(&package_version)
+            .join(package_version)
     });
     let output = if output.is_absolute() {
         output
@@ -131,7 +170,7 @@ pub(super) fn run(request: Request) -> Result<()> {
             &repo.root,
             &folder,
             &source,
-            &package_version,
+            package_version,
             &package_name,
             baseline,
             || {
@@ -150,11 +189,28 @@ pub(super) fn run(request: Request) -> Result<()> {
             breaking: false,
             targets: Vec::new(),
             baseline: None,
+            maven_group: None,
+            version: None,
+            artifacts: None,
+            first_release: false,
+            dry_run: false,
+            no_check: false,
+            max: None,
+            swift_repo: None,
+            go_repo: None,
+            allow_stale_mir: false,
         })
         .with_context(|| format!("generate bindings for {program}"))?;
     }
 
-    let shell = llvm_shell(&repo.root)?;
+    let kotlin = languages
+        .contains(&Language::Kotlin)
+        .then(|| kotlin::Tools::discover(&bindings))
+        .transpose()?;
+    for tool in ["opt", "llvm-link", "llc"] {
+        check_llvm(tool)?;
+    }
+    check_llvm(&std::env::var("MIR2LLVM_CLANG").unwrap_or_else(|_| "clang".into()))?;
     if languages.iter().any(|it| matches!(it, Language::Web)) {
         // The folder says what a library of several crates exports of each.
         let crates = if is_several {
@@ -162,75 +218,47 @@ pub(super) fn run(request: Request) -> Result<()> {
         } else {
             library.api.crates.clone()
         };
-        build_web(&repo.root, &crates, &shell, &bindings.join("web"))?;
+        check_llvm("wasm-ld")?;
+        // `snek js` also checks the precise Binaryen version.
+        run_tool(
+            Command::new(std::env::current_exe()?)
+                .arg("js")
+                .args(crates)
+                .arg("--out")
+                .arg(bindings.join("web"))
+                .current_dir(&repo.root),
+        )?;
     }
 
     let libraries = staged.join("libraries");
     fs::create_dir_all(&libraries)
         .with_context(|| format!("create library staging {}", libraries.display()))?;
+    let pack = Pack {
+        may_panic: &library.api.may_panic,
+        root: &staged,
+        name: &package_name,
+        facts: &facts,
+        source_commit: commit,
+        rattle_commit: &settings.rattle.commit,
+        mir: mir_inputs(&repo, &manifest, &library, &languages)?,
+        maven_group: group,
+        kotlin,
+    };
     build_native(
         &repo,
         &package_name,
         &languages,
         &targets,
-        commit.trim(),
-        &shell,
+        commit,
         &libraries,
     )?;
-    if languages.iter().any(|it| matches!(it, Language::Kotlin)) {
-        build_kotlin(
-            &bindings,
-            &libraries.join("kotlin"),
-            &package_name,
-            &repo.root,
-        )?;
-    }
-
-    let rattle_commit = root_rattle_commit(&repo.root)?;
-    let mir = mir_inputs(&repo, &manifest, &library, &languages)?;
-    let mut command = Command::new("python3");
-    command
-        .env_clear()
-        .envs(shell)
-        .current_dir(&repo.root)
-        .arg(repo.root.join("ffi/release/package.py"))
-        .arg("--source")
-        .arg(source.parent().unwrap_or(&folder))
-        .arg("--bindings")
-        .arg(&bindings)
-        .arg("--libraries")
-        .arg(&libraries)
-        .arg("--out")
-        .arg(&staged)
-        .arg("--name")
-        .arg(&package_name)
-        .arg("--version")
-        .arg(&package_version)
-        .arg("--commit")
-        .arg(commit.trim())
-        .arg("--rattle-commit")
-        .arg(rattle_commit.trim());
-    for (name, path) in mir {
-        command
-            .arg("--mir")
-            .arg(format!("{name}={}", path.display()));
-    }
-    for language in &languages {
-        command.arg("--lang").arg(language_name(*language));
-    }
-    let result = command.output().context("start ffi release builder")?;
-    if !result.status.success() {
-        return Err(anyhow!(
-            "ffi release builder failed:\n{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        ));
-    }
+    let metadata = pack.write(&languages)?;
+    fs::write(staged.join("metadata.json"), stamp(&metadata)?)?;
     if output.exists() {
         fs::remove_dir_all(&output).with_context(|| output.display().to_string())?;
     }
     fs::rename(&staged, &output).with_context(|| output.display().to_string())?;
-    print!("{}", String::from_utf8_lossy(&result.stdout));
+    println!("{metadata}");
     println!(
         "packed {} {} at {}",
         package_name,
@@ -336,35 +364,28 @@ fn mir_inputs(
     manifest: &Manifest,
     library: &snek_ffi::Library,
     languages: &[Language],
-) -> Result<Vec<(String, PathBuf)>> {
-    let mut result = Vec::new();
-    let mut add = |name: &str, folder: PathBuf| -> Result<()> {
+) -> Result<BTreeMap<String, String>> {
+    let mut result = BTreeMap::new();
+    fn add_mir(result: &mut BTreeMap<String, String>, name: &str, folder: PathBuf) -> Result<()> {
         let path = folder.join("mir/rpkg.sha256");
         ensure!(path.is_file(), "{} has no committed MIR", folder.display());
-        result.push((name.to_owned(), path));
+        result.insert(name.to_owned(), sha256(&path)?);
         Ok(())
-    };
+    }
     for name in &library.api.crates {
         let folder_name = manifest.folder(name)?;
         let folder = repo.folder(folder_name);
-        add(name_of(folder_name), folder)?;
+        add_mir(&mut result, name_of(folder_name), folder)?;
     }
     for language in languages {
-        let suffix = match language {
-            Language::C | Language::Cpp | Language::Go | Language::Swift => "c",
-            Language::Python => "py",
-            Language::Kotlin => "kt",
-            Language::Node => "node",
-            Language::Web => continue,
-        };
-        let name = format!("{}_{}", library.name, suffix);
-        let folder = repo.root.join(&repo.crates_dir).join(&name);
-        if folder.is_dir() {
-            add(&name, folder)?;
+        for kind in kinds(*language) {
+            let name = format!("{}_{}", library.name, kind.suffix);
+            if !result.contains_key(&name) {
+                add_mir(&mut result, &name, repo.root.join(&repo.crates_dir).join(&name))
+                    .with_context(|| format!("need committed MIR for {name}. Run `snek ffi` for that language and `snek prove --write {name}`"))?;
+            }
         }
     }
-    result.sort_by(|left, right| left.0.cmp(&right.0));
-    result.dedup_by(|left, right| left.0 == right.0);
     Ok(result)
 }
 
@@ -382,22 +403,6 @@ fn cargo_manifest(repo: &Repo, folder: &Path, name: &str) -> Result<PathBuf> {
         .find(|path| path.is_file())
         .cloned()
         .with_context(|| format!("no Cargo.toml for FFI package {name}"))
-}
-
-fn cargo_version(manifest: &Path) -> Result<String> {
-    let text = fs::read_to_string(manifest).with_context(|| manifest.display().to_string())?;
-    cargo_version_text(&text)
-}
-
-fn root_rattle_commit(root: &Path) -> Result<String> {
-    let text = fs::read_to_string(root.join("snek.toml"))?;
-    let value: toml::Value = toml::from_str(&text).context("parse snek.toml")?;
-    value
-        .get("rattle")
-        .and_then(|it| it.get("commit"))
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-        .context("snek.toml has no rattle.commit")
 }
 
 fn git<const N: usize>(root: &Path, args: [&str; N]) -> Result<String> {
@@ -513,57 +518,6 @@ fn kinds(language: Language) -> &'static [Kind] {
     }
 }
 
-fn has_tool(shell: &[(OsString, OsString)], tool: &str) -> bool {
-    let Some((_, path)) = shell.iter().find(|(name, _)| name == "PATH") else {
-        return false;
-    };
-    std::env::split_paths(path).any(|dir| {
-        let Ok(file) = dir.join(tool).metadata() else {
-            return false;
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if file.permissions().mode() & 0o111 == 0 {
-                return false;
-            }
-        }
-        file.is_file()
-    })
-}
-
-/// What the LLVM shell sets. Each `nix develop` evaluates it again, and the daemon refuses many at once.
-fn llvm_shell(root: &Path) -> Result<Vec<(OsString, OsString)>> {
-    let shell: Vec<_> = std::env::vars_os().collect();
-    if std::env::var_os("MIR2LLVM_CLANG").is_some_and(|it| !it.is_empty())
-        && has_tool(&shell, "llc")
-    {
-        return Ok(shell);
-    }
-    let output = Command::new("nix")
-        .args(["develop", ".#llvm", "--command", "env", "-0"])
-        .current_dir(root)
-        .output()
-        .context("start nix")?;
-    ensure!(
-        output.status.success(),
-        "no LLVM shell: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let mut all = Vec::new();
-    for it in output
-        .stdout
-        .split(|it| *it == 0)
-        .filter(|it| !it.is_empty())
-    {
-        let (name, value) = std::str::from_utf8(it)?
-            .split_once('=')
-            .context("a variable without a value")?;
-        all.push((name.into(), value.into()));
-    }
-    Ok(all)
-}
-
 /// Builds each library that the languages need once, and writes beside it of which commit and MIR it is, with the hash of each file.
 fn build_native(
     repo: &Repo,
@@ -571,7 +525,6 @@ fn build_native(
     languages: &[Language],
     only: &[String],
     commit: &str,
-    shell: &[(OsString, OsString)],
     libraries: &Path,
 ) -> Result<()> {
     let known: BTreeSet<_> = LANGUAGES
@@ -599,13 +552,24 @@ fn build_native(
     let mut jobs = Vec::new();
     for (kind, targets) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
-        let folder = repo.root.join(&repo.crates_dir).join(&glue);
-        ensure!(
-            folder.join("mir/rpkg.sha256").is_file(),
-            "{} has no committed MIR: run `snek ffi` for that language, and `snek prove --write {glue}`",
-            folder.display()
-        );
         jobs.extend(targets.iter().map(|it| (*kind, glue.clone(), *it)));
+    }
+    let mut tools = BTreeSet::new();
+    for (kind, _, target) in &jobs {
+        tools.extend(["llvm-ar", "llvm-nm"]);
+        if target.starts_with("windows-") {
+            tools.insert("lld-link");
+            if kind.suffix == "c" {
+                tools.insert("llvm-readobj");
+            }
+        } else if target.starts_with("mac-") || target.starts_with("ios-") {
+            tools.insert("ld64.lld");
+        } else {
+            tools.insert("ld.lld");
+        }
+    }
+    for tool in tools {
+        check_llvm(tool)?;
     }
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
@@ -616,7 +580,7 @@ fn build_native(
                 while let Some((kind, glue, target)) =
                     jobs.get(next.fetch_add(1, Ordering::Relaxed))
                 {
-                    if let Err(error) = build_one(repo, name, kind, glue, target, shell, libraries)
+                    if let Err(error) = build_one(repo, name, kind, glue, target, libraries)
                         && let Ok(mut failed) = failed.lock()
                     {
                         failed.push(format!("{glue} for {target}: {error:#}"));
@@ -632,21 +596,10 @@ fn build_native(
     for (kind, _) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
         let folder = libraries.join(kind.folder);
-        let mut files = BTreeMap::new();
-        for target in fs::read_dir(&folder)? {
-            let target = target?;
-            for file in fs::read_dir(target.path())? {
-                let file = file?;
-                if file.file_type()?.is_file() {
-                    let name = format!(
-                        "{}/{}",
-                        target.file_name().to_string_lossy(),
-                        file.file_name().to_string_lossy()
-                    );
-                    files.insert(name, sha256(&file.path())?);
-                }
-            }
-        }
+        let files = native::files(&folder)?
+            .into_iter()
+            .map(|(relative, path)| Ok((relative, sha256(&path)?)))
+            .collect::<Result<BTreeMap<_, _>>>()?;
         let mir = repo
             .root
             .join(&repo.crates_dir)
@@ -670,13 +623,10 @@ fn build_one(
     kind: &Kind,
     glue: &str,
     target: &str,
-    shell: &[(OsString, OsString)],
     libraries: &Path,
 ) -> Result<()> {
     let mut command = Command::new(std::env::current_exe().context("find snek executable")?);
     command
-        .env_clear()
-        .envs(shell.iter().cloned())
         .args(["c", glue, "--target", target])
         .args(kind.flags)
         .arg("--out")
@@ -685,101 +635,232 @@ fn build_one(
     if kind.suffix == "node" {
         command.args(["--name", name]);
     }
-    let result = command.output().context("start snek c")?;
+    run_tool(&mut command).map(drop)
+}
+
+fn run_tool(command: &mut Command) -> Result<String> {
+    let output = command
+        .output()
+        .with_context(|| format!("start {command:?}"))?;
     ensure!(
-        result.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
+        output.status.success(),
+        "{command:?} failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn check_llvm(tool: &str) -> Result<()> {
+    let version = run_tool(Command::new(tool).arg("--version"))?;
+    ensure!(
+        version
+            .split_whitespace()
+            .any(|word| word.starts_with("23.")),
+        "need LLVM 23 for {tool}, found {}",
+        version.trim()
     );
     Ok(())
 }
 
-/// It takes LLVM of the shell, and Binaryen of the same Nixpkgs.
-fn build_web(
-    root: &Path,
-    crates: &[String],
-    shell: &[(OsString, OsString)],
-    out: &Path,
-) -> Result<()> {
-    let executable = std::env::current_exe().context("find snek executable")?;
-    let mut command = if has_tool(shell, "wasm-opt") {
-        Command::new(executable)
-    } else {
-        let mut nix = Command::new("nix");
-        nix.args([
-            "shell",
-            "--inputs-from",
-            ".",
-            "nixpkgs#binaryen",
-            "--command",
-        ])
-        .arg(executable);
-        nix
+fn check_commits(source: &str, rattle: &str) -> Result<()> {
+    let lower_hex = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     };
-    command
-        .env_clear()
-        .envs(shell.iter().map(|(name, value)| (name, value)))
-        .arg("js")
-        .args(crates)
-        .arg("--out")
-        .arg(out)
-        .current_dir(root);
-    let result = command.output().context("build web binding")?;
-    if !result.status.success() {
-        bail!(
-            "web binding failed:\n{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
-    }
+    ensure!(
+        source.len() == 40 && lower_hex(source),
+        "source commit must be a full lowercase git commit"
+    );
+    ensure!(
+        (8..=40).contains(&rattle.len()) && lower_hex(rattle),
+        "rattle commit must be a lowercase git commit"
+    );
     Ok(())
 }
 
-fn build_kotlin(bindings: &Path, libraries: &Path, name: &str, root: &Path) -> Result<()> {
-    fs::create_dir_all(libraries)?;
-    let classes = libraries.join("classes.jar");
-    let script = r#"
-set -eu
-fast="$3.fastnative.jar"
-kotlinc "$1" -d "$fast"
-# The module names a file in META-INF, of which an Android app with two libraries can't have two.
-kotlinc -module-name "$4" -classpath "$fast:$COROUTINES" "$2"/*.kt -d "$3"
-rm -f "$fast"
-# What the JAR's POM asks for, from the names that Maven has these jars by.
-cd "$(dirname "$3")"
-jar xf "$KOTLIN_STDLIB" META-INF/MANIFEST.MF
-jar xf "$COROUTINES" META-INF/kotlinx_coroutines_core.version
-{
-	tr -d '\r' <META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: //p'
-	cat META-INF/kotlinx_coroutines_core.version
-} >versions
-rm -r META-INF
-"#;
-    let result = Command::new("nix")
-        .args([
-            "develop",
-            ".#kotlin",
-            "--command",
-            "bash",
-            "-eu",
-            "-c",
-            script,
-            "snek-kotlin",
-        ])
-        .arg(bindings.join("compileOnly/FastNative.kt"))
-        .arg(bindings.join("kotlin"))
-        .arg(&classes)
-        .arg(name)
-        .current_dir(root)
-        .output()
-        .context("compile Kotlin bindings")?;
-    if !result.status.success() {
-        bail!(
-            "Kotlin compiler failed:\n{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
+struct Facts {
+    cargo_name: String,
+    version: String,
+    license: String,
+    repository: String,
+}
+
+impl Facts {
+    fn read(source: &Path, root: &Path) -> Result<Self> {
+        let read = |path: &Path| -> Result<toml::Table> {
+            toml::from_str(&fs::read_to_string(path).with_context(|| path.display().to_string())?)
+                .with_context(|| format!("parse {}", path.display()))
+        };
+        let manifest = read(source)?;
+        let package = manifest
+            .get("package")
+            .and_then(toml::Value::as_table)
+            .with_context(|| format!("{} has no [package] table", source.display()))?;
+        // Generated crates omit license and repository. Never inherit from outside this checkout.
+        let mut workspace = None;
+        for ancestor in source
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+        {
+            let path = ancestor.join("Cargo.toml");
+            if path.try_exists()? {
+                let above = read(&path)?;
+                if let Some(table) = above.get("workspace") {
+                    workspace = table.get("package").cloned();
+                    break;
+                }
+            }
+        }
+        let field = |key: &str| -> Result<String> {
+            let value = match package.get(key) {
+                Some(it) if it.get("workspace").and_then(toml::Value::as_bool) != Some(true) => {
+                    Some(it)
+                }
+                _ => workspace.as_ref().and_then(|table| table.get(key)),
+            };
+            let value = value
+                .and_then(toml::Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .with_context(|| {
+                    format!("neither {} nor its workspace has a {key}", source.display())
+                })?;
+            ensure!(!value.contains(char::is_control), "invalid Cargo {key}");
+            Ok(value.to_owned())
+        };
+        let cargo_name = package
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .context("Cargo.toml has no package.name")?
+            .to_owned();
+        let version = package
+            .get("version")
+            .and_then(toml::Value::as_str)
+            .context("Cargo.toml has no package.version")?
+            .to_owned();
+        parsed(&version)?;
+        let license = field("license")?;
+        let repository = field("repository")?;
+        ensure!(
+            repository.strip_prefix("https://").is_some_and(|path| {
+                path.split('/').count() == 3
+                    && path
+                        .split('/')
+                        .all(|part| !part.is_empty() && !part.contains(char::is_whitespace))
+            }),
+            "the repository {repository} isn't an https://HOST/OWNER/NAME"
         );
+        Ok(Self {
+            cargo_name,
+            version,
+            license,
+            repository,
+        })
     }
-    Ok(())
+}
+
+struct Pack<'a> {
+    may_panic: &'a BTreeSet<Vec<String>>,
+    root: &'a Path,
+    name: &'a str,
+    facts: &'a Facts,
+    source_commit: &'a str,
+    rattle_commit: &'a str,
+    mir: BTreeMap<String, String>,
+    maven_group: &'a str,
+    kotlin: Option<kotlin::Tools>,
+}
+
+impl Pack<'_> {
+    fn write(&self, languages: &[Language]) -> Result<Value> {
+        // Verify both Python ABIs before writing either wheel. The C family shares one check.
+        let libraries = Libraries::verify(self, languages)?;
+        let mut artifacts = vec![];
+        for &language in languages {
+            match language {
+                Language::C | Language::Cpp => {
+                    artifacts.push(self.c_archive(language, libraries.get("c")?)?)
+                }
+                Language::Go => artifacts.push(self.go(libraries.get("c")?)?),
+                Language::Swift => artifacts.push(self.swift(libraries.get("c")?)?),
+                Language::Python => artifacts.extend(self.python(&libraries)?),
+                Language::Kotlin => artifacts.extend(self.kotlin(libraries.get("kotlin")?)?),
+                Language::Node => artifacts.push(self.npm(Some(libraries.get("node")?))?),
+                Language::Web => artifacts.push(self.npm(None)?),
+            }
+        }
+        artifacts.sort();
+        let mut info = self.metadata(None);
+        info.insert("artifacts", json!(artifacts));
+        Ok(json!(info))
+    }
+
+    fn metadata(&self, language: Option<Language>) -> BTreeMap<&'static str, Value> {
+        // Packing another language alongside this one must not change its bytes.
+        let mut mir = self.mir.clone();
+        if let Some(language) = language {
+            for kind in LANGUAGES.into_iter().flat_map(kinds) {
+                if !kinds(language).iter().any(|own| own.suffix == kind.suffix) {
+                    mir.remove(&format!("{}_{}", self.name, kind.suffix));
+                }
+            }
+        }
+        BTreeMap::from([
+            ("schema", json!(1)),
+            ("name", json!(self.name)),
+            ("version", json!(self.facts.version)),
+            ("cargo_name", json!(self.facts.cargo_name)),
+            ("source_commit", json!(self.source_commit)),
+            ("mir", json!(mir)),
+            ("rattle_commit", json!(self.rattle_commit)),
+            (
+                "proof",
+                json!(
+                    "Rattle proves the MIR. Translation, native code, packaging layouts and generated bindings are tested."
+                ),
+            ),
+        ])
+    }
+
+    fn attest<'a>(
+        &self,
+        entries: &mut Entries,
+        path: &str,
+        language: Language,
+        targets: impl IntoIterator<Item = &'a str>,
+    ) -> Result<()> {
+        let mut info = self.metadata(Some(language));
+        info.insert("may_panic", json!(self.may_panic));
+        if language != Language::Web {
+            let targets: BTreeSet<_> = targets.into_iter().collect();
+            ensure!(
+                !targets.is_empty(),
+                "no native libraries for {}",
+                language_name(language)
+            );
+            info.insert("targets", json!(targets));
+        }
+        let files: BTreeMap<_, _> = entries
+            .iter()
+            .map(|(name, bytes)| (name, Digest::of(bytes)))
+            .collect();
+        info.insert("files", json!(files));
+        ensure!(
+            entries.insert(path.to_owned(), stamp(&info)?).is_none(),
+            "duplicate {path}"
+        );
+        Ok(())
+    }
+
+    fn bindings(&self, folder: &str) -> PathBuf {
+        self.root.join("bindings").join(folder)
+    }
+
+    fn tar(&self, suffix: &str, entries: &Entries) -> Result<String> {
+        let file = format!("{}-{}{suffix}.tar.gz", self.name, self.facts.version);
+        archive::tar(&self.root.join(&file), entries)?;
+        Ok(file)
+    }
 }

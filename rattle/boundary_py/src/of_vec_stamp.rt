@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f163_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f163_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Stamp.new", &["room"], given, names)?;
     let a0 = take_usize(python, o0, "Vec_Stamp.new() argument 'room'")?;
     let given = {
@@ -27,7 +29,9 @@ pub fn f163_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Op
     give_Vec_Stamp(python, given)
 }
 
-pub fn f164_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f164_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Stamp.push", &["item"], given, names)?;
     let a0 = take_Stamp(python, o0, "Vec_Stamp.push() argument 'item'")?;
     let own = taken_Vec_Stamp(python, this, "Vec_Stamp.push", "Vec_Stamp.push() argument 'self'")?;
@@ -40,7 +44,9 @@ pub fn f164_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     give_unit(python, given)
 }
 
-pub fn f165_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f165_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Vec_Stamp(python, this, "Vec_Stamp.pop", "Vec_Stamp.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -51,7 +57,9 @@ pub fn f165_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Stamp(python, it) }
 }
 
-pub fn f166_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f166_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Stamp.get", &["index"], given, names)?;
     let own = read_Vec_Stamp(python, this, "Vec_Stamp.get", "Vec_Stamp.get() argument 'self'")?;
     let a0 = match index(python, o0, own.get().len(), "Vec_Stamp.get() argument 'index'") {
@@ -72,9 +80,11 @@ pub fn f166_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     }
 }
 
-pub fn f167_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f167_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Vec_Stamp(python, this, "Vec_Stamp.clone", "Vec_Stamp.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().to_vec();
         own.end();
         given
@@ -82,7 +92,9 @@ pub fn f167_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_Vec_Stamp(python, given)
 }
 
-pub fn f168_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+pub fn f168_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     if !compares(is_Vec_Stamp(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
@@ -94,7 +106,7 @@ pub fn f168_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
             return Err(raised);
         }
     };
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get() == a0.get();
         own.end();
         a0.end();
@@ -103,10 +115,12 @@ pub fn f168_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
     give_bool(python, holds(given, operation))
 }
 
-fn f169_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+fn f169_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>
+    panics_only_if { ⊤ }
+{
     let keys = cpython_glue::module::hash_keys(python)?;
     let own = read_Vec_Stamp(python, this, "Vec_Stamp.__hash__", "Vec_Stamp.__hash__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = cpython_glue::protocols::hash(keys, &own.get());
         own.end();
         given
@@ -114,7 +128,9 @@ fn f169_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
     Ok(given)
 }
 
-pub fn f169_hash(python: Python<'_>, this: &Object) -> isize {
+pub fn f169_hash(python: Python<'_>, this: &Object) -> isize
+    panics_only_if { ⊤ }
+{
     hashed(f169_hash_of(python, this))
 }
 

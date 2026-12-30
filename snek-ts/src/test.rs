@@ -11,7 +11,7 @@ fn paths_ignore_generic_arguments_and_tuple_members() {
 }
 
 #[test]
-fn every_list_layout_has_its_own_binding() {
+fn duplicate_qualified_names_fail_closed() {
     let names = ["u8", "Vec<u8>", "Vec<u8>", "Vec<u8>"].map(String::from);
     let list = || Type::List {
         element: 0,
@@ -20,18 +20,29 @@ fn every_list_layout_has_its_own_binding() {
         can_split: true,
     };
     let types = [Type::Integer(8, false), list(), list(), list()];
-    let (out, bindings) = generate(&names, &types, []).unwrap();
-    let tree = serde_json::to_value(bindings).unwrap();
-    assert!(out.contains("copyOut(value: Owned): Field[] | Uint8Array;"));
-    for (index, name) in [(1, "Vec_u8"), (2, "Vec_u8_2"), (3, "Vec_u8_3")] {
-        assert_eq!(
-            tree["types"][name]["make"],
-            serde_json::json!(["copyIn", index])
-        );
-        assert!(out.contains(&format!("readonly {name}:")));
-        assert!(out.contains(&format!("\"make\"(values: Iterable<number>): {name};")));
-        assert!(out.contains(&format!("\"split\"(value: {name}): Uint8Array;")));
-    }
+    assert!(
+        matches!(generate(&names, &types, []), Err(error) if error.contains("duplicate TypeScript name Vec_u8"))
+    );
+}
+
+/// Its promise takes a signal last, which no web function has.
+#[test]
+fn an_async_function_takes_a_signal() {
+    let function = |is_async| Function {
+        export: "demo::run",
+        call: "run",
+        parameters: vec![Parameter::Value(0)],
+        result: 0,
+        is_async,
+    };
+    let made = |is_async| {
+        let made = generate(&["bool".into()], &[Type::Bool], [function(is_async)]);
+        made.expect("a function").0
+    };
+    let text = made(true);
+    let own = "(arg0: boolean, signal?: AbortSignal): Promise<boolean>;";
+    assert!(text.contains(own), "{text}");
+    assert!(!made(false).contains("AbortSignal"));
 }
 
 #[test]
@@ -48,6 +59,7 @@ fn refuses_an_export_that_would_overwrite_a_helper() {
         call: "Item::make",
         parameters: vec![],
         result: 0,
+        is_async: false,
     };
     assert!(
         matches!(generate(&["demo::Item".into()], &[ty], [function]), Err(e) if e.contains("demo.Item.make"))
@@ -80,4 +92,34 @@ fn qualified_names_survive_a_different_export_order() {
         assert!(out.contains("\"split\"(value: Vec_u64): U64[];"));
         assert!(!out.contains("readonly Vec:"));
     }
+}
+
+#[test]
+fn a_later_export_renames_nothing() {
+    let list = |element| Type::List {
+        element,
+        text: false,
+        can_make: true,
+        can_split: true,
+    };
+    let names = ["u8", "Vec<u8>", "u64", "Vec<u64>"].map(String::from);
+    let types = [
+        Type::Integer(8, false),
+        list(0),
+        Type::Integer(64, false),
+        list(2),
+    ];
+    let (before, old) = generate(&names[..2], &types[..2], []).unwrap();
+    let (after, new) = generate(&names, &types, []).unwrap();
+    let declared = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter(|it| it.contains("Vec_u8"));
+        lines.map(String::from).collect()
+    };
+    assert!(!declared(&before).is_empty());
+    assert_eq!(declared(&before), declared(&after));
+
+    let path = |it| serde_json::to_value(it).unwrap()["types"]["Vec_u8"].clone();
+    let (old, new) = (path(old), path(new));
+    assert!(old.is_object());
+    assert_eq!(old, new);
 }

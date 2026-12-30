@@ -14,7 +14,8 @@ func drop(_ value: consuming Cache) {}
         let held = DispatchSemaphore(value: 0)
         let dropped = DispatchSemaphore(value: 0)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { [ref = cache.asRef()] in
+        let ref = try cache.asRef()
+        DispatchQueue.global().async {
             let id = try! ref.chunk(group, 0)!
             try! id.withSpan { bytes in
                 held.signal()
@@ -39,16 +40,19 @@ func drop(_ value: consuming Cache) {}
         }
         let piece = try store.publish(1)!
         let chunk = try store.asRef().get(piece.asRef())!
+        var pending: SliceRef? = consume piece
         try chunk.withSpan { bytes in
             precondition(bytes[0] == 7)
             do {
-                try store.release(piece)
+                try store.release(pending.take()!)
                 fatalError("released a piece under a shared hold")
-            } catch BindingError.status { }
+            } catch let failure as MoveFailure<SliceRef> {
+                pending = failure.recover()
+                precondition(failure.recover() == nil)
+            }
         }
-        // A refused release must leave the caller with the same piece.
-        precondition(try! piece.asRef().len() == 1)
-        try store.release(piece)
+        precondition(try! pending!.asRef().len() == 1)
+        try store.release(pending.take()!)
         do {
             try chunk.withSpan { _ in fatalError("stale bytes") }
         } catch BindingError.status { }

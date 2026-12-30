@@ -437,7 +437,9 @@ pub(crate) fn plan_workspace_options(
             .into_iter()
             .flatten()
             .min();
-            if let Some(ceiling) = ceiling.filter(|ceiling| outputs[i].level > ceiling.level()) {
+            if let Some(ceiling) =
+                ceiling.filter(|ceiling| outputs[i].level > Level::from(*ceiling))
+            {
                 return Err(anyhow::Error::new(CeilingViolation(format!(
                     "{} {} -> {} is {}, above its {ceiling} ceiling: Rattle interface compatibility",
                     inputs[i].name,
@@ -911,7 +913,7 @@ impl Plan {
                 .into_iter()
                 .flatten()
                 .min();
-            let Some(ceiling) = ceiling.filter(|ceiling| c.level > ceiling.level()) else {
+            let Some(ceiling) = ceiling.filter(|ceiling| c.level > Level::from(*ceiling)) else {
                 continue;
             };
             let mut why: Vec<String> = Vec::new();

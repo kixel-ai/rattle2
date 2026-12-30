@@ -2,11 +2,11 @@
 # stdlib.sh OUTPUT [COMPILER SHA256]
 #
 # Builds the bundle that `snek toolchain` downloads, from the pinned source: the compiler, the logic, and the standard
-# library with its proofs. Two builds give the same bytes. OUTPUT is a .tar.zst file, which this replaces.
+# library with its proofs. OUTPUT is a .tar.zst file, which this replaces.
 #
-# On ARM64 it also has the tools that x86-64 hosts compile themselves, each as a static executable, and `helpers.sha256` with the
-# hash of each one's sources. There, run it in `nix develop .#bootstrap`, inside the general shell, with what `bootstrap-arm64.sh`
-# made as COMPILER, and with SNEK_BOOTSTRAP naming the folder that `packages.sh` wrote from this revision.
+# On ARM64 it also has the tools that x86-64 hosts compile themselves, and `helpers.sha256` with the hash of each one's sources.
+# Linux makes static executables in `nix develop .#bootstrap`. macOS makes native Mach-O executables in the LLVM shell, with what
+# `bootstrap-arm64.sh` made as COMPILER, and with SNEK_BOOTSTRAP naming the folder that `packages.sh` wrote from this revision.
 set -euo pipefail
 
 [ $# = 1 ] || [ $# = 3 ] || {
@@ -19,12 +19,17 @@ if [ $# = 3 ]; then
 		echo "error: expected a SHA-256" >&2; exit 2
 	}
 fi
-if [ "$(uname -m)" = aarch64 ]; then
+if [ "$(uname -s):$(uname -m)" = Linux:aarch64 ] || [ "$(uname -s):$(uname -m)" = Darwin:arm64 ]; then
 	bootstrap=$(realpath "${SNEK_BOOTSTRAP:?set it to the folder that rattle/packages.sh wrote from this revision}")
 fi
 cd "$(dirname "$0")/.."
 pins=$(rattle/snek.sh pins)
 eval "$pins"
+repo=$PWD
+native=0
+if [ "$(uname -s)" = Darwin ]; then
+	native=1
+fi
 
 if [ $# = 1 ]; then
 	compiler=$RATTLE_CACHE/src/rattle/build/rattle
@@ -36,6 +41,39 @@ work=$(mktemp -d "$RATTLE_CACHE/work.XXXXXX")
 # What it copies of the cached source can't be written to.
 trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
 mkdir -p "$work/bundle/stdlib"
+if [ "$native" = 1 ]; then
+	# Each native step gets the same cleared environment and a private writable directory. This is the macOS counterpart of the
+	# trusted Linux staged runner, without pretending that a mount namespace exists.
+	mkdir -p "$work"/{home,tmp,call-table}
+	cargo_home="$work/home/cargo"
+	rustup_home="$work/home/rustup"
+	mkdir -p "$cargo_home" "$rustup_home"
+	sdk_env=()
+	sdk_path=""
+	if [ -n "${SDKROOT:-}" ]; then
+		sdk_path=$SDKROOT
+	elif command -v xcrun >/dev/null 2>&1; then
+		sdk_path=$(xcrun --sdk macosx --show-sdk-path)
+	fi
+	[ -z "$sdk_path" ] || sdk_env=("SDKROOT=$sdk_path" "LIBRARY_PATH=$sdk_path/usr/lib")
+	# Nix supplies libiconv separately from its SDK. Pass just that directory to the AnTT build.
+	if [ -n "${SNEK_ICONV_LIB:-}" ]; then
+		sdk_env+=("RUSTFLAGS=-Lnative=$SNEK_ICONV_LIB")
+	fi
+	native_exec() {
+		local folder=$1
+		shift
+		(
+			cd "$folder"
+			env -i \
+				PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" CARGO_HOME="$cargo_home" RUSTUP_HOME="$rustup_home" \
+				LANG=C.UTF-8 TERM=dumb RATTLE_COMMIT="$RATTLE_COMMIT" \
+				"${sdk_env[@]}" \
+				RATTLE_STDLIB="$work/bundle/stdlib" \
+				RATTLE_CALL_TABLE="$work/call-table" "$@"
+		)
+	}
+fi
 cp "$compiler" "$work/bundle/stdlib/rattle"
 sha256sum --check <<<"$RATTLE_SHA256  $work/bundle/stdlib/rattle"
 
@@ -47,8 +85,19 @@ listings() {
 	chmod -R u+rwX "$work/build"
 	rm -rf "$work/build/rattle/build"
 	mkdir "$work/build/rattle/build"
-	rattle/sandbox.sh --build "$work/build" /ours/fetch.sh
-	if [ "$(uname -m)" = aarch64 ]; then
+	if [ "$native" = 1 ]; then
+		native_exec "$work/build/antt" cargo fetch --locked
+	else
+		rattle/sandbox.sh --build "$work/build" /ours/fetch.sh
+	fi
+	if [ "$native" = 1 ]; then
+		native_exec "$work/build/rattle" bash -euo pipefail -c '
+			cargo build --manifest-path ../antt/Cargo.toml --release --offline --locked --package antt \
+				--target-dir build/cargo \
+				--config profile.release.lto=false --config profile.release.codegen-units=16 >&2
+			cat compiler/backend/abi/tables/listings/line.rt
+			build/cargo/release/antt nf --whole --no-cache compiler/backend/abi/tables/assembly/src/Print.antt text | tr -d "\""' >"$work/listings.rt"
+	elif [ "$(uname -m)" = aarch64 ]; then
 		rattle/sandbox.sh --offline --build "$work/build" bash -euo pipefail -c '
 			env -C ../antt cargo build --release --offline --locked --package antt \
 				--target-dir /rattle/rattle/build/cargo \
@@ -66,27 +115,45 @@ listings() {
 listings &
 antt=$!
 status=0
-rattle/sandbox.sh --offline --empty-home --bind "$work/bundle/stdlib" /stdlib python3 -I /ours/steps.py stdlib || status=$?
-wait "$antt"
+if [ "$native" = 1 ]; then
+	native_exec "$RATTLE_CACHE/src/rattle" python3 -I "$repo/rattle/native-stdlib.py" stdlib || status=$?
+else
+	rattle/sandbox.sh --offline --empty-home --bind "$work/bundle/stdlib" /stdlib python3 -I /ours/steps.py stdlib || status=$?
+fi
+listing_status=0
+wait "$antt" || listing_status=$?
 [ "$status" = 0 ] || exit "$status"
+[ "$listing_status" = 0 ] || exit "$listing_status"
 mv "$work/listings.rt" "$work/bundle/stdlib/"
 
-expected_machine=0
-case "$(uname -m)" in
-x86_64) expected_machine=62 ;;
-aarch64) expected_machine=183 ;;
+case "$(uname -s):$(uname -m)" in
+Darwin:arm64)
+	compiler_magic=$(od -An -tx1 -N8 "$work/bundle/stdlib/rattle" | tr -d ' \n')
+	[ "$compiler_magic" = cffaedfe0c000001 ] || {
+		echo "error: the bundled compiler is not a Mach-O ARM64 executable" >&2
+		exit 1
+	}
+	;;
+Linux:x86_64 | Linux:aarch64)
+	expected_machine=0
+	case "$(uname -m)" in
+	x86_64) expected_machine=62 ;;
+	aarch64) expected_machine=183 ;;
+	esac
+	compiler_magic=$(od -An -tx1 -N4 "$work/bundle/stdlib/rattle" | tr -d ' \n')
+	compiler_machine=$(od -An -tu2 -j18 -N2 "$work/bundle/stdlib/rattle" | tr -d ' \n')
+	if [ "$compiler_magic" != 7f454c46 ] || [ "$compiler_machine" != "$expected_machine" ]; then
+		echo "error: the bundled compiler is not an ELF for $(uname -m)" >&2
+		exit 1
+	fi
+	;;
 *)
-	echo "error: unsupported helper host architecture $(uname -m)" >&2; exit 1
+	echo "error: unsupported helper host $(uname -s) $(uname -m)" >&2
+	exit 1
 	;;
 esac
-compiler_magic=$(od -An -tx1 -N4 "$work/bundle/stdlib/rattle" | tr -d ' \n')
-compiler_machine=$(od -An -tu2 -j18 -N2 "$work/bundle/stdlib/rattle" | tr -d ' \n')
-if [ "$compiler_magic" != 7f454c46 ] || [ "$compiler_machine" != "$expected_machine" ]; then
-	echo "error: the bundled compiler is not an ELF for $(uname -m)" >&2
-	exit 1
-fi
 
-if [ "$(uname -m)" = aarch64 ]; then
+if [ "$(uname -s):$(uname -m)" = Linux:aarch64 ] || [ "$(uname -s):$(uname -m)" = Darwin:arm64 ]; then
 	rattle/helpers.sh >"$work/bundle/stdlib/helpers.sha256"
 	cmp "$bootstrap/helpers.sha256" "$work/bundle/stdlib/helpers.sha256" || {
 		echo "error: the packages in $bootstrap are of other sources than this revision" >&2
@@ -94,13 +161,26 @@ if [ "$(uname -m)" = aarch64 ]; then
 	}
 	rattle/bootstrap-arm64-tools.sh "$bootstrap" "$work/bundle/stdlib"
 	# Of what `mir2llvm/examples/hosted.rs` and `bootstrap-arm64.sh` link into each.
-	mkdir "$work/bundle/stdlib/licenses/static"
-	cp "$RATTLE_CACHE"/src/rattle/bootstrap/LICENSE-{MUSL,LIBUNWIND} "$MIR2LLVM_MUSL/LICENSE-MIMALLOC" "$work/bundle/stdlib/licenses/static"
+	if [ "$native" = 0 ]; then
+		mkdir "$work/bundle/stdlib/licenses/static"
+		cp "$RATTLE_CACHE"/src/rattle/bootstrap/LICENSE-{MUSL,LIBUNWIND} "$MIR2LLVM_MUSL/LICENSE-MIMALLOC" "$work/bundle/stdlib/licenses/static"
+	fi
 fi
 
 # Every step starts without AnTT's cache, so nobody needs one. A file in both logics is stored once.
 # shellcheck disable=SC2016 # The inner Bash expands it.
-rattle/sandbox.sh --offline --empty-home --bind "$work/bundle" /bundle bash -euo pipefail -c '
+if [ "$native" = 1 ]; then
+	native_exec "$work/bundle" bash -euo pipefail -c '
+	rm -rf stdlib/crates/*.cache
+	(cd stdlib/checked_logic && find . -type f -print0) | while IFS= read -r -d "" file; do
+		if cmp -s "stdlib/checked_logic/$file" "stdlib/checked_linux_logic/$file"; then
+			ln -f "stdlib/checked_logic/$file" "stdlib/checked_linux_logic/$file"
+		fi
+	done
+	tar --create --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=@0 stdlib' |
+		zstd -3 -T0 -q -f -o "$output"
+else
+	rattle/sandbox.sh --offline --empty-home --bind "$work/bundle" /bundle bash -euo pipefail -c '
 	cd /bundle
 	rm -rf stdlib/crates/*.cache
 	(cd stdlib/checked_logic && find . -type f -print0) | while IFS= read -r -d "" file; do
@@ -109,5 +189,6 @@ rattle/sandbox.sh --offline --empty-home --bind "$work/bundle" /bundle bash -euo
 		fi
 	done
 	tar --create --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=@0 stdlib' |
-	zstd -3 -T0 -q -f -o "$output"
+		zstd -3 -T0 -q -f -o "$output"
+fi
 sha256sum "$output"

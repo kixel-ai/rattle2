@@ -323,12 +323,6 @@ pub fn lift_boundary_tuple_u16_Column(it: boundary_tuple_u16_Column) -> (u16, bo
     (it._0, it._1, )
 }
 
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_tuple_u16_Column_given {
-    pub value: MaybeUninit<boundary_tuple_u16_Column>,
-}
-
 #[derive(Drop)]
 #[repr(C)]
 pub struct boundary_tuple_u16_bool {
@@ -401,24 +395,6 @@ pub fn lift_boundary_tuple_u8_u8(it: boundary_tuple_u8_u8) -> (u8, u8, ) {
     (it._0, it._1, )
 }
 
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_Column_given {
-    pub value: MaybeUninit<boundary::Column>,
-}
-
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_Acked_given {
-    pub value: MaybeUninit<boundary::crossing::Acked>,
-}
-
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_Address_given {
-    pub value: MaybeUninit<boundary::owned::Address>,
-}
-
 #[derive(Drop)]
 #[repr(C)]
 pub struct boundary_Stamp {
@@ -435,12 +411,6 @@ pub fn lower_boundary_Stamp(it: parcel::Stamp) -> boundary_Stamp {
 #[inline]
 pub fn lift_boundary_Stamp(it: boundary_Stamp) -> parcel::Stamp {
     parcel::Stamp { is_paid: it.is_paid, day: it.day }
-}
-
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_Weight_given {
-    pub value: MaybeUninit<parcel::Weight>,
 }
 
 #[derive(Drop)]
@@ -497,12 +467,6 @@ pub fn lower_boundary_Wide(it: boundary::values::Wide) -> boundary_Wide {
 #[inline]
 pub fn lift_boundary_Wide(it: boundary_Wide) -> boundary::values::Wide {
     boundary::values::Wide { small: it.small, number: lift_u128(it.number) }
-}
-
-#[repr(C)]
-#[derive(Drop)]
-pub struct boundary_Code_given {
-    pub value: MaybeUninit<boundary::values::Code>,
 }
 
 #[repr(C)]
@@ -693,11 +657,11 @@ pub struct boundary_Event_ref {
 }
 
 pub struct boundary_Counter {
-    pub handle: Handle<Exclusive<boundary::owned::Counter>>,
+    pub handle: Handle<Handle<Exclusive<boundary::owned::Counter>>>,
 }
 
 pub struct boundary_Counter_ref {
-    pub lent: Near<Exclusive<boundary::owned::Counter>>,
+    pub lent: Near<Handle<Exclusive<boundary::owned::Counter>>>,
 }
 
 /// All of a `boundary_Reader` but what it borrows.

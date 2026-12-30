@@ -45,6 +45,7 @@ fn staged_work() -> Result<()> {
     const OWNER: &str = "SNEK_TEST_STAGED_WORK";
     if std::env::var_os(OWNER).is_some() {
         staging_hides_siblings_and_freezes_inputs()?;
+        hard_links_keep_the_mode_of_the_cache()?;
         legacy_work_needs_age_and_an_idle_or_missing_lock()?;
         failed_removal_keeps_the_lock_for_the_next_sweep()?;
         hosted_steps_use_staged_tools_and_scratch_outputs()?;
@@ -58,6 +59,62 @@ fn staged_work() -> Result<()> {
         .status()?;
     ensure!(status.success(), "staged work tests failed: {status}");
     Ok(())
+}
+
+#[cfg(unix)]
+fn hard_links_keep_the_mode_of_the_cache() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let sealed = sealed(root.path())?;
+    let state = |path: &Path| -> Result<_> {
+        let it = fs::symlink_metadata(path)?;
+        Ok((it.ino(), it.nlink(), it.mode(), it.ctime(), it.ctime_nsec()))
+    };
+    let (program, text) = (root.path().join("program"), root.path().join("text"));
+    fs::write(&program, "#!/bin/sh\nexit 3\n")?;
+    mode(&program, 0o555)?;
+    fs::write(&text, "text")?;
+    mode(&text, 0o444)?;
+    let work = sealed.stage(
+        vec![
+            ("proofs/program", program.clone()),
+            ("proofs/text", text.clone()),
+        ],
+        None,
+        false,
+    )?;
+
+    // Its hard link is the last change of an inode, as a chmod that sets the same bits is one too.
+    let before = (state(&program)?, state(&text)?);
+    assert_eq!((before.0.1, before.1.1), (2, 2));
+    freeze_again(&work.path("proofs"))?;
+    let output = process::output(&mut work.executable("proofs/program")?)?;
+    assert_eq!(output.status.code(), Some(3));
+    assert!(work.executable("proofs/text").is_err());
+    assert_eq!((state(&program)?, state(&text)?), before);
+
+    // Nothing shares this one.
+    let own = work.path("tmp/own");
+    fs::write(&own, "#!/bin/sh\n")?;
+    work.executable("tmp/own")?;
+    assert_eq!(fs::metadata(&own)?.mode() & 0o777, 0o555);
+
+    // The stage never links a writable file, and freezing one that something else linked fails.
+    let folder = root.path().join("folder");
+    fs::create_dir(&folder)?;
+    let writable = root.path().join("writable");
+    fs::write(&writable, "")?;
+    mode(&writable, 0o644)?;
+    fs::hard_link(&writable, folder.join("link"))?;
+    assert!(freeze(&folder).is_err());
+    assert_eq!(fs::metadata(&writable)?.mode() & 0o777, 0o644);
+    Ok(())
+}
+
+/// Freezes the files of a folder that is frozen.
+#[cfg(unix)]
+fn freeze_again(folder: &Path) -> Result<()> {
+    mode(folder, 0o755)?;
+    freeze(folder)
 }
 
 #[cfg(unix)]
@@ -510,6 +567,33 @@ fn expected_panics_require_the_backend_signal_and_message() -> Result<()> {
                 result.text
             );
         }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn ignored_tests_alone_cannot_pass() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let sealed = sealed(root.path())?;
+    let list = root.path().join("list");
+    fs::write(&list, "1 ignored_test ignored\n")?;
+    for op in ["test", "hosted-test"] {
+        let work = sealed.stage(vec![("proofs/list", list.clone())], None, false)?;
+        let result = work.run(
+            &[op.into(), "proofs/exe".into(), "proofs/list".into()],
+            &["proofs/report".into()],
+            None,
+            None,
+            None,
+            None,
+        )?;
+        assert_eq!(result.status, 1);
+        assert!(
+            result.text.contains("0 passed, 0 failed"),
+            "{}",
+            result.text
+        );
     }
     Ok(())
 }

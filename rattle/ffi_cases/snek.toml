@@ -2,6 +2,7 @@ deps = ["ffi_free", "ffi_runtime", "history"]
 
 # A library for `test.c`, which `just c` makes. Nothing ships it.
 [c]
+no-interp-reason = "These pointer and handle fixtures require the C test harness."
 # What C only has the address of, or room for.
 handles = [
   "ffi_cases::bytes::BytesMut",
@@ -49,6 +50,7 @@ borrows = [
 "ffi_cases::passed::bytes_rest" = "bytes_rest"
 "ffi_cases::passed::bytes_total" = "bytes_total"
 "ffi_cases::passed::journal_bytes" = "journal_bytes"
+"ffi_cases::passed::journal_lent" = "journal_lent"
 "ffi_cases::passed::journal_room" = "journal_room"
 "ffi_cases::passed::room_fill" = "room_fill"
 "ffi_cases::tally::add" = "tally_add"

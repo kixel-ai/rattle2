@@ -17,6 +17,8 @@ pub struct Function<'a> {
     pub call: &'a str,
     pub parameters: Vec<Parameter>,
     pub result: usize,
+    /// Whether it gives a promise of that, and takes an `AbortSignal` after its parameters.
+    pub is_async: bool,
 }
 
 pub enum Parameter {
@@ -66,7 +68,13 @@ export type U128 = bigint & { readonly __u128: unique symbol };
 export type I128 = bigint & { readonly __i128: unique symbol };
 export interface Owned { [Symbol.dispose](): void }
 /** Offsets and lengths count bytes. In snek js, lent usize and isize slices use four little-endian bytes per element. */
-export interface Region { readonly at: U53; readonly length: U53; readonly bytes: Uint8Array }
+export interface Region {
+  readonly at: U53;
+  readonly length: U53;
+  write(bytes: Uint8Array, offset?: number): void;
+  readBytes(): Uint8Array;
+  fill<T>(run: (bytes: Uint8Array) => T): T;
+}
 export type Field = Owned | null | boolean | number | bigint;
 "#;
 
@@ -76,11 +84,8 @@ export interface Api {
   reserve(length: number): Region;
   copy(bytes: Uint8Array): Region;
   end(): void;
-  call(path: string, ...args: unknown[]): unknown;
-  make(type: number, tag: string, ...fields: Field[]): Owned;
   split(value: Owned): { readonly tag: string; readonly fields: Field[] };
   duplicate<T extends Owned>(value: T): T;
-  copyIn(type: number, values: Iterable<Field>): Owned;
   copyOut(value: Owned): Field[] | Uint8Array;
   copyBytes(value: Owned): Uint8Array;
   copyInto(value: Owned, bytes: Uint8Array): void;
@@ -120,12 +125,17 @@ impl Bindings {
             };
             entries = next;
         }
-        if entries
-            .insert((*method).into(), Entry::Method(op, index, signatures))
-            .is_some()
-        {
+        if let Some(existing) = entries.get(*method) {
+            if let Entry::Method(old_op, _, old_signatures) = existing
+                && op != "call"
+                && *old_op == op
+                && *old_signatures == signatures
+            {
+                return Ok(());
+            }
             return Err(collision());
         }
+        entries.insert((*method).into(), Entry::Method(op, index, signatures));
         Ok(())
     }
 }
@@ -209,6 +219,9 @@ fn root(name: &str) -> Result<String, String> {
             | "copyBytes"
             | "copyInto"
             | "view"
+            | "withView"
+            | "borrowBytes"
+            | "copyText"
             | "__proto__"
     ) {
         return Err(format!("TypeScript namespace conflicts with Api.{name}"));
@@ -286,22 +299,11 @@ pub fn generate<'a>(
         "Uint8Array",
         "BufferSource",
         "Promise",
+        "AbortSignal",
     ]
     .map(String::from)
     .into();
-    // Qualify every colliding brand, regardless of the order in which exports
-    // first reach the types. Method namespaces are already scoped by crate.
-    let mut brands = BTreeMap::new();
-    let mut owners = BTreeMap::new();
     let mut method_owners = BTreeMap::new();
-    for (ty, full) in types.iter().zip(names) {
-        if is_branded(ty) {
-            let (namespace, base) = parts(full);
-            *brands.entry(base).or_insert(0) += 1;
-            *owners.entry((namespace, base)).or_insert(0) += 1;
-        }
-    }
-    let mut layouts = BTreeMap::new();
     let mut all = Names {
         types,
         names: Vec::new(),
@@ -325,19 +327,9 @@ pub fn generate<'a>(
             continue;
         }
 
-        let base = parts(full).1;
-        let mut name = if brands[base] > 1 || used.contains(base) {
-            qualified(full)
-        } else {
-            identifier(base)
-        };
-        // The same source type can have distinct storage layouts. Only those
-        // need a suffix, independent of intervening unrelated types.
-        let count = layouts.entry(full).or_insert(0);
-        *count += 1;
-        if *count > 1 {
-            name.push_str(&format!("_{count}"));
-        }
+        // Fully qualify every branded type. This makes names independent of
+        // what other exports a later release adds.
+        let name = qualified(full);
         if !used.insert(name.clone()) {
             return Err(format!(
                 "duplicate TypeScript name {name} for {full} at {i}"
@@ -346,13 +338,14 @@ pub fn generate<'a>(
         all.names.push(name);
     }
     let mut declared: Vec<String> = Vec::new();
+    let mut declared_names = BTreeSet::new();
     for (i, (ty, full)) in types.iter().zip(names).enumerate() {
         if !is_branded(ty) {
             continue;
         }
         let name = &all.names[i];
         let (namespace, base) = parts(full);
-        let owner = if owners[&(namespace, base)] > 1 {
+        let owner = if full.contains(['<', '(', '[']) {
             name.as_str()
         } else {
             base
@@ -361,9 +354,11 @@ pub fn generate<'a>(
         if full.contains("::") && !full.contains(['<', '(', '[']) {
             method_owners.insert(full.clone(), owner.to_owned());
         }
-        declared.push(format!(
-            "export interface {name} extends Owned {{ readonly __brand: unique symbol }}\n"
-        ));
+        if declared_names.insert(name.clone()) {
+            declared.push(format!(
+                "export interface {name} extends Owned {{ readonly __brand: unique symbol }}\n"
+            ));
+        }
         let make = [namespace.as_str(), owner, "make"];
         let split = [namespace.as_str(), owner, "split"];
         match ty {
@@ -477,9 +472,14 @@ pub fn generate<'a>(
                 };
                 Ok::<_, String>(format!("arg{at}: {ty}"))
             })
+            .chain(function.is_async.then(|| Ok("signal?: AbortSignal".into())))
             .collect::<Result<Vec<_>, _>>()?
             .join(", ");
-        let signature = format!("({params}): {}", all.output(function.result)?);
+        let result = all.output(function.result)?;
+        let signature = match function.is_async {
+            true => format!("({params}): Promise<{result}>"),
+            false => format!("({params}): {result}"),
+        };
         let mut path = vec![namespace];
         if let Some((owner, method)) = function.call.split_once("::") {
             let (module, _) = function

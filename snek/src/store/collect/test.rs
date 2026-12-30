@@ -876,15 +876,15 @@ fn only_old_unpinned_toolchains_and_idle_remote_trees_expire() {
     let link = commit("e");
     symlink(&roots, &link).unwrap();
     symlink(&roots, old.join("lib/link")).unwrap();
-    for dir in [old.join("lib"), old.clone()] {
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    }
     pinned.toolchain(&"c".repeat(40)).unwrap();
     for (dir, at) in [(&recent, 3), (&old, 0), (&active, 0), (&link, 0)] {
         fs::File::create(dir.with_extension("used"))
             .unwrap()
             .set_modified(day(at))
             .unwrap();
+    }
+    for dir in [old.join("lib"), old.clone()] {
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     }
     let lock = fs::File::create(remote.with_added_extension("lock")).unwrap();
     lock.set_modified(day(0)).unwrap();

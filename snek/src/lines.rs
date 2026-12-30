@@ -85,7 +85,9 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let proven =
         proven.with_context(|| format!("the MIR of {} isn't here", host.repo.path(folder)))?;
     let crates = host.read(&host.chain(folder)?, &mut BTreeMap::new())?;
-    let proven = pkg::program(&proven).map_err(|it| anyhow!(it))?;
+    let proven = pkg::Package::read(&proven)
+        .map_err(|it| anyhow!(it))?
+        .program;
     let mut functions = String::new();
     for it in proven.functions.keys() {
         functions += &format!("{it}\n");
@@ -98,7 +100,7 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
         .iter()
         .map(|it| (it.name().to_owned(), it.folder.clone()));
     let names: BTreeMap<_, _> = names.collect();
-    let made = go(host, &plan, 1, &names)?;
+    let made = go(host, &plan, 1, &names, false)?;
     let step = plan.steps().find(|it| it.1.kind == Kind::Marks);
     let outputs = step.and_then(|it| made.get(&it.0));
     let outputs = outputs.context("a step that passed has an output")?;

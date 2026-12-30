@@ -21,6 +21,7 @@ const MARKS: [&str; 7] = [
 #[derive(Debug)]
 pub struct Item {
     pub name: String,
+    pub is_ruleset: bool,
     /// Its signature, or all of a `data`, `record` or `ruleset`.
     pub text: String,
     /// The `mod … where` lines around it that take more than levels.
@@ -187,6 +188,7 @@ impl Index {
             let sections: Vec<_> = sections.cloned().collect();
             owner.items.extend(names.into_iter().map(|name| Item {
                 name: name.to_owned(),
+                is_ruleset: first == "ruleset",
                 text: dedent(text, indent),
                 sections: sections.clone(),
                 file: file.to_owned(),
@@ -197,6 +199,7 @@ impl Index {
                     let line = at.saturating_add(below).saturating_add(1);
                     owner.items.extend(names.into_iter().map(|name| Item {
                         name,
+                        is_ruleset: false,
                         text: text.clone(),
                         sections: sections.clone(),
                         file: file.to_owned(),

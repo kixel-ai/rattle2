@@ -1,0 +1,16 @@
+deps = []
+
+[rs]
+targets = ["host"]
+no-interp-reason = "The typed API needs a byte-input driver such as interpreter_cases for interpreter replay."
+exports = [
+  "mir2llvm_wasm_rt::allocate",
+  "mir2llvm_wasm_rt::pop",
+  "mir2llvm_wasm_rt::release",
+  "mir2llvm_wasm_rt::resize",
+  "mir2llvm_wasm_rt::start",
+  "mir2llvm_wasm_rt::end",
+  "mir2llvm_wasm_rt::compare",
+  "mir2llvm_wasm_rt::interpreter_cases",
+]
+interpreted = ["mir2llvm_wasm_rt::interpreter_cases"]

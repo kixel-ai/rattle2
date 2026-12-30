@@ -128,7 +128,7 @@ pub struct Signature {
     #[serde(deserialize_with = "Option::deserialize")]
     pub receiver: Option<Type>,
     pub result: Type,
-    /// The lines of its declaration, which only an import has.
+    /// Declaration lines for imports and contract-bearing functions, without the body.
     pub source: Vec<String>,
 }
 
@@ -165,6 +165,28 @@ pub struct Field {
     pub ty: Type,
 }
 
+impl Display for Variance {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Variance::Covariant => "covariant",
+            Variance::Contravariant => "contravariant",
+            Variance::Invariant => "invariant",
+        })
+    }
+}
+
+/// How a type may be used for the same one with another lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Variance {
+    /// With a shorter one.
+    Covariant,
+    /// With a longer one.
+    Contravariant,
+    /// With no other. A lifetime that no field has is this too, and one of a type that may have a function pointer.
+    Invariant,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
@@ -173,10 +195,14 @@ pub struct Shape {
     /// The function that drops a value and all that it holds.
     #[serde(deserialize_with = "Option::deserialize")]
     pub drop: Option<String>,
+    /// Whether `Drop` came from `#[derive(Drop)]` rather than a written impl.
+    pub is_derived_drop: bool,
     /// The public fields that its invariant mentions.
     pub exposed: Vec<String>,
     /// A struct's, in the order that MIR has: the public ones come first.
     pub fields: Vec<Field>,
+    /// C layout order, including private fields. MIR numbers public fields first.
+    pub c_order: Vec<String>,
     pub generics: Vec<String>,
     /// A struct's ghost fields, each of which is an invariant.
     pub ghosts: Vec<String>,
@@ -188,6 +214,8 @@ pub struct Shape {
     pub is_send: bool,
     pub is_sync: bool,
     pub lifetimes: Vec<String>,
+    /// How each of its lifetimes may vary.
+    pub variances: Vec<Variance>,
     /// What its `repr` says, such as `C` or `u8`. Without one, C can't know its layout.
     pub reprs: Vec<String>,
     /// `None` for a struct.
@@ -216,17 +244,40 @@ pub struct Impl {
     pub arguments: Vec<Type>,
     /// It has a parameter that isn't a plain lifetime, or a bound of one.
     pub is_bounded: bool,
+    /// The exact MIR function implementing `from` or `try_from`.
+    pub method_path: String,
     pub module: String,
     #[serde(rename = "trait")]
     pub trait_name: String,
+    /// `TryFrom::Error`, when this is a fallible conversion.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub error: Option<Type>,
     #[serde(rename = "type")]
     pub ty: Type,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Declaration {
+    /// By its own mark or its crate's, of which `source` only has the first.
+    pub is_total: bool,
+    /// Its lines, without the body.
+    pub source: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Interface {
     pub functions: BTreeMap<String, Signature>,
+    /// The public functions of the crates it uses that its MIR has, exported or not. A Rust function can stand in for one, and has to
+    /// do what this says. One that isn't here, such as a trait's method or what a macro makes, has no declaration that could be compared.
+    pub declared: BTreeMap<String, Declaration>,
+    /// The compiler's names in MIR of `Drop` and the closures' traits.
+    pub drop_trait: String,
+    pub fn_trait: String,
+    pub fn_mut_trait: String,
+    /// Layout-sensitive constructs by crate, including uses folded before MIR.
+    pub needs_64bit: Vec<String>,
     pub impls: Vec<Impl>,
     /// The functions that one of our crates only declares, in an `unsafe extern "Rattle"`. Whoever defines one is a stranger to that
     /// crate, whose proof takes the contract as given. MIR has the definition, by the path that [`declared`] gives.
@@ -261,26 +312,46 @@ impl Signature {
     /// Fails if Rust would take a lifetime that the result leaves out for another than Rattle did, as it can if an alias or
     /// `Self` has it.
     pub fn check_elided(&self) -> Result<(), String> {
-        let is_free = |it: &&str| !it.starts_with("'^");
-        let taken = |it: &Type| -> Vec<String> {
-            let own = it.lifetimes().into_iter().filter(is_free);
-            own.map(str::to_owned).collect()
-        };
-        let all = self
-            .receiver
-            .iter()
-            .chain(self.parameters.iter().map(|it| &it.ty));
-        let all: Vec<String> = all.flat_map(taken).collect();
-        let of_rust = match (&self.receiver, &all[..]) {
-            (Some(Type::Reference { lifetime, .. }), _) => Some(lifetime),
-            (_, [only]) => Some(only),
+        Self::check_lifetimes(
+            self.receiver.as_ref(),
+            self.parameters.iter().map(|it| &it.ty),
+            &self.result,
+            self.owner.as_ref(),
+        )
+    }
+
+    /// A conversion's method is identified by its impl. It is not an exported free function.
+    pub fn check_conversion(
+        argument: &Type,
+        result: &Type,
+        error: Option<&Type>,
+    ) -> Result<(), String> {
+        for ty in [result].into_iter().chain(error) {
+            Self::check_lifetimes(None, [argument], ty, None)?;
+        }
+        Ok(())
+    }
+
+    fn check_lifetimes<'a>(
+        receiver: Option<&'a Type>,
+        parameters: impl IntoIterator<Item = &'a Type>,
+        result: &Type,
+        owner: Option<&Owner>,
+    ) -> Result<(), String> {
+        let all: Vec<_> = receiver
+            .into_iter()
+            .chain(parameters)
+            .flat_map(Type::lifetimes)
+            .filter(|it| !it.starts_with("'^"))
+            .collect();
+        let of_rust = match (receiver, &all[..]) {
+            (Some(Type::Reference { lifetime, .. }), _) => Some(lifetime.as_str()),
+            (_, [only]) => Some(*only),
             _ => None,
         };
-        let is_self = |it: &Type| self.owner.as_ref().is_some_and(|own| own.ty == *it);
-        let mut left = vec![&self.result];
+        let mut left = vec![result];
         while let Some(it) = left.pop() {
-            // Rust knows whose that is.
-            if is_self(it) {
+            if owner.is_some_and(|own| own.ty == *it) {
                 continue;
             }
             let own = match it {
@@ -288,10 +359,13 @@ impl Signature {
                 Type::Named { lifetimes, .. } => lifetimes,
                 _ => &[],
             };
-            if own.iter().any(|it| is_elided(it) && of_rust != Some(it)) {
+            if own
+                .iter()
+                .any(|it| is_elided(it) && of_rust != Some(it.as_str()))
+            {
                 return Err(format!(
                     "its result `{}` has a lifetime without a name, which Rust would take for another. Give it one",
-                    self.result
+                    result
                 ));
             }
             left.extend(it.parts());

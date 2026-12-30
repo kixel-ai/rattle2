@@ -35,6 +35,7 @@ pub fn end(it: Box<Value>) {
         Value::slice_u8(it) => it.end(),
         Value::kept_cases_Page(it) => ffi_free::free(it),
         Value::kept_cases_Reader(it) => drop(it),
+        Value::str(it) => it.end(),
         Value::Vec_u8(it) => ffi_free::free(it),
         Value::kept_cases_Label(it) => drop(it),
     }
@@ -121,6 +122,17 @@ pub fn taken_kept_cases_Reader<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Resul
 
 pub fn give_kept_cases_Reader<'s>(env: &Env<'s>, parts: Parts<u8, kept_cases_Reader_rest>) -> Result<&'s Js, Raised> {
     made(env, Value::kept_cases_Reader(Kept::new(parts)))
+}
+
+pub fn give_str<'s>(env: &Env<'s>, lent: Text) -> Result<&'s Js, Raised> {
+    made(env, Value::str(Lent::new(lent)))
+}
+
+pub fn own_str<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<&'s Lent<Text>, Raised> {
+    match value(env, js) {
+        Some(Value::str(it)) => Ok(it),
+        _ => Err(unexpected(env, at, "a str", js)),
+    }
 }
 
 pub fn take_Option_u8<'s>(env: &mut Env<'s>, js: &'s Js, at: &str) -> Result<Option<u8>, Raised> {

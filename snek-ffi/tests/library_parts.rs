@@ -10,7 +10,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("a fixture root");
-        fs::write(root.path().join("snek.toml"), "crates_dir = \"rattle\"\n")
+        fs::write(root.path().join("snek.toml"), "crates-dir = \"rattle\"\n")
             .expect("a root manifest");
         Self { root }
     }
@@ -20,6 +20,10 @@ impl Fixture {
         let folder = self.root.path().join("rattle").join(name);
         fs::create_dir_all(&folder).expect("a crate folder");
         fs::copy(source.join("snek.toml"), folder.join("snek.toml")).expect("a manifest");
+        let axioms = source.join("stand-ins.axioms");
+        if axioms.exists() {
+            fs::copy(axioms, folder.join("stand-ins.axioms")).expect("the contracts");
+        }
         fs::OpenOptions::new()
             .append(true)
             .open(folder.join("snek.toml"))
@@ -76,7 +80,12 @@ fn a_foreign_parameter_needs_a_name() {
         "fn c::f(_0: u32) -> u32 { return _0 }",
     )
     .unwrap();
-    let source = rattle_lower::library::Library::of_crate(folder.path(), package, None).unwrap();
+    let source = rattle_lower::library::Library::for_testing(
+        folder.path(),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        None,
+    )
+    .unwrap();
     let error = snek_ffi::from_source(folder.path(), source, Caller::C, None)
         .err()
         .expect("no name for the binding");
@@ -90,9 +99,9 @@ fn listed_crates_merge_parts_for_c_and_python() {
     fixture.crate_from("slab", "slab", "");
     let folder = fixture.library(CRATES);
     let resolved = rattle_lower::library::Library::read(&folder).expect("resolved crate folders");
-    assert_eq!(resolved.crate_folders.len(), 2);
-    assert!(resolved.crate_folders.contains_key("kept"));
-    assert!(resolved.crate_folders.contains_key("slab"));
+    assert_eq!(resolved.crate_folders().len(), 2);
+    assert!(resolved.crate_folders().contains_key("kept"));
+    assert!(resolved.crate_folders().contains_key("slab"));
     for caller in [
         Caller::C,
         Caller::Python,
@@ -177,7 +186,131 @@ exports = ["boundary::cases::mask"]
 "#,
     );
     let library = read(&folder, Caller::C).expect("a library");
-    assert!(library.may_panic);
+    assert!(!library.api.may_panic.is_empty());
+}
+
+#[test]
+fn only_exports_of_a_crate_that_may_panic_are_recorded() {
+    let fixture = Fixture::new();
+    fixture.crate_from("kept", "kept", "");
+    fixture.crate_from("slab", "slab", "");
+    let kept = fixture.root.path().join("rattle/kept/snek.toml");
+    let text = fs::read_to_string(&kept).expect("kept manifest");
+    assert_eq!(text.matches("\n[ffi]\n").count(), 1);
+    let text = text.replace("\n[ffi]\n", "\n[ffi]\nmay-panic = true\n");
+    fs::write(kept, text).expect("kept metadata");
+    let folder = fixture.library(
+        r#"
+name = "panic"
+[[crates]]
+crate = "slab"
+exports = ["slab::cache::impl-Cache::new", "slab::cache::impl-Cache::used"]
+[[crates]]
+crate = "kept"
+exports = ["kept::cases::impl-Page::push"]
+"#,
+    );
+    let library = read(&folder, Caller::C).expect("a library");
+    let listed: Vec<_> = library
+        .api
+        .may_panic
+        .iter()
+        .map(|it| it.join("::"))
+        .collect();
+    assert_eq!(listed, ["panic::kept::Page::push"]);
+    let abi = snek_ffi::abi::Abi::new(&library.api, &library.name).expect("its ABI");
+    let text = snek_ffi::header::header(&abi).text;
+    assert_eq!(text.matches("may-panic:").count(), 1, "{text}");
+    let after = text.split_once("may-panic:").expect("the note").1;
+    let (_, after) = after.split_once("*/").expect("the end of the comment");
+    let declared = after.split_once(';').expect("a declaration").0;
+    assert!(declared.contains("panic_kept_Page_push("), "{declared}");
+    // The proof of the glue has the same line: the other crate's exports keep theirs.
+    let files = snek_ffi::crossing(&library, &names()).expect("its glue");
+    let glue: String = (files.iter())
+        .filter(|(path, _)| path.ends_with(".rt"))
+        .map(|(_, text)| text.as_str())
+        .collect();
+    assert!(glue.contains("#![never_panics]"), "{glue}");
+    assert_eq!(glue.matches("panics_only_if { ⊤ }").count(), 1, "{glue}");
+    let clause = |export: &str| {
+        let (_, after) = glue.split_once(&format!("fn {export}(")).expect(export);
+        let (_, after) = after.split_once("panics_only_if { ").expect("a clause");
+        after.chars().next().expect("a proposition")
+    };
+    assert_eq!(clause("panic_kept_Page_push"), '⊤');
+    assert_eq!(clause("panic_slab_Cache_new"), '⊥');
+}
+
+/// A crate's calls that a task can run are the library's, but for those that it doesn't export.
+#[test]
+fn listed_async_functions_that_the_library_exports() {
+    let fixture = Fixture::new();
+    fixture.crate_from("lent", "lent", "");
+    let folder = fixture.library(
+        r#"
+name = "tasks"
+[[crates]]
+crate = "lent"
+exports = ["lent::cases::taken"]
+"#,
+    );
+    let library = read(&folder, Caller::C).expect("a library");
+    let paths: Vec<_> = (library.api.async_functions.iter())
+        .map(|it| it.function.path.join("::"))
+        .collect();
+    assert_eq!(paths, ["tasks::lent::taken"]);
+
+    // One that the crate itself doesn't have is a mistake.
+    let manifest = fixture.root.path().join("rattle/lent/snek.toml");
+    let text = fs::read_to_string(&manifest).expect("a manifest");
+    let text = text.replace(
+        "async-functions = [",
+        "async-functions = [\"lent::cases::takn\", ",
+    );
+    fs::write(manifest, text).expect("a manifest");
+    let error = read(&folder, Caller::C).err().expect("a refusal");
+    assert!(
+        error.contains("no export at `lent::cases::takn`"),
+        "{error}"
+    );
+}
+
+/// Only the crate of an async function has to be free of panics, not all others of its library.
+#[test]
+fn async_functions_of_a_crate_that_may_panic_are_refused() {
+    let fixture = Fixture::new();
+    fixture.crate_from("lent", "lent", "");
+    fixture.crate_from("slab", "slab", "");
+    let folder = fixture.library(
+        r#"
+name = "tasks"
+[[crates]]
+crate = "lent"
+exports = ["lent::cases::taken"]
+[[crates]]
+crate = "slab"
+"#,
+    );
+    let panics = |name: &str| {
+        let manifest = fixture.root.path().join(format!("rattle/{name}/snek.toml"));
+        let text = fs::read_to_string(&manifest).expect("a manifest");
+        let text = match text.contains("[ffi]\n") {
+            true => text.replace("[ffi]\n", "[ffi]\nmay-panic = true\n"),
+            false => text + "\n[ffi]\nmay-panic = true\n",
+        };
+        fs::write(manifest, text).expect("a manifest");
+    };
+    panics("slab");
+    let library = read(&folder, Caller::C).expect("a library");
+    assert_eq!(library.api.async_functions.len(), 1);
+    assert!(!library.api.may_panic.is_empty());
+    panics("lent");
+    let error = read(&folder, Caller::C).err().expect("a refusal");
+    assert!(
+        error.contains("async function `tasks::lent::taken`: its crate may panic"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -196,4 +329,57 @@ fn single_crate_unknown_parts_still_refuses() {
         panic!("unknown parts were accepted")
     };
     assert!(error.contains("kept::cases::Missing"), "{error}");
+}
+
+/// A library that lists several crates leaves out what each of them refuses.
+#[test]
+fn listed_refusals_apply_to_the_library() {
+    let fixture = Fixture::new();
+    fixture.crate_from(
+        "kept",
+        "kept",
+        "refused-by-python = [\"kept::cases::sum\"]\n",
+    );
+    fixture.crate_from(
+        "slab",
+        "slab",
+        "\n[ffi]\nrefused = [\"slab::cache::impl-Cache::new\", \"slab::cache::impl-Cache::used\"]\n",
+    );
+    let folder = fixture.library(&CRATES.replace(
+        "\"slab::cache::impl-Cache::new\"",
+        "\"slab::cache::impl-Cache::new\", \"slab::cache::impl-Cache::touch\"",
+    ));
+    for (caller, refused) in [
+        (Caller::C, vec!["slab::cache::impl-Cache::new"]),
+        (
+            Caller::Python,
+            vec!["kept::cases::sum", "slab::cache::impl-Cache::new"],
+        ),
+    ] {
+        assert_eq!(snek_ffi::refused(&folder, caller).unwrap(), refused);
+        let library = read(&folder, caller).expect("a library");
+        let has = |path: &str| library.sources.functions.values().any(|it| it == path);
+        assert!(!has("slab::cache::impl-Cache::new"));
+        assert_eq!(has("kept::cases::sum"), caller == Caller::C);
+    }
+    let slab = fixture.root.path().join("rattle/slab/snek.toml");
+    let text = fs::read_to_string(&slab).unwrap();
+    let text = text.replace("\"slab::cache::impl-Cache::used\"]", "\"slab::missing\"]");
+    fs::write(&slab, text).unwrap();
+    let error = read(&folder, Caller::C).err().expect("a refusal");
+    assert!(error.contains("doesn't export slab::missing"), "{error}");
+}
+
+#[test]
+fn a_key_of_another_name_is_refused() {
+    for key in ["avx2_roots = []", "stand_ins = {}"] {
+        let fixture = Fixture::new();
+        fixture.crate_from("kept", "kept", "");
+        let folder = fixture.root.path().join("rattle/kept");
+        let file = folder.join("snek.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("[rs]\n", &format!("[rs]\n{key}\n"))).unwrap();
+        let error = read(&folder, Caller::C).err().expect("a refusal");
+        assert!(error.contains("unknown field"), "{error}");
+    }
 }

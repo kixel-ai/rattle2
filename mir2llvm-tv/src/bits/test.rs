@@ -11,7 +11,7 @@ fn prove(terms: &Terms, goals: &[(&str, Vec<T>, T)]) {
         .iter()
         .map(|(_, facts, goal)| smt::question(terms, facts, *goal))
         .collect();
-    let answers = smt::solve(&questions, 60).expect("the solvers");
+    let answers = smt::solve(&questions, 60, None).expect("the solvers");
     for ((what, ..), answer) in goals.iter().zip(answers) {
         assert!(matches!(answer, Answer::Proved(_)), "{what}: {answer:?}");
     }

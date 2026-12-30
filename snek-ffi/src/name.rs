@@ -138,7 +138,7 @@ pub fn escape(name: &str) -> String {
 /// A parameter's name in C, where the C ABI has two more of its own.
 pub fn parameter(name: &str) -> String {
     match name.trim_end_matches('_') {
-        "self" | "status" => format!("{name}_"),
+        "self" | "matched" | "status" => format!("{name}_"),
         _ => escape(name),
     }
 }

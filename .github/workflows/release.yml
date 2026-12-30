@@ -119,5 +119,5 @@ jobs:
         run: |
           cd release
           gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "$TAG" \
-            --notes 'The `snek` of this commit for hosts without Nix. x86-64 and ARM64 Linux prove. `snek` stages each trusted step in a fresh read-only directory without `bwrap` or Nix `rattle-root`.' \
+            --notes 'The `snek` of this commit for hosts without Nix. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with native or hosted `mir2llvm` execution. `snek` stages each trusted step in a fresh read-only directory without `bwrap` or Nix `rattle-root`.' \
             snek-*.tar.gz SHA256SUMS

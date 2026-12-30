@@ -213,11 +213,8 @@ impl Language for Go<'_> {
         }
     }
 
-    fn lend(&self, object: usize, handle: &str) -> String {
-        match self.0.abi.api.objects[object].form.is_sliced() {
-            true => format!("must({handle}.AsRef())"),
-            false => format!("{handle}.AsRef()"),
-        }
+    fn lend(&self, _: usize, handle: &str) -> String {
+        format!("must({handle}.AsRef())")
     }
 
     fn lend_mut(&self, _: usize, handle: &str) -> String {
@@ -265,7 +262,7 @@ impl Language for Go<'_> {
         format!("{got}.Len()")
     }
 
-    fn number(&self, got: &str, at: usize) -> String {
+    fn number(&self, _: usize, got: &str, at: usize) -> String {
         format!("number({got}, {at})")
     }
 

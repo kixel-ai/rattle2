@@ -2,6 +2,34 @@
 
 A clause's lists and numbers are those of `native.List` and `Prim.Native.Nat`. `some` and `none` below are the prelude's `Some` and `None`.
 
+## Find a ruleset first
+
+`just lookup --rulesets` prints all public sets with their definitions. Append words to filter by name, module or member, e.g. `just lookup --rulesets at_front`. Import the set you need and try `grind growing` locally before adding it to `default_tactic`. Check whether the set already includes `auto`.
+
+| Goal | Import |
+|---|---|
+| Join runs or clones, insert, remove, deduplicate or zero | `from Rattle.alloc.specs.Lemmas.Rules use joining, growing, removing, deduplicating, zeroing` |
+| Read or write a byte prefix | `from Rattle.std.specs.Lemmas.Streams use bytes` |
+| Start and advance an iterator | `from Rattle.core.specs.Lemmas.Traits.Iterator use running` |
+| Bound an exponent from a bound on a power | `from Rattle.core.specs.Lemmas.Numbers.Integers.Digits use more` |
+| Copy and clone exactly | `from Rattle.core.specs.Lemmas.Auto use with_exact_clones` |
+| `Send` and `Sync` of core ownership formulas | `from Rattle.core.specs.Lemmas.Threads.Threadless use in_core` |
+| Allocator ownership | `from Rattle.alloc.specs.Lemmas.Threadless use in_alloc` |
+| Latches, allocation and tokens | `from Rattle.std.specs.Lemmas.Threadless use in_std` |
+
+For a specific step, `just lookup NAME` prints the signature and enclosing section parameters.
+
+| Goal | Import |
+|---|---|
+| Follow the `ensures` through an iterator chain | `from Rattle.core.specs.Lemmas.Traits.Listing use items, mapped, filtered, finds, folds, collects` |
+| Read from a stream whose state determines its bytes | `from Rattle.std.specs.Lemmas.StreamsKnown use IsSource, copies_take, front_source` |
+| Keep keys through a map edit | `from Rattle.std.specs.Lemmas.Distinct use with_same_keys, after_retaining` |
+| Model an empty hash map or compare sets | `from Rattle.std.specs.Lemmas.Hashed use empty_is_map, sets_equal` |
+| Look up a changed ordered key | `from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced` |
+| Establish tree comparison laws | `from Rattle.std.specs.Lemmas.BTree use total, equal, order` |
+| Parse a printed number or address | `from Rattle.core.specs.Lemmas.Numbers.Decimal use natural_round_trip, integer_round_trip` and `from Rattle.std.specs.System.Lemmas.Net use ipv6_is_read` |
+| Carry a worker's postcondition to a join | `from Rattle.std.specs.Lemmas.Promises use may_join, promise_fulfilled, promise_kept` |
+
 ## `native.List`
 
 ```antt
@@ -142,6 +170,15 @@ test_bit-div-two-pow : (k n i : ℕ) → test_bit (n / 2 ^ k) i ≡ test_bit n (
 
 What `count_ones`, `rotate_left` and their kin mean is in `rattle/library/core/specs/Numbers/Bits.antt`.
 
+For a finite lookup table use `from native.Bool use eq_of_all_below`. With computable `f g : ℕ → ℕ`, `eq_of_all_below 256 f g refl` checks every byte and gives `(i : ℕ) → i < 256 → f i ≡ g i`. Apply it to the actual index and its bound. The `refl` needs the definitions open.
+
+| Domain | Import |
+|---|---|
+| Signed arithmetic | `from native.Int use linear, division, ring_laws` |
+| Fractions in lowest terms | `from native.Rat use fraction, num, den, reduce` |
+| Indices carrying a bound | `from native.Fin use Fin, mk, is_lt, val_path` |
+| Divisibility | `from native.Gcd use gcd, gcd-dvd_left, gcd-dvd_right, dvd-gcd` |
+
 ## Floats
 
 A clause sees an `f64` as a `Float` of `RattleIeee.Float`, compares by `le x y ≡ true` from `RattleIeee.Compare`, and computes by `add binary64 x y`, with `add` from `RattleIeee.Arithmetic`. `RattleFloats.Ieee` gathers these names for one import. The default tactic knows no float laws, and `grind` runs out of steps if it unfolds an operation. Cite lemmas instead. Each file has a line on what it holds, under its license.
@@ -152,6 +189,24 @@ A clause sees an `f64` as a `Float` of `RattleIeee.Float`, compares by `le x y �
 | Values as reals, and rounding errors | `rattle/logic/floats/src/Proofs`, as `RattleFloats.Proofs` | `FloatOps`, `Rounding`, `Bounds` |
 
 To bound a result, work with the rational `val x` of `RattleFloats.Value`. `add_val` and `div_val` (`FloatOps`) say that a result is finite and is `fl` of the exact value, given `in_range` (`ErrorFree`). `fl_mono`, `fl_nonneg` (`Rounding`) and `fl-nat` (`RoundRat`) bound `fl`, `of_int_exact` (`Whole`) reads a cast, and `le_iff` (`Compare`) goes back to `le`. `lin (p & q) (reify atom) unfold follows in tt`, from `RattleFloats.Solve.Rat`, proves linear facts on rationals from at least one fact.
+
+### Polynomial identities and bounds
+
+Use the mounted `RattleFloats.Solve` libraries. The separate `solver` library is absent from this pin. For `reals.Rational.Rat` (distinct from `native.Rat`) start with
+
+```antt
+from RattleFloats.Solve.Rat use ring, lin, atom, alike, follows, multiple, square, ◌&◌, ◌✕◌
+```
+
+- `ring (reify atom) (unfold alike in tt)` normalizes a polynomial identity.
+- `lin (h & k & h ✕ k & multiple z e & square x) (reify atom) (unfold follows in tt)` uses supplied facts. Join facts with `&`, supply their product with `✕`, scale an equality `e` by `z` with `multiple`, and supply `0 ≤ x * x` with `square`.
+- For reals use `from RattleFloats.Solve.Real use ring, lin, atom, alike, follows, multiple, square, ◌&◌, ◌✕◌, of_≡, to_≡` instead. Feed `lin` an equation as `of_≡ e` and recover one with `to_≡`.
+
+### Track cancellation across operations
+
+For double-double code use `from RattleFloats.Tracking use Setting, Atom, Step, Claim, accepts, tests`. Encode the straight-line `binary64` steps and the desired error bound. Each rounding gets a symbolic error atom, so later subtraction can cancel it. See `rattle/library/core/proofs/Numbers/Elementary/Proofs/Sine/Code.antt` for how to connect the test to the computation.
+
+For a specification that allows **any** answer within ε, copy `rattle/examples/ray_tracer/optics/specs/{May,Picture}.antt`. This is example code outside the mounted libraries. `May A = A → Type 1` describes the allowed answers. In its `do` notation, `x ← choices` picks a member, a condition restricts it, and `only x` returns a singleton. Prove membership of the implementation's result.
 
 ## The library's own
 

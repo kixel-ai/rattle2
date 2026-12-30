@@ -20,6 +20,7 @@ pub mod names;
 pub mod node;
 pub mod python;
 mod retained;
+mod tasks;
 #[cfg(test)]
 mod test;
 mod types;
@@ -39,23 +40,33 @@ pub fn raw_of(library: &str) -> String {
 }
 
 /// The crates with the C functions of a library whose header has the hash `contract`: the files, each from the folder of all crates.
-/// `may_panic` says that some function of the library's may.
-pub fn files(
-    abi: &Abi,
-    sources: &Sources,
-    names: &Names,
-    contract: u64,
-    may_panic: bool,
-) -> Result<Files> {
-    let mut writer = Writer::new(abi, sources, names, may_panic);
+/// All of it is `#![never_panics]`, but for the exports of `Api::may_panic`, which say so themselves.
+pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result<Files> {
+    let mut writer = Writer::new(abi, sources, names);
     writer.library(contract);
+    if !abi.api.async_functions.is_empty() {
+        writer.tasks()?;
+    }
+    (0..abi.api.objects.len()).for_each(|i| writer.holds(i));
     operations(writer, false)
 }
 
 /// The same typed operations over ffi_runtime, with only JNI entry points in the resulting library.
-pub fn jni(abi: &Abi, sources: &Sources, names: &Names, may_panic: bool) -> Result<Files> {
-    let mut writer = Writer::new(abi, sources, names, may_panic);
+pub fn jni(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result<Files> {
+    let mut writer = Writer::new(abi, sources, names);
     writer.jni_access();
+    writer.line(
+        "jni",
+        format!(
+            "pub unsafe fn contract() -> u64\n    requires {{ ⊤ }}\n{{\n    0x{contract:016x}\n}}\n"
+        ),
+    );
+    writer
+        .exports
+        .insert("jni::contract".into(), "contract".into());
+    if !abi.api.async_functions.is_empty() {
+        writer.jni_tasks()?;
+    }
     operations(writer, true)
 }
 
@@ -94,16 +105,16 @@ const HEAD: &str = "// Written by `snek ffi`. Do not edit.\n";
 
 /// What the contracts of each module of functions use.
 const GHOSTS: &str = "\
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 ";
 
 /// What each module of functions uses.
 const USES: &str = "\
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
@@ -124,11 +135,18 @@ const TACTIC: &str = "\
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 ";
 
+/// What stands between a function's result and its body, by whether what it calls may panic. No clause leaves the crate's
+/// `#![never_panics]`.
+fn panics(may: bool) -> &'static str {
+    match may {
+        true => "\n    panics_only_if { ⊤ }\n",
+        false => " ",
+    }
+}
+
 struct Writer<'a> {
     /// Whether it writes what Python calls, and not C.
     for_python: bool,
-    /// Whether no function of the crates panics. If one may, no contract here says when a function of ours does.
-    never_panics: bool,
     abi: &'a Abi<'a>,
     sources: &'a Sources,
     names: &'a Names,
@@ -136,6 +154,8 @@ struct Writer<'a> {
     crates: RefCell<BTreeSet<String>>,
     /// The declaration of what calls each callback, with the types of its function and data, and its model.
     callbacks: BTreeMap<String, Callback>,
+    /// Linear work items passed to the dispatcher, declared beside its signature.
+    work: String,
     /// The C types, and what makes a value of each and back.
     types: String,
     modules: BTreeMap<String, String>,
@@ -217,15 +237,15 @@ impl Pass {
 }
 
 impl<'a> Writer<'a> {
-    fn new(abi: &'a Abi<'a>, sources: &'a Sources, names: &'a Names, may_panic: bool) -> Self {
+    fn new(abi: &'a Abi<'a>, sources: &'a Sources, names: &'a Names) -> Self {
         Self {
             for_python: false,
-            never_panics: !may_panic,
             abi,
             sources,
             names,
             crates: RefCell::default(),
             callbacks: BTreeMap::new(),
+            work: String::new(),
             types: String::new(),
             modules: BTreeMap::new(),
             exports: BTreeMap::new(),
@@ -278,11 +298,6 @@ impl Writer<'_> {
             self.types
         );
         let crates = self.abi.api.crates.join(", ");
-        let mark = if self.never_panics {
-            "#![never_panics]\n"
-        } else {
-            ""
-        };
         let named = self.crates.borrow();
         let mut deps: BTreeSet<&str> = named.iter().map(String::as_str).collect();
         deps.extend(["ffi_runtime", "history"]);
@@ -296,6 +311,7 @@ impl Writer<'_> {
         let types_in = if has_raw { &raw } else { &name };
         if has_raw {
             let mut calls = format!("{HEAD}\nuse crate::types::*;\n\n");
+            calls += &self.work;
             let mut declared = String::new();
             let mut models = format!(
                 "{HEAD}\n{}{}use ffi_runtime::call;\n\n",
@@ -318,7 +334,7 @@ impl Writer<'_> {
             let _ = write!(calls, "unsafe extern \"Rattle\" {{\n{declared}}}\n");
             let lib = format!(
                 "{HEAD}//! The types that C has for {crates}, and the callbacks that it passes.\n#![targets(\"x86_64-linux\")]\n\
-                 {mark}\npub mod calls;\npub mod types;\n"
+                 #![never_panics]\n\npub mod calls;\npub mod types;\n"
             );
             files.extend([
                 (
@@ -342,11 +358,19 @@ impl Writer<'_> {
             list(key, all.iter().map(|it| format!("{types_in}::types::{it}")))
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\n",
             deps_of(&deps)
         );
         if !jni {
-            manifest += "handles = [\"ffi_runtime::call::Hold\", \"ffi_runtime::node::Node\"]\n";
+            let mut handles = vec![
+                "ffi_runtime::call::Hold".into(),
+                "ffi_runtime::node::Node".into(),
+            ];
+            if !self.work.is_empty() {
+                handles.push("ffi_runtime::task::Task".into());
+                handles.push(format!("{raw}::calls::Work"));
+            }
+            manifest += &list("handles", handles.into_iter());
         }
         if jni {
             manifest += "jni = true\n";
@@ -396,11 +420,11 @@ impl Writer<'_> {
         }
         let mut main = format!(
             "{HEAD}//! The C functions of {crates}, which Rattle proves with them. `just c` makes the library.\n#![targets(\"x86_64-linux\")]\n\
-             {mark}\n"
+             #![never_panics]\n\n"
         );
         if jni {
             main = format!(
-                "{HEAD}//! JNI operations of {crates}. `mir2llvm` writes the JVM entry points.\n#![targets(\"x86_64-linux\")]\n{mark}\n"
+                "{HEAD}//! JNI operations of {crates}. `mir2llvm` writes the JVM entry points.\n#![targets(\"x86_64-linux\")]\n#![never_panics]\n\n"
             );
         }
         for it in modules.keys() {
@@ -432,28 +456,61 @@ impl Writer<'_> {
     }
 
     /// A function that C has by this name.
-    fn export(&mut self, module: &str, sig: &Sig, clauses: &str, body: &str) -> Result<()> {
+    #[allow(clippy::expect_used)] // checked signatures always carry their output slot.
+    fn export(
+        &mut self,
+        module: &str,
+        sig: &Sig,
+        clauses: &str,
+        body: &str,
+        may_panic: bool,
+    ) -> Result<()> {
         let mut params = Vec::new();
-        let mut clauses = match self.never_panics {
-            true => clauses.to_string(),
-            false => String::new(),
+        // Only what calls into a crate that may panic is without the claim that all other glue has.
+        let mut clauses = match may_panic {
+            true => panics(true).trim_start_matches('\n').to_string(),
+            false => clauses.to_string(),
         };
+        let mut before = String::new();
         for (name, ty) in &sig.params {
             let ty_text = match ty {
                 Ty::Fn(..) => format!("Option<&'static {}_{name}>", sig.name),
                 Ty::Data => format!("Option<&'static {}_{name}>", sig.name),
                 _ => self.parameter(ty)?,
             };
-            params.push(format!("{}: {ty_text}", raw(name)));
-            // C has room there, and nothing in it that would be lost.
-            if matches!(ty, Ty::Out(it) if **it != Ty::Status) {
-                clauses = format!("    requires {{ {}.old ≡ None }}\n{clauses}", raw(name));
+            let parameter = raw(name);
+            if matches!(ty, Ty::Out(_)) && sig.has_status() {
+                params.push(format!("{parameter}: Option<{ty_text}>"));
+                clauses = format!(
+                    "    requires {{ (it : _) → {parameter} ≡ Some it → it.old ≡ None }}\n{clauses}"
+                );
+                let _ = writeln!(
+                    before,
+                    "    let Some({parameter}) = {parameter} else {{ return call::NULL_OUT }};"
+                );
+            } else {
+                params.push(format!("{parameter}: {ty_text}"));
+                if matches!(ty, Ty::Out(_)) {
+                    clauses = format!("    requires {{ {parameter}.old ≡ None }}\n{clauses}",);
+                }
             }
         }
+        let body = if sig.has_status() {
+            let evaluate = match sig.value() {
+                Ty::Void => format!("    let () = {{\n{body}    }};\n"),
+                _ => {
+                    let output = raw(&sig.params.last().expect("checked output").0);
+                    format!("    let result = {{\n{body}    }};\n    {output}.put(result);\n")
+                }
+            };
+            format!("{before}{evaluate}    0\n")
+        } else {
+            body.to_string()
+        };
         if !clauses.contains("requires") {
             clauses = format!("    requires {{ ⊤ }}\n{clauses}");
         }
-        for ty in sig.params.iter().map(|it| &it.1).chain([&sig.ret]) {
+        for ty in sig.params.iter().map(|it| &it.1).chain([sig.value()]) {
             if let Ty::Ref(i) = ty
                 && self.abi.api.objects[*i].form != Form::String
             {
@@ -462,8 +519,11 @@ impl Writer<'_> {
         }
         let ret = match &sig.ret {
             Ty::Void => String::new(),
-            it => format!(" -> {}", self.result(it, sig.has_status())?),
+            it => format!(" -> {}", self.result(it)?),
         };
+        if !clauses.contains("panics_only_if") {
+            clauses += "    panics_only_if { ⊥ }\n";
+        }
         let name = &sig.name;
         self.line(
             module,
@@ -584,18 +644,11 @@ pub unsafe fn address(env: *const u8, buffer: *const u8) -> *mut u8
     /// What every library has.
     fn library(&mut self, contract: u64) {
         let lib = self.abi.prefix.clone();
-        let hold_panics = match self.never_panics {
-            true => "    panics_only_if { status ≡ None }\n",
-            false => "",
-        };
         let text = format!(
-            r#"use ffi_runtime::call::Hold;
-use ffi_runtime::node::Node;
-use history::Seen;
-use std::mem::{{align_of, size_of}};
+            r#"use std::mem::{{align_of, size_of}};
 use std::process::abort;
 
-/// C's `{lib}_hold_room` is as large and as aligned as what this writes there.
+/// C's typed hold token is exactly as large and aligned as the runtime token.
 const _: () = if size_of::<Hold>() != {HOLD_WORDS} * 8 || align_of::<Hold>() != 8 {{ abort() }};
 
 pub unsafe fn {lib}_contract() -> u64
@@ -604,37 +657,32 @@ pub unsafe fn {lib}_contract() -> u64
     0x{contract:016x}
 }}
 
+pub unsafe fn {lib}_abi_{contract:016x}()
+    requires {{ ⊤ }}
+{{}}
+
 pub unsafe fn {lib}_status_message(status: i32) -> *const u8
     requires {{ ⊤ }}
 {{
     call::message(status).as_ptr()
 }}
 
-pub unsafe fn {lib}_status_holder() -> *const u8
+pub unsafe fn {lib}_hold_release(held: &mut Hold) -> i32
     requires {{ ⊤ }}
 {{
-    call::holder()
+    held.release()
 }}
 
-/// C has the node and the epoch of a borrow that this library lent, or of its own bytes, which have no node.
-pub unsafe fn {lib}_hold(
-    node: Option<&'static Node>,
-    epoch: u64,
-    seen: Seen,
-    is_mut: bool,
-    status: Option<&mut i32>,
-    out: &mut MaybeUninit<Hold>,
-)
-    requires {{ (it : _) → node ≡ Some it → IsLend it.now epoch seen }}
-{hold_panics}{{
-    call::hold(node, epoch, seen, is_mut, status, out)
-}}
-
-/// The rest says again what was held, which the room knows.
-pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: &mut Hold)
+pub unsafe fn {lib}_hold_ptr(held: &Hold) -> *const u8
     requires {{ ⊤ }}
 {{
-    call::release(held);
+    held.ptr()
+}}
+
+pub unsafe fn {lib}_hold_len(held: &Hold) -> usize
+    requires {{ ⊤ }}
+{{
+    held.len()
 }}
 "#
         );
@@ -642,13 +690,15 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
         for it in [
             "contract",
             "status_message",
-            "status_holder",
-            "hold",
-            "release",
+            "hold_release",
+            "hold_ptr",
+            "hold_len",
         ] {
             let name = format!("{lib}_{it}");
             self.exports.insert(format!("library::{name}"), name);
         }
+        let witness = format!("{lib}_abi_{contract:016x}");
+        self.exports.insert(format!("library::{witness}"), witness);
     }
 
     // ---- Objects
@@ -663,6 +713,13 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
     fn object(&mut self, i: usize) -> Result<()> {
         let (name, held) = (self.abi.object(i), self.held(i)?);
         let object = &self.abi.api.objects[i];
+        // A !Sync value still has one exclusive gate. A second, shared gate keeps that
+        // handle alive while a copied Near token is being used, including across free.
+        let held = if object.sync {
+            held
+        } else {
+            format!("Handle<{held}>")
+        };
         let borrow = join(&name, "ref");
         if object.lifetimes > 0 {
             self.has_kept = true;
@@ -695,7 +752,7 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
         }
         let module = self.module(Some(&Type::Object(i)));
         for (own, sig) in self.abi.own(i) {
-            let clauses = "    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }\n";
+            let clauses = "    panics_only_if { c_self ≡ None }\n";
             let body = match own {
                 Own::Free => {
                     let end = self.freed(i);
@@ -719,16 +776,12 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                         }
                         _ => ("lend_whole(&c_self.handle, |it| it.as_slice())", "lent"),
                     };
-                    let none = match object.form {
-                        Form::String => "Text::none()",
-                        _ => "Borrow::none()",
-                    };
                     if !object.sync {
                         return Err(format!("{name} is a list of what isn't `Sync`"));
                     }
                     format!(
                         "    let Some(c_self) = c_self else {{ missing() }};\n    let lent = match call::{lend} {{\n        \
-                         Err(why) => {{\n            refused(c_status, why);\n            return {borrow} {{ lent: {none} }};\n        }}\n        \
+                         Err(why) => {{\n            return call::code(why);\n        }}\n        \
                          Ok(it) => it,\n    }};\n    {borrow} {{ {wrap} }}\n"
                     )
                 }
@@ -736,7 +789,7 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                     let place = join(&name, "mut");
                     format!(
                         "    let Some(c_self) = c_self else {{ missing() }};\n    let own = match call::take(&c_self.handle) {{\n        \
-                         Err(why) => {{\n            refused(c_status, why);\n            return {place} {{ lent: Loan::none() }};\n        }}\n        \
+                         Err(why) => {{\n            return call::code(why);\n        }}\n        \
                          Ok(it) => it,\n    }};\n    {place} {{ lent: call::lend_mut(own.own(), |it| it.as_mut_slice()) }}\n"
                     )
                 }
@@ -754,19 +807,50 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                         .insert(format!("{module}::{}", sig.name), sig.name.clone());
                     continue;
                 }
-                // C makes these itself.
-                Own::AsRef | Own::View | Own::ViewMut => continue,
+                Own::AsRef => format!(
+                    "    let Some(c_self) = c_self else {{ missing() }};\n    let lent = match call::lend_whole_value(&c_self.handle) {{\n        Err(why) => return call::code(why),\n        Ok(it) => it,\n    }};\n    {borrow} {{ lent }}\n"
+                ),
+                Own::View | Own::ViewMut => continue,
             };
-            self.export(&module, &sig, clauses, &body)?;
+            self.export(&module, &sig, clauses, &body, false)?;
         }
         Ok(())
+    }
+
+    /// What fills C's `hold` with each kind of borrow of an object's that C can read in place.
+    fn holds(&mut self, i: usize) {
+        let object = &self.abi.api.objects[i];
+        // The items of other lists lie as only Rattle knows, so holding them gives C nothing.
+        let mut all = match &object.form {
+            Form::String => vec![("ref", "text")],
+            it if it.block().is_some() => vec![("ref", "borrow")],
+            _ => return,
+        };
+        if object.form.is_bytes() {
+            all.push(("mut", "loan"));
+        }
+        let name = self.abi.object(i);
+        let module = self.module(Some(&Type::Object(i)));
+        for (suffix, method) in all {
+            let borrow = join(&name, suffix);
+            let symbol = format!("{borrow}_hold");
+            self.line(
+                &module,
+                format!(
+                    "pub unsafe fn {symbol}(c_self: {borrow}, c_held: Option<&mut Hold>) -> i32\n    requires {{ ⊤ }}\n{{\n    let Some(c_held) = c_held else {{ return call::NULL_OUT }};\n    c_held.{method}(c_self.lent)\n}}\n"
+                ),
+            );
+            self.exports.insert(format!("{module}::{symbol}"), symbol);
+        }
     }
 
     /// What gives up the `handle` of an object.
     fn freed(&self, i: usize) -> &'static str {
         match self.abi.api.objects[i].sync {
             true => "ffi_free::free(handle);",
-            false => "ffi_free::free_alone(handle);",
+            false => {
+                "ffi_free::free_with(handle, |inner| panics_only_if { ⊥ } { ffi_free::free_alone(inner) });"
+            }
         }
     }
 }

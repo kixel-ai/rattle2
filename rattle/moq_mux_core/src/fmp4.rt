@@ -441,7 +441,7 @@ fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError>
 }
 
 /// What a sample has if its fragment doesn't say, from the track's `trex` box.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Defaults {
     size: u32,
     duration: u32,
@@ -458,7 +458,7 @@ impl Defaults {
 }
 
 /// What reading a track's fragments takes from its init segment.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Track {
     timescale: Timescale,
     /// Each sample of an audio track is a sync sample, so none counts as a keyframe.

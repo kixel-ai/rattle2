@@ -4,14 +4,14 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>snek · Rattle in production</title>
-	<meta name="description" content="Rattle proves what your code does, but only compiles it for x86-64 Linux. snek takes the same proven code to every other platform and language.">
+	<meta name="description" content="Prove your code. Run it anywhere. Fast AF. snek takes code proven in Rattle, Anthropic’s language, to every platform and language.">
 	<meta name="theme-color" content="#5b2ee5">
 	<link rel="canonical" href="https://snek.kixel.me/">
 	<link rel="describedby" href="/llms.txt">
 	<link rel="icon" href="snek.svg">
 	<link rel="apple-touch-icon" href="touch.png">
 	<meta property="og:title" content="snek · Rattle in production">
-	<meta property="og:description" content="Rattle proves what your code does. snek takes it to every platform and language.">
+	<meta property="og:description" content="Prove your code. Run it anywhere. Fast AF.">
 	<meta property="og:url" content="https://snek.kixel.me/">
 	<meta property="og:image" content="https://snek.kixel.me/og.png">
 	<meta property="og:image:alt" content="A lime green snake spells snek in cursive on violet, above the words Rattle in production.">
@@ -30,7 +30,7 @@
 			<svg class="word" viewBox="9 0 628 266" role="img" aria-label="snek, spelled by a snake" style="--path:path('M24 218C30 242 52 254 78 254C104 254 122 243 122 225C122 206 104 201 86 197C66 192 50 187 50 172C50 157 67 150 88 150C126 150 152 160 158 198C160 212 161 226 162 240C164 259 178 259 181 240C187 194 198 150 224 150C250 150 248 186 248 218C248 240 256 254 273 254C302 254 352 214 352 178C352 160 342 150 327 150C304 150 291 174 291 202C291 232 306 254 333 254C382 254 442 128 442 58C442 30 434 14 421 14C401 14 397 48 397 82C397 142 397 192 397 240C397 260 405 260 407 242C414 194 432 150 462 150C481 150 490 160 490 173C490 189 464 195 437 195C417 195 417 214 437 215C468 217 464 254 504 254C538 254 552 234 560 212C567 192 580 182 602 182')" fill="none" stroke="currentColor"><path transform="translate(24 218)rotate(-104)" stroke-width="7" stroke-linecap="round" d="M6.7 -6v12M16.9 -4.2v8.5M27.1 -2v4"/><path class="body" pathLength="1" stroke-width="22" d="M24 218C30 242 52 254 78 254C104 254 122 243 122 225C122 206 104 201 86 197C66 192 50 187 50 172C50 157 67 150 88 150C126 150 152 160 158 198C160 212 161 226 162 240C164 259 178 259 181 240C187 194 198 150 224 150C250 150 248 186 248 218C248 240 256 254 273 254C302 254 352 214 352 178C352 160 342 150 327 150C304 150 291 174 291 202C291 232 306 254 333 254C382 254 442 128 442 58C442 30 434 14 421 14C401 14 397 48 397 82C397 142 397 192 397 240C397 260 405 260 407 242C414 194 432 150 462 150C481 150 490 160 490 173C490 189 464 195 437 195C417 195 417 214 437 215C468 217 464 254 504 254C538 254 552 234 560 212C567 192 580 182 602 182"/><g class="head" transform="translate(602 182)"><path class="tongue" d="M8 0h15l10-6.6m-10 6.6l10 6.6" stroke="var(--tongue)" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><circle r="11" stroke="none" fill="currentColor"/><circle cx="-1" cy="-2" r="4.2" stroke="none" fill="var(--eye)"/></g></svg>
 			<h1>Rattle in production.</h1>
 			<div>
-				<p><a href="https://github.com/anthropics/rattle">Rattle</a> proves what your code does, but only compiles it for <span class="whole">x86-64</span> Linux. snek takes the same proven code everywhere else.</p>
+				<p>Prove your code.<br>Run it anywhere.<br>Fast AF.</p>
 				<div class="actions">
 					<button class="primary" type="button" data-prompt="Read https://snek.kixel.me/llms.txt, then pick the small, pure, security-critical function in this repository that would gain the most from a proof. Write it in Rattle with a contract, prove it with `snek prove`, and call it from our code through `snek ffi`, or `snek rs` from Rust and `snek js` in a browser. Say exactly what is proven, what is only tested, and what you left out.">Copy agent prompt</button>
 					<a href="https://github.com/kixel-ai/snek/blob/main/README.md#quickstart">Quickstart</a>
@@ -46,14 +46,14 @@
 		<div class="wrap split">
 			<div>
 				<h2>What’s Rattle?</h2>
-				<p class="lead">A language from Anthropic. It looks like Rust, except a function can promise what it does, and the compiler makes you prove it.</p>
-				<p>It’s a research preview, and Anthropic asks you not to use it in production. <strong>So we did it anyway.</strong></p>
-				<a class="more" href="https://github.com/anthropics/rattle">Read about Rattle</a>
+				<p class="lead">A language from <a href="https://github.com/anthropics/rattle">Anthropic</a>. It’s a research preview, and they ask you not to use it in production. <strong>So we did it anyway.</strong></p>
+				<p>Rattle looks like Rust, except a function can <strong>promise</strong> what it does, and the compiler <strong>makes you prove it</strong>.</p>
+				<p>Undefined behavior becomes impossible. So do panics, once you promise there are none. And a runtime check that you’ve proven away is just gone.</p>
 			</div>
-			<pre tabindex="0" aria-label="A function in Rattle, with its contract"><code><i>#[total]</i>
+			<pre tabindex="0" aria-label="A function in Rattle, with its contract"><code>#[total]
 pub fn sum(bytes: &amp;[u8]) -&gt; u64
-    <b>requires</b> { specs.total bytes.now &lt; 2 ^ 64 }
-    <b>ensures</b> { result ≡ specs.total bytes.now }
+    requires { specs.total bytes.now &lt; 2 ^ 64 }
+    ensures { result ≡ specs.total bytes.now }
 {
     let mut total = 0;
     let mut i = 0;
@@ -70,12 +70,12 @@ pub fn sum(bytes: &amp;[u8]) -&gt; u64
 				<p>A test tries a few inputs. A proof covers all of them.</p>
 			</li>
 			<li>
-				<h3>No undefined behavior</h3>
-				<p>Whatever the input, and however the threads interleave. No panics or hangs either, if the contract says so.</p>
+				<h3>Every thread</h3>
+				<p>However they interleave. Promise that a function always finishes, and it can’t deadlock either.</p>
 			</li>
 			<li>
 				<h3>Fast because it’s proven</h3>
-				<p>An index that’s proven in bounds needs no check. Anthropic’s <a href="https://github.com/anthropics/rattle/blob/main/rattle/examples/zlib/README.md">verified zlib</a> decompresses about 1.5x as fast as libdeflate in its early benchmark.</p>
+				<p>Anthropic’s own <a href="https://github.com/anthropics/rattle/blob/main/rattle/examples/zlib/README.md">verified zlib</a> decompresses about 1.5x as fast as libdeflate, the fastest unverified one in its early benchmark.</p>
 			</li>
 			<li>
 				<h3>Made for agents</h3>
@@ -88,8 +88,8 @@ pub fn sum(bytes: &amp;[u8]) -&gt; u64
 		<div class="wrap split">
 			<div>
 				<h2>LLVM, for now.</h2>
-				<p>Rattle’s own backend is verified and targets <span class="whole">x86-64</span> Linux. If that’s where you run, use it: it’s usually faster too.</p>
-				<p>Everywhere else, snek hands the proven MIR to LLVM. That’s just to tide us over until Anthropic officially supports the rest.</p>
+				<p>Anthropic wrote their own <span class="whole">x86-64</span> backend and proved it correct, because of course they did. It’s the right long-term bet: it already <a href="https://github.com/kixel-ai/snek/blob/main/docs/mir2llvm.md#what-it-builds">beats LLVM</a> on most of what we’ve timed.</p>
+				<p>But we need every other platform now, and without a hard fork. So snek translates the proven MIR to LLVM instead. That runs about as fast as going through Rust, and tides us over until Anthropic officially supports the rest.</p>
 				<p class="wink"><svg class="mark" viewBox="0 0 166 130" role="img" aria-label="The snek winks." fill="none" stroke="currentColor"><path class="tongue" d="M138 12h14l10-6.6m-10 6.6l10 6.6" stroke="var(--tongue)" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 76C20 102 40 118 68 118C96 118 116 107 116 88C116 68 96 63 76 59C54 55 40 49 40 34C40 19 57 12 80 12C98 12 114 12 130 12" stroke-width="23"/><path transform="translate(16 76)rotate(-98.7)" stroke-width="7" stroke-linecap="round" d="M6.7 -6v12M16.9 -4.2v8.5M27.1 -2v4"/><circle cx="130" cy="12" r="11.5" stroke="none" fill="currentColor"/><path d="M123 12q5.5-6 11 0" stroke="var(--eye)" stroke-width="3.4" stroke-linecap="round"/></svg><span>No pressure.</span></p>
 			</div>
 			<div>
@@ -113,12 +113,13 @@ pub fn sum(bytes: &amp;[u8]) -&gt; u64
 	<section class="languages" id="languages">
 		<div class="wrap split">
 			<div>
-				<h2>Call it from anything.</h2>
-				<p><code>snek ffi</code> writes the bindings. The layer in between is Rattle too, proven to call each function only as its contract allows.</p>
-				<p>Nothing is copied behind your back. A borrow stays a borrow, and goes from one call into the next.</p>
-				<p><code>snek ffi pack</code> turns it into wheels, XCFrameworks, AARs, npm packages and Go modules.</p>
+				<h2>Compile Rattle to other languages.</h2>
+				<p>Look, I know you can vibe-code bindings for every language these days. But it’s a waste of tokens, and nobody proves that they’re right.</p>
+				<p><code>snek ffi</code> writes them for you. The layer in between is Rattle too, proven to call your code only as its contract allows. <code>snek ffi pack</code> makes the wheels, XCFrameworks, AARs, npm packages and Go modules.</p>
+				<p>The API is built for speed and correctness. Bytes are borrowed, and only copied by a call that says so. It’s less ergonomic for humans, but LLMs don’t care.</p>
 				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/snek-ffi.md">How the bindings work</a>
 			</div>
+			<div>
 			<fieldset class="tabs">
 				<legend>The same frame cache, in</legend>
 				<div class="tablist">
@@ -133,9 +134,9 @@ pub fn sum(bytes: &amp;[u8]) -&gt; u64
 				<pre class="python" tabindex="0"><code>cache = slab.Cache.new(65536, 64, 1 &lt;&lt; 20)
 group = cache.begin(cache.open())
 
-cache.push(group, slab.Bytes.view(<b>b"frame"</b>))
+cache.push(group, slab.Bytes.view(b"frame"))
 
-<i># a borrow, not a copy</i>
+# a borrow, not a copy
 chunk = cache.chunk(group, 0)</code></pre>
 				<pre class="go" tabindex="0"><code>cache := slab.NewCache(65536, 64, 1&lt;&lt;20)
 defer cache.Free()
@@ -144,8 +145,9 @@ group, err := cache.Begin(track.Value)
 
 cache.Push(group.Value, slab.Bytes_View(frame))
 
-<i>// a borrow, not a copy</i>
-chunk, err := cache.AsRef().Chunk(group.Value, 0)</code></pre>
+// a borrow, not a copy
+lent, err := cache.AsRef()
+chunk, err := lent.Chunk(group.Value, 0)</code></pre>
 				<pre class="swift" tabindex="0"><code>let cache = Cache.new(65536, 64, 1 &lt;&lt; 20)
 let group = try cache.begin(cache.open()!)!
 
@@ -153,16 +155,16 @@ _ = try frame.withUnsafeBufferPointer {
     try cache.push(group, BytesRef($0.span))
 }
 
-<i>// a borrow, not a copy</i>
+// a borrow, not a copy
 let chunk = try cache.asRef().chunk(group, 0)!</code></pre>
 				<pre class="kotlin" tabindex="0"><code>B.Cache_new(65536, 64, 1L shl 20).use { cache -&gt;
     val track = B.Cache_open(cache)!!
     val group = B.Cache_begin(cache, track)!!
 
-    <i>// copyOf copies, and says so. view doesn't</i>
+    // copyOf copies, and says so. view doesn't
     B.Cache_push(cache, group, BytesRef.copyOf(frame))
 
-    <i>// a borrow, not a copy</i>
+    // a borrow, not a copy
     val chunk = B.Cache_chunk(cache.asRef(), group, 0)!!
 }</code></pre>
 				<pre class="node" tabindex="0"><code>const { slab: { Cache }, types } = api;
@@ -172,9 +174,9 @@ const { Option_slab_cache_TrackId: Track,
 const cache = Cache.new(65536, 64, 1n &lt;&lt; 20n);
 const track = Track.split(Cache.open(cache)).fields._0;
 const group = Group.split(Cache.begin(cache, track)).fields._0;
-Cache.push(cache, api.duplicate(group), api.view(frame));
+Cache.push(cache, api.duplicate(group), api.borrowBytes(frame));
 
-<i>// a borrow, not a copy</i>
+// a borrow, not a copy
 const chunk = Cache.chunk(cache, group, 0);</code></pre>
 				<pre class="c" tabindex="0"><code>slab_Cache *cache = slab_Cache_new(65536, 64, 1 &lt;&lt; 20);
 slab_TrackId track = slab_Cache_open(cache, &amp;status).value;
@@ -182,17 +184,22 @@ slab_GroupId group = slab_Cache_begin(cache, track, &amp;status).value;
 
 slab_Cache_push(cache, group, slab_Bytes_view(frame, len), &amp;status);
 
-<i>// a borrow, not a copy</i>
-slab_Bytes_ref chunk =
-    slab_Cache_chunk(slab_Cache_as_ref(cache), group, 0, &amp;status);</code></pre>
+// a borrow, not a copy
+slab_Cache_ref lent = slab_Cache_as_ref(cache, &amp;status);
+slab_Bytes_ref chunk = slab_Cache_chunk(lent, group, 0, &amp;status);</code></pre>
 				<pre class="cpp" tabindex="0"><code>auto cache = slab::Cache::new_(65536, 64, 1 &lt;&lt; 20);
 auto group = cache.begin(cache.open().value).value;
 
 cache.push(group, slab::Bytes::view(frame));
 
-<i>// a borrow, not a copy</i>
+// a borrow, not a copy
 auto chunk = cache.as_ref().chunk(group, 0).value();</code></pre>
 			</fieldset>
+			<div class="gil">
+				<h3>Python doesn’t even let go of the GIL.</h3>
+				<p>Not for a small function that’s proven to return, once snek has checked that it never takes a lock. That makes it <a href="https://github.com/kixel-ai/snek/blob/main/docs/snek-ffi.md#leaf-calls">1.2 to 1.5x as fast</a> to call.</p>
+			</div>
+			</div>
 		</div>
 	</section>
 
@@ -202,17 +209,25 @@ auto chunk = cache.as_ref().chunk(group, 0).value();</code></pre>
 				<h2>In the browser.</h2>
 				<p><code>snek js</code> links your crates into one WebAssembly module, with TypeScript declarations. Fill its memory straight from a stream and lend it to a call.</p>
 				<pre tabindex="0"><code>const region = api.reserve(packet.byteLength);
-region.bytes.set(packet);
+region.write(packet);
 Cache.push(cache, api.duplicate(group), region);
-api.release(region);</code></pre>
+api.release(region);
+
+// a borrow, not a copy
+const chunk = Cache.chunk(cache, group, 0);</code></pre>
 				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/mir2llvm.md#for-the-web">About the web package</a>
 			</div>
 			<div id="rust">
 				<h2>In a Rust crate.</h2>
-				<p><code>snek rs</code> turns the MIR into Rust that any crate can call safely. Checks that Rattle proved away are gone on 64-bit, and stay on 32-bit, which the proof doesn’t cover.</p>
-				<pre tabindex="0"><code>let group = cache.begin(track)?;
-cache.push(group, <b>b"frame"</b>);
-let chunk = cache.chunk(group, 0)?;</code></pre>
+				<p>Rust skips LLVM’s IR. Instead, <code>snek rs</code> writes gnarly <code>unsafe</code> Rust from the MIR that Rattle proved safe, and wraps it in safe functions for any crate to call.</p>
+				<pre tabindex="0" aria-label="A part of the Rust that snek writes for sum"><code>// the inside of sum(), from above
+_10 = _0.f0;
+_12 = rt::Int::sub(_12, _8);
+_12 = rt::Int::sub(_12, 1usize);
+_16 = _10.wrapping_add(_8);
+_9 = _16.read();
+_7 = _9 as u64;
+_2 = rt::Int::add(_2, _7);</code></pre>
 				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/mir2rs.md">About the Rust</a>
 			</div>
 		</div>
@@ -230,7 +245,7 @@ let chunk = cache.chunk(group, 0)?;</code></pre>
 				</li>
 				<li>
 					<h3>ARM64 hosts</h3>
-					<p>The compiler builds for ARM64 Linux through LLVM, so you can write and prove Rattle there too.</p>
+					<p>The compiler builds for ARM64 Linux and Apple Silicon Macs through LLVM, so you can write and prove Rattle there too.</p>
 					<p class="status"><a href="https://github.com/kixel-ai/rattle/pull/4">Tested in #4</a>, and <a href="https://github.com/kixel-ai/snek/blob/main/docs/proving.md#the-arm64-bundle">snek ships its own build</a></p>
 				</li>
 				<li>
@@ -263,7 +278,7 @@ let chunk = cache.chunk(group, 0)?;</code></pre>
 			<div>
 				<h2>Prove it once.</h2>
 				<p>Every proof step is cached by the hash of what went in, and shared by all your checkouts.</p>
-				<p>Teammates and CI fetch the proven MIR by its hash, so a Mac or Windows machine can build without a prover.</p>
+				<p>Teammates and CI fetch the proven MIR by its hash, so an Intel Mac or Windows machine can build without a prover.</p>
 				<a class="more" href="https://github.com/kixel-ai/snek/blob/main/docs/proving.md">Proving a crate</a>
 			</div>
 			<dl>
@@ -301,7 +316,7 @@ let chunk = cache.chunk(group, 0)?;</code></pre>
 			</div>
 			<dl>
 				<div><dt>Proven</dt><dd>The MIR does what its contracts say, for every input. Where code calls out, such as to a cipher or to Python, the proof assumes that the other side keeps to a written contract.</dd></div>
-				<div><dt>Validated</dt><dd>The LLVM IR means the same as the MIR. SMT solvers check it for ten crates, on x86-64 Linux and wasm32.</dd></div>
+				<div><dt>Validated</dt><dd>The LLVM IR means the same as the MIR. SMT solvers check it before LLVM optimizes, for sixteen crates, on x86-64 Linux and wasm32.</dd></div>
 				<div><dt>Tested</dt><dd>Everything after that: LLVM, the runtime, the Rust and each binding, against recorded answers from Rattle’s own interpreter.</dd></div>
 				<div><dt>Refused</dt><dd>Whatever snek can’t translate, by name.<samp>error: `boundary::asked`: Go has no binding for a callback yet</samp></dd></div>
 			</dl>

@@ -12,6 +12,7 @@ pub fn go(
     plan: &Plan,
     jobs: usize,
     folders: &BTreeMap<String, String>,
+    notes: bool,
 ) -> Result<BTreeMap<StepId, Outputs>> {
     let mut session = Session::weighted(
         plan,
@@ -20,7 +21,26 @@ pub fn go(
         jobs,
         drive::weight,
     );
+    if notes {
+        for (id, step) in plan.steps() {
+            if step.command.iter().any(|word| word == "--notes") {
+                session.rerun(id);
+            }
+        }
+    }
     let printed = host.drive_here(&mut session, folders)?;
+    if notes {
+        for (id, step) in plan.steps() {
+            if step.command.iter().any(|word| word == "--notes")
+                && let Some(text) = printed
+                    .texts
+                    .get(&id)
+                    .filter(|text| !text.trim().is_empty())
+            {
+                eprintln!("{}:\n{}", step.name(), text.trim_end());
+            }
+        }
+    }
     let mut made = BTreeMap::new();
     for (id, step) in plan.steps() {
         match session.state(id) {

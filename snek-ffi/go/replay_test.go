@@ -62,36 +62,22 @@ func float64_of(bits uint64) float64 { return math.Float64frombits(bits) }
 func bits_of_float32(it float32) uint32 { return math.Float32bits(it) }
 func bits_of_float64(it float64) uint64 { return math.Float64bits(it) }
 
-// is_bytes says whether a borrow leads to these bytes, where they are and as a copy.
+// is_bytes says whether a borrow leads to these bytes.
 func is_bytes(got any, wanted string) bool {
-	seen, copied := "", wanted
-	var errs [2]error
 	switch it := got.(type) {
-	case interface {
-		Read(func([]byte)) error
-		Copy() ([]byte, error)
-	}:
-		errs[0] = it.Read(func(it []byte) { seen = "seen" + string(it) })
-		var own []byte
-		own, errs[1] = it.Copy()
-		copied = string(own)
-	case interface {
-		Read(func(string)) error
-		Copy() (string, error)
-	}:
-		// What it lends ends with the call.
-		errs[0] = it.Read(func(it string) { seen = "seen" + it })
-		copied, errs[1] = it.Copy()
-	case interface{ Write(func([]byte)) error }:
-		errs[0] = it.Write(func(it []byte) { seen = "seen" + string(it) })
+	case interface{ Copy() ([]byte, error) }:
+		own, err := it.Copy()
+		return err == nil && string(own) == wanted
+	case interface{ Copy() (string, error) }:
+		own, err := it.Copy()
+		return err == nil && own == wanted
 	}
-	return errs == [2]error{} && seen == "seen"+wanted && copied == wanted
+	return false
 }
 
-// number is one of a list, where it lies.
-func number[T any](got interface{ Read(func([]T)) error }, n int) (out T) {
-	check(got.Read(func(all []T) { out = all[n] }) == nil, "a list can be read")
-	return out
+// number is one of a list.
+func number[T any](got interface{ At(int) (T, error) }, n int) T {
+	return must(got.At(n))
 }
 
 // The cases of a function, each a line with its name, the input and what the interpreter answered.

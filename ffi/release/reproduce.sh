@@ -7,6 +7,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+# The main development shell supplies LLVM and Binaryen. Add the JDK and Kotlin once for both checkouts.
+if [ -z "${KOTLIN_STDLIB:-}" ]; then
+	exec nix develop .#kotlin --command ffi/release/reproduce.sh "$@"
+fi
 mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/reproduce.XXXXXX")
 trap 'rm -rf "$out"' EXIT

@@ -7,7 +7,7 @@
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [in detail](#quic-base) |
 <!-- /proven -->
 
-[`rattle/kuic_base`](.) and [`rattle/kuic_varint`](../kuic_varint) are the bottom layer of `kuic`, moq's QUIC stack, at [`2e5af74`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/kuic): its two sets of ranges, and below them its varints and the primitives of its wire. Crates that only read or write numbers use `kuic_varint` alone, so an edit to a set proves none of them again. `kuic_base` is the program that Rust calls, with both. The higher layers live in [`kuic_wire`](../kuic_wire/README.md#quic-wire) through [`kuic_endpoint`](../kuic_endpoint/README.md#an-endpoint-for-rust) (see [KUIC_PORTING.md](../KUIC_PORTING.md) for the porting record).
+[`rattle/kuic_base`](.) and [`rattle/kuic_varint`](../kuic_varint) are the bottom layer of `kuic`, moq's QUIC stack, at [`2e5af74`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/kuic): its two sets of ranges, and below them its varints and the primitives of its wire. Crates that only read or write numbers use `kuic_varint` alone, so an edit to a set proves none of them again. `kuic_base` is the program that Rust calls, with both. The higher layers live in [`kuic_wire`](../kuic_wire/README.md#quic-wire) through [`kuic_endpoint`](../kuic_endpoint/README.md#an-endpoint-for-rust).
 
 | | |
 |---|---|

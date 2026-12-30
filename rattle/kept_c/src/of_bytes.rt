@@ -1,16 +1,30 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
+
+pub unsafe fn kept_Bytes_ref_hold(c_self: kept_Bytes_ref, c_held: Option<&mut Hold>) -> i32
+    requires { ⊤ }
+{
+    let Some(c_held) = c_held else { return call::NULL_OUT };
+    c_held.borrow(c_self.lent)
+}
+
+pub unsafe fn kept_Bytes_mut_hold(c_self: kept_Bytes_mut, c_held: Option<&mut Hold>) -> i32
+    requires { ⊤ }
+{
+    let Some(c_held) = c_held else { return call::NULL_OUT };
+    c_held.loan(c_self.lent)
+}
 
 pub unsafe fn kept_Bytes_free(c_self: Option<kept_Bytes>)
     requires { ⊤ }
@@ -20,69 +34,83 @@ pub unsafe fn kept_Bytes_free(c_self: Option<kept_Bytes>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn kept_Bytes_as_ref(c_self: Option<&kept_Bytes>, c_status: Option<&mut i32>) -> kept_Bytes_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn kept_Bytes_as_ref(c_self: Option<&kept_Bytes>, c_out: Option<&mut Slot<kept_Bytes_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
         Err(why) => {
-            refused(c_status, why);
-            return kept_Bytes_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     kept_Bytes_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Bytes_as_mut(c_self: Option<&kept_Bytes>, c_status: Option<&mut i32>) -> kept_Bytes_mut
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn kept_Bytes_as_mut(c_self: Option<&kept_Bytes>, c_out: Option<&mut Slot<kept_Bytes_mut>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let own = match call::take(&c_self.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return kept_Bytes_mut { lent: Loan::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     kept_Bytes_mut { lent: call::lend_mut(own.own(), |it| it.as_mut_slice()) }
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn kept_Bytes_zeroed(c_len: usize) -> Option<kept_Bytes>
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = call::zeroed(c_len, 0);
     Some(kept_Bytes { handle: call::handle(given) })
 }
 
-pub unsafe fn kept_Bytes_clone(c_self: kept_Bytes_ref, c_status: Option<&mut i32>) -> Option<kept_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+pub unsafe fn kept_Bytes_clone(c_self: kept_Bytes_ref, c_out: Option<&mut Slot<Option<kept_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = own.get().to_vec();
     own.end();
     Some(kept_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Bytes_eq(c_self: kept_Bytes_ref, c_other: kept_Bytes_ref, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
+pub unsafe fn kept_Bytes_eq(c_self: kept_Bytes_ref, c_other: kept_Bytes_ref, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -90,8 +118,7 @@ pub unsafe fn kept_Bytes_eq(c_self: kept_Bytes_ref, c_other: kept_Bytes_ref, c_s
     let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -99,22 +126,29 @@ pub unsafe fn kept_Bytes_eq(c_self: kept_Bytes_ref, c_other: kept_Bytes_ref, c_s
     own.end();
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn kept_Bytes_hash(c_self: kept_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+pub unsafe fn kept_Bytes_hash(c_self: kept_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = std::hash::hash_one(&own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

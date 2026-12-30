@@ -28,19 +28,19 @@ fn manifest_without(left_out: &str) -> Manifest {
     let entries = [
         (
             "plain",
-            "[rs]\nexports = []\n[rs.wrappers]\nwrapper = [\"host\"]",
+            "[rs]\nexports = ['p::f']\n[rs.wrappers]\nwrapper = [\"host\"]",
         ),
         (
             "spike",
-            "[rs]\ntargets = [\"host\", \"asan\"]\nexports = []",
+            "[rs]\ntargets = [\"host\", \"asan\"]\nexports = ['p::f']",
         ),
         (
             "kernel",
-            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = []\navx2 = true",
+            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = ['p::f']\navx2 = true",
         ),
         (
             "shared",
-            "[rs]\ntargets = [\"host\", \"tsan\"]\nexports = []",
+            "[rs]\ntargets = [\"host\", \"tsan\"]\nexports = ['p::f']",
         ),
     ];
     let entries = entries.into_iter().filter(|it| it.0 != left_out);
@@ -114,6 +114,21 @@ fn a_crate_is_tested_where_its_file_says_and_one_without_a_file_everywhere() {
     assert_eq!(crates("no-avx2"), ["kernel"]);
     assert_eq!(crates("no-fma"), ["kernel"]);
     assert_eq!(crates("miri"), everything);
+}
+
+#[test]
+fn cargo_targets_keep_parallel_directories_and_share_simd_fallbacks() {
+    let targets = all(&host("x86_64", "linux"));
+    for name in ["no-avx2", "no-fma"] {
+        assert!(targets.iter().any(|target| target.name == name));
+    }
+    for target in targets {
+        if target.name == "no-avx2" || target.name == "no-fma" {
+            assert_eq!(target.cargo_dir_name(), "no-avx2-fma");
+        } else {
+            assert_eq!(target.cargo_dir_name(), target.name);
+        }
+    }
 }
 
 #[test]

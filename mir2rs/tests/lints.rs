@@ -1,4 +1,4 @@
-//! That a crate which denies warnings, supports Rust 1.91 and declares no `cfg` can have what `mir2rs` writes.
+//! That a crate which denies warnings, supports Rust 1.91 and declares the runtime `cfg`s can have what `mir2rs` writes.
 
 use std::path::Path;
 use std::process::Command;
@@ -15,6 +15,14 @@ fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str) {
     mir2rs::write(&folder, &source, mir2rs::Goal::Speed, None).expect("a translation");
     let manifest = format!("[package]\nname = \"consumer\"\nedition = \"2024\"\n{rust}");
     std::fs::write(package.path().join("Cargo.toml"), manifest).expect("a file");
+    std::fs::write(
+        package.path().join("build.rs"),
+        r#"fn main() {
+            println!("cargo::rustc-check-cfg=cfg(mir2rs_scalar)");
+            println!("cargo::rustc-check-cfg=cfg(mir2rs_test_sets)");
+        }"#,
+    )
+    .expect("a build script");
     let output = Command::new("cargo")
         .args(["clippy", "--offline"])
         .args(arguments)

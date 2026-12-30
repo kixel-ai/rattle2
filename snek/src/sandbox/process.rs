@@ -248,7 +248,7 @@ pub fn test_output(cmd: &mut Command) -> Result<Output> {
     capture(cmd, Some(std::time::Duration::from_secs(60)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(super) fn test_output_with_limit(
     cmd: &mut Command,
     limit: std::time::Duration,

@@ -129,6 +129,92 @@ pub fn __modti3(of: i128, by: i128) -> i128
     if of < 0 { rest.wrapping_neg().cast_signed() } else { rest.cast_signed() }
 }
 
+// A checked u64 product can itself call __multi3 on wasm32. Each wrapping
+// multiply here has two zero-extended 32-bit operands, so loses no bits.
+#[inline(always)]
+fn limb(a: u32, b: u32) -> u128
+    ensures { result ≡ a * b }
+{
+    (a as u64).wrapping_mul(b as u64) as u128
+}
+
+#[inline(always)]
+fn halves(x: u64) -> (u32, u32)
+    ensures { x ≡ result.0 + result.1 * 2 ^ 32 }
+{
+    ((x & 0xffffffff) as u32, (x >> 32) as u32)
+}
+
+#[inline(always)]
+fn product(x: u64, y: u64) -> u128
+    ensures { result ≡ x * y }
+{
+    let (a, b) = halves(x);
+    let (c, d) = halves(y);
+    let middle = limb(a, d) + limb(b, c);
+    limb(a, c) + (middle << 32) + (limb(b, d) << 64)
+}
+
+pub fn __multi3(a: u128, b: u128) -> u128
+    ensures { result ≡ a * b % 2 ^ 128 }
+{
+    let x = split(a);
+    let y = split(b);
+    let cross = product(x.hi, y.lo).wrapping_add(product(x.lo, y.hi));
+    product(x.lo, y.lo).wrapping_add(cross << 64)
+}
+
+// A product of two high halves contributes at least 2^128 when nonzero.
+// Otherwise the low half product leaves exactly this much room for the cross term.
+fn too_large(a: u128, b: u128, limit: u128) -> bool
+    ensures { result ≡ ltb limit (a * b) }
+{
+    let x = split(a);
+    let y = split(b);
+    if x.hi != 0 && y.hi != 0 { return true; }
+    let low = product(x.lo, y.lo);
+    if low > limit { return true; }
+    let room = (limit - low) >> 64;
+    if x.hi == 0 { product(x.lo, y.hi) > room } else { product(x.hi, y.lo) > room }
+}
+
+// The ABI supplies storage for the flag. Write it on every path.
+pub fn __muloti4(a: i128, b: i128, overflow: &mut i32) -> u128
+    ensures bits { result ≡ specs.bits a * specs.bits b % 2 ^ 128 }
+    ensures flag { overflow.new ≡ specs.overflow a b }
+{
+    let limit = if (a < 0) != (b < 0) { 1u128 << 127 } else { (1u128 << 127) - 1 };
+    *overflow = if too_large(magnitude(a), magnitude(b), limit) { 1 } else { 0 };
+    __multi3(a.cast_unsigned(), b.cast_unsigned())
+}
+
+pub fn __ashlti3(a: u128, by: u32) -> u128
+    ensures { by < 128 → result ≡ a * 2 ^ by % 2 ^ 128 }
+{
+    let x = split(a);
+    if by == 0 { return a; }
+    if by >= 64 { return join(Limbs { hi: x.lo.wrapping_shl(by - 64), lo: 0 }); }
+    let hi = (x.hi << by).wrapping_add(x.lo >> (64 - by));
+    join(Limbs { hi, lo: x.lo << by })
+}
+
+pub fn __lshrti3(a: u128, by: u32) -> u128
+    ensures { by < 128 → result ≡ a / 2 ^ by }
+{
+    let x = split(a);
+    if by == 0 { return a; }
+    if by >= 64 { return (x.hi.wrapping_shr(by - 64)) as u128; }
+    let lo = (x.lo >> by).wrapping_add(x.hi << (64 - by));
+    join(Limbs { hi: x.hi >> by, lo })
+}
+
+// Complementing the bits turns sign extension into zero extension.
+pub fn __ashrti3(a: u128, by: u32) -> u128
+    ensures { by < 128 → result ≡ specs.arithmetic_right a by }
+{
+    if a >= 1u128 << 127 { !__lshrti3(!a, by) } else { __lshrti3(a, by) }
+}
+
 fn start(value: u128) -> (u64, u32)
     requires { value < 2 ^ 128 }
     ensures { (result.0 < 2 ^ 64) × (result.1 ≤ 64) }
@@ -234,7 +320,15 @@ pub fn interpreter_cases(bytes: &[u8]) -> u64 {
     let by = if seed == 127 { (1u128 << 75) | 97 } else { 97u128 };
     let signed = of.cast_signed();
     let divisor = if seed == 255 { -97i128 } else { by.cast_signed() };
-    let hash = mix(0, __udivti3(of, by));
+    let shift = (seed as u32) % 128;
+    let mut flag = 0;
+    let hash = mix(0, __multi3(of, by));
+    let hash = mix(hash, __muloti4(signed, divisor, &mut flag));
+    let hash = mix(hash, flag.cast_unsigned() as u128);
+    let hash = mix(hash, __ashlti3(of, shift));
+    let hash = mix(hash, __lshrti3(of, shift));
+    let hash = mix(hash, __ashrti3(of, shift));
+    let hash = mix(hash, __udivti3(of, by));
     let hash = mix(hash, __umodti3(of, by));
     let hash = mix(hash, __divti3(signed, divisor).cast_unsigned());
     let hash = mix(hash, __modti3(signed, divisor).cast_unsigned());

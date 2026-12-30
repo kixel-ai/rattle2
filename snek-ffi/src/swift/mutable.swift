@@ -1,16 +1,15 @@
-public struct NAMEMut {
+public struct NAMEMut: ~Copyable {
     fileprivate let raw: CTYPE_mut
     fileprivate let owner: Handle
-    public var count: Int { raw.len }
+    public var count: Int { CTYPE_mut_len(raw) }
 
     public func withMutableSpan<R>(_ body: (inout MutableSpan<UInt8>) throws -> R) throws -> R {
         defer { withExtendedLifetime(owner) {} }
-        var status: Int32 = 0
-        var held = PREFIX_hold_room()
-        PREFIX_hold(raw.node, raw.epoch, true, &status, &held)
-        try check(status)
-        defer { PREFIX_release(raw.node, raw.epoch, true, &held) }
-        let buffer = UnsafeMutableBufferPointer(start: raw.ptr, count: raw.len)
+        var held = PREFIX_hold()
+        try check(CTYPE_mut_hold(raw, &held))
+        defer { _ = PREFIX_hold_release(&held) }
+        let ptr = UnsafeMutableRawPointer(mutating: PREFIX_hold_ptr(&held))?.assumingMemoryBound(to: UInt8.self)
+        let buffer = UnsafeMutableBufferPointer(start: ptr, count: PREFIX_hold_len(&held))
         var span = buffer.mutableSpan
         return try body(&span)
     }

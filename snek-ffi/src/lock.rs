@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The number of the rules that make a C ABI of an [`Api`]. Count it up when the same `Api` gets another ABI.
-pub const RULES: u32 = 3;
+pub const RULES: u32 = 4;
 
 /// The name of the file, next to the crate's `snek.toml`.
 pub const FILE: &str = "api.json";
@@ -23,6 +23,13 @@ pub struct Lock {
     library: String,
     rules: u32,
     api: Api,
+}
+
+/// The lock differences used by release gating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changes {
+    pub breaks: Vec<String>,
+    pub additions: Vec<String>,
 }
 
 impl Lock {
@@ -41,13 +48,20 @@ impl Lock {
     /// The file's text, with a line for each item, so that a review can read a change.
     pub fn text(&self) -> Result<String, String> {
         let api = &self.api;
-        let lists = [
+        let mut lists = vec![
+            (
+                "may_panic",
+                lines(&api.may_panic.iter().collect::<Vec<_>>())?,
+            ),
             ("crates", lines(&api.crates)?),
             ("records", lines(&api.records)?),
             ("enums", lines(&api.enums)?),
             ("objects", lines(&api.objects)?),
             ("functions", lines(&api.functions)?),
         ];
+        if !api.async_functions.is_empty() {
+            lists.push(("async_functions", lines(&api.async_functions)?));
+        }
         let lists: Vec<String> = (lists.iter())
             .map(|(name, items)| format!("\"{name}\":[{items}]"))
             .collect();
@@ -61,14 +75,24 @@ impl Lock {
 
     /// Each thing that a caller of this library loses if it becomes `now`.
     pub fn breaks(&self, now: &Lock) -> Result<Vec<String>, String> {
+        Ok(self.changes(now)?.breaks)
+    }
+
+    /// Compare the old lock with the current one, reporting both incompatible changes and
+    /// compatible declarations added by the current library.
+    pub fn changes(&self, now: &Lock) -> Result<Changes, String> {
         if self.rules != now.rules {
-            let (old, new) = (self.rules, now.rules);
-            return Ok(vec![format!(
-                "the C ABI of everything: its rules were {old} and are {new}"
-            )]);
+            return Ok(Changes {
+                breaks: vec![format!(
+                    "the C ABI of everything: its rules were {} and are {}",
+                    self.rules, now.rules
+                )],
+                additions: Vec::new(),
+            });
         }
         let (old, new) = (self.declared()?, now.declared()?);
-        let mut breaks: Vec<String> = (old.iter())
+        let breaks: Vec<String> = old
+            .iter()
             .filter_map(|(name, declared)| match new.get(name) {
                 None => Some(format!("`{name}` is gone")),
                 Some(it) if it != declared => {
@@ -77,11 +101,21 @@ impl Lock {
                 Some(_) => None,
             })
             .collect();
-        // What C's declarations don't show: the types that are the same there, and what a result borrows.
+        let additions: Vec<String> = new
+            .keys()
+            .filter(|name| !old.contains_key(*name))
+            .map(|name| format!("`{name}` was added"))
+            .collect();
         let (old, new) = (shapes(&self.api)?, shapes(&now.api)?);
+        let mut breaks = breaks;
         for (name, was) in &old {
             if let Some(is) = new.get(name).filter(|it| *it != was) {
                 breaks.push(format!("`{name}` had the types\n{was}\nand has\n{is}"));
+            }
+        }
+        for path in now.api.may_panic.difference(&self.api.may_panic) {
+            if self.api.all().any(|(_, f)| f.path == *path) {
+                breaks.push(format!("`{}` may now panic", path.join("::")));
             }
         }
         // And whether two calls can use a handle at once.
@@ -91,7 +125,7 @@ impl Lock {
                 breaks.push(format!("`{}` isn't `Sync` anymore", old.path.join("::")));
             }
         }
-        Ok(breaks)
+        Ok(Changes { breaks, additions })
     }
 
     /// Each declaration of C, by the name that it declares.
@@ -114,6 +148,22 @@ fn shapes(api: &Api) -> Result<BTreeMap<String, Value>, String> {
         let params: Vec<&Type> = it.params.iter().map(|it| &it.ty).collect();
         let shape = json(&(it.receiver, params, &it.ok, &it.err, it.holds, &it.loans))?;
         add(&it.path, shape);
+    }
+    for it in &api.async_functions {
+        let function = &it.function;
+        let params: Vec<&Type> = function.params.iter().map(|param| &param.ty).collect();
+        let shape = json(&(
+            function.receiver,
+            params,
+            &function.ok,
+            &function.err,
+            function.holds,
+            &function.loans,
+            &it.callback,
+        ))?;
+        let mut path = function.path.clone();
+        path.push("async".into());
+        add(&path, shape);
     }
     let types = |fields: &[Field]| fields.iter().map(|it| json(&it.ty)).collect();
     for it in &api.records {
@@ -162,6 +212,11 @@ fn lines<T: Serialize>(items: &[T]) -> Result<String, String> {
 
 /// The name that a C declaration declares: a function's is before its parameters, and a type's comes last.
 fn declares(declaration: &str) -> &str {
+    if declaration.starts_with("typedef void (*")
+        && let Some((name, _)) = declaration[15..].split_once(')')
+    {
+        return name;
+    }
     // An enum's constants follow its typedef in the same declaration group.
     let declaration = declaration
         .split_once(";\nenum {")

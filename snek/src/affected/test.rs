@@ -113,8 +113,7 @@ fn what_snek_ffi_writes_comes_after_what_it_is_written_from() {
     let (_folder, repo) = checkout();
     let own = repo.root.join("rattle/top_c");
     fs::create_dir_all(&own).unwrap();
-    let manifest =
-        "generated = { from = \"lib\", lang = \"c\" }\ndeps = [\"alone\"]\n[c.exports]\n";
+    let manifest = "generated = { from = \"lib\", lang = \"c\" }\ndeps = [\"alone\"]\n[c.exports]\n'top_c::f' = 'f'\n";
     fs::write(own.join("snek.toml"), manifest).unwrap();
     // `plain` has no MIR of its own, and `top` is no dependency.
     fs::create_dir_all(repo.root.join("lib")).unwrap();
@@ -124,4 +123,33 @@ fn what_snek_ffi_writes_comes_after_what_it_is_written_from() {
     assert_eq!(affected(&repo, &["alone"]), ["alone", "top_c"]);
     assert_eq!(affected(&repo, &["middle"]), ["middle"]);
     assert_eq!(affected(&repo, &["top_c"]), ["top_c"]);
+}
+
+#[test]
+fn a_new_bundle_leaves_the_mir_and_a_new_commit_does_not() {
+    let (_folder, repo) = checkout();
+    let file = repo.root.join("snek.toml");
+    let root = fs::read_to_string(&file).unwrap();
+    let is_stale = |folder: &str| {
+        let manifest = repo.manifest().unwrap();
+        super::is_stale(&repo, &manifest, &mut repo.sources().unwrap(), folder).unwrap()
+    };
+    let hash = "a".repeat(64);
+    let host = format!("{{ compiler = \"{hash}\", stdlib = \"{hash}\" }}");
+    for host in
+        ["x86_64-linux", "aarch64-linux", "aarch64-darwin"].map(|it| format!("{{ {it} = {host} }}"))
+    {
+        fs::write(
+            &file,
+            root.replace("hosts = {}", &format!("hosts = {host}")),
+        )
+        .unwrap();
+        for folder in ["top", "inner/deep", "alone"] {
+            assert!(!is_stale(folder), "{folder}: {host}");
+        }
+    }
+    fs::write(&file, root.replace(&"0".repeat(40), &"1".repeat(40))).unwrap();
+    for folder in ["top", "inner/deep", "alone"] {
+        assert!(is_stale(folder), "{folder}");
+    }
 }

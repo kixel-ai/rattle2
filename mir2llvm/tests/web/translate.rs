@@ -1,9 +1,10 @@
 //! What a module for wasm32 has in its text, and what is refused for it by name. `tests/web.rs` runs the modules.
 
 use super::kit;
-use mir2llvm::web::{self, Source, check_text};
+use mir2llvm::web::{self, Source};
 use mir2llvm::{Binding, Facts, Options, Request, Target, hosted};
 use rattle_ir::parse::parse;
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 fn options() -> Options {
@@ -123,7 +124,9 @@ fn a_wide_helper_stays_only_where_it_is_called() {
         .lines()
         .filter(|it| it.starts_with("define ") && !it.starts_with("define internal fastcc "))
         .collect();
-    assert_eq!(shown.len(), 10, "{shown:?}");
+    assert_eq!(shown.len(), 15, "{shown:?}");
+    assert!(text.contains("\"no-builtins\""));
+    assert!(text.contains("define hidden i128 @__muloti4(i128 %a0, i128 %a1, ptr %a2)"));
     for it in shown {
         assert!(it.starts_with("define hidden "), "{it}");
         assert!(it.contains(") #0 "), "{it}");
@@ -315,38 +318,21 @@ fn what_needs_64_bits_is_refused() {
     assert!(error.contains("`usize::BITS`"), "{error}");
 }
 
-/// MIR has just the number, so only the crate's text still says where it is from.
+/// No source files are needed to refuse a folded width-dependent constant.
 #[test]
-fn the_text_of_a_crate_shows_the_width() {
-    let refused = |text: &str, message: &str| {
-        let error = check_text("a/src/lib.rt", text).expect_err(text);
-        assert!(error.contains(message), "{text}: {error}");
-        let program = parse("fn t::f(_0: u32) -> u32 { return _0 }").expect("MIR");
-        let interface = "public_fn t::f {\nparameter x \"u32\"\nresult \"u32\"\n}\n";
-        let mut package = rattle_fixtures::package("t", interface, "").expect("a package");
-        package.program = program;
-        let texts = [("a/src/lib.rt".to_string(), text.to_string())];
-        let same = Source::new(package, vec!["t::f".into()], &texts).expect_err(text);
-        assert_eq!(same, error);
-    };
-    refused(
-        "fn f() {}\nlet a = usize::BITS;",
-        "`usize::BITS`, which Rattle's `core` has as 64 for an `usize` and an `isize` on each target, in a/src/lib.rt:2",
-    );
-    refused("isize :: BITS", "`isize::BITS`");
-    refused("<usize>::BITS", "`<usize>::BITS`");
-    refused("NonZero::<usize>::BITS", "`<usize>::BITS`");
-    // Nobody knows what these are of.
-    refused("$T::BITS", "`T::BITS`");
-    refused("Word\n    ::BITS", "`Word::BITS`");
-    refused("pub asm fn add(a: u64) -> u64 {}", "an `asm fn`");
-    for text in [
-        "u64::BITS - 1",
-        "// usize::BITS is 64",
-        "const BITS: u32 = 8; BITS",
-        "Ipv6Addr::BITS",
+fn recorded_layout_requirements_block_wasm32() {
+    for what in [
+        "usize::BITS",
+        "isize::BITS",
+        "size_of::<usize>()",
+        "align_of::<isize>()",
+        "usize::to_le_bytes",
+        "asm fn",
     ] {
-        check_text("a", text).expect(text);
+        let mut package = rattle_fixtures::package("t", "", "").expect("a package");
+        package.interface.needs_64bit.push(what.to_owned());
+        let error = Source::new(package, vec![], vec![], Default::default()).expect_err(what);
+        assert!(error.contains("wasm32") && error.contains(what), "{error}");
     }
 }
 
@@ -396,7 +382,12 @@ fn what_is_for_64_bits_alone_is_refused() {
 
     let program = parse(mir).expect("MIR");
     let exports = &["t::f".to_string()];
-    let binding = Binding::default();
+    let binding = kit::checked(
+        &Binding::default(),
+        &program,
+        &rattle_ir::interface::Interface::default(),
+    );
+    let binding = binding.expect("a binding");
     let request = Request {
         exports,
         binding: Some(&binding),
@@ -424,7 +415,8 @@ fn what_javascript_could_break_is_refused() {
     let refused = |signature: &str, mir: &str, message: &str| {
         let interface = format!("public_fn t::f {{\n{signature}\n}}\n");
         let package = rattle_fixtures::package("t", &interface, mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()], &[]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())
+            .expect("a source");
         let error = web::translate(&source, &options()).expect_err(message);
         assert!(error.contains(message), "{error}");
     };
@@ -447,6 +439,57 @@ fn what_javascript_could_break_is_refused() {
     }
 }
 
+/// Without an alias JavaScript has the path in MIR, and two items can't get one name.
+#[test]
+fn aliases_name_the_exports() {
+    let names = |aliases: &[(&str, &str)]| {
+        let interface =
+            ["t::f", "d::m::f"].map(|it| format!("public_fn {it} {{\nresult \"u32\"\n}}\n"));
+        let mir = "fn t::f() -> u32 { return 0:u32 } fn d::m::f() -> u32 { return 1:u32 }";
+        let package = rattle_fixtures::package("t", &interface.concat(), mir).expect("a package");
+        let aliases = aliases.iter().map(|&(a, b)| (a.to_owned(), b.to_owned()));
+        let aliases = aliases.collect::<BTreeMap<_, _>>().try_into()?;
+        let exports = ["t::f", "d::m::f"].map(str::to_owned).into();
+        let web = web::translate(&Source::new(package, exports, vec![], aliases)?, &options())?;
+        let functions = web.description.functions.into_iter();
+        Ok::<Vec<_>, String>(functions.map(|it| it.export).collect())
+    };
+    assert_eq!(names(&[]).expect("no alias"), ["t::f", "d::m::f"]);
+    assert_eq!(
+        names(&[("d::m", "t::m")]).expect("an alias"),
+        ["t::f", "t::m::f"]
+    );
+    let error = names(&[("d::m", "t")]).expect_err("one name for two");
+    assert!(error.contains("both t::f and d::m::f `t::f`"), "{error}");
+}
+
+/// The interface says nothing of `t::Secret`, so nobody else can have one. A handle whose private field reaches it still can cross.
+#[test]
+fn a_type_that_no_interface_has() {
+    let named = |ty: &str| {
+        let interface = format!(
+            "public_type t::Handle {{\nderive \"Drop\"\nfield \"state\" \"t::State\" private\n}}
+public_type t::State {{\nenum\nderive \"Copy\"\nvariant \"A\" tuple\nfield \"0\" \"t::Secret\" public\n}}
+public_type t::Open {{\nderive \"Copy\"\nfield \"secret\" \"Option<t::Secret>\" public\n}}
+public_fn t::f {{\nparameter x \"&{ty}\" \"t::{ty}\"\nresult \"()\"\n}}\n"
+        );
+        let mir = "fn t::f(_0: non_null) -> unit { return 0:unit }
+             type t::Secret { variant(u32) }
+             type t::State { term t0 = t::Secret variant(t0) }
+             type t::Handle { term t0 = t::State variant(t0) }
+             type t::Open { term t0 = t::Secret term t1 = core::option::Option<t0> variant(t1) }
+             type core::option::Option<t0> { variant() variant(t0) }";
+        let package = rattle_fixtures::package("t", &interface, mir)?;
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())?;
+        web::translate(&source, &options()).map(|_| ())
+    };
+    named("Handle").expect("an opaque handle");
+    for ty in ["State", "Open"] {
+        let error = named(ty).expect_err(ty);
+        assert!(error.contains("Secret"), "{ty}: {error}");
+    }
+}
+
 #[test]
 fn usize_slices_are_lent_in_wasm32_memory() {
     for (path, written) in [("RefSlice", "&[usize]"), ("MutSlice", "&mut [isize]")] {
@@ -459,7 +502,8 @@ fn usize_slices_are_lent_in_wasm32_memory() {
         let interface =
             format!("public_fn t::f {{\nparameter x \"{written}\"\nresult \"()\"\n}}\n");
         let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()], &[]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())
+            .expect("a source");
         web::translate(&source, &options()).expect("a wasm32 lent word slice");
     }
 }
@@ -492,7 +536,8 @@ fn each_refusal_names_its_function() {
         ),
     ] {
         let exports = vec![format!("boundary::{export}")];
-        let source = Source::new(own.package.clone(), exports, &[]).expect("a source");
+        let source = Source::new(own.package.clone(), exports, vec![], Default::default())
+            .expect("a source");
         let error = web::translate(&source, &options()).expect_err(export);
         assert!(error.contains(message), "{export}: {error}");
     }

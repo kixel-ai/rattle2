@@ -5,7 +5,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list --unsorted
 
-# Run every gate test in quest.toml, each skipped when a pass for the same files is cached. On x86-64 and ARM64 Linux, this proves what changed.
+# Run every gate test in quest.toml, each skipped when a pass for the same files is cached. On x86-64 Linux, ARM64 Linux or ARM64 macOS, this proves what changed.
 [group('core')]
 [env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:

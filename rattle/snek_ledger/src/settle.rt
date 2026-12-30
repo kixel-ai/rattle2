@@ -25,7 +25,7 @@ pub enum Claim {
     /// It compiles.
     Unproved,
     /// The interpreter's answers are there.
-    Answered,
+    Answered(Place),
 }
 
 /// A claim about a crate, and the steps that it rests on.
@@ -95,13 +95,16 @@ pub fn settle(it: &Ledger, aim: &Aim) -> Standing
             Some(list) => Standing::Conditional(list),
             None => wrong,
         },
-        Claim::Tested(place) => match written(&it.states, place.step, &place.path) {
+        Claim::Tested(place) => match output(it, &aim.needs, place) {
             Some(report) => Standing::Tested(report),
             None => wrong,
         },
         Claim::Trial => Standing::Trial,
         Claim::Unproved => Standing::Unproved,
-        Claim::Answered => Standing::Answered,
+        Claim::Answered(place) => match output(it, &aim.needs, place) {
+            Some(_) => Standing::Answered,
+            None => wrong,
+        },
     }
 }
 

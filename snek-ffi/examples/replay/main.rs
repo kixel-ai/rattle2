@@ -97,10 +97,14 @@ fn leave_out(
 /// The calls of each crate of a library, but for those of what it doesn't export.
 fn of_library(folder: &Path, api: &Api) -> Result<Vec<Recorded>, Error> {
     let mut all = Vec::new();
-    for module in rattle_lower::library::Library::read(folder)?.modules {
+    let library = rattle_lower::library::Library::read(folder)?;
+    for (at, module) in library.modules().iter().enumerate() {
         let counted = NOT_IN_FFI.iter().find(|it| it.0 == module.of);
         let count = counted.ok_or_else(|| format!("no count for {}", module.of))?;
-        let mut one = recorded(&Path::new("rattle").join(&module.of), module.name)?;
+        let mut one = recorded(
+            &Path::new("rattle").join(&module.of),
+            library.modules().name(at).map(str::to_owned),
+        )?;
         leave_out(&mut one, count.1, |all, name| {
             !api.all().any(|(_, it)| all.is(it, name))
         })?;

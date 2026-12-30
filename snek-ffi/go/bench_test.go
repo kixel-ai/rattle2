@@ -40,15 +40,18 @@ func BenchmarkCalls(b *testing.B) {
 	track := must(cache.Open()).Value
 	id := must(cache.Begin(track)).Value
 	must(cache.Push(id, slab.Bytes_View(payload)))
-	chunk := func() slab.BytesRef { return must(cache.AsRef().Chunk(id, 0)).Value }
+	chunk := func() slab.BytesRef { return must(must(cache.AsRef()).Chunk(id, 0)).Value }
 
 	measure(b, "scalar", func() { sink += int(moqwire.LedgerFlow(0, 0)) })
-	measure(b, "method", func() { sink += int(must(cache.AsRef().Used())) })
+	measure(b, "method", func() { sink += int(must(must(cache.AsRef()).Used())) })
 	measure(b, "copy", func() { look(must(chunk().Copy())) })
-	measure(b, "read", func() { check(chunk().Read(look) == nil, "it is lent") })
+	room := make([]byte, 1200)
+	into := func(it interface{ CopyInto([]byte) (int, error) }) { look(room[:must(it.CopyInto(room))]) }
+	measure(b, "into", func() { into(chunk()) })
 	lent := chunk()
-	measure(b, "again", func() { check(lent.Read(look) == nil, "it is lent still") })
-	measure(b, "plain", func() { sink += int(must(cache.AsRef().Frame(id, 0)).Value.First()) })
+	measure(b, "again", func() { into(lent) })
+	measure(b, "at", func() { sink += int(must(lent.At(0))) })
+	measure(b, "plain", func() { sink += int(must(must(cache.AsRef()).Frame(id, 0)).Value.First()) })
 	measure(b, "handle", func() { slab.Bytes_Zeroed(1).Free() })
 	measure(b, "garbage", func() { slab.Bytes_Zeroed(1) })
 
@@ -57,7 +60,7 @@ func BenchmarkCalls(b *testing.B) {
 		return must(moqwire.Write(version, message)).Value
 	}
 	seen := func(bytes *moqwire.Bytes) {
-		check(must(bytes.AsRef()).Read(look) == nil, "it is there")
+		into(must(bytes.AsRef()))
 		bytes.Free()
 	}
 	group := func() *moqwire.Message {
@@ -75,14 +78,14 @@ func BenchmarkCalls(b *testing.B) {
 	}{
 		{"group", moqwire.Kind_Group, group, func(it moqwire.MessageRef) { sink += int(must(it.GetGroup()).Value.Key) }},
 		{"datagram", moqwire.Kind_Datagram, datagram, func(it moqwire.MessageRef) {
-			check(must(must(it.GetDatagram()).Value.GetPayload()).Read(look) == nil, "it is there")
+			into(must(must(it.GetDatagram()).Value.GetPayload()))
 		}},
 	} {
 		written := must(must(write(it.make()).AsRef()).Copy())
 		read := func() *moqwire.Read { return must(moqwire.Read_(version, it.kind, moqwire.Bytes_View(written))).Value }
 		measure(b, "read_"+it.name, func() {
 			one := read()
-			it.see(must(one.AsRef().GetMessage()))
+			it.see(must(must(one.AsRef()).GetMessage()))
 			one.Free()
 		})
 		measure(b, "write_"+it.name, func() { seen(write(it.make())) })

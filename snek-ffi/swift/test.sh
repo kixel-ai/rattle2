@@ -6,15 +6,27 @@ out=$1
 snek=$2
 writer=$3
 
-for name in slab moq_wire kept; do
+build() {
+	local name=$1
 	"$snek" ffi "$name" --lang swift --out "$out/$name-swift"
+	if [ "$name" != kept ]; then
+		"$writer" --swift "rattle/$name" >"$out/$name-swift/replay.swift"
+	fi
+	# ThreadSanitizer instruments the Swift client and binding. LLVM can only
+	# instrument the C library with AddressSanitizer, which cannot coexist with it.
+	if [ "$name" != moq_wire ]; then
+		nix/with-llvm.sh "$snek" c "${name}_c" --level 1 --out "$out/plain-$name"
+	fi
+}
+
+jobs=() failed=0
+for name in slab moq_wire kept; do
+	build "$name" &
+	jobs+=($!)
 done
-for name in slab moq_wire; do "$writer" --swift "rattle/$name" >"$out/$name-swift/replay.swift"; done
-# ThreadSanitizer instruments the Swift client and binding. LLVM can only
-# instrument the C library with AddressSanitizer, which cannot coexist with it.
-for name in slab kept; do
-	nix/with-llvm.sh "$snek" c "${name}_c" --level 1 --out "$out/plain-$name"
-done
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+[ "$failed" = 0 ] || exit 1
+
 if [ "$(uname)" = Darwin ]; then
 	exec snek-ffi/swift/run.sh "$out"
 fi

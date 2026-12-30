@@ -5,7 +5,7 @@ use std::process::Command;
 
 /// The Rust of these functions of this MIR.
 fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
-    mir2rs::translate(&rattle_ir::parse::parse(mir)?, entries)
+    mir2rs::translate_for_testing(&rattle_ir::parse::parse(mir)?, entries)
 }
 
 /// Builds this MIR's functions and `main` with rustc's checks for undefined behavior, and gives what it prints.
@@ -255,6 +255,26 @@ path = "main.rs"
             path,
         );
     }
+    let zero = nonzero_fixture();
+    std::fs::copy(path.join("Cargo.toml"), zero.path().join("Cargo.toml")).unwrap();
+    for (target, is_wide) in [
+        ("x86_64-unknown-linux-gnu", true),
+        ("i686-unknown-linux-gnu", false),
+    ] {
+        for export in ["one", "two"] {
+            let mut run = Command::new("cargo");
+            run.current_dir(zero.path()).args([
+                "miri",
+                "run",
+                "--offline",
+                "--target",
+                target,
+                "--",
+                export,
+            ]);
+            gives_no_zero(&mut run, is_wide);
+        }
+    }
     let (offsets, _) = offset_fixture();
     std::fs::copy(path.join("Cargo.toml"), offsets.path().join("Cargo.toml")).unwrap();
     let mut run = Command::new("cargo");
@@ -486,8 +506,8 @@ fn only_build_removes_stale_files() {
 fn a_small_crate_always_inlines_nothing() {
     let folder = Path::new("../rattle/slab");
     let of = |goal| {
-        let mir = mir2rs::package(folder).expect("its MIR");
-        let files = mir2rs::generate(folder, mir, goal, None).expect("a translation");
+        let mir = mir2rs::load(folder).expect("its MIR");
+        let files = mir2rs::generate(mir, goal, None).expect("a translation");
         let [(_, mir)] = files
             .iter()
             .filter(|it| it.0 == "mir.rs")
@@ -777,6 +797,35 @@ fn saturating_a_scalar_in_each_lane() {
         mir,
         &["broadcast"],
         "for i in [-1i16, 0, 42, 255, 256] { assert_eq!(mir::broadcast(i), [i.clamp(0, 255) as u8; 8]); }",
+    );
+}
+
+/// rustc's LLVM aborts on Rust's own in a debug build, where the branch is always taken.
+#[test]
+fn saturating_128_bits_in_code_that_never_runs() {
+    let mir = "
+        fn sum(_0: i128, _1: i128) -> i128 { let _2: i128 _2 = add.saturating i128 _0, _1 return _2 }
+        fn difference(_0: i128, _1: i128) -> i128 { let _2: i128 _2 = sub.saturating i128 _0, _1 return _2 }
+        fn skips(_0: i128, _1: i128, _2: u16) -> i128 {
+            let _3: i128 let _4: bool
+            _3 = _0
+            block {
+                _4 = le u16 _2, _2
+                cond _4 { exit 0 }
+                _3 = sub.saturating i128 _3, _1
+                _3 = add.saturating i128 _3, _1
+            }
+            return _3
+        }";
+    run(
+        mir,
+        &["sum", "difference", "skips"],
+        "let all = [i128::MIN, i128::MIN + 1, -1, 0, 1, i128::MAX - 1, i128::MAX];
+        for a in all { for b in all {
+            assert_eq!(mir::sum(a, b), a.saturating_add(b));
+            assert_eq!(mir::difference(a, b), a.saturating_sub(b));
+            assert_eq!(mir::skips(a, b, 7), a);
+        } }",
     );
 }
 
@@ -1251,4 +1300,186 @@ fn an_entry_keeps_a_name_that_looks_numbered() {
         let (folder, program) = build(mir, &entries, main);
         succeeds(&mut Command::new(program), folder.path());
     }
+}
+
+#[test]
+fn narrow_unreachable_aborts_even_without_debug_checks() {
+    let (folder, _) = build(
+        "fn edge() -> unit { unreachable }",
+        &["edge"],
+        "mir::edge();",
+    );
+    succeeds(
+        Command::new("rustc").args([
+            "--edition=2024",
+            "--target=wasm32-wasip1",
+            "-Cdebug-assertions=no",
+            "main.rs",
+        ]),
+        folder.path(),
+    );
+    let output = Command::new("wasmtime")
+        .arg("main.wasm")
+        .current_dir(folder.path())
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && errors.contains("proved unreachable only for 64-bit"),
+        "{errors}"
+    );
+}
+
+/// The square of 2^16 is 2^32, which is zero in 32 bits.
+fn nonzero_fixture() -> tempfile::TempDir {
+    let mir = r#"
+        fn c::one(_0: usize) -> t2 {
+            term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
+            term t2 = core::num::nonzero::NonZero<t0, t1> term t3 = core::num::nonzero::InnerUsize
+            let _1: usize let _2: t3 let _3: t2
+            _1 = mul.wrapping usize _0, _0
+            _2 = construct t3.0(_1)
+            _3 = construct t2.0(_2)
+            return _3
+        }
+        fn c::two(_0: usize) -> t3 {
+            term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
+            term t2 = core::num::nonzero::NonZero<t0, t1> term t3 = generated_pair<t2, t0>
+            let _1: t2 let _2: t3
+            _1 = call c::one(_0)
+            _2 = construct t3.0(_1, _0)
+            return _2
+        }
+        type generated_pair<t0, t1> { variant(t0, t1) }
+        type core::num::nonzero::NonZero<t0, t1> { term t2 = part t1.1 variant(t2) }
+        type core::num::nonzero::InnerUsize { variant(usize) valid 1 18446744073709551615 }
+        impl "core::num::nonzero::impl-Integer-for-usize" { trait core::num::nonzero::Integer
+            term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }"#;
+    let path = "\"core::num::nonzero::NonZero\"";
+    let interface = format!(
+        "public_fn c::one {{\nparameter side \"usize\"\nresult \"NonZero<usize>\" {path}\n}}\n\
+         public_fn c::two {{\nparameter side \"usize\"\nresult \"(NonZero<usize>, usize)\" {path}\n}}\n"
+    );
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    };
+    write("snek.toml", "[rs]\nexports = [\"c::one\", \"c::two\"]\n");
+    let package = rattle_fixtures::package("c", &interface, mir).expect("a package");
+    let files = mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )
+        .expect("a test library"),
+        mir2rs::Goal::Speed,
+    );
+    for (name, text) in files.expect("a translation") {
+        match name {
+            "lib.rs" => {
+                let main = "
+fn main() {
+    assert_eq!((one(3).get(), two(3).0.get()), (9, 9));
+    println!(\"fits\");
+    match std::env::args().nth(1).as_deref() {
+        Some(\"one\") => println!(\"{}\", one(1 << 16)),
+        _ => println!(\"{}\", two(1 << 16).0),
+    }
+}
+";
+                write("main.rs", &(text + main));
+            }
+            _ => write(name, &text),
+        }
+    }
+    folder
+}
+
+/// Rust may take a `NonZero` to have no zero, so 32 bits have to stop before there is one.
+#[track_caller]
+fn gives_no_zero(run: &mut Command, is_wide: bool) {
+    let output = run.output().expect("it starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let printed = String::from_utf8_lossy(&output.stdout);
+    if is_wide {
+        assert!(output.status.success(), "{errors}");
+        assert_eq!(printed, "fits\n4294967296\n");
+        return;
+    }
+    assert!(!output.status.success(), "{printed}");
+    assert_eq!(printed, "fits\n", "{errors}");
+    assert!(
+        errors.contains("proved unreachable only for 64-bit")
+            && !errors.contains("Undefined Behavior"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_nonzero_that_wraps_to_zero_aborts_on_32_bits() {
+    let folder = nonzero_fixture();
+    let path = folder.path();
+    let rustc = |arguments: &[&str]| {
+        let mut rustc = Command::new("rustc");
+        succeeds(
+            rustc
+                .args(["--edition=2024", "-Cdebug-assertions=no", "main.rs"])
+                .args(arguments),
+            path,
+        );
+    };
+    rustc(&["-o", "main"]);
+    rustc(&["--target=wasm32-wasip1"]);
+    for export in ["one", "two"] {
+        gives_no_zero(Command::new(path.join("main")).arg(export), true);
+        let mut narrow = Command::new("wasmtime");
+        gives_no_zero(narrow.args(["main.wasm", export]).current_dir(path), false);
+    }
+}
+
+#[test]
+fn switch_keys_must_fit_the_targets_word() {
+    let mir = |ty, key| {
+        format!(
+            "fn pick(_0: {ty}) -> u8 {{ switch _0 {{ 0, {key} => {{ return 1:u8 }} otherwise => {{ return 2:u8 }} }} }}"
+        )
+    };
+    for (ty, key, value) in [
+        ("usize", 4294967296u64, "4294967296"),
+        ("isize", 2147483648, "2147483648"),
+        ("isize", (-2147483649i64) as u64, "-2147483649"),
+    ] {
+        let call = format!("assert_eq!(mir::pick({value}), 1);");
+        let (folder, program) = build(&mir(ty, key), &["pick"], &call);
+        succeeds(&mut Command::new(program), folder.path());
+        // Only the arm is out of range, even when nothing calls the function.
+        std::fs::write(
+            folder.path().join("main.rs"),
+            "mod mir; mod rt; mod simd; fn main() {}",
+        )
+        .unwrap();
+        let output = Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "--target=wasm32-wasip1",
+                "--emit=metadata",
+                "main.rs",
+            ])
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success()
+                && errors.contains("a number is too large for a 32-bit target"),
+            "{ty} {key}: {errors}"
+        );
+    }
+    let (folder, _) = build(
+        &mir("isize", i32::MIN as u64),
+        &["pick"],
+        "assert_eq!(mir::pick(-2147483648), 1); assert_eq!(mir::pick(-1), 2);",
+    );
+    check_32_bit_targets(folder.path());
 }

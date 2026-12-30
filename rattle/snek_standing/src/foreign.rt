@@ -1,6 +1,6 @@
 //! Whether a source declares functions that its crate has no proof of, by its bytes alone. Who plans a crate can't deny it then.
 
-use crate::words::has_word;
+use crate::words::{has_word, is_letter};
 
 /// Rust's keyword for such a function. It is spelled out, since this very file would seem to declare one with the word.
 pub const EXTERN: [u8; 6] = [b'e', b'x', b't', b'e', b'r', b'n'];
@@ -12,10 +12,13 @@ pub fn declares_foreign(text: &[u8]) -> bool
     ensures { result ≡ specs.declares_foreign text.now }
 {
     let mut i = 0;
+    let mut prior = false;
     'bytes: while i < text.len() {
-        if has_word(&text[i..], &EXTERN) {
+        let whole = &text[i..];
+        if !prior && has_word(whole, &EXTERN) {
             return true;
         }
+        prior = is_letter(text[i]);
         i += 1;
     }
     false

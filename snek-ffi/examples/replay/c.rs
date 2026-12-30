@@ -176,10 +176,6 @@ impl C<'_> {
     fn own(&self, object: usize, part: &str, args: &str) -> String {
         format!("{}_{part}({args})", self.0.object(object))
     }
-
-    fn is_sliced(&self, object: usize) -> bool {
-        self.0.api.objects[object].form.is_sliced()
-    }
 }
 
 impl Language for C<'_> {
@@ -217,7 +213,10 @@ impl Language for C<'_> {
         let not = if is { "!" } else { "" };
         match ty.some().is_object() {
             true => format!("{not}{got}"),
-            false => format!("{not}{got}.ptr"),
+            false => {
+                let c = self.declare(&self.0.ty(ty), "");
+                format!("{not}{}_is_some({got})", c.trim_end())
+            }
         }
     }
 
@@ -229,14 +228,15 @@ impl Language for C<'_> {
     }
 
     fn lend(&self, object: usize, handle: &str) -> String {
-        match self.is_sliced(object) {
-            true => self.own(object, "as_ref", &format!("{handle}, &status")),
-            false => self.own(object, "as_ref", handle),
-        }
+        let name = self.0.object(object);
+        format!("VALUE({name}_ref, {name}_as_ref, {handle})")
     }
 
     fn lend_mut(&self, object: usize, handle: &str) -> String {
-        self.own(object, "as_mut", &format!("{handle}, &status"))
+        {
+            let name = self.0.object(object);
+            format!("VALUE({name}_mut, {name}_as_mut, {handle})")
+        }
     }
 
     fn change_plain(&self, variable: &str) -> String {
@@ -286,16 +286,32 @@ impl Language for C<'_> {
         )
     }
 
-    fn is_bytes(&self, _: usize, got: &str, bytes: &[u8]) -> String {
-        format!("SAME({got}, {}, {})", quoted(bytes), bytes.len())
+    fn is_bytes(&self, object: usize, got: &str, bytes: &[u8]) -> String {
+        let name = self.0.object(object);
+        // A `T_ref` or a `T_mut`, which each have their own.
+        let hold = match self.0.api.objects[object].form.is_bytes() {
+            true => {
+                format!("_Generic(({got}), {name}_mut: {name}_mut_hold, default: {name}_ref_hold)")
+            }
+            false => format!("{name}_ref_hold"),
+        };
+        let (lib, all) = (&self.0.prefix, quoted(bytes));
+        format!("HELD({lib}, {hold}, {got}, {all}, {})", bytes.len())
     }
 
     fn len(&self, got: &str) -> String {
-        format!("{got}.len")
+        format!("LEN({got})")
     }
 
-    fn number(&self, got: &str, at: usize) -> String {
-        format!("{got}.ptr[{at}]")
+    fn number(&self, object: usize, got: &str, at: usize) -> String {
+        let item = self.0.api.objects[object].form.block();
+        let item = item.map_or(String::new(), |it| self.declare(&self.0.ty(it), ""));
+        format!(
+            "NUMBER({}, {}_ref_hold, {}, {got}, {at})",
+            self.0.prefix,
+            self.0.object(object),
+            item.trim_end()
+        )
     }
 
     fn call(
@@ -319,18 +335,24 @@ impl Language for C<'_> {
                 outs.push(name);
             }
         }
+        let mut made = format!("{}({})", sig.name, args.join(", "));
         if sig.has_status() {
-            args.push("&status".into());
+            if *sig.value() == Ty::Void {
+                self.check(text, &format!("{made} == SNEK_STATUS_OK"));
+                return Ok(outs);
+            }
+            made = format!(
+                "VALUE({}, {}, {})",
+                self.declare(sig.value(), "").trim(),
+                sig.name,
+                args.join(", ")
+            );
         }
-        let made = format!("{}({})", sig.name, args.join(", "));
         match answer {
-            Answer::Whole if sig.ret == Ty::Void => text.line(made + ";"),
-            Answer::Whole => outs = vec![self.local(text, &sig.ret, "got", &made)],
+            Answer::Whole if *sig.value() == Ty::Void => text.line(made + ";"),
+            Answer::Whole => outs = vec![self.local(text, sig.value(), "got", &made)],
             Answer::Some | Answer::Ok => self.check(text, &made),
             Answer::None | Answer::Err => self.check(text, &format!("!{made}")),
-        }
-        if sig.has_status() {
-            self.check(text, "status == 0");
         }
         let has_error = function.err.as_ref().is_some_and(|it| *it != Type::Unit);
         match answer {

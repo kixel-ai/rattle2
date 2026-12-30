@@ -24,6 +24,7 @@ on:
       - mir2rs-rt/**
       - rattle-ir/**
       - rattle-lower/**
+      - snek-manifest/**
       - snek/**
       - generated/**
       - Cargo.*
@@ -55,4 +56,4 @@ jobs:
       - name: Run native armv7 tests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: nix develop --command sh -eu -c 'rattle/snek.sh fetch && rattle/snek.sh test --target armv7'
+        run: nix develop --command sh -eu -c 'rattle/snek.sh fetch && rattle/snek.sh test --strict-targets --target armv7'

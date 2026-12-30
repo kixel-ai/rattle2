@@ -1,0 +1,25 @@
+from pathlib import Path
+import platform
+import shutil
+import sys
+from setuptools import Distribution, find_packages, setup
+
+# It has a library of one platform, which setuptools only expects of a package that it compiles.
+class Native(Distribution):
+    def has_ext_modules(self):
+        return True
+
+root = Path(__file__).parent
+name = '@NAME@'
+machine = platform.machine().lower()
+if sys.platform == 'darwin': target = 'mac-arm64' if machine in ('arm64', 'aarch64') else 'mac-x64'
+elif sys.platform == 'win32': target = 'windows-arm64' if machine in ('arm64', 'aarch64') else 'windows-x64'
+else: target = 'linux-arm64' if machine in ('arm64', 'aarch64') else 'linux-x64'
+abi = 'abi3t' if getattr(sys, '_is_gil_enabled', lambda: True)() is False else 'abi3'
+source = next((p for p in (root / 'lib' / abi / target).iterdir() if p.suffix in ('.so', '.dylib', '.pyd')), None)
+if source is None: raise RuntimeError(f'no native library for {abi}/{target}')
+package = root / name
+package.mkdir(exist_ok=True)
+suffix = '.pyd' if target.startswith('windows-') else '.so'
+shutil.copyfile(source, package / f'_native{suffix}')
+setup(distclass=Native, name=name, version='@VERSION@', packages=find_packages(), package_data={name: ['_native.*', 'py.typed']})

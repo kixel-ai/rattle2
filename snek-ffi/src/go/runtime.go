@@ -150,37 +150,35 @@ func (h *handle_) raw_() uintptr {
 	return h.raw
 }
 
+// words_ is a borrow as C has it: an address, how many items are there, and what says whether that still stands. The address is no
+// pointer, as the memory of a value of the library's may have become Go's meanwhile.
+type words_ [4]uint64
+
 // ref_ is a borrow of what only the library reads. Its lender is what has to stay for that to check it, or nil if that is no handle.
 type ref_ struct {
-	_             [0]func()
-	at, len, node uintptr
-	epoch         uint64
-	lender        *handle_
+	_      [0]func()
+	at     words_
+	lender *handle_
 }
 
 func (r ref_) enter_() error {
-	if r.at == 0 {
+	if r.at[0] == 0 {
 		return ErrFreed
 	}
 	return r.lender.enter_()
 }
 
-// The node of a borrow of memory that no value of the library's lent.
-const own_ = 0
-
-// span_ is a borrow of items that Go can read in place. What `own` points at stays: it is Go's memory, or the library's own. `at`
-// is no pointer, as the memory of a value of the library's may have become Go's meanwhile.
+// span_ is a borrow of items that can be copied out. What `own` points at stays: it is Go's memory, or the library's own.
 type span_[T any] struct {
-	_         [0]func()
-	own       *T
-	at        uintptr
-	len, node uintptr
-	epoch     uint64
-	lender    *handle_
+	_      [0]func()
+	own    *T
+	at     words_
+	lender *handle_
+	kind   int
 }
 
 func (r span_[T]) enter_() error {
-	if r.at == 0 && r.own == nil {
+	if r.at[0] == 0 && r.own == nil {
 		return ErrFreed
 	}
 	return r.lender.enter_()
@@ -188,11 +186,12 @@ func (r span_[T]) enter_() error {
 
 // Len is how many items it has, of text its bytes.
 func (r span_[T]) Len() int {
-	return int(r.len)
+	return int(r.at[1])
 }
 
-// in_place_ calls `use` with the items, and holds what lent them until that returned.
-func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
+// in_place_ calls `use` with the items, and holds what lent them until that returned. Go can't keep a caller from changing or keeping
+// a slice, so only this package may see it.
+func (r span_[T]) in_place_(use func([]T)) error {
 	if err := r.enter_(); err != nil {
 		return err
 	}
@@ -200,69 +199,71 @@ func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
 	at := r.own
 	if at == nil {
 		var held held_
-		place, err := hold_(r.at, r.node, r.epoch, is_mut, &held)
+		place, err := hold_(r.kind, r.at, &held)
 		if err != nil {
 			return err
 		}
-		defer release_(r.node, r.epoch, is_mut, &held)
+		defer release_(&held)
 		at = (*T)(place)
 	}
-	use(unsafe.Slice(at, r.len))
+	use(unsafe.Slice(at, r.Len()))
 	return nil
 }
 
-// shared_ is a `&[T]`.
+// shared_ is a `&[T]`, and what a `&mut [u8]` has of it.
 type shared_[T any] struct{ span_[T] }
-
-// Read calls `read` with the items where they are. It must not change them, nor keep them once it returned. Copies
-// and allocates nothing.
-func (r shared_[T]) Read(read func([]T)) error {
-	return r.in_place_(false, read)
-}
 
 // Copy makes a slice of Go's own, which allocates it and copies all items.
 func (r shared_[T]) Copy() (out []T, err error) {
-	err = r.in_place_(false, func(it []T) { out = append(make([]T, 0, len(it)), it...) })
+	err = r.in_place_(func(it []T) { out = append(make([]T, 0, len(it)), it...) })
+	return out, err
+}
+
+// CopyInto copies as many items as `dst` has room for, and says how many. Allocates nothing.
+func (r shared_[T]) CopyInto(dst []T) (n int, err error) {
+	err = r.in_place_(func(it []T) { n = copy(dst, it) })
+	return n, err
+}
+
+// At copies the item at `i`, and panics if there is none, as an index of a slice does. Each call checks the borrow again, so CopyInto
+// is better for many.
+func (r shared_[T]) At(i int) (out T, err error) {
+	err = r.in_place_(func(it []T) { out = it[i] })
 	return out, err
 }
 
 // text_ is a `&str`.
 type text_ struct{ span_[byte] }
 
-// Read calls `read` with the text where it is, which must not keep it once it returned. Copies and allocates
-// nothing.
-func (r text_) Read(read func(string)) error {
-	return r.in_place_(false, func(it []byte) { read(unsafe.String(unsafe.SliceData(it), len(it))) })
-}
-
 // Copy makes a string of Go's own, which allocates it and copies all of the text.
 func (r text_) Copy() (out string, err error) {
-	err = r.in_place_(false, func(it []byte) { out = string(it) })
+	err = r.in_place_(func(it []byte) { out = string(it) })
 	return out, err
 }
 
-// changing_ is a `&mut [u8]`.
-type changing_ struct{ span_[byte] }
+// changing_ is a `&mut [u8]`. Each call has the bytes alone.
+type changing_ struct{ shared_[byte] }
 
-// Write calls `write` with the bytes where they are, to read and change, which must not keep them once it returned. Nothing else
-// uses them meanwhile. Copies and allocates nothing.
-func (r changing_) Write(write func([]byte)) error {
-	return r.in_place_(true, write)
+// CopyFrom writes as much of `src` as fits over the first bytes, and says how much that was. Allocates nothing.
+func (r changing_) CopyFrom(src []byte) (n int, err error) {
+	err = r.in_place_(func(it []byte) { n = copy(it, src) })
+	return n, err
 }
 
 // empty_ is where nothing at all points, as a null pointer is none.
 var empty_ uint64
 
-func view_[T any](own []T) span_[T] {
+func view_[T any](own []T, kind int) span_[T] {
+	at := unsafe.SliceData(own)
 	if len(own) == 0 {
-		return span_[T]{own: (*T)(unsafe.Pointer(&empty_)), node: own_}
+		at = (*T)(unsafe.Pointer(&empty_))
 	}
-	return span_[T]{own: unsafe.SliceData(own), len: uintptr(len(own)), node: own_}
+	return span_[T]{own: at, at: words_{1: uint64(len(own))}, kind: kind}
 }
 
-func view_text_(own string) (text_, bool) {
+func view_text_(own string, kind int) (text_, bool) {
 	if !utf8.ValidString(own) {
 		return text_{}, false
 	}
-	return text_{view_(unsafe.Slice(unsafe.StringData(own), len(own)))}, true
+	return text_{view_(unsafe.Slice(unsafe.StringData(own), len(own)), kind)}, true
 }

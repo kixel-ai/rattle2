@@ -36,6 +36,11 @@ pub fn write_Bytes<'s>(env: &mut Env<'s>, js: &'s Js, from: &'s Js) -> Result<&'
     if fits { give_unit(env, ()) } else { Err(unfit(env, "the bytes", "list that fits")) }
 }
 
+/// The semantic ABI contract of this addon.
+pub fn contract<'s>(env: &mut Env<'s>) -> Result<&'s Js, Raised> {
+    raw::bigint(env, false, 9590672749185692496, 0)
+}
+
 /// Drops what a handle has now. It does nothing for one without a value.
 pub fn free<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {
     let begun = match value(env, js) {

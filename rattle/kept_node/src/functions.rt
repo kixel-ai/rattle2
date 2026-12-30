@@ -8,7 +8,7 @@ use napi_values::raw::{self, Env, Js, Raised};
 use ffi_runtime::retained;
 
 /// `label`.
-pub fn f6_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f7_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     let a0 = shared_Vec_u8(env, o0, "label() argument 'bytes'")?;
     let mut rest = None;
     let some = &mut rest;
@@ -29,7 +29,7 @@ pub fn f6_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
 }
 
 /// `sum`.
-pub fn f7_sum<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f8_sum<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     let a0 = taken_kept_cases_Reader(env, o0, "sum() argument 'reader'")?;
     let ka0 = join_kept_cases_Reader(a0.rest(), a0.items());
     let given = kept::sum(ka0);

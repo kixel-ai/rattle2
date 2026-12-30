@@ -22,6 +22,17 @@ pub fn assert_same(calls: &str, recorded: &str) {
     assert_eq!(calls.lines().count(), recorded.lines().count());
 }
 
+/// Ordinary Cargo tests exercise the default dispatch without enabling the override.
+#[macro_export]
+macro_rules! each_set {
+    ($library:ident, $test:expr) => {{
+        #[cfg(mir2rs_test_sets)]
+        $crate::each_set($library::test_avx2, $test);
+        #[cfg(not(mir2rs_test_sets))]
+        ($test)();
+    }};
+}
+
 /// Runs the test with each set of vector registers that the build has and this CPU can run, by the crate's own `allow_avx2`.
 /// Its tests share that, so only one at a time does this.
 #[track_caller]
@@ -44,13 +55,13 @@ pub fn each_set(allow_avx2: fn(bool) -> bool, test: impl Fn()) {
 fn expects_avx2() -> bool {
     #[cfg(all(
         target_arch = "x86_64",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     ))]
     return std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
     #[cfg(not(all(
         target_arch = "x86_64",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     )))]
     return false;

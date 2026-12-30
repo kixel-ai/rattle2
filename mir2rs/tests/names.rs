@@ -17,7 +17,14 @@ fn export_all(exports: &[&str], interface: &str, mir: &str, extra: &str) -> Resu
         &format!("[rs]\nexports = {exports:?}\n{extra}"),
     );
     let package = rattle_fixtures::package("c", interface, mir)?;
-    let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None)?;
+    let files = mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )?,
+        mir2rs::Goal::Speed,
+    )?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
 }
@@ -176,7 +183,14 @@ fn api_of_boundary(export: &str) -> Result<String, String> {
     let (folder, package) = boundary();
     // The other one has a use for AVX2, which the crate asks for.
     let exports = [export, "boundary::cases::vectors"].map(str::to_owned);
-    let files = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&exports))?;
+    let files = mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder,
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            Some(&exports),
+        )?,
+        mir2rs::Goal::Speed,
+    )?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
 }

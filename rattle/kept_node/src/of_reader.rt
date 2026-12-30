@@ -8,7 +8,7 @@ use napi_values::raw::{self, Env, Js, Raised};
 use ffi_runtime::retained;
 
 /// `Reader::next`.
-pub fn f3_next<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f4_next<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> {
     let own = taken_kept_cases_Reader(env, this, "Reader::next() argument 'self'")?;
     let mut given = None;
     let some = &mut given;
@@ -36,7 +36,7 @@ pub fn f3_next<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> {
 }
 
 /// `Reader::over`.
-pub fn f4_over<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f5_over<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     let a0 = shared_Vec_u8(env, o0, "Reader::over() argument 'bytes'")?;
     let mut rest = None;
     let some = &mut rest;
@@ -57,7 +57,7 @@ pub fn f4_over<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
 }
 
 /// `Reader::rest`.
-pub fn f5_rest<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f6_rest<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> {
     let own = shared_kept_cases_Reader(env, this, "Reader::rest() argument 'self'")?;
     let (own, lent) = own.lend(move |rest, it| kept::Reader::rest(&join_kept_cases_Reader(rest, it)));
     own.end();

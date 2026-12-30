@@ -3,7 +3,7 @@
 <!-- proven -->
 | Claim | How we know |
 |---|---|
-| [`native_klaw_lifecycle`](#native-klaw-lifecycle-model), the relay shard, `lockdown` and the pinned `klaw` BFS and Tarjan searches are memory-safe and free of panics | **Proven** by Rattle for their 64-bit MIR |
+| [`native_klaw_lifecycle`](#native-klaw-lifecycle-model), the relay shard, `lockdown` and the in-tree [`rattle/klaw`](../klaw) BFS and Tarjan searches are memory-safe and free of panics | **Proven** by Rattle for their 64-bit MIR |
 | Lockdown refusal ends the model without serving either peer. After success, weak fairness leads to both peers closing. Without socket fairness the timer can starve them | **Tested** by the native executable over 896 bounded states |
 <!-- /proven -->
 

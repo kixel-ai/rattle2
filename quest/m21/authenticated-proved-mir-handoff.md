@@ -53,7 +53,7 @@ Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin
 
 ## Closes
 
-- https://github.com/kixel-ai/snek/issues/658
+- [#658](https://github.com/kixel-ai/snek/issues/658)
 
 ## Related
 

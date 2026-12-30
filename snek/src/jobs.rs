@@ -14,7 +14,7 @@ pub fn configure(value: Option<NonZeroUsize>) -> Result<()> {
     Ok(())
 }
 
-fn explicit() -> Result<Option<NonZeroUsize>> {
+pub fn explicit() -> Result<Option<NonZeroUsize>> {
     if let Some(value) = CLI.get().copied().flatten() {
         return Ok(Some(value));
     }
@@ -91,13 +91,25 @@ pub fn workers(default: usize) -> Result<usize> {
     Ok(result.max(1))
 }
 
-/// Sizes the interpreter pipe consistently with the proof scheduler. Ambient caps only take
-/// effect when they were explicitly supplied, preserving the host default otherwise.
-pub fn interpreter_cores(budget: usize) -> Result<usize> {
-    if explicit()?.is_some() || ambient("QUEST_WORKERS")?.is_some() {
-        Ok(budget.max(1))
-    } else {
-        Ok(available())
+/// How many interpreters may run at once, each of which takes a core. Explicit jobs are that many, as in [`workers`], not the
+/// weight that [`proof_budget`] gives them. QUEST_WORKERS only lowers the host's cores.
+pub fn interpreter_cores() -> Result<usize> {
+    Ok(interpreter_cores_for(
+        explicit()?,
+        ambient("QUEST_WORKERS")?,
+        available(),
+    ))
+}
+
+fn interpreter_cores_for(
+    explicit: Option<NonZeroUsize>,
+    workers: Option<usize>,
+    available: usize,
+) -> usize {
+    match (explicit, workers) {
+        (Some(jobs), _) => jobs.get(),
+        (None, Some(workers)) => workers.min(available),
+        (None, None) => available,
     }
 }
 
@@ -113,6 +125,22 @@ mod test {
     #[test]
     fn default_budget_is_weighted() {
         assert_eq!(proof_budget_for(None, None, 128, 4, 20).unwrap(), 20);
+    }
+
+    #[test]
+    fn explicit_jobs_are_interpreter_cores() {
+        let jobs = NonZeroUsize::new(2);
+        assert_eq!(proof_budget_for(jobs, None, 128, 4, 20).unwrap(), 8);
+        assert_eq!(interpreter_cores_for(jobs, None, 128), 2);
+        // It outranks the ambient share, as it does for the proofs.
+        assert_eq!(interpreter_cores_for(jobs, Some(1), 128), 2);
+    }
+
+    #[test]
+    fn the_ambient_share_only_lowers_interpreter_cores() {
+        assert_eq!(interpreter_cores_for(None, Some(3), 128), 3);
+        assert_eq!(interpreter_cores_for(None, Some(256), 128), 128);
+        assert_eq!(interpreter_cores_for(None, None, 128), 128);
     }
 
     #[test]

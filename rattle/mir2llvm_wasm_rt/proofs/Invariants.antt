@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget, drop, length, ◌-◌, ◌≡◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.mir2llvm_wasm_rt.crate.given use compare-given
+from Rattle.mir2llvm_wasm_rt.specs use lex
+
+abbrev pub compare {𝓁} : compare-given {𝓁, _}
+compare = record {
+  words = λ now. (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now)
+    × (lex (drop now.i now.a.now) (drop now.i now.b.now) ≡ lex now.a.now now.b.now);
+  words-measure = λ now. length now.a - now.i;
+  scan = λ now. (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now)
+    × (lex (drop now.i now.a.now) (drop now.i now.b.now) ≡ lex now.a.now now.b.now);
+  scan-measure = λ now. length now.a - now.i;
+}

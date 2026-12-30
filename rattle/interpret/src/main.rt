@@ -1,5 +1,5 @@
-//! Runs a function in Rattle's interpreter, from the MIR that `mirtext slice` writes: `interpret FILE FUNCTION SEED <CASES`, or
-//! `interpret FILE FUNCTION` for one that takes nothing and prints.
+//! Runs a function from `mirtext slice`. A positional seed selects case replay as in interpret.sh.
+//! Named options replay cases when a seed is given, and work for functions that take no arguments and print otherwise.
 //!
 //! It is a program of its own so that an edit of `mirtext` doesn't run every function again.
 
@@ -9,6 +9,7 @@
 mod run;
 
 use codegen::Unit;
+use interpreter::Options;
 use limits::CompilationConfig;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -31,21 +32,63 @@ fn main() -> ExitCode {
 
 #[unconfined]
 fn execute(words: &[String]) -> Result<String, String> {
-    if words.len() != 2 && words.len() != 3 {
-        return Err(String::from("usage: interpret FILE FUNCTION [SEED <CASES]"));
+    let mut options = Options::new();
+    let mut seeded = false;
+    let mut args = words.iter();
+    let mut positional = Vec::new();
+    while let Some(word) = args.next() {
+        if word == "--unreliable" {
+            if options.is_unreliable {
+                return Err(String::from("duplicate --unreliable"));
+            }
+            options.is_unreliable = true;
+        } else if word == "--seed" {
+            if seeded {
+                return Err(String::from("duplicate --seed"));
+            }
+            let Some(value) = args.next() else {
+                return Err(String::from("--seed needs a u64"));
+            };
+            options.seed = seed(value)?;
+            seeded = true;
+        } else if word.starts_with("--") {
+            return Err(format!("unknown option {word}"));
+        } else {
+            positional.push(word.as_str());
+        }
     }
-    let path = &words[0];
+    if positional.len() < 2 || positional.len() > 3 {
+        return Err(String::from("usage: interpret [--unreliable] FILE FUNCTION [SEED | --seed N]"));
+    }
+    if positional.len() == 3 {
+        if seeded {
+            return Err(String::from("give only one seed"));
+        }
+        options.seed = seed(positional[2])?;
+    }
+    let path = positional[0];
+    let name = positional[1];
     let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
     let Ok((limits, unit)) = encoding::from_bytes::<(CompilationConfig, Unit)>(&bytes) else {
         return Err(format!("{path} isn't what `mirtext slice` writes"));
     };
-    if words.len() == 2 {
-        return run::printed(&unit, limits, &words[1]);
+    let mut prints = false;
+    for it in unit.functions() {
+        if it.name().as_str() == name {
+            prints = it.item().get().parameters.len() == 0;
+            break;
+        }
     }
-    let seed = words[2].parse::<u64>().map_err(|_| format!("{} is no seed", words[2]))?;
+    if positional.len() == 2 && (!seeded || prints) {
+        return run::printed(&unit, limits, name, &options);
+    }
     let mut cases = String::new();
     io::stdin()
         .read_to_string(&mut cases)
         .map_err(|error| format!("can't read the cases: {error}"))?;
-    run::run(&unit, limits, &words[1], seed, &cases)
+    run::run(&unit, limits, name, &options, &cases)
+}
+
+fn seed(word: &str) -> Result<u64, String> {
+    word.parse::<u64>().map_err(|_| format!("{word} is no seed"))
 }

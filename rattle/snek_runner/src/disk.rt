@@ -92,12 +92,18 @@ fn by_folder(a: &str, b: &str) -> Ordering {
 
 /// Files of the package of Rust in the same folder, as `is_of_cargo` in `snek/src/repo.rs` has them.
 fn is_of_cargo(path: &str) -> bool {
-    path.ends_with(".rs") || path == "src/generated/snek.toml"
+    path.ends_with(".rs")
+        || path == "src/generated/snek.toml"
+        || path == "src/generated/manifest.sha256"
 }
 
 /// Adds the paths of all files at or below this path. A link could name anything on this host, so it is refused.
 fn walk(root: &str, path: &str, to: &mut Vec<String>) -> Result<(), String> {
-    let whole = format!("{root}/{path}");
+    collect(root, path, to, true)
+}
+
+fn collect(root: &str, path: &str, to: &mut Vec<String>, skip_python: bool) -> Result<(), String> {
+    let whole = if path.is_empty() { String::from(root) } else { format!("{root}/{path}") };
     let failed = |it| format!("can't read {whole}: {it}");
     let kind = fs::symlink_metadata(&whole).map_err(failed)?.file_type();
     if kind.is_file() {
@@ -111,11 +117,20 @@ fn walk(root: &str, path: &str, to: &mut Vec<String>) -> Result<(), String> {
         let name = entry.map_err(failed)?.file_name();
         let Some(name) = name.to_str() else { return Err(format!("a name in {whole} isn't UTF-8")) };
         // Python's own, which no step reads.
-        if name != "__pycache__" {
-            walk(root, &format!("{path}/{name}"), to)?;
+        if !skip_python || name != "__pycache__" {
+            let child = if path.is_empty() { String::from(name) } else { format!("{path}/{name}") };
+            collect(root, &child, to, skip_python)?;
         }
     }
     Ok(())
+}
+
+/// Enumerate the complete bundle. Refuse links even when they point to otherwise correct bytes.
+pub fn inventory(root: &str) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    collect(root, "", &mut files, false)?;
+    files.sort();
+    Ok(files)
 }
 
 /// The hashes of all files at or below these paths of the checkout, in the order of their paths.

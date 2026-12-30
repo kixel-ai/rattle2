@@ -1,4 +1,4 @@
-//! The translated `moq_wire`, with all that safe Rust can call but the interpreter's cases, and `read` and `write`, which `just ffi-measure` has.
+//! The translated `moq_wire`, with all that safe Rust can call but the interpreter's cases, and `read` and `write`, which `just snek-ffi-javascript-measure` calls.
 
 fn main() {
     parity_size::answer(|first, rest| {

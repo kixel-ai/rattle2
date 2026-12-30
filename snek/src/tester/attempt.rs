@@ -68,7 +68,21 @@ impl Tester<'_> {
     /// What runs Cargo for a target, in the root of the checkout.
     pub fn cargo(&self, target: &Target) -> Result<Command> {
         let command = match target.tool {
-            Tool::Cargo => self.processes.command("cargo", &target.environment),
+            Tool::Cargo => {
+                let mut environment = target.environment.clone();
+                if let Some(flags) = environment.get_mut("RUSTFLAGS")
+                    && let Some(inherited) = self
+                        .processes
+                        .environment
+                        .get(std::ffi::OsStr::new("RUSTFLAGS"))
+                {
+                    let mut combined = inherited.to_string_lossy().into_owned();
+                    combined.push(' ');
+                    combined.push_str(flags);
+                    *flags = combined;
+                }
+                self.processes.command("cargo", &environment)
+            }
             Tool::Miri => miri::cargo(&self.processes.environment, &self.checkout.root, target)?,
         };
         Ok(in_folder(command, &self.checkout.root))

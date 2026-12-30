@@ -123,7 +123,8 @@ pub trait Register: Copy {
     /// The same bytes, about which LLVM knows only that a register holds them.
     fn kept(self) -> Self;
 
-    /// None if there is no instruction for it. Of the comparisons, only `Eq` and `Gt` may have one.
+    /// None if there is no instruction for it. Of the comparisons of integers, only `Eq` and `Gt` may have one. A NaN has no
+    /// order, so no comparison of floats follows from another, and each has its own.
     fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self>;
 
     /// Moves the bits of each lane by one amount, which is less than its width.
@@ -301,6 +302,18 @@ mod arch {
                             (Gt, I16) => gt16(a, b),
                             (Gt, I32) => gt32(a, b),
                             (Gt, I64) if $has_avx2 => gt64(a, b),
+                            (Eq, F32) => of_f32(eq_f32(as_f32(a), as_f32(b))),
+                            (Eq, F64) => of_f64(eq_f64(as_f64(a), as_f64(b))),
+                            (Ne, F32) => of_f32(ne_f32(as_f32(a), as_f32(b))),
+                            (Ne, F64) => of_f64(ne_f64(as_f64(a), as_f64(b))),
+                            (Lt, F32) => of_f32(lt_f32(as_f32(a), as_f32(b))),
+                            (Lt, F64) => of_f64(lt_f64(as_f64(a), as_f64(b))),
+                            (Le, F32) => of_f32(le_f32(as_f32(a), as_f32(b))),
+                            (Le, F64) => of_f64(le_f64(as_f64(a), as_f64(b))),
+                            (Gt, F32) => of_f32(gt_f32(as_f32(a), as_f32(b))),
+                            (Gt, F64) => of_f64(gt_f64(as_f64(a), as_f64(b))),
+                            (Ge, F32) => of_f32(ge_f32(as_f32(a), as_f32(b))),
+                            (Ge, F64) => of_f64(ge_f64(as_f64(a), as_f64(b))),
                             _ => return None,
                         }
                     }))
@@ -448,8 +461,12 @@ mod arch {
             _mm_adds_epu16 as adds_u16, _mm_and_si128 as and, _mm_avg_epu8 as avg8,
             _mm_castpd_si128 as of_f64, _mm_castps_si128 as of_f32, _mm_castsi128_pd as as_f64,
             _mm_castsi128_ps as as_f32, _mm_cmpeq_epi8 as eq8, _mm_cmpeq_epi16 as eq16,
-            _mm_cmpeq_epi32 as eq32, _mm_cmpeq_epi64 as eq64, _mm_cmpgt_epi8 as gt8,
-            _mm_cmpgt_epi16 as gt16, _mm_cmpgt_epi32 as gt32, _mm_cmpgt_epi64 as gt64,
+            _mm_cmpeq_epi32 as eq32, _mm_cmpeq_epi64 as eq64, _mm_cmpeq_pd as eq_f64,
+            _mm_cmpeq_ps as eq_f32, _mm_cmpge_pd as ge_f64, _mm_cmpge_ps as ge_f32,
+            _mm_cmpgt_epi8 as gt8, _mm_cmpgt_epi16 as gt16, _mm_cmpgt_epi32 as gt32,
+            _mm_cmpgt_epi64 as gt64, _mm_cmpgt_pd as gt_f64, _mm_cmpgt_ps as gt_f32,
+            _mm_cmple_pd as le_f64, _mm_cmple_ps as le_f32, _mm_cmplt_pd as lt_f64,
+            _mm_cmplt_ps as lt_f32, _mm_cmpneq_pd as ne_f64, _mm_cmpneq_ps as ne_f32,
             _mm_div_pd as div_f64, _mm_div_ps as div_f32, _mm_loadu_si128 as load,
             _mm_max_epi8 as max_i8, _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32,
             _mm_max_epu8 as max_u8, _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32,
@@ -534,6 +551,31 @@ mod arch {
             _mm256_unpacklo_epi8 as low8, _mm256_unpacklo_epi16 as low16,
             _mm256_unpacklo_epi32 as low32, _mm256_xor_si256 as xor,
         };
+        /// Each comparison of floats, of which only `ne` holds for a NaN.
+        macro_rules! compare {
+            ($($name:ident $instruction:ident $Lanes:ident $predicate:ident;)+) => {$(
+                #[target_feature(enable = "avx")]
+                #[inline]
+                fn $name(a: $Lanes, b: $Lanes) -> $Lanes {
+                    $instruction::<$predicate>(a, b)
+                }
+            )+};
+        }
+        compare! {
+            eq_f32 _mm256_cmp_ps __m256 _CMP_EQ_OQ;
+            ne_f32 _mm256_cmp_ps __m256 _CMP_NEQ_UQ;
+            lt_f32 _mm256_cmp_ps __m256 _CMP_LT_OQ;
+            le_f32 _mm256_cmp_ps __m256 _CMP_LE_OQ;
+            gt_f32 _mm256_cmp_ps __m256 _CMP_GT_OQ;
+            ge_f32 _mm256_cmp_ps __m256 _CMP_GE_OQ;
+            eq_f64 _mm256_cmp_pd __m256d _CMP_EQ_OQ;
+            ne_f64 _mm256_cmp_pd __m256d _CMP_NEQ_UQ;
+            lt_f64 _mm256_cmp_pd __m256d _CMP_LT_OQ;
+            le_f64 _mm256_cmp_pd __m256d _CMP_LE_OQ;
+            gt_f64 _mm256_cmp_pd __m256d _CMP_GT_OQ;
+            ge_f64 _mm256_cmp_pd __m256d _CMP_GE_OQ;
+        }
+
         /// As the other's, in each half.
         #[target_feature(enable = "avx2")]
         #[inline]
@@ -694,6 +736,18 @@ mod arch {
                     (Gt, U32) => on!(vcgtq_u32(a, b): uint32x4_t),
                     (Gt, I64) => on!(vcgtq_s64(a, b): int64x2_t => uint64x2_t),
                     (Gt, U64) => on!(vcgtq_u64(a, b): uint64x2_t),
+                    (Eq, F32) => on!(vceqq_f32(a, b): float32x4_t => uint32x4_t),
+                    (Eq, F64) => on!(vceqq_f64(a, b): float64x2_t => uint64x2_t),
+                    (Ne, F32) => vmvnq_u8(on!(vceqq_f32(a, b): float32x4_t => uint32x4_t)),
+                    (Ne, F64) => vmvnq_u8(on!(vceqq_f64(a, b): float64x2_t => uint64x2_t)),
+                    (Lt, F32) => on!(vcltq_f32(a, b): float32x4_t => uint32x4_t),
+                    (Lt, F64) => on!(vcltq_f64(a, b): float64x2_t => uint64x2_t),
+                    (Le, F32) => on!(vcleq_f32(a, b): float32x4_t => uint32x4_t),
+                    (Le, F64) => on!(vcleq_f64(a, b): float64x2_t => uint64x2_t),
+                    (Gt, F32) => on!(vcgtq_f32(a, b): float32x4_t => uint32x4_t),
+                    (Gt, F64) => on!(vcgtq_f64(a, b): float64x2_t => uint64x2_t),
+                    (Ge, F32) => on!(vcgeq_f32(a, b): float32x4_t => uint32x4_t),
+                    (Ge, F64) => on!(vcgeq_f64(a, b): float64x2_t => uint64x2_t),
                     _ => return None,
                 }
             })
@@ -975,6 +1029,18 @@ mod arch {
                 (Gt, I32) => i32x4_gt(a, b),
                 (Gt, U32) => u32x4_gt(a, b),
                 (Gt, I64) => i64x2_gt(a, b),
+                (Eq, F32) => f32x4_eq(a, b),
+                (Eq, F64) => f64x2_eq(a, b),
+                (Ne, F32) => f32x4_ne(a, b),
+                (Ne, F64) => f64x2_ne(a, b),
+                (Lt, F32) => f32x4_lt(a, b),
+                (Lt, F64) => f64x2_lt(a, b),
+                (Le, F32) => f32x4_le(a, b),
+                (Le, F64) => f64x2_le(a, b),
+                (Gt, F32) => f32x4_gt(a, b),
+                (Gt, F64) => f64x2_gt(a, b),
+                (Ge, F32) => f32x4_ge(a, b),
+                (Ge, F64) => f64x2_ge(a, b),
                 _ => return None,
             })
         }
@@ -1310,11 +1376,10 @@ pub fn zip<S: Set, T: Lane, U: Lane, const N: usize>(
     b: [T; N],
     in_lane: impl Fn(T, T) -> U,
 ) -> [U; N] {
-    let has_order = !matches!(T::KIND, F32 | F64);
     let found = match op {
         _ if size_of::<T>() != size_of::<U>() => None,
-        // A NaN is neither greater nor not.
-        Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge if !has_order => None,
+        // Each comparison has its own instruction, since "not greater" would hold for a NaN.
+        _ if is_float(T::KIND) => zip_registers::<S, T, U, N>(op, &a, &b),
         Op::Ne => zip_registers::<S, T, U, N>(Op::Eq, &a, &b).and_then(inverted::<S, U, N>),
         Op::Gt => greater::<S, T, U, N>(&a, &b),
         Op::Lt => greater::<S, T, U, N>(&b, &a),
@@ -1809,7 +1874,7 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
 #[cfg(all(
     target_arch = "x86_64",
     target_feature = "sse2",
-    not(target_feature = "avx2"),
+    not(all(target_feature = "avx2", target_feature = "fma")),
     not(mir2rs_scalar)
 ))]
 pub mod choice {
@@ -1851,11 +1916,13 @@ pub mod choice {
         }
     }
 
+    #[cfg(any(test, mir2rs_test_sets))]
     pub(crate) fn set_allowed(chosen: &AtomicU8, is_allowed: bool) {
         let use_avx2 = is_allowed && detect();
         chosen.store(if use_avx2 { AVX2 } else { BUILD }, Relaxed);
     }
 
+    #[cfg(any(test, mir2rs_test_sets))]
     pub fn allow(is_allowed: bool) -> bool {
         set_allowed(&CHOSEN, is_allowed);
         has_avx2()
@@ -1864,18 +1931,19 @@ pub mod choice {
 
 /// Has this crate run only the build's own set, or again what the CPU has, for the tests to run both. Says whether it runs
 /// the copies for AVX2.
+#[cfg(any(test, mir2rs_test_sets))]
 pub fn allow_avx2(is_allowed: bool) -> bool {
     #[cfg(all(
         target_arch = "x86_64",
         target_feature = "sse2",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     ))]
     return choice::allow(is_allowed);
     #[cfg(not(all(
         target_arch = "x86_64",
         target_feature = "sse2",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     )))]
     {

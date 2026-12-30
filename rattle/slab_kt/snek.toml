@@ -2,6 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "jni_raw", "slab"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
   "slab_kt::types::slab_Bytes",
@@ -29,6 +30,7 @@ borrows = [
 "slab_kt::functions::slab_cache_cases" = "Java_org_kixel_rattle_slab_Native_slab_1cache_1cases"
 "slab_kt::functions::slab_store_cases" = "Java_org_kixel_rattle_slab_Native_slab_1store_1cases"
 "slab_kt::jni::address" = "Java_org_kixel_rattle_slab_Native_address"
+"slab_kt::jni::contract" = "Java_org_kixel_rattle_slab_Native_contract"
 "slab_kt::jni::slab_Bytes_copy" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1copy"
 "slab_kt::jni::slab_Bytes_copy_mut" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1copy_1mut"
 "slab_kt::jni::slab_Bytes_write" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1write"
@@ -41,6 +43,7 @@ borrows = [
 "slab_kt::of_cache::slab_Cache_advance" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1advance"
 "slab_kt::of_cache::slab_Cache_allocated" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1allocated"
 "slab_kt::of_cache::slab_Cache_append" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1append"
+"slab_kt::of_cache::slab_Cache_as_ref" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1as_1ref"
 "slab_kt::of_cache::slab_Cache_begin" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1begin"
 "slab_kt::of_cache::slab_Cache_chunk" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1chunk"
 "slab_kt::of_cache::slab_Cache_close" = "Java_org_kixel_rattle_slab_Native_slab_1Cache_1close"
@@ -66,11 +69,13 @@ borrows = [
 "slab_kt::of_frame::slab_Frame_is_finished" = "Java_org_kixel_rattle_slab_Native_slab_1Frame_1is_1finished"
 "slab_kt::of_group_id::slab_GroupId_eq" = "Java_org_kixel_rattle_slab_Native_slab_1GroupId_1eq"
 "slab_kt::of_group_id::slab_GroupId_hash" = "Java_org_kixel_rattle_slab_Native_slab_1GroupId_1hash"
+"slab_kt::of_slice_ref::slab_SliceRef_as_ref" = "Java_org_kixel_rattle_slab_Native_slab_1SliceRef_1as_1ref"
 "slab_kt::of_slice_ref::slab_SliceRef_free" = "Java_org_kixel_rattle_slab_Native_slab_1SliceRef_1free"
 "slab_kt::of_slice_ref::slab_SliceRef_len" = "Java_org_kixel_rattle_slab_Native_slab_1SliceRef_1len"
 "slab_kt::of_stream_slab::slab_StreamSlab_allocated" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1allocated"
 "slab_kt::of_stream_slab::slab_StreamSlab_append" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1append"
 "slab_kt::of_stream_slab::slab_StreamSlab_append_whole" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1append_1whole"
+"slab_kt::of_stream_slab::slab_StreamSlab_as_ref" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1as_1ref"
 "slab_kt::of_stream_slab::slab_StreamSlab_extend" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1extend"
 "slab_kt::of_stream_slab::slab_StreamSlab_free" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1free"
 "slab_kt::of_stream_slab::slab_StreamSlab_get" = "Java_org_kixel_rattle_slab_Native_slab_1StreamSlab_1get"

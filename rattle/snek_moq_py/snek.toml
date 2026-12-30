@@ -18,6 +18,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["snek_moq_pyraw::Value"]
 opaque = [
   "cpython_raw::ModuleDef",

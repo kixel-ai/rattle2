@@ -17,7 +17,7 @@ web-bench *web:
 site:
     python3 -m http.server 8788 --bind 127.0.0.1 --directory site/public
 
-# Publish the website to https://snek.kixel.me, given a `CLOUDFLARE_API_TOKEN`.
+# Publish the website to https://snek.kixel.me, given a `CLOUDFLARE_API_TOKEN`. A change to it on `main` does this by itself.
 [group('core')]
 deploy-site: docs
     nix shell --inputs-from . nixpkgs#wrangler -c wrangler deploy --config site/wrangler.jsonc

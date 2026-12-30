@@ -1,8 +1,10 @@
 //! Each operation on a register gives what its loop over the lanes gives.
 
 use crate::simd::{self, Lane, Op, Set, has_registers};
+use std::array::from_fn;
 use std::cell::Cell;
 use std::fmt::Debug;
+use std::hint::black_box;
 
 /// Numbers without a pattern, by xorshift.
 struct Random(u64);
@@ -198,6 +200,62 @@ fn operators_on_floats() {
     }
         check!(f32 u32 Add + Sub - Mul * Div /);
         check!(f64 u64 Add + Sub - Mul * Div /);
+    });
+}
+
+/// Every pair of these numbers in every lane, next to pairs that compare otherwise, so a mask has both answers. A loop
+/// over the lanes gives what is right, and has to be what gives it only where there is no instruction.
+#[test]
+fn comparisons_of_floats() {
+    each_set!(|set| {
+        macro_rules! check {
+            ($ty:ident $bits:ident $quiet:literal $signaling:literal: $($op:ident $operator:tt)+) => {{
+                fn check<S: Set, const N: usize>(set: S) {
+                    let edges = [
+                        $ty::from_bits($quiet),
+                        $ty::from_bits($quiet | $bits::TOP),
+                        $ty::from_bits($signaling),
+                        $ty::INFINITY,
+                        $ty::NEG_INFINITY,
+                        0.0,
+                        -0.0,
+                        // The least and the greatest subnormal, and what follows.
+                        $ty::from_bits(1),
+                        -$ty::from_bits(1),
+                        $ty::MIN_POSITIVE.next_down(),
+                        $ty::MIN_POSITIVE,
+                        1.0,
+                        $ty::next_up(1.0),
+                        -1.0,
+                        $ty::MAX,
+                    ];
+                    let count = edges.len();
+                    for (first, second) in (0..count * count).map(|it| (it / count, it % count)) {
+                        // Hidden, for the CPU to compare them and not LLVM.
+                        let a: [$ty; N] = black_box(from_fn(|i| edges[(first + i) % count]));
+                        let b: [$ty; N] = black_box(from_fn(|i| edges[(second + 2 * i) % count]));
+                        $(
+                            let looped = Cell::new(false);
+                            let found = simd::zip(set, Op::$op, a, b, |a, b| -> $bits {
+                                looped.set(true);
+                                if a $operator b { !0 } else { 0 }
+                            });
+                            let expected = from_fn(|i| if a[i] $operator b[i] { !0 } else { 0 });
+                            assert_eq!(found, expected, "{a:?} {} {b:?}", stringify!($operator));
+                            assert_eq!(looped.get(), !has_registers(set), "{}", stringify!($op));
+                        )+
+                    }
+                }
+                check::<_, 1>(set);
+                check::<_, 2>(set);
+                check::<_, 3>(set);
+                check::<_, 4>(set);
+                check::<_, 8>(set);
+                check::<_, 17>(set);
+            }};
+        }
+        check!(f32 u32 0x7fc0_0000 0x7f80_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
+        check!(f64 u64 0x7ff8_0000_0000_0000 0x7ff0_0000_0000_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
     });
 }
 
@@ -643,13 +701,13 @@ fn a_copy_for_avx2_runs_only_where_the_cpu_has_all_that_it_was_compiled_for() {
     let _sets = SETS.lock().unwrap();
     #[cfg(all(
         target_arch = "x86_64",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     ))]
     let has_both = std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
     #[cfg(not(all(
         target_arch = "x86_64",
-        not(target_feature = "avx2"),
+        not(all(target_feature = "avx2", target_feature = "fma")),
         not(mir2rs_scalar)
     )))]
     let has_both = false;
@@ -661,7 +719,7 @@ fn a_copy_for_avx2_runs_only_where_the_cpu_has_all_that_it_was_compiled_for() {
 #[cfg(all(
     target_arch = "x86_64",
     target_feature = "sse2",
-    not(target_feature = "avx2"),
+    not(all(target_feature = "avx2", target_feature = "fma")),
     not(mir2rs_scalar)
 ))]
 mod dispatch {

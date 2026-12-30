@@ -2,14 +2,15 @@
 //! The Rust and foreign bindings use the same decisions about ownership, layout and derived traits.
 
 use crate::export::{ExportSchema, ExportedFunction};
-use crate::library::{Library, crate_of};
-use crate::mono::LoweredUnit;
+use crate::library::{LibraryModules, crate_of};
+use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, ValidatedUnit};
 use rattle_ir::arms::Instance;
 use rattle_ir::interface::{self, Form, Impl, Interface, NON_ZERO, RANGE, Shape, Variant};
 use rattle_ir::layout::{Abi, Layout};
 use rattle_ir::surface::{STRING, Surface, VEC};
 use rattle_ir::types::{Id, Result, Type, Types};
-use std::collections::{BTreeSet, HashMap};
+use rattle_ir::unwind::RefUnwindSafety;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 /// The allocator of a `Vec` that crosses. Rust frees its block, so this has to be the one that `rt` has.
@@ -36,9 +37,18 @@ pub enum Kind {
 pub struct Value {
     /// The one variant of a struct has no name.
     pub variants: Vec<(String, Form, Vec<Part>)>,
-    /// The order of a struct's fields in memory, if Rust has them just as MIR does.
-    pub order: Option<Vec<usize>>,
+    /// How Rust lays it out just as MIR does, if it can.
+    pub memory: Option<Memory>,
     pub traits: Traits,
+}
+
+/// A layout that the Rust reference fixes, by `#[repr(C)]` for a struct and by an integer for an enum.
+#[derive(Debug, Clone)]
+pub struct Memory {
+    /// The integer that is an enum's tag. Each variant is then a `#[repr(C)]` struct of the tag and its fields.
+    pub tag: Option<&'static str>,
+    /// The order of each variant's fields.
+    pub orders: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +102,8 @@ pub struct Named<'p> {
     pub is_copy: bool,
     pub is_eq: bool,
     pub is_hash: bool,
+    /// Whether nothing that it owns can change through a `&`, as [`RefUnwindSafety`] finds.
+    pub is_ref_unwind_safe: bool,
     /// Field projections to compare when an opaque type is made up only of numbers.
     pub compared: Vec<Vec<usize>>,
 }
@@ -111,6 +123,8 @@ pub fn exact(surface: &Surface, named: &mut impl FnMut(&str) -> Result<bool>) ->
     Ok(match surface {
         Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
         Surface::Scalar(name) | Surface::NonZero(name) => !name.ends_with("128"),
+        // Rust gives `None` the zero that the number can't be. `Inspect::is_same` checks that MIR does too.
+        Surface::Option(inner) => matches!(&**inner, Surface::NonZero(_)) && exact(inner, named)?,
         Surface::Array { element, .. } => exact(element, named)?,
         Surface::Named { path, .. } => named(path)?,
         _ => false,
@@ -121,7 +135,7 @@ impl Kind {
     pub fn exact(&self) -> bool {
         match self {
             Kind::Opaque(_) => true,
-            Kind::Value(it) => it.order.is_some(),
+            Kind::Value(it) => it.memory.is_some(),
         }
     }
 }
@@ -146,11 +160,76 @@ impl ExportSchema<'_> {
     }
 }
 
+impl ValidatedUnit<'_> {
+    /// Where an external table can be used. Follow calls and method pointers from
+    /// exports borrowing a callback. Indirect calls can reach any addressed body.
+    pub fn callback_dispatches(&self) -> Result<BTreeSet<DispatchId>> {
+        let mut pending = Vec::new();
+        for (_, export) in self.exports.functions() {
+            if export
+                .parameters
+                .iter()
+                .any(|it| it.crossing == crate::export::Crossing::Callback)
+                || export.result.crossing == crate::export::Crossing::Callback
+            {
+                pending.push(export.function.ok_or("a callback export was not lowered")?);
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut indirect = false;
+        let mut found = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let function = &self.program[id];
+            let scope = &function.scope;
+            if !scope.opened.is_empty() {
+                return Err(format!(
+                    "no translation for WithWitness reachable by an external callback in {}",
+                    function.path
+                ));
+            }
+            for target in scope.constants.values().flatten() {
+                if let ConstantTarget::Dispatch(_) = target {
+                    return Err(format!(
+                        "no translation for external callback constant dispatch in {}",
+                        function.path
+                    ));
+                }
+            }
+            for call in scope.calls.values().flatten() {
+                match *call {
+                    CallTarget::Direct(next) => pending.push(next),
+                    CallTarget::Indirect if !indirect => {
+                        indirect = true;
+                        pending.extend(self.program.functions().map(|(id, _)| id));
+                    }
+                    CallTarget::Indirect => {}
+                    CallTarget::Dispatch(id) if found.insert(id) => {
+                        for (_, arm) in self.program[id].arms.as_ref().map_err(Clone::clone)? {
+                            if let DispatchArm::Function(next) = arm {
+                                pending.push(*next);
+                            }
+                        }
+                    }
+                    CallTarget::Dispatch(_) => {}
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
 struct Builder<'a, 'p> {
-    source: &'p Library,
+    source: Boundary<'p>,
     interface: &'p Interface,
     types: &'a mut Types<'p>,
+    /// Whether the boundary is checked as safe Rust. The web backend uses the same
+    /// kind selection with its own boundary checks after lowering.
+    for_rust: bool,
     kinds: HashMap<Id, Option<Result<Rc<Kind>>>>,
+    unwind: RefUnwindSafety<'p>,
     pending: Vec<(Id, String, usize)>,
     entries: Vec<Instance>,
     converted: BTreeSet<usize>,
@@ -173,17 +252,37 @@ fn check_name(index: usize, name: &str) -> Result<()> {
     })
 }
 
+/// What a library or a web package exports, and all that says which types can cross.
+#[derive(Clone, Copy, Debug)]
+pub struct Boundary<'p> {
+    pub interface: &'p Interface,
+    pub modules: &'p LibraryModules,
+    /// The Rust module that takes the place of a Rattle crate.
+    pub stand_ins: &'p BTreeMap<String, String>,
+}
+
 pub(crate) fn prepare<'p>(
-    source: &'p Library,
+    source: Boundary<'p>,
     types: &mut Types<'p>,
     exports: &mut ExportSchema<'p>,
 ) -> Result<Vec<Instance>> {
-    exports.for_rust = true;
+    prepare_with(source, types, exports, true)
+}
+
+fn prepare_with<'p>(
+    source: Boundary<'p>,
+    types: &mut Types<'p>,
+    exports: &mut ExportSchema<'p>,
+    for_rust: bool,
+) -> Result<Vec<Instance>> {
+    exports.for_rust = for_rust;
     let mut builder = Builder {
         source,
-        interface: &source.interface,
+        interface: source.interface,
         types,
+        for_rust,
         kinds: HashMap::new(),
+        unwind: RefUnwindSafety::new(source.interface),
         pending: Vec::new(),
         entries: Vec::new(),
         converted: BTreeSet::new(),
@@ -196,13 +295,36 @@ pub(crate) fn prepare<'p>(
                 .ok_or_else(|| failed("it isn't a public function of the crate".into()))?;
             rattle_ir::written::check(signature, false).map_err(failed)?;
             signature.check_elided().map_err(failed)?;
-            for (index, parameter) in signature.parameters.iter().enumerate() {
-                check_name(index, &parameter.name).map_err(failed)?;
+            if for_rust {
+                for (index, parameter) in signature.parameters.iter().enumerate() {
+                    check_name(index, &parameter.name).map_err(failed)?;
+                }
             }
             let id = exports
-                .add_in(builder.types, path, &[], Some(module))
+                .add_in(builder.types, path, &[], Some(at))
                 .map_err(failed)?;
             builder.function(exports.function(id), at).map_err(failed)?;
+        }
+    }
+    if !for_rust {
+        let named: Vec<_> = exports
+            .types()
+            .filter_map(|(_, it)| {
+                let Surface::Named { path, .. } = &it.written else {
+                    return None;
+                };
+                source.interface.types.contains_key(path).then(|| {
+                    let at = source
+                        .modules
+                        .iter()
+                        .position(|module| module.of == crate_of(path))
+                        .unwrap_or_default();
+                    (it.written.clone(), at)
+                })
+            })
+            .collect();
+        for (surface, at) in named {
+            builder.include(&surface, at)?;
         }
     }
     let mut done = 0;
@@ -213,12 +335,48 @@ pub(crate) fn prepare<'p>(
             .map_err(|error| format!("can't export the type {name}: {error}"))?;
         exports.named.push(named);
     }
-    for (id, it) in exports.functions() {
-        exports
-            .check_boundary(id, true)
-            .map_err(|error| format!("can't export {}: {error}", it.path))?;
+    if for_rust {
+        for (id, it) in exports.functions() {
+            exports
+                .check_boundary(id, true)
+                .map_err(|error| format!("can't export {}: {error}", it.path))?;
+        }
+    } else {
+        for (_, it) in exports.types() {
+            if let Some(drop) = it.shape.and_then(|shape| shape.drop.as_ref()) {
+                builder.entries.push((drop.clone(), Vec::new()));
+            }
+        }
     }
+    check_aliases(exports)?;
     Ok(builder.entries)
+}
+
+/// An alias must not give two functions or two types one name.
+fn check_aliases(exports: &ExportSchema) -> Result<()> {
+    let functions = exports.functions().map(|(_, it)| it.path.as_str());
+    let types = exports.named.iter().map(|it| it.path.as_str());
+    let mut known = HashMap::new();
+    for path in functions.chain(types) {
+        let name = exports.aliases.apply(path);
+        if let Some(other) = known.insert(name.clone(), path)
+            && other != path
+        {
+            return Err(format!("the aliases call both {other} and {path} `{name}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Selects the same named export schema for a caller that inspects MIR layouts directly, such as
+/// the WebAssembly backend. It keeps the source names and drop roots without imposing Rust's
+/// reference and representation restrictions on that caller.
+pub fn prepare_web<'p>(
+    source: Boundary<'p>,
+    types: &mut Types<'p>,
+    exports: &mut ExportSchema<'p>,
+) -> Result<Vec<Instance>> {
+    prepare_with(source, types, exports, false)
 }
 
 impl<'p> Builder<'_, 'p> {
@@ -229,27 +387,42 @@ impl<'p> Builder<'_, 'p> {
         let mut callback = false;
         for parameter in &it.parameters {
             let surface = parameter.written.as_ref().map_err(Clone::clone)?;
-            self.check(surface, parameter.ty)?;
+            if self.for_rust {
+                self.check(surface, parameter.ty)?;
+            }
             self.include(surface, at)?;
-            callback |= matches!(surface, Surface::Callback(_));
+            if let Surface::Callback(it) = surface {
+                callback = true;
+                if !self.for_rust {
+                    continue;
+                }
+                for part in it.parameters.iter().chain([&*it.result]) {
+                    let id = self
+                        .target(part)
+                        .map_err(|error| format!("a callback's `{}`: {error}", part.rust()))?;
+                    self.check(part, id)
+                        .map_err(|error| format!("a callback's `{}`: {error}", part.rust()))?;
+                }
+            }
         }
         let result = it.result.written.as_ref().map_err(Clone::clone)?;
-        if callback && self.may_borrow(result) {
+        if self.for_rust && callback && self.may_borrow(result) {
             return Err("its result could keep the callback".into());
         }
-        self.check(result, it.result.ty)?;
+        if self.for_rust {
+            self.check(result, it.result.ty)?;
+        }
         self.include(result, at)
     }
 
     fn include(&mut self, surface: &Surface, at: usize) -> Result<()> {
         if let Surface::Named { name, path, .. } = surface {
             let ty = self.target(surface)?;
-            let modules = &self.source.modules;
+            let modules = self.source.modules;
             let home = modules.iter().position(|it| it.of == crate_of(path));
             match self.pending.iter().find(|it| it.0 == ty) {
                 Some(&(_, _, first)) if home.is_none() && first != at => {
-                    let names =
-                        [first, at].map(|i| modules[i].name.as_deref().unwrap_or("the crate"));
+                    let names = [first, at].map(|i| modules.name(i).unwrap_or("the crate"));
                     return Err(crate::library::twice(path, names));
                 }
                 None => self.pending.push((ty, name.clone(), home.unwrap_or(at))),
@@ -279,7 +452,7 @@ impl<'p> Builder<'_, 'p> {
         let shape = &self.interface.types[&path];
         let is_copy = self.is_copy(id)?;
         match &*kind {
-            Kind::Opaque(_) if !is_copy => {
+            Kind::Opaque(_) if self.for_rust && !is_copy => {
                 let drop = shape.drop.as_ref().ok_or(LINEAR)?;
                 self.entries.push((drop.clone(), Vec::new()));
             }
@@ -290,19 +463,21 @@ impl<'p> Builder<'_, 'p> {
             }
             _ => {}
         }
-        for (index, it) in self.interface.impls.iter().enumerate() {
-            let mut all = it.arguments.iter().chain([&it.ty]);
-            if all.any(|it| it.any(&|ty| ty.path() == Some(&path)))
-                && self.converted.insert(index)
-                && let Some(own) = self.conversion(id, it, exports)?
-            {
-                self.include(&own.from, at)?;
-                self.include(&own.to, at)?;
-                if let Some(error) = &own.error {
-                    self.include(error, at)?;
+        if self.for_rust {
+            for (index, it) in self.interface.impls.iter().enumerate() {
+                let mut all = it.arguments.iter().chain([&it.ty]);
+                if all.any(|it| it.any(&|ty| ty.path() == Some(&path)))
+                    && self.converted.insert(index)
+                    && let Some(own) = self.conversion(id, it, exports)?
+                {
+                    self.include(&own.from, at)?;
+                    self.include(&own.to, at)?;
+                    if let Some(error) = &own.error {
+                        self.include(error, at)?;
+                    }
+                    self.entries.push((own.path.to_owned(), vec![]));
+                    exports.conversions.push(own);
                 }
-                self.entries.push((own.path.to_owned(), vec![]));
-                exports.conversions.push(own);
             }
         }
         let numbers = &self
@@ -323,13 +498,14 @@ impl<'p> Builder<'_, 'p> {
             ty: id,
             path,
             name: name.into(),
-            module: self.source.modules[at].name.clone(),
+            module: self.source.modules.name(at).map(str::to_owned),
             shape,
             kind,
             numbers,
             is_copy,
             is_eq,
             is_hash: self.is_hash(id)?,
+            is_ref_unwind_safe: self.unwind.holds(self.types, id),
             compared,
         })
     }
@@ -360,16 +536,25 @@ impl<'p> Builder<'_, 'p> {
             .types
             .get(&path)
             .ok_or_else(|| format!("{path} isn't a public type of the crate"))?;
-        if let Some(it) = shape.generics.first() {
+        if self.for_rust
+            && let Some(it) = shape.generics.first()
+        {
             return Err(format!(
                 "no translation for its generic parameter or bound `{it}`"
             ));
         }
-        if let Some(field) = shape.exposed.first() {
+        if self.for_rust
+            && let Some(field) = shape.exposed.first()
+        {
             return Err(format!("its invariant mentions its public field `{field}`"));
         }
         if let Some(variants) = &shape.variants {
-            return Ok(Kind::Value(self.value(id, &path, shape, variants)?));
+            return Ok(match self.value(id, &path, shape, variants) {
+                Ok(it) => Kind::Value(it),
+                // The web backend reads the layout itself, and refuses what it has no binding for.
+                Err(error) if !self.for_rust => Kind::Opaque(Some(error)),
+                Err(error) => return Err(error),
+            });
         }
         if shape.fields.is_empty() || shape.fields.iter().any(|it| !it.is_public) {
             return Ok(Kind::Opaque(None));
@@ -414,7 +599,7 @@ impl<'p> Builder<'_, 'p> {
             _ if is_copy => {}
             None => return Err(LINEAR.into()),
             // Rust then drops what each field has, as this does.
-            Some(it) if *it == format!("{path}::impl-Drop::drop") => {}
+            Some(_) if shape.is_derived_drop => {}
             Some(_) => {
                 return Err("it has a destructor of its own, which Rust wouldn't run".into());
             }
@@ -426,9 +611,11 @@ impl<'p> Builder<'_, 'p> {
 
         let mut markers = [true, true];
         let mut traits = Traits::ALL;
-        let mut is_exact = shape.variants.is_none() && self.is_struct(id)?;
-        let (mut found, mut owners) = (Vec::new(), 0);
-        for (variant, own) in variants.iter().zip(&own) {
+        let mut is_exact = shape.variants.is_some() || self.is_struct(id)?;
+        let given = &self.types.program.definitions[path].repr.orders;
+        let (mut found, mut orders) = (Vec::new(), Vec::new());
+        for (index, (variant, own)) in variants.iter().zip(&own).enumerate() {
+            let mut owners = 0;
             if own.len() != variant.fields.len() {
                 return Err(format!(
                     "{} has {} fields in its MIR",
@@ -464,6 +651,13 @@ impl<'p> Builder<'_, 'p> {
                     id: own,
                 });
             }
+            let order = match given.get(index) {
+                Some(it) if !it.is_empty() => it.clone(),
+                _ => (0..own.len()).collect(),
+            };
+            // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
+            is_exact &= order.is_sorted() || (variant.form == Form::Named && owners < 2);
+            orders.push(order);
             found.push((variant.name.clone(), variant.form, parts));
         }
         for (marker, in_rust, is_proved) in [
@@ -493,18 +687,46 @@ impl<'p> Builder<'_, 'p> {
             }
         }
 
-        let count = own[0].len();
-        let order = match self.types.program.definitions[path].repr.orders.first() {
-            Some(it) if !it.is_empty() => it.clone(),
-            _ => (0..count).collect(),
+        let tag = match is_exact && shape.variants.is_some() {
+            true => self.tag(id, path)?,
+            false => None,
         };
-        // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
-        let is_ordered = order.is_sorted() || (variants[0].form == Form::Named && owners < 2);
+        is_exact &= tag.is_some() == shape.variants.is_some();
         Ok(Value {
             variants: found,
-            order: (is_exact && is_ordered).then_some(order),
+            memory: is_exact.then_some(Memory { tag, orders }),
             traits,
         })
+    }
+
+    /// The integer whose `#[repr]` gives a Rust enum MIR's tag, on each target. There is none if MIR has the tag in a niche, or
+    /// makes it as large as a field that another target aligns differently.
+    fn tag(&mut self, id: Id, path: &str) -> Result<Option<&'static str>> {
+        let layouts = self.layouts(id)?;
+        let is_first = |it: &Rc<Layout>| {
+            it.tag.0 == 0 && it.untagged.is_none() && it.tags.iter().all(Option::is_some)
+        };
+        if !layouts.iter().all(is_first) {
+            return Ok(None);
+        }
+        let numbers = &self.types.program.definitions[path].repr.discriminants;
+        let is_signed = numbers.iter().any(|&it| it < 0);
+        let sizes = layouts.each_ref().map(|it| it.tag.1);
+        let (unsigned, signed) = match sizes {
+            [1, 1, 1] => ("u8", "i8"),
+            [2, 2, 2] => ("u16", "i16"),
+            [4, 4, 4] => ("u32", "i32"),
+            [8, 8, 8] => ("u64", "i64"),
+            [4, 4, 8] => ("usize", "isize"),
+            _ => return Ok(None),
+        };
+        let bits = 8 * sizes[0];
+        let (least, end) = match is_signed {
+            true => (-1i128 << (bits - 1), 1i128 << (bits - 1)),
+            false => (0, 1i128 << bits),
+        };
+        let has_room = numbers.iter().all(|&it| (least..end).contains(&it.into()));
+        Ok(has_room.then_some(if is_signed { signed } else { unsigned }))
     }
 
     /// Whether Rust's type is `Send`, or else `Sync`.
@@ -553,11 +775,9 @@ impl<'p> Builder<'_, 'p> {
         it: &'p Impl,
         exports: &mut ExportSchema<'p>,
     ) -> Result<Option<Conversion<'p>>> {
-        let method = match it.trait_name.as_str() {
-            "TryFrom" => "try_from",
-            "From" => "from",
-            _ => return Err(format!("no rule for its `{}`", it.trait_name)),
-        };
+        if !matches!(it.trait_name.as_str(), "TryFrom" | "From") {
+            return Err(format!("no rule for its `{}`", it.trait_name));
+        }
         let [argument] = &it.arguments[..] else {
             return Err(format!("its `{}` isn't of one type", it.trait_name));
         };
@@ -569,10 +789,12 @@ impl<'p> Builder<'_, 'p> {
         if it.is_bounded {
             return Err(refused("no translation for its bounds".into()));
         }
+        interface::Signature::check_conversion(argument, &it.ty, it.error.as_ref())
+            .map_err(refused)?;
         let from = Surface::read_for_rust(argument, None).map_err(refused)?;
         let to = Surface::read_for_rust(&it.ty, None).map_err(refused)?;
         let (own, ids) = self
-            .find_conversion(owner, it, method, &from, &to)
+            .find_conversion(owner, it, &from, &to)
             .map_err(refused)?;
         // MIR doesn't say what a reference leads to, and only the schema can once the program is frozen.
         for (surface, id) in [&own.from, &own.to].into_iter().chain(&own.error).zip(ids) {
@@ -603,46 +825,64 @@ impl<'p> Builder<'_, 'p> {
         &mut self,
         owner: Id,
         it: &'p Impl,
-        method: &str,
         from: &Surface,
         to: &Surface,
     ) -> Result<(Conversion<'p>, Vec<Id>)> {
         let trait_name = it.trait_name.as_str();
-        let start = format!("{}::impl-{trait_name}-", it.module);
-        let end = format!("::{method}");
         let program = self.types.program;
-        let mut found = Vec::new();
-        for (path, function) in &program.functions {
-            if !path.starts_with(&start)
-                || !path.ends_with(&end)
-                || path[start.len()..path.len() - end.len()].contains("::")
-                || function.generics.parameters > 0
-            {
-                continue;
-            }
-            let (parameters, result) = self.types.signature(path, &[])?;
-            let [parameter] = parameters[..] else {
-                continue;
-            };
-            let (own, error) = match (trait_name, self.types.get(result)) {
-                ("TryFrom", Type::Named(_, arguments)) if arguments.len() == 2 => {
-                    (arguments[0], Some(arguments[1]))
-                }
-                ("From", _) => (result, None),
-                _ => continue,
-            };
-            if self.check(from, parameter).is_ok() && self.check(to, own).is_ok() {
-                found.push((path, parameter, own, error));
-            }
+        if it.method_path.is_empty() {
+            return Err("the interface has no conversion method path".into());
         }
-        let [(path, parameter, own, error)] = found[..] else {
-            return Err(format!("its MIR has {} functions for it", found.len()));
+        let path = it.method_path.as_str();
+        let function = program
+            .functions
+            .get(path)
+            .ok_or_else(|| format!("its method `{path}` isn't in the MIR"))?;
+        if function.generics.parameters > 0 {
+            return Err(format!("its method `{path}` has generic parameters"));
+        }
+        let (parameters, result) = self.types.signature(path, &[])?;
+        let [parameter] = parameters[..] else {
+            return Err(format!(
+                "its method `{path}` has {} parameters",
+                parameters.len()
+            ));
         };
-        let ids = [parameter, own].into_iter().chain(error).collect();
-        let error = error
-            .map(|id| self.surface_of(id))
-            .transpose()
-            .map_err(|it| format!("its error: {it}"))?;
+        let result_type = self.types.get(result).clone();
+        let (own, error) = match (trait_name, result_type) {
+            ("TryFrom", Type::Named(result_path, arguments))
+                if result_path == interface::RESULT && arguments.len() == 2 =>
+            {
+                let error = arguments[1];
+                let declared = it
+                    .error
+                    .as_ref()
+                    .ok_or("its TryFrom impl has no declared error")?;
+                let declared = Surface::read_for_rust(declared, None)?;
+                self.check(&declared, error)
+                    .map_err(|error| format!("its TryFrom::Error is wrong: {error}"))?;
+                (arguments[0], Some((error, declared)))
+            }
+            ("TryFrom", _) => {
+                return Err(format!(
+                    "its method `{path}` doesn't return core::result::Result"
+                ));
+            }
+            ("From", _) => {
+                if it.error.is_some() {
+                    return Err("its From impl declares a TryFrom error".into());
+                }
+                (result, None)
+            }
+            _ => return Err(format!("no rule for its `{trait_name}`")),
+        };
+        self.check(from, parameter)?;
+        self.check(to, own)?;
+        let ids = [parameter, own]
+            .into_iter()
+            .chain(error.as_ref().map(|it| it.0))
+            .collect();
+        let error = error.map(|it| it.1);
         let own = Conversion {
             owner,
             source: it,
@@ -938,7 +1178,13 @@ pub trait Inspect {
                 _ => false,
             },
             (Surface::Option(inner), Type::Named(path, arguments)) => match arguments[..] {
-                [own] if path == "core::option::Option" => self.is_same(inner, own)?,
+                [own] if path == "core::option::Option" && self.is_same(inner, own)? => {
+                    // Rattle has no niche for one of 128 bits, which is converted.
+                    if matches!(&**inner, Surface::NonZero(name) if !name.ends_with("128")) {
+                        self.check_zero_is_none(id)?;
+                    }
+                    true
+                }
                 _ => false,
             },
             (Surface::Result(ok, err), Type::Named(path, arguments)) => match arguments[..] {
@@ -968,6 +1214,20 @@ pub trait Inspect {
             }
             _ => false,
         })
+    }
+
+    /// Rust promises that an `Option` of a `NonZero` is its integer, with zero for `None`. The pin does the same.
+    fn check_zero_is_none(&mut self, id: Id) -> Result<()> {
+        let is_zero = self.layouts(id)?.iter().all(|it| {
+            it.tag == (0, it.size)
+                && it.tags == [Some(0), None]
+                && it.untagged == Some(1)
+                && it.offsets == [vec![], vec![0]]
+        });
+        match is_zero {
+            true => Ok(()),
+            false => Err("its `Option` of a `NonZero` isn't the one that Rust promises".into()),
+        }
     }
 
     /// Rust's slice or array behind a reference and MIR's have the same elements only if the wrapper is MIR's own type.
@@ -1117,21 +1377,13 @@ impl Inspect for Builder<'_, '_> {
 
     fn is_exact(&mut self, surface: &Surface, _id: Id) -> Result<bool> {
         exact(surface, &mut |path| {
-            if self
-                .interface
-                .types
-                .get(path)
-                .is_some_and(|it| it.variants.is_some())
-            {
-                return Ok(false);
-            }
             let id = self.types.intern(Type::Named(path.into(), vec![]));
             Ok(self.kind(id)?.exact())
         })
     }
 }
 
-impl Inspect for &LoweredUnit<'_> {
+impl Inspect for &ValidatedUnit<'_> {
     fn get(&self, id: Id) -> &Type {
         self.program.types.get(id)
     }

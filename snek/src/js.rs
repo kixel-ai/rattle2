@@ -4,11 +4,9 @@ use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use mir2llvm::web::{Built, Level, Source};
-use rattle_ir::pkg::Package;
 use rattle_ir::proof;
-use rattle_lower::library::{Library, MANIFEST};
+use rattle_lower::library::{Library, MANIFEST, config};
 use snek::manifest::Manifest;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -29,13 +27,18 @@ pub struct Task {
     /// Destination for index.wasm, index.json, index.mjs, shared.mjs, index.d.ts and index.d.mts
     #[arg(long, value_name = "FOLDER", default_value = ".tmp/js")]
     out: PathBuf,
+    /// Allow compiling stale MIR for local debugging.
+    #[arg(long)]
+    allow_stale_mir: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
     let library = library(&repo.root, &task)?;
-    let crates = library.as_ref().map_or(&task.crates, |it| &it.crates);
+    let crates = library
+        .as_ref()
+        .map_or(task.crates.as_slice(), |it| it.crates());
     let folders: Vec<_> = crates
         .iter()
         .map(|name| manifest.folder(name).map(str::to_owned))
@@ -49,6 +52,12 @@ pub fn run(task: Task) -> Result<()> {
     } else {
         (manifest, crate::external::Externals::default())
     };
+    let chains: Vec<_> = folders.iter().filter_map(|it| manifest.chain(it)).collect();
+    let generated = crate::glue::among(&manifest, chains.iter().flatten().map(String::as_str));
+    crate::glue::write_all(&repo, &manifest, &generated)?;
+    if !task.allow_stale_mir {
+        crate::ensure_named_fresh(&repo, &manifest, crates)?;
+    }
     let place = |folder: &str| {
         externals
             .place(folder)
@@ -56,24 +65,23 @@ pub fn run(task: Task) -> Result<()> {
             .unwrap_or_else(|| repo.folder(folder))
     };
     let source = if let Some(library) = library {
-        let mut all = Vec::new();
-        for folder in folders {
-            all.extend(texts(&repo, &externals, &place(&folder))?);
-        }
         let exports = library_exports(&library);
-        let package = Package {
-            program: library.program,
-            interface: library.interface,
-        };
-        Source::new(package, exports, &all)
+        let aliases = library.aliases().clone();
+        Source::new(
+            library.into_package(),
+            exports,
+            manifest.model_only(),
+            aliases,
+        )
     } else {
         let mut sources = Vec::new();
         for folder in folders {
             let path = place(&folder);
             let exports = exports(&manifest, &folder, task.include_tests)?;
-            let texts = texts(&repo, &externals, &path)?;
             let package = proof::package(&path).map_err(|it| anyhow!(it))?;
-            sources.push(Source::new(package, exports, &texts).map_err(|it| anyhow!(it))?);
+            let aliases = config::aliases(&path).map_err(|it| anyhow!(it))?;
+            let source = Source::new(package, exports, manifest.model_only(), aliases);
+            sources.push(source.map_err(|it| anyhow!(it))?);
         }
         Source::join(sources)
     };
@@ -103,7 +111,7 @@ fn library(root: &Path, task: &Task) -> Result<Option<Library>> {
 /// What the library's `library.toml` picks of each crate. JavaScript has each below its crate's name, not its module's, as in Node's
 /// package.
 fn library_exports(library: &Library) -> Vec<String> {
-    let modules = library.modules.iter();
+    let modules = library.modules().iter();
     modules.flat_map(|it| it.exports.iter().cloned()).collect()
 }
 
@@ -132,51 +140,4 @@ fn exports(manifest: &Manifest, folder: &str, include_tests: bool) -> Result<Vec
         "{} has no exports in an [rs] or a [js]",
         manifest.path(folder)
     )
-}
-
-/// Read and verify the .rt files named by a package's proof. The names may point at files in the
-/// checkout, at a crate bundled by snek, or at a pinned external checkout.
-fn texts(
-    repo: &Repo,
-    externals: &crate::external::Externals,
-    folder: &Path,
-) -> Result<Vec<(String, String)>> {
-    let hashes = folder.join("mir/sources.sha256");
-    let all =
-        fs::read_to_string(&hashes).with_context(|| format!("can't read {}", hashes.display()))?;
-    let mut texts = Vec::new();
-    for line in all.lines() {
-        let (hash, path) = line
-            .split_once("  ")
-            .with_context(|| format!("{} has the line {}", hashes.display(), line))?;
-        if !path.ends_with(".rt") {
-            continue;
-        }
-        let bytes = source_file(repo, externals, path)?;
-        ensure!(
-            proof::hash_of(&bytes) == hash,
-            "{path} isn't what the proof of its MIR read"
-        );
-        let text = String::from_utf8(bytes).with_context(|| format!("{path} isn't UTF-8"))?;
-        texts.push((path.to_owned(), text));
-    }
-    Ok(texts)
-}
-
-fn source_file(repo: &Repo, externals: &crate::external::Externals, path: &str) -> Result<Vec<u8>> {
-    if let Some((commit, inside)) = path.split_once(':')
-        && commit.len() == 40
-        && commit.bytes().all(|it| it.is_ascii_hexdigit())
-        && let Some(bytes) = externals.source(commit, inside)?
-    {
-        return Ok(bytes);
-    }
-    let candidate = repo.root.join(path);
-    if candidate.is_file() {
-        return fs::read(&candidate).with_context(|| format!("can't read {}", candidate.display()));
-    }
-    if let Some(bytes) = crate::bundle::file(path) {
-        return Ok(bytes.to_vec());
-    }
-    bail!("there is no {path} in the checkout, its bundle or its pinned externals")
 }

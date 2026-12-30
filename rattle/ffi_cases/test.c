@@ -83,6 +83,7 @@ typedef struct {
 	const void *node;
 	uint64_t epoch;
 } JournalRef;
+JournalRef journal_lent(const Journal *, uint32_t *);
 Lent journal_bytes(JournalRef, uint32_t *);
 uint64_t bytes_total(Lent, uint32_t *);
 Lent bytes_rest(Lent, uint32_t *);
@@ -612,7 +613,8 @@ static void passes(void) {
 	uint32_t why = 0;
 	Journal *journal = journal_new();
 	for (uint8_t byte = 1; byte <= 3; byte++) SAYS(journal_push(journal, byte), OK);
-	const JournalRef own = {journal, 0, NULL, 0};
+	JournalRef own = journal_lent(journal, &why);
+	CHECK(why == 0 && own.node);
 	const Lent all = journal_bytes(own, &why), rest = bytes_rest(all, &why);
 	CHECK(why == 0 && all.len == 3 && all.ptr[0] == 1 && all.node && rest.ptr == all.ptr + 1 && rest.len == 2);
 	CHECK(rest.node == all.node && rest.epoch == all.epoch);
@@ -624,6 +626,9 @@ static void passes(void) {
 	CHECK(bytes_total((Lent){NULL, 0, NULL, 0}, &why) == 0 && why == MOVED);
 	(void)journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
 	CHECK(why == MOVED);
+	// An address without a node is no borrow, even that of a handle.
+	why = 0;
+	CHECK(!journal_bytes((JournalRef){journal, 0, NULL, 0}, &why).ptr && why == MOVED);
 	aborts(bytes_missing), aborts(journal_missing);
 	// None from here is none again, whatever the stack had where its length goes.
 	const Lent none = journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
@@ -638,7 +643,9 @@ static void passes(void) {
 	CHECK(why == 0 && room.ptr[2] == 7);
 	room.ptr[2] = 1;
 	CHECK(bytes_total(rest, &why) == 0 && why == OUTLIVED);
+	CHECK(!journal_bytes(own, &why).ptr && why == OUTLIVED);
 	why = 0;
+	own = journal_lent(journal, &why);
 	CHECK(bytes_total(journal_bytes(own, &why), &why) == 15 && why == 0);
 	room_fill(room, 8, &why);
 	CHECK(why == OUTLIVED);
@@ -649,6 +656,8 @@ static void passes(void) {
 	const Lent late = journal_bytes(own, &why);
 	SAYS(journal_free(journal), OK);
 	CHECK(why == 0 && bytes_total(late, &why) == 0 && why == OUTLIVED);
+	why = 0;
+	CHECK(!journal_bytes(own, &why).ptr && why == OUTLIVED);
 }
 
 int main(void) {

@@ -8,12 +8,15 @@ pub(crate) fn run(
     no_cache: bool,
     recheck: bool,
     write: bool,
+    bootstrap_cases: bool,
     affected: bool,
     upload: bool,
     check: bool,
     hosted: bool,
     executable: bool,
     o3: bool,
+    notes: bool,
+    no_fallback: bool,
     tests: bool,
     unproved: bool,
     foreign: bool,
@@ -23,7 +26,35 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let mut host = Host::with(Repo::find()?, Policy::Reuse, hosted)?;
+    let mut host = Host::with(
+        Repo::find()?,
+        Policy::Reuse,
+        &chosen.selection,
+        write || upload,
+        hosted,
+    )?;
+    if write {
+        let files = host.repo.listed(&host.repo.crates_dir)?;
+        ensure!(
+            !files.is_empty(),
+            "{} has no files to prove, so its Git attributes cannot be checked",
+            host.repo.crates_dir
+        );
+        let paths: Vec<_> = files.iter().map(String::as_str).collect();
+        let said = repo::output(
+            std::process::Command::new("git")
+                .args(["check-attr", "text", "--"])
+                .args(&paths)
+                .current_dir(&host.repo.root),
+        )?;
+        ensure!(
+            said.lines().count() == files.len()
+                && said.lines().all(|line| line.ends_with(": unset")),
+            "Git has no `-text` attribute for {}/**. Add `{}/** -text` to .gitattributes before `snek prove --write` so MIR hashes cannot change with Windows line endings",
+            host.repo.crates_dir,
+            host.repo.crates_dir
+        );
+    }
     let has_out = out.is_some();
     host.out = out;
     let level = match o3 {
@@ -45,6 +76,7 @@ pub(crate) fn run(
         _ => Mode::Prove { executable: level },
     };
     let answers = match (write, check) {
+        (true, _) if bootstrap_cases => Answers::Bootstrap,
         (true, _) => Answers::Write,
         (_, true) => Answers::Check,
         _ => Answers::Skip,
@@ -56,7 +88,7 @@ pub(crate) fn run(
     let tree = (is_of_all && is_plain && !hosted)
         .then(|| Tree::of(&host).ok())
         .flatten();
-    let checked = cache()?.join(checked::FOLDER);
+    let checked = host.store.cache_root().join(checked::FOLDER);
     if let Some(tree) = &tree
         && !no_cache
         && !recheck
@@ -72,15 +104,12 @@ pub(crate) fn run(
         print!("{said}");
         return Ok(ExitCode::SUCCESS);
     }
-    let mut left_out = Vec::new();
     let chains = if chosen.crates.is_empty() {
         ensure!(
             mode == (Mode::Prove { executable: None }),
             "say which crate"
         );
-        let (chains, foreign) = host.without_images(host.all()?)?;
-        left_out = foreign;
-        chains
+        host.all()?
     } else if affected {
         let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
         let chains = folders.iter().map(|it| host.chain(it));
@@ -104,12 +133,16 @@ pub(crate) fn run(
     } else {
         Policy::Reuse
     };
-    let mut ran = host.run(&chains, &mode, policy, answers);
+    let ran = host.run(
+        &chains,
+        &mode,
+        policy,
+        answers,
+        O3Options { notes, no_fallback },
+    );
     tidy(&host.store, limits);
-    if let Ok((outcome, _)) = &mut ran {
-        outcome.notes.extend(left_out);
-    }
     let mut ran = ran?;
+    ran.0.runner_warning = chosen.selection.unverified(is_native());
     let dependencies = std::mem::take(&mut ran.0.dependencies);
     let said = ran.0.text(&ran.1);
     let done = finish(ran, chosen.json, raw)?;

@@ -2,11 +2,13 @@ deps = []
 
 # `snek ffi` reads the exports here. No package has the Rust, so nothing tests it.
 [rs]
-targets = []
+no-interp-reason = "These borrowed readers are FFI fixtures with no Rust test package or interpreter driver."
+targets = "external"
 exports = [
   "kept::cases::impl-Page::new",
   "kept::cases::impl-Page::push",
   "kept::cases::impl-Page::reader",
+  "kept::cases::impl-Page::titled",
   "kept::cases::impl-Reader-a::next",
   "kept::cases::impl-Reader-a::over",
   "kept::cases::impl-Reader-a::rest",

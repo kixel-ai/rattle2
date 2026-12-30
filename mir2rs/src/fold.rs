@@ -16,7 +16,7 @@ pub const INLINE_ALWAYS: &str = "#[inline(always)]\n";
 /// The build for which there are two sets, as in `simd.rs`.
 macro_rules! two_sets {
     () => {
-        r#"all(target_arch = "x86_64", target_feature = "sse2", not(target_feature = "avx2"), not(mir2rs_scalar))"#
+        r#"all(target_arch = "x86_64", target_feature = "sse2", not(all(target_feature = "avx2", target_feature = "fma")), not(mir2rs_scalar))"#
     };
 }
 

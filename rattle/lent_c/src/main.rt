@@ -12,5 +12,6 @@ pub mod of_page;
 pub mod of_scale;
 pub mod of_tally;
 pub mod of_vec_mark;
+pub mod tasks;
 
 fn main() {}

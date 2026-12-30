@@ -2,9 +2,9 @@ quest/**/*.md merge=quest
 
 # Large, and written by `just mir`.
 # Git merges none of these, or the files of two proofs would stand together.
+rattle/** -text
 rattle/**/mir/** linguist-generated -diff -merge
 # A copy of kodecs' own.
-generated/comb/tests/kodecs/comb.rs linguist-vendored
 generated/h264_transform/tests/kodecs/mod.rs linguist-vendored
 # Written by the recipes that end in `-record`.
 rattle/**/moq.txt linguist-generated -diff

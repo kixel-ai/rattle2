@@ -16,10 +16,16 @@ use std::slot::Slot;
 pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
     requires { slot.IsFull it.old }
 {
+    if crate::tasks::forked() {
+        return;
+    }
     end(python, it.take());
 }
 
 pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    if let Err(raised) = crate::tasks::check(python) {
+        return raised.leave();
+    }
     match value(this) {
         Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
@@ -27,6 +33,9 @@ pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -
 }
 
 pub fn release(python: Python<'_>, this: &Object) {
+    if crate::tasks::forked() {
+        return;
+    }
     if let Some(Value::Exporter_(it)) = value(this) {
         it.release(python);
     }
@@ -36,19 +45,21 @@ fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     errors(python, module)?;
     class(python, &classes::Exporter_, 0, None)?;
     enumeration(python, module, &classes::Phase, &classes::Phase_members, "waits", "Phase", "Where a gate is.", &[("CLOSED", 0), ("OPEN", 1)], &[("is_open", 0), ("of", 1), ("or_", 2)])?;
-    add(python, module, &classes::Ticket, "Ticket", 1, None)?;
-    add(python, module, &classes::CountRef, "CountRef", 2, None)?;
-    add(python, module, &classes::Count, "Count", 3, Some(&classes::CountRef))?;
-    add(python, module, &classes::GateRef, "GateRef", 4, None)?;
-    add(python, module, &classes::Gate, "Gate", 5, Some(&classes::GateRef))?;
-    add(python, module, &classes::GuestRef, "GuestRef", 6, None)?;
-    add(python, module, &classes::Guest, "Guest", 7, Some(&classes::GuestRef))?;
-    add(python, module, &classes::ExporterRef, "ExporterRef", 8, None)?;
-    add(python, module, &classes::Exporter, "Exporter", 9, Some(&classes::ExporterRef))?;
-    add(python, module, &classes::Vec_usizeRef, "Vec_usizeRef", 10, None)?;
-    add(python, module, &classes::Vec_usize, "Vec_usize", 11, Some(&classes::Vec_usizeRef))?;
-    add(python, module, &classes::Vec_isizeRef, "Vec_isizeRef", 12, None)?;
-    add(python, module, &classes::Vec_isize, "Vec_isize", 13, Some(&classes::Vec_isizeRef))?;
+    class(python, &classes::Job_, 1, None)?;
+    add(python, module, &classes::Ticket, "Ticket", 2, None)?;
+    add(python, module, &classes::CountRef, "CountRef", 3, None)?;
+    add(python, module, &classes::Count, "Count", 4, Some(&classes::CountRef))?;
+    add(python, module, &classes::GateRef, "GateRef", 5, None)?;
+    add(python, module, &classes::Gate, "Gate", 6, Some(&classes::GateRef))?;
+    add(python, module, &classes::GuestRef, "GuestRef", 7, None)?;
+    add(python, module, &classes::Guest, "Guest", 8, Some(&classes::GuestRef))?;
+    add(python, module, &classes::ExporterRef, "ExporterRef", 9, None)?;
+    add(python, module, &classes::Exporter, "Exporter", 10, Some(&classes::ExporterRef))?;
+    add(python, module, &classes::Vec_usizeRef, "Vec_usizeRef", 11, None)?;
+    add(python, module, &classes::Vec_usize, "Vec_usize", 12, Some(&classes::Vec_usizeRef))?;
+    add(python, module, &classes::Vec_isizeRef, "Vec_isizeRef", 13, None)?;
+    add(python, module, &classes::Vec_isize, "Vec_isize", 14, Some(&classes::Vec_isizeRef))?;
+    exception(python, module, &classes::PhaseException, "PhaseException", 2, RUST_ERROR.get(python)?)?;
     Ok(())
 }
 

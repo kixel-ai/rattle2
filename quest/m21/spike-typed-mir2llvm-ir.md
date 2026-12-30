@@ -32,10 +32,19 @@ Spike plan (time-boxed):
 
 4. **Proven vs validated vs tested:** Rattle's 64-bit MIR proofs are unchanged; `mir2llvm-tv` SMT-validates pre-`opt` IR semantics on covered crates; `mir2llvm-ir` printing, `runtime.bc` compilation, and build benchmarks are **tested only**.
 
+### Current status
+
+The initial spike landed its pure-Rust AST, canonical attribute handling, a direct MIR-to-AST vertical slice, the typed validator adapter, and cached runtime bitcode. The remaining work stays owned by this quest because the current adapter and direct parity evidence are still a vertical slice.
+
+- Extend the adapter and typed emitter together for the instruction families used by the selected `spike` and `moq_wire` subjects, including aggregate and ABI cases.
+- Run the accepted real functions through both the typed adapter and the independent text parser, compare SMT verdicts and negative controls, and record the parser lines that can then be retired.
+- Migrate the remaining `node.rs`, `python.rs`, and `web.rs` helper templates only after each family has direct-adapter and LLVM-verifier evidence.
+
+The current report in [`docs/mir2llvm-ir-spike.md`](/docs/mir2llvm-ir-spike.md) records the tested slice, the explicit full-migration NO-GO, and the subprocess/libLLVM decision.
+
 ## Related
 
-- [Validate C Binding (crossing.rs) and web (web.rs) export shims in mir2llvm-tv](/quest/m12/mir2llvm-tv-crossing-and-web-shims.md) - active `mir2llvm-tv` work that would avoid expanding `mir2llvm-tv/src/llvm.rs` once `mir2llvm-ir` lands
-- [Add ThinLTO across mir2llvm CGUs and opt-in allocator for standalone hosted binaries](/quest/m21/mir2llvm-thinlto-and-hosted-allocator.md) - sibling `m21` quest optimizing multi-CGU `mir2llvm` builds
+- [C and web wrapper validation](/docs/mir2llvm.md#each-function-against-its-mir)
 
 ## Hosts
 

@@ -4,6 +4,7 @@ use rattle_ir::interface::Type;
 use rattle_ir::pkg::{self, Package, SCHEMA_VERSION};
 use rattle_ir::{parse, proof};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 fn package_of(name: &str) -> Vec<u8> {
@@ -22,8 +23,10 @@ fn refused(it: &Value, why: &str) {
 
 #[test]
 fn another_version_is_refused_whatever_it_has() {
-    for version in [0, SCHEMA_VERSION + 1] {
-        let why = format!("this package has the schema version {version}, and this only reads 1");
+    for version in [0, 1, SCHEMA_VERSION + 1] {
+        let why = format!(
+            "this package has the schema version {version}, and this only reads {SCHEMA_VERSION}"
+        );
         refused(&json!({ "schema_version": version }), &why);
         let mut whole = value_of("slab");
         whole["schema_version"] = version.into();
@@ -50,7 +53,7 @@ fn json_that_is_cut_or_goes_on_is_refused() {
         Package::read(&whole[..len]).expect_err("only a part");
     }
     Package::read(&[&whole[..], b"{}"].concat()).expect_err("another after it");
-    let program = Package::read(br#"{"program":[],"schema_version":1}"#);
+    let program = Package::read(br#"{"program":[],"schema_version":2}"#);
     assert!(program.expect_err("only MIR").contains("missing field"));
 }
 
@@ -108,6 +111,11 @@ fn no_field_can_be_left_out_or_added() {
     small.insert(
         "interface".into(),
         json!({
+            "declared": {},
+            "drop_trait": whole["interface"]["drop_trait"],
+            "fn_trait": whole["interface"]["fn_trait"],
+            "fn_mut_trait": whole["interface"]["fn_mut_trait"],
+            "needs_64bit": [],
             "functions": of("functions", "boundary::owned::impl-Journal::push"),
             "impls": [whole["interface"]["impls"][0]],
             "imports": {},
@@ -166,12 +174,11 @@ fn only_metadata_has_keys_that_nobody_knows() {
         whole["metadata"] = metadata;
         let own = read(&whole).expect("a package with some");
         assert_eq!(format!("{own:?}"), format!("{before:?}"));
-        let program = pkg::program(whole.to_string().as_bytes()).expect("its MIR");
-        assert_eq!(format!("{program:?}"), format!("{:?}", before.program));
+        pkg::program(whole.to_string().as_bytes()).expect_err("a full package");
 
-        whole["schema_version"] = json!(2);
-        refused(&whole, "this package has the schema version 2");
         whole["schema_version"] = json!(1);
+        refused(&whole, "this package has the schema version 1");
+        whole["schema_version"] = json!(SCHEMA_VERSION);
         for path in ["", "/interface", &function] {
             let mut more = whole.clone();
             let at = more.pointer_mut(path).expect("an object");
@@ -196,7 +203,7 @@ fn the_text_of_a_package_is_the_same_program() {
     // The first has no translation for some of its functions, and says where in the text each is.
     for name in ["spike", "slab", "c_abi_models"] {
         let json = package_of(name);
-        let from_json = pkg::program(&json).expect("its MIR");
+        let from_json = Package::read(&json).expect("a package").program;
         let text = pkg::text(&json, &[]).expect("its text");
         let from_text = parse::parse(&text).expect("MIR");
         assert!(
@@ -244,6 +251,11 @@ fn conversions_are_there() {
         all.any(|it| is_it(&it.ty) || it.arguments.iter().any(is_it))
     };
     assert!(of("From") && of("TryFrom"));
+    for it in &own.interface.impls {
+        let function = own.program.functions.get(&it.method_path);
+        assert!(function.is_some(), "no MIR for {}", it.method_path);
+        assert_eq!(it.error.is_some(), it.trait_name == "TryFrom");
+    }
 }
 
 #[test]
@@ -263,4 +275,133 @@ fn sha_vectors_keep_both_operands_and_lane_counts_in_text() {
     let parsed = parse::parse(&text).expect("parsed");
     assert!(program.functions["compress"].body.is_ok(), "{text}");
     assert_eq!(parsed.functions, program.functions);
+}
+
+/// Each variant has its own number, and none is taken from its place.
+#[test]
+fn discriminants_are_one_for_each_variant() {
+    let with = |discriminants: Value| {
+        json!({"schema_version": SCHEMA_VERSION, "program": [{"type": {
+            "name": "c::E", "align": 1, "discriminants": discriminants, "hides_niche": false,
+            "generics": {"parameters": 0, "terms": []}, "orders": [], "tag": null, "valid": null,
+            "variants": [[], []]
+        }}]})
+        .to_string()
+    };
+    pkg::program(with(json!([0, 7])).as_bytes()).expect("a number for each");
+    for (discriminants, count) in [(json!([]), 0), (json!([0]), 1), (json!([0, 1, 2]), 3)] {
+        let error = pkg::program(with(discriminants).as_bytes()).expect_err("another count");
+        let message = format!("there are {count} discriminants for 2 variants");
+        assert!(error.contains(&message), "{error}");
+    }
+}
+
+/// Rattle folds these to numbers before MIR, so only the interface still says that they were a width.
+#[test]
+fn widths_are_recorded_before_they_are_folded() {
+    let own = Package::read(&package_of("loudness")).expect("a package");
+    let recorded: BTreeSet<&str> = own.interface.needs_64bit.iter().map(|it| &**it).collect();
+    let expected = [
+        "loudness::width: ::BITS in a macro",
+        "loudness::width: <usize>::BITS",
+        "loudness::width: Word::BITS",
+        "loudness::width: size_of in a macro",
+        "loudness::width: size_of::<NonNull<u8>>",
+        "loudness::width: size_of::<[usize; 4]>",
+        "loudness::width: size_of::<fn()>",
+        "loudness::width: t::BITS in a macro",
+        "loudness::width: usize::BITS",
+        "loudness: isize::BITS",
+    ];
+    assert_eq!(recorded, BTreeSet::from(expected));
+    let narrow = Package::read(&package_of("slab")).expect("a package");
+    assert!(narrow.interface.needs_64bit.is_empty());
+}
+
+/// A type that may have a function pointer has only invariant lifetimes, and MIR has a private reference as the same address.
+#[test]
+fn lifetimes_vary_only_as_the_logic_allows() {
+    use rattle_ir::interface::Variance::{self, Contravariant, Covariant, Invariant};
+    let own = Package::read(&package_of("loudness")).expect("a package");
+    let expected: &[(&str, &[Variance])] = &[
+        ("Slice", &[Covariant]),
+        ("Listed", &[Covariant]),
+        ("Shown", &[Covariant]),
+        ("Outer", &[Covariant]),
+        ("Lent", &[Covariant, Invariant]),
+        ("Owner", &[Covariant]),
+        ("Taker", &[Contravariant]),
+        ("OwnerIn", &[Covariant]),
+        ("TakerIn", &[Contravariant]),
+        ("Celled", &[Invariant]),
+        ("Hidden", &[Invariant]),
+        ("Code", &[Invariant]),
+        ("HiddenCode", &[Invariant]),
+        ("Gives", &[Invariant]),
+        ("CodeIn", &[Invariant]),
+        ("CodeListed", &[Invariant]),
+        ("Hashed", &[Invariant]),
+        ("Nested", &[Invariant]),
+    ];
+    for (name, variances) in expected {
+        let it = &own.interface.types[&format!("loudness::vary::{name}")];
+        assert_eq!(it.variances, *variances, "{name}");
+    }
+    let count = |it: &&String| it.starts_with("loudness::vary::");
+    let count = own.interface.types.keys().filter(count).count();
+    assert_eq!(count, expected.len());
+    let reader = Package::read(&package_of("boundary")).expect("a package");
+    let reader = &reader.interface.types["boundary::owned::Reader"];
+    assert_eq!(reader.variances, [Covariant]);
+}
+
+/// `main` doesn't reach this one.
+#[test]
+fn an_unreached_conversion_is_in_the_package() {
+    let own = Package::read(&package_of("loudness")).expect("a package");
+    let [it] = &own.interface.impls[..] else {
+        panic!("{:?}", own.interface.impls);
+    };
+    assert_eq!(it.module, "loudness::vary");
+    assert!(own.program.functions.contains_key(&it.method_path));
+}
+
+#[test]
+fn variances_are_one_for_each_lifetime() {
+    let with = |variances: Value| {
+        let mut whole: Value = serde_json::from_slice(&package_of("boundary")).expect("JSON");
+        whole["interface"]["types"]["boundary::owned::Reader"]["variances"] = variances;
+        Package::read(&serde_json::to_vec(&whole).expect("JSON")).map(|_| ())
+    };
+    with(json!(["covariant"])).expect("one for its lifetime");
+    for (variances, count) in [(json!([]), 0), (json!(["covariant", "invariant"]), 2)] {
+        let error = with(variances).expect_err("another count");
+        let message = format!("Reader has {count} variances for 1 lifetimes");
+        assert!(error.contains(&message), "{error}");
+    }
+    with(json!(["bivariant"])).expect_err("no such variance");
+}
+
+/// `kuic_connection` only calls these, and a Rust function stands in for each.
+#[test]
+fn what_a_used_crate_promises_is_there() {
+    let own = Package::read(&package_of("kuic_connection")).expect("a package");
+    let stood_in = |path: &&String| path.starts_with("kuic_provider::");
+    let called: Vec<&String> = own.program.functions.keys().filter(stood_in).collect();
+    assert!(!called.is_empty());
+    for path in called
+        .into_iter()
+        .filter(|it| !it.contains("::impl-") || !it.contains("-for-"))
+    {
+        let it = own.interface.declared.get(path);
+        let it = it.unwrap_or_else(|| panic!("no declaration of {path}"));
+        assert!(
+            it.source.iter().any(|line| line.contains("pub ")),
+            "{path}: {it:?}"
+        );
+        assert!(!own.interface.functions.contains_key(path));
+    }
+    let all = own.interface.declared.iter();
+    let mut own = all.filter(|(path, _)| path.starts_with("kuic_provider::"));
+    assert!(own.any(|(_, it)| it.source.iter().any(|line| line.contains("ensures"))));
 }

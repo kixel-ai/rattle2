@@ -227,7 +227,7 @@ pub fn hash_file(folder: &Path, hash: &str) -> Result<String> {
 pub fn committed(folder: &Path) -> Result<String> {
     let path = folder.join(LINES);
     let help = format!(
-        "on x86-64 or ARM64 Linux, `just lines {}` writes it",
+        "on x86-64 Linux, ARM64 Linux or ARM64 macOS, `just lines {}` writes it",
         folder.file_name().unwrap_or_default().to_string_lossy()
     );
     let text = read(&path).map_err(|it| format!("{it}; {help}"))?;

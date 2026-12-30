@@ -1,0 +1,471 @@
+//! Values that MIR keeps, for Rust to read where they are. It only exists to test the translators.
+
+#![total]
+
+use std::cell::Cell;
+use std::num::NonZero;
+use std::ops::Range;
+
+// ---- What Rust lays out just as Rattle does
+
+#[derive(Clone, Copy, Debug)]
+pub enum Shape {
+    Empty,
+    /// It is right behind the tag, though the line's number isn't.
+    Dot(bool),
+    Line { width: u8, to: u32 },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Level {
+    Low = -3,
+    High = 200,
+}
+
+/// Without the `repr`, its tag would be larger where a `u64` is aligned to 8 bytes.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug)]
+pub enum Weight {
+    Light,
+    Heavy(u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tile {
+    pub weight: Weight,
+    pub shape: Shape,
+    pub level: Level,
+    pub owner: Option<NonZero<u32>>,
+    pub spans: [Option<NonZero<u16>>; 2],
+}
+
+// ---- What it lays out in its own way
+
+/// Its tag is larger where Rattle aligns a `u64` to 8 bytes.
+#[derive(Clone, Copy, Debug)]
+pub enum Reading {
+    Missing,
+    Exact(u64),
+    Rough { low: u64, high: u64 },
+}
+
+#[derive(Drop, Clone, Debug)]
+pub enum Name {
+    Unknown,
+    /// One word.
+    Text(String),
+    Parts { all: Vec<String>, last: Option<u8> },
+}
+
+/// It has no block, and isn't `Copy`.
+#[derive(Drop, Clone, Debug)]
+pub enum Size {
+    Unknown,
+    Bytes(u64),
+}
+
+/// Its view can't be `Copy` either.
+#[derive(Drop, Clone, Debug)]
+pub enum Event {
+    Note(String),
+    Frame { size: Size, span: Range<u32> },
+}
+
+/// Rattle gives it no tag.
+#[derive(Drop, Clone, Debug)]
+pub enum Only {
+    Pair(String, u8),
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct Item {
+    /// It may have none.
+    pub id: Option<u32>,
+    pub name: String,
+}
+
+#[derive(Drop, Clone, Debug)]
+pub struct Entry {
+    pub id: Option<u32>,
+    pub key: [u8; 4],
+    pub bytes: Vec<u8>,
+    pub tiles: Vec<Tile>,
+    pub items: Vec<Item>,
+    pub name: Name,
+    pub reading: Reading,
+    pub first: Option<Item>,
+    pub pair: (u16, Option<String>),
+    pub slots: [Option<u16>; 3],
+    pub outcome: Result<String, Reading>,
+    pub event: Event,
+    pub only: Only,
+}
+
+/// It changes through a `&`.
+#[derive(Drop)]
+pub struct Gauge {
+    count: Cell<u32>,
+}
+
+#[derive(Drop)]
+pub struct Panel {
+    pub gauge: Gauge,
+    pub mark: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Stamp {
+    pub at: Option<u64>,
+}
+
+/// Rust knows that no `&` changes it.
+#[derive(Clone, Copy)]
+pub struct Fixed {
+    stamp: Stamp,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cut<'a>(pub &'a [u8], pub Option<u8>);
+
+#[derive(Clone, Copy)]
+pub struct Cutter<'a> {
+    cut: Cut<'a>,
+}
+
+#[derive(Drop)]
+pub struct Store {
+    tiles: Vec<Tile>,
+    entries: Vec<Entry>,
+    panel: Panel,
+}
+
+fn next(number: u64, more: u64) -> u64 {
+    number.wrapping_mul(31).wrapping_add(more)
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    let mut number: u64 = 7;
+    for it in bytes.iter() {
+        number = next(number, *it as u64);
+    }
+    number
+}
+
+impl Tile {
+    pub fn number(&self) -> u64 {
+        let mut number: u64 = match self.shape {
+            Shape::Empty => 1,
+            Shape::Dot(it) => 2 + it as u64,
+            Shape::Line { width, to } => next(width as u64, to as u64),
+        };
+        number = next(number, match self.level {
+            Level::Low => 3,
+            Level::High => 200,
+        });
+        number = next(number, match self.weight {
+            Weight::Light => 0,
+            Weight::Heavy(it) => it,
+        });
+        number = next(number, self.owner.map_or(0, |it| it.get() as u64));
+        for it in self.spans.iter() {
+            number = next(number, it.map_or(0, |it| it.get() as u64));
+        }
+        number
+    }
+}
+
+fn reading_number(reading: &Reading) -> u64 {
+    match *reading {
+        Reading::Missing => 1,
+        Reading::Exact(it) => next(2, it),
+        Reading::Rough { low, high } => next(low, high),
+    }
+}
+
+fn name_number(name: &Name) -> u64 {
+    match name {
+        Name::Unknown => 1,
+        Name::Text(it) => hash(it.as_bytes()),
+        Name::Parts { all, last } => {
+            let mut number = last.map_or(300, |it| it as u64);
+            for it in all.iter() {
+                number = next(number, hash(it.as_bytes()));
+            }
+            number
+        }
+    }
+}
+
+impl Item {
+    pub fn number(&self) -> u64 {
+        next(self.id.map_or(5, |it| it as u64), hash(self.name.as_bytes()))
+    }
+
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.number() == other.number()
+    }
+}
+
+impl Entry {
+    pub fn number(&self) -> u64 {
+        let mut number = self.id.map_or(9, |it| it as u64);
+        number = next(number, hash(&self.key));
+        number = next(number, hash(&self.bytes));
+        for it in self.tiles.iter() {
+            number = next(number, it.number());
+        }
+        for it in self.items.iter() {
+            number = next(number, it.number());
+        }
+        number = next(number, name_number(&self.name));
+        number = next(number, reading_number(&self.reading));
+        number = next(number, match &self.first {
+            Some(it) => it.number(),
+            None => 11,
+        });
+        number = next(number, self.pair.0 as u64);
+        number = next(number, match &self.pair.1 {
+            Some(it) => hash(it.as_bytes()),
+            None => 12,
+        });
+        for it in self.slots.iter() {
+            number = next(number, it.map_or(13, |it| it as u64));
+        }
+        number = next(number, match &self.outcome {
+            Ok(it) => hash(it.as_bytes()),
+            Err(it) => reading_number(it),
+        });
+        number = next(number, match &self.event {
+            Event::Note(it) => hash(it.as_bytes()),
+            Event::Frame { size, span } => {
+                let size = match size {
+                    Size::Unknown => 14,
+                    Size::Bytes(it) => *it,
+                };
+                next(next(size, span.start as u64), span.end as u64)
+            }
+        });
+        let Only::Pair(name, count) = &self.only;
+        next(next(number, hash(name.as_bytes())), *count as u64)
+    }
+
+    /// The first item with this number.
+    pub fn item(&self, id: u32) -> Option<&Item> {
+        for it in self.items.iter() {
+            if it.id.is_some_and(|own| own == id) {
+                return Some(it);
+            }
+        }
+        None
+    }
+
+    /// All but the first byte.
+    pub fn tail<'a>(&'a self) -> &'a [u8] {
+        match self.bytes.split_first() {
+            Some((_, rest)) => rest,
+            None => &[],
+        }
+    }
+}
+
+impl Gauge {
+    /// Gives the sum.
+    pub fn add(&self, by: u32) -> u32 {
+        let sum = self.count.get().wrapping_add(by);
+        self.count.set(sum);
+        sum
+    }
+}
+
+impl Fixed {
+    pub fn new(at: Option<u64>) -> Fixed {
+        Fixed { stamp: Stamp { at } }
+    }
+
+    pub fn stamp(&self) -> &Stamp {
+        &self.stamp
+    }
+}
+
+impl<'a> Cutter<'a> {
+    pub fn new(text: &'a [u8], mark: Option<u8>) -> Cutter<'a> {
+        Cutter { cut: Cut(text, mark) }
+    }
+
+    pub fn cut(&self) -> &Cut<'a> {
+        &self.cut
+    }
+}
+
+impl<'a> Cut<'a> {
+    /// It lives as long as the text.
+    pub fn first(&self) -> Option<&'a u8> {
+        self.0.first()
+    }
+}
+
+fn text(byte: u8) -> String {
+    let mut text = String::from("é");
+    text.push(if byte % 2 == 0 { 'a' } else { 'b' });
+    text
+}
+
+fn tile(byte: u8) -> Tile {
+    let shape = match byte % 4 {
+        0 => Shape::Empty,
+        1 => Shape::Dot(byte > 100),
+        _ => Shape::Line { width: byte, to: byte as u32 * 65537 },
+    };
+    let level = if byte > 50 { Level::High } else { Level::Low };
+    let spans = [NonZero::new(byte as u16 / 7), NonZero::new(byte as u16 * 256)];
+    let weight = if byte % 5 == 1 { Weight::Heavy(byte as u64 * 4294967297) } else { Weight::Light };
+    Tile { weight, shape, level, owner: NonZero::new(byte as u32 % 3), spans }
+}
+
+fn reading(byte: u8) -> Reading {
+    match byte % 3 {
+        0 => Reading::Missing,
+        1 => Reading::Exact(byte as u64 * 4294967297),
+        _ => Reading::Rough { low: byte as u64, high: 18446744073709551615 },
+    }
+}
+
+fn item(byte: u8) -> Item {
+    Item { id: if byte % 5 == 0 { None } else { Some(byte as u32) }, name: text(byte) }
+}
+
+fn name(byte: u8) -> Name {
+    match byte % 3 {
+        0 => Name::Unknown,
+        1 => Name::Text(text(byte)),
+        _ => {
+            let mut all = Vec::new();
+            all.push(text(byte));
+            all.push(String::new());
+            Name::Parts { all, last: if byte > 100 { Some(byte) } else { None } }
+        }
+    }
+}
+
+fn entry(byte: u8) -> Entry {
+    Entry {
+        id: if byte % 2 == 0 { Some(byte as u32) } else { None },
+        key: [byte, 1, 2, 3],
+        bytes: Vec::new(),
+        tiles: Vec::new(),
+        items: Vec::new(),
+        name: name(byte),
+        reading: reading(byte / 3),
+        first: if byte % 7 == 0 { None } else { Some(item(byte)) },
+        pair: (byte as u16 * 257, if byte % 11 == 0 { None } else { Some(text(byte)) }),
+        slots: [None, Some(byte as u16), if byte > 9 { Some(7) } else { None }],
+        outcome: if byte % 4 < 2 { Ok(text(byte)) } else { Err(reading(byte)) },
+        event: match byte % 3 {
+            0 => Event::Note(text(byte)),
+            1 => Event::Frame { size: Size::Unknown, span: 3..byte as u32 },
+            _ => Event::Frame { size: Size::Bytes(byte as u64 * 4294967297), span: byte as u32..4294967295 },
+        },
+        only: Only::Pair(text(byte), byte),
+    }
+}
+
+impl Store {
+    pub fn new() -> Store {
+        Store { tiles: Vec::new(), entries: Vec::new(), panel: Panel { gauge: Gauge { count: Cell::new(0) }, mark: None } }
+    }
+
+    /// Every fourth byte starts an entry, and the others go to the last one.
+    pub fn push(&mut self, byte: u8) {
+        self.tiles.push(tile(byte));
+        self.panel.mark = Some(byte);
+        match self.entries.last_mut() {
+            Some(last) if byte % 4 != 0 => {
+                last.bytes.push(byte);
+                last.tiles.push(tile(byte));
+                last.items.push(item(byte));
+            }
+            _ => self.entries.push(entry(byte)),
+        }
+    }
+
+    pub fn tile(&self, at: usize) -> Option<&Tile> {
+        self.tiles.get(at)
+    }
+
+    pub fn tile_mut(&mut self, at: usize) -> Option<&mut Tile> {
+        self.tiles.get_mut(at)
+    }
+
+    pub fn tiles(&self) -> &[Tile] {
+        &self.tiles
+    }
+
+    pub fn entry(&self, at: usize) -> Option<&Entry> {
+        self.entries.get(at)
+    }
+
+    /// The first and the last one.
+    pub fn ends(&self) -> Option<(&Entry, &Entry)> {
+        match (self.entries.first(), self.entries.last()) {
+            (Some(first), Some(last)) => Some((first, last)),
+            _ => None,
+        }
+    }
+
+    pub fn name(&self, at: usize) -> Option<&Name> {
+        self.entries.get(at).map(|it| &it.name)
+    }
+
+    pub fn reading(&self, at: usize) -> Option<&Reading> {
+        self.entries.get(at).map(|it| &it.reading)
+    }
+
+    pub fn panel(&self) -> &Panel {
+        &self.panel
+    }
+}
+
+/// Fills a store with the bytes. `tests/views.rs` does the same, reads it all through views, and has to get the same.
+pub fn views_cases(bytes: &[u8]) -> u64 {
+    let mut store = Store::new();
+    let mut number: u64 = 0;
+    for it in bytes.iter() {
+        store.push(*it);
+        number = next(number, store.panel().gauge.add(*it as u32) as u64);
+    }
+    for it in store.tiles().iter() {
+        number = next(number, it.number());
+    }
+    for it in store.entries.iter() {
+        number = next(number, it.number());
+        number = next(number, hash(it.tail()));
+        number = next(number, match it.item(9) {
+            Some(it) => it.number(),
+            None => 0,
+        });
+    }
+    next(number, store.panel().mark.map_or(0, |it| it as u64))
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let bytes = [8, 9, 254, 3, 4];
+    let mut store = Store::new();
+    store.push(5);
+    if let Some(it) = store.tile_mut(0) {
+        it.level = Level::Low;
+    }
+    let tile = store.tile(0).map_or(0, |it| it.number());
+    let name = store.name(0).map_or(0, |it| name_number(it));
+    let reading = store.reading(0).map_or(0, |it| reading_number(it));
+    let ends = match (store.entry(0), store.ends()) {
+        (Some(one), Some((first, last))) => one.number() ^ first.number().wrapping_mul(3) ^ last.number(),
+        _ => 0,
+    };
+    let is_same = item(1).is_same(&item(2));
+    let stamp = Fixed::new(Some(4)).stamp().at.unwrap_or(0);
+    let first = Cutter::new(&bytes, None).cut().first().map_or(0, |it| *it as u64);
+    let all = tile ^ name ^ reading ^ ends ^ is_same as u64 ^ stamp ^ first ^ views_cases(&bytes);
+    if all == 0 { 1 } else { 0 }
+}

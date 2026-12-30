@@ -49,11 +49,12 @@ Steps once `Waiting` clears (if `[rattle].commit` in [`snek.toml`](/snek.toml) d
 
 ## Closes
 
-- https://github.com/kixel-ai/rattle2/issues/595
+- [#595](https://github.com/kixel-ai/rattle2/issues/595)
 
 ## Related
 
-- [ThinLTO and standalone hosted allocator implementation](https://github.com/kixel-ai/snek/pull/631) - landed; the remaining cross-host measurements are tracked separately in [`mir2llvm-thinlto-and-hosted-allocator`](/quest/m21/mir2llvm-thinlto-and-hosted-allocator.md)
+- [ThinLTO and standalone hosted allocator implementation](https://github.com/kixel-ai/snek/pull/631) - landed (`#689` recorded wasm32 sizes; remaining measurement quest dropped until `library/heap` and a PMU x86-64 host exist)
+- [Consume proved kixel-ai/rattle noalias and inbounds MIR metadata in mir2rs](/quest/m21/mir2rs-consume-mir-opt-metadata.md) - companion 64-bit `mir2rs` metadata consumer closing [`#728`](https://github.com/kixel-ai/snek/issues/728)
 - [`kixel-ai/rattle#27`](https://github.com/kixel-ai/rattle/pull/27) - Rust-repo roadmap and LLVM-first backend reconciliation
 
 ## Hosts

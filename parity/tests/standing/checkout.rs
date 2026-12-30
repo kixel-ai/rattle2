@@ -1,8 +1,9 @@
 //! The crates of this checkout, as `snek` reads them.
 
 use crate::plan::Crate;
+use rattle_ir::modules;
+use snek::Digest;
 use snek::manifest::{self, Manifest};
-use snek::{Digest, modules};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -72,7 +73,7 @@ fn crate_in(folder: &str) -> Crate {
             .map(|it| (it.0.clone(), Digest::of(it.1)))
             .collect(),
         below: Vec::new(),
-        is_foreign: sources.values().any(|it| modules::declares_foreign(it)),
+        is_foreign: sources.values().any(|it| modules::may_declare_foreign(it)),
         of_program: modules::of_program(&sources),
     }
 }

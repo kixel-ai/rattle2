@@ -37,3 +37,16 @@ fn opaque_values_have_native_content_equality_and_hashes() {
         assert!(!bindings.contains("bytes.contentEquals"));
     }
 }
+
+/// `moq_auth` has an `Answer`. What only async functions need keeps no name from a library without any.
+#[test]
+fn a_type_named_as_what_is_common() {
+    for (folder, suspends) in [("../rattle/moq_auth", false), ("kotlin/gates", true)] {
+        let library = crate::read(std::path::Path::new(folder), crate::Caller::Kotlin).unwrap();
+        let files = super::files(&library).unwrap();
+        let has = |text: &str| files.iter().any(|(_, it)| it.contains(text));
+        assert_eq!(has("class TaskAnswer"), suspends);
+        assert_eq!(has("import kotlinx.coroutines"), suspends);
+        assert_eq!(has("class Answer"), !suspends);
+    }
+}

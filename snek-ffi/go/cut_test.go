@@ -29,7 +29,8 @@ func TestCutToNothing(t *testing.T) {
 		own[size-1] = 7
 		last := must(cut.After(cut.Bytes_View(own), size-1))
 		check(is_bytes(last, "\x07"), "the last byte")
-		fails(t, last.Read(func(it []byte) { check(&it[0] == &own[size-1], "it is no copy") }), nil)
+		own[size-1] = 8
+		check(is_bytes(last, "\x08"), "it is no copy")
 		ends = append(ends, must(cut.After(last, 1)))
 	}
 	runtime.GC()

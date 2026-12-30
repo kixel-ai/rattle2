@@ -16,7 +16,7 @@ Steps once native-Rattle `rs/moq-mux` (`moq_mux_core`, `rangemap`, `moq_jitter`)
 
 ## Waiting
 
-- moq-dev/moq: native-Rattle `rs/moq-mux` (`moq_mux_core`, `rangemap`, `moq_jitter`) graduation (replacement Rust-only issue not filed yet — to be filed in `moq-dev/moq` once `#13783` lands, replacing closed-`NOT_PLANNED` [moq-dev/moq#14295](https://github.com/moq-dev/moq/issues/14295)) lands on `moq-dev/moq` `main`. Check `moq-dev/moq` `main` for native-Rattle `rs/moq-mux` and migrated `parity/mux` vectors.
+- moq-dev/moq: native-Rattle `rs/moq-mux` (`moq_mux_core`, `moq_jitter`) graduation ([moq-dev/moq#14983](https://github.com/moq-dev/moq/issues/14983), replacing closed-`NOT_PLANNED` [moq-dev/moq#14295](https://github.com/moq-dev/moq/issues/14295)) lands on `moq-dev/moq` `main`. Check `gh issue view 14983 --repo moq-dev/moq --json state` and `moq-dev/moq` `main` for native-Rattle `rs/moq-mux` and migrated `parity/mux` vectors.
 
 
 ## Hosts

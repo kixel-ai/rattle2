@@ -4,6 +4,7 @@ use boundary::{
     Acked, Address, Column, Counter, Event, Journal, Loan, Part, Reader, Shared, Vault, hash,
     joined, longer, returned,
 };
+use std::panic::{RefUnwindSafe, UnwindSafe, catch_unwind};
 use std::thread;
 
 /// What `owned_cases` does in Rattle, but each value is Rust's to keep and to drop.
@@ -120,6 +121,35 @@ fn borrows_of_owned_types() {
     assert!(Address::none().is_none());
 }
 
+/// The two have one type, so the longer lifetime of the first has to become the second's.
+fn left<'a>(readers: [&Reader<'a>; 2]) -> [&'a [u8]; 2] {
+    readers.map(Reader::rest)
+}
+
+/// Under Miri, this also shows that neither the shorter borrow nor the destructor is undefined behavior.
+#[test]
+fn a_reader_can_stand_for_one_of_a_shorter_borrow() {
+    let mut long = Journal::new();
+    long.push(1);
+    long.push(2);
+    let mut reader = long.reader();
+    {
+        let mut short = Journal::new();
+        short.push(3);
+        assert_eq!(left([&reader, &short.reader()]), [&[1, 2][..], &[3]]);
+        // Rust drops both here, each by its destructor, and `short` after them.
+        let mut both = [long.reader(), short.reader()];
+        both.swap(0, 1);
+        let firsts: Vec<_> = both.iter_mut().map(Reader::next).collect();
+        assert_eq!(firsts, [Some(3), Some(1)]);
+    }
+    // It still has its own lifetime.
+    assert_eq!(reader.next(), Some(1));
+    let rest = reader.rest();
+    drop(reader);
+    assert_eq!(rest, [2]);
+}
+
 #[test]
 fn a_shared_borrow_can_change_a_value() {
     let counter = Counter::new();
@@ -144,6 +174,10 @@ trait Otherwise {
     fn is_sync(&self) -> bool {
         false
     }
+
+    fn is_ref_unwind_safe(&self) -> bool {
+        false
+    }
 }
 
 impl<T> Otherwise for Probe<T> {}
@@ -160,12 +194,18 @@ impl<T: Sync> Probe<T> {
     }
 }
 
+impl<T: RefUnwindSafe> Probe<T> {
+    fn is_ref_unwind_safe(&self) -> bool {
+        true
+    }
+}
+
 #[test]
 fn markers_are_what_rattle_found() {
     macro_rules! markers {
         ($($Type:ty),*) => { [$({
             let probe = Probe::<$Type>(std::marker::PhantomData);
-            (stringify!($Type), probe.is_send(), probe.is_sync())
+            (stringify!($Type), probe.is_send(), probe.is_sync(), probe.is_ref_unwind_safe())
         }),*] };
     }
     let found = markers![
@@ -182,22 +222,47 @@ fn markers_are_what_rattle_found() {
         Part<'static>
     ];
     let expected = [
-        ("Column", true, true),
-        ("Journal", true, true),
-        ("Reader<'static>", true, true),
-        ("Vault", true, true),
-        ("Counter", true, false),
-        ("Shared", false, false),
-        ("Loan", false, true),
-        ("Address", true, false),
-        ("Acked", true, true),
-        ("Event", true, true),
-        ("Part<'static>", true, true),
+        ("Column", true, true, true),
+        ("Journal", true, true, true),
+        ("Reader<'static>", true, true, true),
+        ("Vault", true, true, false),
+        ("Counter", true, false, false),
+        ("Shared", false, false, false),
+        ("Loan", false, true, true),
+        ("Address", true, false, true),
+        ("Acked", true, true, true),
+        ("Event", true, true, true),
+        ("Part<'static>", true, true, true),
     ];
     assert_eq!(
         found, expected,
-        "`Send` and `Sync` aren't as Rattle has them"
+        "the markers aren't as Rattle and MIR have them"
     );
+}
+
+/// The panic is Rust's own, between two calls. None of these needs an `AssertUnwindSafe`.
+#[test]
+#[cfg_attr(target_family = "wasm", ignore = "it cannot unwind")]
+fn a_borrowed_value_is_whole_after_a_panic() {
+    fn panics(run: impl FnOnce() -> u64 + UnwindSafe) {
+        let error = catch_unwind(run).expect_err("a panic");
+        assert!(error.is::<u64>(), "a panic of its own");
+    }
+    let mut journal = Journal::new();
+    journal.push(1);
+    journal.push(2);
+    // It adds nothing to `returned`, which another test counts.
+    let loan = Loan::new(0, b"note");
+    let mut reader = journal.reader();
+    assert_eq!(reader.next(), Some(1));
+    let (lent, noted, read) = (&journal, &loan, &reader);
+    panics(|| std::panic::resume_unwind(Box::new(hash(lent.bytes()))));
+    panics(|| std::panic::resume_unwind(Box::new(hash(noted.notes()))));
+    panics(|| std::panic::resume_unwind(Box::new(hash(read.rest()))));
+    assert_eq!((journal.bytes(), loan.notes()), (&[1, 2][..], &b"note"[..]));
+    assert_eq!((reader.next(), reader.next()), (Some(2), None));
+    // An owned one is dropped as the panic passes it.
+    panics(move || std::panic::resume_unwind(Box::new(hash(loan.notes()))));
 }
 
 #[test]

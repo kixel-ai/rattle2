@@ -1,0 +1,9 @@
+interpreter_cases  56853948420529754 miri
+interpreter_cases 00 56853948420529754 miri
+interpreter_cases 01 57399799246577050 miri
+interpreter_cases 7f 112749076007532058 miri
+interpreter_cases 7f00 112749076007532058 miri
+interpreter_cases ff 168644199329150492 miri
+interpreter_cases 7f7f7f7f7f7f7f7f7f 112749071712564763 miri
+interpreter_cases 7f7f7f7f7f7f7f7f80 112749071712564764 miri
+interpreter_cases 7f7f7f7f7f7f7e7f7f 112749076007532058 miri

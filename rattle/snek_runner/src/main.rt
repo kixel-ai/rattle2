@@ -19,6 +19,7 @@ mod drive;
 mod entry;
 mod foreign;
 mod job;
+mod library;
 mod process;
 mod seal;
 mod wire;
@@ -66,6 +67,10 @@ fn settle() -> Result<bool, String> {
     let only_look = first.flag()?;
     let hints = first.list(|it| it.digest())?;
     let compiler = if only_look { None } else { Some(thread::spawn(move || compiler::hash(compiler, hints))) };
+    // As for the compiler, a look takes the word of `snek`, which has the stamp of each file.
+    if !only_look {
+        library::verify(&host.stdlib, host.manifest)?;
+    }
     let sealed = Sealed::new(&host)?;
     let logic = disk::logic(&host.stdlib)?;
 

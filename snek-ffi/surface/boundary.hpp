@@ -1,3 +1,6 @@
+extern "C" ::snek_status boundary_String_callback_check(const boundary_String *);
+extern "C" ::snek_status boundary_Bytes_callback_check(const boundary_Bytes *);
+extern "C" ::snek_status boundary_Message_callback_check(const boundary_Message *);
 namespace boundary {
 class Journal;
 struct Journal_ref;
@@ -48,10 +51,17 @@ struct Journal_ref : ::boundary_Journal_ref {
 	explicit Journal_ref(const ::boundary_Journal_ref &raw) noexcept : ::boundary_Journal_ref(raw) {}
 	::boundary::Bytes_ref bytes() const;
 };
-class Journal : public ::snek::handle<::boundary_Journal, ::boundary_Journal_free> {
+class Journal : public ::snek::handle<Journal, ::boundary_Journal, ::boundary_Journal_free> {
+	friend struct ::snek::detail::factory;
+	explicit Journal(::boundary_Journal *c_raw) noexcept : ::snek::handle<Journal, ::boundary_Journal, ::boundary_Journal_free>(c_raw) {}
 public:
-	explicit Journal(::boundary_Journal *c_raw) noexcept : ::snek::handle<::boundary_Journal, ::boundary_Journal_free>(c_raw) {}
-	Journal_ref as_ref() const { return Journal_ref(::boundary_Journal_as_ref(this->c_raw())); }
+	Journal_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Journal_ref c_ok{};
+		auto c_status = ::boundary_Journal_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Journal::as_ref", ::boundary_status_message);
+		return Journal_ref(c_ok);
+	}
+	Journal_ref as_ref() const && = delete;
 	void append(::boundary::Journal &&other);
 	::boundary::Bytes_mut bytes_mut();
 	uint64_t finish() &&;
@@ -68,10 +78,17 @@ struct Route_ref : ::boundary_Route_ref {
 	::boundary_Sample get_sample() const;
 	[[nodiscard]] ::boundary::Route clone() const;
 };
-class Route : public ::snek::handle<::boundary_Route, ::boundary_Route_free> {
+class Route : public ::snek::handle<Route, ::boundary_Route, ::boundary_Route_free> {
+	friend struct ::snek::detail::factory;
+	explicit Route(::boundary_Route *c_raw) noexcept : ::snek::handle<Route, ::boundary_Route, ::boundary_Route_free>(c_raw) {}
 public:
-	explicit Route(::boundary_Route *c_raw) noexcept : ::snek::handle<::boundary_Route, ::boundary_Route_free>(c_raw) {}
-	Route_ref as_ref() const { return Route_ref(::boundary_Route_as_ref(this->c_raw())); }
+	Route_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Route_ref c_ok{};
+		auto c_status = ::boundary_Route_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Route::as_ref", ::boundary_status_message);
+		return Route_ref(c_ok);
+	}
+	Route_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Route from_fields(::boundary_tuple_u16_bool port, ::std::optional<::boundary::Vec_tuple_u16_bool> &&others, ::boundary_Sample sample);
 	[[nodiscard]] ::std::tuple<::boundary_tuple_u16_bool, ::std::optional<::boundary::Vec_tuple_u16_bool>, ::boundary_Sample> into_fields() &&;
 };
@@ -82,10 +99,17 @@ struct Event_ref : ::boundary_Event_ref {
 	::std::optional<::boundary::Journal_ref> get_noted_journal() const;
 	::boundary_option_Signal get_noted_signal() const;
 };
-class Event : public ::snek::handle<::boundary_Event, ::boundary_Event_free> {
+class Event : public ::snek::handle<Event, ::boundary_Event, ::boundary_Event_free> {
+	friend struct ::snek::detail::factory;
+	explicit Event(::boundary_Event *c_raw) noexcept : ::snek::handle<Event, ::boundary_Event, ::boundary_Event_free>(c_raw) {}
 public:
-	explicit Event(::boundary_Event *c_raw) noexcept : ::snek::handle<::boundary_Event, ::boundary_Event_free>(c_raw) {}
-	Event_ref as_ref() const { return Event_ref(::boundary_Event_as_ref(this->c_raw())); }
+	Event_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Event_ref c_ok{};
+		auto c_status = ::boundary_Event_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Event::as_ref", ::boundary_status_message);
+		return Event_ref(c_ok);
+	}
+	Event_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Event new_closed();
 	[[nodiscard]] static ::boundary::Event new_data(::boundary::Bytes &&value);
 	[[nodiscard]] ::std::optional<::boundary::Bytes> into_data() &&;
@@ -96,39 +120,67 @@ struct Counter_ref : ::boundary_Counter_ref {
 	explicit Counter_ref(const ::boundary_Counter_ref &raw) noexcept : ::boundary_Counter_ref(raw) {}
 	uint32_t add(uint32_t amount) const;
 };
-class Counter : public ::snek::handle<::boundary_Counter, ::boundary_Counter_free> {
+class Counter : public ::snek::handle<Counter, ::boundary_Counter, ::boundary_Counter_free> {
+	friend struct ::snek::detail::factory;
+	explicit Counter(::boundary_Counter *c_raw) noexcept : ::snek::handle<Counter, ::boundary_Counter, ::boundary_Counter_free>(c_raw) {}
 public:
-	explicit Counter(::boundary_Counter *c_raw) noexcept : ::snek::handle<::boundary_Counter, ::boundary_Counter_free>(c_raw) {}
-	Counter_ref as_ref() const { return Counter_ref(::boundary_Counter_as_ref(this->c_raw())); }
+	Counter_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Counter_ref c_ok{};
+		auto c_status = ::boundary_Counter_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Counter::as_ref", ::boundary_status_message);
+		return Counter_ref(c_ok);
+	}
+	Counter_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Counter new_();
 };
 struct Reader_ref : ::boundary_Reader_ref {
 	explicit Reader_ref(const ::boundary_Reader_ref &raw) noexcept : ::boundary_Reader_ref(raw) {}
 	::boundary::Bytes_ref rest() const;
 };
-class Reader : public ::snek::handle<::boundary_Reader, ::boundary_Reader_free> {
+class Reader : public ::snek::handle<Reader, ::boundary_Reader, ::boundary_Reader_free> {
+	friend struct ::snek::detail::factory;
+	explicit Reader(::boundary_Reader *c_raw) noexcept : ::snek::handle<Reader, ::boundary_Reader, ::boundary_Reader_free>(c_raw) {}
 public:
-	explicit Reader(::boundary_Reader *c_raw) noexcept : ::snek::handle<::boundary_Reader, ::boundary_Reader_free>(c_raw) {}
-	Reader_ref as_ref() const { return Reader_ref(::boundary_Reader_as_ref(this->c_raw())); }
+	Reader_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Reader_ref c_ok{};
+		auto c_status = ::boundary_Reader_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Reader::as_ref", ::boundary_status_message);
+		return Reader_ref(c_ok);
+	}
+	Reader_ref as_ref() const && = delete;
 	::boundary_option_u8 next();
 };
 struct Vault_ref : ::boundary_Vault_ref {
 	explicit Vault_ref(const ::boundary_Vault_ref &raw) noexcept : ::boundary_Vault_ref(raw) {}
 	uint64_t deposit(uint64_t amount) const;
 };
-class Vault : public ::snek::handle<::boundary_Vault, ::boundary_Vault_free> {
+class Vault : public ::snek::handle<Vault, ::boundary_Vault, ::boundary_Vault_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vault(::boundary_Vault *c_raw) noexcept : ::snek::handle<Vault, ::boundary_Vault, ::boundary_Vault_free>(c_raw) {}
 public:
-	explicit Vault(::boundary_Vault *c_raw) noexcept : ::snek::handle<::boundary_Vault, ::boundary_Vault_free>(c_raw) {}
-	Vault_ref as_ref() const { return Vault_ref(::boundary_Vault_as_ref(this->c_raw())); }
+	Vault_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vault_ref c_ok{};
+		auto c_status = ::boundary_Vault_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vault::as_ref", ::boundary_status_message);
+		return Vault_ref(c_ok);
+	}
+	Vault_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vault new_();
 };
 struct Bag_ref : ::boundary_Bag_ref {
 	explicit Bag_ref(const ::boundary_Bag_ref &raw) noexcept : ::boundary_Bag_ref(raw) {}
 };
-class Bag : public ::snek::handle<::boundary_Bag, ::boundary_Bag_free> {
+class Bag : public ::snek::handle<Bag, ::boundary_Bag, ::boundary_Bag_free> {
+	friend struct ::snek::detail::factory;
+	explicit Bag(::boundary_Bag *c_raw) noexcept : ::snek::handle<Bag, ::boundary_Bag, ::boundary_Bag_free>(c_raw) {}
 public:
-	explicit Bag(::boundary_Bag *c_raw) noexcept : ::snek::handle<::boundary_Bag, ::boundary_Bag_free>(c_raw) {}
-	Bag_ref as_ref() const { return Bag_ref(::boundary_Bag_as_ref(this->c_raw())); }
+	Bag_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Bag_ref c_ok{};
+		auto c_status = ::boundary_Bag_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Bag::as_ref", ::boundary_status_message);
+		return Bag_ref(c_ok);
+	}
+	Bag_ref as_ref() const && = delete;
 };
 struct Slip_ref : ::boundary_Slip_ref {
 	explicit Slip_ref(const ::boundary_Slip_ref &raw) noexcept : ::boundary_Slip_ref(raw) {}
@@ -138,10 +190,17 @@ struct Slip_ref : ::boundary_Slip_ref {
 	::boundary_option_Stamp get_written_stamp() const;
 	[[nodiscard]] ::boundary::Slip clone() const;
 };
-class Slip : public ::snek::handle<::boundary_Slip, ::boundary_Slip_free> {
+class Slip : public ::snek::handle<Slip, ::boundary_Slip, ::boundary_Slip_free> {
+	friend struct ::snek::detail::factory;
+	explicit Slip(::boundary_Slip *c_raw) noexcept : ::snek::handle<Slip, ::boundary_Slip, ::boundary_Slip_free>(c_raw) {}
 public:
-	explicit Slip(::boundary_Slip *c_raw) noexcept : ::snek::handle<::boundary_Slip, ::boundary_Slip_free>(c_raw) {}
-	Slip_ref as_ref() const { return Slip_ref(::boundary_Slip_as_ref(this->c_raw())); }
+	Slip_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Slip_ref c_ok{};
+		auto c_status = ::boundary_Slip_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Slip::as_ref", ::boundary_status_message);
+		return Slip_ref(c_ok);
+	}
+	Slip_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Slip new_blank();
 	[[nodiscard]] static ::boundary::Slip new_written(const ::boundary::Bytes &to, ::boundary_Stamp stamp);
 };
@@ -150,10 +209,17 @@ struct Shelf_ref : ::boundary_Shelf_ref {
 	::boundary::Journal_ref get_journal() const;
 	::boundary_Column get_column() const;
 };
-class Shelf : public ::snek::handle<::boundary_Shelf, ::boundary_Shelf_free> {
+class Shelf : public ::snek::handle<Shelf, ::boundary_Shelf, ::boundary_Shelf_free> {
+	friend struct ::snek::detail::factory;
+	explicit Shelf(::boundary_Shelf *c_raw) noexcept : ::snek::handle<Shelf, ::boundary_Shelf, ::boundary_Shelf_free>(c_raw) {}
 public:
-	explicit Shelf(::boundary_Shelf *c_raw) noexcept : ::snek::handle<::boundary_Shelf, ::boundary_Shelf_free>(c_raw) {}
-	Shelf_ref as_ref() const { return Shelf_ref(::boundary_Shelf_as_ref(this->c_raw())); }
+	Shelf_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Shelf_ref c_ok{};
+		auto c_status = ::boundary_Shelf_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Shelf::as_ref", ::boundary_status_message);
+		return Shelf_ref(c_ok);
+	}
+	Shelf_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Shelf from_fields(::boundary::Journal &&journal, ::boundary_Column column);
 	[[nodiscard]] ::std::tuple<::boundary::Journal, ::boundary_Column> into_fields() &&;
 };
@@ -168,10 +234,17 @@ struct Message_ref : ::boundary_Message_ref {
 	::boundary_option_tuple_u16_Column get_route() const;
 	[[nodiscard]] ::boundary::Message clone() const;
 };
-class Message : public ::snek::handle<::boundary_Message, ::boundary_Message_free> {
+class Message : public ::snek::handle<Message, ::boundary_Message, ::boundary_Message_free> {
+	friend struct ::snek::detail::factory;
+	explicit Message(::boundary_Message *c_raw) noexcept : ::snek::handle<Message, ::boundary_Message, ::boundary_Message_free>(c_raw) {}
 public:
-	explicit Message(::boundary_Message *c_raw) noexcept : ::snek::handle<::boundary_Message, ::boundary_Message_free>(c_raw) {}
-	Message_ref as_ref() const { return Message_ref(::boundary_Message_as_ref(this->c_raw())); }
+	Message_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Message_ref c_ok{};
+		auto c_status = ::boundary_Message_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Message::as_ref", ::boundary_status_message);
+		return Message_ref(c_ok);
+	}
+	Message_ref as_ref() const && = delete;
 	[[nodiscard]] ::std::tuple<::boundary::String, ::boundary::Bytes, ::boundary::Kind> into_parts() &&;
 	[[nodiscard]] static ::boundary::Message new_(::boundary::String_ref name, ::boundary_array_u8_4 key);
 	void push(uint8_t byte);
@@ -187,10 +260,17 @@ struct Kind_ref : ::boundary_Kind_ref {
 	::boundary_option_tuple_u8_bool get_levels_pair() const;
 	[[nodiscard]] ::boundary::Kind clone() const;
 };
-class Kind : public ::snek::handle<::boundary_Kind, ::boundary_Kind_free> {
+class Kind : public ::snek::handle<Kind, ::boundary_Kind, ::boundary_Kind_free> {
+	friend struct ::snek::detail::factory;
+	explicit Kind(::boundary_Kind *c_raw) noexcept : ::snek::handle<Kind, ::boundary_Kind, ::boundary_Kind_free>(c_raw) {}
 public:
-	explicit Kind(::boundary_Kind *c_raw) noexcept : ::snek::handle<::boundary_Kind, ::boundary_Kind_free>(c_raw) {}
-	Kind_ref as_ref() const { return Kind_ref(::boundary_Kind_as_ref(this->c_raw())); }
+	Kind_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Kind_ref c_ok{};
+		auto c_status = ::boundary_Kind_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Kind::as_ref", ::boundary_status_message);
+		return Kind_ref(c_ok);
+	}
+	Kind_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Kind new_plain();
 	[[nodiscard]] static ::boundary::Kind new_tagged(::boundary::String &&value);
 	[[nodiscard]] ::std::optional<::boundary::String> into_tagged() &&;
@@ -201,193 +281,263 @@ struct Noisy_ref : ::boundary_Noisy_ref {
 	explicit Noisy_ref(const ::boundary_Noisy_ref &raw) noexcept : ::boundary_Noisy_ref(raw) {}
 	uint64_t amount() const;
 };
-class Noisy : public ::snek::handle<::boundary_Noisy, ::boundary_Noisy_free> {
+class Noisy : public ::snek::handle<Noisy, ::boundary_Noisy, ::boundary_Noisy_free> {
+	friend struct ::snek::detail::factory;
+	explicit Noisy(::boundary_Noisy *c_raw) noexcept : ::snek::handle<Noisy, ::boundary_Noisy, ::boundary_Noisy_free>(c_raw) {}
 public:
-	explicit Noisy(::boundary_Noisy *c_raw) noexcept : ::snek::handle<::boundary_Noisy, ::boundary_Noisy_free>(c_raw) {}
-	Noisy_ref as_ref() const { return Noisy_ref(::boundary_Noisy_as_ref(this->c_raw())); }
+	Noisy_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Noisy_ref c_ok{};
+		auto c_status = ::boundary_Noisy_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Noisy::as_ref", ::boundary_status_message);
+		return Noisy_ref(c_ok);
+	}
+	Noisy_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Noisy new_(uint64_t amount);
 };
 struct Vec_tuple_u16_bool_ref : ::boundary_Vec_tuple_u16_bool_ref {
 	explicit Vec_tuple_u16_bool_ref(const ::boundary_Vec_tuple_u16_bool_ref &raw) noexcept : ::boundary_Vec_tuple_u16_bool_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_tuple_u16_bool_ref_len(*this); }
 	::boundary_tuple_u16_bool get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_tuple_u16_bool clone() const;
 };
-class Vec_tuple_u16_bool : public ::snek::handle<::boundary_Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool_free> {
+class Vec_tuple_u16_bool : public ::snek::handle<Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_tuple_u16_bool(::boundary_Vec_tuple_u16_bool *c_raw) noexcept : ::snek::handle<Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool_free>(c_raw) {}
 public:
-	explicit Vec_tuple_u16_bool(::boundary_Vec_tuple_u16_bool *c_raw) noexcept : ::snek::handle<::boundary_Vec_tuple_u16_bool, ::boundary_Vec_tuple_u16_bool_free>(c_raw) {}
-	Vec_tuple_u16_bool_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_tuple_u16_bool_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_tuple_u16_bool::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_tuple_u16_bool_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_tuple_u16_bool_ref c_ok{};
+		auto c_status = ::boundary_Vec_tuple_u16_bool_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_tuple_u16_bool::as_ref", ::boundary_status_message);
 		return Vec_tuple_u16_bool_ref(c_ok);
 	}
+	Vec_tuple_u16_bool_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_tuple_u16_bool new_(size_t room);
 	void push(::boundary_tuple_u16_bool item);
 	::boundary_option_tuple_u16_bool pop();
 };
 struct Bytes_ref : ::boundary_Bytes_ref {
 	explicit Bytes_ref(const ::boundary_Bytes_ref &raw) noexcept : ::boundary_Bytes_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Bytes_ref_len(*this); }
+	using guard = ::snek::hold_guard<const uint8_t, ::boundary_hold, ::boundary_hold_release, ::boundary_hold_ptr, ::boundary_hold_len>;
+	guard hold() const { return guard(static_cast<const ::boundary_Bytes_ref &>(*this), ::boundary_Bytes_ref_hold); }
+	template <class F>
+	decltype(auto) with_bytes(F &&body) const {
+		const guard held = hold();
+		return ::std::invoke(::std::forward<F>(body), held.span());
+	}
 	[[nodiscard]] ::boundary::Bytes clone() const;
 };
 struct Bytes_mut : ::boundary_Bytes_mut {
 	explicit Bytes_mut(const ::boundary_Bytes_mut &raw) noexcept : ::boundary_Bytes_mut(raw) {}
+	Bytes_mut(const Bytes_mut &) = delete;
+	Bytes_mut &operator=(const Bytes_mut &) = delete;
+	Bytes_mut(Bytes_mut &&other) noexcept : ::boundary_Bytes_mut(::std::exchange(static_cast<::boundary_Bytes_mut &>(other), {})) {}
+	Bytes_mut &operator=(Bytes_mut &&other) noexcept { static_cast<::boundary_Bytes_mut &>(*this) = ::std::exchange(static_cast<::boundary_Bytes_mut &>(other), {}); return *this; }
+	::std::size_t size() const noexcept { return ::boundary_Bytes_mut_len(*this); }
+	using guard = ::snek::hold_guard<uint8_t, ::boundary_hold, ::boundary_hold_release, ::boundary_hold_ptr, ::boundary_hold_len>;
+	guard hold() const { return guard(static_cast<const ::boundary_Bytes_mut &>(*this), ::boundary_Bytes_mut_hold); }
+	template <class F>
+	decltype(auto) with_bytes(F &&body) const {
+		const guard held = hold();
+		return ::std::invoke(::std::forward<F>(body), held.span());
+	}
 };
-class Bytes : public ::snek::handle<::boundary_Bytes, ::boundary_Bytes_free> {
+class Bytes : public ::snek::handle<Bytes, ::boundary_Bytes, ::boundary_Bytes_free> {
+	friend struct ::snek::detail::factory;
+	explicit Bytes(::boundary_Bytes *c_raw) noexcept : ::snek::handle<Bytes, ::boundary_Bytes, ::boundary_Bytes_free>(c_raw) {}
 public:
-	explicit Bytes(::boundary_Bytes *c_raw) noexcept : ::snek::handle<::boundary_Bytes, ::boundary_Bytes_free>(c_raw) {}
-	Bytes_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Bytes_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Bytes::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Bytes_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Bytes_ref c_ok{};
+		auto c_status = ::boundary_Bytes_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Bytes::as_ref", ::boundary_status_message);
 		return Bytes_ref(c_ok);
 	}
+	Bytes_ref as_ref() const && = delete;
 	static Bytes_ref view(::std::span<const uint8_t> own) noexcept { return Bytes_ref(::boundary_Bytes_view(own.data(), own.size())); }
-	Bytes_mut as_mut() {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Bytes_as_mut(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Bytes::as_mut", ::boundary_status_message, ::boundary_status_holder);
+	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static Bytes_ref view(R &&) = delete;
+	Bytes_mut as_mut() & SNEK_LIFETIMEBOUND {
+		::boundary_Bytes_mut c_ok{};
+		auto c_status = ::boundary_Bytes_as_mut(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Bytes::as_mut", ::boundary_status_message);
 		return Bytes_mut(c_ok);
 	}
+	Bytes_mut as_mut() && = delete;
 	static Bytes_mut view_mut(::std::span<uint8_t> own) noexcept { return Bytes_mut(::boundary_Bytes_view_mut(own.data(), own.size())); }
+	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static Bytes_mut view_mut(R &&) = delete;
 	[[nodiscard]] static ::boundary::Bytes zeroed(size_t len);
 };
 struct String_ref : ::boundary_String_ref {
 	explicit String_ref(const ::boundary_String_ref &raw) noexcept : ::boundary_String_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_String_ref_len(*this); }
+	using guard = ::snek::hold_guard<const char, ::boundary_hold, ::boundary_hold_release, ::boundary_hold_ptr, ::boundary_hold_len>;
+	guard hold() const { return guard(static_cast<const ::boundary_String_ref &>(*this), ::boundary_String_ref_hold); }
+	template <class F>
+	decltype(auto) with_bytes(F &&body) const {
+		const guard held = hold();
+		return ::std::invoke(::std::forward<F>(body), held.span());
+	}
 	[[nodiscard]] ::boundary::String clone() const;
 };
-class String : public ::snek::handle<::boundary_String, ::boundary_String_free> {
+class String : public ::snek::handle<String, ::boundary_String, ::boundary_String_free> {
+	friend struct ::snek::detail::factory;
+	explicit String(::boundary_String *c_raw) noexcept : ::snek::handle<String, ::boundary_String, ::boundary_String_free>(c_raw) {}
 public:
-	explicit String(::boundary_String *c_raw) noexcept : ::snek::handle<::boundary_String, ::boundary_String_free>(c_raw) {}
-	String_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_String_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "String::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	String_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_String_ref c_ok{};
+		auto c_status = ::boundary_String_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "String::as_ref", ::boundary_status_message);
 		return String_ref(c_ok);
 	}
+	String_ref as_ref() const && = delete;
 	static ::std::optional<String_ref> view(::std::string_view own) noexcept {
 		::boundary_String_ref c_out;
 		return ::boundary_String_view(own.data(), own.size(), &c_out) ? ::std::optional(String_ref(c_out)) : ::std::nullopt;
 	}
+	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static ::std::optional<String_ref> view(R &&) = delete;
 };
 struct Vec_Sample_ref : ::boundary_Vec_Sample_ref {
 	explicit Vec_Sample_ref(const ::boundary_Vec_Sample_ref &raw) noexcept : ::boundary_Vec_Sample_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Sample_ref_len(*this); }
 	::boundary_Sample get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_Sample clone() const;
 };
-class Vec_Sample : public ::snek::handle<::boundary_Vec_Sample, ::boundary_Vec_Sample_free> {
+class Vec_Sample : public ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Sample(::boundary_Vec_Sample *c_raw) noexcept : ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free>(c_raw) {}
 public:
-	explicit Vec_Sample(::boundary_Vec_Sample *c_raw) noexcept : ::snek::handle<::boundary_Vec_Sample, ::boundary_Vec_Sample_free>(c_raw) {}
-	Vec_Sample_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_Sample_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_Sample::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_Sample_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Sample_ref c_ok{};
+		auto c_status = ::boundary_Vec_Sample_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Sample::as_ref", ::boundary_status_message);
 		return Vec_Sample_ref(c_ok);
 	}
+	Vec_Sample_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_Sample new_(size_t room);
 	void push(::boundary_Sample item);
 	::boundary_option_Sample pop();
 };
 struct Vec_u32_ref : ::boundary_Vec_u32_ref {
 	explicit Vec_u32_ref(const ::boundary_Vec_u32_ref &raw) noexcept : ::boundary_Vec_u32_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_u32_ref_len(*this); }
+	using guard = ::snek::hold_guard<const uint32_t, ::boundary_hold, ::boundary_hold_release, ::boundary_hold_ptr, ::boundary_hold_len>;
+	guard hold() const { return guard(static_cast<const ::boundary_Vec_u32_ref &>(*this), ::boundary_Vec_u32_ref_hold); }
 	[[nodiscard]] ::boundary::Vec_u32 clone() const;
 };
-class Vec_u32 : public ::snek::handle<::boundary_Vec_u32, ::boundary_Vec_u32_free> {
+class Vec_u32 : public ::snek::handle<Vec_u32, ::boundary_Vec_u32, ::boundary_Vec_u32_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_u32(::boundary_Vec_u32 *c_raw) noexcept : ::snek::handle<Vec_u32, ::boundary_Vec_u32, ::boundary_Vec_u32_free>(c_raw) {}
 public:
-	explicit Vec_u32(::boundary_Vec_u32 *c_raw) noexcept : ::snek::handle<::boundary_Vec_u32, ::boundary_Vec_u32_free>(c_raw) {}
-	Vec_u32_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_u32_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_u32::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_u32_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_u32_ref c_ok{};
+		auto c_status = ::boundary_Vec_u32_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_u32::as_ref", ::boundary_status_message);
 		return Vec_u32_ref(c_ok);
 	}
+	Vec_u32_ref as_ref() const && = delete;
 	static Vec_u32_ref view(::std::span<const uint32_t> own) noexcept { return Vec_u32_ref(::boundary_Vec_u32_view(own.data(), own.size())); }
+	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static Vec_u32_ref view(R &&) = delete;
 	[[nodiscard]] static ::boundary::Vec_u32 zeroed(size_t len);
 };
 struct Vec_Acked_ref : ::boundary_Vec_Acked_ref {
 	explicit Vec_Acked_ref(const ::boundary_Vec_Acked_ref &raw) noexcept : ::boundary_Vec_Acked_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Acked_ref_len(*this); }
 	::boundary_Acked get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_Acked clone() const;
 };
-class Vec_Acked : public ::snek::handle<::boundary_Vec_Acked, ::boundary_Vec_Acked_free> {
+class Vec_Acked : public ::snek::handle<Vec_Acked, ::boundary_Vec_Acked, ::boundary_Vec_Acked_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Acked(::boundary_Vec_Acked *c_raw) noexcept : ::snek::handle<Vec_Acked, ::boundary_Vec_Acked, ::boundary_Vec_Acked_free>(c_raw) {}
 public:
-	explicit Vec_Acked(::boundary_Vec_Acked *c_raw) noexcept : ::snek::handle<::boundary_Vec_Acked, ::boundary_Vec_Acked_free>(c_raw) {}
-	Vec_Acked_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_Acked_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_Acked::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_Acked_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Acked_ref c_ok{};
+		auto c_status = ::boundary_Vec_Acked_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Acked::as_ref", ::boundary_status_message);
 		return Vec_Acked_ref(c_ok);
 	}
+	Vec_Acked_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_Acked new_(size_t room);
 	void push(::boundary_Acked item);
 	::boundary_option_Acked pop();
 };
 struct Vec_Stamp_ref : ::boundary_Vec_Stamp_ref {
 	explicit Vec_Stamp_ref(const ::boundary_Vec_Stamp_ref &raw) noexcept : ::boundary_Vec_Stamp_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Stamp_ref_len(*this); }
 	::boundary_Stamp get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_Stamp clone() const;
 };
-class Vec_Stamp : public ::snek::handle<::boundary_Vec_Stamp, ::boundary_Vec_Stamp_free> {
+class Vec_Stamp : public ::snek::handle<Vec_Stamp, ::boundary_Vec_Stamp, ::boundary_Vec_Stamp_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Stamp(::boundary_Vec_Stamp *c_raw) noexcept : ::snek::handle<Vec_Stamp, ::boundary_Vec_Stamp, ::boundary_Vec_Stamp_free>(c_raw) {}
 public:
-	explicit Vec_Stamp(::boundary_Vec_Stamp *c_raw) noexcept : ::snek::handle<::boundary_Vec_Stamp, ::boundary_Vec_Stamp_free>(c_raw) {}
-	Vec_Stamp_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_Stamp_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_Stamp::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_Stamp_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Stamp_ref c_ok{};
+		auto c_status = ::boundary_Vec_Stamp_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Stamp::as_ref", ::boundary_status_message);
 		return Vec_Stamp_ref(c_ok);
 	}
+	Vec_Stamp_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_Stamp new_(size_t room);
 	void push(::boundary_Stamp item);
 	::boundary_option_Stamp pop();
 };
 struct Vec_Shelf_ref : ::boundary_Vec_Shelf_ref {
 	explicit Vec_Shelf_ref(const ::boundary_Vec_Shelf_ref &raw) noexcept : ::boundary_Vec_Shelf_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Shelf_ref_len(*this); }
 	::boundary::Shelf_ref get(size_t index) const;
 };
-class Vec_Shelf : public ::snek::handle<::boundary_Vec_Shelf, ::boundary_Vec_Shelf_free> {
+class Vec_Shelf : public ::snek::handle<Vec_Shelf, ::boundary_Vec_Shelf, ::boundary_Vec_Shelf_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Shelf(::boundary_Vec_Shelf *c_raw) noexcept : ::snek::handle<Vec_Shelf, ::boundary_Vec_Shelf, ::boundary_Vec_Shelf_free>(c_raw) {}
 public:
-	explicit Vec_Shelf(::boundary_Vec_Shelf *c_raw) noexcept : ::snek::handle<::boundary_Vec_Shelf, ::boundary_Vec_Shelf_free>(c_raw) {}
-	Vec_Shelf_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_Shelf_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_Shelf::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_Shelf_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Shelf_ref c_ok{};
+		auto c_status = ::boundary_Vec_Shelf_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Shelf::as_ref", ::boundary_status_message);
 		return Vec_Shelf_ref(c_ok);
 	}
+	Vec_Shelf_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_Shelf new_(size_t room);
 	void push(::boundary::Shelf &&item);
 	[[nodiscard]] ::std::optional<::boundary::Shelf> pop();
 };
 struct Vec_String_ref : ::boundary_Vec_String_ref {
 	explicit Vec_String_ref(const ::boundary_Vec_String_ref &raw) noexcept : ::boundary_Vec_String_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_String_ref_len(*this); }
 	::boundary::String_ref get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_String clone() const;
 };
-class Vec_String : public ::snek::handle<::boundary_Vec_String, ::boundary_Vec_String_free> {
+class Vec_String : public ::snek::handle<Vec_String, ::boundary_Vec_String, ::boundary_Vec_String_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_String(::boundary_Vec_String *c_raw) noexcept : ::snek::handle<Vec_String, ::boundary_Vec_String, ::boundary_Vec_String_free>(c_raw) {}
 public:
-	explicit Vec_String(::boundary_Vec_String *c_raw) noexcept : ::snek::handle<::boundary_Vec_String, ::boundary_Vec_String_free>(c_raw) {}
-	Vec_String_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_String_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_String::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_String_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_String_ref c_ok{};
+		auto c_status = ::boundary_Vec_String_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_String::as_ref", ::boundary_status_message);
 		return Vec_String_ref(c_ok);
 	}
+	Vec_String_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_String new_(size_t room);
 	void push(::boundary::String &&item);
 	[[nodiscard]] ::std::optional<::boundary::String> pop();
 };
 struct Vec_Wide_ref : ::boundary_Vec_Wide_ref {
 	explicit Vec_Wide_ref(const ::boundary_Vec_Wide_ref &raw) noexcept : ::boundary_Vec_Wide_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Wide_ref_len(*this); }
 	::boundary_Wide get(size_t index) const;
 	[[nodiscard]] ::boundary::Vec_Wide clone() const;
 };
-class Vec_Wide : public ::snek::handle<::boundary_Vec_Wide, ::boundary_Vec_Wide_free> {
+class Vec_Wide : public ::snek::handle<Vec_Wide, ::boundary_Vec_Wide, ::boundary_Vec_Wide_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Wide(::boundary_Vec_Wide *c_raw) noexcept : ::snek::handle<Vec_Wide, ::boundary_Vec_Wide, ::boundary_Vec_Wide_free>(c_raw) {}
 public:
-	explicit Vec_Wide(::boundary_Vec_Wide *c_raw) noexcept : ::snek::handle<::boundary_Vec_Wide, ::boundary_Vec_Wide_free>(c_raw) {}
-	Vec_Wide_ref as_ref() const {
-		::snek_status c_status = 0;
-		auto c_ok = ::boundary_Vec_Wide_as_ref(this->c_raw(), &c_status);
-		::snek::detail::check(c_status, "Vec_Wide::as_ref", ::boundary_status_message, ::boundary_status_holder);
+	Vec_Wide_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Wide_ref c_ok{};
+		auto c_status = ::boundary_Vec_Wide_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Wide::as_ref", ::boundary_status_message);
 		return Vec_Wide_ref(c_ok);
 	}
+	Vec_Wide_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Vec_Wide new_(size_t room);
 	void push(::boundary_Wide item);
 	::boundary_option_Wide pop();
@@ -422,7 +572,7 @@ uint64_t remaining(uint64_t now, uint64_t start, uint64_t timeout);
 size_t count_if(::boundary::Bytes_ref bytes, const ::snek::callback<bool(uint8_t)> &test);
 uint64_t deposit(uint64_t amount);
 ::boundary_option_u32 first_digit(::boundary::String_ref text);
-void reverse(::boundary::Bytes_mut bytes);
+void reverse(const ::boundary::Bytes_mut &bytes);
 uint64_t operators(::boundary::Bytes_ref bytes);
 uint64_t vectors(::boundary::Bytes_ref bytes);
 uint64_t zoo(::boundary::Bytes_ref bytes);
@@ -497,120 +647,120 @@ struct std::hash<::boundary_Stamp> {
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Vec_tuple_u16_bool_ref &one, const ::boundary::Vec_tuple_u16_bool_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_tuple_u16_bool_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_tuple_u16_bool_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Vec_tuple_u16_bool_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_tuple_u16_bool_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Vec_tuple_u16_bool_ref> {
 	size_t operator()(const ::boundary::Vec_tuple_u16_bool_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_tuple_u16_bool_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_tuple_u16_bool_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Vec_tuple_u16_bool_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_tuple_u16_bool_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Bytes_ref &one, const ::boundary::Bytes_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Bytes_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Bytes_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Bytes_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Bytes_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Bytes_ref> {
 	size_t operator()(const ::boundary::Bytes_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Bytes_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Bytes_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Bytes_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Bytes_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::String_ref &one, const ::boundary::String_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_String_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::String_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_String_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::String_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::String_ref> {
 	size_t operator()(const ::boundary::String_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_String_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::String_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_String_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::String_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Vec_u32_ref &one, const ::boundary::Vec_u32_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_u32_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_u32_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Vec_u32_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_u32_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Vec_u32_ref> {
 	size_t operator()(const ::boundary::Vec_u32_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_u32_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_u32_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Vec_u32_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_u32_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Vec_Acked_ref &one, const ::boundary::Vec_Acked_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_Acked_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_Acked_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Vec_Acked_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_Acked_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Vec_Acked_ref> {
 	size_t operator()(const ::boundary::Vec_Acked_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_Acked_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_Acked_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Vec_Acked_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_Acked_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Vec_Stamp_ref &one, const ::boundary::Vec_Stamp_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_Stamp_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_Stamp_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Vec_Stamp_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_Stamp_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Vec_Stamp_ref> {
 	size_t operator()(const ::boundary::Vec_Stamp_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_Stamp_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_Stamp_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Vec_Stamp_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_Stamp_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };
 namespace boundary {
 inline bool operator==(const ::boundary::Vec_String_ref &one, const ::boundary::Vec_String_ref &other) {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_String_eq(one, other, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_String_ref: operator==", ::boundary_status_message, ::boundary_status_holder);
+	bool c_ok{};
+	auto c_status = ::boundary_Vec_String_eq(one, other, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_String_ref: operator==", ::boundary_status_message);
 	return c_ok;
 }
 } // namespace
 template <>
 struct std::hash<::boundary::Vec_String_ref> {
 	size_t operator()(const ::boundary::Vec_String_ref &it) const {
-	::snek_status c_status = 0;
-	auto c_ok = ::boundary_Vec_String_hash(it, &c_status);
-	::snek::detail::check(c_status, "boundary::Vec_String_ref: std::hash", ::boundary_status_message, ::boundary_status_holder);
+	uint64_t c_ok{};
+	auto c_status = ::boundary_Vec_String_hash(it, &c_ok);
+	::snek::detail::check(c_status, "boundary::Vec_String_ref: std::hash", ::boundary_status_message);
 	return c_ok;
 	}
 };

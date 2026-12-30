@@ -1,15 +1,9 @@
 -- What a call needs of a borrow that C gives it. C may give none, so whoever begins a use of one asks first.
 from Prim.Native.Nat use ℕ
-from Rattle.ffi_runtime.specs.Block use Spot
-from Rattle.ffi_runtime.specs.Handles use Shelves
-from Rattle.ffi_runtime.specs.Kept use Stays
-from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.specs.Nodes use Lend, Loaned, Names
-from Rattle.ffi_runtime.specs.Objects use Seams, Loans
 from Rattle.ffi_runtime.specs.Refs use Part
 pub from Rattle.core.specs.utf8 use IsUtf8
-from Rattle.ffi_runtime.specs.Spare use Spare
 from Rattle.ffi_runtime.types use cross-Borrow, cross-Loan, cross-Near, cross-Reading, gate-Status as Status
 from RattleGenerated.Prelude use Err, Ok, Result
 from std.List use List
@@ -24,7 +18,7 @@ mod _ (T : Type 0) where
   Reading = cross-Reading T Piece Names Part
 
   abbrev pub Near : Type 0
-  Near = cross-Near T Seams Shelves Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Part Spare
+  Near = cross-Near T Names Part
 
 abbrev pub Loan : Type 0
 Loan = cross-Loan Names
@@ -36,14 +30,8 @@ mod _ {T : Type 0} where
   IsSome (cross-Borrow.Lent _) = Unit {0}
 
   abbrev pub IsThere : Near T → Type 0
-  IsThere (cross-Near.Whole none) = ⊥
-  IsThere (cross-Near.Whole (some _)) = Unit {0}
+  IsThere (cross-Near.Missing _) = ⊥
   IsThere (cross-Near.Lent _) = Unit {0}
-
-  abbrev pub IsWhole : Near T → Type 0
-  IsWhole (cross-Near.Whole none) = ⊥
-  IsWhole (cross-Near.Whole (some _)) = Unit {0}
-  IsWhole (cross-Near.Lent _) = ⊥
 
   -- The items that a borrow leads to, if there is one.
   abbrev pub leads_to : Borrow T → Option (List T)

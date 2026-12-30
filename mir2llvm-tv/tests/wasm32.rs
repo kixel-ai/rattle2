@@ -25,7 +25,7 @@ fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
     let program = parse(mir).expect("it is MIR");
     let reports = subject::walk(&program, module, &["t::f".to_string()]);
     let reports = reports.unwrap_or_else(|why| panic!("{why}\n{module}"));
-    let (mut all, _) = settle(&[reports], 20).expect("the solvers answer");
+    let (mut all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     all.remove(0)
 }
 
@@ -289,6 +289,28 @@ fn an_array_that_a_loop_fills() {
     catches(mir, ", 400\n", ", 396\n", "LLVM never wrote byte 396");
 }
 
+/// `mir2llvm-fuzz` found it: 0 - 1 traps, but no round starts with the 0 that the loop does.
+#[test]
+fn a_loop_that_would_trap_with_its_first_number() {
+    let mir = "fn t::f() -> u32 {
+           let _0: u32 let _1: bool
+           _0 = 0:u32
+           block { loop {
+             _1 = eq u32 _0, 0:u32
+             cond _1 { exit 1 }
+             _0 = sub.strict u32 _0, 1:u32
+           } }
+           return _0
+         }";
+    validates(mir);
+    catches(
+        mir,
+        "store i32 0, ptr %v1",
+        "store i32 1, ptr %v1",
+        "LLVM's memory for _0",
+    );
+}
+
 /// WebAssembly has one thread here, so what is a thread's own is a plain global.
 #[test]
 fn a_thread_local() {
@@ -377,7 +399,7 @@ fn each_strict_operator_of_each_type() {
     let program = parse(&mir).expect("it is MIR");
     let module = mir2llvm::translate(&program, &request, &options).expect("it has a translation");
     let reports = subject::walk(&program, &module.text, &exports).expect("both have rules");
-    let (all, _) = settle(&[reports], 20).expect("the solvers answer");
+    let (all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     for it in &all[0] {
         let index = it.path.strip_prefix("t::f").and_then(|it| it.parse().ok());
         let name = index.map(|it: usize| &statements[it]);
@@ -870,4 +892,30 @@ fn what_is_never_reached_with_64_bits() {
         "ret i32 2",
         "MIR does a `transmute` between two sizes next",
     );
+}
+
+#[test]
+fn a_static_indexed_after_a_branch() {
+    let mir = "fn t::f(_0: bool) -> u8 {
+        term t0 = [u8; 2] let _1: non_null let _2: usize let _3: u8
+        _1 = static_pointer t::TABLE
+        cond _0 { _2 = 0:usize } else { _2 = 1:usize }
+        _3 = load *(_1: t0)[_2]
+        return _3
+    }
+    static t::TABLE: t0 { term t0 = [u8; 2] initial construct t0.0(1:u8, 2:u8) }";
+    catches(mir, "\\01\\02", "\\01\\03", "byte 1 of t::TABLE");
+}
+
+#[test]
+fn nearest_with_ties_away_from_zero() {
+    for ty in ["f32", "f64"] {
+        let mir = format!(
+            "fn t::f(_0: {ty}) -> {ty} {{
+            let _1: {ty} _1 = to_whole.strict.ties_away {ty} _0 return _1
+        }}"
+        );
+        catches(&mir, "fcmp oge", "fcmp ogt", "the result");
+        catches(&mir, "1.0,", "0x4000000000000000,", "the result");
+    }
 }

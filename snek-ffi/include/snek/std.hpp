@@ -17,6 +17,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <ranges>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -25,7 +27,20 @@
 #include <utility>
 #include <variant>
 
+#ifdef __clang__
+#define SNEK_LIFETIMEBOUND [[clang::lifetimebound]]
+#else
+#define SNEK_LIFETIMEBOUND
+#endif
+
 namespace snek {
+
+namespace detail {
+struct factory {
+	template<class Owner, class Raw>
+	static Owner adopt(Raw *raw) noexcept { return Owner(raw); }
+};
+}
 
 /** The library refused a borrow or a move, before any of the crate's code ran. What the call takes as `T &&` is still the caller's. */
 class error : public ::std::logic_error {
@@ -39,12 +54,14 @@ public:
 };
 
 /** Owns the handle of a value that stays the library's, and frees it once. It moves and never copies. */
-template <class Raw, void (*Free)(Raw *)>
+template <class Owner, class Raw, void (*Free)(Raw *)>
 class handle {
 	Raw *raw_;
 
-public:
+	friend Owner;
 	explicit handle(Raw *raw) noexcept : raw_(raw) {}
+
+public:
 	handle(handle &&other) noexcept : raw_(::std::exchange(other.raw_, nullptr)) {}
 	handle &operator=(handle other) noexcept {
 		::std::swap(raw_, other.raw_);
@@ -62,6 +79,24 @@ public:
 	Raw *c_release() noexcept { return ::std::exchange(raw_, nullptr); }
 };
 
+/** Pins the lender until scope exit, including on exception. A caller view still needs its backing storage. */
+template<class T, class Hold, auto Release, auto Pointer, auto Length>
+class hold_guard {
+	Hold held_{};
+public:
+	template<class Token, class Acquire>
+	hold_guard(Token token, Acquire acquire) {
+		if (auto status = acquire(token, &held_)) throw error(status, "cannot hold borrow");
+	}
+	hold_guard(const hold_guard &) = delete;
+	hold_guard &operator=(const hold_guard &) = delete;
+	~hold_guard() { (void)Release(&held_); }
+	::std::span<T> span() const & SNEK_LIFETIMEBOUND {
+		return {static_cast<T *>(const_cast<void *>(Pointer(&held_))), Length(&held_)};
+	}
+	::std::span<T> span() const && = delete;
+};
+
 /** What owns a value that the library compares. It compares as a borrow of it does. */
 template <class T>
 concept comparable = requires(const T &it) {
@@ -77,7 +112,7 @@ bool operator==(const T &one, const T &other) {
 template <class Signature>
 class callback;
 
-/** A function that the library calls during one call only. If it throws, the program ends. */
+/** A function that the library calls during one call only. The trampoline reports exceptions after the native call returns. */
 template <class R, class... A>
 class callback<R(A...)> {
 	const void *function_;
@@ -98,12 +133,34 @@ public:
 
 namespace detail {
 
+// Each invocation has its own status, even when callers share a callback.
+template<class F>
+struct invocation {
+	const F &function;
+	::snek_status status = 0;
+	template<class... Args>
+	decltype(auto) invoke(Args... args) {
+		if (status) throw status;
+		return function(::std::move(args)...);
+	}
+	void failed() noexcept {
+		if (status) return;
+		try { throw; }
+		catch (const error &e) { status = e.status() ? e.status() : SNEK_STATUS_CALLBACK; }
+		catch (...) { status = SNEK_STATUS_CALLBACK; }
+	}
+};
+
+template<class Owner, class Check>
+auto transfer(Owner &owner, Check check) {
+	if (auto status = check(owner.c_raw())) throw error(status, "invalid callback return");
+	return owner.c_release();
+}
+
 /** Throws if a check of the call failed. */
-inline void check(::snek_status status, const char *call, const char *(*message)(::snek_status), const char *(*holder)()) {
+inline void check(::snek_status status, const char *call, const char *(*message)(::snek_status)) {
 	if (status == 0) return;
 	::std::string what = ::std::string(call) + ": " + message(status);
-	const bool is_held = status == SNEK_STATUS_EXCLUSIVE || status == SNEK_STATUS_BORROWED;
-	if (const char *by = is_held ? holder() : nullptr) what += ::std::string(", held by ") + by;
 	throw error(status, what);
 }
 

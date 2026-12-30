@@ -146,7 +146,7 @@ impl<'a> Transcript<'a> {
             Claim::Tested { report, .. } => (4, Some(report)),
             Claim::Trial { .. } => (5, None),
             Claim::Unproved => (6, None),
-            Claim::Answered { .. } => (7, None),
+            Claim::Answered { printed, .. } => (7, Some(printed)),
             _ => panic!("a new claim"),
         };
         self.bytes.push(tag);
@@ -196,6 +196,23 @@ impl Answers<'_> {
     }
 
     /// Whether this is what `snek` says, of a claim that names a file or doesn't.
+    /// Whether it took a claim about what ran.
+    pub fn is_good(&mut self) -> bool {
+        match self.byte() {
+            12 => {
+                self.digest();
+                true
+            }
+            15 => true,
+            16 => {
+                self.names();
+                self.names();
+                false
+            }
+            tag => panic!("{tag} for what ran"),
+        }
+    }
+
     pub fn agrees(&mut self, standing: &Standing, names_file: bool) -> bool {
         let tag = self.byte();
         match standing {

@@ -55,7 +55,15 @@ fn translated() -> (String, Map) {
     write("snek.toml", "[rs]\nexports = [\"c::entry\"]\n");
     let interface = "public_fn c::entry {\nparameter it \"u32\"\nresult \"u32\"\n}\n";
     let package = rattle_fixtures::package("c", interface, MIR).expect("a package");
-    let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None);
+    let files = mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )
+        .expect("valid test library"),
+        mir2rs::Goal::Speed,
+    );
     let files = files.expect("it has a translation");
     let text = |name: &str| {
         let file = files.iter().find(|it| it.0 == name);

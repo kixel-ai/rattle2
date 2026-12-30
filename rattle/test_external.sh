@@ -17,12 +17,10 @@ fail() {
 }
 says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
 
-mkdir -p "$work/cache/snek" "$work/ours/rattle" "$work/store"
+mkdir -p "$work/cache/snek" "$work/ours/rattle/corpus" "$work/store"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
-# Elsewhere the Rust decides, and the toolchain has no runner.
-if [ "$(uname -m)" != x86_64 ]; then export SNEK_RUNNER="${SNEK_RUNNER:-rust}"; fi
-# Keep the toolchain's runner but none of the receipts of other runs.
-if [ -z "${SNEK_RUNNER:-}" ]; then
+# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
+if [ "$(uname -m)" = x86_64 ]; then
 	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 fi
 cp snek.toml "$work/ours"
@@ -49,6 +47,7 @@ commit() {
 pin() { printf '[external.%s]\ngit = "https://example.com/%s"\nrev = "%s"\npath = "rattle/%s"\n' "$1" "$2" "$3" "$1"; }
 
 git init -q "$work/base" && git init -q "$work/codecs" && git init -q "$work/ours"
+printf 'rattle/** -text\n' >"$work/ours/.gitattributes"
 crate "$work/base/rattle/test_low" '' lib.rt <<'RATTLE'
 #[total]
 pub fn low(x: u32) -> u64
@@ -91,7 +90,8 @@ use() { { cat "$work/root.toml" && pin test_double codecs "$1"; } >snek.toml; }
 use "$good"
 crate rattle/test_shipped 'deps = ["test_double"]
 [rs]
-exports = ["test_shipped::six"]' main.rt <<'RATTLE'
+exports = ["test_shipped::six"]
+no-interp-reason = "This checks where crates come from."' main.rt <<'RATTLE'
 use test_double::double;
 
 pub fn six() -> u64

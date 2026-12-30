@@ -16,10 +16,21 @@ default = ["rs", "llvm", "ffi", "release"]
 scale-stub = []
 rs = ["dep:mir2rs"]
 llvm = ["dep:mir2llvm"]
-ffi = ["dep:semver", "dep:snek-ffi"]
+tv = ["llvm", "dep:mir2llvm-tv"]
+ffi = [
+  "dep:base64",
+  "dep:flate2",
+  "dep:regex-lite",
+  "dep:roxmltree",
+  "dep:semver",
+  "dep:snek-ffi",
+  "dep:snek-semver",
+  "dep:zip",
+]
 release = ["dep:snek-release"]
 
 [dependencies]
+snek-manifest = { workspace = true }
 anyhow = "1"
 clap = { version = "4", default-features = false, features = [
   "std",
@@ -29,18 +40,27 @@ clap = { version = "4", default-features = false, features = [
   "usage",
   "error-context",
 ] }
-# Only for `snek c`, and for what a program takes as given of C.
+# LLVM translation and optional pre-optimization validation.
 mir2llvm = { workspace = true, optional = true }
+mir2llvm-tv = { workspace = true, optional = true }
 ### Only for `snek rs`.
 mir2rs = { workspace = true, optional = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 # Only for `snek ffi pack`.
+base64 = { version = "0.22", optional = true }
+flate2 = { workspace = true, optional = true }
+regex-lite = { version = "0.1", optional = true }
+roxmltree = { version = "0.21", optional = true }
+zip = { version = "9", default-features = false, features = [
+  "deflate-flate2",
+], optional = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Only for `snek ffi`.
 snek-ffi = { workspace = true, optional = true }
+snek-semver = { workspace = true, optional = true }
 # Only for `snek release`.
 snek-release = { workspace = true, optional = true }
 # Only for the names that Git gives the files of other repositories.
@@ -50,6 +70,9 @@ tar = { version = "0.4.47", default-features = false }
 tempfile = { workspace = true }
 toml = { workspace = true }
 zstd = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+rattle-fixtures = { workspace = true }
 
 [build-dependencies]
 sha2 = { workspace = true }

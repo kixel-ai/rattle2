@@ -21,10 +21,33 @@ pub struct Exporter_rest {
     pub r#type: u8,
 }
 
+/// What an asynchronous call takes.
+#[derive(Drop)]
+pub enum Work {
+    Call0(Option<std::vec::Vec<usize>>, std::vec::Vec<usize>, bool),
+    Call1(waits::gate::Count),
+    Call2(u64),
+}
+
+/// How far one is.
+#[derive(Drop)]
+pub enum Stage {
+    Ready(Work),
+    Running(ffi_runtime::task::Task),
+    Done,
+}
+
+/// One asynchronous call.
+#[derive(Drop)]
+pub struct Job {
+    pub stage: std::sync::Mutex<Stage>,
+}
+
 /// The variant says which class it is of.
 pub enum Value {
     Exporter_(Exporter),
     Pinned_(cpython_glue::view::Pinned),
+    Job_(Job),
     Ticket(waits::gate::Ticket),
     Count(Handle<Exclusive<waits::gate::Count>>),
     Gate(Handle<waits::gate::Gate>),
@@ -47,4 +70,8 @@ unsafe extern "Rattle" {
     #[never_panics]
     pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>) -> Result<Owned, Raised>
         ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+
+    /// The number of this process. A fork has another.
+    #[never_panics]
+    pub safe fn process() -> u32;
 }

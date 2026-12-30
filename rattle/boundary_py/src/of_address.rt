@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f7_is_none(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f7_is_none(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Address(python, this, "Address.is_none() argument 'self'")?;
     let given = {
         let given = boundary::owned::Address::is_none(&own);
@@ -26,7 +28,9 @@ pub fn f7_is_none(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_bool(python, given)
 }
 
-pub fn f8_none(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f8_none(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::owned::Address::none();
         given

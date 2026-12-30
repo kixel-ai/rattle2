@@ -48,7 +48,9 @@ pub(crate) fn wide(catalog: Option<PathBuf>, programs: Vec<String>) -> Result<Ex
     };
     for name in programs {
         let bytes = mir_of(&repo, &manifest, &name)?;
-        let program = pkg::program(&bytes).map_err(|it| anyhow::anyhow!(it))?;
+        let program = pkg::Package::read(&bytes)
+            .map_err(|it| anyhow::anyhow!(it))?
+            .program;
         let found = catalog.check(&program);
         print!(
             "{}",

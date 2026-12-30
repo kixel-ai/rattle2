@@ -160,12 +160,12 @@ fn of_generic(generic: &Generic, found: &mut dyn FnMut(usize)) {
 
 fn of_callee(callee: &Callee, found: &mut dyn FnMut(usize)) {
     match callee {
-        Callee::Function(_, more) => more.iter().for_each(|it| of_generic(it, found)),
-        Callee::Method(witness, _, _, more) => {
+        Callee::Function(_, more, _) => more.iter().for_each(|it| of_generic(it, found)),
+        Callee::Method(witness, _, _, more, _) => {
             of_generic(witness, found);
             more.iter().for_each(|it| of_generic(it, found));
         }
-        Callee::Indirect(it) => operand(it, found),
+        Callee::Indirect(it, _) => operand(it, found),
     }
 }
 

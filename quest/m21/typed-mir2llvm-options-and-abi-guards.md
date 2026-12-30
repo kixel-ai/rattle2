@@ -6,12 +6,15 @@ Make silent miscompilation, silent ASan bypass, `SIGILL` from stringly-typed CPU
 
 1. **Seal `ProvenProgram`, split `NativeTarget` vs `Wasm32`, and replace stringly-typed `cpu`/`features` + broken `has_ssse3()` denylist:** require a proof witness (or explicit `UnprovedProgram::assume_proven_for_testing`) for `Facts::ALL`, make 64-bit-only options unrepresentable on `Wasm32`, and replace raw `cpu: String`/`features: String` + the open-world `WITHOUT_SSSE3` denylist (`mir2llvm/src/target.rs:84-98`) with per-architecture typed CPU profiles & feature bitflags driving LLVM IR attributes, intrinsic selection, and `wasm-opt` from one source of truth.
 2. **Embed `ModuleMeta` inside `Module` to stop silent ASan bypass and target/image mismatch:** record `{ target, cpu, features, is_sanitized, has_debug, image, facts }` inside `Module` and fail closed in `Library::build`, `units::objects*`, and `hosted::objects*` on any mismatch with build `Options`, calling `options.check()` and checking `level <= 3`.
-3. **Fail closed on unsupported 64-bit 128-bit libcalls:** refuse 64-bit `f32`/`f64 -> i128`/`u128` casts (`__fix*fti`) and `i128` overflowing/saturating `mul` (`__muloti4`) in [`mir2llvm/src/code.rs`](/mir2llvm/src/code.rs) until proved in `mir2llvm_wide`, instead of silently pulling unproved host `libgcc`/`compiler-rt` or failing late at link time.
-4. **Eliminate symbol collisions, `whole::thinlto` bugs, and `hosted.rs` <-> `hosted.c` prototype drift:** check unified symbol uniqueness across `exports`/`binding.exports`/`foreign`/`mir2llvm_*`, prefix `units.rs` hidden symbols per program, fix `whole::thinlto` `px` prevailing-symbol emission & response-file quoting, and generate `hosted.h` from `hosted.rs::CALLS` compiled into `hosted.c` under `-Werror`.
+3. **Fail closed on unsupported 64-bit 128-bit libcalls:** refuse 64-bit `f32`/`f64 -> i128`/`u128` casts (`__fix*fti`) and `i128` overflowing/saturating `mul` (`__muloti4`) in [`mir2llvm/src/code.rs`](/mir2llvm/src/code.rs) where there is no corresponding native wrapper, to avoid silently pulling unproved host `libgcc`/`compiler-rt` or failing late at link time.
+4. **Eliminate symbol collisions, `whole::thinlto` bugs, and `hosted.rs` <-> `hosted.c` prototype drift:** check unified symbol uniqueness across `exports`/`binding.exports`/`foreign`/`mir2llvm_*`, prefix `units.rs` hidden symbols per program, fix `whole::thinlto` `px` prevailing-symbol emission & response-file quoting, split `Options.no_builtins`'s wasm32 runtime inlining behavior onto an explicitly named option in [`mir2llvm/src/emit.rs`](/mir2llvm/src/emit.rs), and generate `hosted.h` from `hosted.rs::CALLS` compiled into `hosted.c` under `-Werror`.
 
-Non-goals: implementing and proving `__fix*fti`/`__muloti4` in `mir2llvm_wide` (fail closed here first; implementing them can follow if a shipping crate needs them), fixing C/JNI `entering.rs`/`crossing.rs` entry validation (owned by [`harden-c-and-jni-boundary-validation.md`](/quest/m13/harden-c-and-jni-boundary-validation.md)), or replacing `mir2llvm`'s IR emitter with a typed AST (spiked in [`spike-typed-mir2llvm-ir.md`](/quest/m21/spike-typed-mir2llvm-ir.md)).
+Non-goals: implementing and proving `__fix*fti` or adding a native `__muloti4` wrapper (the [proven helper](/rattle/mir2llvm_wide) already has a wasm32 wrapper), fixing C/JNI `entering.rs`/`crossing.rs` entry validation (owned by the completed M13 boundary-validation quest), or replacing `mir2llvm`'s IR emitter with a typed AST (spiked in [typed `mir2llvm-ir` spike report](/docs/mir2llvm-ir-spike.md)).
 
 ## Plan
+
+Decided 2026-12-29 (maintainer, `/quest-plan` 24h PR audit, refined in PR `#701` review):
+- ✅ Keep the Apple/Windows `llvm-lto2` ThinLTO branch ([`mir2llvm/src/whole.rs`](/mir2llvm/src/whole.rs)) because [`rattle/bootstrap-arm64.sh`](/rattle/bootstrap-arm64.sh) and [`rattle/bootstrap-arm64-tools.sh`](/rattle/bootstrap-arm64-tools.sh) build the 64-CGU Darwin compiler and tools through [`mir2llvm/examples/hosted.rs`](/mir2llvm/examples/hosted.rs) (`Lto::Thin`), and fix its duplicate `,px` prevailing-symbol and response-file quoting bugs here (rejected: reverting `supports_thinlto()` to ELF-only and moving Darwin 64-CGU compiler builds to `Lto::None`).
 
 Decided 2026-12-28 (maintainer, `/quest-plan`, PR `#659`):
 - ✅ Replace `cpu: String` / `features: String` and `WITHOUT_SSSE3` denylist with explicit typed per-architecture CPU profiles and feature enums (`X64Cpu`/`X64Features`, `Arm64Cpu`/`Arm64Features`, `Wasm32Features`) with CLI parsers at the boundary (`snek c` / `snek js` / `mir2llvm/examples/*`), so cross-arch strings (`LinuxArm64` + `"x86-64-v3"`) and unknown CPUs defaulting to SSSE3 (`"prescott"` -> `SIGILL`) become impossible (rejected: expanding `WITHOUT_SSSE3` with more CPU names).
@@ -21,7 +24,7 @@ Decided 2026-12-28 (maintainer, `/quest-plan`, PR `#659`):
 Implementation steps:
 
 1. **Typed targets, CPU profiles, features, and `ProvenProgram` witness ([`mir2llvm/src/target.rs`](/mir2llvm/src/target.rs), [`mir2llvm/src/lib.rs`](/mir2llvm/src/lib.rs), [`mir2llvm/src/vector.rs`](/mir2llvm/src/vector.rs), [`mir2llvm/src/web/package.rs`](/mir2llvm/src/web/package.rs)):**
-   - Split `Target` into `NativeTarget` (64-bit targets) vs `Wasm32` (or make `Options` an enum `NativeOptions` / `WasmOptions`) so `Facts`, `is_checked`, `is_sanitized`, `has_debug`, and `Lto::Thin` are statically unrepresentable on `wasm32`.
+   - Split `Target` into `NativeTarget` (64-bit targets) vs `Wasm32` (or make `Options` an enum `NativeOptions` / `WasmOptions`) so `Facts`, `is_checked`, `is_sanitized`, `has_debug`, and `Lto::Thin` are statically unrepresentable on `wasm32`, `is_small` is wasm32-only, and wasm32 runtime helpers' deliberate `alwaysinline`-under-`is_small` behavior ([`mir2llvm/src/emit.rs`](/mir2llvm/src/emit.rs), PR [#688](https://github.com/kixel-ai/snek/pull/688)) moves from overloading `no_builtins` onto its own explicitly named option (preserving the `-Oz` inlining for `mir2llvm_wasm_rt` and `mir2llvm_wide`).
    - Replace `cpu: String` and `features: String` with typed per-arch CPU + feature sets; derive `llvm_features()`, `has_ssse3()`, `has_bmi2()`, `has_sha256()`, ARM64 `+crypto` -> `+aes,+sha2`, and `wasm-opt`'s `--enable-simd` (fixing `web/package.rs:176-179` ignoring trailing `-simd128`!) from that single typed representation.
    - Gate `Facts::ALL` (and non-empty `Facts`) behind a `ProvenProgram` witness type (constructible from `VerifiedPackage` or via an explicit test-only `UnprovedProgram::assume_proven_for_testing` constructor).
 
@@ -33,21 +36,16 @@ Implementation steps:
    - Fix `whole::thinlto` (`whole.rs:120-144`): track defined symbols across bitcode units so only the first definition receives `px` (subsequent duplicates get `x`), and quote response-file paths for spaces/commas.
 
 3. **Fail closed on unsupported 64-bit 128-bit libcalls and generate `hosted.h` ([`mir2llvm/src/code.rs`](/mir2llvm/src/code.rs), [`mir2llvm/src/hosted.rs`](/mir2llvm/src/hosted.rs), [`mir2llvm/src/hosted.c`](/mir2llvm/src/hosted.c)):**
-   - In `code.rs:945-966` and `code.rs:431-443`, fail closed on 64-bit `f32`/`f64 -> i128`/`u128` casts (`__fix*fti`) and `i128` overflowing/saturating `mul` (`__muloti4`) instead of silently emitting calls absent from `mir2llvm_wide`.
+   - In `code.rs:945-966` and `code.rs:431-443`, fail closed on 64-bit `f32`/`f64 -> i128`/`u128` casts (`__fix*fti`) and `i128` overflowing/saturating `mul` (`__muloti4`) on targets without a matching wrapper. LLVM 23 inlines the integer operation on x64 and ARM64. Only wasm32 links the `__muloti4` wrapper today.
    - Generate `mir2llvm/src/hosted.h` from `hosted.rs::CALLS` (asserting freshness in a unit test) and `#include "hosted.h"` in `hosted.c` compiled with `-Werror` so arity/type drift between Rust and C fails compilation.
 
 4. **Verification (proven vs validated vs tested):**
    - **Proven:** Rattle's 64-bit MIR proofs are unchanged.
    - **Validated / Tested only:** Add unit/integration tests in `mir2llvm/tests/` covering: (a) rejecting unknown/cross-arch CPU/feature strings and `cpu = "prescott"` never emitting `pshuf.b`, (b) `Library::build` / `units::objects` failing closed when `ModuleMeta.is_sanitized` or `target` disagrees with build `Options` or `level > 3`, (c) `code.rs` refusing 64-bit float->128-bit and `i128` overflowing/saturating mul, plus a link check ensuring zero unresolved `compiler-rt`/`libgcc` symbols, (d) cross-namespace export collision refused, (e) `whole::thinlto` handling duplicate weak definitions and space/comma paths, and (f) `hosted.h` matching `hosted.rs::CALLS` and compiling cleanly with `-Werror`. Run `just ci`.
 
-## Required
-
-- [Unify strict snek.toml parsing and seal rattle-ir, rattle-lower, and mir2rs typestates](/quest/m9/shared-strict-manifest-and-typestate-ir.md) - introduces `VerifiedPackage`, which `ProvenProgram` wraps to gate `Facts::ALL`
-
 ## Related
 
-- [Harden mir2llvm C and JNI boundary validation under Facts::ALL](/quest/m13/harden-c-and-jni-boundary-validation.md) - sibling `mir2llvm` crossing/JNI soundness quest
-- [Spike pure-Rust typed mir2llvm-ir AST shared with mir2llvm-tv and precompiled runtime.bc](/quest/m21/spike-typed-mir2llvm-ir.md) - sibling `mir2llvm` IR architecture spike
+- [Pure-Rust typed mir2llvm-ir AST shared with mir2llvm-tv and precompiled runtime.bc](/docs/mir2llvm-ir-spike.md) - sibling `mir2llvm` IR architecture spike
 
 ## Hosts
 

@@ -14,6 +14,7 @@ doctest = false
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 serde = { workspace = true }
+snek-manifest = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
@@ -29,8 +30,12 @@ inputs = [
   "rattle/boundary/snek.toml",
   "rattle/kodecs_h264/mir/rpkg.sha256",
   "rattle/kodecs_h264/snek.toml",
+  "rattle/lock_free/mir/rpkg.sha256",
+  "rattle/lock_free/snek.toml",
   "rattle/loudness/mir/rpkg.sha256",
   "rattle/loudness/snek.toml",
+  "rattle/moq_model/mir/rpkg.sha256",
+  "rattle/moq_model/snek.toml",
   "rattle/moq_mux_core/mir/rpkg.sha256",
   "rattle/moq_mux_core/snek.toml",
   "rattle/slab/mir/rpkg.sha256",

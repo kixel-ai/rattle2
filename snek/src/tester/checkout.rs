@@ -22,6 +22,7 @@ pub struct Checkout {
     pub root: PathBuf,
     pub manifest: Manifest,
     pub workspace: Workspace,
+    debug: bool,
     /// Each file that something was decided by, as it was before that.
     stamps: Mutex<BTreeMap<String, Stamp>>,
     hashes: Mutex<BTreeMap<String, Digest>>,
@@ -40,13 +41,27 @@ fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Only the explicit debugging command builds this private copy. Feed Cargo
+/// the exact translations we hash and check after the build. No checkout or
+/// proof ledger is modified, even if the test process is killed.
+fn debug_workspace(root: &Path, out: &Path, files: &BTreeSet<String>) -> Result<()> {
+    for file in files {
+        let path = out.join(file);
+        fs::create_dir_all(path.parent().context("workspace file has no parent")?)?;
+        fs::copy(root.join(file), path).with_context(|| format!("can't stage {file}"))?;
+    }
+    if files.contains("generated/build.rs") {
+        fs::write(
+            out.join("generated/build.rs"),
+            include_str!("debug_build.rs"),
+        )?;
+    }
+    Ok(())
+}
+
 impl Checkout {
-    pub fn open(repo: Repo, processes: &Processes) -> Result<Self> {
+    pub fn open(repo: &Repo, processes: &Processes, debug: Option<PathBuf>) -> Result<Self> {
         let manifest = repo.manifest()?;
-        let root = repo.root;
-        let mut cargo = processes.command("cargo", &BTreeMap::new());
-        cargo.args(["metadata", "--format-version=1", "--locked"]);
-        let metadata = processes.output_of(in_folder(cargo, &root))?;
         let mut git = processes.command("git", &BTreeMap::new());
         git.args([
             "ls-files",
@@ -55,19 +70,30 @@ impl Checkout {
             "--others",
             "--exclude-standard",
         ]);
-        let listed = processes.output_of(in_folder(git, &root))?;
+        let listed = processes.output_of(in_folder(git, &repo.root))?;
         // Git still knows one that was just deleted.
         let files = listed.split_terminator('\0');
-        let files = files.filter(|it| root.join(it).is_file());
+        let files: BTreeSet<_> = files
+            .filter(|it| !it.starts_with(".tmp/") && repo.root.join(it).is_file())
+            .map(str::to_owned)
+            .collect();
+        let root = debug.as_ref().unwrap_or(&repo.root).clone();
+        if debug.is_some() {
+            debug_workspace(&repo.root, &root, &files)?;
+        }
+        let mut cargo = processes.command("cargo", &BTreeMap::new());
+        cargo.args(["metadata", "--format-version=1", "--locked"]);
+        let metadata = processes.output_of(in_folder(cargo, &root))?;
         let workspace = Workspace::new(
             serde_json::from_str(&metadata).context("Cargo's metadata isn't as expected")?,
-            files.map(str::to_owned).collect(),
+            files,
             &manifest,
         )?;
         let checkout = Checkout {
             root,
             manifest,
             workspace,
+            debug: debug.is_some(),
             stamps: Mutex::default(),
             hashes: Mutex::default(),
         };
@@ -78,6 +104,7 @@ impl Checkout {
                 "mir2rs-rt/",
                 "rattle-ir/",
                 "rattle-lower/",
+                "snek-manifest/",
                 "snek/",
             ];
             let is_source = folders.iter().any(|it| file.starts_with(it))
@@ -127,14 +154,8 @@ impl Checkout {
         self.workspace.runtime().collect()
     }
 
-    /// Gets the Rust digest for generated crates reachable from the requested packages.
-    pub fn translate(
-        &self,
-        is_for_size: bool,
-        lanes: usize,
-        packages: &BTreeSet<String>,
-        limits: Limits,
-    ) -> Result<Written> {
+    /// Only Rust programs that Cargo can reach, including those behind wrappers.
+    pub fn programs(&self, packages: &BTreeSet<String>) -> Result<Vec<String>> {
         let crates: BTreeSet<String> = if packages.is_empty() {
             self.workspace.generated().map(str::to_owned).collect()
         } else {
@@ -150,25 +171,45 @@ impl Checkout {
             }
             found
         };
-        let crates: Vec<_> = crates.into_iter().collect();
-        let all = each(&crates, lanes, |it| {
+        Ok(crates.into_iter().collect())
+    }
+
+    /// Gets the Rust digest for generated crates reachable from the requested packages.
+    pub fn translate(
+        &self,
+        is_for_size: bool,
+        lanes: usize,
+        crates: &[String],
+        limits: Limits,
+    ) -> Result<Written> {
+        let all = each(crates, lanes, |it| {
             let program = self
                 .root
                 .join(self.manifest.path(self.manifest.folder(it)?));
-            crate::rs::cached_files(&program, it, is_for_size).map(|mut files| {
-                files.sort_by(|left, right| left.0.cmp(&right.0));
-                let documented = files.iter().any(|(_, text)| has_example(text));
-                let parts = files
-                    .iter()
-                    .flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]);
-                (Digest::of_parts(parts), documented)
-            })
+            let mut files = crate::rs::cached_files(&program, it, is_for_size)?;
+            if self.debug {
+                let out = self
+                    .root
+                    .join(".tmp")
+                    .join(if is_for_size { "size" } else { "speed" })
+                    .join(it);
+                fs::create_dir_all(&out)?;
+                for (name, text) in &files {
+                    fs::write(out.join(name), text)?;
+                }
+            }
+            files.sort_by(|left, right| left.0.cmp(&right.0));
+            let documented = files.iter().any(|(_, text)| has_example(text));
+            let parts = files
+                .iter()
+                .flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]);
+            Ok((Digest::of_parts(parts), documented))
         })?;
         let mut written = Written::default();
-        for (name, (digest, is_documented)) in crates.into_iter().zip(all) {
+        for (name, (digest, is_documented)) in crates.iter().zip(all) {
             written.digests.insert(name.clone(), digest);
             if is_documented {
-                written.documented.insert(name);
+                written.documented.insert(name.clone());
             }
         }
         crate::rs::tidy(limits)?;

@@ -1,0 +1,163 @@
+use crate::backend::{Backend, Inputs, Ran, execute};
+use crate::check::{Failure, Setup, Wrong};
+use crate::shrink::shrink;
+use crate::tree::{self, Case, Node};
+use crate::{check_mir, mir, rt};
+use mir2llvm::{Facts, Options, Request, Target};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+/// A new folder for a test, which it leaves only if it fails.
+fn folder(name: &str) -> PathBuf {
+    let it = std::env::temp_dir().join(format!("mir2llvm-fuzz-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&it).expect("a folder");
+    it
+}
+
+fn leaves<'t>(body: &'t [Node], into: &mut Vec<&'t str>) {
+    for it in body {
+        match it {
+            Node::Leaf(text) => into.push(text),
+            Node::Nest(_, bodies) => bodies.iter().for_each(|it| leaves(it, into)),
+        }
+    }
+}
+
+/// So a reduction can take any of them out, and no other reads what nothing set.
+#[test]
+fn each_piece_sets_its_own_variables_first() {
+    for seed in 0..20 {
+        let cases = mir::cases(seed, 40, &mut mir::items());
+        let mut all = Vec::new();
+        cases.iter().for_each(|it| leaves(&it.body, &mut all));
+        assert!(all.len() > 100);
+        for text in all {
+            for variable in tree::variables(text) {
+                if tree::is_pooled(variable) || variable == "answer:u64" {
+                    continue;
+                }
+                let name = format!("‹{variable}›");
+                let line = text.lines().find(|it| it.contains(&name));
+                let line = line.expect("a line with it").trim_start();
+                let is_set = line.starts_with(&format!("{name} = "))
+                    && line.matches(&name).count() == 1
+                    || line.contains(&format!("with_storage {name}: "))
+                    || line.contains(&format!("{{ {name} = "));
+                assert!(is_set, "{name} in {line}\n{text}");
+            }
+        }
+    }
+}
+
+/// Each is still a program that all backends know.
+#[test]
+fn every_reduction_translates() {
+    let mut items = mir::items();
+    let cases = mir::cases(3, 10, &mut items);
+    let mut count = 0;
+    for case in &cases {
+        for body in tree::smaller(&case.body) {
+            let less = Case {
+                body,
+                ..case.clone()
+            };
+            let text = mir::program(&[&less], &items);
+            let program = rattle_ir::parse::parse(&text);
+            let program = program.unwrap_or_else(|it| panic!("{it}\n{text}"));
+            let exports = [less.name.clone()];
+            let request = Request {
+                exports: &exports,
+                ..Request::default()
+            };
+            let options = Options {
+                target: Target::LinuxX64,
+                facts: Facts::ALL,
+                ..Options::default()
+            };
+            let done = mir2llvm::translate(&program, &request, &options);
+            done.unwrap_or_else(|it| panic!("{it}\n{text}"));
+            let done = mir2rs::translate_for_testing(&program, &exports);
+            done.unwrap_or_else(|it| panic!("{it}\n{text}"));
+            count += 1;
+        }
+    }
+    assert!(count > 80, "{count}");
+}
+
+#[test]
+fn a_seed_always_gives_the_same() {
+    let mir = |seed| {
+        let mut items = mir::items();
+        let cases = mir::cases(seed, 16, &mut items);
+        mir::program(&cases.iter().collect::<Vec<_>>(), &items)
+    };
+    let rattle = |seed| {
+        let mut items = rt::items();
+        let cases = rt::cases(seed, 16, &mut items);
+        rt::program(&cases.iter().collect::<Vec<_>>(), &items)
+    };
+    assert_eq!(mir(7), mir(7));
+    assert_ne!(mir(7), mir(8));
+    assert_eq!(rattle(7), rattle(7));
+    assert_ne!(rattle(7), rattle(8));
+}
+
+/// What a wrong optimization would do.
+fn lies(backend: Backend, text: String) -> String {
+    match backend {
+        Backend::Optimized => text.replace("= xor i16 ", "= or i16 "),
+        _ => text,
+    }
+}
+
+#[test]
+fn a_miscompilation_is_found_and_made_small() {
+    let folder = folder("lies");
+    let mut items = mir::items();
+    let cases = mir::cases(0, 12, &mut items);
+    let setup = Setup {
+        folder: folder.clone(),
+        has_wasm: false,
+        tamper: Some(lies),
+        is_strict: false,
+        undecided: Default::default(),
+    };
+    let wrong = Wrong::Answer(Backend::Optimized.name());
+    let probe = |cases: &[&Case], inputs: &Inputs, only: Option<&Wrong>| -> Result<(), Failure> {
+        check_mir(&setup, cases, &items, inputs, only)
+    };
+    let inputs = Inputs::Numbers(vec![0, 1, 0x1234_5678_9abc_def0, u64::MAX]);
+    let all: Vec<&Case> = cases.iter().collect();
+    let failure = probe(&all, &inputs, Some(&wrong)).expect_err("it has another answer");
+    assert_eq!(failure.wrong, wrong);
+    let named = failure.case.expect("a function that is wrong");
+    let shrunk = shrink(&cases, &inputs, &failure, &probe).expect("a smaller one");
+    assert_eq!(shrunk.case.name, cases[named].name);
+    assert_eq!(shrunk.inputs.len(), 1);
+    assert_eq!(shrunk.failure.wrong, wrong);
+    assert_eq!(tree::size(&shrunk.case.body), 1, "{:?}", shrunk.case.body);
+    std::fs::remove_dir_all(folder).expect("the folder is there");
+}
+
+/// One that crashes or hangs still says after which call.
+#[test]
+fn a_program_that_stops_early() {
+    let folder = folder("stops");
+    let run = |script: &str| -> Ran {
+        let mut shell = Command::new("sh");
+        let limit = Duration::from_millis(500);
+        execute(shell.args(["-c", script]), &folder, None, limit).expect("a shell")
+    };
+    let fine = run("echo 1; echo 2");
+    assert_eq!((fine.answers.len(), fine.stopped), (2, None));
+    let crashed = run("echo 1; echo why >&2; exit 3");
+    assert_eq!(crashed.answers, ["1"]);
+    let why = crashed.stopped.expect("it failed");
+    assert!(why.contains('3') && why.contains("why"), "{why}");
+    let hung = run("echo 1; exec sleep 60");
+    assert_eq!(hung.answers, ["1"]);
+    let why = hung.stopped.expect("it hung");
+    assert!(why.contains("still runs"), "{why}");
+    std::fs::remove_dir_all(folder).expect("the folder is there");
+}

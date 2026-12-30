@@ -89,6 +89,23 @@ fn a_damaged_entry_is_named() {
 }
 
 #[test]
+fn a_forced_step_is_explained_as_asked() {
+    let plan = plan(&[library("a")], &PROVE);
+    let mut session = Session::new(&plan, toolchain(), Policy::Reuse, 1);
+    let id = plan.steps().next().unwrap().0;
+    session.rerun(id);
+    let record = record(
+        &session,
+        &plan.aims()[0],
+        Was::Proven,
+        Vec::new(),
+        None,
+        false,
+    );
+    assert_eq!(why(&record, "a.interface"), &Why::Asked);
+}
+
+#[test]
 fn a_record_is_read_as_it_was_written_or_not_at_all() {
     let mut world = World::default();
     let record = whys(

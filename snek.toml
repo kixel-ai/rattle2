@@ -5,7 +5,7 @@ targets = ["host", "asan", "wasm32", "armv7"]
 
 # The repository and public HTTPS object store holding the standard library and MIR. Public reads need no login.
 repository = "kixel-ai/snek"
-mir_url = "https://mir.moq.dev"
+mir-url = "https://mir.moq.dev"
 
 # The folders in rattle/ with crates that are proved another way: with programs that others wrote.
 skipped = ["corpus"]
@@ -15,18 +15,27 @@ skipped = ["corpus"]
 commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
 
 # For each host, the compiler of that commit, and the bundle of it with its logic and standard library, checked and proven there.
-# `just stdlib` builds the x86-64 bundle, and `just packages` and then `just stdlib-arm64` the ARM64 one. Each `sources.sha256`
-# attests all of these, so every host writes the same one.
+# `just stdlib` builds the x86-64 bundle, and `just packages` and then `just stdlib-arm64` the ARM64 one. The keys of
+# each host's steps have its own two, and `snek toolchain` checks them. `manifest` is the hash of all files in the bundle, with
+# which each run checks the unpacked one. `snek toolchain` says it for a new bundle that has none here yet. No `sources.sha256` has any, only the commit and what
+# `steps.py` makes the library of. So every host writes the same one, and a new bundle of the same library changes none.
 #
 # `just bootstrap` built this compiler, and others got the same file: https://github.com/anthropics/rattle/issues/13
 [rattle.hosts.x86_64-linux]
 compiler = "25a3940b57e9a25d235044d48c39a8138f59a3fd089693214806438998d8fd64"
 stdlib = "8cc90c5a440c35a05e797c2b179a55565a4cb7a6ce29f0799b7306fa1e7051b2"
+manifest = "dff53532de6edb49a44a90ef8aac3f29fd57f3e1ec0ed2f8d5d52346ed21aaad"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]
 compiler = "3778dbb6ce548530f7918a315d531272d29c4626d535b08f36b1de11710a922b"
-stdlib = "8e311439ddddda579df71f286cf95ab0915fd9d799a4ff4b39e9ac1803cd9d24"
+stdlib = "4eda3941715722d83417de1eae98251339061d77e3d025f5347bd76e60b335c6"
+manifest = "dbf2dd7835306ba6faa352939d857e5c4b9d31cb910d3db259478e386e94a81a"
+
+[rattle.hosts.aarch64-darwin]
+compiler = "33302ba6e5e811150b1213bc8830bfbdab4272d8a60b0a5e83bae7ee85c99d2e"
+stdlib = "cddd29a74f7b6f5e1638e7812b30bb97432ddeff2431e43fb6983032a7521f86"
+manifest = "371b41094462b1a14f0ba38d60949dea2c670aa1981e0e8fb9f84419f5c8252b"
 
 # What the crates port, or are compared with, by the commit that each was ported from.
 [upstream.moq]
@@ -67,17 +76,10 @@ wire = "e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5"
 url = "https://github.com/moq-dev/kodecs"
 
 [upstream.kodecs.pins]
-comb = "6fd4959dda2f60ad68ff2d06033ee9b54bdd8178"
 h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 # What the transforms are timed beside.
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
-
-# Native-Rattle exhaustive safety and fair-liveness model checking.
-[external.klaw]
-git = "https://github.com/kixel-ai/klaw"
-rev = "c426da04064d32f3ae99ec5b961a7c1635bfc2ab"
-path = "rattle/klaw"
 
 # kodecs' own H.265 parser and the reader of bits that H.264, AV1 and the muxers share. Both pins are one commit, as `rbsp` is below
 # both.

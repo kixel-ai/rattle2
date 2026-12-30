@@ -27,7 +27,7 @@ fn bit_operations() {
         };
         let module = mir2llvm::translate(&program, &request, &options).expect("lowered");
         let reports = subject::walk(&program, &module.text, &exports).expect("walk");
-        let (all, _) = settle(&[reports], 20).expect("solvers");
+        let (all, _) = settle(&[reports], 20, None).expect("solvers");
         for path in &exports {
             assert!(all[0].iter().any(|v| &v.path == path), "{path}");
         }

@@ -45,3 +45,12 @@ pub fn f2_reader<'s>(env: &mut Env<'s>, this: &'s Js) -> Result<&'s Js, Raised> 
     give_kept_cases_Reader(env, made)
 }
 
+/// `Page::titled`.
+pub fn f3_titled<'s>(env: &mut Env<'s>, this: &'s Js, o0: &'s Js) -> Result<&'s Js, Raised> {
+    let a0 = text(env, o0, "Page::titled() argument 'title'")?;
+    let own = taken_kept_cases_Page(env, this, "Page::titled() argument 'self'")?;
+    let own = own.into_value();
+    let given = kept::Page::titled(own, a0);
+    give_kept_cases_Page(env, given)
+}
+

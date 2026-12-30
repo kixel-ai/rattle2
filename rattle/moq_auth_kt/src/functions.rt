@@ -1,33 +1,37 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
 pub unsafe fn moq_auth_cadence_seconds(c_cadence: u64) -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::cadence_seconds(c_cadence);
     given
 }
 
-pub unsafe fn moq_auth_check_detail(c_detail: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_detail.lent.lent)) }
+pub unsafe fn moq_auth_check_detail(c_detail: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_detail.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_detail.lent.is_none() { missing() }
     let a0 = match c_detail.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -42,17 +46,23 @@ pub unsafe fn moq_auth_check_detail(c_detail: moq_auth_String_ref, c_err: &mut S
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_check_prefix(c_prefix: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_prefix.lent.lent)) }
+pub unsafe fn moq_auth_check_prefix(c_prefix: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_prefix.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_prefix.lent.is_none() { missing() }
     let a0 = match c_prefix.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -67,10 +77,14 @@ pub unsafe fn moq_auth_check_prefix(c_prefix: moq_auth_String_ref, c_err: &mut S
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
 pub unsafe fn moq_auth_check_rate(c_bits_per_second: u64, c_err: &mut Slot<Option<moq_auth_Refused>>) -> bool
     requires { c_err.old ≡ None }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::check_rate(c_bits_per_second);
     match given {
@@ -84,15 +98,18 @@ pub unsafe fn moq_auth_check_rate(c_bits_per_second: u64, c_err: &mut Slot<Optio
     }
 }
 
-pub unsafe fn moq_auth_check_root(c_root: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+pub unsafe fn moq_auth_check_root(c_root: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_root.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_root.lent.is_none() { missing() }
     let a0 = match c_root.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -107,17 +124,23 @@ pub unsafe fn moq_auth_check_root(c_root: moq_auth_String_ref, c_err: &mut Slot<
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_check_signable(c_root: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+pub unsafe fn moq_auth_check_signable(c_root: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_root.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_root.lent.is_none() { missing() }
     let a0 = match c_root.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -132,17 +155,23 @@ pub unsafe fn moq_auth_check_signable(c_root: moq_auth_String_ref, c_err: &mut S
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_check_tier(c_tier: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_tier.lent.lent)) }
+pub unsafe fn moq_auth_check_tier(c_tier: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_tier.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_tier.lent.is_none() { missing() }
     let a0 = match c_tier.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -157,17 +186,23 @@ pub unsafe fn moq_auth_check_tier(c_tier: moq_auth_String_ref, c_err: &mut Slot<
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_check_token_id(c_id: moq_auth_String_ref, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_id.lent.lent)) }
+pub unsafe fn moq_auth_check_token_id(c_id: moq_auth_String_ref, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_id.lent.lent)) }
 {
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_id.lent.is_none() { missing() }
     let a0 = match c_id.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -182,10 +217,14 @@ pub unsafe fn moq_auth_check_token_id(c_id: moq_auth_String_ref, c_err: &mut Slo
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
 pub unsafe fn moq_auth_expiry_seconds(c_expires: u64) -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::expiry_seconds(c_expires);
     given
@@ -193,6 +232,7 @@ pub unsafe fn moq_auth_expiry_seconds(c_expires: u64) -> u64
 
 pub unsafe fn moq_auth_from_seconds(c_seconds: u64) -> moq_auth_option_u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::from_seconds(c_seconds);
     lower_moq_auth_option_u64(given)
@@ -200,21 +240,26 @@ pub unsafe fn moq_auth_from_seconds(c_seconds: u64) -> moq_auth_option_u64
 
 pub unsafe fn moq_auth_not_before_seconds(c_not_before: u64) -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::not_before_seconds(c_not_before);
     given
 }
 
-pub unsafe fn moq_auth_parse_link(c_link: moq_auth_String_ref, c_out: &mut Slot<moq_auth_Link>, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    requires { c_out.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_link.lent.lent)) }
+pub unsafe fn moq_auth_parse_link(c_link: moq_auth_String_ref, c_out: Option<&mut Slot<moq_auth_Link>>, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_link.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_link.lent.is_none() { missing() }
     let a0 = match c_link.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -230,11 +275,15 @@ pub unsafe fn moq_auth_parse_link(c_link: moq_auth_String_ref, c_out: &mut Slot<
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
 pub unsafe fn moq_auth_read_link(c_link: moq_auth_option_Link, c_peer: moq_auth_option_bool, c_out: &mut Slot<moq_auth_option_Link>, c_err: &mut Slot<Option<moq_auth_Refused>>) -> bool
     requires { c_err.old ≡ None }
     requires { c_out.old ≡ None }
+    panics_only_if { ⊥ }
 {
     let given = moq_auth::decide::read_link(lift_moq_auth_option_Link(c_link), lift_moq_auth_option_bool(c_peer));
     match given {
@@ -249,16 +298,20 @@ pub unsafe fn moq_auth_read_link(c_link: moq_auth_option_Link, c_peer: moq_auth_
     }
 }
 
-pub unsafe fn moq_auth_read_pattern(c_pattern: moq_auth_String_ref, c_out: &mut Slot<Option<moq_auth_String>>, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    requires { c_out.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_pattern.lent.lent)) }
+pub unsafe fn moq_auth_read_pattern(c_pattern: moq_auth_String_ref, c_out: Option<&mut Slot<Option<moq_auth_String>>>, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_pattern.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_pattern.lent.is_none() { missing() }
     let a0 = match c_pattern.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -274,35 +327,46 @@ pub unsafe fn moq_auth_read_pattern(c_pattern: moq_auth_String_ref, c_out: &mut 
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_refused_root(c_root: moq_auth_String_ref, c_status: Option<&mut i32>) -> Option<moq_auth_String>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+pub unsafe fn moq_auth_refused_root(c_root: moq_auth_String_ref, c_out: Option<&mut Slot<Option<moq_auth_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_root.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_root.lent.is_none() { missing() }
     let a0 = match c_root.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::decide::refused_root(a0.get());
     a0.end();
     match given { None => None, Some(it) => Some(moq_auth_String { handle: call::handle(it) }) }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_write_pattern(c_prefix: moq_auth_String_ref, c_out: &mut Slot<Option<moq_auth_String>>, c_err: &mut Slot<Option<moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
-    requires { c_err.old ≡ None }
-    requires { c_out.old ≡ None }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_prefix.lent.lent)) }
+pub unsafe fn moq_auth_write_pattern(c_prefix: moq_auth_String_ref, c_out: Option<&mut Slot<Option<moq_auth_String>>>, c_err: Option<&mut Slot<Option<moq_auth_Refused>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_prefix.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     if c_prefix.lent.is_none() { missing() }
     let a0 = match c_prefix.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -318,175 +382,218 @@ pub unsafe fn moq_auth_write_pattern(c_prefix: moq_auth_String_ref, c_out: &mut 
             false
         }
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_claims(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Answer>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_claims(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<Option<moq_auth_Answer>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::claims(a0.get());
     a0.end();
     Some(moq_auth_Answer { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_text(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Answer>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_text(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<Option<moq_auth_Answer>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::text(a0.get());
     a0.end();
     Some(moq_auth_Answer { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_grant(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Answer>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_grant(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<Option<moq_auth_Answer>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::grant(a0.get());
     a0.end();
     Some(moq_auth_Answer { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_wire(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Answer>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_wire(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<Option<moq_auth_Answer>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::wire(a0.get());
     a0.end();
     Some(moq_auth_Answer { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_lease(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Answer>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_lease(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<Option<moq_auth_Answer>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::lease(a0.get());
     a0.end();
     Some(moq_auth_Answer { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_claims_cases(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_claims_cases(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::claims_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_text_cases(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_text_cases(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::text_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_grant_cases(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_grant_cases(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::grant_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_wire_cases(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_wire_cases(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::wire_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_lease_cases(c_bytes: moq_auth_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_auth_lease_cases(c_bytes: moq_auth_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_auth::lease_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

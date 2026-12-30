@@ -1,27 +1,27 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use lent_raw::calls::*;
 use lent_raw::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
-pub unsafe fn lent_Scale_count(c_self: &mut lent_Scale, c_page: &mut lent_Page_ref, c_status: Option<&mut i32>)
+pub unsafe fn lent_Scale_count(c_self: &mut lent_Scale, c_page: &mut lent_Page_ref) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_page.old.lent)) }
+    panics_only_if { (¬ (IsThere c_page.old.lent)) }
 {
+    let () = {
     if c_page.lent.is_none() { missing() }
     let a0 = match c_page.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -30,5 +30,7 @@ pub unsafe fn lent_Scale_count(c_self: &mut lent_Scale, c_page: &mut lent_Page_r
     *c_self = lower_lent_Scale(own);
     a0.end();
     given
+    };
+    0
 }
 

@@ -8,7 +8,7 @@ mod calls;
 
 #[test]
 fn each_call_answers_the_same() {
-    record::each_set(wire_simd::allow_avx2, || {
+    record::each_set!(wire_simd, || {
         record::assert_same(
             &calls::script(),
             include_str!("../../../rattle/wire_simd/mir/calls.txt"),

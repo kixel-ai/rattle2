@@ -4,22 +4,23 @@
 mod cases;
 
 use cases::Case;
-use parity_kodecs_syntax::run::Target;
-use parity_kodecs_syntax::{h264, opus};
+use parity_kodecs_syntax::h264;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let h264 = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
-    let opus = include_str!("../../../rattle/opus_range/mir/cases.txt");
-    let of = |name: &'static str, recorded: &'static str, targets: &'static [Target]| {
-        let targets = targets.iter().filter(|it| it.recorded > 0);
-        targets.flat_map(move |it| {
+    let recorded = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
+    let targets = h264::TARGETS.iter().filter(|it| it.recorded > 0);
+    targets
+        .flat_map(|it| {
             let inputs = cases::of(recorded, it.name);
-            cases::pair(&format!("{name}/{}", it.name), inputs, it.real, it.ours)
+            cases::pair(
+                &format!("kodecs_h264/{}", it.name),
+                inputs,
+                it.real,
+                it.ours,
+            )
         })
-    };
-    let h264 = of("kodecs_h264", h264, h264::TARGETS);
-    h264.chain(of("opus_range", opus, opus::TARGETS)).collect()
+        .collect()
 }
 
 #[bench(args = all(), setup = Case::ready)]

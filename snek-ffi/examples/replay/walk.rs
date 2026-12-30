@@ -134,7 +134,7 @@ pub trait Language {
     fn is_bytes(&self, object: usize, got: &str, bytes: &[u8]) -> String;
     fn len(&self, got: &str) -> String;
     /// A number of a list, where it lies.
-    fn number(&self, got: &str, at: usize) -> String;
+    fn number(&self, object: usize, got: &str, at: usize) -> String;
 
     /// Makes a call that no check of a handle refuses, and checks how it ends. It gives what the call gave then, but for a `()`.
     fn call(
@@ -684,7 +684,7 @@ impl<'a, L: Language> Walk<'a, L> {
                 self.check(&format!("{len} == {}", all.len()));
                 for (n, it) in all.iter().enumerate() {
                     if form.block().is_some() {
-                        let got = self.language.number(got, n);
+                        let got = self.language.number(i, got, n);
                         self.same(item, &got, it)?;
                     } else {
                         let at = self.plain(&Type::Int(Int::Usize), &json!(n))?;

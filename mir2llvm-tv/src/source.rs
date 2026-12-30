@@ -3,6 +3,7 @@
 
 use crate::form::{Kind, Leaf, Scalar};
 use crate::layout::Shape;
+use crate::llvm::Cast as LlvmCast;
 use crate::module::Symbol;
 use crate::rope::Rope;
 use crate::term::{Arithmetic, Count, Float, Node, Op, T, mask};
@@ -771,6 +772,29 @@ impl Walk<'_, '_> {
                 self.m.terms.pick(is_nan, nan, a)
             }
             (Kind::Float(_), Unary::Sqrt) => self.m.terms.float(Float::Sqrt, vec![a], width),
+            (Kind::Float(format), Unary::ToWhole(Rounding::TiesAway))
+                if self.m.llvm.target == crate::llvm::Target::Wasm32 =>
+            {
+                // wasm32 has truncation but no round-away instruction. Check the
+                // decomposition into float operations, under the usual assumption
+                // about their results. The fractional part is exact. For infinity
+                // and NaN the ordered comparison is false, and -0 keeps its sign.
+                let (half, one) = match format {
+                    Format::F32 => (u128::from(0.5f32.to_bits()), u128::from(1f32.to_bits())),
+                    Format::F64 => (u128::from(0.5f64.to_bits()), u128::from(1f64.to_bits())),
+                };
+                let terms = &mut self.m.terms;
+                let whole = terms.intern(Node::Unknown("to zero", vec![a]), width);
+                let fraction = terms.float(Float::Sub, vec![a, whole], width);
+                let magnitude = terms.constant(mask(width - 1), width);
+                let fraction = terms.and(fraction, magnitude);
+                let half = terms.constant(half, width);
+                let away = terms.float(Float::LessOrEqual, vec![half, fraction], 1);
+                let one = terms.constant(one, width);
+                let unit = terms.copy_sign(one, a);
+                let next = terms.float(Float::Add, vec![whole, unit], width);
+                terms.pick(away, next, whole)
+            }
             (Kind::Float(_), Unary::ToWhole(way)) => {
                 let what = match way {
                     Rounding::TowardZero => "to zero",
@@ -848,6 +872,10 @@ impl Walk<'_, '_> {
                 Ok(self.m.terms.not(both))
             }
             (Kind::Unsigned | Kind::Signed | Kind::Pointer | Kind::NonNull, Binary::ThreeWay) => {
+                if matches!(left.kind, Kind::Pointer | Kind::NonNull) {
+                    self.pointer_cast(state, LlvmCast::PtrToAddr, a)?;
+                    self.pointer_cast(state, LlvmCast::PtrToAddr, b)?;
+                }
                 Ok(self.m.terms.three_way(left.is_signed(), a, b))
             }
             (Kind::Unsigned | Kind::Signed, _) => {
@@ -937,7 +965,7 @@ impl Walk<'_, '_> {
             }
             Binary::BitDeposit | Binary::BitExtract => {
                 let deposit = op == Binary::BitDeposit;
-                match width == 128 && self.m.llvm.has_bmi2 {
+                match width == 128 && self.m.llvm.effective_features.contains("bmi2") {
                     true => self.m.terms.move_halves(a, b, deposit),
                     false => self.m.terms.move_bits(a, b, deposit),
                 }
@@ -1412,13 +1440,29 @@ impl Walk<'_, '_> {
             }
             (Intrinsic::Distance, [to, from]) => {
                 let (to, from) = (self.word(state, to)?, self.word(state, from)?);
+                self.pointer_cast(state, LlvmCast::PtrToAddr, to)?;
+                self.pointer_cast(state, LlvmCast::PtrToAddr, from)?;
                 word(self.m.terms.sub(to, from))
             }
             (
                 Intrinsic::Addr | Intrinsic::ExposeProvenance | Intrinsic::WithExposedProvenance,
                 [it],
-            )
-            | (Intrinsic::WithAddr, [_, it]) => word(self.word(state, it)?),
+            ) => {
+                let how = match intrinsic {
+                    Intrinsic::Addr => LlvmCast::PtrToAddr,
+                    Intrinsic::ExposeProvenance => LlvmCast::PtrToInt,
+                    _ => LlvmCast::IntToPtr,
+                };
+                let value = self.word(state, it)?;
+                self.pointer_cast(state, how, value)?;
+                word(value)
+            }
+            (Intrinsic::WithAddr, [base, address]) => {
+                let base = self.word(state, base)?;
+                let address = self.word(state, address)?;
+                self.with_addr(state, base, address)?;
+                word(address)
+            }
             _ => None,
         })
     }

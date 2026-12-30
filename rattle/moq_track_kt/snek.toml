@@ -2,6 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "jni_raw", "moq_track"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
   "moq_track_kt::types::moq_track_Bytes",
@@ -51,6 +52,7 @@ borrows = [
 "moq_track_kt::functions::moq_track_wanted_cases" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1wanted_1cases"
 "moq_track_kt::functions::moq_track_wanted_trace" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1wanted_1trace"
 "moq_track_kt::jni::address" = "Java_org_kixel_rattle_moq_1track_Native_address"
+"moq_track_kt::jni::contract" = "Java_org_kixel_rattle_moq_1track_Native_contract"
 "moq_track_kt::jni::moq_track_Bytes_copy" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Bytes_1copy"
 "moq_track_kt::jni::moq_track_Bytes_copy_mut" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Bytes_1copy_1mut"
 "moq_track_kt::jni::moq_track_Bytes_write" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Bytes_1write"
@@ -75,6 +77,7 @@ borrows = [
 "moq_track_kt::of_engine::moq_track_Engine_abort" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1abort"
 "moq_track_kt::of_engine::moq_track_Engine_advance" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1advance"
 "moq_track_kt::of_engine::moq_track_Engine_allocated" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1allocated"
+"moq_track_kt::of_engine::moq_track_Engine_as_ref" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1as_1ref"
 "moq_track_kt::of_engine::moq_track_Engine_ask" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1ask"
 "moq_track_kt::of_engine::moq_track_Engine_begin" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1begin"
 "moq_track_kt::of_engine::moq_track_Engine_bytes" = "Java_org_kixel_rattle_moq_1track_Native_moq_1track_1Engine_1bytes"

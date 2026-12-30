@@ -1,6 +1,7 @@
 deps = []
 
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as interpreter_cases for interpreter replay."
 targets = ["host"]
 exports = [
   "mir2llvm_wide::__udivti3",
@@ -13,5 +14,10 @@ exports = [
   "mir2llvm_wide::__floattisf",
   "mir2llvm_wide::roundeven",
   "mir2llvm_wide::roundevenf",
+  "mir2llvm_wide::__multi3",
+  "mir2llvm_wide::__muloti4",
+  "mir2llvm_wide::__ashlti3",
+  "mir2llvm_wide::__lshrti3",
+  "mir2llvm_wide::__ashrti3",
 ]
 interpreted = ["mir2llvm_wide::interpreter_cases"]

@@ -128,67 +128,16 @@ impl std::fmt::Display for PathDependency {
     }
 }
 
-/// The release configuration from the repository root `snek.toml`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct Config {
-    /// The GitHub `owner/repository` used for releases, when the root declares it.
-    #[serde(skip)]
-    pub repository: Option<String>,
-    /// Named sets of crates sharing one `MAJOR.MINOR`, each with its own patch.
-    #[serde(default)]
-    pub groups: BTreeMap<String, Vec<String>>,
-    /// Run after the bumper edits manifests.
-    pub post_bump: Option<Vec<String>>,
-    /// An external semver checker.
-    pub check: Option<Vec<String>>,
-    /// The highest level each crate or group may release at, and `default` for the rest, which
-    /// `plan` enforces by default.
-    #[serde(default)]
-    pub policy: BTreeMap<String, Ceiling>,
-    /// What `snek ffi publish` will read. Nothing here does.
-    #[serde(default, rename = "ffi")]
-    _ffi: Option<toml::Table>,
-}
-
-/// The highest level a crate may release at, in a policy or `plan --max`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Ceiling {
-    Fix,
-    Additive,
-    Breaking,
-}
-
-impl Ceiling {
-    pub fn level(self) -> Level {
-        match self {
-            Ceiling::Fix => Level::Fix,
-            Ceiling::Additive => Level::Additive,
-            Ceiling::Breaking => Level::Breaking,
+pub use snek_manifest::{Ceiling, Release as Config};
+impl From<Ceiling> for Level {
+    fn from(ceiling: Ceiling) -> Self {
+        match ceiling {
+            Ceiling::Fix => Self::Fix,
+            Ceiling::Additive => Self::Additive,
+            Ceiling::Breaking => Self::Breaking,
         }
     }
 }
-
-impl std::fmt::Display for Ceiling {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(match self {
-            Ceiling::Fix => "fix",
-            Ceiling::Additive => "additive",
-            Ceiling::Breaking => "breaking",
-        })
-    }
-}
-
-impl std::str::FromStr for Ceiling {
-    type Err = anyhow::Error;
-
-    fn from_str(s: &str) -> Result<Self> {
-        Ceiling::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(s))
-            .map_err(|_| anyhow::anyhow!("{s} is not fix, additive, or breaking"))
-    }
-}
-
 /// Say that a plan used this file of the cache, as `snek cache prune` deletes what was used longest ago first.
 /// False if there is no such file, which that may have deleted just now.
 pub fn used(path: &Path) -> Result<bool> {
@@ -369,17 +318,17 @@ struct MetaDep {
 
 /// The `[release]` of the root `snek.toml` of the repository that holds the workspace at `root`, or the default without one.
 fn config(root: &Path, crates: &[Crate]) -> Result<Config> {
-    let mut found: Option<(PathBuf, toml::Table)> = None;
+    let mut found: Option<(PathBuf, snek_manifest::Root)> = None;
     for folder in root.ancestors() {
         let path = folder.join("snek.toml");
         // A crate's own has neither key.
         if let Some(table) = manifest(&path)?
-            && (table.contains_key("repository") || table.contains_key("release"))
+            && (table.repository.is_some() || table.release.is_some())
         {
             if let Some((below, _)) = &found {
                 bail!("{}", misplaced(below, &path));
             }
-            let is_named = table.contains_key("repository");
+            let is_named = table.repository.is_some();
             found = Some((path, table));
             if is_named {
                 break;
@@ -394,30 +343,15 @@ fn config(root: &Path, crates: &[Crate]) -> Result<Config> {
         .as_ref()
         .map_or_else(|| root.join("snek.toml"), |(path, _)| path.clone());
     for path in crates.iter().map(|c| c.dir.join("snek.toml")) {
-        if path != file && manifest(&path)?.is_some_and(|it| it.contains_key("release")) {
+        if path != file && manifest(&path)?.is_some_and(|it| it.release.is_some()) {
             bail!("{}", misplaced(&path, &file));
         }
     }
-    let (repository, release) = found
-        .as_ref()
-        .map(|(_, table)| {
-            (
-                table
-                    .get("repository")
-                    .and_then(toml::Value::as_str)
-                    .map(str::to_owned),
-                table.get("release").cloned(),
-            )
-        })
-        .unwrap_or((None, None));
-    let mut config = release.map_or_else(
-        || Ok(Config::default()),
-        |it| {
-            Config::deserialize(it)
-                .with_context(|| format!("invalid [release] in {}", file.display()))
-        },
-    )?;
-    config.repository = repository;
+    let Some((_, root)) = found else {
+        return Ok(Config::default());
+    };
+    let mut config = root.release.unwrap_or_default();
+    config.repository = root.repository;
     Ok(config)
 }
 
@@ -430,15 +364,12 @@ fn misplaced(path: &Path, root: &Path) -> String {
 }
 
 /// The `snek.toml` at `path`, if there is one.
-fn manifest(path: &Path) -> Result<Option<toml::Table>> {
+fn manifest(path: &Path) -> Result<Option<snek_manifest::Root>> {
     let text = match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         text => text.with_context(|| format!("reading {}", path.display()))?,
     };
-    let table = text.parse();
-    Ok(Some(
-        table.with_context(|| format!("parsing {}", path.display()))?,
-    ))
+    snek_manifest::repository(&text).with_context(|| format!("parsing {}", path.display()))
 }
 
 impl Workspace {

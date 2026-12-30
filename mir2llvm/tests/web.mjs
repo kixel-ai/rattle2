@@ -5,7 +5,7 @@
 // The harness is the web backend's, as both bindings have the same calls. JSON says which part to `run`, and what that needs.
 import { Values, replay } from "./replay.mjs";
 import { Web, main as checks } from "./shared.mjs";
-import { binding, borrows, exhausted, kept, lends, rounds, started, trapped, words } from "./web/binding.mjs";
+import { binding, borrows, exhausted, kept, lends, rounds, started, trapped, views, words } from "./web/binding.mjs";
 import { operators } from "./web/operators.mjs";
 import { runtime } from "./web/runtime.mjs";
 
@@ -69,8 +69,8 @@ export class Linear extends Web {
 		this.next = Math.ceil(this.next / 8) * 8;
 		const region = this.own.region(this.next, from.byteLength);
 		this.next += from.byteLength;
-		region.bytes.set(new Uint8Array(from.buffer));
-		const after = () => Array.from(new Bits(region.bytes.slice().buffer), (it) => (typeof it === "bigint" ? String(it) : it));
+		region.write(new Uint8Array(from.buffer));
+		const after = () => Array.from(new Bits(region.readBytes().buffer), (it) => (typeof it === "bigint" ? String(it) : it));
 		return { given: [region], after };
 	}
 
@@ -87,10 +87,20 @@ export class Linear extends Web {
 }
 
 async function replays({ folder, crate, cases, hasCalls, makesOpaque }, host) {
-	const description = JSON.parse(await host.text(folder + "/index.json"));
+	let json = await host.text(folder + "/index.json");
+	let wasm;
+	if (makesOpaque) {
+		// This is a recording fixture only. Keep production instantiate strict by
+		// rewriting both test inputs together instead of overriding authenticated
+		// metadata at runtime.
+		const fixture = JSON.parse(json);
+		fixture.opaque = [];
+		json = JSON.stringify(fixture);
+		wasm = replaceCustomSection(await host.bytes(folder + "/index.wasm"), "snek.index", json);
+	}
+	const description = JSON.parse(json);
 	// A recording can have a value that only its crate makes, and that no export gives.
-	const json = JSON.stringify({ ...description, ...(makesOpaque && { opaque: [] }) });
-	const { api, live } = await started(folder, json, host);
+	const { api, live } = await started(folder, json, host, undefined, wasm);
 	// The window of `region` stays.
 	api.region(0, 0);
 	const before = live();
@@ -101,20 +111,55 @@ async function replays({ folder, crate, cases, hasCalls, makesOpaque }, host) {
 	return { ...seen, uncalled: seen.uncalled.length, left: live() - before };
 }
 
+function replaceCustomSection(module, wanted, text) {
+	const bytes = new Uint8Array(module);
+	const uleb = (at) => {
+		let value = 0, shift = 0;
+		for (;;) {
+			const byte = bytes[at++];
+			value += (byte & 0x7f) * 2 ** shift;
+			if (!(byte & 0x80)) return [value, at];
+			shift += 7;
+		}
+	};
+	const encode = (value) => {
+		const out = [];
+		do { const byte = value & 0x7f; value >>>= 7; out.push(byte | (value ? 0x80 : 0)); } while (value);
+		return out;
+	};
+	const name = new TextEncoder().encode(wanted);
+	const payload = [...encode(name.length), ...name, ...new TextEncoder().encode(text)];
+	const replacement = new Uint8Array([0, ...encode(payload.length), ...payload]);
+	const kept = [bytes.slice(0, 8)];
+	let at = 8;
+	while (at < bytes.length) {
+		const start = at;
+		const id = bytes[at++];
+		const [size, afterSize] = uleb(at);
+		at = afterSize;
+		const end = at + size;
+		let drop = false;
+		if (id === 0) {
+			const [nameLength, afterNameLength] = uleb(at);
+			const sectionName = new TextDecoder().decode(bytes.subarray(afterNameLength, afterNameLength + nameLength));
+			drop = sectionName === wanted;
+		}
+		if (!drop) kept.push(bytes.slice(start, end));
+		at = end;
+	}
+	kept.push(replacement);
+	const result = new Uint8Array(kept.reduce((sum, it) => sum + it.length, 0));
+	let offset = 0;
+	for (const it of kept) { result.set(it, offset); offset += it.length; }
+	return result;
+}
+
 /** The checks of the web backend's own harness, for which each variant needs the number that its own description has. */
 function shared(given, host) {
-	const text = async (path) => {
-		const it = await host.text(path);
-		if (!path.endsWith("/index.json")) return it;
-		const description = JSON.parse(it);
-		let next = 0;
-		for (const t of description.types) for (const it of t.enum ?? (t.struct ? [t.struct] : [])) it.make = next++;
-		return JSON.stringify(description);
-	};
-	return checks([JSON.stringify(given)], { ...host, text });
+	return checks([JSON.stringify(given)], host);
 }
 
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, operators, runtime, binding, borrows, lends, exhausted, kept, trapped, rounds, words, shared }[run](given, host);
+	return { replay: replays, operators, runtime, binding, borrows, lends, exhausted, kept, trapped, rounds, views, words, shared }[run](given, host);
 }

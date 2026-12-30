@@ -6,7 +6,7 @@ Exclude `ForTests.antt` (and `*/ForTests/*.antt`, matching Rattle's `prover::is_
 
 Non-goals:
 - Moving `[rs].interpreted` / `cases.rt` harnesses out of `mir/rpkg.zst` via `ForTests.antt` or `snek prove --tests` (`rattle verdict --mir` runs with `Tests::Erased` and erases `#[cfg(test)]`; consumers keeping `cases.rt` out of production library crates already have `src/lib.rt` + `src/main.rt` isolated by `of_program`/`program-deps` or a sibling `*_cases` crate).
-- Wiring Rattle's `tools/stack-depth` for `[rs]`/`wasm32` (premise mismatch: it parses Rattle's x86-64 baseline prologues and does not apply to `rustc` or `wasm32`; native x86-64 integration remains deferred in [`/quest/m9/llm-skills-guide-and-lookup-rulesets.md`](/quest/m9/llm-skills-guide-and-lookup-rulesets.md)).
+- Wiring Rattle's `tools/stack-depth` for `[rs]`/`wasm32` (premise mismatch: it parses Rattle's x86-64 baseline prologues and does not apply to `rustc` or `wasm32`; native x86-64 integration remains deferred as documented in [PR #666](https://github.com/kixel-ai/snek/pull/666)).
 - Wrapping `antt report` / `antt info` before upstream [`kixel-ai/rattle#90`](https://github.com/kixel-ai/rattle/issues/90) exists.
 
 ## Plan
@@ -46,12 +46,11 @@ Implementation steps:
 
 ## Closes
 
-- https://github.com/kixel-ai/snek/issues/662
+- [#662](https://github.com/kixel-ai/snek/issues/662)
 
 ## Related
 
 - [Other languages, and upkeep of what is proven](/quest/m9/README.md) - records PR `#660`'s original `ForTests.antt` deferral and this reversal for `moq-dev/kodecs` and `moq-dev/metrics`
-- [Update Rattle/AnTT skills and GUIDE with undocumented features and add snek lookup --rulesets](/quest/m9/llm-skills-guide-and-lookup-rulesets.md) - documents `ForTests.antt` and defers native x86-64 `tools/stack-depth`
 - [`kixel-ai/rattle#90`](https://github.com/kixel-ai/rattle/issues/90) - upstream issue for `antt report` / `antt info` on crate `proofs/`
 
 ## Hosts

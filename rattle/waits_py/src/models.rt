@@ -342,3 +342,8 @@ fn store(
 ) -> Result<Owned, Raised> {
     unsafe { Err(model::raise()) }
 }
+
+#[unsafe(defines(waits_pyraw::process))]
+fn process() -> u32 {
+    1
+}

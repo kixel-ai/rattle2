@@ -1,4 +1,4 @@
-use super::find;
+use super::{find, local_chain};
 use std::path::Path;
 
 fn write(root: &Path, path: &str, text: &str) {
@@ -63,4 +63,22 @@ fn a_crate_of_another_package_is_refused() {
         assert!(error.contains(why), "{error}");
         assert!(error.contains("package.metadata.rattle"), "{error}");
     }
+}
+
+/// The freshness check looks below the folder that `crates-dir` names, and refuses the key's old name instead of looking in rattle/.
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn a_chain_is_below_the_folder_that_the_root_names() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    write(root, "snek.toml", "crates-dir = \"proofs/rt\"\n");
+    write(root, "proofs/rt/leaf/snek.toml", "");
+    write(root, "proofs/rt/top/snek.toml", "deps = [\"leaf\"]\n");
+    let top = root.join("proofs/rt/top");
+    let chain = local_chain(&top, root).unwrap();
+    assert_eq!(chain, [root.join("proofs/rt/leaf"), top.clone()]);
+
+    write(root, "snek.toml", "crates_dir = \"proofs/rt\"\n");
+    let error = local_chain(&top, root).unwrap_err();
+    assert!(error.contains("unknown field `crates_dir`"), "{error}");
 }

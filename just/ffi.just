@@ -1,9 +1,14 @@
 # What other languages call.
 
-# Call what `snek ffi` writes for C, C++, Go and Swift, or only run these: boundary, moq_wire, slab, handles, messages, go, swift.
+# Call what `snek ffi` writes for C, C++, Go and Swift, or only run these: boundary, moq_wire, slab, async, handles, messages, go, swift.
 [group('ffi')]
 snek-ffi-c *names:
     quest gate snek-ffi/test.sh {{ names }}
+
+# Race the tasks of `snek ffi` with their cancellation and shutdown from C and C++, under ThreadSanitizer.
+[group('ffi')]
+snek-ffi-async:
+    quest gate snek-ffi/async.sh
 
 # Call the libraries of several crates, or only run these: moq, sessions.
 [group('ffi')]
@@ -14,6 +19,11 @@ snek-ffi-libraries *names:
 [group('ffi')]
 snek-ffi-python *names:
     quest gate snek-ffi/python/test.sh {{ names }}
+
+# Race the asynchronous calls of the Python that `snek ffi` writes with their cancellation, shutdown and forks under ThreadSanitizer, or only run these tests.
+[group('ffi')]
+snek-ffi-python-tsan *names:
+    quest gate snek-ffi/python/tsan.sh {{ names }}
 
 # Replay generated JNI bindings on HotSpot, including the Java caller, close races and coroutines.
 [group('ffi')]
@@ -26,13 +36,13 @@ snek-ffi-kotlin *names:
 snek-ffi-kotlin-android:
     just snek-ffi-kotlin android
 
-# Compare the ten calls in the rust2 table on HotSpot or, with android, in the ART emulator.
+# Compare the ten calls in the binding table on HotSpot or, with android, in the ART emulator.
 [group('bench')]
 snek-ffi-kotlin-measure runtime="hotspot":
     quest gate cargo build -q -p snek
     SNEK_BIN="${CARGO_TARGET_DIR:-target}/debug/snek" nix develop .#kotlin --command quest gate snek-ffi/kotlin/measure.sh {{ quote(runtime) }}
 
-# Test what `snek ffi` writes for Node, Bun and Deno, or only one part: replay, misuse, kept, consumer.
+# Test what `snek ffi` writes for Node, Bun and Deno, or only one part: replay, misuse, kept, tasks, consumer.
 [group('ffi')]
 snek-ffi-javascript *parts:
     quest gate snek-ffi/javascript/test.sh {{ parts }}
@@ -77,18 +87,14 @@ ffi-js:
     quest gate rattle/snek.sh js --include-tests moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf --out .tmp/js/core
     quest gate bun parity/js/build.ts
     quest gate node ffi/browser.mjs --cores .tmp/js
+    quest gate node --experimental-strip-types snek-ffi/javascript/snek-moq/test.ts .tmp/js/core .tmp/js/vectors.jsonl
 
-# Measure the TypeScript and Python of snek-moq: the size of the .wasm, calls and copies across the boundary, and times.
-[group('bench')]
-ffi-measure:
-    quest gate ffi/measure.sh
-
-# Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
+# Time the same calls through what `snek ffi` writes and through Python, and count the copies of a payload.
 [group('bench')]
 snek-ffi-python-measure:
     quest gate snek-ffi/python/measure.sh
 
-# Time the same calls through what `snek ffi` writes for Node, rust2's binding and WebAssembly, count the copies, and size the addons.
+# Time the same calls through what `snek ffi` writes for Node, the native and WebAssembly packages, count the copies, and size the addons.
 [group('bench')]
 snek-ffi-javascript-measure:
     quest gate snek-ffi/javascript/measure.sh

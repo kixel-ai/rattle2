@@ -8,7 +8,7 @@ license: Apache-2.0
 
 Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda: use the [`antt`](../antt/SKILL.md) skill for its syntax and tactics. Then read [`rattle/GUIDE.md`](../../../rattle/GUIDE.md) for the primitives to use here. Adapted from Rattle's own skill ([NOTICE](NOTICE)).
 
-`$R` is `~/.cache/snek/rattle/<commit>/src/rattle`, where `<commit>` is `rattle.commit` in `snek.toml`, which `just toolchain` fills on x86-64 and ARM64 Linux, and `$A` is `$R/../antt`. In `references/`, they are written `rattle/` and `antt/`.
+`$R` is `~/.cache/snek/rattle/<commit>/src/rattle`, where `<commit>` is `rattle.commit` in `snek.toml`, which `just toolchain` fills on x86-64 Linux, ARM64 Linux, and ARM64 macOS, and `$A` is `$R/../antt`. In `references/`, they are written `rattle/` and `antt/`.
 
 ## The errors you will hit first
 
@@ -27,12 +27,13 @@ Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof as
 
 ## The loop
 
-Rattle runs on x86-64 and ARM64 Linux. Proof steps run the pinned compiler in fresh Rust-staged read-only directories with a cleared environment. Only `rattle/sandbox.sh` adds an OS mount namespace, for `--build` and untrusted third-party corpora. From another host, `just on azure-x64 check CRATE` runs there on a copy of your files, and so does `prove`. What `mir` writes would stay in that copy, so run it and `upload` in a checkout there.
+Rattle runs on x86-64 Linux, ARM64 Linux, and ARM64 macOS. Proof steps run the pinned compiler in fresh Rust-staged read-only directories with a cleared environment. Only `rattle/sandbox.sh` adds an OS mount namespace, for `--build` and untrusted third-party corpora. From another host, `just on azure-x64 check CRATE` runs there on a copy of your files, and so does `prove`. What `mir` writes would stay in that copy, so run it and `upload` in a checkout there.
 
 | For | Run |
 |---|---|
 | A trial in seconds, which prints open goals and proves nothing | `just check CRATE`, with `--only PREFIX,PREFIX` for some functions, but not what they call |
 | Find a lemma or a contract, with its import | `just lookup WORD...` |
+| List importable rulesets and see which lemmas they include | `just lookup --rulesets [WORD...]` |
 | The verdict | `just prove CRATE`, and `just prove --tests CRATE` with a library's `#[test]`s |
 | A run or timing before any proof | `just prove --unproved CRATE`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. It checks no index or overflow. |
 | A crate with `[rs]` or `[c]`, once proven | `just mir --upload NAME` writes what git has of its MIR and uploads that, also for each program that uses it and went stale |
@@ -268,6 +269,9 @@ Read `$R/docs/GUIDE.md` once (5,000 tokens). Search the other long documents by 
 | For | Read |
 |---|---|
 | A message that you don't understand | [references/errors.md](references/errors.md) |
+| Linear cleanup (`do … finally`), `dyn`, derives, FFI layout | [Language and FFI](references/features.md#language-and-ffi) |
+| `Model` facts, hidden fields, test proofs, call ghosts and loop bounds | [Models and generated proofs](references/features.md#models-and-generated-proofs) |
+| Starred clauses, multiple triples, closure contracts and levels | [Contracts and higher-order code](references/features.md#contracts-and-higher-order-code) |
 | Atomics, one-shot cells, allocators, SIMD and bulk helpers, `asm fn`, system calls, OOM-abort freedom | [references/features.md](references/features.md), before you add a `Mutex`, `unsafe` or foreign code |
 | A large program, or fast code under a simple spec | [references/large.md](references/large.md), before you write code |
 | How goals and facts are named | `$R/compiler/proving/derivation/README.md`: Goals, Answers, What a goal knows |

@@ -17,19 +17,23 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f0_into_u32(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f0_into_u32(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Column(python, this, "Column.into_u32() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = <u32 as From<boundary::Column>>::from(own);
         given
     });
     give_u32(python, given)
 }
 
-pub fn f1_try_from_u32(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f1_try_from_u32(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Column.try_from_u32", &["value"], given, names)?;
     let a0 = take_u32(python, o0, "Column.try_from_u32() argument 'value'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = <boundary::Column as TryFrom<u32>>::try_from(a0);
         given
     });

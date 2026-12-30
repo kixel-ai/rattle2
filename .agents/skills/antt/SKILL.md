@@ -8,7 +8,7 @@ license: Apache-2.0
 
 AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Adapted from Rattle's own skill ([NOTICE](NOTICE)).
 
-`$A` is `~/.cache/snek/rattle/<commit>/src/antt`, where `<commit>` is `rattle.commit` in `snek.toml`, which `just toolchain` fills on x86-64 and ARM64 Linux. Read and search it, but never build or run anything there. The [`rattle`](../rattle/SKILL.md) skill has the import block, how goals are named, and the errors that you will hit first.
+`$A` is `~/.cache/snek/rattle/<commit>/src/antt`, where `<commit>` is `rattle.commit` in `snek.toml`, which `just toolchain` fills on x86-64 Linux, ARM64 Linux, and ARM64 macOS. Read and search it, but never build or run anything there. The [`rattle`](../rattle/SKILL.md) skill has the import block, how goals are named, and the errors that you will hit first.
 
 ## The loop
 
@@ -108,6 +108,14 @@ A definition does not compute for its users, not even in its own file. `twice 2 
 - A goal says what a stuck call waits for. Split on that variable.
 - Open little. A shut call is compared by its arguments, which is cheap and lets `_` be solved.
 
+| Reuse | Form |
+|---|---|
+| Constructor pattern | `pattern abbrev` names a definition that computes to a pattern containing its explicit arguments |
+| Sequence actions | `do` uses `◌>>=◌` for `x ← e` and `◌>>◌` between actions. `f (← e)` binds just before the statement. See the [`May` tolerance example](../rattle/references/lemmas.md#track-cancellation-across-operations) |
+| Open definitions together | `pub unfolding K = (f, g)`, then `unfolding K` under a signature |
+| Group instances or bind one locally | `pub instances bundle = (i, j)`, then import `bundle`. Locally use `let instance i = e in …` |
+| Anonymous record and field aliases | `record { x : A; y : B x }`, `record { x = a; y = b }`, `open t use x, y as z` |
+
 ## Two kinds of ℕ
 
 | | native, `Prim.Native.Nat` | unary, `std.Nat` |
@@ -177,11 +185,21 @@ Each takes a list `(lemma, h x)`. `omega`, `grind`, `grind_qf`, `cc`, `search` a
 | `IsProp T`, `IsSet T`, `Discrete T` | `hlevel`, `hlevel le_prop` (`native.Bridge`) |
 | rewrite under `≤` | `grw (le_trans, h) t` |
 | several tries | `first_of (assumption, omega)`, cheap calls first |
-| ring, field, linarith | functions of `$A/lib/solver`; see the last section of `$A/lib/README.md` |
+| facts or fields already in scope | `assumption L` assembles the parts |
+| search with arithmetic | `search (L, arith)`. Append `depth n` for lemma nesting, `fits n` for matches, `parts n` for record splitting, `steps n` for work |
+| arithmetic using extra facts | `omega L`. List a bound lemma to instantiate at matching terms |
+| reverse a list of equations, or simplify an iff | `rw⁻¹ L t`, `simp e t` for `e : A ↔ B` (use `← e` to reverse) |
+| sets and decidable equality by constructor fields | `T.set_by_fields`, `T.discrete_by_fields` for unindexed data without path constructors. Discreteness also needs independent fields and no recursive function field |
+| make a successful search cheaper | Probe `{! grind L !}` and paste the suggested `grind_qf` call when available |
+| polynomial identities and linear bounds | `ring` and `lin` from [`RattleFloats.Solve.Rat` or `RattleFloats.Solve.Real`](../rattle/references/lemmas.md#polynomial-identities-and-bounds) |
+
+Rattle doesn't mount `$A/lib/solver` at this pin. See [rattle#89](https://github.com/kixel-ai/rattle/issues/89) and the [bundle quest](../../../quest/m19/wire-antt-solver-in-stdlib.md).
 
 Try `omega`, then `grind`, before a proof by hand. In an induction, split by clauses and list the recursive call. "The goal does not follow" comes with values that break it: look there for the missing fact. `omega` treats `f (i + 1)` and `f (suc i)` as two unknowns; `grind` or `ap f omega` joins them. If `simp` rewrites too much in an induction step, use `rw` with the same list and leave out commutativity. To rewrite one occurrence, write `ap (λ x. …) p`.
 
 ## Finding a lemma
+
+`just lookup --rulesets` lists mounted rulesets with their import lines and bodies. Try `just lookup --rulesets growing` or see the [ruleset and lemma tables](../rattle/references/lemmas.md#find-a-ruleset-first).
 
 There is no `exact?`. `just lookup length append` finds names with both words, and prints each with its import. For a pattern, search the sources:
 

@@ -5,7 +5,7 @@ const CASES: &str = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
 
 #[test]
 fn stream_cases() {
-    record::each_set(kodecs_h264::allow_avx2, || {
+    record::each_set!(kodecs_h264, || {
         record::replay(CASES, "stream_cases", kodecs_h264::stream_cases);
     });
 }

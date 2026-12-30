@@ -1,0 +1,72 @@
+//! Widths that Rattle folds to those of 64 bits before MIR. The package has to record each, and nothing calls these.
+
+use std::ptr::NonNull;
+
+type Word = usize;
+
+const BITS: u32 = 8;
+
+macro_rules! bits {
+    ($t:ty) => {
+        <$t>::BITS
+    };
+}
+
+macro_rules! bits_of {
+    ($name:ident, $t:ident) => {
+        #[total]
+        pub fn $name() -> u32 {
+            $t::BITS
+        }
+    };
+}
+
+bits_of!(made, isize);
+
+#[total]
+pub fn plain() -> u32 {
+    usize::BITS
+}
+
+#[total]
+pub fn renamed() -> u32 {
+    Word::BITS
+}
+
+/// The parser leaves the call as text.
+#[total]
+pub fn in_a_body() -> u32 {
+    bits!(usize)
+}
+
+#[total]
+pub fn words() -> usize {
+    size_of::<[usize; 4]>()
+}
+
+#[total]
+pub fn qualified() -> u32 {
+    <usize>::BITS
+}
+
+#[total]
+pub fn pointers() -> usize {
+    size_of::<NonNull<u8>>() + size_of::<fn()>()
+}
+
+macro_rules! size {
+    () => {
+        size_of::<(usize, u8)>()
+    };
+}
+
+#[total]
+pub fn in_a_tuple() -> usize {
+    size!()
+}
+
+/// These have as many on each target, so they aren't recorded.
+#[total]
+pub fn fixed() -> u32 {
+    u64::BITS + u8::BITS + BITS
+}

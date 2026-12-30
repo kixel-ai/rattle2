@@ -3,13 +3,15 @@
 //! A question has only the facts that share an unknown with the goal, and numbers its unknowns in the order in which they come. So two
 //! functions that ask the same get one answer.
 
-use crate::term::{Arithmetic, Count, Float, Node, Op, T, Terms};
+use crate::term::{Arithmetic, Count, Float, Node, Op, T, Terms, mask};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write as _};
+use std::num::NonZeroUsize;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
 #[cfg(test)]
 mod test;
@@ -378,7 +380,16 @@ fn name_of(op: Float) -> &'static str {
 /// Whether the goal follows from the facts, of which it takes those that say something of the goal's unknowns.
 pub fn question(terms: &Terms, facts: &[T], goal: T) -> Question {
     let mut left: Vec<(T, Vec<T>)> = facts.iter().map(|&it| (it, unknowns(terms, it))).collect();
-    let own = unknowns(terms, goal);
+    let mut own = unknowns(terms, goal);
+    let loads = same_places(terms, &own);
+    // Whether two addresses are the same depends on what the facts say of their unknowns.
+    for it in loads.iter().flat_map(|&(one, other)| [one, other]) {
+        if let Node::Load(_, address, _) = terms.node(it) {
+            own.extend(unknowns(terms, *address));
+        }
+    }
+    own.sort_unstable();
+    own.dedup();
     let atoms = left
         .iter()
         .flat_map(|it| &it.1)
@@ -424,10 +435,50 @@ pub fn question(terms: &Terms, facts: &[T], goal: T) -> Question {
         let fact = writer.name(fact);
         let _ = writeln!(writer.text, "(assert (= {fact} #b1))");
     }
+    for (one, other) in loads {
+        let (Node::Load(_, a, from), Node::Load(_, b, to)) = (terms.node(one), terms.node(other))
+        else {
+            continue;
+        };
+        let width = terms.width(*a);
+        let (one, other) = (writer.name(one), writer.name(other));
+        let (a, b) = (writer.name(*a), writer.name(*b));
+        let (from, to) = [from, to]
+            .map(|it| literal(*it as u128 & mask(width), width))
+            .into();
+        let _ = writeln!(
+            writer.text,
+            "(assert (=> (= (bvadd {a} {from}) (bvadd {b} {to})) (= {one} {other})))"
+        );
+    }
     Question {
         text: writer.text,
         unknowns: writer.unknowns,
     }
+}
+
+/// The most pairs of a goal's loads that a question says something of.
+const PLACES: usize = 32;
+
+/// Loads of the same memory whose addresses are other terms, which a solver may still find to be the same. Then their bytes are too.
+/// Leaving one out only makes a goal harder.
+fn same_places(terms: &Terms, atoms: &[T]) -> Vec<(T, T)> {
+    let mut found = Vec::new();
+    for (at, &one) in atoms.iter().enumerate() {
+        for &other in &atoms[at + 1..] {
+            if let (Node::Load(space, a, _), Node::Load(same, b, _)) =
+                (terms.node(one), terms.node(other))
+                && space == same
+                && a != b
+                && terms.width(one) == terms.width(other)
+                && terms.width(*a) == terms.width(*b)
+            {
+                found.push((one, other));
+            }
+        }
+    }
+    found.truncate(PLACES);
+    found
 }
 
 const SOLVERS: [Solver; 2] = [Solver::Z3, Solver::Bitwuzla];
@@ -482,14 +533,18 @@ enum Said {
 }
 
 /// Both solvers at once on some questions. Bitwuzla starts with the last, so that they meet in the middle.
-fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, String> {
+fn race(
+    texts: &[&str],
+    seconds: u64,
+    solvers: &[Solver],
+) -> Result<Vec<Option<(Solver, bool)>>, String> {
     let mut found = vec![None; texts.len()];
     let mut children = Vec::new();
     let mut threads = Vec::new();
     let mut complaints = Vec::new();
     let (sender, said) = mpsc::channel();
     let mut orders: HashMap<Solver, Vec<usize>> = HashMap::new();
-    for solver in SOLVERS {
+    for &solver in solvers {
         let mut order: Vec<usize> = (0..texts.len()).collect();
         if solver == Solver::Bitwuzla {
             order.reverse();
@@ -528,8 +583,10 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
     let mut next: HashMap<Solver, usize> = HashMap::new();
     let mut error = None;
     let mut ended = HashSet::new();
-    while found.iter().any(Option::is_none) && ended.len() < SOLVERS.len() {
-        match said.recv() {
+    // Once one has tried all, the other only has to try what is still open.
+    while found.iter().any(Option::is_none) && ended.is_empty() {
+        // A solver doesn't always keep to its own limit. If neither says anything for this long, then all that is left stays open.
+        match said.recv_timeout(Duration::from_secs(2 * seconds + 2)) {
             Ok(Said::Line(solver, line)) => {
                 let at = next.entry(solver).or_default();
                 let answer = match line.as_str() {
@@ -582,6 +639,19 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
         .into_iter()
         .map(|(solver, it)| (solver, it.join().unwrap_or_default()));
     let complaints: Vec<(Solver, String)> = complaints.collect();
+    let left: Vec<usize> = (0..texts.len()).filter(|&it| found[it].is_none()).collect();
+    let other = solvers.iter().find(|it| !ended.contains(it));
+    if let (None, false, Some(&other)) = (&error, ended.is_empty(), other) {
+        let tried = &orders[&other][..next.get(&other).copied().unwrap_or_default()];
+        let left: Vec<usize> = left.into_iter().filter(|it| !tried.contains(it)).collect();
+        let own: Vec<&str> = left.iter().map(|&it| texts[it]).collect();
+        if !own.is_empty() {
+            let answers = race(&own, seconds, &[other])?;
+            left.into_iter()
+                .zip(answers)
+                .for_each(|(at, it)| found[at] = it);
+        }
+    }
     match error {
         Some(why) => Err(complaints
             .iter()
@@ -707,21 +777,21 @@ fn values(text: &str, names: &[String]) -> Model {
     names.iter().map(value).collect()
 }
 
-/// The most questions that one pair of processes gets.
-const BATCH: usize = 200;
+/// The most questions that one pair of processes gets, and the fewest that are worth another pair.
+const BATCH: (usize, usize) = (200, 16);
 
 /// How many pairs of solvers run at once.
 const PAIRS: usize = 4;
 
-fn pairs() -> usize {
+fn pairs(jobs: Option<NonZeroUsize>) -> usize {
     let value = |name: &str| {
         std::env::var(name)
             .ok()
             .and_then(|it| it.parse::<usize>().ok())
             .filter(|it| *it > 0)
     };
-    if let Some(jobs) = value("SNEK_JOBS") {
-        return jobs.div_ceil(2).max(1);
+    if let Some(jobs) = jobs.map(usize::from).or_else(|| value("SNEK_JOBS")) {
+        return jobs.div_ceil(2);
     }
     ["QUEST_WORKERS", "CARGO_BUILD_JOBS"]
         .into_iter()
@@ -730,18 +800,26 @@ fn pairs() -> usize {
         .fold(PAIRS, usize::min)
 }
 
-/// Answers all of them, each within this time.
-pub fn solve(questions: &[Question], seconds: u64) -> Result<Vec<Answer>, String> {
-    let batches: Vec<&[Question]> = questions.chunks(BATCH).collect();
+/// Answers all of them, each within this time. An explicit job count takes
+/// precedence over the environment, with one solver pair per two jobs.
+pub fn solve(
+    questions: &[Question],
+    seconds: u64,
+    jobs: Option<NonZeroUsize>,
+) -> Result<Vec<Answer>, String> {
+    let pairs = pairs(jobs);
+    let batches: Vec<&[Question]> = questions
+        .chunks(questions.len().div_ceil(pairs).clamp(BATCH.1, BATCH.0))
+        .collect();
     let next = AtomicUsize::new(0);
     let done = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..pairs().min(batches.len()) {
+        for _ in 0..pairs.min(batches.len()) {
             scope.spawn(|| {
                 while let Some(batch) = batches.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let index = batches.iter().position(|it| std::ptr::eq(*it, *batch));
                     let texts: Vec<&str> = batch.iter().map(|it| it.text.as_str()).collect();
-                    let answers = race(&texts, seconds).map(|found| {
+                    let answers = race(&texts, seconds, &SOLVERS).map(|found| {
                         let each = found.into_iter().zip(*batch);
                         each.map(|(it, question)| match it {
                             Some((solver, true)) => Answer::Proved(solver),

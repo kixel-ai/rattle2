@@ -66,7 +66,8 @@ int main(int argc, char **argv) {
 	char source[sizeof(folder) + 8];
 	snprintf(source, sizeof(source), "%s/source", folder);
 	int source_fd = open(source, O_WRONLY | O_CREAT | O_TRUNC, 0444);
-	CHECK(source_fd >= 0 && write(source_fd, "input", 5) == 5);
+	// The umask may have taken bits, and only 0444 and 0555 are hard-linked.
+	CHECK(source_fd >= 0 && write(source_fd, "input", 5) == 5 && fchmod(source_fd, 0444) == 0);
 	close(source_fd);
 	char staged[sizeof(folder) + 9];
 	snprintf(staged, sizeof(staged), "%s/staged", folder);
@@ -76,6 +77,32 @@ int main(int argc, char **argv) {
 	CHECK(before.st_ino == after.st_ino && (after.st_mode & 0777) == (before.st_mode & 0777));
 	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
 	CHECK(stat(source, &after) == 0 && (after.st_mode & 0777) == (before.st_mode & 0777));
+	// Starting a step freezes what is staged, and leaves the inode of the cache
+	// alone, both among the inputs and in proofs.
+	char proofs[sizeof(folder) + 8], proof[sizeof(folder) + 16];
+	snprintf(proofs, sizeof(proofs), "%s/proofs", folder);
+	snprintf(proof, sizeof(proof), "%s/staged", proofs);
+	CHECK(mkdir(proofs, 0700) == 0 && snek_runner_link((const uint8_t *)source, strlen(source), (const uint8_t *)proof, strlen(proof)) == 0);
+	CHECK(stat(source, &before) == 0 && before.st_nlink == 3);
+	CHECK(snek_runner_wait_at(SPAWN_AT("true\0", folder, -1, 2, -1)) == 0);
+	CHECK(stat(source, &after) == 0 && after.st_nlink == 3 && after.st_mode == before.st_mode);
+	CHECK(after.st_ctim.tv_sec == before.st_ctim.tv_sec && after.st_ctim.tv_nsec == before.st_ctim.tv_nsec);
+	CHECK(stat(proof, &after) == 0 && after.st_ino == before.st_ino);
+	// A file of its own is made read-only, and a shared one that isn't is refused.
+	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
+	CHECK(unlink(proof) == 0);
+	int proof_fd = open(proof, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	CHECK(proof_fd >= 0);
+	close(proof_fd);
+	CHECK(snek_runner_wait_at(SPAWN_AT("true\0", folder, -1, 2, -1)) == 0);
+	CHECK(stat(proof, &after) == 0 && (after.st_mode & 0777) == 0444);
+	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
+	CHECK(chmod(source, 0644) == 0);
+	CHECK(SPAWN_AT("true\0", folder, -1, 2, -1) == -EPERM);
+	CHECK(stat(source, &after) == 0 && (after.st_mode & 0777) == 0644);
+	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
+	unlink(proof);
+	rmdir(proofs);
 	unlink(staged);
 	unlink(source);
 	rmdir(folder);

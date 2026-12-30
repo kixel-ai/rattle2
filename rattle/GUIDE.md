@@ -1,6 +1,6 @@
 # Writing native Rattle here
 
-What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals. [PORTING.md](PORTING.md) has the plan for `moq-net`, [KUIC_PORTING.md](KUIC_PORTING.md) for `kuic`, and [AUTH_PORTING.md](AUTH_PORTING.md) for `moq-auth`.
+What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals.
 
 Paths that start with `$R` are in the pinned checkout, `~/.cache/snek/rattle/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
 
@@ -14,6 +14,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/snek/rattle/<co
 2. **Put `#![total(derives)]` on the crate,** and `#![never_panics]` once its goals close.
 3. **Add `#[total]`, clauses and ghost state** to one function at a time. Native crates can call the module all along.
 
+- **Move one child module back with `#![dialect(Rattle)]`** where a trait needs ghost members. Siblings keep their inherited dialect.
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
 - The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](moq_priority/README.md#priority-queue) took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
@@ -29,7 +30,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/snek/rattle/<co
 3. **Write the fast version under the same contract,** and compare the two. Check first that your random input reaches the new code: plant a mistake there and see it caught.
 4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../docs/proving.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
 
-**Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
+**Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just rs-bench` does. What carries over, and what doesn't:
 
 | Carries over to our Rust | Doesn't |
 |---|---|
@@ -71,6 +72,7 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 }
 ```
 
+- **Use `do { … } finally { … }` for one cleanup across `?`, `return` and `break`.** Keep the linear token live until cleanup consumes it. A panic aborts before cleanup. For `dyn` openings, derives and marker impls see [Language and FFI](../.agents/skills/rattle/references/features.md#language-and-ffi).
 - Plain data takes `#[derive(Drop)]`, which asks `T: Drop`. `#[derive_where(Drop)]` doesn't, as for a `PhantomData<T>`.
 - `fn drop(&mut self);` with no body drops the fields, and a pattern can still take the type apart. A real body rules that out.
 - `for` drops its iterator, so take linear items by `while let`.
@@ -119,7 +121,7 @@ ensures progress {
 ### Invariants, models and cuts
 
 - A `ghost` field states a fact once, and every method may assume it. Prefer it to repeating a `requires`, and `mir2rs` can export such a type where it refuses a `requires`.
-- `impl Model` hides the fields behind the value that callers reason about. Forget there what is only for speed, such as a cache or a hint.
+- `impl Model` hides the fields behind the value that callers reason about. Forget a cache or hint only if derived comparisons and hashing can do without it. Supply `NAME-fields` to recover fields, and `ghost facts` for properties that callers need without opening the type. See [Models and generated proofs](../.agents/skills/rattle/references/features.md#models-and-generated-proofs).
 - `#[keyed_by(Trait)]` lets a ghost field cite the members of a bound, as in `#[keyed_by(Ord)] struct Heap<T: Ord>`.
 - `prove! { l + r < 256 };` proves a fact once, in the body, for all later goals. It never runs.
 - `unsafe impl Owns` gives raw memory a meaning, and needs a proof by hand. Try `Slot` first.
@@ -179,9 +181,11 @@ let mut index: HashMap<Tagged<Vec<u8>>, usize> = HashMap::new();
 index.insert(seeds.tag(key), node);
 ```
 
+- **A type that is a key has to come from native `.rt`,** also in a stand-in for a dependency: the dialect of Rust derives a loose `Ord`, which native `BTreeMap` and `BTreeSet` refuse. `Debug` of these two is `#[partial]`, so a derived `Debug` over one leaves a goal open under `#![never_panics]`.
 - A written `Eq`, `Ord` or `Hash` proves its laws. `impl Ord for T as ByX` is a second order for one type, with no newtype.
 - Generic `clone()` says nothing by default. Add `ExactClone`, or for `Copy` types call `extend_from_copies` and `resize_with_copies`. `extend_zeroed` can skip the `memset`.
 - `core::slice::pairs_mut` lends the values and shows that the keys stay. `core::slice::chunk_at_mut` lends `N` items as an array. (`chunk_at_mut` isn't in `std::slice`.)
+- For filtering in place, `alloc::Gap::whole(vec)` puts the input in the middle. Keep or drop each first element, then `close()`. For overlapping copies, fills and sorting with caller-owned scratch see [the slice helpers](../.agents/skills/rattle/references/features.md#slices-slots-arithmetic-simd-and-verified-asm-fn). `sort_heap` expects a heap.
 - Mark a trait's provided method `final` if no impl overrides it. Otherwise each impl proves it again.
 
 ### Numbers
@@ -190,7 +194,7 @@ index.insert(seeds.tag(key), node);
 - `+`, `-`, `*`, `<<`, `/` and `[i]` are goals too. For input from a peer, use `checked_` or `saturating_`, or parse once into a type with the bound as an invariant.
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
 - `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. `cbrt_nearest` takes 1.6 times the instructions of glibc's `cbrt`, and about as many with FMA.
-- **`cos`, `ln`, `exp`, `log10`, `acos` and `powf` on an `f64` use `mul_add`, which wasm32 has no instruction for,** even with `+simd128`. The contracts and the interpreter's answers count on its single rounding, so no translator splits it: `mir2rs` writes Rust's `mul_add`, a software `fma` there, and `mir2llvm` [refuses it for wasm32](../docs/mir2llvm.md#what-it-refuses-at-32-bits). One `cos` per rotation made `fma` [13% of a CELT decoder's samples](https://github.com/kixel-ai/snek/issues/608). Where a hot wasm32 path needs less, such as an answer rounded to `f32` on a bounded domain, write a polynomial for that domain with `*` and `+`, and state its error bound.
+- **`cos`, `ln`, `exp`, `log10`, `acos` and `powf` on an `f64` use `mul_add`, which wasm32 has no instruction for,** even with `+simd128`. The contracts and the interpreter's answers count on its single rounding, so no translator splits it: `mir2rs` writes Rust's `mul_add`, a software `fma` there, and `mir2llvm` [refuses it for wasm32](../docs/mir2llvm.md#what-it-refuses-at-32-bits). One `cos` per rotation made `fma` [13% of a CELT decoder's samples](https://github.com/kixel-ai/snek/issues/608). Where a hot wasm32 path needs less, such as an answer rounded to `f32` on a bounded domain, write a polynomial for that domain with `*` and `+`, and state its error bound. See `$R/tools/float-constants` for fitting coefficients and [Tracking](../.agents/skills/rattle/references/lemmas.md#track-cancellation-across-operations) for rounding errors that cancel.
 
 ### Core's low-level helpers
 
@@ -268,6 +272,7 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
     always io { specs.Own specs.LocksFirst io.log }
 ```
 
+- For a clock error use `Instant::try_now`. `env::try_args` copies arguments and checks UTF-8. `env::var_bytes` borrows bytes. For IO proofs use `prove! { io.now ≡ io.old };` where the trace must still be unchanged, and [check `main-guarantee`](../.agents/skills/rattle/references/features.md#models-and-generated-proofs) against the intended claim.
 - **`Allows` passes over a function with clauses about IO.** So put the list of names into the claim itself.
 - **With `#[unconfined]`, Rattle proves the function twice,** as `run` and `run-io`. Threads call the first, and only the crate's theorem has the second. Without it, only one thread can call the function.
 - **Write the claim as a function on the list of calls,** which computes. Prove one lemma for one more call, and add it to the `default_tactic`. Then each call closes by itself, and a loop needs only the claim about `now.io.now` as its invariant.
@@ -282,6 +287,7 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 
 What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](native_ffi/README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
+- Use `#[unsafe(defines(path))]` to supply a Rattle body for a declaration. For a foreign dependency, check the premises of `IsVerifiedBeside` in `$R/logic/foreign/src/Verified.antt`.
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.
 - Mark each `#[total]`, or its callers can't be. That is an axiom too, so nothing may block.
@@ -339,6 +345,8 @@ mask = record {
 - `abbrev pub` lets clauses and tactics see inside. Use `unfoldable pub` for a large definition, with `unfolding NAME` where it matters. A plain `pub` is shut outside its file.
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
+- **Find the smallest useful ruleset.** `just lookup --rulesets` lists all imports and bodies. Give it a member name to find the sets that include it. For a helper that takes the facts of one goal, prefer `needs.f-at-GOAL` to the numbered type in a hole.
+- If inference loses a fact at a callback, state `F-Fn.pre` and `F-Fn.post` explicitly. See [Contracts and higher-order code](../.agents/skills/rattle/references/features.md#contracts-and-higher-order-code) for pointer totality, starred calls and multiple triples.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
 - Declare a relation that has to hold over many calls as `unfoldable`, and put its reflexivity and transitivity lemmas in the `default_tactic`. Callers then need almost no proof by hand, as with `Drains` of [`kuic_sent`](kuic_sent/lemmas/Drains.antt).
 - When a goal about a whole record fails, answer it field by field with `grind default_tactic`. An exact clause, such as `self.new ≡ record self.old { .. }`, lets `auto` prove large goals.
@@ -364,6 +372,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 |---:|---:|---:|---:|---:|---:|
 | 1.00 | 0.95 | 0.92 | **0.83** | 0.86 | **0.74** |
 
+- For stack estimates on proved baseline builds or thread traces on instrumented copies, see [native tools and their limits](../.agents/skills/rattle/references/features.md#tools-in-the-pinned-source). Neither result is a proof.
 - **A profile pays:** 10 to 11% less than `-O3` alone over two runs, and 24 to 33% on `moq_priority` and `kuic_recovery`. It was measured on the cases that trained it, so expect less. No theorem depends on a profile, so a stale one costs only speed. Making one takes Rattle's compiler with `$R/tools/profile/counting.patch`, half an hour of building, and we have no recipe for that yet.
 - **`--whole-program` doesn't, on average:** 0 to 4% slower than `-O3` alone over three runs. `just prove --o3` passes it, so time both.
 - `rattle build --unproved --incremental` takes 0.03 s of CPU for an edit, but a plain `-O3` build takes only 2.6 s.
@@ -377,7 +386,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
 | `grind` with a contract that quantifies over a bound | It fails. Pass the bound as an argument. |
 | `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
-| `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
+| `Brand`, `#[may_dangle]`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
 | `tools/frames` | Not tried: it takes another patched compiler. |
 | `Prim.Axiom.{lem,ac}` | No proof of ours needs them. A verdict lists each axiom, so keep to none. |
 

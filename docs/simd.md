@@ -93,13 +93,13 @@ With `avx2 = true` in the `[rs]` of [a crate's `snek.toml`](proving.md#a-crates-
 
 For parsers, use `avx2 = "leaves"`. The call to the first function with a SIMD local, a vector operation or a `mul_add` picks a set. Only that function and what it calls get a second copy. Calls inside the AVX2 copy stay in it. In [`kodecs_h264`](../rattle/kodecs_h264/snek.toml) and [`moq_mux_core`](../rattle/moq_mux_core/snek.toml), this puts the check at `rbsp::start_code::find` and keeps one copy of the parser. Indirect calls and stand-ins alone never select a leaf.
 
-To move the check outside a loop, add `avx2_roots = ["crate_name::path::to_loop"]` beside `avx2 = "leaves"`. Each path must name a function reached from an eligible export that itself reaches SIMD or a `mul_add`. Other paths still pick at their first SIMD use. In a library of several crates, each module keeps its crate's mode.
+To move the check outside a loop, add `avx2-roots = ["crate_name::path::to_loop"]` beside `avx2 = "leaves"`. Each path must name a function reached from an eligible export that itself reaches SIMD or a `mul_add`. Other paths still pick at their first SIMD use. In a library of several crates, each module keeps its crate's mode.
 
 An x86-64 build with SSSE3 can look up bytes in a register. SSE4.1 adds 32-bit integer multiplication, signed byte and unsigned 16-bit min/max, signed and unsigned 32-bit min/max and 64-bit equality. The compiler's target features select these instructions without any more runtime copies.
 
 | Claim | How we know |
 |---|---|
-| Both copies give what Rattle's interpreter gives, bit for bit | **Tested** on the recorded inputs of all crates that opt in, with both copies in one build, in debug, release and AddressSanitizer. The tests switch by `allow_avx2`, which only their Cargo feature `sets` exports |
+| Both copies give what Rattle's interpreter gives, bit for bit | **Tested** on the recorded inputs of all crates that opt in, with both copies in one build, in debug, release and AddressSanitizer. The repository's SIMD test targets enable the internal `mir2rs_test_sets` cfg for their `allow_avx2` hook |
 | A CPU without AVX2, or with AVX2 and no FMA, never reaches the second copy | **Tested** on the same inputs with `qemu-x86_64` (`qemu64`) and as Haswell without FMA (`--target no-avx2,no-fma`), which stop at any such instruction |
 | The second copy has the instructions, and the first has none of them | **Tested** by [reading the assembly](../mir2rs/tests/sets.rs) of `wire_simd` and `loudness`, and checking for YMM registers in the AVX2 scanner of both parsers |
 

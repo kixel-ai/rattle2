@@ -40,6 +40,16 @@ static int stream(posix_spawn_file_actions_t *files, int32_t from, int to) {
 			: posix_spawn_file_actions_adddup2(files, from, to);
 }
 
+// Makes a staged file read-only, unless it is. It may be a hard link into the
+// shared cache, whose mode a chmod would change for every run, so another mode
+// is an error there.
+static int freeze_file(const char *path, const struct stat *status) {
+	mode_t want = status->st_mode & 0111 ? 0555 : 0444;
+	if ((status->st_mode & 0777) == want) return 0;
+	if (status->st_nlink > 1) return EPERM;
+	return chmod(path, want) == 0 ? 0 : errno;
+}
+
 // Freeze copied inputs while leaving the proof's output and scratch folders
 // writable. Symlinked stdlib and checkout trees are deliberately skipped, and
 // are made read-only when installed by snek. Top-level proofs stays writable
@@ -59,7 +69,7 @@ static int freeze_proof_files(const char *root) {
 		if (lstat(path, &status) != 0) { if (errno == ENOENT) continue; error = errno; break; }
 		if (S_ISLNK(status.st_mode)) continue;
 		if (S_ISDIR(status.st_mode)) error = freeze_proof_files(path);
-		else if (S_ISREG(status.st_mode) && chmod(path, status.st_mode & 0111 ? 0555 : 0444) != 0) error = errno;
+		else if (S_ISREG(status.st_mode)) error = freeze_file(path, &status);
 		if (error != 0) break;
 	}
 	closedir(dir);
@@ -89,8 +99,8 @@ static int freeze_inputs_inner(const char *root, int top) {
 				error = freeze_inputs_inner(path, 0);
 				if (error == 0 && chmod(path, 0555) != 0) error = errno;
 			}
-		} else if (S_ISREG(status.st_mode) && chmod(path, status.st_mode & 0111 ? 0555 : 0444) != 0) {
-			error = errno;
+		} else if (S_ISREG(status.st_mode)) {
+			error = freeze_file(path, &status);
 		}
 		if (error != 0) break;
 	}

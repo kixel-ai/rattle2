@@ -1,0 +1,35 @@
+the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom clock::after, of `::stand_ins::clock::after`
+    // Why: `kio`'s `Instant` counts nanoseconds in a `u64` and saturates; `stand-ins/tests/clock.rs` checks this clause at the edges.
+    // Each call of it ends.
+    #[total]
+    pub fn after(at: u64, nanoseconds: u64) -> u64
+        ensures { result ≡ min (at + nanoseconds) 18446744073709551615 }
+
+axiom clock::since, of `::stand_ins::clock::since`
+    // Why: `kio`'s `saturating_duration_since` gives 0 for a later instant; `stand-ins/tests/clock.rs` checks this clause at the edges.
+    // Each call of it ends.
+    #[total]
+    pub fn since(at: u64, earlier: u64) -> u64
+        ensures { result ≡ at - earlier }
+
+axiom codec::checksum, of `::stand_ins::codec::checksum`
+    // Why: nothing is asked of the number, and the fold can't panic; the calls recorded of `boundary` compare it with the Rattle body.
+    pub fn checksum(bytes: &[u8]) -> u32
+
+axiom codec::find, of `::stand_ins::codec::find`
+    // Why: nothing is asked of the place, and `position` can't panic; the calls recorded of `boundary` compare it with the Rattle body.
+    pub fn find(bytes: &[u8], byte: u8) -> Option<usize>
+
+axiom codec::mask, of `::stand_ins::codec::mask`
+    // Why: it writes through the slice alone and can't panic; the calls recorded of `boundary` compare it with the Rattle body.
+    pub fn mask(key: [u8; 4], bytes: &mut [u8])
+
+axiom codec::trimmed, of `::stand_ins::codec::trimmed`
+    // Why: it only truncates the `Vec` that it owns; the calls recorded of `boundary` compare it with the Rattle body.
+    pub fn trimmed(bytes: Vec<u8>) -> (Vec<u8>, bool)
+
+axiom codec::write_hex, of `::stand_ins::codec::write_hex`
+    // Why: it writes through `out` alone, after a check of its room; `stand-ins/tests/codec.rs` tests what fits and what doesn't.
+    pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>

@@ -41,37 +41,13 @@ pub fn hash_file(digest: Digest, beside: &BTreeMap<String, Digest>) -> String {
 
 /// The hash that a program's folder has, if all files beside it came with it.
 pub fn committed(folder: &Path) -> Result<Digest> {
-    let folder = folder.join("mir");
-    let path = folder.join(HASH_FILE);
-    let text =
-        fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))?;
-    let digest = text
-        .lines()
-        .next()
-        .and_then(|it| it.strip_suffix(PACKAGE)?.strip_suffix("  ")?.parse().ok());
-    let digest = digest.with_context(|| format!("{} isn't what snek wrote", path.display()))?;
-    let mut beside = BTreeMap::new();
-    for name in files(&folder)? {
-        if name != HASH_FILE {
-            let bytes = fs::read(folder.join(&name));
-            let bytes = bytes.with_context(|| format!("can't read {name}"))?;
-            beside.insert(name, Digest::of(&bytes));
-        }
-    }
-    let expected = hash_file(digest, &beside);
-    let [was, is]: [BTreeSet<_>; 2] = [&text, &expected].map(|it| it.lines().collect());
-    let names = was.symmetric_difference(&is);
-    let names: BTreeSet<_> = names
-        .filter_map(|it| Some(it.split_once("  ")?.1))
-        .collect();
-    let names: Vec<_> = names.into_iter().collect();
-    ensure!(
-        text == expected,
-        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 or ARM64 Linux, `snek prove --write` writes them again, and deletes any that is no longer made",
-        folder.display(),
-        names.join(", ")
-    );
-    Ok(digest)
+    let hash = rattle_ir::proof::committed(folder).map_err(|it| anyhow::anyhow!(it))?;
+    hash.parse().with_context(|| {
+        format!(
+            "{} isn't what snek wrote",
+            folder.join("mir/rpkg.sha256").display()
+        )
+    })
 }
 
 /// The names of all that is in a program's `mir` folder, if it is there.
@@ -249,7 +225,7 @@ impl<'a> Releases<'a> {
         }
     }
 
-    /// Falls back to another checkout's `mir_url` when reading a pre-cutover commit's manifest.
+    /// Falls back to another checkout's `mir-url` when reading a pre-cutover commit's manifest.
     pub fn or_base(mut self, fallback: Option<&'a str>) -> Self {
         if self.base.is_none() {
             self.base = fallback.map(|url| url.trim_end_matches('/'));
@@ -258,7 +234,7 @@ impl<'a> Releases<'a> {
     }
 
     fn url(&self, key: &str) -> Result<String> {
-        let base = self.base.context("mir_url must be set in snek.toml")?;
+        let base = self.base.context("mir-url must be set in snek.toml")?;
         Ok(format!("{base}/{key}"))
     }
 }
@@ -342,7 +318,7 @@ impl Releases<'_> {
                         .collect::<Vec<_>>()
                         .join(" ");
                     format!(
-                        "can't get the {} of {names}. On x86-64 or ARM64 Linux, `snek {} {names}` makes that, and `snek upload {names}` uploads it",
+                        "can't get the {} of {names}. On x86-64 Linux, ARM64 Linux or ARM64 macOS, `snek {} {names}` makes that, and `snek upload {names}` uploads it",
                         mirs.kind.shown(),
                         mirs.kind.maker()
                     )

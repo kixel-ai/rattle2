@@ -11,9 +11,11 @@ use crate::abi::{self, Value, Way};
 use crate::code::{Kind, POINTER, U64};
 use crate::crossing::result_text;
 use crate::{Binding, Module, Target};
+use mir2llvm_ir::{
+    BasicBlock, Function, Instruction, Linkage, Parameter, Type as IrType, Value as IrValue,
+};
 use rattle_ir::interface::{Access, Interface, OPTION, RESULT, Type, is_elided};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
@@ -47,16 +49,7 @@ impl Host {
     }
 }
 
-/// An addon.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Addon {
-    /// What takes a `Box` of the value that an external had, once JavaScript has lost it.
-    pub end: Option<String>,
-    /// The MIR path of each function, by its name in JavaScript.
-    #[serde(default)]
-    pub functions: BTreeMap<String, String>,
-}
+pub use snek_manifest::{Addon, Tasks};
 
 /// More would need room that isn't on the stack.
 const MOST: usize = 64;
@@ -191,97 +184,143 @@ impl Writer<'_> {
         symbol.map(String::as_str).ok_or_else(wrong)
     }
 
+    /// The symbols of what queued work goes through. Its types have to be that of what `queue` takes, and one of the answer.
+    fn tasks(&self, tasks: &Tasks) -> Result<[&str; 4]> {
+        let wrong = |path: &str| format!("unsupported Node-API task signature for {path}");
+        let of = |path: &str| {
+            let function = self.interface.functions.get(path).filter(|it| {
+                !it.is_unsafe
+                    && it.receiver.is_none()
+                    && it.generics.is_empty()
+                    && !it.clauses.iter().any(|it| it == "requires")
+            });
+            let symbol = self.binding.exports.get(path);
+            function.zip(symbol).ok_or_else(|| wrong(path))
+        };
+        let (run, run_symbol) = of(&tasks.run)?;
+        let (work, answer) = match &run.parameters[..] {
+            [it] => boxed(&it.ty).zip(boxed(&run.result)),
+            _ => None,
+        }
+        .ok_or_else(|| wrong(&tasks.run))?;
+        let (skip, skip_symbol) = of(&tasks.skip)?;
+        let is_skip = matches!(&skip.parameters[..], [it] if boxed(&it.ty) == Some(work));
+        if !is_skip || skip.result != Type::Unit {
+            return Err(wrong(&tasks.skip));
+        }
+        let (deliver, deliver_symbol) = of(&tasks.deliver)?;
+        let is_delivery = match &deliver.parameters[..] {
+            [env, it] => scope(&env.ty).is_some_and(|scope| {
+                boxed(&it.ty) == Some(answer)
+                    && matches!(arguments(&deliver.result, RESULT), [ok, error] if is_js(ok, scope) && is_raised(error))
+            }),
+            _ => false,
+        };
+        if !is_delivery {
+            return Err(wrong(&tasks.deliver));
+        }
+        let (lose, lose_symbol) = of(&tasks.lose)?;
+        let is_loss = matches!(&lose.parameters[..], [it] if boxed(&it.ty) == Some(answer));
+        if !is_loss || lose.result != Type::Unit {
+            return Err(wrong(&tasks.lose));
+        }
+        let symbol = format!("{PREFIX}queue");
+        let queued = (self.binding.imports.iter()).find(|it| *it.1 == symbol);
+        let (path, _) = queued.ok_or("nothing queues the work of the addon's tasks")?;
+        let import = self.interface.imports.get(path);
+        let takes = import.and_then(|it| boxed(&it.parameters.last()?.ty));
+        if takes != Some(work) {
+            return Err(format!("{path} has another type than {}", tasks.run));
+        }
+        Ok([run_symbol, skip_symbol, deliver_symbol, lose_symbol])
+    }
+
     fn imports(&self, name: &str) -> bool {
         self.binding.imports.values().any(|it| it == name)
     }
 }
 
-impl Addon {
-    /// Adds the functions to a translated module, and all that it imports as `mir2llvm_node_NAME`. It gives what the addon calls of its
-    /// host.
-    pub fn add(
-        &self,
-        module: &mut Module,
-        target: Target,
-        binding: &Binding,
-        interface: &Interface,
-        host: Host,
-    ) -> Result<BTreeSet<String>> {
-        binding.check(Some(interface))?;
-        if let Some((path, it)) = (binding.imports.iter()).find(|it| !it.1.starts_with(PREFIX)) {
-            return Err(format!("no addon has {it}, which {path} is"));
-        }
-        let mut taken = binding.exports.values().chain(binding.imports.values());
-        let entries = host.entries();
-        if let Some(it) = taken.find(|it| entries.contains(it)) {
-            return Err(format!("duplicate Node-API entry point {it}"));
-        }
-        let mut own = Writer {
-            binding,
-            interface,
-            out: String::new(),
-        };
-        let mut table = String::new();
-        for (n, (name, path)) in self.functions.iter().enumerate() {
-            let is_name = |it: u8| it.is_ascii_alphanumeric() || b"_:".contains(&it);
-            if name.is_empty() || !name.bytes().all(is_name) {
-                return Err(format!("invalid Node-API function name {name:?}"));
-            }
-            let (symbol, count) = own.function(path)?;
-            let text = CALL.replace("SYMBOL", symbol);
-            let loads: String = (0..count)
-                .map(|n| {
-                    format!(
-                        "  %at.{n} = getelementptr ptr, ptr %args, i64 {n}\n  %a.{n} = load ptr, ptr %at.{n}, align 8\n"
-                    )
-                })
-                .collect();
-            let passed: String = (0..count).map(|n| format!(", ptr %a.{n}")).collect();
-            let text = text
-                .replace("NUMBER", &n.to_string())
-                .replace("ROOM", &count.max(1).to_string())
-                .replace("COUNT", &count.to_string())
-                .replace("LOADS\n", &loads)
-                .replace("PASSED", &passed);
-            let _ = write!(
-                own.out,
-                "@node.name.{n} = private unnamed_addr constant [{} x i8] c\"{name}\\00\"\n{text}",
-                name.len() + 1
-            );
-            let _ = writeln!(
-                table,
-                "  %node.function {{ ptr @node.name.{n}, i64 {}, ptr @node.call.{n} }},",
-                name.len()
-            );
-        }
-        let count = self.functions.len();
-        let _ = writeln!(
-            own.out,
-            "%node.function = type {{ ptr, i64, ptr }}\n@node.functions = private constant [{} x %node.function] [\n{table}  %node.function zeroinitializer\n]",
-            count + 1
-        );
-        own.out += &REGISTER.replace("COUNT", &count.to_string());
-        let has_values = ["value", "store"]
-            .iter()
-            .any(|it| own.imports(&format!("{PREFIX}{it}")));
-        if has_values {
-            let end = (self.end.as_deref())
-                .ok_or("nothing drops what the values of JavaScript's have")?;
-            let end = own.end(end)?;
-            let text = VALUES.replace("END", end);
-            own.out += &text;
-        }
-        for (name, _) in OWN {
-            if own.imports(&format!("{PREFIX}{name}")) {
-                own.out += &helper(name, target)?;
-            }
-        }
-        let mut known = binding.imports.values();
-        if let Some(it) = known.find(|it| !own.out.contains(&format!("@{it}("))) {
-            return Err(format!("nothing is known as {it}"));
-        }
-        Ok(join(&mut module.text, own.out, target, host))
+/// Adds the functions to a translated module, and all that it imports as `mir2llvm_node_NAME`. It gives what the addon calls of its
+/// host.
+pub fn add(
+    addon: &Addon,
+    module: &mut Module,
+    target: Target,
+    binding: &Binding,
+    interface: &Interface,
+    host: Host,
+) -> Result<BTreeSet<String>> {
+    binding.check(Some(interface))?;
+    if let Some((path, it)) = (binding.imports.iter()).find(|it| !it.1.starts_with(PREFIX)) {
+        return Err(format!("no addon has {it}, which {path} is"));
     }
+    let mut taken = binding.exports.values().chain(binding.imports.values());
+    let entries = host.entries();
+    if let Some(it) = taken.find(|it| entries.contains(it)) {
+        return Err(format!("duplicate Node-API entry point {it}"));
+    }
+    let mut own = Writer {
+        binding,
+        interface,
+        out: String::new(),
+    };
+    let mut table = String::new();
+    for (n, (name, path)) in addon.functions.iter().enumerate() {
+        let is_name = |it: u8| it.is_ascii_alphanumeric() || b"_:".contains(&it);
+        if name.is_empty() || !name.bytes().all(is_name) {
+            return Err(format!("invalid Node-API function name {name:?}"));
+        }
+        let (symbol, count) = own.function(path)?;
+        let text = call_text(n, symbol, count);
+        let _ = write!(
+            own.out,
+            "@node.name.{n} = private unnamed_addr constant [{} x i8] c\"{name}\\00\"\n{text}",
+            name.len() + 1
+        );
+        let _ = writeln!(
+            table,
+            "  %node.function {{ ptr @node.name.{n}, i64 {}, ptr @node.call.{n} }},",
+            name.len()
+        );
+    }
+    let count = addon.functions.len();
+    let _ = writeln!(
+        own.out,
+        "%node.function = type {{ ptr, i64, ptr }}\n@node.functions = private constant [{} x %node.function] [\n{table}  %node.function zeroinitializer\n]",
+        count + 1
+    );
+    own.out += &REGISTER.replace("COUNT", &count.to_string());
+    let has_values = ["value", "store"]
+        .iter()
+        .any(|it| own.imports(&format!("{PREFIX}{it}")));
+    if has_values {
+        let end =
+            (addon.end.as_deref()).ok_or("nothing drops what the values of JavaScript's have")?;
+        let end = own.end(end)?;
+        let text = VALUES.replace("END", end);
+        own.out += &text;
+    }
+    if let Some(tasks) = &addon.tasks {
+        let [run, skip, deliver, lose] = own.tasks(tasks)?;
+        let text = TASKS
+            .replace("RUN", run)
+            .replace("SKIP", skip)
+            .replace("DELIVER", deliver)
+            .replace("LOSE", lose);
+        own.out += &text;
+    } else if own.imports(&format!("{PREFIX}queue")) {
+        return Err("nothing runs the work that the addon queues".into());
+    }
+    for (name, _) in OWN {
+        if own.imports(&format!("{PREFIX}{name}")) {
+            own.out += &helper(name, target)?;
+        }
+    }
+    let mut known = binding.imports.values();
+    if let Some(it) = known.find(|it| !own.out.contains(&format!("@{it}("))) {
+        return Err(format!("nothing is known as {it}"));
+    }
+    Ok(join(&mut module.text, own.out, target, host))
 }
 
 /// The Node-API helpers have C signatures, so their definitions must follow the same target ABI as the calls generated from MIR.
@@ -333,24 +372,149 @@ fn bytes(target: Target) -> Result<String> {
     ))
 }
 
-/// Node-API fills in `undefined` for each argument that JavaScript didn't give. The environment has no scope of its own in the call.
-const CALL: &str = "\
-define internal ptr @node.call.NUMBER(ptr %env, ptr %info) {
-  %args = alloca [ROOM x ptr], align 8
-  %count = alloca i64, align 8
-  store i64 COUNT, ptr %count, align 8
-  %status = call i32 @napi_get_cb_info(ptr %env, ptr %info, ptr %count, ptr %args, ptr null, ptr null)
-  %is_ok = icmp eq i32 %status, 0
-  br i1 %is_ok, label %go, label %no
-go:
-LOADS
-  %r = call ptr @SYMBOL(ptr %envPASSED)
-  ret ptr %r
-no:
-  call void @node.failed(ptr %env)
-  ret ptr null
+/// Node-API fills in `undefined` for each argument that JavaScript didn't give. The environment has no scope of its own in the call. One
+/// extra argument is allowed, so that even hosts that cap argc at the supplied capacity detect excess arguments.
+fn call_text(number: usize, symbol: &str, count: usize) -> String {
+    let ptr = IrType::Pointer;
+    let i1 = IrType::Integer(1);
+    let i32 = IrType::Integer(32);
+    let i64 = IrType::Integer(64);
+    let room = count + 1;
+    let mut function = Function::new(format!("node.call.{number}"), ptr.clone());
+    function.linkage = Linkage::Internal;
+    function.parameters = vec![
+        Parameter {
+            ty: ptr.clone(),
+            name: "env".into(),
+            attributes: Vec::new(),
+        },
+        Parameter {
+            ty: ptr.clone(),
+            name: "info".into(),
+            attributes: Vec::new(),
+        },
+    ];
+    let mut entry = BasicBlock::new("entry");
+    entry.push(Instruction::Alloca {
+        result: "args".into(),
+        ty: IrType::array(room as u64, ptr.clone()),
+        align: 8,
+    });
+    entry.push(Instruction::Alloca {
+        result: "count".into(),
+        ty: i64.clone(),
+        align: 8,
+    });
+    entry.push(Instruction::Store {
+        value: IrValue::Integer {
+            ty: i64.clone(),
+            value: room as u128,
+        },
+        pointer: IrValue::register("count", ptr.clone()),
+        align: 8,
+    });
+    entry.push(Instruction::Call {
+        result: Some("status".into()),
+        return_type: i32.clone(),
+        callee: IrValue::global("napi_get_cb_info", ptr.clone()),
+        arguments: vec![
+            IrValue::register("env", ptr.clone()),
+            IrValue::register("info", ptr.clone()),
+            IrValue::register("count", ptr.clone()),
+            IrValue::register("args", ptr.clone()),
+            IrValue::Null(ptr.clone()),
+            IrValue::Null(ptr.clone()),
+        ],
+        is_fast: false,
+    });
+    entry.push(Instruction::Icmp {
+        result: "is_ok".into(),
+        predicate: "eq".into(),
+        ty: i32.clone(),
+        lhs: IrValue::register("status", i32.clone()),
+        rhs: IrValue::Integer {
+            ty: i32.clone(),
+            value: 0,
+        },
+    });
+    entry.push(Instruction::Branch {
+        condition: IrValue::register("is_ok", i1.clone()),
+        yes: "check_count".into(),
+        no: "no".into(),
+    });
+    let mut check_count = BasicBlock::new("check_count");
+    check_count.push(Instruction::Load {
+        result: "got".into(),
+        ty: i64.clone(),
+        pointer: IrValue::register("count", ptr.clone()),
+        align: 8,
+    });
+    check_count.push(Instruction::Icmp {
+        result: "is_count".into(),
+        predicate: "eq".into(),
+        ty: i64.clone(),
+        lhs: IrValue::register("got", i64.clone()),
+        rhs: IrValue::Integer {
+            ty: i64.clone(),
+            value: count as u128,
+        },
+    });
+    check_count.push(Instruction::Branch {
+        condition: IrValue::register("is_count", i1.clone()),
+        yes: "go".into(),
+        no: "arity".into(),
+    });
+    let mut go = BasicBlock::new("go");
+    let mut arguments = vec![IrValue::register("env", ptr.clone())];
+    for index in 0..count {
+        let at = format!("at.{index}");
+        let argument = format!("a.{index}");
+        go.push(Instruction::GetElementPtr {
+            result: at.clone(),
+            element_type: ptr.clone(),
+            pointer: IrValue::register("args", ptr.clone()),
+            indices: vec![IrValue::Integer {
+                ty: i64.clone(),
+                value: index as u128,
+            }],
+        });
+        go.push(Instruction::Load {
+            result: argument.clone(),
+            ty: ptr.clone(),
+            pointer: IrValue::register(at, ptr.clone()),
+            align: 8,
+        });
+        arguments.push(IrValue::register(argument, ptr.clone()));
+    }
+    go.push(Instruction::Call {
+        result: Some("r".into()),
+        return_type: ptr.clone(),
+        callee: IrValue::global(symbol, ptr.clone()),
+        arguments,
+        is_fast: false,
+    });
+    go.push(Instruction::Return(Some(IrValue::register(
+        "r",
+        ptr.clone(),
+    ))));
+    // Each reports its error to JavaScript, and gives nothing back.
+    let refuse = |label: &str, report: &str| {
+        let mut block = BasicBlock::new(label);
+        block.push(Instruction::Call {
+            result: None,
+            return_type: IrType::Void,
+            callee: IrValue::global(report, ptr.clone()),
+            arguments: vec![IrValue::register("env", ptr.clone())],
+            is_fast: false,
+        });
+        block.push(Instruction::Return(Some(IrValue::Null(ptr.clone()))));
+        block
+    };
+    let no = refuse("no", "node.failed");
+    let arity = refuse("arity", "node.wrong_arity");
+    function.blocks = vec![entry, check_count, go, no, arity];
+    function.to_ll()
 }
-";
 
 /// Version 8 has all that this calls: type tags, `bigint` and externals.
 const REGISTER: &str = "\
@@ -366,6 +530,11 @@ throw:
   %thrown = call i32 @napi_throw_error(ptr %env, ptr null, ptr @node.text.failed)
   br label %end
 end:
+  ret void
+}
+@node.text.arity = private unnamed_addr constant [26 x i8] c\"wrong number of arguments\\00\"
+define internal void @node.wrong_arity(ptr %env) cold noinline {
+  %thrown = call i32 @napi_throw_type_error(ptr %env, ptr null, ptr @node.text.arity)
   ret void
 }
 define i32 @node_api_module_get_api_version_v1() {
@@ -413,6 +582,114 @@ define internal void @node.tag(ptr %to) alwaysinline {
   store i64 ptrtoint (ptr @node.mark to i64), ptr %to, align 8
   %second = getelementptr i64, ptr %to, i64 1
   store i64 ptrtoint (ptr @node.end to i64), ptr %second, align 8
+  ret void
+}
+";
+
+/// Queues the work of a call, and gives its answer to a function of JavaScript's once.
+///
+/// The work runs on the host's pool for `napi_async_work`, and the answer goes through a thread-safe function. Node frees such a
+/// function as the environment ends, though a thread still has it. So a hook that is newer than the function, and which the host
+/// therefore calls first, waits for a thread that has begun. What is in the function's queue then is dropped.
+///
+/// It must not wait for work that nobody has begun: Bun never runs that once its thread stops, and only says so on that thread, by
+/// `complete`. So the hook claims such work instead, and whoever gets to it later leaves the function alone. The state goes from 0 to 1
+/// as a thread begins, and to 2 as it is done, or from 0 to 3 by the hook. Both hosts settle all work before they unload the library.
+///
+/// Work that never begins still has to end, as it owes its completion. `skip` does that without the call, which could take long.
+const TASKS: &str = "\
+%node.task = type { ptr, ptr, ptr, i32 }
+@node.text.task = private unnamed_addr constant [7 x i8] c\"rattle\\00\"
+define internal void @node.task.give(ptr %env, ptr %callback, ptr %context, ptr %answer) {
+  %args = alloca [2 x ptr], align 8
+  %out = alloca ptr, align 8
+  %second = getelementptr ptr, ptr %args, i64 1
+  %is_ended = icmp eq ptr %env, null
+  %is_unset = icmp eq ptr %callback, null
+  %is_gone = or i1 %is_ended, %is_unset
+  br i1 %is_gone, label %gone, label %make
+gone:
+  call void @LOSE(ptr %answer)
+  ret void
+make:
+  %js = call ptr @DELIVER(ptr %env, ptr %answer)
+  store ptr %js, ptr %args, align 8
+  %is_raised = icmp eq ptr %js, null
+  br i1 %is_raised, label %raised, label %give
+raised:
+  %empty = call i32 @napi_get_null(ptr %env, ptr %args)
+  %caught = call i32 @napi_get_and_clear_last_exception(ptr %env, ptr %second)
+  br label %give
+give:
+  %count = phi i64 [ 1, %make ], [ 2, %raised ]
+  %called = call i32 @napi_call_function(ptr %env, ptr %callback, ptr %callback, i64 %count, ptr %args, ptr %out)
+  ret void
+}
+define internal void @node.task.execute(ptr %env, ptr %task) {
+  %state = getelementptr %node.task, ptr %task, i64 0, i32 3
+  %claim = cmpxchg ptr %state, i32 0, i32 1 acq_rel acquire, align 4
+  %is_ours = extractvalue { i32, i1 } %claim, 1
+  br i1 %is_ours, label %run, label %ended
+ended:
+  ; The environment has ended, and the function with it.
+  %late.at = getelementptr %node.task, ptr %task, i64 0, i32 2
+  %late = load ptr, ptr %late.at, align 8
+  call void @node.task.skip(ptr %late)
+  br label %done
+run:
+  %function = load ptr, ptr %task, align 8
+  %work.at = getelementptr %node.task, ptr %task, i64 0, i32 2
+  %work = load ptr, ptr %work.at, align 8
+  %answer = call ptr @RUN(ptr %work)
+  %sent = call i32 @napi_call_threadsafe_function(ptr %function, ptr %answer, i32 0)
+  %is_sent = icmp eq i32 %sent, 0
+  br i1 %is_sent, label %release, label %lost
+lost:
+  call void @LOSE(ptr %answer)
+  ; `napi_closing` says that this thread gave the function up by asking.
+  %is_closing = icmp eq i32 %sent, 16
+  br i1 %is_closing, label %done, label %release
+release:
+  %released = call i32 @napi_release_threadsafe_function(ptr %function, i32 0)
+  br label %done
+done:
+  store atomic i32 2, ptr %state release, align 4
+  call void @mir2llvm_wake(ptr %state, i32 1)
+  ret void
+}
+define internal void @node.task.skip(ptr %work) {
+  call void @SKIP(ptr %work)
+  ret void
+}
+define internal void @node.task.wait(ptr %task) {
+  %state = getelementptr %node.task, ptr %task, i64 0, i32 3
+  %claim = cmpxchg ptr %state, i32 0, i32 3 acq_rel acquire, align 4
+  %is_unbegun = extractvalue { i32, i1 } %claim, 1
+  br i1 %is_unbegun, label %end, label %look
+look:
+  %it = load atomic i32, ptr %state acquire, align 4
+  %is_running = icmp eq i32 %it, 1
+  br i1 %is_running, label %sleep, label %end
+sleep:
+  call void @mir2llvm_wait(ptr %state, i32 1, i64 0, i1 zeroext false)
+  br label %look
+end:
+  ret void
+}
+define internal void @node.task.complete(ptr %env, i32 %status, ptr %task) {
+  %state = getelementptr %node.task, ptr %task, i64 0, i32 3
+  %it = load atomic i32, ptr %state acquire, align 4
+  %is_done = icmp eq i32 %it, 2
+  br i1 %is_done, label %end, label %skipped
+skipped:
+  call void @node.task.execute(ptr %env, ptr %task)
+  br label %end
+end:
+  %unhooked = call i32 @napi_remove_env_cleanup_hook(ptr %env, ptr @node.task.wait, ptr %task)
+  %own.at = getelementptr %node.task, ptr %task, i64 0, i32 1
+  %own = load ptr, ptr %own.at, align 8
+  %deleted = call i32 @napi_delete_async_work(ptr %env, ptr %own)
+  call void @mir2llvm_deallocate(ptr %task, i64 32, i64 8)
   ret void
 }
 ";
@@ -474,6 +751,64 @@ yes:
 no:
   call void @node.failed(ptr %env)
   ret ptr null
+}
+",
+    ),
+    (
+        "queue",
+        "\
+define i32 @mir2llvm_node_queue(ptr %env, ptr %callback, ptr %work) {
+  %name = alloca ptr, align 8
+  %task = call ptr @mir2llvm_allocate(i64 32, i64 8)
+  %is_none = icmp eq ptr %task, null
+  br i1 %is_none, label %lost, label %room
+room:
+  %own = getelementptr %node.task, ptr %task, i64 0, i32 1
+  %work.at = getelementptr %node.task, ptr %task, i64 0, i32 2
+  store ptr %work, ptr %work.at, align 8
+  %state = getelementptr %node.task, ptr %task, i64 0, i32 3
+  store i32 0, ptr %state, align 8
+  %named = call i32 @napi_create_string_utf8(ptr %env, ptr @node.text.task, i64 6, ptr %name)
+  %is_named = icmp eq i32 %named, 0
+  br i1 %is_named, label %function, label %free
+function:
+  %text = load ptr, ptr %name, align 8
+  %made = call i32 @napi_create_threadsafe_function(ptr %env, ptr %callback, ptr null, ptr %text, i64 0, i64 1, ptr null, ptr null, ptr null, ptr @node.task.give, ptr %task)
+  %is_made = icmp eq i32 %made, 0
+  br i1 %is_made, label %async, label %free
+async:
+  %created = call i32 @napi_create_async_work(ptr %env, ptr null, ptr %text, ptr @node.task.execute, ptr @node.task.complete, ptr %task, ptr %own)
+  %is_created = icmp eq i32 %created, 0
+  br i1 %is_created, label %hook, label %release
+hook:
+  %hooked = call i32 @napi_add_env_cleanup_hook(ptr %env, ptr @node.task.wait, ptr %task)
+  %is_hooked = icmp eq i32 %hooked, 0
+  br i1 %is_hooked, label %queue, label %delete
+queue:
+  %it = load ptr, ptr %own, align 8
+  %queued = call i32 @napi_queue_async_work(ptr %env, ptr %it)
+  %is_queued = icmp eq i32 %queued, 0
+  br i1 %is_queued, label %yes, label %unhook
+yes:
+  ret i32 0
+unhook:
+  %unhooked = call i32 @napi_remove_env_cleanup_hook(ptr %env, ptr @node.task.wait, ptr %task)
+  br label %delete
+delete:
+  %unused = load ptr, ptr %own, align 8
+  %deleted = call i32 @napi_delete_async_work(ptr %env, ptr %unused)
+  br label %release
+release:
+  %unsent = load ptr, ptr %task, align 8
+  %released = call i32 @napi_release_threadsafe_function(ptr %unsent, i32 0)
+  br label %free
+free:
+  call void @mir2llvm_deallocate(ptr %task, i64 32, i64 8)
+  br label %lost
+lost:
+  call void @node.task.skip(ptr %work)
+  call void @node.failed(ptr %env)
+  ret i32 1
 }
 ",
     ),
@@ -810,17 +1145,30 @@ end:
 
 /// What the text above calls of Node-API.
 const API: &[(&str, &str)] = &[
+    ("napi_add_env_cleanup_hook", "(ptr, ptr, ptr)"),
+    ("napi_call_function", "(ptr, ptr, ptr, i64, ptr, ptr)"),
+    ("napi_call_threadsafe_function", "(ptr, ptr, i32)"),
     ("napi_check_object_type_tag", "(ptr, ptr, ptr, ptr)"),
     ("napi_create_array_with_length", "(ptr, i64, ptr)"),
     ("napi_create_arraybuffer", "(ptr, i64, ptr, ptr)"),
+    (
+        "napi_create_async_work",
+        "(ptr, ptr, ptr, ptr, ptr, ptr, ptr)",
+    ),
     ("napi_create_bigint_words", "(ptr, i32, i64, ptr, ptr)"),
     ("napi_create_double", "(ptr, double, ptr)"),
     ("napi_create_external", "(ptr, ptr, ptr, ptr, ptr)"),
     ("napi_create_function", "(ptr, ptr, i64, ptr, ptr, ptr)"),
     ("napi_create_range_error", "(ptr, ptr, ptr, ptr)"),
     ("napi_create_string_utf8", "(ptr, ptr, i64, ptr)"),
+    (
+        "napi_create_threadsafe_function",
+        "(ptr, ptr, ptr, ptr, i64, i64, ptr, ptr, ptr, ptr, ptr)",
+    ),
     ("napi_create_type_error", "(ptr, ptr, ptr, ptr)"),
     ("napi_create_typedarray", "(ptr, i32, i64, ptr, i64, ptr)"),
+    ("napi_delete_async_work", "(ptr, ptr)"),
+    ("napi_get_and_clear_last_exception", "(ptr, ptr)"),
     ("napi_get_array_length", "(ptr, ptr, ptr)"),
     ("napi_get_boolean", "(ptr, i1 zeroext, ptr)"),
     ("napi_get_cb_info", "(ptr, ptr, ptr, ptr, ptr, ptr)"),
@@ -839,10 +1187,14 @@ const API: &[(&str, &str)] = &[
     ("napi_is_arraybuffer", "(ptr, ptr, ptr)"),
     ("napi_is_detached_arraybuffer", "(ptr, ptr, ptr)"),
     ("napi_is_exception_pending", "(ptr, ptr)"),
+    ("napi_queue_async_work", "(ptr, ptr)"),
+    ("napi_release_threadsafe_function", "(ptr, i32)"),
+    ("napi_remove_env_cleanup_hook", "(ptr, ptr, ptr)"),
     ("napi_set_element", "(ptr, ptr, i32, ptr)"),
     ("napi_set_named_property", "(ptr, ptr, ptr, ptr)"),
     ("napi_throw", "(ptr, ptr)"),
     ("napi_throw_error", "(ptr, ptr, ptr)"),
+    ("napi_throw_type_error", "(ptr, ptr, ptr)"),
     ("napi_type_tag_object", "(ptr, ptr, ptr)"),
     ("napi_typeof", "(ptr, ptr, ptr)"),
 ];

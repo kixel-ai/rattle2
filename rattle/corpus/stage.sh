@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# stage.sh mirtext | corpus | random
+# stage.sh mirtext | corpus | random | fuzz
 #
-# Stage mirtext alone, both MIR readers, or both readers and the random program generator.
+# Stage mirtext alone, both MIR readers, both readers and the random program generator, or both readers and the interpreter.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 stage=(rattle/sandbox.sh --offline --proofs python3 -I /ours/corpus/helpers.py "$1")

@@ -153,12 +153,54 @@ pub enum Generic {
     TablePart(Operand, usize),
 }
 
+/// Dense, function-local site numbers, preserved by cloning the MIR. They are
+/// assigned in source order by both readers and never written to the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CalleeId(usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StmtId(usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct OpenedId(usize);
+
+#[derive(Default)]
+pub(crate) struct Sites {
+    calls: usize,
+    constants: usize,
+    opened: usize,
+}
+
+impl Sites {
+    pub fn call(&mut self) -> CalleeId {
+        let id = CalleeId(self.calls);
+        self.calls += 1;
+        id
+    }
+    pub fn constant(&mut self) -> StmtId {
+        let id = StmtId(self.constants);
+        self.constants += 1;
+        id
+    }
+    pub fn open(&mut self) -> OpenedId {
+        let id = OpenedId(self.opened);
+        self.opened += 1;
+        id
+    }
+}
+
+impl Callee {
+    pub fn id(&self) -> CalleeId {
+        match self {
+            Self::Function(.., id) | Self::Method(.., id) | Self::Indirect(_, id) => *id,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Callee {
-    Function(String, Vec<Generic>),
+    Function(String, Vec<Generic>, CalleeId),
     /// A witness, its trait, the method's index there, and the method's own arguments.
-    Method(Generic, String, usize, Vec<Generic>),
-    Indirect(Operand),
+    Method(Generic, String, usize, Vec<Generic>, CalleeId),
+    Indirect(Operand, CalleeId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -353,7 +395,7 @@ pub enum Statement {
     Vector(usize, Vector),
     Call(usize, Callee, Vec<Operand>),
     /// Loads a constant of a witness, by its trait and its index there.
-    ReadConstant(usize, Generic, String, usize),
+    ReadConstant(usize, Generic, String, usize, StmtId),
     /// Sets a local to the address of memory for a value of this type, which lasts as long as the body.
     Storage(usize, Ty, Vec<Statement>),
     /// Opens a table of this trait. The body has its witness, and then more terms and variables.
@@ -371,6 +413,7 @@ pub enum Statement {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
+    pub id: OpenedId,
     pub table: Operand,
     pub trait_name: String,
     pub witness: usize,
@@ -509,12 +552,12 @@ pub fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
 
 pub fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
     match callee {
-        Callee::Function(_, arguments) => arguments.iter().for_each(|it| in_generic(it, read)),
-        Callee::Method(witness, _, _, arguments) => {
+        Callee::Function(_, arguments, _) => arguments.iter().for_each(|it| in_generic(it, read)),
+        Callee::Method(witness, _, _, arguments, _) => {
             in_generic(witness, read);
             arguments.iter().for_each(|it| in_generic(it, read));
         }
-        Callee::Indirect(it) => read.push(it),
+        Callee::Indirect(it, _) => read.push(it),
     }
 }
 

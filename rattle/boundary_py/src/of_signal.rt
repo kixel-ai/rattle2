@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f35_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f35_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Signal(python, this, "Signal.size() argument 'self'")?;
     let given = {
         let given = boundary::crossing::Signal::size(&own);

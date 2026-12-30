@@ -30,6 +30,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod bits;
+pub mod coverage;
 pub mod form;
 pub mod layout;
 pub mod llvm;

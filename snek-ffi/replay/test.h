@@ -28,23 +28,61 @@ static snek_status status;
 		} \
 	} while (0)
 
+// Use a value only after checking the direct status. In race tests the caller
+// examines status itself and gets a zero placeholder when the call fails.
+#define VALUE(type, function, ...) \
+	__extension__ ({ type result_; CHECK(function(__VA_ARGS__, &result_) == SNEK_STATUS_OK); result_; })
+#define TRY_VALUE(type, function, ...) \
+	__extension__ ({ type result_ = {0}; status = function(__VA_ARGS__, &result_); result_; })
+
 // What each library has beside the functions of its crate.
 #define RUNTIME(lib, contract) \
 	do { \
-		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0 && !lib##_status_holder()); \
-		/* Nothing ends what no value lent. */ \
-		lib##_hold_room held; \
-		memset(&held, 0xff, sizeof held); \
-		lib##_hold(NULL, 0, false, &status, &held); \
-		lib##_release(NULL, 0, false, &held); \
-		CHECK(status == 0); \
+		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0); \
+		/* All zeros hold nothing, and nothing is there to release. */ \
+		lib##_hold held = {{0}}; \
+		CHECK(lib##_hold_release(&held) == SNEK_STATUS_OUTLIVED && !lib##_hold_ptr(&held) && lib##_hold_len(&held) == 0); \
 	} while (0)
 
 // A test need not use each of these.
 #define HELPER __attribute__((unused)) static
 
+// Where a borrow leads and how many items are there, without a check. The words are private, and only a test may look: at an address to
+// tell that nothing was copied, or at bytes that it knows are held.
+#define AT(borrow) ((const uint8_t *)(uintptr_t)(borrow)._snek_opaque[0])
+#define LEN(borrow) ((size_t)(borrow)._snek_opaque[1])
 // Whether a borrow leads to these bytes.
-#define SAME(borrow, bytes, count) ((borrow).ptr && (borrow).len == (count) && memcmp((borrow).ptr, bytes, count) == 0)
+#define SAME(borrow, bytes, count) (AT(borrow) && LEN(borrow) == (count) && memcmp(AT(borrow), bytes, count) == 0)
+// The same through a hold, as any other caller has to read them, and one of a list's items.
+#ifdef __cplusplus
+template <class Borrow>
+static bool held_same(const Borrow &borrow, const void *bytes, size_t count) {
+	return borrow.with_bytes([&](auto all) { return all.data() && all.size() == count && memcmp(all.data(), bytes, count) == 0; });
+}
+#define HELD(borrow, bytes, count) held_same(borrow, bytes, count)
+template <class Borrow>
+static auto held_number(const Borrow &borrow, size_t at) {
+	const auto held = borrow.hold();
+	return held.span()[at];
+}
+#else
+#define HELD(lib, hold, borrow, bytes, count) \
+	({ \
+		lib##_hold it_ = {0}; \
+		bool same_ = hold(borrow, &it_) == 0 && lib##_hold_len(&it_) == (count) && lib##_hold_ptr(&it_) \
+			&& memcmp(lib##_hold_ptr(&it_), bytes, count) == 0; \
+		CHECK(lib##_hold_release(&it_) == 0); \
+		same_; \
+	})
+#define NUMBER(lib, hold, item, borrow, at_) \
+	({ \
+		lib##_hold it_ = {0}; \
+		CHECK(hold(borrow, &it_) == 0); \
+		item one_ = ((const item *)lib##_hold_ptr(&it_))[at_]; \
+		CHECK(lib##_hold_release(&it_) == 0); \
+		one_; \
+	})
+#endif
 
 HELPER bool same_wide(snek_u128 one, snek_u128 other) {
 	return one.lo == other.lo && one.hi == other.hi;
@@ -126,7 +164,8 @@ HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(const
 // `function` of a library, as `cases` calls it.
 #define ANSWERS(function, library) \
 	static uint64_t function##_of(const uint8_t *ptr, size_t len) { \
-		uint64_t it = function(library##_Bytes_view(ptr, len), &status); \
+		uint64_t it = 0; \
+		status = function(library##_Bytes_view(ptr, len), &it); \
 		CHECK(status == 0); \
 		return it; \
 	}

@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f2_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f2_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1] = arguments(python, "Acked.new", &["packet", "size"], given, names)?;
     let a0 = take_u64(python, o0, "Acked.new() argument 'packet'")?;
     let a1 = take_u16(python, o1, "Acked.new() argument 'size'")?;
@@ -28,7 +30,9 @@ pub fn f2_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Opti
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Acked(python, it) }
 }
 
-pub fn f3_packet(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f3_packet(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Acked(python, this, "Acked.packet() argument 'self'")?;
     let given = {
         let given = boundary::crossing::Acked::packet(&own);
@@ -37,7 +41,9 @@ pub fn f3_packet(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f4_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f4_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Acked(python, this, "Acked.size() argument 'self'")?;
     let given = {
         let given = boundary::crossing::Acked::size(&own);
@@ -46,30 +52,36 @@ pub fn f4_size(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u16(python, given)
 }
 
-pub fn f5_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+pub fn f5_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     if !compares(is_Acked(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
     let own = take_Acked(python, this, "Acked.__eq__() argument 'self'")?;
     let a0 = take_Acked(python, o0, "Acked.__eq__() argument 'other'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = &own == &a0;
         given
     });
     give_bool(python, holds(given, operation))
 }
 
-fn f6_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+fn f6_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>
+    panics_only_if { ⊤ }
+{
     let keys = cpython_glue::module::hash_keys(python)?;
     let own = take_Acked(python, this, "Acked.__hash__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = cpython_glue::protocols::hash(keys, &own);
         given
     });
     Ok(given)
 }
 
-pub fn f6_hash(python: Python<'_>, this: &Object) -> isize {
+pub fn f6_hash(python: Python<'_>, this: &Object) -> isize
+    panics_only_if { ⊤ }
+{
     hashed(f6_hash_of(python, this))
 }
 

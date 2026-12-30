@@ -6,7 +6,6 @@ const LEFT: &str = "
     fn a::same(_0: u32) -> u32 { return _0 }
     fn a::left(_0: u32) -> u32 { return _0 }
     fn a::vector(_0: u32) -> u32 { _0 = an unknown statement return _0 }
-    fn \"global::extern-allocate\"(_0: usize) -> usize { _0 = call left_1::allocate(_0) return _0 }
     type A::Both { variant(u8) }
     static A::ONE: u32 { initial 1:u32 }";
 
@@ -31,7 +30,6 @@ fn has_the_items_of_both() {
         "a::same",
         "a::vector",
         "b::right",
-        "global::extern-allocate",
         "A::Both",
         "B::Right",
     ];
@@ -56,15 +54,11 @@ fn refuses_an_item_that_differs() {
     }
 }
 
-/// Each program calls its own crate for memory, and neither can tell what it says of a body that it can't read.
+/// Neither can tell what it says of a body that it can't read.
 #[test]
 fn takes_the_first_of_two_that_nothing_tells_apart() {
-    for right in [
-        "fn \"global::extern-allocate\"(_0: usize) -> usize { _0 = call right_2::allocate(_0) return _0 }",
-        "\n\n fn a::vector(_0: u32) -> u32 { _0 = an unknown statement return _0 }",
-    ] {
-        assert_eq!(joined(right).map(|it| it.len()), Ok(5), "{right}");
-    }
+    let right = "\n\n fn a::vector(_0: u32) -> u32 { _0 = an unknown statement return _0 }";
+    assert_eq!(joined(right).map(|it| it.len()), Ok(4));
 }
 
 /// Which public items two interfaces have together, or why they aren't of one program.
@@ -89,5 +83,42 @@ fn public_items_join_as_the_program_does() {
     ] {
         let error = format!("{name} isn't the same in both programs");
         assert_eq!(joined_interfaces(right), Err(error), "{right}");
+    }
+}
+
+/// Each program names a static of its own for Rattle's heap, and the joined one keeps the first.
+#[test]
+fn forwarders_to_the_heap_join() {
+    let forwards = |heap: &str| {
+        let mir = format!(
+            r#"fn "global::extern-allocate"(_0: usize) -> usize {{
+                let _1: non_null let _2: non_null let _3: usize
+                _1 = static_pointer {heap} _2 = address_of *(_1: unit)
+                _3 = call "heap::alloc::impl-Allocator-for-Heap::allocate"(_2, _0) return _3 }}
+            static {heap}: unit {{ initial 0:unit }}"#
+        );
+        parse(&mir).unwrap()
+    };
+    let mut left = forwards("left::HEAP");
+    let first = left.functions["global::extern-allocate"].clone();
+    left.join(forwards("right::HEAP")).unwrap();
+    assert_eq!(left.functions["global::extern-allocate"], first);
+}
+
+#[test]
+fn neither_input_can_supply_a_custom_allocator() {
+    let custom =
+        parse(r#"fn "global::extern-allocate"(_0: usize) -> usize { return _0 }"#).unwrap();
+    let ordinary = parse(LEFT).unwrap();
+    for (mut left, right) in [
+        (ordinary.clone(), custom.clone()),
+        (custom.clone(), ordinary),
+        (custom.clone(), custom),
+    ] {
+        assert!(
+            left.join(right)
+                .unwrap_err()
+                .contains("#[global_allocator]")
+        );
     }
 }

@@ -17,11 +17,13 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f94_deposit(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f94_deposit(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vault.deposit", &["amount"], given, names)?;
     let a0 = take_u64(python, o0, "Vault.deposit() argument 'amount'")?;
     let own = read_Vault(python, this, "Vault.deposit", "Vault.deposit() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = boundary::owned::Vault::deposit(own.get(), a0);
         own.end();
         given
@@ -29,7 +31,9 @@ pub fn f94_deposit(python: Python<'_>, this: &Object, given: &[&Object], names: 
     give_u64(python, given)
 }
 
-pub fn f95_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f95_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::owned::Vault::new();
         given

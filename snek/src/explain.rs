@@ -153,9 +153,10 @@ pub fn record(
             (_, Some(reason), _) => Why::Damaged {
                 reason: reason.to_owned(),
             },
-            (_, _, None) => Why::New,
+            (_, _, None) if !session.is_forced(*id) => Why::New,
             (_, _, Some(inputs)) if !inputs.is_empty() => Why::Changed { inputs },
             _ if step.kind == Kind::Trial => Why::Trial,
+            _ if session.is_forced(*id) => Why::Asked,
             _ if is_afresh => Why::Asked,
             _ => Why::Absent,
         };

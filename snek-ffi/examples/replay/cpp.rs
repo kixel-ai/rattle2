@@ -139,15 +139,15 @@ impl Language for Cpp<'_> {
     }
 
     fn is_bytes(&self, _: usize, got: &str, bytes: &[u8]) -> String {
-        format!("SAME({got}, {}, {})", quoted(bytes), bytes.len())
+        format!("HELD({got}, {}, {})", quoted(bytes), bytes.len())
     }
 
     fn len(&self, got: &str) -> String {
-        format!("{got}.len")
+        format!("LEN({got})")
     }
 
-    fn number(&self, got: &str, at: usize) -> String {
-        format!("{got}.ptr[{at}]")
+    fn number(&self, _: usize, got: &str, at: usize) -> String {
+        format!("held_number({got}, {at})")
     }
 
     fn call(

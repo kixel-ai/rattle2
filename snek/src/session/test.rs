@@ -107,6 +107,30 @@ fn a_second_run_does_nothing() {
 }
 
 #[test]
+fn rerun_forces_only_the_requested_step_after_dependencies() {
+    let plan = plan(&chain(), &PROVE);
+    let digest = |byte| Digest::of(&[byte]);
+    let toolchain = Toolchain {
+        compiler: digest(b'c'),
+        stdlib: "stdlib".to_owned(),
+        checkout: "checkout".to_owned(),
+        worker: digest(b'w'),
+        image_tools: digest(b'i'),
+        sandbox: digest(b's'),
+    };
+    let mut session = Session::new(&plan, toolchain, Policy::Reuse, 1);
+    let final_id = plan.steps().last().unwrap().0;
+    session.rerun(final_id);
+    assert!(!session.is_reusable(final_id));
+    assert_ne!(
+        session.next().map(|it| match it {
+            Order::Look(id, _) | Order::Run(id, _) => id,
+        }),
+        Some(final_id)
+    );
+}
+
+#[test]
 fn an_edit_runs_what_it_can_change() {
     let mut world = World::default();
     let ran = |world: &mut World, crates: &[Crate]| -> BTreeSet<String> {

@@ -27,3 +27,5 @@ Instructions, and the median time of five runs, on a shared Xeon 6973P-C:
 - **An `asm fn` gained nothing** for the start codes. [The same search in AVX2 by hand](https://github.com/kixel-ai/snek/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/start_code_asm/src/main.rt) is **proven** to meet the contract of the `Simd` one. It runs 12 instructions for 32 places and not 16, but takes 1,275 ns for 30,000 bytes, and `Simd` 1,150 ns in the same executable. Rattle can't write a program with an `asm fn` to a file of MIR, so `just prove` fails on it.
 
 [The guide](../GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just rs-bench loudness --wall` repeats the last two columns, but for picking the registers.
+
+[`width`](src/width.rt) has nothing to do with sound. Nothing calls it: it has each way to write a width that Rattle folds to 64 bits, for a **test** that [the package records them](../../docs/proving.md#the-package-of-a-crate). [`vary`](src/vary.rt) has types whose lifetimes vary in each way, for a **test** of what the package says of them.

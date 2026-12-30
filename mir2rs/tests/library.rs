@@ -58,7 +58,15 @@ impl Repo {
         self.write(&format!("rattle/{name}/interface"), &interface);
         let mir = mir.to_string() + SHARED_MIR;
         self.write(&format!("rattle/{name}/program"), &mir);
-        self.write(&format!("rattle/{name}/mir/rpkg.sha256"), "");
+        self.write(&format!("rattle/{name}/mir/sources.sha256"), "");
+        self.write(
+            &format!("rattle/{name}/mir/rpkg.sha256"),
+            &format!(
+                "{}  rpkg.json\n{}  sources.sha256\n",
+                "0".repeat(64),
+                rattle_ir::proof::hash_of(b"")
+            ),
+        );
     }
 
     /// A crate that makes a `d::T` and takes one, and has a type `Own` that no other has.
@@ -95,7 +103,7 @@ impl Repo {
 
     fn library(&self, crates: &str) -> Result<Library> {
         self.write("lib/library.toml", &format!("name = \"lib\"\n{crates}"));
-        Library::of_several(&self.0.path().join("lib"), &|folder| {
+        Library::several_for_testing(&self.0.path().join("lib"), &|folder| {
             let name = folder.file_name().and_then(|it| it.to_str());
             let read = |file: &str| rattle_ir::proof::read(&folder.join(file));
             rattle_fixtures::package(
@@ -103,6 +111,7 @@ impl Repo {
                 &read("interface")?,
                 &read("program")?,
             )
+            .map(rattle_ir::pkg::UnverifiedPackage::for_testing)
         })
     }
 
@@ -318,14 +327,32 @@ fn crates_that_no_library_can_have() {
             &format!("fn b::f() -> u32 {{ return 0:u32 }}\n{mir}"),
         );
     };
-    add("[rs.stand-ins]\nd = \"real\"\n", "");
+    repo.proven(
+        "b",
+        "exports = [\"b::f\"]\n[rs.stand-ins]\nd = \"real\"\n",
+        "public_fn b::f {\nresult \"u32\"\n}\ndeclared d::g {\nsource pub fn g() -> u32\n}\n",
+        "fn b::f() -> u32 { let _0: u32 _0 = call d::g() return _0 } fn d::g() -> u32 { return 0:u32 }",
+    );
+    repo.write(
+        "rattle/b/stand-ins.axioms",
+        "the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom d::g, of `::real::g`
+    // Why: nothing runs it.
+    pub fn g() -> u32
+",
+    );
     repo.refuses(BOTH, "for one with a stand-in, as of d");
+    std::fs::remove_file(repo.0.path().join("rattle/b/stand-ins.axioms")).expect("the axioms");
     // Joining the two would lose this.
     add(
         "",
         "fn \"global::extern-allocate\"(_0: usize) -> usize { return _0 }",
     );
-    repo.refuses(BOTH, "for one with a `#[global_allocator]`");
+    repo.refuses(
+        BOTH,
+        "can't join programs with a custom `#[global_allocator]`",
+    );
     // An item of the same path that isn't the same.
     repo.write(
         "rattle/b/program",

@@ -54,15 +54,19 @@ pub struct Library<'t> {
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
 pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
-    let package = proof::package(folder)?;
-    check_axioms(folder, binding, &package.interface)?;
+    let package = proof::load(folder)?;
+    let binding = binding
+        .clone()
+        .verify(package.folder(), &package.program, &package.interface)?;
     // A report does without them, and most crates have none.
     let has_lines = options.has_simd_report && folder.join(LINES).exists();
     let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
     let lines = lines.transpose()?;
+    let model_only = rattle_lower::library::config::model_only(package.folder())?;
     let request = Request {
-        binding: Some(binding),
+        binding: Some(&binding),
         interface: Some(&package.interface),
+        model_only: &model_only,
         lines: lines.as_ref(),
         ..Request::default()
     };
@@ -84,19 +88,34 @@ pub struct Built {
 }
 
 impl Library<'_> {
-    /// Has it be the extension of CPython's whose tables [`Extension::add`](crate::python::Extension::add) wrote to one of its modules.
-    pub fn extend(&mut self, entry: Entry) {
-        self.exports.insert(entry.export);
+    /// Has it be the extension of CPython's whose tables [`python::add`](crate::python::add) wrote to one of its modules.
+    pub fn extend(&mut self, entry: Entry) -> Result<()> {
+        if !self.exports.insert(entry.export.clone()) {
+            return Err(format!("duplicate library export {}", entry.export));
+        }
         match entry.dll {
             Some(it) => {
                 let dll = self.dlls.entry(it.into()).or_default();
-                dll.functions.extend(entry.functions);
-                dll.data.extend(entry.data);
+                for name in entry.functions {
+                    if !dll.functions.insert(name.clone()) || dll.data.contains(&name) {
+                        return Err(format!("duplicate DLL symbol {name}"));
+                    }
+                }
+                for name in entry.data {
+                    if !dll.data.insert(name.clone()) || dll.functions.contains(&name) {
+                        return Err(format!("duplicate DLL symbol {name}"));
+                    }
+                }
             }
-            None => self
-                .may_take
-                .extend(entry.functions.into_iter().chain(entry.data)),
+            None => {
+                for name in entry.functions.into_iter().chain(entry.data) {
+                    if !self.may_take.insert(name.clone()) {
+                        return Err(format!("duplicate library symbol {name}"));
+                    }
+                }
+            }
         }
+        Ok(())
     }
 
     /// Writes the libraries for the options' target to this folder, and all that comes before them to a folder in it. This needs

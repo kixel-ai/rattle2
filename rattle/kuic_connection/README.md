@@ -3,7 +3,7 @@
 <!-- proven -->
 | Claim | How we know |
 |---|---|
-| [`kuic_connection`](#a-connection-for-rust), a QUIC connection for Rust to call, never panics, overflows or indexes out of bounds, whatever Rust calls and a peer sends, and each call ends | **Proven** by Rattle, about its MIR, [in detail](#a-connection-for-rust) |
+| [`kuic_connection`](#a-connection-for-rust), a QUIC connection for Rust to call, never panics, overflows or indexes out of bounds, whatever Rust calls and a peer sends, and each call ends | **Proven** by Rattle, about its MIR, [in detail](#a-connection-for-rust). Its Rust is only tested, and `conditional` on [its stand-ins](stand-ins.axioms) |
 | It does the same as moq's own `kuic`, byte for byte | **Tested**, [in detail](#a-connection-for-rust) |
 <!-- /proven -->
 
@@ -21,7 +21,7 @@ while let Some(sent) = it.transmit(now, 10, &mut out) {
 if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
 ```
 
-- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](../../stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](../../docs/mir2rs.md#stand-ins) [`kuic_provider`](../kuic_provider). What an entry does is trusted. If its code panics, the process ends, and so it does if an entry is asked after its end for what [a contract](../kuic_provider/src/lib.rt) says never changes. The connection ends each entry once it needs it no more.
+- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](../../stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](../../docs/mir2rs.md#stand-ins) [`kuic_provider`](../kuic_provider). What an entry does is trusted, as [these contracts](stand-ins.axioms) say, so the Rust is `conditional` while the MIR is proven. If its code panics, the process ends, and so it does if an entry is asked after its end for what [a contract](../kuic_provider/src/lib.rt) says never changes. The connection ends each entry once it needs it no more.
 - **[`kuic_crypto`](../kuic_crypto)** has those as the types that the crates above are generic over, beside [toys](../kuic_crypto/src/toy.rt) that hide nothing. Only `Connection::insecure` takes the toys.
 - **The controller** is one of BBR3, KBR and CUBIC, from [`kongest`](../kongest/README.md#kongest), or a fixed window for tests.
 - **`max_paths`** allows several paths, if the peer does too. Then each datagram comes with the path that its ID was given for, and leaves by the socket that `open_path` named. A TLS session has to say that its keys take the path into the nonce (`Session::multipath`), or it is refused, as packets of two paths have the same numbers. With None there is only path 0.

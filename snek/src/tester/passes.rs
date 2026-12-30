@@ -16,7 +16,10 @@ use std::time::{Duration, SystemTime};
 /// The text of all that builds, runs, judges and makes these keys, as it is in this program. So an edit there makes every host test
 /// all crates again, and no pass outlives a key that lacked something. The targets aren't here, whose settings are in the keys.
 pub const DECIDING: [(&str, &str); 11] = [
-    ("digest.rs", include_str!("../digest.rs")),
+    (
+        "../../snek-manifest/src/digest.rs",
+        include_str!("../../../snek-manifest/src/digest.rs"),
+    ),
     ("testing.rs", include_str!("../testing.rs")),
     ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
     ("testing/verdict.rs", include_str!("../testing/verdict.rs")),
@@ -61,12 +64,24 @@ impl Passes {
         miri: Vec<Vec<u8>>,
     ) -> Result<Self> {
         let environment = &processes.environment;
-        let path = |it: Option<PathBuf>| match it {
-            Some(it) => fs::canonicalize(&it).unwrap_or(it).into_os_string(),
-            None => "".into(),
+        let fingerprint = |name: &str| -> Result<Vec<u8>> {
+            let Some(path) = which(environment, name) else {
+                return Ok(Vec::new());
+            };
+            let digest = crate::hash(&path)?;
+            // A wrapper can also select its tool relative to its own path.
+            let path = fs::canonicalize(path)?;
+            Ok(
+                Digest::of_parts([path.as_os_str().as_encoded_bytes(), digest.as_bytes()])
+                    .as_bytes()
+                    .to_vec(),
+            )
         };
-        let clang = path(which(environment, "clang")).into_encoded_bytes();
-        let tools = TOOLS.map(|it| path(which(environment, it)).into_encoded_bytes());
+        let clang = fingerprint("clang")?;
+        let tools = TOOLS
+            .into_iter()
+            .map(fingerprint)
+            .collect::<Result<Vec<_>>>()?;
         let home = match environment.get(OsStr::new("CARGO_HOME")) {
             Some(it) if !it.is_empty() => PathBuf::from(it),
             _ => std::env::home_dir()
@@ -83,7 +98,7 @@ impl Passes {
             [std::env::consts::ARCH, rustc]
                 .map(|it| it.as_bytes().to_vec())
                 .into(),
-            tools.into(),
+            tools,
             settings(environment, &checkout.root),
             configs,
             [manifest(&cargo)?].into(),

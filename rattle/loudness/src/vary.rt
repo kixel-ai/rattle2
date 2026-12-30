@@ -1,0 +1,114 @@
+//! Types whose lifetimes vary in each way that the package tells apart. Nothing makes a value of one.
+
+use std::cell::Cell;
+use std::hash::BuildHasherDefault;
+use std::marker::{Owns, PhantomData};
+
+/// The library's `&[T]` has no function pointer.
+#[derive(Drop)]
+pub struct Slice<'a> {
+    rest: &'a [u8],
+}
+
+/// Nothing calls it, and the package has it all the same.
+impl<'a> From<&'a [u8]> for Slice<'a> {
+    fn from(rest: &'a [u8]) -> Slice<'a> {
+        Slice { rest }
+    }
+}
+
+#[derive(Drop)]
+pub struct Listed<'a> {
+    all: Vec<&'a [u8]>,
+}
+
+#[derive(Drop)]
+pub struct Shown<'a> {
+    pub byte: &'a u8,
+}
+
+#[derive(Drop)]
+pub struct Outer<'a> {
+    inner: Slice<'a>,
+}
+
+#[derive(Drop)]
+pub struct Lent<'a, 'b> {
+    pub rest: &'a mut &'b [u8],
+}
+
+#[derive(Drop)]
+pub struct Owner<'a>(PhantomData<&'a u8>);
+
+unsafe impl<'a> Owns for Owner<'a> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.owns_nothing };
+}
+
+#[derive(Drop)]
+pub struct Taker<'a>(PhantomData<fn(&'a ())>);
+
+unsafe impl<'a> Owns for Taker<'a> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.owns_nothing };
+}
+
+#[derive(Drop)]
+pub struct OwnerIn<'a> {
+    inner: Owner<'a>,
+}
+
+#[derive(Drop)]
+pub struct TakerIn<'a> {
+    inner: Taker<'a>,
+}
+
+#[derive(Drop)]
+pub struct Celled<'a> {
+    cell: Cell<&'a [u8]>,
+}
+
+/// MIR says of it what it says of `HiddenCode`.
+#[derive(Drop)]
+pub struct Hidden<'a> {
+    byte: &'a u8,
+}
+
+#[derive(Drop)]
+pub struct Code<'a> {
+    pub code: fn(&'a u8),
+}
+
+#[derive(Drop)]
+pub struct HiddenCode<'a> {
+    code: fn(&'a u8),
+}
+
+#[derive(Drop)]
+pub struct Gives<'a> {
+    code: fn() -> &'a u8,
+}
+
+#[derive(Drop)]
+pub struct CodeIn<'a> {
+    inner: Gives<'a>,
+}
+
+#[derive(Drop)]
+pub struct CodeListed<'a> {
+    all: Vec<fn() -> &'a u8>,
+}
+
+/// Its own field is a `PhantomData<fn() -> H>`.
+#[derive(Drop)]
+pub struct Hashed<'a> {
+    hasher: BuildHasherDefault<&'a [u8]>,
+}
+
+/// One that recurs could have its lifetimes elsewhere in itself.
+pub struct Nested<'a> {
+    rest: &'a [u8],
+    more: Vec<Nested<'a>>,
+}

@@ -173,6 +173,10 @@ impl Extras {
             if dry {
                 detached.push((path, None));
             } else {
+                // macOS refuses to rename a directory that is itself read-only.
+                // Thaw it before detaching so cleanup works for frozen toolchains
+                // on every Unix host.
+                thaw(&path)?;
                 let tmp =
                     tempfile::tempdir_in(path.parent().context("cache folder has a parent")?)?;
                 // On Unix moving a frozen directory across parents needs write access

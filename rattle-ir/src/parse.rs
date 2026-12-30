@@ -14,6 +14,7 @@ pub fn parse(text: &str) -> Result<Program> {
         tokens: lex(text)?,
         at: 0,
         refused: None,
+        sites: Sites::default(),
     };
     let mut program = Program::default();
     while parser.at < parser.tokens.len() {
@@ -60,6 +61,7 @@ pub fn name(text: &str) -> Result<String> {
         tokens: lex(text)?,
         at: 0,
         refused: None,
+        sites: Sites::default(),
     };
     parser.name()
 }
@@ -117,6 +119,7 @@ fn word_len(text: &str) -> usize {
 }
 
 struct Parser {
+    sites: Sites,
     tokens: Vec<Token>,
     at: usize,
     /// The last error, if it was a construct with no translation and not malformed text.
@@ -457,6 +460,7 @@ impl Parser {
     }
 
     fn function(&mut self) -> Result<Function> {
+        self.sites = Sites::default();
         let parameters = self.arguments()?;
         self.expect("(")?;
         let mut locals = self.list(")", Self::local)?;
@@ -582,7 +586,13 @@ impl Parser {
             }
             if self.takes("read_constant") {
                 let (witness, trait_name, index) = self.member()?;
-                return Ok(Statement::ReadConstant(local, witness, trait_name, index));
+                return Ok(Statement::ReadConstant(
+                    local,
+                    witness,
+                    trait_name,
+                    index,
+                    self.sites.constant(),
+                ));
             }
             return Ok(Statement::Assign(local, self.rvalue()?));
         }
@@ -617,6 +627,7 @@ impl Parser {
                     types.push(ty);
                 }
                 Statement::WithWitness(Box::new(Opened {
+                    id: self.sites.open(),
                     table,
                     trait_name,
                     witness,
@@ -756,15 +767,25 @@ impl Parser {
         if self.takes("method") {
             let (witness, trait_name, index) = self.member()?;
             let arguments = self.generics_of_call()?;
-            return Ok(Callee::Method(witness, trait_name, index, arguments));
+            return Ok(Callee::Method(
+                witness,
+                trait_name,
+                index,
+                arguments,
+                self.sites.call(),
+            ));
         }
         if self.takes("indirect") {
-            return Ok(Callee::Indirect(self.operand()?));
+            return Ok(Callee::Indirect(self.operand()?, self.sites.call()));
         }
         if self.takes("indirect_c") {
             return self.refuse("indirect_c");
         }
-        Ok(Callee::Function(self.name()?, self.generics_of_call()?))
+        Ok(Callee::Function(
+            self.name()?,
+            self.generics_of_call()?,
+            self.sites.call(),
+        ))
     }
 
     fn switch(&mut self) -> Result<Statement> {

@@ -1,16 +1,15 @@
 //! Borrows as C has them: an address, a length, and what lent it. C keeps one in a struct of 32 bytes, copies it as it likes and
 //! passes it by value.
 //!
-//! The node of a borrow is null if nothing here lent it. Then C made it itself: of its own bytes, or of a handle.
+//! The node of a borrow is null if nothing here lent it. Only caller views and missing borrows have no lender.
 
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend, lent_for };
 ghost { from Rattle.ffi_runtime.specs.Refs use Part as Lends };
 ghost { from native.List use length };
 
 use crate::gate::{Status, unseen};
-use crate::handle::Handle;
 use crate::lend::{Entered, Lend, Use};
-use crate::object::{Object, Passing, Shared};
+use crate::object::Shared;
 use crate::part::Part;
 use crate::refs::{Ref, Using};
 use std::marker::Unconditional;
@@ -86,6 +85,16 @@ pub enum Reading<U: 'static> {
 }
 
 impl<U: 'static> Borrow<U> {
+    /// A runtime-owned address may be stale before begin. Only expose caller storage here.
+    #[inline]
+    #[total]
+    pub fn view_range(&self) -> Option<(*const u8, usize)> {
+        match self {
+            Borrow::View(Some(items)) => Some((items.as_ptr() as *const u8, items.len())),
+            _ => None,
+        }
+    }
+
     #[inline]
     #[total]
     pub fn new(lent: Ref<U>) -> Borrow<U>
@@ -239,10 +248,9 @@ impl<U: 'static> Reading<U> {
     }
 }
 
-/// A borrow of one value: all of a handle's, or one that a value has inside.
+/// A borrow of exactly one value, including a whole handle. The missing variant clears the first word for C.
 pub enum Near<T: 'static> {
-    /// C made it of a handle, which it still has. None if the address is null.
-    Whole(Option<Handle<T>>),
+    Missing(usize),
     Lent(Packed<T>),
 }
 
@@ -255,7 +263,7 @@ pub struct Single<T: 'static> {
 impl<T: 'static> Single<T> {
     #[inline]
     #[total]
-    fn get(&self) -> &T {
+    pub fn get(&self) -> &T {
         match self.held.get() {
             [it] => it,
             _ => unreachable!(),
@@ -279,7 +287,7 @@ impl<T: 'static> Near<T> {
     #[inline]
     #[total]
     pub fn none() -> Near<T> {
-        Near::Whole(None)
+        Near::Missing(0)
     }
 
     #[inline]
@@ -289,22 +297,11 @@ impl<T: 'static> Near<T> {
         ensures none { result ≡ true → ¬ (specs.cross.IsThere self.now) }
     {
         match self {
-            Near::Whole(None) => true,
+            Near::Missing(_) => true,
             _ => false,
         }
     }
 
-    /// The handle, for a value that each use has to have alone. No part of one is lent as such.
-    #[inline]
-    #[total]
-    pub fn whole(&self) -> Option<&Handle<T>>
-        ensures { result ≡ None → ¬ (specs.cross.IsWhole self.now) }
-    {
-        match self {
-            Near::Whole(Some(handle)) => Some(handle),
-            _ => None,
-        }
-    }
 }
 
 impl<T: Sync + 'static> Near<T> {
@@ -316,14 +313,7 @@ impl<T: Sync + 'static> Near<T> {
         ensures { self.new ≡ self.old }
     {
         match self {
-            Near::Whole(None) => unreachable!(),
-            Near::Whole(Some(handle)) => {
-                let (shared, _) = handle.object().share(unseen());
-                match shared {
-                    Err(status) => Err(status),
-                    Ok(shared) => Ok(Nearby::Whole(shared)),
-                }
-            }
+            Near::Missing(_) => unreachable!(),
             Near::Lent(lent) => {
                 let (held, _) = lent.again().open().hold(unseen());
                 match held {
@@ -339,83 +329,39 @@ impl<T: Sync + 'static> Near<T> {
 }
 
 impl<T: Sync + 'static> Near<T> {
-    /// Lends a part of the value in one use, which takes no lock while one stands for the lane's. `part` runs in that use, as what a
-    /// call does between `begin` and `end` would.
+    /// Lends a part in a single checked use, including when the token denotes a whole handle.
     #[inline]
     #[partial]
     pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(&mut self, part: F) -> Result<Borrow<V>, Status>
         requires { specs.cross.IsThere self.old }
     {
-        match self {
-            Near::Whole(None) => unreachable!(),
-            Near::Whole(Some(handle)) => match handle.object().lend(part) {
-                Err(status) => Err(status),
-                Ok(lent) => Ok(Borrow::new(lent)),
-            },
-            Near::Lent(_) => match self.begin() {
-                Err(status) => Err(status),
-                Ok(own) => {
-                    let (own, lent) = own.lend(part);
-                    own.end();
-                    Ok(lent)
-                }
-            },
-        }
+        let own = self.begin()?;
+        let (own, lent) = own.lend(part);
+        own.end();
+        Ok(lent)
     }
-}
 
-/// A use of one that ends with its call, and lends nothing.
-pub enum Passed<'a, T: 'static> {
-    Whole(Passing<'a, T>),
-    Lent(Single<T>),
-}
-
-impl<T: Sync + 'static> Near<T> {
-    /// The same for a use that lends nothing, which takes no lock while others like it go on or went on last.
     #[inline]
     #[partial]
-    pub fn pass(&mut self) -> Result<Passed<'_, T>, Status>
+    pub fn pass(&mut self) -> Result<Single<T>, Status>
         requires { specs.cross.IsThere self.old }
     {
         match self {
-            Near::Whole(None) => unreachable!(),
-            Near::Whole(Some(handle)) => match handle.object().pass() {
-                Err(status) => Err(status),
-                Ok(passing) => Ok(Passed::Whole(passing)),
-            },
+            Near::Missing(_) => unreachable!(),
             Near::Lent(lent) => {
                 let (held, _) = lent.again().open().hold(unseen());
-                match held {
-                    Err(status) => Err(status),
-                    Ok(held) => match single(held) {
-                        Ok(single) => Ok(Passed::Lent(single)),
-                        Err(status) => Err(status),
-                    },
-                }
+                single(held?)
             }
         }
     }
 }
 
-impl<'a, T: 'static> Passed<'a, T> {
-    #[inline]
-    #[total]
-    pub fn get(&self) -> &T {
-        match self {
-            Passed::Whole(passing) => passing.get(),
-            Passed::Lent(single) => single.get(),
-        }
-    }
-
+impl<T: 'static> Single<T> {
     #[inline]
     #[partial]
     pub fn end(self) {
-        match self {
-            Passed::Whole(passing) => passing.end(),
-            Passed::Lent(Single { held }) => {
-                held.end(unseen());
-            }
-        }
+        let Single { held } = self;
+        held.end(unseen());
     }
 }
 
@@ -502,7 +448,30 @@ pub enum Writing {
     Lent(Entered),
 }
 
+/// Checked byte extents, before either view is used. A missing view has no caller-owned storage.
+#[inline]
+#[total]
+pub fn overlaps(a: Option<(*const u8, usize)>, b: Option<(*const u8, usize)>, width: usize) -> bool {
+    let Some((a, count)) = a else { return false };
+    let Some((b, len)) = b else { return false };
+    let a = a as usize;
+    let b = b as usize;
+    let Some(size) = count.checked_mul(width) else { return true };
+    let Some(end) = a.checked_add(size) else { return true };
+    let Some(limit) = b.checked_add(len) else { return true };
+    size != 0 && len != 0 && a < limit && b < end
+}
+
 impl Loan {
+    #[inline]
+    #[total]
+    pub fn view_range(&self) -> Option<(*const u8, usize)> {
+        match self {
+            Loan::View(Some(bytes)) => Some((bytes.as_ptr(), bytes.len())),
+            _ => None,
+        }
+    }
+
     /// Whoever keeps a loan copies it for each use.
     #[inline]
     #[total]

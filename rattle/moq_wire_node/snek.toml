@@ -15,6 +15,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["moq_wire_node_raw::Value"]
 opaque = ["napi_raw::Env", "napi_raw::Js"]
 
@@ -22,6 +23,7 @@ opaque = ["napi_raw::Env", "napi_raw::Js"]
 end = "moq_wire_node::types::end"
 
 [c.node.functions]
+"::contract" = "moq_wire_node::values::contract"
 "::free" = "moq_wire_node::values::free"
 "::make_Announce" = "moq_wire_node::values::make_Announce"
 "::make_AnnounceRead" = "moq_wire_node::values::make_AnnounceRead"
@@ -282,6 +284,7 @@ end = "moq_wire_node::types::end"
 "moq_wire_node::of_decoded::f1_written" = "moq_wire_node_of_decoded_f1_written"
 "moq_wire_node::of_trace::f2_bytes" = "moq_wire_node_of_trace_f2_bytes"
 "moq_wire_node::types::end" = "moq_wire_node_types_end"
+"moq_wire_node::values::contract" = "moq_wire_node_values_contract"
 "moq_wire_node::values::free" = "moq_wire_node_values_free"
 "moq_wire_node::values::make_Announce" = "moq_wire_node_values_make_Announce"
 "moq_wire_node::values::make_AnnounceRead" = "moq_wire_node_values_make_AnnounceRead"

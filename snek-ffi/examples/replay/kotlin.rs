@@ -203,7 +203,7 @@ impl Language for Client<'_> {
     fn len(&self, got: &str) -> String {
         format!("{got}.size.toInt()")
     }
-    fn number(&self, got: &str, n: usize) -> String {
+    fn number(&self, _: usize, got: &str, n: usize) -> String {
         format!("{got}.get({n}L)")
     }
     fn call(

@@ -45,7 +45,10 @@ pub fn link(work: &Work<'_>, program: &str, script: &str, text: &mut String) -> 
     }
     // The fetch below fills a private Cargo home from the lockfile, so no
     // image step reads or writes the host's.
-    cmd.env("CARGO_HOME", work.path("tmp/cargo"));
+    // `Work` may itself be relative when the cache root was configured that
+    // way. Cargo and image scripts compare this with the absolute `$PWD`.
+    let cargo_home = work.path("").canonicalize()?.join("tmp/cargo");
+    cmd.env("CARGO_HOME", cargo_home);
     if let Some(value) = std::env::var_os("RUSTUP_HOME")
         .or_else(|| std::env::home_dir().map(|home| home.join(".rustup").into_os_string()))
     {

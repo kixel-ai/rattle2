@@ -23,6 +23,16 @@ const NAMES: [&str; 10] = [
     "roundevenf",
 ];
 
+/// LLVM 23 expands these operations inline on x64 and ARM64. Only
+/// wasm32 needs the wrappers, which would otherwise survive in llvm.used.
+const WASM_ONLY: [&str; 5] = [
+    "__multi3",
+    "__muloti4",
+    "__ashlti3",
+    "__lshrti3",
+    "__ashrti3",
+];
+
 /// Who can call the wrappers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
@@ -40,17 +50,27 @@ pub fn wide(options: &Options) -> Result<Module> {
 
 pub fn module(options: &Options, reach: Reach) -> Result<Module> {
     let package = Package::read(include_bytes!("mir2llvm_wide.rpkg.json"))?;
-    let exports = NAMES.map(|it| format!("mir2llvm_wide::{it}"));
+    let extra: &[&str] = if options.target.is_wasm() {
+        &WASM_ONLY
+    } else {
+        &[]
+    };
+    let names = NAMES.iter().chain(extra);
+    let exports: Vec<_> = names
+        .clone()
+        .map(|it| format!("mir2llvm_wide::{it}"))
+        .collect();
     let request = Request {
         exports: &exports,
         interface: Some(&package.interface),
         ..Request::default()
     };
-    let options = crate::check(&request, options)?;
+    let mut options = crate::check(&request, options)?;
+    options.no_builtins = true;
     let unit = &emit::lowered(Types::new(&package.program), &request, None)?;
     let mut emitter = Emitter::new(unit, &request, &options, false);
     let mut wrappers = String::new();
-    for (name, path) in NAMES.iter().zip(&exports) {
+    for (name, path) in names.zip(&exports) {
         wrappers += &emitter.libcall(name, path, reach)?;
     }
     // Nothing in LLVM's IR calls them, only the code that it makes of that. A module of WebAssembly's keeps just those that it calls.

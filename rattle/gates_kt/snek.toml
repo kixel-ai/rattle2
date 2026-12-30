@@ -1,37 +1,83 @@
 # Written by `snek ffi`. Do not edit.
-deps = ["ffi_free", "ffi_runtime", "history", "jni_raw", "waits"]
+deps = ["ffi_free", "ffi_runtime", "history", "jni_raw", "lent", "waits"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
+  "gates_kt::types::gates_Bytes",
+  "gates_kt::types::gates_Vec_lent_Mark",
+  "gates_kt::types::gates_lent_either_async_work",
+  "gates_kt::types::gates_lent_routed_async_work",
+  "gates_kt::types::gates_lent_taken_async_work",
+  "gates_kt::types::gates_task",
   "gates_kt::types::gates_waits_Count",
   "gates_kt::types::gates_waits_Gate",
   "gates_kt::types::gates_waits_Guest",
 ]
 borrows = [
+  "gates_kt::types::gates_Bytes_mut",
+  "gates_kt::types::gates_Bytes_ref",
+  "gates_kt::types::gates_Vec_lent_Mark_ref",
   "gates_kt::types::gates_waits_Count_ref",
   "gates_kt::types::gates_waits_Gate_ref",
   "gates_kt::types::gates_waits_Guest_ref",
 ]
 
 [c.values]
+"lent::cases::Mark" = "[u32; 2]"
 
 [c.imports]
 "jni_raw::address" = "GetDirectBufferAddress"
 
 [c.exports]
+"gates_kt::functions::gates_lent_copied" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1copied"
+"gates_kt::functions::gates_lent_either" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1either"
+"gates_kt::functions::gates_lent_exchange" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1exchange"
+"gates_kt::functions::gates_lent_routed" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1routed"
+"gates_kt::functions::gates_lent_same" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1same"
+"gates_kt::functions::gates_lent_taken" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1taken"
 "gates_kt::functions::gates_waits_live" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1live"
 "gates_kt::jni::address" = "Java_org_kixel_rattle_gates_Native_address"
+"gates_kt::jni::contract" = "Java_org_kixel_rattle_gates_Native_contract"
+"gates_kt::jni::gates_Bytes_copy" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1copy"
+"gates_kt::jni::gates_Bytes_copy_mut" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1copy_1mut"
+"gates_kt::jni::gates_Bytes_write" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1write"
+"gates_kt::of_bytes::gates_Bytes_as_mut" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1as_1mut"
+"gates_kt::of_bytes::gates_Bytes_as_ref" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1as_1ref"
+"gates_kt::of_bytes::gates_Bytes_clone" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1clone"
+"gates_kt::of_bytes::gates_Bytes_eq" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1eq"
+"gates_kt::of_bytes::gates_Bytes_free" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1free"
+"gates_kt::of_bytes::gates_Bytes_zeroed" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1zeroed"
+"gates_kt::of_lent_mark::gates_lent_Mark_new" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1Mark_1new"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_as_ref" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1as_1ref"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_clone" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1clone"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_free" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1free"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_get" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1get"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_new" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1new"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_pop" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1pop"
+"gates_kt::of_vec_lent_mark::gates_Vec_lent_Mark_push" = "Java_org_kixel_rattle_gates_Native_gates_1Vec_1lent_1Mark_1push"
 "gates_kt::of_waits_count::gates_waits_Count_after" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Count_1after"
+"gates_kt::of_waits_count::gates_waits_Count_as_ref" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Count_1as_1ref"
 "gates_kt::of_waits_count::gates_waits_Count_free" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Count_1free"
 "gates_kt::of_waits_count::gates_waits_Count_new" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Count_1new"
+"gates_kt::of_waits_gate::gates_waits_Gate_as_ref" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1as_1ref"
 "gates_kt::of_waits_gate::gates_waits_Gate_free" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1free"
 "gates_kt::of_waits_gate::gates_waits_Gate_guest" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1guest"
 "gates_kt::of_waits_gate::gates_waits_Gate_new" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1new"
 "gates_kt::of_waits_gate::gates_waits_Gate_open" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1open"
 "gates_kt::of_waits_gate::gates_waits_Gate_pass" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1pass"
 "gates_kt::of_waits_gate::gates_waits_Gate_waiting" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Gate_1waiting"
+"gates_kt::of_waits_guest::gates_waits_Guest_as_ref" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Guest_1as_1ref"
 "gates_kt::of_waits_guest::gates_waits_Guest_free" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Guest_1free"
 "gates_kt::of_waits_guest::gates_waits_Guest_leave" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Guest_1leave"
 "gates_kt::of_waits_guest::gates_waits_Guest_visit" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Guest_1visit"
 "gates_kt::of_waits_guest::gates_waits_Guest_visits" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1Guest_1visits"
+"gates_kt::tasks::gates_lent_either_async" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1either_1async"
+"gates_kt::tasks::gates_lent_either_async_run" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1either_1async_1run"
+"gates_kt::tasks::gates_lent_routed_async" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1routed_1async"
+"gates_kt::tasks::gates_lent_routed_async_run" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1routed_1async_1run"
+"gates_kt::tasks::gates_lent_taken_async" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1taken_1async"
+"gates_kt::tasks::gates_lent_taken_async_run" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1taken_1async_1run"
+"gates_kt::tasks::gates_task_cancel" = "Java_org_kixel_rattle_gates_Native_gates_1task_1cancel"
+"gates_kt::tasks::gates_task_free" = "Java_org_kixel_rattle_gates_Native_gates_1task_1free"

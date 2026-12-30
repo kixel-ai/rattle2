@@ -1,0 +1,19 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom snek_runner::foreign::link, of the symbol `snek_runner_link`
+    // Why: it copies both path strings, hard-links regular immutable inputs with an EXDEV copy fallback, creates symlinks for the toolchain directories, and keeps no state. `process_test.c` checks both forms.
+
+axiom snek_runner::foreign::spawn, of the symbol `snek_runner_spawn`
+    // Why: it only reads the words, within their length, frees its copy of their addresses, and keeps no state. For `__step`, words after the marker are copied to a memfd and become stdin while argv ends at the marker. `posix_spawnp` returns an errno instead of ending this process. `process_test.c` tries both branches.
+
+axiom snek_runner::foreign::spawn_at, of the symbol `snek_runner_spawn_at`
+    // Why: it validates the command and directory byte strings, starts one child with a fresh working directory and minimal environment, and keeps no state. `process_test.c` tries the child-group and invalid-path branches.
+
+axiom snek_runner::foreign::thaw, of the symbol `snek_runner_thaw`
+    // Why: it validates the directory bytes, restores only the private staging tree's permissions, and keeps no state. The direct-process test freezes and thaws the tree before removing it.
+
+axiom snek_runner::foreign::wait, of the symbol `snek_runner_wait`
+    // Why: it takes no memory of ours, and refuses what is no child of this process. It may wait forever, which its contract allows. `process_test.c` tries it.
+
+axiom snek_runner::foreign::wait_at, of the symbol `snek_runner_wait_at`
+    // Why: it waits for the direct child without reaping it, kills only that child's private process group before reaping, and returns its status. `process_test.c` proves a descendant holding the output pipe is gone before the pipe is read.

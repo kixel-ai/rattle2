@@ -65,7 +65,7 @@ fn missing_mir_url_is_refused() {
         releases.check(&wanted, Kind::Mir).unwrap_err(),
         releases.upload(&wanted, &mirs).unwrap_err(),
     ] {
-        assert!(err.to_string().contains("mir_url"), "{err:#}");
+        assert!(err.to_string().contains("mir-url"), "{err:#}");
     }
 }
 
@@ -145,7 +145,9 @@ fn a_hash_that_was_cut_off_is_refused() {
     fs::create_dir(folder.path().join("mir")).unwrap();
     let path = folder.path().join("mir").join(HASH_FILE);
     let digest = Digest::of(b"");
-    let alone = hash_file(digest, &BTreeMap::new());
+    fs::write(folder.path().join("mir/sources.sha256"), b"").unwrap();
+    let beside = [("sources.sha256".to_owned(), Digest::of(b""))].into();
+    let alone = hash_file(digest, &beside);
     fs::write(&path, &alone).unwrap();
     assert_eq!(committed(folder.path()).unwrap(), digest);
     for text in ["", "e3b0  rpkg.json\n", &digest.to_string()] {
@@ -232,7 +234,10 @@ fn only_what_git_has_of_a_program_is_known() {
     let mirs = Mirs::new(cache.path(), Kind::Mir);
     let [digest, other] = [&b"a package"[..], b"another"].map(|it| mirs.add(it).unwrap());
     assert!(!mirs.is_committed(folder.path(), digest), "no file");
-    let hashes = hash_file(digest, &BTreeMap::new());
+    fs::create_dir(folder.path().join("mir")).unwrap();
+    fs::write(folder.path().join("mir/sources.sha256"), b"").unwrap();
+    let beside = [("sources.sha256".to_owned(), Digest::of(b""))].into();
+    let hashes = hash_file(digest, &beside);
     let place = folder.path().join("mir").join(HASH_FILE);
     crate::repo::write(&place, hashes.as_bytes()).unwrap();
     assert!(mirs.is_committed(folder.path(), digest));

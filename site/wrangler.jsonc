@@ -1,8 +1,9 @@
+// The Worker is attached to snek.kixel.me already, and deploys keep it so. Naming the domain here would register it on each deploy, which
+// takes a token that can change the routes of all of kixel.me. A new Worker needs that once: `wrangler deploy --domain snek.kixel.me`.
 {
 	"name": "snek-kixel-me",
 	"compatibility_date": "2026-12-11",
 	"assets": { "directory": "./public" },
-	"routes": [{ "pattern": "snek.kixel.me", "custom_domain": true }],
 	"workers_dev": false,
 	"preview_urls": false
 }

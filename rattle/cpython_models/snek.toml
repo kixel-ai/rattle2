@@ -4,8 +4,12 @@ deps = ["cpython_bytes", "record"]
 [c]
 # It prints a line for each call in `mir/calls.txt`.
 calls = "cpython_models::recorded"
-# Only the interpreter driver asks for the token. Keep its constructor for the translator refusal test.
-shown = ["cpython_raw::model::python"]
+# The C replay calls two functions outside the Python table. The refusal tests need the token constructor.
+shown = [
+  "cpython_bytes::is_kept",
+  "cpython_bytes::length_or",
+  "cpython_raw::model::python",
+]
 # Only CPython knows what is in one. The proven crates have its address, and code that needs more is refused.
 opaque = [
   "cpython_raw::ModuleDef",
@@ -33,8 +37,6 @@ functions = [
 # What Python can call, and its name there.
 [c.exports]
 "cpython::init" = "cpython_init"
-"cpython_bytes::is_kept" = "cpython_bytes_is_kept"
-"cpython_bytes::length_or" = "cpython_bytes_length_or"
 "cpython_bytes::measured" = "cpython_bytes_measured"
 
 # What `cpython_raw` declares, and CPython's function in the place of its model. `imports.axioms` says what each has to do.

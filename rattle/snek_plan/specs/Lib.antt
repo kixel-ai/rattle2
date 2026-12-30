@@ -9,6 +9,6 @@ unfoldable pub from Crates use *
 unfoldable pub from Steps use *
 unfoldable pub from Rattle.snek_ledger.specs use Grounded, Has, IsConditional, IsProven
 pub from Rattle.snek_ledger.specs use Run
-pub from Rattle.snek_ledger.types use Conditional, Proven
+pub from Rattle.snek_ledger.types use Answered, Conditional, Proven, Tested
 unfoldable pub from Rattle.snek_ledger.specs.Commands use is_same
 unfoldable pub from Rattle.snek_ledger.specs.Steps use at

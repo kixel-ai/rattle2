@@ -98,64 +98,43 @@ function same(name, all) {
 	if (texts.size !== 1) throw new Error(`${name} gives ${[...texts].map((it) => it.slice(0, 200)).join(" or ")}`);
 }
 
-const [START, COUNT] = [1024, 960];
+const COUNT = 960;
 
-/** Filters 960 samples in place. */
-async function comb(all, host, files) {
-	const weights = Float32Array.from({ length: 120 }, (_, it) => (it + 1) / 121);
+/** Filters 960 samples in place, each from five. */
+async function fir(all) {
+	const weights = Float32Array.of(0.0625, 0.25, 0.375, 0.25, 0.0625);
+	const length = COUNT + weights.length - 1;
 	const fill = (samples) => samples.forEach((_, it) => (samples[it] = Math.sin(it) / 2));
-	const bits = (it) => new Uint32Array(Float32Array.of(it).buffer)[0];
 	const [runs, checks] = [{}, []];
 	for (const [kind, { own }] of Object.entries(all)) {
-		let samples;
-		if (own.allocate !== undefined) {
-			// Results go to the address that comes first. A `Filter` has 12 bytes, a `Fade` 32, and an `Option<Comb>` starts with its `Comb`.
-			const [old, next, fade, it] = [12, 12, 32, 40].map((size) => own.allocate(size, 4));
-			const at = own.allocate(4 * (START + COUNT + 120), 4);
-			samples = new Float32Array(own.memory.buffer, at, START + COUNT);
-			new Float32Array(own.memory.buffer, at + 4 * samples.length, 120).set(weights);
-			const window = own.allocate(8, 4);
-			new Uint32Array(own.memory.buffer, window, 2).set([at + 4 * samples.length, 120]);
-			const tapset = own.allocate(1, 1);
-			for (const [to, period, gain, kind] of [[old, 100, 0.5, 0], [next, 150, 0.25, 1]]) {
-				new Uint8Array(own.memory.buffer)[tapset] = kind;
-				own.filter(to, period, gain, tapset);
-			}
-			own.fade(fade, old, next, window);
-			own.comb(it, fade, START, COUNT);
-			const result = own.allocate(1, 1);
-			runs[kind] = () => own.filter_in_place(result, at, START + COUNT, it);
-		} else if (own.run !== undefined) {
-			const at = own.memory.grow(1) * 0x10000;
-			samples = new Float32Array(own.memory.buffer, at, START + COUNT);
-			new Float32Array(own.memory.buffer, at + 4 * samples.length, 120).set(weights);
-			runs[kind] = () => own.run(at, at + 4 * samples.length, START, COUNT);
+		const isRust = own.run !== undefined;
+		const at = isRust ? own.memory.grow(1) * 0x10000 : own.allocate(4 * (length + weights.length), 4);
+		const from = at + 4 * length;
+		if (isRust) {
+			runs[kind] = () => own.run(at, from, COUNT);
 		} else {
-			const description = JSON.parse(await host.text(`${files[kind]}.json`));
-			const values = new Values(own, description);
-			const call = (name, args, result) => {
-				const it = description.functions.find((it) => it.call === name);
-				const given = args.flatMap((json, i) => values.argument(it.parameters[i], json).given);
-				values.show(it.result, values.call(it.export, ...given), result);
-			};
-			call("filter", ["100", bits(0.5), 0], { object: "old" });
-			call("filter", ["150", bits(0.25), 1], { object: "new" });
-			call("fade", [{ object: "old" }, { object: "new" }, Array.from(weights, bits)], { object: "slow" });
-			call("comb", [{ object: "slow" }, String(START), String(COUNT)], { object: "it" });
-			const { parameters } = description.functions.find((it) => it.call === "filter_in_place");
-			const memory = description.memories[parameters[0].lent];
-			const [at] = values.allocate(memory, START + COUNT);
-			const made = values.take(parameters[1].of, { object: "it" });
-			samples = new Float32Array(own.memory.buffer, at, START + COUNT);
-			runs[kind] = () => own.filter_in_place(at, START + COUNT, ...made);
+			// Results go to the address that comes first. A `Fir` has 16 bytes, and an `Option<Weights>` is a slice.
+			const [it, lent, result] = [16, 8, 1].map((size) => own.allocate(size, 4));
+			new Uint32Array(own.memory.buffer, lent, 2).set([from, weights.length]);
+			own.fir(it, lent, 0.5, COUNT);
+			runs[kind] = () => own.filter_in_place(result, at, length, it);
 		}
+		// After all that may grow the memory.
+		const samples = new Float32Array(own.memory.buffer, at, length);
+		new Float32Array(own.memory.buffer, from, weights.length).set(weights);
 		checks.push(() => {
 			fill(samples);
 			runs[kind]();
 			return Array.from(samples);
 		});
 	}
-	same("filter_in_place", checks.map((it) => it()));
+	// By hand, so that modules which all do nothing don't agree.
+	const wanted = new Float32Array(length);
+	fill(wanted);
+	const taps = weights.map((it) => it * 0.5);
+	const sum = (at) => taps.reduce((sum, tap, it) => Math.fround(sum + Math.fround(tap * wanted[at + it])), -0);
+	for (let at = 0; at < COUNT; at++) wanted[at] = sum(at);
+	same("filter_in_place", [Array.from(wanted), ...checks.map((it) => it())]);
 	return { filter_in_place: { there: timed(runs) } };
 }
 
@@ -297,7 +276,7 @@ async function requests(packages, host) {
 				const own = await instantiate(await host.bytes(folder + "/index.wasm"), await host.text(folder + "/index.json"));
 				if (crate !== "moq_wire") return own;
 				const made = own.reserve(5);
-				made.bytes.set([4, 7, 0x83, 0x84, 3]);
+				made.write(Uint8Array.of(4, 7, 0x83, 0x84, 3));
 				return { ...own, made };
 			};
 			const own = await open();
@@ -319,7 +298,7 @@ export async function main([json], host) {
 	for (const [name, { files, ...rest }] of Object.entries(crates)) {
 		const all = {};
 		for (const [kind, file] of Object.entries(files)) all[kind] = await opened(kind, file, host, Lender);
-		const run = { varint, comb, collections }[name];
+		const run = { varint, fir, collections }[name];
 		found[name] = run === undefined ? await cases(all, host, rest) : await run(all, host, files);
 	}
 	return found;

@@ -11,7 +11,7 @@ mod calls;
 
 #[test]
 fn each_call_answers_the_same() {
-    record::each_set(h264_transform::allow_avx2, || {
+    record::each_set!(h264_transform, || {
         record::assert_same(
             &calls::script(),
             include_str!("../../../rattle/h264_transform/mir/calls.txt"),

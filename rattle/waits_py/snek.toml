@@ -12,6 +12,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["waits_pyraw::Value"]
 opaque = [
   "cpython_raw::ModuleDef",
@@ -77,10 +78,30 @@ docs = "Rust's borrow checker would refuse this call, which did nothing."
 name = "waits.RustError"
 docs = "A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."
 
+[[c.python.exceptions]]
+name = "waits.PhaseException"
+docs = "A call returned an `Err`, whose `Phase` is `error`."
+
 [[c.python.classes]]
 name = "waits.Exporter"
 docs = "What a memoryview reads."
 has_buffer = true
+
+[[c.python.classes]]
+name = "waits.Job"
+docs = "An asynchronous call."
+
+[[c.python.classes.methods]]
+name = "run"
+passes = "alone"
+path = "waits_py::tasks::run"
+docs = "run($self, /)\n--\n\nRuns the call in this thread, once."
+
+[[c.python.classes.methods]]
+name = "cancel"
+passes = "alone"
+path = "waits_py::tasks::cancel"
+docs = "cancel($self, /)\n--\n\nHas the call do and give nothing, if it can."
 
 [[c.python.classes]]
 name = "waits.Ticket"
@@ -357,16 +378,58 @@ path = "waits_py::functions::f31_below"
 docs = "below(count)\n--\n\nSo many numbers, from 0 down.\n\nAllocates a handle for what it gives."
 
 [[c.python.functions]]
+name = "chosen"
+passes = "fast"
+path = "waits_py::functions::f32_chosen"
+docs = "chosen(one, other, first)\n--\n\nOne of the two lists, and it drops the other. A caller that wants the first and has none gets why.\n\nMoves one and other into the call, with no copy.\nAllocates a handle for what it gives.\n\nRaises `PhaseException` for an `Err`, whose `Phase` is its `error`."
+
+[[c.python.functions]]
+name = "dropped"
+passes = "fast"
+path = "waits_py::functions::f33_dropped"
+docs = "dropped(count)\n--\n\nDrops a count.\n\nMoves count into the call, with no copy."
+
+[[c.python.functions]]
 name = "exporter"
 passes = "fast"
-path = "waits_py::functions::f32_exporter"
+path = "waits_py::functions::f34_exporter"
 docs = "exporter(items, number)\n--\n\nAllocates a handle for what it gives.\nWhat it returns keeps `items` borrowed until it is freed, so nothing changes or moves `items` before."
 
 [[c.python.functions]]
 name = "is_level"
 passes = "fast"
-path = "waits_py::functions::f33_is_level"
+path = "waits_py::functions::f35_is_level"
 docs = "is_level(one, other)\n--\n\nWhether both read on from as many.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "spun"
+passes = "fast"
+path = "waits_py::functions::f36_spun"
+docs = "spun(rounds)\n--\n\nTakes as long as it takes to count so far, for a call that others race with.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "_chosen_async"
+passes = "fast"
+path = "waits_py::functions::t0_chosen"
+docs = "_chosen_async(one, other, first)\n--\n\nBegins the call, for the package to run."
+
+[[c.python.functions]]
+name = "_dropped_async"
+passes = "fast"
+path = "waits_py::functions::t1_dropped"
+docs = "_dropped_async(count)\n--\n\nBegins the call, for the package to run."
+
+[[c.python.functions]]
+name = "_spun_async"
+passes = "fast"
+path = "waits_py::functions::t2_spun"
+docs = "_spun_async(rounds)\n--\n\nBegins the call, for the package to run."
+
+[[c.python.functions]]
+name = "_shutdown"
+passes = "alone"
+path = "waits_py::tasks::shutdown"
+docs = "_shutdown()\n--\n\nWaits for the calls that run, and lets no other begin."
 
 [[c.python.attached]]
 name = "is_open"
@@ -392,8 +455,14 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 "waits_py::functions::f29_live" = "waits_py_functions_f29_live"
 "waits_py::functions::f30_ticket" = "waits_py_functions_f30_ticket"
 "waits_py::functions::f31_below" = "waits_py_functions_f31_below"
-"waits_py::functions::f32_exporter" = "waits_py_functions_f32_exporter"
-"waits_py::functions::f33_is_level" = "waits_py_functions_f33_is_level"
+"waits_py::functions::f32_chosen" = "waits_py_functions_f32_chosen"
+"waits_py::functions::f33_dropped" = "waits_py_functions_f33_dropped"
+"waits_py::functions::f34_exporter" = "waits_py_functions_f34_exporter"
+"waits_py::functions::f35_is_level" = "waits_py_functions_f35_is_level"
+"waits_py::functions::f36_spun" = "waits_py_functions_f36_spun"
+"waits_py::functions::t0_chosen" = "waits_py_functions_t0_chosen"
+"waits_py::functions::t1_dropped" = "waits_py_functions_t1_dropped"
+"waits_py::functions::t2_spun" = "waits_py_functions_t2_spun"
 "waits_py::module::buffer" = "waits_py_module_buffer"
 "waits_py::module::dropped" = "waits_py_module_dropped"
 "waits_py::module::execute" = "waits_py_module_execute"
@@ -442,6 +511,9 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 "waits_py::of_vec_usize::len" = "waits_py_of_vec_usize_len"
 "waits_py::of_vec_usize::read" = "waits_py_of_vec_usize_read"
 "waits_py::of_vec_usize::view" = "waits_py_of_vec_usize_view"
+"waits_py::tasks::cancel" = "waits_py_tasks_cancel"
+"waits_py::tasks::run" = "waits_py_tasks_run"
+"waits_py::tasks::shutdown" = "waits_py_tasks_shutdown"
 
 [c.imports]
 "waits_pyraw::store" = "mir2llvm_py_store"
@@ -510,3 +582,4 @@ docs = "or_($self, /, other)\n--\n\nMoves self into the call, with no copy."
 "cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
 "cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"
 "cpython_raw::mir2llvm_py_type_flags" = "mir2llvm_py_type_flags"
+"waits_pyraw::process" = "mir2llvm_py_process"

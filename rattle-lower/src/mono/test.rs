@@ -189,7 +189,7 @@ fn kinds() {
     );
     // An interpreter runs the model, and a backend without a runtime translates what it has.
     let own = kinds(Request {
-        runs_models: true,
+        extern_policy: super::ExternPolicy::AllowModelsForTesting,
         ..Request::default()
     });
     assert_eq!(own[3..5], [FuncKind::Body, FuncKind::Body]);
@@ -311,4 +311,110 @@ fn address_sharing_checks_all_layouts() {
         assert_eq!(sharing.function(a), sharing.function(b));
         assert_ne!(sharing.narrow(a), sharing.narrow(c));
     });
+}
+
+/// Each lookup is by the site's number, so a copy of the MIR finds what the original does.
+#[test]
+fn a_clone_of_the_mir_keeps_its_scope() {
+    let mir = format!(
+        r#"fn c::f() -> u32 {{ term t0 = impl "c::First" let _0: raw_pointer let _1: u32
+               _0 = table_pointer t0 _1 = call c::first()
+               with_witness _0: c::Step as t1 {{ _1 = call method t1.c::Step.0() }}
+               return _1 }}
+           fn c::first() -> u32 {{ loop {{ }} }}
+           {TABLES}"#
+    );
+    lowered(&mir, Request::default(), |unit, id| {
+        let own = &unit.program[id];
+        let copy = own.source.body.clone().expect("a body");
+        let mut found = 0;
+        for statement in &copy {
+            match statement {
+                Statement::Call(_, callee, _) => {
+                    let called = direct(&own.scope.call(callee));
+                    assert_eq!(unit.program[called].path, "c::first");
+                    assert_ne!(unit.effects[called], effects::EffectFlags::NONE);
+                    found += 1;
+                }
+                Statement::WithWitness(opened) => {
+                    let Some(Statement::Call(_, callee, _)) = opened.body.first() else {
+                        panic!("{:?}", opened.body);
+                    };
+                    for arm in own.scope.arms(opened).expect("its arms") {
+                        direct(&arm.scope.call(callee));
+                        found += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(found, 2);
+    });
+}
+
+/// Backends only get a finalized unit, so none of these can reach one, whatever it writes first.
+#[test]
+fn finalize_refuses_each_deferred_error() {
+    let finalized = |mir: &str| {
+        let program = parse(mir).unwrap_or_else(|error| panic!("{mir}: {error}"));
+        let entries = [("c::f".to_string(), Vec::new())];
+        let request = Request {
+            entries: &entries,
+            ..Request::default()
+        };
+        lower(Types::new(&program), ExportSchema::default(), &request)
+            .finalize()
+            .map(|_| ())
+    };
+    let body =
+        |text: &str, more: &str| format!("fn c::f() -> u32 {{ {text} return 0:u32 }} {more}");
+    assert_eq!(finalized(&body("", "")), Ok(()));
+    for (mir, why) in [
+        (
+            "fn c::g() -> u32 { return 0:u32 }".to_string(),
+            "c::f isn't in the input",
+        ),
+        (
+            body("let _0: u32 _0 = call c::gone()", ""),
+            "c::gone isn't in the input",
+        ),
+        (
+            body(
+                "let _0: u32 _0 = call \"c::extern-now\"()",
+                "fn \"c::extern-now\"() -> u32 { return 0:u32 }",
+            ),
+            "only declares",
+        ),
+        (
+            body(
+                r#"let _0: u32 _0 = call "heap::alloc::impl-Allocator-for-Heap::shrink"()"#,
+                r#"fn "heap::alloc::impl-Allocator-for-Heap::shrink"() -> u32 { return 0:u32 }"#,
+            ),
+            "the allocator's `shrink`",
+        ),
+        (
+            body("let _0: raw_pointer _0 = static_pointer c::GONE", ""),
+            "c::GONE",
+        ),
+        (
+            body("let _0: raw_pointer _0 = thread_local_pointer c::GONE", ""),
+            "c::GONE",
+        ),
+        (body("term t0 = c::Gone let _0: t0", ""), "c::Gone"),
+        (
+            body("term t0 = c::Gone with_storage _0: t0 { }", ""),
+            "c::Gone",
+        ),
+        // An array without bytes still has an element, which Rust writes.
+        (
+            body(
+                "let _0: raw_pointer _0 = static_pointer c::NONE",
+                "static c::NONE: t0 { term t0 = [raw_pointer; 0] initial repeat t0 0 (function c::gone) }",
+            ),
+            "c::gone",
+        ),
+    ] {
+        let error = finalized(&mir).expect_err(&mir);
+        assert!(error.contains(why), "{mir}: {error}");
+    }
 }

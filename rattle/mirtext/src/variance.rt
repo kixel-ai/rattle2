@@ -1,0 +1,192 @@
+//! How a type's lifetimes may vary: the compiler's own answer, but for a type that may have a function pointer.
+//!
+//! To the logic, nothing varies inside a function pointer's name (`compiler/proving/statements/src/data/unvarying.rt`), and an
+//! interface doesn't say where one is (kixel-ai/rattle#149). So a type that may reach one has only invariant lifetimes here. A
+//! public field's type is exact, but of a private one MIR has just an address, for a reference as for a function pointer. So any
+//! address counts as one, but in the types of [`NO_POINTERS`]. A type that says itself what it owns is as the compiler has it.
+
+use crate::checked::Crates;
+use crate::tree::id_of;
+use base::ItemId;
+use codegen::Unit;
+use mir::{Declaration, Term, TermIndex, Ty as MirTy, TypeDefinition};
+use types::{Head, Item, ItemKind, ProofView, Ty, Variance};
+
+/// The library's types whose own fields have no function pointer. Their arguments still can.
+const NO_POINTERS: [&str; 14] = [
+    "alloc::alloc::Global",
+    "alloc::boxed::Box",
+    "alloc::vec::Vec",
+    "alloc::vec::block::Slots",
+    "core::marker::PhantomData",
+    "core::num::nonzero::NonZero",
+    "core::ops::range::Range",
+    "core::slice::MutSlice",
+    "core::slice::RefSlice",
+    "core::str::RefStr",
+    "std::collections::btree_map::BTreeMap",
+    "std::collections::btree_set::BTreeSet",
+    "std::collections::vec_deque::VecDeque",
+    "std::string::String",
+];
+
+/// That of each of these lifetimes, by its number among the type's.
+pub fn of_lifetimes(crates: &Crates, units: &[Unit], ty: &Item, lifetimes: &[usize]) -> Vec<String> {
+    let mut walk = Walk { crates, units, open: Vec::new() };
+    let variances: &[Variance] = match ty.kind() {
+        ItemKind::Type(it) if !lifetimes.is_empty() && !walk.named(ty.id()) => it.variances(),
+        _ => &[],
+    };
+    let mut all = Vec::new();
+    for index in lifetimes {
+        all.push(String::from(match variances.get(*index) {
+            Some(Variance::Covariant) => "covariant",
+            Some(Variance::Contravariant) => "contravariant",
+            Some(Variance::Invariant) | None => "invariant",
+        }));
+    }
+    all
+}
+
+/// Each method says whether what it gets may have a function pointer.
+struct Walk<'a> {
+    crates: &'a Crates,
+    units: &'a [Unit],
+    /// The types whose fields it is in.
+    open: Vec<ItemId>,
+}
+
+impl Walk<'_> {
+    /// The fields of a type, whatever its arguments are.
+    fn named(&mut self, id: ItemId) -> bool {
+        if NO_POINTERS.iter().any(|it| id_of(it) == id) {
+            return false;
+        }
+        // One that recurs may be in itself with other arguments.
+        if self.open.contains(&id) {
+            return true;
+        }
+        self.open.push(id);
+        let crates = self.crates;
+        let item = crates.all().iter().filter_map(|it| it.by_id(id)).next();
+        let found = match item {
+            Some(item) => self.checked(item),
+            None => self.erased(id, None),
+        };
+        self.open.pop();
+        found
+    }
+
+    fn checked(&mut self, item: &Item) -> bool {
+        let ItemKind::Type(it) = item.kind() else { return true };
+        if it.proof_view() == ProofView::Custom {
+            return false;
+        }
+        let mut shown = Vec::new();
+        let mut has_hidden = false;
+        for variant in it.variants() {
+            for field in variant.fields() {
+                if self.shown(item, field.ty()) {
+                    return true;
+                }
+            }
+            shown.push(variant.fields().len());
+            has_hidden |= variant.has_hidden_fields();
+        }
+        has_hidden && self.erased(item.id(), Some(&shown))
+    }
+
+    /// A type as the compiler has it.
+    fn shown(&mut self, item: &Item, ty: Ty) -> bool {
+        let table = item.table();
+        let has_one = match table.head_at(ty) {
+            // Its name says nothing of what it points to.
+            Head::Pointer { .. } => return false,
+            Head::Named(id) if id == id_of("core::ptr::NonNull") => return false,
+            Head::Named(id) => self.named(id),
+            Head::Parameter(_)
+            | Head::Scalar(_)
+            | Head::Never
+            | Head::Reference(_)
+            | Head::Array
+            | Head::MaybeUninit
+            | Head::Tuple
+            | Head::Dyn
+            | Head::Number(_)
+            | Head::Bound { .. }
+            | Head::Binding(_)
+            | Head::Impl(_)
+            | Head::DynTable
+            | Head::BuiltIn(_) => false,
+            // A function pointer, or what only a use of the type settles.
+            _ => true,
+        };
+        has_one || table.children_at(ty).iter().any(|it| self.shown(item, *it))
+    }
+
+    /// The fields of a type in MIR, after the first ones of each variant that `shown` counts.
+    fn erased(&mut self, id: ItemId, shown: Option<&[usize]>) -> bool {
+        let units = self.units;
+        for unit in units {
+            if let Some(it) = unit.declaration(id)
+                && let Declaration::Type(definition) = it.item().get()
+            {
+                for (index, fields) in definition.variants.clone().enumerate() {
+                    let first = match shown {
+                        Some(shown) => match shown.get(index) {
+                            Some(it) => *it,
+                            None => return true,
+                        },
+                        None => 0,
+                    };
+                    for ty in fields.skip(first) {
+                        if self.field(&definition, ty) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+        // The program has no use for it.
+        true
+    }
+
+    fn field(&mut self, of: &TypeDefinition<'_>, ty: MirTy) -> bool {
+        match ty {
+            MirTy::RawPointer | MirTy::NonNull => true,
+            MirTy::Term(it) => self.term(of, it),
+            MirTy::Unit | MirTy::Bool | MirTy::Usize | MirTy::Isize | MirTy::Int(_) | MirTy::Float(_) | MirTy::MaybeNan(_) => false,
+        }
+    }
+
+    fn term(&mut self, of: &TypeDefinition<'_>, index: TermIndex) -> bool {
+        let first = of.generics.parameter_count;
+        if index < first {
+            // What uses the type has the argument.
+            return false;
+        }
+        match of.generics.terms.clone().nth((index - first) as usize) {
+            Some(Term::Type(ty) | Term::MaybeUninit(ty) | Term::FixedArray(ty, _) | Term::FixedSimd(ty, _)) => self.field(of, ty),
+            Some(Term::Array(element, _) | Term::Simd(element, _)) => self.term(of, element),
+            Some(Term::Const(_)) => false,
+            Some(Term::Named(id, arguments)) => {
+                for it in arguments {
+                    if self.term(of, it) {
+                        return true;
+                    }
+                }
+                self.named(id)
+            }
+            Some(Term::Impl(_, arguments)) => {
+                for it in arguments {
+                    if self.term(of, it) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Some(Term::Part(..) | Term::Apply(..)) | None => true,
+        }
+    }
+}

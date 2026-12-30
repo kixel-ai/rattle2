@@ -54,3 +54,42 @@ static "small::SEVEN": u32 { initial 7:u32 }
 static "small::NINE": u32 { initial 9:u32 }
 impl "small::Seven" { trait small::Named term t0 = u32 part t0 constant static "small::SEVEN" method small::double }
 impl "small::Nine" { trait small::Named term t0 = u8 part t0 constant static "small::NINE" method small::same }
+fn small::saturated(_0: non_null, _1: non_null, _2: u16) -> u32 {
+    let _3: i128
+    let _4: i128
+    let _5: i128
+    let _6: bool
+    _3 = load *(_0: i128)
+    _4 = load *(_1: i128)
+    _5 = add.saturating i128 _3, _4
+    store *(_0: i128) = _5
+    _5 = sub.saturating i128 _3, _4
+    store *(_1: i128) = _5
+    block {
+        _6 = le u16 _2, _2
+        cond _6 { exit 0 }
+        _5 = sub.saturating i128 _3, _4
+        store *(_0: i128) = _5
+        _5 = add.saturating i128 _3, _4
+        store *(_1: i128) = _5
+    }
+    return 0:u32
+}
+type small::Floats { variant(f32, f64) }
+fn small::whole() -> t0 {
+    term t0 = small::Floats
+    let _0: t0
+    _0 = construct t0.0(1262485504:f32, 4843621399236968448:f64)
+    return _0
+}
+fn small::constants(_0: non_null) -> f32 {
+    term t0 = small::Floats
+    let _1: t0
+    let _2: f64
+    let _3: f32
+    _1 = call small::whole()
+    _2 = extract _1.0.1
+    store *(_0: f64) = _2
+    _3 = extract _1.0.0
+    return _3
+}

@@ -11,7 +11,6 @@
     ];
     # Copies of kodecs' own, to compare with it.
     excludes = [
-      "generated/comb/tests/kodecs/comb.rs"
       "generated/h264_transform/benches/kodecs/kernels.rs"
       "generated/h264_transform/tests/kodecs/mod.rs"
     ];

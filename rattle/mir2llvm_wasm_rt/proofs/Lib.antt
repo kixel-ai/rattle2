@@ -1,0 +1,88 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use lengths, take-append-drop, drop-drop
+
+
+from Prim.Native.Nat use log2, suc
+from RattleGenerated.Prelude use List, [], cond, drop, eqb, false, length, ltb, pos, true, ℕ, ℤ, inl, inr,
+    take, ◌++◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.mir2llvm_wasm_rt.specs use lex, width, fits
+from Rattle.mir2llvm_wasm_rt.crate.needs use compare-returns-goal, class_of-prove-goal, class_of-returns-goal
+from native.Bits use two-pow-le-two-pow, log2_self-le, lt-log2_self, two-pow-pos
+from native.Nat use pow-add, div-lt_iff_lt-mul, div-mul-le_self, lt-div-mul-add
+from std.Path use ap, sym, ◌∙◌
+
+pub prefix : (xs a b : List ℕ) → lex (xs ++ a) (xs ++ b) ≡ lex a b
+prefix [] a b = grind
+prefix (x ∷ xs) a b = grind (prefix xs a b)
+
+pub skip : (a b : List ℕ) (i : ℕ) → take 8 (drop i a) ≡ take 8 (drop i b) →
+    lex (drop i a) (drop i b) ≡ lex (drop (i + 8) a) (drop (i + 8) b)
+skip a b i same =
+    let left = drop i a in
+    let right = drop i b in
+    grind (prefix (take 8 left) (drop 8 left) (drop 8 right), take-append-drop 8 left, take-append-drop 8 right,
+        drop-drop 8 i a, drop-drop 8 i b)
+
+pub ruleset default_tactic = (auto, drop_next, lengths, skip)
+
+pub exhausted : (a b : List ℕ) → (length a ≡ 0 ⊎ length b ≡ 0) →
+    lex a b ≡ cond (ltb 0 (length a)) (pos 1) (cond (ltb 0 (length b)) (pos 0 -ℤ pos 1) (pos 0))
+exhausted [] [] h = grind
+exhausted (_ ∷ _) [] h = grind
+exhausted [] (_ ∷ _) h = grind
+exhausted (_ ∷ _) (_ ∷ _) h = grind
+
+pub compare-returns {𝓁} : compare-returns-goal {𝓁}
+compare-returns known =
+    let a = drop known.scan.i known.args.a.now in
+    let b = drop known.scan.i known.args.b.now in
+    let one : (length a ≡ 0) ⊎ (length b ≡ 0) = grind (lengths) in
+    grind (exhausted a b one, lengths)
+
+pub class_of-prove {𝓁} : class_of-prove-goal {𝓁}
+class_of-prove known =
+    let n = known.n.result in
+    let exp = log2 n in
+    let e = known.leading_zeros.ensures.value.above_one (omega) in
+    let low = log2_self-le n (omega) in
+    let high = lt-log2_self n in
+    let a : 6 ≤ exp = grind (two-pow-le-two-pow (suc exp) 6) in
+    let b : exp ≤ 30 = grind (two-pow-le-two-pow 31 exp) in
+    grind (low, high, a, b, e)
+
+pub quarter-size : (p : ℕ) → 6 ≤ p → 2 ^ p ≡ 4 * 2 ^ (p - 2)
+quarter-size p large =
+    let e : p ≡ 2 + (p - 2) = omega in
+    ap (λ k. 2 ^ k) e ∙ pow-add 2 2 (p - 2)
+
+pub class_of-returns {𝓁} : class_of-returns-goal {𝓁}
+class_of-returns known =
+    let p = known.power.result in
+    let n = known.n.result in
+    let d = 2 ^ (p - 2) in
+    let dd = quarter-size p omega in
+    let twice : 2 ^ (p + 1) ≡ 8 * d = grind (pow-add 2 p 1) in
+    let positive = two-pow-pos (p - 2) in
+    let upper : n / d < 8 = (div-lt_iff_lt-mul positive).1 omega in
+    let lower : 4 ≤ n / d = grind ((div-lt_iff_lt-mul {x = n} {y = 4} positive).0) in
+    let short : d ≤ 2 ^ 28 = two-pow-le-two-pow (p - 2) 28 omega in
+    let unit : d ≡ 16 * 2 ^ (p - 6) = let e : p - 2 ≡ 4 + (p - 6) = omega in
+        ap (λ k. 2 ^ k) e ∙ pow-add 2 4 (p - 6) in
+    grind (dd, twice, positive, upper, lower, short, unit, div-mul-le_self n d, lt-div-mul-add {a = n} positive)
+
+-- Strictly increasing widths make the bucket unique, including at powers of two.
+pub ordered : (i j : ℕ) → i < j → width i < width j
+ordered i j before =
+    let same : i / 4 ≡ j / 4 ⊎ (i / 4 < j / 4) = omega in
+    let large : i / 4 < j / 4 → 2 * 2 ^ (i / 4 + 3) ≤ 2 ^ (j / 4 + 3) =
+        λ gt. grind (two-pow-le-two-pow (1 + (i / 4 + 3)) (j / 4 + 3) (omega), pow-add 2 1 (i / 4 + 3)) in
+    grind (same, large, two-pow-le-two-pow 4 (j / 4 + 3), two-pow-pos (i / 4 + 3))
+
+pub monotone : (a b i j x y : ℕ) → a ≤ b → fits a i x → fits b j y → i ≤ j × x ≤ y
+monotone a b i j x y le ai bj =
+    let bound : i ≤ j = grind (ordered j (i - 1)) in
+    grind (bound, ordered i j)

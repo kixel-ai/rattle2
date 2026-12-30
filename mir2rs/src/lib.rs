@@ -18,13 +18,14 @@ mod map;
 mod modules;
 mod ops;
 mod surface;
+mod view;
 
 pub use config::files;
 pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
 pub use map::Map;
 pub use rattle_ir::pkg::Package;
-pub use rattle_ir::proof::{package, store};
+pub use rattle_ir::proof::{load, store};
 pub use rattle_ir::syntax::Program;
 use rattle_ir::{interface, layout, syntax, types};
 
@@ -42,10 +43,10 @@ pub fn runtime() -> [(&'static str, String); 2] {
     ]
 }
 
-/// The translation is written for rustc, and these lints are for what people write. No crate has to declare our `cfg`s.
+/// The translation is written for rustc, and these lints are for what people write.
 const LINTS: &str = "\
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(mismatched_lifetime_syntaxes, unexpected_cfgs, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 #![warn(clippy::incompatible_msrv)]
 ";
 
@@ -65,10 +66,9 @@ fn module(items: &str) -> String {
     )
 }
 
-/// Translates the functions at these paths, and all that they call, to one Rust module beside the files of
-/// [`runtime`].
-/// Its functions are `unsafe`, and nothing says what they ask of a caller.
-pub fn translate(program: &Program, entries: &[String]) -> Result<String, String> {
+/// Translates MIR that no verified package has, and runs the program's own models for what a crate only declares. It is for tests,
+/// and for the commands of `snek` that print or time such MIR. What ships comes of [`generate`].
+pub fn translate_for_testing(program: &Program, entries: &[String]) -> Result<String, String> {
     let roots: Vec<_> = entries.iter().map(|it| (it.clone(), Vec::new())).collect();
     let unit = rattle_lower::mono::lower(
         types::Types::new(program),
@@ -76,16 +76,17 @@ pub fn translate(program: &Program, entries: &[String]) -> Result<String, String
         &rattle_lower::mono::Request {
             entries: &roots,
             hooks: &[rattle_lower::mono::RuntimeHook::HasKept],
-            runs_models: true,
-            ..Default::default()
+            extern_policy: rattle_lower::mono::ExternPolicy::AllowModelsForTesting,
+            model_only: &[],
         },
     );
+    let unit = unit.finalize()?;
     let output = emit::emit(
         &unit,
         &emit::Request {
             interface: &interface::Interface::default(),
             stand_ins: &Default::default(),
-            modules: &[],
+            modules: &rattle_lower::library::LibraryModules::Named(Vec::new()),
             entries,
             goal: Goal::Speed,
         },

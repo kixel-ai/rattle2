@@ -106,7 +106,6 @@ pub fn text<'t, 'p>(
 ) -> Result<(String, Vec<Option<usize>>)> {
     let function = own.source;
     let statements = function.body.as_ref().map_err(Clone::clone)?;
-    own.scope.check_terms()?;
     let result = own.signature.as_ref().map_err(Clone::clone)?.result;
     let mut body = Body {
         emitter,
@@ -543,8 +542,15 @@ impl Body<'_, '_, '_> {
                 let (value, ty) = self.operand(operand)?;
                 let value = match Scalar::of(self.emitter.types.get(ty)) {
                     Some(Scalar::Bool) => format!("{value} as u8"),
-                    // Rattle's keys are the bits of its own `usize`.
-                    Some(Scalar::Number(it)) if it.is_word() => format!("{value} as u64"),
+                    // Keys are 64-bit bit patterns. Sign-extend a narrow isize to match a negative one.
+                    Some(Scalar::Number(it)) if it.is_word() => {
+                        for &key in arms.iter().flat_map(|(keys, _)| keys) {
+                            if let Some(check) = ops::word_check(it, key)? {
+                                self.line(&format!("const _: {} = {check};", it.rust()));
+                            }
+                        }
+                        format!("{value} as u64")
+                    }
                     Some(Scalar::Number(it)) => format!("{value} as {}", it.unsigned()),
                     _ => return Err("a switch isn't on an integer".into()),
                 };
@@ -672,7 +678,7 @@ impl Body<'_, '_, '_> {
             after = join(after, std::mem::replace(&mut self.assigned, entry.clone()));
         }
         self.assigned = after;
-        // One of Rust's closures, which has no code here.
+        // Only a table created by this program can reach here.
         self.line("_ => rt::abort(),");
         self.depth -= 1;
         self.line("}");
@@ -1111,7 +1117,7 @@ impl Body<'_, '_, '_> {
                 format!("{name}({})", values.join(", "))
             }
             CallTarget::Indirect => {
-                let Callee::Indirect(operand) = callee else {
+                let Callee::Indirect(operand, _) = callee else {
                     return Err("an indirect call has no address".into());
                 };
                 let (pointer, _) = self.operand(operand)?;
@@ -1329,7 +1335,6 @@ impl Body<'_, '_, '_> {
             }
             Rvalue::IsSame(left, right) => {
                 let (left, right) = (self.table_of(left)?, self.table_of(right)?);
-                self.emitter.unit.program.compares.clone()?;
                 (
                     format!("rt::table({left}).id == rt::table({right}).id"),
                     bool,
@@ -1399,7 +1404,7 @@ impl Body<'_, '_, '_> {
                 let pointer = self.dispatch_table(witness)?;
                 Ok(format!("{}({pointer})", self.emitter.dispatch(id)))
             }
-            (CallTarget::Indirect, Callee::Indirect(it)) => Ok(self.operand(it)?.0),
+            (CallTarget::Indirect, Callee::Indirect(it, _)) => Ok(self.operand(it)?.0),
             _ => Err("a function pointer has no address".into()),
         }
     }

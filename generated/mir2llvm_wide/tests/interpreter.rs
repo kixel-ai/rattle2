@@ -8,7 +8,15 @@ fn answer(bytes: &[u8]) -> u64 {
     let by = if seed == 127 { (1u128 << 75) | 97 } else { 97 };
     let signed = of.cast_signed();
     let divisor = if seed == 255 { -97 } else { by.cast_signed() };
+    let shift = u32::from(seed) % 128;
+    let mut flag = 0;
     let results = [
+        mir2llvm_wide::__multi3(of, by),
+        mir2llvm_wide::__muloti4(signed, divisor, &mut flag),
+        u128::from(flag.cast_unsigned()),
+        mir2llvm_wide::__ashlti3(of, shift),
+        mir2llvm_wide::__lshrti3(of, shift),
+        mir2llvm_wide::__ashrti3(of, shift),
         mir2llvm_wide::__udivti3(of, by),
         mir2llvm_wide::__umodti3(of, by),
         mir2llvm_wide::__divti3(signed, divisor).cast_unsigned(),

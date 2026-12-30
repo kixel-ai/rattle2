@@ -142,3 +142,551 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+use super::{Digest, Entries, Facts, Language, Pack, archive, check_commits, kotlin, native};
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::{Read, Write};
+
+const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn facts() -> Facts {
+    Facts {
+        cargo_name: "demo".into(),
+        version: "1.0.0".into(),
+        license: "MIT OR Apache-2.0".into(),
+        repository: "https://example.com/owner/demo".into(),
+    }
+}
+
+static EMPTY: std::collections::BTreeSet<Vec<String>> = std::collections::BTreeSet::new();
+fn pack<'a>(root: &'a Path, facts: &'a Facts) -> Pack<'a> {
+    Pack {
+        may_panic: &EMPTY,
+        root,
+        name: "demo",
+        facts,
+        source_commit: COMMIT,
+        rattle_commit: "12345678",
+        maven_group: "ai.kixel",
+        kotlin: None,
+        mir: ["demo", "demo_c", "demo_py", "demo_node"]
+            .map(|name| (name.into(), "mir".into()))
+            .into(),
+    }
+}
+
+fn write(path: &Path, bytes: impl AsRef<[u8]>) -> Tested {
+    fs::create_dir_all(path.parent().unwrap())?;
+    fs::write(path, bytes)?;
+    Ok(())
+}
+
+fn library(root: &Path, folder: &str, file: &str, glue: &str) -> Tested {
+    let dir = root.join("libraries").join(folder);
+    write(&dir.join(file), b"archive")?;
+    let said = json!({"source_commit": COMMIT, "crate": glue, "mir": "mir", "files": {file: Digest::of(b"archive")}});
+    write(&dir.join("snek-ffi.json"), said.to_string())
+}
+
+fn untar(path: &Path) -> anyhow::Result<Entries> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(File::open(path)?));
+    let mut files = Entries::new();
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        assert_eq!(entry.header().mode()?, 0o644);
+        let mut bytes = vec![];
+        entry.read_to_end(&mut bytes)?;
+        files.insert(entry.path()?.to_string_lossy().into_owned(), bytes);
+    }
+    Ok(files)
+}
+
+fn unzip(path: &Path) -> anyhow::Result<Entries> {
+    let mut zip = zip::ZipArchive::new(File::open(path)?)?;
+    let mut files = Entries::new();
+    for index in 0..zip.len() {
+        let mut file = zip.by_index(index)?;
+        assert_eq!(file.unix_mode().unwrap() & 0o777, 0o644);
+        let mut bytes = vec![];
+        file.read_to_end(&mut bytes)?;
+        files.insert(file.name()?.into_owned(), bytes);
+    }
+    Ok(files)
+}
+
+#[test]
+fn archives_are_reproducible_and_refuse_timestamps() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let a = dir.path().join("one");
+    let b = dir.path().join("two");
+    let files: Entries = [("b".into(), vec![2]), ("a".into(), vec![1])].into();
+    for make in [archive::tar, archive::zip] {
+        make(&a, &files)?;
+        make(&b, &files)?;
+        assert_eq!(fs::read(&a)?, fs::read(&b)?);
+    }
+    let gzip = flate2::write::GzEncoder::new(File::create(&a)?, flate2::Compression::default());
+    let mut tar = tar::Builder::new(gzip);
+    let mut header = tar::Header::new_gnu();
+    header.set_mtime(1);
+    header.set_size(1);
+    tar.append_data(&mut header, "file", &b"x"[..])?;
+    tar.into_inner()?.finish()?;
+    assert!(
+        archive::verify_tar(&a)
+            .unwrap_err()
+            .to_string()
+            .contains("timestamp")
+    );
+
+    let mut zip = zip::ZipWriter::new(File::create(&b)?);
+    let options = zip::write::SimpleFileOptions::default()
+        .last_modified_time(zip::DateTime::from_date_and_time(1980, 1, 1, 0, 0, 2)?);
+    zip.start_file("file", options)?;
+    zip.write_all(b"x")?;
+    zip.finish()?;
+    assert!(
+        archive::verify_zip(&b)
+            .unwrap_err()
+            .to_string()
+            .contains("timestamp")
+    );
+    Ok(())
+}
+
+#[test]
+fn required_symbols_are_definitions() -> Tested {
+    let headers = [("demo.h".into(), b"/* demo_fake() */\n// demo_comment()\n#define demo_macro()\nstatic void demo_local();\nvoid demo_required(void);\n".to_vec())].into();
+    let required = native::symbols(&headers)?;
+    for (listing, present) in [
+        ("0000 T another\n", false),
+        ("0000 T _demo_required\n", true),
+    ] {
+        let result = native::check_exports(Path::new("libdemo_c.a"), &required, |command| {
+            assert!(command.get_args().any(|arg| arg == "--defined-only"));
+            Ok(listing.into())
+        });
+        if present {
+            result?;
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("missing exported symbol demo_required")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn refuses_stale_libraries_before_writing_even_the_first_wheel() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let facts = facts();
+    let pack = pack(root, &facts);
+    let file = "linux-x64/libdemo_py.so";
+    for folder in ["python/abi3", "python/abi3t"] {
+        library(root, folder, file, "demo_py")?;
+    }
+    let check = || native::Libraries::verify(&pack, &[Language::Python]).map(drop);
+    check()?;
+    let abi = root.join("libraries/python/abi3t");
+    let extra = abi.join("linux-x64/unattested.so");
+    fs::write(&extra, "unattested")?;
+    assert!(
+        check()
+            .unwrap_err()
+            .to_string()
+            .contains("differ from the build record")
+    );
+    fs::remove_file(extra)?;
+    let record = abi.join("snek-ffi.json");
+    let good: Value = serde_json::from_slice(&fs::read(&record)?)?;
+    for (key, error) in [
+        ("source_commit", "came from source commit"),
+        ("mir", "came from other MIR"),
+        ("crate", "came from other MIR"),
+    ] {
+        let mut bad = good.clone();
+        bad[key] = json!("other");
+        fs::write(&record, bad.to_string())?;
+        assert!(check().unwrap_err().to_string().contains(error));
+    }
+    fs::write(&record, good.to_string())?;
+    fs::write(abi.join(file), "an older one")?;
+    assert!(
+        pack.write(&[Language::Python])
+            .unwrap_err()
+            .to_string()
+            .contains("isn't the one that was built")
+    );
+    assert!(!root.read_dir()?.any(|it| {
+        it.unwrap()
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "whl")
+    }));
+    fs::remove_file(&record)?;
+    assert!(
+        check()
+            .unwrap_err()
+            .to_string()
+            .contains("has no snek-ffi.json")
+    );
+    Ok(())
+}
+
+#[test]
+fn wheel_and_sdist_agree() -> Tested {
+    super::python::check_version("1.0.0")?;
+    assert!(super::python::check_version("2.0.0-rc.1").is_err());
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let facts = facts();
+    let pack = pack(root, &facts);
+    write(
+        &pack.bindings("python/demo/__init__.py"),
+        "from ._native import value\n",
+    )?;
+    for folder in ["python/abi3", "python/abi3t"] {
+        library(root, folder, "mac-arm64/libdemo_py.dylib", "demo_py")?;
+    }
+    pack.write(&[Language::Python])?;
+    let source = untar(&root.join("demo-1.0.0.tar.gz"))?;
+    for (tag, abi) in [("cp311", "abi3"), ("cp315", "abi3t")] {
+        let wheel = unzip(&root.join(format!("demo-1.0.0-{tag}-{abi}-macosx_13_0_arm64.whl")))?;
+        assert!(wheel.contains_key(&format!("demo/_native.{abi}.so")));
+        assert!(!wheel.contains_key(&format!("demo/_native.{abi}.dylib")));
+        let metadata = &wheel["demo-1.0.0.dist-info/METADATA"];
+        assert_eq!(metadata, &source["demo-1.0.0/PKG-INFO"]);
+        for line in [
+            "Name: demo",
+            "Version: 1.0.0",
+            "License-Expression: MIT OR Apache-2.0",
+        ] {
+            assert!(std::str::from_utf8(metadata)?.lines().any(|it| it == line));
+        }
+        let record = std::str::from_utf8(&wheel["demo-1.0.0.dist-info/RECORD"])?;
+        assert!(
+            record.contains("demo/py.typed,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0\n")
+        );
+        assert!(record.ends_with("demo-1.0.0.dist-info/RECORD,,\n"));
+        let info: Value = serde_json::from_slice(&wheel["demo-1.0.0.dist-info/snek-ffi.json"])?;
+        assert_eq!(info["targets"], json!(["mac-arm64"]));
+        assert_eq!(info["files"]["demo/py.typed"], json!(Digest::of(b"")));
+    }
+    Ok(())
+}
+
+#[test]
+fn npm_packages_have_one_root_and_distinct_names() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let facts = facts();
+    let pack = pack(root, &facts);
+    let source = include_str!("../../../../snek-ffi/src/native/node.mjs").replace("NAME", "demo");
+    for kind in ["web", "node"] {
+        write(&pack.bindings(&format!("{kind}/index.mjs")), &source)?;
+        write(
+            &pack.bindings(&format!("{kind}/index.d.ts")),
+            "export {};\n",
+        )?;
+    }
+    library(root, "node", "linux-x64/demo.node", "demo_node")?;
+    let metadata = pack.write(&[Language::Node, Language::Web])?;
+    assert_eq!(
+        metadata["artifacts"],
+        json!(["demo-1.0.0.tgz", "demo-web-1.0.0.tgz"])
+    );
+    for name in ["demo", "demo-web"] {
+        let entries = untar(&root.join(format!("{name}-1.0.0.tgz")))?;
+        assert!(entries.keys().all(|it| it.starts_with("package/")));
+        let package: Value = serde_json::from_slice(&entries["package/package.json"])?;
+        assert_eq!(package["name"], name);
+        assert_eq!(package["license"], facts.license);
+        assert_eq!(
+            package["repository"],
+            json!({"type": "git", "url":"git+https://example.com/owner/demo.git"})
+        );
+        if name == "demo" {
+            assert!(entries.contains_key("package/libs/linux-x64/demo.node"));
+            assert!(
+                std::str::from_utf8(&entries["package/index.mjs"])?
+                    .contains("get(`./libs/${target}/demo.node`)")
+            );
+        }
+    }
+    write(&pack.bindings("node/index.mjs"), "export {};\n")?;
+    assert!(
+        pack.write(&[Language::Node])
+            .unwrap_err()
+            .to_string()
+            .contains("doesn't load its addon")
+    );
+    Ok(())
+}
+
+#[test]
+fn package_attests_only_its_own_glue() {
+    let facts = facts();
+    let pack = pack(Path::new("."), &facts);
+    for (language, wanted) in [
+        (Language::Go, vec!["demo", "demo_c"]),
+        (Language::Python, vec!["demo", "demo_py"]),
+        (Language::Web, vec!["demo"]),
+    ] {
+        let info = pack.metadata(Some(language));
+        assert_eq!(
+            info["mir"].as_object().unwrap().keys().collect::<Vec<_>>(),
+            wanted
+        );
+    }
+}
+
+#[test]
+fn cargo_metadata_uses_the_workspace_and_refuses_missing_fields() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let workspace = root.join("Cargo.toml");
+    let manifest = root.join("demo/Cargo.toml");
+    write(
+        &manifest,
+        "[package]\nname = 'demo'\nversion = '1.0.0'\nlicense.workspace = true\n",
+    )?;
+    let read = || Facts::read(&manifest, root);
+    write(
+        &workspace,
+        "[workspace.package]\nlicense = 'MIT'\nrepository = 'https://example.com/owner/demo'\n",
+    )?;
+    let got = read()?;
+    assert_eq!(got.license, "MIT");
+    assert_eq!(got.repository, facts().repository);
+    for (fields, error) in [
+        ("license = 'MIT'", "has a repository"),
+        (
+            "repository = 'https://example.com/owner/demo'",
+            "has a license",
+        ),
+        (
+            "license = 'MIT'\nrepository = 'https://example.com/owner'",
+            "https://HOST/OWNER/NAME",
+        ),
+    ] {
+        write(&workspace, format!("[workspace.package]\n{fields}\n"))?;
+        assert!(read().err().unwrap().to_string().contains(error));
+    }
+    assert!(check_commits(COMMIT, "12345678").is_ok());
+    assert!(check_commits("abc", "12345678").is_err());
+    assert!(check_commits(COMMIT, "A2345678").is_err());
+    Ok(())
+}
+
+#[test]
+fn maven_coordinates_and_central_metadata() -> Tested {
+    let release = toml::from_str("[ffi.demo]\nmaven_group = 'dev.moq'")?;
+    assert_eq!(kotlin::group(None, None, "demo")?, "ai.kixel");
+    assert_eq!(
+        kotlin::group(Some("com.example"), Some(&release), "demo")?,
+        "com.example"
+    );
+    assert!(kotlin::group(Some("../bad"), None, "demo").is_err());
+    let facts = facts();
+    let mut pack = pack(Path::new("."), &facts);
+    pack.maven_group = kotlin::group(None, Some(&release), "demo")?;
+    let pom = pack.pom("2.5.0", Some("1.8.0"))?;
+    let doc = roxmltree::Document::parse(&pom)?;
+    let root = doc.root_element();
+    assert_eq!(
+        root.tag_name().namespace(),
+        Some("http://maven.apache.org/POM/4.0.0")
+    );
+    let get = |path: &str| {
+        let mut nodes = vec![root];
+        for part in path.split('/') {
+            nodes = nodes
+                .iter()
+                .flat_map(|n| n.children())
+                .filter(|n| n.has_tag_name(part))
+                .collect();
+        }
+        nodes
+            .into_iter()
+            .filter_map(|n| n.text())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(get("groupId"), ["dev.moq"]);
+    assert_eq!(get("licenses/license/name"), ["MIT", "Apache-2.0"]);
+    assert_eq!(
+        get("licenses/license/url")[1],
+        "https://spdx.org/licenses/Apache-2.0.html"
+    );
+    assert_eq!(get("scm/url"), [facts.repository.as_str()]);
+    assert_eq!(
+        get("developers/developer/organizationUrl"),
+        ["https://example.com/owner"]
+    );
+    assert_eq!(get("dependencies/dependency/version"), ["2.5.0", "1.8.0"]);
+    for path in ["name", "description", "url", "scm/connection"] {
+        assert!(!get(path)[0].is_empty(), "{path}");
+    }
+    Ok(())
+}
+
+/// Stands in for `kotlinc`, which the ordinary shell doesn't have: it logs its arguments and gives one class.
+#[cfg(unix)]
+fn kotlin_tools(
+    folder: &Path,
+    bindings: &Path,
+    coroutines: Option<&Path>,
+) -> anyhow::Result<kotlin::Tools> {
+    let entry = |name: &str, text: &str| Entries::from([(name.into(), text.into())]);
+    fs::create_dir_all(folder.join("bin"))?;
+    fs::create_dir_all(folder.join("lib"))?;
+    archive::zip(
+        &folder.join("lib/kotlin-stdlib.jar"),
+        &entry("META-INF/MANIFEST.MF", "Implementation-Version: 2.5.0\n"),
+    )?;
+    archive::zip(&folder.join("class.jar"), &entry("Demo.class", "class"))?;
+    let compiler = folder.join("bin/kotlinc");
+    let script = "#!/bin/sh
+root=${0%/bin/kotlinc}
+echo \"$@\" >>\"$root/log\"
+while [ \"$1\" != -d ]; do shift; done
+cp \"$root/class.jar\" \"$2\"
+";
+    fs::write(&compiler, script)?;
+    crate::store::set_mode(&compiler, 0o755)?;
+    kotlin::Tools::installed(compiler, bindings, |it| {
+        (it == "COROUTINES").then_some(coroutines?.into())
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = &dir.path().join("packed");
+    let bindings = &root.join("bindings");
+    write(&bindings.join("compileOnly/FastNative.kt"), "")?;
+    write(&bindings.join("kotlin/Bindings.kt"), "")?;
+    let native = Entries::from([
+        ("linux-x64/libdemo_kt.so".into(), b"linux".to_vec()),
+        ("android-arm64/libdemo_kt.so".into(), b"android".to_vec()),
+    ]);
+    let facts = facts();
+    let mut pack = pack(root, &facts);
+    let installed = dir.path().join("kotlin");
+    let log = installed.join("log");
+    let pom = |files: &Entries| {
+        String::from_utf8_lossy(&files["META-INF/maven/ai.kixel/demo/pom.xml"]).into_owned()
+    };
+
+    // Neither the environment nor the installation has the coroutines.
+    pack.kotlin = Some(kotlin_tools(&installed, bindings, None)?);
+    let artifacts = pack.kotlin(&native)?;
+    assert_eq!(
+        artifacts,
+        ["demo-1.0.0-android.aar", "demo-1.0.0-maven.jar"]
+    );
+    let aar = unzip(&root.join(&artifacts[0]))?;
+    assert!(aar.contains_key("classes.jar") && aar.contains_key("jni/arm64-v8a/libdemo_kt.so"));
+    let manifest = String::from_utf8_lossy(&aar["AndroidManifest.xml"]);
+    assert!(manifest.contains("package=\"org.kixel.rattle.demo\""));
+    assert!(!pom(&unzip(&root.join(&artifacts[1]))?).contains("coroutines"));
+    assert!(!fs::read_to_string(&log)?.contains("coroutines"));
+    let mut left: Vec<_> = root
+        .read_dir()?
+        .map(|it| it.map(|it| it.file_name()))
+        .collect::<Result<_, _>>()?;
+    left.sort();
+    assert_eq!(left, ["bindings", &*artifacts[0], &*artifacts[1]]);
+
+    // Readers have it, and so do async functions. Either is enough.
+    let suspends = |readers: bool| {
+        let path = bindings.join("kotlin/Readers.kt");
+        let own = if readers {
+            write(&path, "")?;
+            "package demo\n"
+        } else {
+            fs::remove_file(&path)?;
+            "package demo\n\nimport kotlinx.coroutines.CoroutineScope\n"
+        };
+        write(&bindings.join("kotlin/Bindings.kt"), own)
+    };
+    for readers in [true, false] {
+        suspends(readers)?;
+        let error = kotlin_tools(&installed, bindings, None).err().unwrap();
+        assert!(error.to_string().contains("set COROUTINES"), "{error}");
+    }
+    let jar = dir.path().join("coroutines.jar");
+    let version = "META-INF/kotlinx_coroutines_core.version";
+    archive::zip(&jar, &Entries::from([(version.into(), b"1.8.0".to_vec())]))?;
+    pack.kotlin = Some(kotlin_tools(&installed, bindings, Some(&jar))?);
+    let artifacts = pack.kotlin(&native)?;
+    assert!(pom(&unzip(&root.join(&artifacts[1]))?).contains("<version>1.8.0</version>"));
+    assert!(fs::read_to_string(&log)?.contains("coroutines.jar"));
+    Ok(())
+}
+
+#[test]
+fn xcframework_describes_the_slices_it_contains() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let facts = facts();
+    let pack = pack(dir.path(), &facts);
+    for path in ["demo.h", "demo.hpp", "snek/std.h"] {
+        write(&pack.bindings("include").join(path), path)?;
+    }
+    let targets = ["ios-arm64", "ios-simulator-arm64", "mac-arm64", "mac-x64"];
+    let native = targets
+        .map(|target| (format!("{target}/libdemo_c.a"), target.as_bytes().to_vec()))
+        .into();
+    let (entries, built) = pack.xcframework(&native)?;
+    assert_eq!(built, targets);
+    let xml = std::str::from_utf8(&entries["demo.xcframework/Info.plist"])?;
+    let doc = roxmltree::Document::parse_with_options(
+        xml,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )?;
+    let slices = doc.descendants().find(|n| n.has_tag_name("array")).unwrap();
+    let slices: Vec<_> = slices
+        .children()
+        .filter(|n| n.has_tag_name("dict"))
+        .collect();
+    assert_eq!(slices.len(), 3);
+    for slice in slices {
+        let get = |field: &str| {
+            slice
+                .children()
+                .find(|n| n.has_tag_name("key") && n.text() == Some(field))
+                .unwrap()
+                .next_sibling_element()
+                .unwrap()
+                .text()
+                .unwrap()
+        };
+        let folder = format!("demo.xcframework/{}", get("LibraryIdentifier"));
+        assert!(entries.contains_key(&format!("{folder}/{}", get("LibraryPath"))));
+        let headers = format!("{folder}/{}/C_demo", get("HeadersPath"));
+        assert!(
+            std::str::from_utf8(&entries[&format!("{headers}/module.modulemap")])?
+                .contains("header \"demo.h\"")
+        );
+        assert!(entries.contains_key(&format!("{headers}/demo.h")));
+        assert!(entries.contains_key(&format!("{headers}/snek/std.h")));
+        assert!(!entries.contains_key(&format!("{headers}/demo.hpp")));
+    }
+    let both = &entries["demo.xcframework/macos-arm64_x86_64/libdemo.a"];
+    let field = |at| u32::from_be_bytes(both[at..at + 4].try_into().unwrap()) as usize;
+    for (i, target) in ["mac-arm64", "mac-x64"].iter().enumerate() {
+        let at = field(16 + 20 * i);
+        let size = field(20 + 20 * i);
+        assert_eq!(&both[at..at + size], target.as_bytes());
+    }
+    Ok(())
+}

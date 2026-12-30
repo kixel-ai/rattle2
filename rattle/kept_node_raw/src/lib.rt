@@ -28,6 +28,7 @@ pub enum Value {
     slice_u8(Lent<Borrow<u8>>),
     kept_cases_Page(Handle<kept::Page>),
     kept_cases_Reader(Kept<u8, kept_cases_Reader_rest>),
+    str(Lent<Text>),
     Vec_u8(Handle<std::vec::Vec<u8>>),
     kept_cases_Label(Kept<u8, kept_cases_Label_rest>),
 }

@@ -41,11 +41,23 @@ pub struct Line {
     pub target: Option<Target>,
     #[serde(flatten)]
     pub standing: Standing,
+    /// What the Rust of this MIR is worth, where that is less than the MIR is. No Rust is proven, and tests check all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rust: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rejection: Option<String>,
 }
 
 impl Line {
+    /// Says so of a program that is proven, if Rust stands in for crates that its proof used.
+    pub fn with_rust(mut self, has_stand_ins: bool) -> Self {
+        let is_program = matches!(&self.standing, Standing::Proven(it) if it.mir().is_some());
+        if has_stand_ins && is_program {
+            self.rust = Some(rattle_lower::stand_ins::CONDITIONAL);
+        }
+        self
+    }
+
     /// Splits what the ledger says of a claim, whose steps may not be able to show it at all.
     pub fn new(
         folder: String,
@@ -60,6 +72,7 @@ impl Line {
             folder,
             target,
             standing,
+            rust: None,
             rejection,
         }
     }
@@ -67,7 +80,13 @@ impl Line {
     fn describe(&self, folders: &BTreeMap<String, String>) -> String {
         match &self.rejection {
             Some(why) => format!("REJECTED, as its plan is wrong: {why}"),
-            None => describe(&self.standing, self.target, folders),
+            None => {
+                let mut text = describe(&self.standing, self.target, folders);
+                if let Some(rust) = self.rust {
+                    let _ = write!(text, "; its Rust, which is only tested: {rust}");
+                }
+                text
+            }
         }
     }
 }
@@ -103,6 +122,9 @@ pub struct Note {
 /// What came of `check` or `prove`.
 #[derive(Debug, Serialize)]
 pub struct Outcome {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner_warning: Option<&'static str>,
+    pub foreign_image_unchecked: bool,
     pub ok: bool,
     #[serde(skip)]
     pub dependencies: crate::checked::Dependencies,
@@ -126,8 +148,30 @@ pub struct Outcome {
 
 impl Outcome {
     /// Adds what came of a second run after this one.
+    /// That of a run of nothing.
+    pub fn new() -> Self {
+        Outcome {
+            foreign_image_unchecked: false,
+            runner_warning: None,
+            ok: true,
+            dependencies: crate::checked::Dependencies::default(),
+            is_narrow: false,
+            ran: Vec::new(),
+            reused: 0,
+            crates: Vec::new(),
+            failures: Vec::new(),
+            notes: Vec::new(),
+            wrote: Vec::new(),
+            deleted: Vec::new(),
+            differs: Vec::new(),
+            outdated: BTreeSet::new(),
+        }
+    }
+
     pub fn extend(&mut self, then: Outcome) {
         self.ok &= then.ok;
+        self.is_narrow |= then.is_narrow;
+        self.foreign_image_unchecked |= then.foreign_image_unchecked;
         self.dependencies.steps.extend(then.dependencies.steps);
         self.dependencies.objects.extend(then.dependencies.objects);
         self.ran.extend(then.ran);
@@ -422,6 +466,14 @@ impl Outcome {
     /// The short answer.
     pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
         let mut text = String::new();
+        if let Some(warning) = self.runner_warning {
+            let _ = writeln!(text, "{warning}");
+        }
+        if self.foreign_image_unchecked {
+            text.push_str(
+                "WARNING: [foreign] images and their axiom lists were not checked on this host.\n",
+            );
+        }
         // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();
         let mut room = if self.is_narrow { NARROW } else { BROAD };
@@ -550,7 +602,7 @@ pub fn explain(
                 "its inputs are the same, but no run with them had passed, or the cache no longer has it"
                     .to_owned()
             },
-            Why::Asked => "its inputs are the same, but `--no-cache` asked for it".to_owned(),
+            Why::Asked => "its inputs are the same, but this run explicitly asked for it".to_owned(),
             _ => "a trial always runs".to_owned(),
         };
         let word = if step.has_failed { "failed" } else { "ran" };

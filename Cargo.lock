@@ -38,6 +38,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
 name = "bit-vec"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -65,7 +71,6 @@ dependencies = [
 name = "boundary"
 version = "0.0.0"
 dependencies = [
- "boundary",
  "mir2rs",
  "record",
  "stand-ins",
@@ -157,11 +162,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
-name = "comb"
-version = "0.0.0"
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
 dependencies = [
- "mir2rs",
- "record",
+ "rustversion",
 ]
 
 [[package]]
@@ -310,6 +316,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
+name = "fir"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
 name = "flate"
 version = "0.0.0"
 dependencies = [
@@ -371,7 +385,6 @@ dependencies = [
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [
- "h264_transform",
  "mir2rs",
  "record",
  "swole",
@@ -505,7 +518,6 @@ dependencies = [
 name = "kodecs_h264"
 version = "0.0.0"
 dependencies = [
- "kodecs_h264",
  "mir2rs",
  "record",
 ]
@@ -669,7 +681,6 @@ dependencies = [
 name = "loudness"
 version = "0.0.0"
 dependencies = [
- "loudness",
  "mir2rs",
  "record",
  "swole",
@@ -708,26 +719,52 @@ dependencies = [
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
+ "jni-sys",
+ "mir2llvm-ir",
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
  "rattle-lower",
  "serde",
  "serde_json",
- "sha2",
+ "snek-manifest",
  "snek-ts",
  "tempfile",
  "toml",
 ]
 
 [[package]]
+name = "mir2llvm-fuzz"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "mir2llvm-tv",
+ "mir2rs",
+ "rattle-ir",
+]
+
+[[package]]
+name = "mir2llvm-ir"
+version = "0.0.0"
+
+[[package]]
 name = "mir2llvm-tv"
 version = "0.0.0"
 dependencies = [
  "mir2llvm",
+ "mir2llvm-ir",
  "rattle-ir",
  "rattle-lower",
+ "snek-manifest",
  "toml",
+]
+
+[[package]]
+name = "mir2llvm_wasm_rt"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -746,6 +783,7 @@ dependencies = [
  "rattle-ir",
  "rattle-lower",
  "serde",
+ "snek-manifest",
  "tempfile",
  "toml",
 ]
@@ -824,7 +862,6 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
- "moq_mux_core",
  "record",
 ]
 
@@ -953,20 +990,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "opus_range"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
- "record",
-]
-
-[[package]]
 name = "parity"
 version = "0.0.0"
 dependencies = [
  "kio",
  "rand",
  "rand_pcg",
+ "rattle-ir",
  "snek",
  "snek_ledger",
  "snek_plan",
@@ -1022,25 +1052,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "pyo3-build-config"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70130e2b6dd1ee589a8788026a429561ca5c40fa7a2fa7914c2282eddae24700"
-dependencies = [
- "target-lexicon",
-]
-
-[[package]]
-name = "pyo3-ffi"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4"
-dependencies = [
- "libc",
- "pyo3-build-config",
 ]
 
 [[package]]
@@ -1152,6 +1163,7 @@ dependencies = [
  "rattle-ir",
  "serde",
  "sha2",
+ "snek-manifest",
  "tempfile",
  "toml",
 ]
@@ -1268,6 +1280,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1326,12 +1344,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust2-std"
-version = "0.1.5"
+name = "roxmltree"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9de68b74b063eca8338ef99226ae2ac57e8649a4280e427a78f254f22df9df71"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
- "bytes",
+ "memchr",
 ]
 
 [[package]]
@@ -1563,12 +1581,18 @@ name = "snek"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64",
  "clap",
+ "flate2",
  "libc",
  "mir2llvm",
+ "mir2llvm-tv",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "rattle-lower",
+ "regex-lite",
+ "roxmltree",
  "semver",
  "serde",
  "serde_json",
@@ -1576,10 +1600,13 @@ dependencies = [
  "sha2",
  "signal-hook",
  "snek-ffi",
+ "snek-manifest",
  "snek-release",
+ "snek-semver",
  "tar",
  "tempfile",
  "toml",
+ "zip",
  "zstd",
 ]
 
@@ -1594,8 +1621,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "snek-manifest",
  "snek-ts",
  "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "snek-manifest"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "sha2",
  "toml",
 ]
 
@@ -1603,15 +1640,12 @@ dependencies = [
 name = "snek-moq"
 version = "0.0.0"
 dependencies = [
- "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
- "pyo3-ffi",
  "rand",
  "rand_pcg",
  "record",
- "rust2-std",
  "serde_json",
  "slab",
  "swole",
@@ -1629,6 +1663,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "snek-manifest",
  "snek-semver",
  "tar",
  "tempfile",
@@ -1642,6 +1677,8 @@ name = "snek-semver"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1758,12 +1795,6 @@ dependencies = [
  "filetime",
  "libc",
 ]
-
-[[package]]
-name = "target-lexicon"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"
@@ -1907,6 +1938,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1932,6 +1969,14 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "varint"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "views"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -2106,7 +2151,6 @@ dependencies = [
  "mir2rs",
  "record",
  "swole",
- "wire_simd",
 ]
 
 [[package]]
@@ -2132,6 +2176,39 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "zip"
+version = "9.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.4",
+ "indexmap",
+ "libc",
+ "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
 
 [[package]]
 name = "zlib-rs"

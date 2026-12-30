@@ -11,21 +11,21 @@ const CASES: &str = include_str!("../../../rattle/wire_simd/mir/cases.txt");
 
 #[test]
 fn varints_cases() {
-    record::each_set(wire_simd::allow_avx2, || {
+    record::each_set!(wire_simd, || {
         record::replay(CASES, "varints_cases", cases::varints_cases);
     });
 }
 
 #[test]
 fn mask_cases() {
-    record::each_set(wire_simd::allow_avx2, || {
+    record::each_set!(wire_simd, || {
         record::replay(CASES, "mask_cases", cases::mask_cases);
     });
 }
 
 #[test]
 fn blend_cases() {
-    record::each_set(wire_simd::allow_avx2, || {
+    record::each_set!(wire_simd, || {
         record::replay(CASES, "blend_cases", cases::blend_cases);
     });
 }

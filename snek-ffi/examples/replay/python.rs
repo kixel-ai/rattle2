@@ -268,7 +268,7 @@ impl Language for Python<'_> {
         format!("len({got})")
     }
 
-    fn number(&self, got: &str, at: usize) -> String {
+    fn number(&self, _: usize, got: &str, at: usize) -> String {
         format!("number({got}, {at})")
     }
 

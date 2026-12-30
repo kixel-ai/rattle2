@@ -2,6 +2,7 @@
 
 use crate::repo::output;
 use anyhow::{Context, Result, bail, ensure};
+use snek::manifest::RootExt as _;
 use snek::manifest::{Manifest, Ported, Sources, Upstream, name_of};
 use std::collections::BTreeMap;
 use std::fs;

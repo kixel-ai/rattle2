@@ -1,7 +1,9 @@
 //! What a change of a library breaks for its callers in C, and what it doesn't.
 
 use super::*;
-use crate::ir::{Access, Form, Function, Int, Mutability, Object, Param, Receiver, Type};
+use crate::ir::{
+    Access, AsyncFunction, Closure, Form, Function, Int, Mutability, Object, Param, Receiver, Type,
+};
 
 fn function(path: &[&str], params: &[Type], ok: Type) -> Function {
     Function {
@@ -128,7 +130,7 @@ fn other_rules() {
     let breaks = old.breaks(&Lock::new(&api(), "c")).unwrap();
     assert_eq!(
         breaks,
-        ["the C ABI of everything: its rules were 0 and are 3"]
+        ["the C ABI of everything: its rules were 0 and are 4"]
     );
 }
 
@@ -157,7 +159,50 @@ fn a_changed_discriminant_before_another_enum() {
     assert!(changes[0].starts_with("`c_First` was"), "{changes:?}");
 }
 
+/// `sum`, which a task can run too.
+fn with_task(api: &mut Api) {
+    let u32 = Type::Option(Box::new(Type::Int(Int::U32)));
+    api.async_functions = vec![AsyncFunction {
+        function: api.functions[0].clone(),
+        callback: Closure {
+            is_mut: false,
+            params: vec![Type::Bool, Type::Bool, u32],
+            ok: Type::Unit,
+            err: None,
+        },
+    }];
+}
+
+#[test]
+fn a_task_of_a_call() {
+    assert_eq!(breaks(with_task), "");
+    let mut old = api();
+    with_task(&mut old);
+    let text = Lock::new(&old, "c").text().unwrap();
+    let old = Lock::read(&text).unwrap();
+    let gone = old.breaks(&Lock::new(&api(), "c")).unwrap().join("\n");
+    for name in [
+        "c_sum_async",
+        "c_sum_async_callback",
+        "c_task_cancel",
+        "c_shutdown",
+    ] {
+        assert!(gone.contains(&format!("`{name}` is gone")), "{gone}");
+    }
+}
+
 #[test]
 fn not_a_lock() {
     assert!(Lock::read("{}").is_err_and(|it| it.starts_with("api.json: ")));
+}
+
+#[test]
+fn additions_are_reported_separately_from_breaks() {
+    let mut now = api();
+    now.functions.push(function(&["c", "new"], &[], Type::Unit));
+    let changes = Lock::new(&api(), "c")
+        .changes(&Lock::new(&now, "c"))
+        .unwrap();
+    assert!(changes.breaks.is_empty());
+    assert!(changes.additions.iter().any(|it| it.contains("c_new")));
 }

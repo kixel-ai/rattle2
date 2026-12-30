@@ -133,7 +133,7 @@ fn chain(world: &World) -> (String, String) {
         "base",
         &[
             // One that says where its crates are, and more that this `snek` doesn't know.
-            ("snek.toml", "crates_dir = \"crates\"\nnew = 1"),
+            ("snek.toml", "crates-dir = \"crates\"\nnew = 1"),
             ("crates/base/snek.toml", "deps = [\"low\"]\n[new]"),
             ("crates/base/src/lib.rt", "// base"),
             ("crates/low/snek.toml", ""),
@@ -388,7 +388,11 @@ fn a_crate_elsewhere_can_use_what_snek_brings() {
     let world = World::new();
     let files = [
         ("snek.toml", ""),
-        ("rattle/rbsp/snek.toml", "deps = [\"record\"]"),
+        // A host that gets nothing of that repository can't know that it is `model-only`.
+        (
+            "rattle/rbsp/snek.toml",
+            "deps = [\"record\"]\nmodel-only = true",
+        ),
         ("rattle/rbsp/src/lib.rt", "// rbsp"),
     ];
     let codecs = world.commit("codecs", &files);
@@ -496,4 +500,31 @@ fn what_a_killed_fetch_left_is_replaced() {
 #[test]
 fn a_blob_has_the_name_that_git_gives_it() {
     assert_eq!(blob_of(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+}
+
+/// Nobody can rename the key in a commit from before it had this name.
+#[test]
+fn a_commit_can_have_the_old_name_of_the_crates_folder() {
+    let world = World::new();
+    let at = |root: &str| {
+        let codecs = world.commit(
+            "codecs",
+            &[
+                ("snek.toml", root),
+                ("crates/rbsp/snek.toml", "deps = [\"bits\"]"),
+                ("crates/rbsp/src/lib.rt", "// rbsp"),
+                ("crates/bits/snek.toml", ""),
+                ("crates/bits/src/lib.rt", "// bits"),
+            ],
+        );
+        let pin = external("rbsp", CODECS, &codecs);
+        world.ours(&pin.replace("rattle/rbsp", "crates/rbsp"))
+    };
+    let (manifest, _) = world.resolve(&at("crates_dir = \"crates\"")).unwrap();
+    assert!(manifest.declared("external/bits").is_some());
+    let error = world.refused(&at("crates_dir = \"crates\"\ncrates-dir = \"crates\""));
+    assert!(
+        error.contains("both `crates-dir` and `crates_dir`"),
+        "{error}"
+    );
 }

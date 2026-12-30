@@ -12,6 +12,8 @@ const LAYOUT: &str = "proofs crates tests tmp home kept stdlib rattle";
 pub struct Host {
     pub stdlib: String,
     pub stdlib_hash: String,
+    /// The hash of all of its files, as `library` computes it.
+    pub manifest: Digest,
     pub checkout: String,
     pub commit: String,
     pub worker: String,
@@ -29,6 +31,7 @@ impl Host {
             worker: from.text()?,
             image_tools: from.text()?,
             source: from.text()?,
+            manifest: from.digest()?,
         };
         if !it.stdlib.ends_with(&format!("/stdlib-{}", it.stdlib_hash)) {
             return Err(format!("{} isn't the library with the hash {}", it.stdlib, it.stdlib_hash));

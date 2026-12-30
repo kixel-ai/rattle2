@@ -21,6 +21,7 @@ use crate::json::{list, object, optional, string, strings};
 use crate::private::Private;
 use crate::names::Names;
 use crate::tree::{arguments_of, id_of, other, path_of, tree};
+use crate::variance;
 use codegen::Unit;
 use std::fs;
 use syntax::{
@@ -31,16 +32,16 @@ use types::Head;
 
 /// The parts of a package that a crate's MIR doesn't have.
 pub struct Interface {
+    pub program: String,
     pub json: String,
     pub targets: String,
-    /// The functions that drop the types in it.
-    pub destructors: Vec<String>,
 }
 
 /// `libraries` has the name, the root and the interface of each other crate, those that a crate uses before it. `functions` has
 /// the paths of what the crate exports, of which it can have some from these.
 pub fn read(
     units: &[Unit],
+    hints: &[mir_library::Bodies],
     name: &str,
     root: &str,
     expansion: &str,
@@ -62,7 +63,9 @@ pub fn read(
         functions: Vec::new(),
         imports: Vec::new(),
         types: Vec::new(),
-        destructors: Vec::new(),
+        roots: Vec::new(),
+        wide: Vec::new(),
+        declared: Vec::new(),
         wanted: Vec::new(),
         only: None,
         exports: None,
@@ -91,14 +94,31 @@ pub fn read(
         reader.library_targets(name, root)?;
         reader.file(name, root, folder_of(root), true)?;
     }
+    let mut roots = reader.roots;
+    let impls = conversions(&reader.crates, &mut roots)?;
+    roots.extend(functions.to_vec());
+    let mut reached = Vec::new();
+    let program = crate::print::package(units, hints, &roots, &mut reader.wide, &mut reached)?;
+    let mut declared = Vec::new();
+    for (path, json) in reader.declared {
+        if reached.contains(&path) {
+            declared.push((path, json));
+        }
+    }
+    let trait_name = |path: &str| string(&reader.crates.names.get(id_of(path)));
     let json = object(&[
+        field("declared", object(&declared)?),
+        field("drop_trait", trait_name("core::ops::Drop")),
+        field("fn_trait", trait_name("core::ops::Fn")),
+        field("fn_mut_trait", trait_name("core::ops::FnMut")),
         field("functions", object(&reader.functions)?),
-        field("impls", conversions(&reader.crates)?),
+        field("impls", impls),
         field("imports", object(&reader.imports)?),
         field("name", string(name)),
+        field("needs_64bit", strings(&reader.wide)),
         field("types", object(&reader.types)?),
     ])?;
-    Ok(Interface { json, targets: object(&reader.targets)?, destructors: reader.destructors })
+    Ok(Interface { program, json, targets: object(&reader.targets)? })
 }
 
 fn field(key: &str, value: String) -> (String, String) {
@@ -113,19 +133,34 @@ fn folder_of(root: &str) -> &str {
 }
 
 /// How safe Rust makes a type with an invariant, and reads it. Rattle refuses clauses on their methods.
-fn conversions(crates: &Crates) -> Result<String, String> {
+fn conversions(crates: &Crates, roots: &mut Vec<String>) -> Result<String, String> {
     let mut texts = Vec::new();
     for (module, item, it, bound) in crates.own.impls_of(&[id_of("core::convert::From"), id_of("core::convert::fallible::TryFrom")]) {
         let Head::Bound { trait_id, .. } = item.table().head_at(bound) else { continue };
+        let [method] = it.members() else { return Err(format!("expected one conversion method in {}", item.path().as_str())) };
+        let path = crates.names.get(*method);
+        let table = item.table();
+        let error = if trait_id == id_of("core::convert::fallible::TryFrom") {
+            // Part zero is Self, part one is TryFrom::Error.
+            let binding = table.children_at(bound).iter().find(|id| matches!(table.head_at(**id), Head::Binding(1)));
+            let binding = binding.ok_or_else(|| format!("{path} has no TryFrom::Error"))?;
+            let [value] = table.children_at(*binding) else { return Err(format!("{path} has a generic TryFrom::Error")) };
+            Some(tree(crates, item, *value))
+        } else {
+            None
+        };
         let generics = item.generics();
         let is_bounded = !generics.parameters().is_empty() || !generics.outlives().is_empty();
         texts.push(object(&[
             field("arguments", arguments_of(crates, item, bound)),
+            field("method_path", string(&path)),
+            field("error", optional(error)),
             field("is_bounded", format!("{is_bounded}")),
             field("module", string(module)),
             field("trait", string(last(&path_of(crates, trait_id)))),
             field("type", tree(crates, item, it.self_ty())),
         ])?);
+        roots.push(path);
     }
     Ok(list(&texts))
 }
@@ -134,17 +169,28 @@ fn conversions(crates: &Crates) -> Result<String, String> {
 /// translation would lose the bound.
 struct Generics {
     lifetimes: Vec<String>,
+    /// The number of each of those among all lifetimes.
+    places: Vec<usize>,
     others: Vec<String>,
 }
 
 fn generics_of(generics: List<'_, Generic<'_>>) -> Generics {
-    let mut found = Generics { lifetimes: Vec::new(), others: Vec::new() };
+    let mut found = Generics { lifetimes: Vec::new(), places: Vec::new(), others: Vec::new() };
     let mut index = 0;
+    let mut place = 0;
     while let Some(it) = generics.get(index) {
         index += 1;
         let name = String::from(it.name().as_str());
         match it.kind() {
-            GenericKind::Lifetime { bounds } if bounds.is_empty() => found.lifetimes.push(name),
+            GenericKind::Lifetime { bounds } => {
+                if bounds.is_empty() {
+                    found.lifetimes.push(name);
+                    found.places.push(place);
+                } else {
+                    found.others.push(name);
+                }
+                place += 1;
+            }
             _ => found.others.push(name),
         }
     }
@@ -167,6 +213,7 @@ struct Source {
 /// The fields of a struct or of a variant.
 struct Members {
     fields: Vec<String>,
+    order: Vec<String>,
     ghosts: Vec<String>,
     /// The public ones that the invariant names.
     exposed: Vec<String>,
@@ -181,7 +228,10 @@ struct Reader<'u> {
     functions: Vec<(String, String)>,
     imports: Vec<(String, String)>,
     types: Vec<(String, String)>,
-    destructors: Vec<String>,
+    roots: Vec<String>,
+    wide: Vec<String>,
+    /// What each function of another crate promises, by its path. A Rust function can stand in for any that is called.
+    declared: Vec<(String, String)>,
     /// The paths of the other crates' types that what was read leads to.
     wanted: Vec<String>,
     /// The library whose wanted types it reads, instead of the crate's own items.
@@ -249,6 +299,9 @@ impl Reader<'_> {
         if !file.errors().is_empty() {
             return Err(format!("{path} has syntax errors"));
         }
+        if self.only.is_none() || self.exports.is_some() {
+            crate::layout::inspect(&mut self.wide, module, &text, file.root())?;
+        }
         self.items(module, file.items(), folder, is_public, (&text, 0))
     }
 
@@ -282,15 +335,18 @@ impl Reader<'_> {
                 }
                 // With an argument, it is only for derives. Rattle takes a crate's marks from its root alone, whose path has one part, and refuses them in any other file.
                 ItemKind::InnerAttribute(it) if reads_imports && !module.contains("::") && it.name().as_str() == "total" && it.arguments().is_empty() => self.is_total = true,
+                ItemKind::Function(it) if is_pub(item) && self.declares() && !(is_public && self.takes(&format!("{module}::{}", it.name().as_str()))) => {
+                    self.declare(format!("{module}::{}", it.name().as_str()), item, it, text)?
+                }
                 ItemKind::Function(it) if is_public && self.takes(&format!("{module}::{}", it.name().as_str())) => {
                     let docs = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
-                    self.function(module, item, it, docs)?
+                    self.function(module, item, it, docs, text)?
                 }
                 ItemKind::Struct(it) if is_type(it.name().as_str()) => {
                     let name = it.name().as_str();
                     let docs = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
                     let members = match it.fields() {
-                        Fields::Unit => Members { fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: 0 },
+                        Fields::Unit => Members { order: Vec::new(), fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: 0 },
                         Fields::Named(fields) | Fields::Tuple(fields) => {
                             self.fields(fields, &format!("{module}::{name}"), 0, text, docs::end(it.name().span()))?
                         }
@@ -314,7 +370,7 @@ impl Reader<'_> {
                         };
                         let members = match fields {
                             Some(fields) => self.fields(fields, &path, index, text, before)?,
-                            None => Members { fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: before },
+                            None => Members { order: Vec::new(), fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: before },
                         };
                         before = members.end;
                         variants.push(object(&[
@@ -326,10 +382,10 @@ impl Reader<'_> {
                         ])?);
                         index += 1;
                     }
-                    let none = Members { fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: 0 };
+                    let none = Members { order: Vec::new(), fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: 0 };
                     self.type_item(&path, item, it.generics(), !it.predicates().is_empty(), (docs, text), none, Some(list(&variants)))?;
                 }
-                ItemKind::Impl(it) if is_public_module && it.trait_path().is_none() => self.methods(module, it, text)?,
+                ItemKind::Impl(it) if (is_public_module || self.declares()) && it.trait_path().is_none() => self.methods(module, it, is_public_module, text)?,
                 ItemKind::Extern { abi, items } if reads_imports && is_rattle(abi) => self.imports(module, item, items, text)?,
                 ItemKind::Module { name, items } => {
                     let start = docs::end(name.span());
@@ -351,10 +407,13 @@ impl Reader<'_> {
     }
 
     /// Without it, an export of the function fails, as none has its path.
-    fn function(&mut self, module: &str, item: Item<'_>, it: Function<'_>, docs: Vec<String>) -> Result<(), String> {
+    fn function(&mut self, module: &str, item: Item<'_>, it: Function<'_>, docs: Vec<String>, text: &str) -> Result<(), String> {
         let path = format!("{module}::{}", it.name().as_str());
+        if self.declares() {
+            self.declare(path.clone(), item, it, text)?;
+        }
         let (json, paths) = match self.checked().find(&path) {
-            Some(found) => (self.signature(item, it, found, None, Source { docs, lines: Vec::new() })?, self.crates.named_by(found)),
+            Some(found) => (self.signature(item, it, found, None, Source { docs, lines: self.declaration(text, item, it) })?, self.crates.named_by(found)),
             None => return Ok(()),
         };
         self.want(paths);
@@ -374,9 +433,9 @@ impl Reader<'_> {
             let mut index = 0;
             while let Some(attribute) = block.attributes().get(index) {
                 index += 1;
-                add_source(&mut lines, text, attribute.span(), None);
+                add_source(&mut lines, text, docs::start(attribute.span()), docs::end(attribute.span()));
             }
-            add_source(&mut lines, text, item.span(), item.attributes().get(0).map(|it| it.span()));
+            add_lines(&mut lines, text, item, docs::end(item.span()));
             // The compiler has the declaration by the name that a definition gets.
             let (json, paths) = match self.checked().find(&format!("{module}::extern-{}", it.name().as_str())) {
                 Some(found) => (self.signature(item, it, found, None, Source { docs: Vec::new(), lines })?, self.crates.named_by(found)),
@@ -385,6 +444,22 @@ impl Reader<'_> {
             self.want(paths);
             self.imports.push((path, json));
         }
+        Ok(())
+    }
+
+    fn declaration(&self, text: &str, item: Item<'_>, it: Function<'_>) -> Vec<String> {
+        if self.ends(item, it) || !it.clauses().is_empty() || !it.predicates().is_empty() { head(text, item, it) } else { Vec::new() }
+    }
+
+    /// Whether it reads the crates that this one uses for what their functions promise.
+    fn declares(&self) -> bool {
+        self.only.is_some() && self.exports.is_some()
+    }
+
+    /// Unlike an export, this can be in a private module, as another may show it with a `pub use`.
+    fn declare(&mut self, path: String, item: Item<'_>, it: Function<'_>, text: &str) -> Result<(), String> {
+        let json = object(&[field("is_total", format!("{}", self.ends(item, it))), field("source", strings(&head(text, item, it)))])?;
+        self.declared.push((path, json));
         Ok(())
     }
 
@@ -468,7 +543,7 @@ impl Reader<'_> {
         let mut index = 0;
         while let Some(attribute) = item.attributes().get(index) {
             index += 1;
-            if attribute.name().as_str() == "derive" {
+            if matches!(attribute.name().as_str(), "derive" | "derive_where") {
                 derives.extend(expressions(attribute.arguments())?);
             }
             if attribute.name().as_str() == "repr" {
@@ -495,8 +570,15 @@ impl Reader<'_> {
                     implements.push(String::from(name));
                 }
             }
-            let drop = checked.drop_of(ty);
+            let (drop, derived) = match checked.drop_of(ty) {
+                Some((path, derived)) => (Some(path), derived),
+                None => (None, false),
+            };
+            let variances = variance::of_lifetimes(&self.crates, self.private.units, ty, &generics.places);
+            let order = if reprs.iter().any(|it| it == "C") { strings(&members.order) } else { String::from("[]") };
             let json = object(&[
+                field("c_order", order),
+                field("is_derived_drop", format!("{derived}")),
                 field("derives", strings(&derives)),
                 field("docs", strings(&docs)),
                 field("drop", optional(drop.as_ref().map(|it| string(it)))),
@@ -510,11 +592,12 @@ impl Reader<'_> {
                 field("is_sync", format!("{}", checked.has_marker(ty, "Sync"))),
                 field("lifetimes", strings(&generics.lifetimes)),
                 field("reprs", strings(&reprs)),
+                field("variances", strings(&variances)),
                 field("variants", optional(variants)),
             ])?;
             (json, drop)
         };
-        self.destructors.extend(drop);
+        self.roots.extend(drop);
         self.types.push((String::from(path), json));
         if self.only.is_none() {
             self.want_fields(path);
@@ -524,7 +607,7 @@ impl Reader<'_> {
 
     /// Those of a type's variant, in the order of MIR. The first in the source is the first after `start`.
     fn fields(&self, fields: List<'_, syntax::Field<'_>>, path: &str, variant: usize, text: &str, start: usize) -> Result<Members, String> {
-        let mut members = Members { fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: start };
+        let mut members = Members { order: Vec::new(), fields: Vec::new(), ghosts: Vec::new(), exposed: Vec::new(), end: start };
         let Some(of) = self.checked().find(path) else { return Ok(members) };
         let shown = Crates::shown_of(of, variant);
         // The JSON of each, by its number in MIR.
@@ -552,6 +635,7 @@ impl Reader<'_> {
                     if is_public && is_mentioned(fields, &name) {
                         members.exposed.push(name.clone());
                     }
+                    members.order.push(name.clone());
                     match shown.iter().position(|it| it.0 == name) {
                         Some(at) => public[at] = Some(field_json(&name, &docs, is_public, tree(&self.crates, of, shown[at].1))?),
                         None => hidden.push((name, docs, is_public)),
@@ -586,7 +670,7 @@ impl Reader<'_> {
     }
 
     /// The public methods of an `impl` of no trait, by their paths in MIR.
-    fn methods(&mut self, module: &str, whole: Impl<'_>, text: &str) -> Result<(), String> {
+    fn methods(&mut self, module: &str, whole: Impl<'_>, is_public: bool, text: &str) -> Result<(), String> {
         let plain = whole.self_type().written();
         let head = plain.as_str().split('<').next().unwrap_or("").trim();
         let mut at = 0;
@@ -600,9 +684,15 @@ impl Reader<'_> {
                 continue;
             }
             // An export of it then fails, as no function has this path.
+            if self.declares() {
+                let found = self.checked().method(module, last(head), it.name().as_str());
+                if let Some(path) = found.map(|(method, _, _)| String::from(method.path().as_str())) {
+                    self.declare(path, item, it, text)?;
+                }
+            }
             let Some((method, parent, self_ty)) = self.checked().method(module, last(head), it.name().as_str()) else { continue };
             let path = String::from(method.path().as_str());
-            if !self.takes(&path) {
+            if !is_public || !self.takes(&path) {
                 continue;
             }
             let docs = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
@@ -615,7 +705,7 @@ impl Reader<'_> {
                 generics: generics.others,
                 has_where: !whole.predicates().is_empty(),
             };
-            let json = self.signature(item, it, method, Some(owner), Source { docs, lines: Vec::new() })?;
+            let json = self.signature(item, it, method, Some(owner), Source { docs, lines: self.declaration(text, item, it) })?;
             let paths = self.crates.named_by(method);
             self.want(paths);
             self.functions.push((path, json));
@@ -625,11 +715,25 @@ impl Reader<'_> {
 }
 
 /// The source of something, with its first attribute if it has one, as far to the left as its first line.
-fn add_source(lines: &mut Vec<String>, text: &str, whole: base::Span, first: Option<base::Span>) {
+fn add_lines(lines: &mut Vec<String>, text: &str, item: Item<'_>, end: usize) {
+    let whole = item.span();
+    let first = item.attributes().get(0).map(|it| it.span());
     let start = first.map_or(docs::start(whole), |it| docs::start(it).min(docs::start(whole)));
+    add_source(lines, text, start, end);
+}
+
+/// A function without its body.
+fn head(text: &str, item: Item<'_>, it: Function<'_>) -> Vec<String> {
+    let mut lines = Vec::new();
+    let end = it.body().map_or(docs::end(item.span()), |body| docs::start(body.span()));
+    add_lines(&mut lines, text, item, end);
+    lines
+}
+
+fn add_source(lines: &mut Vec<String>, text: &str, start: usize, end: usize) {
     let line = text[..start].rfind('\n').map_or(0, |it| it + 1);
     let indent = &text[line..start];
-    for it in text[start..docs::end(whole)].lines() {
+    for it in text[start..end].trim_end().lines() {
         lines.push(String::from(it.strip_prefix(indent).unwrap_or(it).trim_end()));
     }
 }

@@ -35,6 +35,12 @@ impl Wanted {
         answers.chain(self.calls.iter().map(|it| (it, "calls.txt".to_owned())))
     }
 
+    /// Whether what the interpreter does decides any of its files. It gives `calls.txt` too. One that is only shown has its MIR
+    /// beside those answers.
+    pub fn is_run(&self) -> bool {
+        !self.shown.is_empty() || self.ran().next().is_some()
+    }
+
     /// The exports that no line of `calls.txt` calls. The interpreter's answers are calls of those that it ran.
     pub fn uncalled(&self, calls: &str) -> Vec<&str> {
         let called: BTreeSet<_> = calls.lines().filter_map(called).collect();

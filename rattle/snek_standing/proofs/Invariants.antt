@@ -10,7 +10,7 @@ from Rattle.snek_standing.crate.given use
     words-from_word-given, words-name_of-given
 from Rattle.snek_standing.specs.Comments use code, code_from, depth, hashes
 from Rattle.snek_standing.specs.Earlier use IsStale, edited, recorded, removed, steps_of
-from Rattle.snek_standing.specs.Foreign use declares_foreign
+from Rattle.snek_standing.specs.Foreign use declares_foreign, scan
 from Rattle.snek_standing.specs.Given use AreWritten
 from Rattle.snek_standing.specs.Lemmas.Modules use IsSearch, pending
 from Rattle.snek_standing.specs.Modules use find, find_from, first_mark, followed, lefts, mentions, mentions_from, nones
@@ -66,7 +66,7 @@ records-recorded_run = record {
 
 abbrev pub foreign-declares_foreign {𝓁} : foreign-declares_foreign-given {𝓁, _}
 foreign-declares_foreign = record {
-  bytes = λ now. (declares_foreign now.args.text.now ≡ declares_foreign (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  bytes = λ now. (declares_foreign now.args.text.now ≡ scan now.prior (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
   bytes-measure = λ now. length now.args.text - now.i;
 }
 

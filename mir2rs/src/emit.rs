@@ -8,7 +8,7 @@ use crate::fold::{self, Written};
 use crate::interface::Interface;
 use crate::layout::{Abi, Layout, Width};
 use crate::map::Map;
-use crate::modules::{Module, Modules};
+use crate::modules::{LibraryModules, Modules};
 use crate::ops::{self, Scalar};
 use crate::syntax::{Binary, Constant, Inline, Mode, Rvalue, Statement, Ty, Vector};
 use crate::types::{Environment, Id, Result, Type, pick};
@@ -16,8 +16,8 @@ use rattle_lower::library::Avx2;
 use rattle_lower::mono::effects::EffectFlags;
 use rattle_lower::mono::share::Sharing;
 use rattle_lower::mono::{
-    ConstantTarget, DispatchArm, DispatchId, FuncKind, Item, LoweredUnit, MonoFuncId, Purpose,
-    RuntimeHook, TypeTable,
+    ConstantTarget, DispatchArm, DispatchId, FuncKind, Item, MonoFuncId, Purpose, RuntimeHook,
+    TypeTable, ValidatedUnit,
 };
 use rattle_lower::safe::Inspect;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -29,7 +29,7 @@ use std::rc::Rc;
 const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
 
 pub struct Emitter<'t, 'p> {
-    pub unit: &'t LoweredUnit<'p>,
+    pub unit: &'t ValidatedUnit<'p>,
     pub types: &'t TypeTable,
     sharing: Sharing,
     pub interface: &'t Interface,
@@ -38,6 +38,8 @@ pub struct Emitter<'t, 'p> {
     pub modules: Modules<'t>,
     /// The types of which MIR gets a value while Rust still has its own, behind a `&`.
     pub shared: Vec<Id>,
+    /// The types of which Rust gets a view while MIR still has the value.
+    pub views: BTreeSet<Id>,
     /// The functions that keep their names, for unsafe Rust to call.
     entries: &'t [String],
     /// The names of all public items and exports, one of which may be what a conversion would be called.
@@ -46,13 +48,13 @@ pub struct Emitter<'t, 'p> {
     seen_types: HashSet<Id>,
     addressed: BTreeSet<MonoFuncId>,
     calls: Vec<Item>,
+    callback_dispatches: BTreeSet<DispatchId>,
     roots: BTreeSet<Item>,
     /// The exports at which to start looking for SIMD leaves, grouped by module.
     leaf_exports: BTreeMap<usize, BTreeSet<Item>>,
     /// The callees at which the current ordinary body picks a set.
     picks: BTreeSet<Item>,
     clones: BTreeSet<Item>,
-    pub crates: BTreeSet<String>,
     definitions: Vec<Written>,
     goal: Goal,
 }
@@ -71,7 +73,7 @@ pub struct Request<'t> {
     pub interface: &'t Interface,
     pub stand_ins: &'t BTreeMap<String, String>,
     /// What safe Rust can call.
-    pub modules: &'t [Module],
+    pub modules: &'t LibraryModules,
     /// What only unsafe Rust can.
     pub entries: &'t [String],
     pub goal: Goal,
@@ -85,14 +87,14 @@ pub struct Output {
     pub map: Map,
 }
 
-pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
+pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
     let interface = request.interface;
     let exports = request.modules.iter().flat_map(|it| &it.exports);
     let paths = interface.functions.keys().chain(interface.types.keys());
     let public = paths.chain(exports).map(|it| short(it)).collect();
     // A path selected as a boundary must stay distinct from identical functions elsewhere.
     let mut distinct = request.entries.to_vec();
-    for module in request.modules {
+    for module in request.modules.iter() {
         distinct.extend_from_slice(&module.avx2_roots);
     }
     let mut emitter = Emitter {
@@ -103,17 +105,18 @@ pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
         stand_ins: request.stand_ins,
         modules: Modules::new(request.modules),
         shared: Vec::new(),
+        views: BTreeSet::new(),
         entries: request.entries,
         public,
         named: HashMap::new(),
         seen_types: HashSet::new(),
         addressed: BTreeSet::new(),
         calls: Vec::new(),
+        callback_dispatches: unit.callback_dispatches()?,
         roots: BTreeSet::new(),
         leaf_exports: BTreeMap::new(),
         picks: BTreeSet::new(),
         clones: BTreeSet::new(),
-        crates: BTreeSet::new(),
         definitions: Vec::new(),
         goal: request.goal,
     };
@@ -154,7 +157,7 @@ pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
         let it = emitter.addressed_text(id)?;
         emitter.definitions.push(it);
     }
-    if !request.modules.is_empty() && unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok() {
+    if unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok() {
         return Err(
             "no translation for a thread local with a drop, which a thread of Rust's wouldn't run"
                 .into(),
@@ -182,11 +185,7 @@ pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
             "no export that could use AVX2 or FMA, so `avx2 = {mode}` does nothing. Vector users without an eligible export: {names}"
         ));
     }
-    let check = if request.modules.is_empty() {
-        String::new()
-    } else {
-        emitter.target_check()?
-    };
+    let check = emitter.target_check()?;
     let library = emitter.modules_text();
     let (mir, map) = fold::write(
         check,
@@ -346,7 +345,7 @@ impl Emitter<'_, '_> {
                         .any(direct)
                     {
                         return Err(format!(
-                            "avx2_roots: `{path}` must be reachable from an export and reach a vector or mul_add"
+                            "avx2-roots: `{path}` must be reachable from an export and reach a vector or mul_add"
                         ));
                     }
                     explicit.extend(named);
@@ -498,9 +497,6 @@ impl Emitter<'_, '_> {
     ) -> Result<(String, Vec<Option<usize>>)> {
         let it = &self.unit.program[id];
         let path = it.path;
-        if let Some((first, _)) = path.split_once("::") {
-            self.crates.insert(first.to_owned());
-        }
         let text = match &it.kind {
             FuncKind::Body => return body::text(self, name, it),
             FuncKind::Heap(op) => self.allocator_text(name, path, op.name())?,
@@ -587,7 +583,11 @@ impl Emitter<'_, '_> {
     fn dispatch_text(&mut self, id: DispatchId) -> Result<Written> {
         let it = &self.unit.program[id];
         let dispatch = &it.dispatch;
-        let mut arms = self.external_arms(dispatch)?;
+        let mut arms = if self.callback_dispatches.contains(&id) {
+            self.external_arms(dispatch)?
+        } else {
+            String::new()
+        };
         for &(table, target) in it.arms.as_ref().map_err(Clone::clone)? {
             let value = match (&dispatch.purpose, target) {
                 (Purpose::Constant(_, ty), DispatchArm::Constant(target)) => {

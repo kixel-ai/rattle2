@@ -28,19 +28,23 @@ pub(super) fn find(
     pins: &Pins,
     sandbox: &Sandbox,
     to: &Path,
+    selection: &crate::Selection,
+    publish: bool,
 ) -> Result<Option<(Digest, Vec<u8>)>> {
-    match std::env::var_os("SNEK_RUNNER").filter(|it| !it.is_empty()) {
-        Some(it) if it == "rust" => Ok(None),
-        Some(it) => {
-            let path = PathBuf::from(it);
+    if selection.unsafe_rust_runner {
+        return Ok(None);
+    }
+    match &selection.runner {
+        Some(path) => {
             ensure!(
                 path.is_file(),
-                "SNEK_RUNNER names {}, which isn't there",
+                "--runner names {}, which isn't there",
                 path.display()
             );
+            fs::copy(path, to)?;
             #[cfg(unix)]
             {
-                let bytes = fs::read(&path)?;
+                let bytes = fs::read(to)?;
                 let machine = bytes
                     .get(18..20)
                     .and_then(|it| it.try_into().ok())
@@ -53,22 +57,32 @@ pub(super) fn find(
                     0
                 };
                 ensure!(
-                    machine == Some(expected),
-                    "SNEK_RUNNER {} targets ELF machine {}, but this host needs {}; build snek_runner for this host",
+                    bytes.starts_with(b"\x7fELF\x02\x01") && machine == Some(expected),
+                    "--runner {} targets ELF machine {}, but this host needs {}; build snek_runner for this host",
                     path.display(),
                     machine.map_or_else(|| "unknown".to_owned(), |it| it.to_string()),
                     expected
                 );
             }
-            fs::copy(path, to)?;
-            Ok(Some((hash(to)?, Vec::new())))
+            let digest = hash(to)?;
+            if crate::is_native() && publish {
+                let dir = store.runner(key(pins, sandbox))?;
+                let (pinned, hints) = loaded(&dir, None)
+                    .context("--runner needs a pinned runner for --write or --upload")?;
+                ensure!(
+                    digest == pinned,
+                    "--runner differs from the pinned runner, refusing --write and --upload"
+                );
+                return Ok(Some((pinned, hints)));
+            }
+            Ok(Some((digest, Vec::new())))
         }
         // Elsewhere the Rust decides, unless one that `mir2llvm` built is named, and `snek toolchain` installs none.
         None if !crate::is_native() => Ok(None),
         None => {
             let dir = store.runner(key(pins, sandbox))?;
             loaded(&dir, Some(to)).map(Some).with_context(|| format!(
-                "missing or damaged native runner at {}. Run `snek toolchain` to build it, or set SNEK_RUNNER=rust", dir.display()
+                "missing or damaged native runner at {}. Run `snek toolchain` to build it, or pass --unsafe-rust-runner", dir.display()
             ))
         }
     }
@@ -131,7 +145,7 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     // Elsewhere the Rust decides.
-    if !crate::is_native() || std::env::var_os("SNEK_RUNNER").is_some_and(|it| !it.is_empty()) {
+    if !crate::is_native() {
         return Ok(());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
@@ -164,19 +178,18 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         command
             .current_dir(root)
             .env_remove("CARGO_MANIFEST_DIR")
-            .env("SNEK_BIN", &exe)
-            .env("SNEK_RUNNER", "rust");
+            .env("SNEK_BIN", &exe);
         command
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
     let proof = command(exe.as_os_str())
-        .args(["prove", "snek_runner"])
+        .args(["prove", "--unsafe-rust-runner", "snek_runner"])
         .output()
         .context("couldn't start the Rust bootstrap")?;
     // The goals are on stdout. The private checkout and its logs go away when this returns.
     ensure!(
         proof.status.success(),
-        "couldn't prove the bundled snek_runner. Set SNEK_RUNNER=rust to skip the bootstrap while editing it.\n{}{}",
+        "couldn't prove the bundled snek_runner. Pass --unsafe-rust-runner to skip the bootstrap while editing it.\n{}{}",
         String::from_utf8_lossy(&proof.stderr),
         String::from_utf8_lossy(&proof.stdout)
     );

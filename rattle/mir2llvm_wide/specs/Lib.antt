@@ -1,3 +1,5 @@
+from Rattle.core.specs.Numbers.Int use unsigned
+from RattleGenerated.Prelude use ◌-◌, not
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, cond, ℕ, ℤ, leb, ltb, pos, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, true, false
 from RattleIntegers.Integer use ltb_ℤ, neg_ℤ
@@ -19,3 +21,18 @@ signed_quotient of by = wrapped 128 (quotient of by)
 
 abbrev pub signed_remainder : ℤ → ℤ → ℤ
 signed_remainder of by = cond (ltb_ℤ of (pos 0)) (neg_ℤ (pos (magnitude of % magnitude by))) (pos (magnitude of % magnitude by))
+
+abbrev pub bits : ℤ → ℕ
+bits = unsigned 128
+
+-- For opposite signs, allow exactly one more unit of magnitude.
+abbrev pub overflow : ℤ → ℤ → ℤ
+overflow a b =
+    let same = cond (ltb_ℤ a (pos 0)) (ltb_ℤ b (pos 0)) (not (ltb_ℤ b (pos 0))) in
+    let limit = cond same (2 ^ 127 - 1) (2 ^ 127) in
+    cond (ltb limit (magnitude a * magnitude b)) (pos 1) (pos 0)
+
+-- Floor division on two's complement words: floor((-1-n)/d) = -1-floor(n/d).
+abbrev pub arithmetic_right : ℕ → ℕ → ℕ
+arithmetic_right a by =
+    cond (ltb a (2 ^ 127)) (a / 2 ^ by) (2 ^ 128 - 1 - (2 ^ 128 - 1 - a) / 2 ^ by)

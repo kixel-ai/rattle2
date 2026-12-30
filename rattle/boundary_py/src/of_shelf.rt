@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f103_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f103_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1] = arguments(python, "Shelf.from_fields", &["journal", "column"], given, names)?;
     let a1 = take_Column(python, o1, "Shelf.from_fields() argument 'column'")?;
     let a0 = taken_Journal(python, o0, "Shelf.from_fields", "Shelf.from_fields() argument 'journal'")?;
@@ -29,7 +31,9 @@ pub fn f103_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], n
     give_Shelf(python, given)
 }
 
-pub fn f104_get_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f104_get_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Shelf(python, this, "Shelf.get_journal", "Shelf.get_journal() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| from_ref(&it.journal));
@@ -42,7 +46,9 @@ pub fn f104_get_journal(python: Python<'_>, this: &Object) -> Result<Owned, Rais
     give_JournalRef(python, given, keeper(python, this))
 }
 
-pub fn f105_get_column(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f105_get_column(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Shelf(python, this, "Shelf.get_column", "Shelf.get_column() argument 'self'")?;
     let given = {
         let given = own.get().column.clone();
@@ -52,7 +58,9 @@ pub fn f105_get_column(python: Python<'_>, this: &Object) -> Result<Owned, Raise
     give_Column(python, given)
 }
 
-pub fn f106_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f106_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Shelf(python, this, "Shelf.into_fields", "Shelf.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();

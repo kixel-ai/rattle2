@@ -1,0 +1,280 @@
+//! Check the bytes we will ship against the build record and C headers.
+use super::{DESKTOP, Digest, Entries, Language, Pack, directory, kinds, language_name, run_tool};
+use anyhow::{Context, Result, ensure};
+use regex_lite::Regex;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub(super) struct Libraries(BTreeMap<&'static str, Entries>);
+
+#[derive(Deserialize)]
+struct Record {
+    source_commit: String,
+    #[serde(rename = "crate")]
+    glue: String,
+    mir: String,
+    files: BTreeMap<String, Digest>,
+}
+
+/// Only direct outputs of each target, never the linker's scratch files in work/.
+pub(super) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
+    let mut files = BTreeMap::new();
+    for target in fs::read_dir(root)? {
+        let target = target?;
+        if !target.file_type()?.is_dir() {
+            continue;
+        }
+        for file in fs::read_dir(target.path())? {
+            let file = file?;
+            if file.file_type()?.is_file()
+                && matches!(
+                    file.path().extension().and_then(|it| it.to_str()),
+                    Some("a" | "so" | "dylib" | "dll" | "lib" | "node" | "pyd")
+                )
+            {
+                let relative = format!(
+                    "{}/{}",
+                    target.file_name().to_str().context("non-UTF-8 target")?,
+                    file.file_name().to_str().context("non-UTF-8 library")?
+                );
+                files.insert(relative, file.path());
+            }
+        }
+    }
+    Ok(files)
+}
+
+impl Libraries {
+    pub(super) fn verify(pack: &Pack, languages: &[Language]) -> Result<Self> {
+        let mut libraries = BTreeMap::new();
+        for kind in languages.iter().copied().flat_map(kinds) {
+            if libraries.contains_key(kind.folder) {
+                continue;
+            }
+            let root = pack.root.join("libraries").join(kind.folder);
+            let record = fs::read(root.join("snek-ffi.json"))
+                .with_context(|| format!("{} has no snek-ffi.json", root.display()))?;
+            let said: Record = serde_json::from_slice(&record)?;
+            ensure!(
+                said.source_commit == pack.source_commit,
+                "native library {} came from source commit {}, expected {}",
+                root.display(),
+                said.source_commit,
+                pack.source_commit
+            );
+            let glue = format!("{}_{}", pack.name, kind.suffix);
+            ensure!(
+                said.glue == glue && pack.mir.get(&glue) == Some(&said.mir),
+                "native library {} came from other MIR of {glue}",
+                root.display()
+            );
+            let required = if kind.suffix == "c" {
+                Some(symbols(&pack.headers(false)?)?)
+            } else {
+                None
+            };
+            let mut entries = Entries::new();
+            let files = files(&root)?;
+            ensure!(
+                files.keys().eq(said.files.keys()),
+                "native libraries in {} differ from the build record",
+                root.display()
+            );
+            for (relative, path) in files {
+                let (target, file) = relative.split_once('/').context("missing library target")?;
+                ensure!(
+                    kind.targets.contains(&target),
+                    "unexpected native library {relative}"
+                );
+                let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
+                ensure!(
+                    said.files.get(&relative) == Some(&Digest::of(&bytes)),
+                    "native library {} isn't the one that was built",
+                    path.display()
+                );
+                if let Some(required) = &required
+                    && !file.ends_with(".dll.lib")
+                {
+                    check_exports(&path, required, run_tool)?;
+                }
+                entries.insert(relative, bytes);
+            }
+            ensure!(
+                !entries.is_empty(),
+                "no native library was built in {}",
+                root.display()
+            );
+            libraries.insert(kind.folder, entries);
+        }
+        Ok(Self(libraries))
+    }
+
+    pub(super) fn get(&self, folder: &str) -> Result<&Entries> {
+        self.0
+            .get(folder)
+            .with_context(|| format!("no libraries in {folder}"))
+    }
+}
+
+pub(super) fn symbols(headers: &Entries) -> Result<BTreeSet<String>> {
+    let comments = Regex::new(r"(?s:/\*.*?\*/)|//[^\n]*")?;
+    let functions = Regex::new(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")?;
+    let mut required = BTreeSet::new();
+    for (file, data) in headers {
+        let Some(stem) = Path::new(file)
+            .file_name()
+            .and_then(|it| it.to_str())
+            .and_then(|it| it.strip_suffix(".h"))
+        else {
+            continue;
+        };
+        if stem == "std" {
+            continue;
+        }
+        let prefix = format!("{stem}_");
+        let text = comments.replace_all(std::str::from_utf8(data)?, "");
+        let declarations = text
+            .lines()
+            .map(str::trim_start)
+            .filter(|line| {
+                !line.starts_with('#') && !line.starts_with("static") && !line.contains('=')
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        for found in functions.captures_iter(&declarations) {
+            let (_, [name]) = found.extract();
+            if name.starts_with(&prefix) {
+                required.insert(name.to_owned());
+            }
+        }
+    }
+    ensure!(!required.is_empty(), "the C headers declare no function");
+    Ok(required)
+}
+
+pub(super) fn check_exports(
+    path: &Path,
+    required: &BTreeSet<String>,
+    run: impl FnOnce(&mut Command) -> Result<String>,
+) -> Result<()> {
+    // A DLL has an export table instead of a symbol table.
+    let dll = path.extension().is_some_and(|ext| ext == "dll");
+    let listing = if dll {
+        run(Command::new("llvm-readobj").arg("--coff-exports").arg(path))
+    } else {
+        run(Command::new("llvm-nm")
+            .args(["-g", "--defined-only"])
+            .arg(path))
+    }
+    .with_context(|| format!("cannot inspect native library {}", path.display()))?;
+    let exported: BTreeSet<_> = listing
+        .lines()
+        .filter_map(|line| {
+            if dll {
+                line.trim().strip_prefix("Name: ")
+            } else {
+                line.split_whitespace().next_back()
+            }
+        })
+        .map(|s| s.trim_start_matches('_'))
+        .collect();
+    for name in required {
+        ensure!(
+            exported.contains(name.as_str()),
+            "native library {} is missing exported symbol {name}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn targets(native: &Entries) -> impl Iterator<Item = &str> {
+    native
+        .keys()
+        .filter_map(|name| name.split_once('/').map(|(target, _)| target))
+}
+
+fn static_lib(name: &str, target: &str) -> String {
+    if target.starts_with("windows-") {
+        format!("{name}_c.lib")
+    } else {
+        format!("lib{name}_c.a")
+    }
+}
+
+impl Pack<'_> {
+    pub(super) fn headers(&self, cpp: bool) -> Result<Entries> {
+        let mut headers = directory(&self.bindings("include"), "")?;
+        headers.retain(|name, _| cpp || !name.ends_with(".hpp"));
+        Ok(headers)
+    }
+
+    pub(super) fn c_archive(&self, language: Language, native: &Entries) -> Result<String> {
+        let name = self.name;
+        let mut entries = Entries::new();
+        for (path, bytes) in self.headers(language == Language::Cpp)? {
+            entries.insert(format!("include/{path}"), bytes);
+        }
+        for (path, bytes) in native {
+            entries.insert(format!("lib/{path}"), bytes.clone());
+        }
+        entries.insert(
+            format!("cmake/{name}Config.cmake"),
+            include_str!("Config.cmake.in")
+                .replace("@NAME@", name)
+                .into_bytes(),
+        );
+        for target in kinds(Language::C).iter().flat_map(|kind| kind.targets) {
+            let library = static_lib(name, target);
+            let pc = format!(
+                "prefix=${{pcfiledir}}/../..\nName: {name}\nDescription: The C functions of {name}\nVersion: {}\n\
+                Cflags: -I${{prefix}}/include\nLibs: ${{prefix}}/lib/{target}/{library}\n",
+                self.facts.version
+            );
+            entries.insert(format!("pkgconfig/{target}/{name}.pc"), pc.into_bytes());
+        }
+        self.attest(&mut entries, "snek-ffi.json", language, targets(native))?;
+        self.tar(&format!("-{}", language_name(language)), &entries)
+    }
+
+    pub(super) fn go(&self, native: &Entries) -> Result<String> {
+        let name = self.name;
+        let package = name.replace('_', "").to_ascii_lowercase();
+        let mut entries = directory(&self.bindings("go"), "go/")?;
+        ensure!(
+            entries.contains_key(&format!("go/{package}/{package}.go")),
+            "no Go package {package}"
+        );
+        entries.insert(
+            "go.mod".into(),
+            format!("module {name}\n\ngo 1.24\n").into_bytes(),
+        );
+        let mut flags = format!("package {package}\n\n/*\n");
+        let mut targets = Vec::new();
+        for target in DESKTOP {
+            let Some(bytes) = native.get(&format!("{target}/{}", static_lib(name, target))) else {
+                continue;
+            };
+            // cgo refuses to link a file ending in .lib.
+            let path = format!("lib/{target}/lib{name}_c.a");
+            let constraint = target
+                .replace("mac", "darwin")
+                .replace("x64", "amd64")
+                .replace('-', ",");
+            writeln!(flags, "#cgo {constraint} LDFLAGS: ${{SRCDIR}}/../../{path}")?;
+            entries.insert(path, bytes.clone());
+            targets.push(target);
+        }
+        flags.push_str("*/\nimport \"C\"\n");
+        entries.insert(
+            format!("go/{package}/snek_ffi_release.go"),
+            flags.into_bytes(),
+        );
+        self.attest(&mut entries, "snek-ffi.json", Language::Go, targets)?;
+        self.tar("-go", &entries)
+    }
+}

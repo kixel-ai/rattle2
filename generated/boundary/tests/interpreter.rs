@@ -7,7 +7,7 @@ macro_rules! agree {
         $(
             #[test]
             fn $name() {
-                record::each_set(boundary::allow_avx2, || {
+                record::each_set!(boundary, || {
                     record::replay(CASES, stringify!($name), boundary::$name);
                 });
             }

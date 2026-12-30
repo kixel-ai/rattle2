@@ -1,21 +1,186 @@
 // Written by `snek ffi`. Do not edit.
 
-ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
-use ffi_runtime::gate::unseen;
+use ffi_runtime::gate::{Status, unseen};
 use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
 pub unsafe fn gates_waits_live() -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = waits::gate::live();
     given
+}
+
+pub unsafe fn gates_lent_copied(c_to: gates_Bytes_mut, c_from: gates_Bytes_ref) -> i32
+    requires { ⊤ }
+    panics_only_if { (¬ (IsLoan c_to.lent)) ⊎ (¬ (IsSome c_from.lent)) }
+{
+    let () = {
+    if ffi_runtime::cross::overlaps(c_from.lent.view_range(), c_to.lent.view_range(), std::mem::size_of::<u8>()) { return call::code(Status::Borrowed); }
+    if c_to.lent.is_none() { missing() }
+    let a0 = match c_to.lent.begin() {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    };
+    if c_from.lent.is_none() { missing() }
+    let a1 = match c_from.lent.begin() {
+        Err(why) => {
+            a0.end();
+            return call::code(why);
+        }
+        Ok(it) => it,
+    };
+    let mut a0 = a0;
+    let given = lent::copied(a0.get_mut(), a1.get());
+    a0.end();
+    a1.end();
+    given
+    };
+    0
+}
+
+pub unsafe fn gates_lent_either(c_one: Option<&gates_Vec_lent_Mark>, c_other: Option<&gates_Vec_lent_Mark>, c_first: bool, c_out: Option<&mut Slot<Option<gates_Vec_lent_Mark>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_one ≡ None) ⊎ (c_other ≡ None) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    let a0 = match c_one { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    } };
+    let a1 = match c_other { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a0.undo();
+            return call::code(why);
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let a1 = a1.into_value();
+    let given = lent::cases::either(a0, a1, c_first);
+    Some(gates_Vec_lent_Mark { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
+}
+
+pub unsafe fn gates_lent_exchange(c_one: gates_Bytes_mut, c_other: gates_Bytes_mut) -> i32
+    requires { ⊤ }
+    panics_only_if { (¬ (IsLoan c_one.lent)) ⊎ (¬ (IsLoan c_other.lent)) }
+{
+    let () = {
+    if ffi_runtime::cross::overlaps(c_one.lent.view_range(), c_other.lent.view_range(), std::mem::size_of::<u8>()) { return call::code(Status::Exclusive); }
+    if c_one.lent.is_none() { missing() }
+    let a0 = match c_one.lent.begin() {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a1 = match c_other.lent.begin() {
+        Err(why) => {
+            a0.end();
+            return call::code(why);
+        }
+        Ok(it) => it,
+    };
+    let mut a0 = a0;
+    let mut a1 = a1;
+    let given = lent::exchange(a0.get_mut(), a1.get_mut());
+    a0.end();
+    a1.end();
+    given
+    };
+    0
+}
+
+pub unsafe fn gates_lent_routed(c_marks: Option<&gates_Vec_lent_Mark>, c_success: bool, c_out: Option<&mut Slot<Option<gates_Vec_lent_Mark>>>, c_err: Option<&mut Slot<Option<gates_Vec_lent_Mark>>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_err ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_marks ≡ None) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let Some(c_err) = c_err else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
+    let a0 = match c_marks { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = lent::cases::routed(a0, c_success);
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(gates_Vec_lent_Mark { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(gates_Vec_lent_Mark { handle: call::handle(it) }));
+            false
+        }
+    }
+    };
+    c_matched.put(result);
+    0
+}
+
+pub unsafe fn gates_lent_same(c_bytes: gates_Bytes_ref, c_out: Option<&mut Slot<gates_Bytes_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    if c_bytes.lent.view_range().is_some() { return call::code(Status::Outlived); }
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    };
+    let (a0, lent) = a0.lend(move |it| lent::same(it));
+    a0.end();
+    gates_Bytes_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
+}
+
+pub unsafe fn gates_lent_taken(c_marks: Option<&gates_Vec_lent_Mark>, c_out: Option<&mut Slot<u32>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_marks ≡ None) }
+{
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    let a0 = match c_marks { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            return call::code(why);
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = lent::taken(a0);
+    given
+    };
+    c_out.put(result);
+    0
 }
 

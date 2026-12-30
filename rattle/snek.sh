@@ -23,4 +23,5 @@ if [ "$#" -gt 0 ] && [[ " ${core[*]} " == *" ${1} "* ]]; then
 	# A crate can select hosted execution in its own manifest on any supported host.
 	exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --no-default-features --features ffi,llvm --target-dir "$target_dir" -- "$@"
 fi
-exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek -- "$@"
+target_dir="${CARGO_TARGET_DIR:-$repo/.tmp/targets}/snek-noncore"
+exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --target-dir "$target_dir" -- "$@"

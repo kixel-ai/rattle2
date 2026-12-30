@@ -469,7 +469,8 @@ impl<'o> Code<'o> {
         let sign = if scalar.is_signed() { 's' } else { 'u' };
         match mode {
             Mode::Strict => self.strict(name, scalar, a, b),
-            Mode::Saturating if name != "mul" => {
+            // LLVM 23's `llc -O0` aborts on `ssub.sat.i128` and `sadd.sat.i128` in a block that a branch on `x <= x` leaves out.
+            Mode::Saturating if name != "mul" && !(scalar.is_signed() && scalar.bits() == 128) => {
                 self.intrinsic(&format!("{sign}{name}.sat"), scalar, &[a, b])
             }
             Mode::Saturating => {
@@ -478,7 +479,11 @@ impl<'o> Code<'o> {
                 let (ty, flag) = (scalar.text(), scalar.with(Kind::Bool).text());
                 let last = scalar.number(last);
                 let limit = if scalar.is_signed() {
-                    let signs = self.value(format_args!("xor {ty} {a}, {b}"));
+                    // A sum or difference that doesn't fit is on the side of `a`.
+                    let signs = match name {
+                        "mul" => self.value(format_args!("xor {ty} {a}, {b}")),
+                        _ => a.to_string(),
+                    };
                     let zero = scalar.zero();
                     let is_below = self.value(format_args!("icmp slt {ty} {signs}, {zero}"));
                     let first = scalar.number(first);

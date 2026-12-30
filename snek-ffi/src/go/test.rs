@@ -61,7 +61,7 @@ fn a_borrow_of_what_go_has() {
     assert!(has("#cgo noescape go_lent_Page_push\n"));
     assert!(has("#cgo nocallback go_lent_Page_bytes\n"));
     assert!(!has("#cgo noescape go_lent_Page_bytes\n"), "noescape");
-    assert!(has("(c.o0, other.lender)"), "{text}");
+    assert!(has("(c.o0, other.lender, 4)"), "{text}");
 }
 
 /// Go panics if a call that is marked `nocallback` calls back, and only heeds `noescape` beside that.

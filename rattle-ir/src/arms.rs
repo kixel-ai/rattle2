@@ -71,7 +71,7 @@ impl Walk<'_, '_> {
                 }
             }
             Statement::Call(_, callee, _) => self.callee(callee, environment),
-            Statement::ReadConstant(_, witness, trait_name, index) => {
+            Statement::ReadConstant(_, witness, trait_name, index, _) => {
                 let Some(witness) = known(witness, environment) else {
                     return true;
                 };
@@ -101,12 +101,12 @@ impl Walk<'_, '_> {
 
     fn callee(&mut self, callee: &Callee, environment: &Environment) -> bool {
         match callee {
-            Callee::Function(path, arguments) => {
+            Callee::Function(path, arguments, _) => {
                 if let Some(arguments) = all_known(arguments, environment) {
                     self.calls.push((path.clone(), arguments));
                 }
             }
-            Callee::Method(witness, trait_name, index, more) => {
+            Callee::Method(witness, trait_name, index, more, _) => {
                 let Some(witness) = known(witness, environment) else {
                     return true;
                 };
@@ -120,7 +120,7 @@ impl Walk<'_, '_> {
                     self.calls.push(call);
                 }
             }
-            Callee::Indirect(_) => {}
+            Callee::Indirect(..) => {}
         }
         true
     }

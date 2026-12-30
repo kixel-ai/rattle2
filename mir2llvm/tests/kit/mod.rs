@@ -35,38 +35,37 @@ pub struct Foreign {
 pub fn foreign(folder: &Path) -> Result<Foreign, String> {
     let path = folder.join("snek.toml");
     let text = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
-    let manifest: toml::Table = text.parse().map_err(|it| format!("{path:?}: {it}"))?;
-    let c = manifest.get("c").ok_or("the crate has no [c]")?;
-    let names = |key: &str| {
-        let all = c.get(key).and_then(|it| it.as_table());
-        let all = all.into_iter().flatten();
-        all.filter_map(|(path, name)| Some((path.clone(), name.as_str()?.to_string())))
-            .collect()
-    };
-    let list = |key: &str| {
-        let all = c.get(key).and_then(|it| it.as_array());
-        let all = all.into_iter().flatten();
-        all.filter_map(|it| Some(it.as_str()?.to_string()))
-            .collect::<Vec<_>>()
-    };
-    let python = c.get("python").map(|it| it.clone().try_into::<Extension>());
-    let node = c.get("node").map(|it| it.clone().try_into::<Addon>());
+    let manifest: snek_manifest::Entry =
+        toml::from_str(&text).map_err(|it| format!("{path:?}: {it}"))?;
+    let c = manifest.c.ok_or("the crate has no [c]")?;
     Ok(Foreign {
-        binding: Binding {
-            jni: c.get("jni").and_then(toml::Value::as_bool).unwrap_or(false),
-            exports: names("exports"),
-            imports: names("imports"),
-            opaque: list("opaque").into_iter().collect(),
-            handles: list("handles").into_iter().collect(),
-            pointers: list("pointers").into_iter().collect(),
-            borrows: list("borrows").into_iter().collect(),
-            values: names("values"),
-        },
-        sources: list("sources").iter().map(|it| folder.join(it)).collect(),
-        host: list("host").into_iter().collect(),
-        python: python.transpose().map_err(|it| format!("{path:?}: {it}"))?,
-        node: node.transpose().map_err(|it| format!("{path:?}: {it}"))?,
+        binding: Binding::from(&c),
+        sources: c.sources.iter().map(|it| folder.join(it)).collect(),
+        host: c.host,
+        python: c.python,
+        node: c.node,
     })
+}
+
+/// Synthetic and deliberately modified bindings still go through all three checks.
+pub fn checked(
+    binding: &Binding,
+    program: &rattle_ir::syntax::Program,
+    interface: &rattle_ir::interface::Interface,
+) -> Result<mir2llvm::CheckedBinding, String> {
+    let dir = tempfile::tempdir().map_err(|it| it.to_string())?;
+    if !binding.imports.is_empty() {
+        let mut text = String::new();
+        for line in binding.axioms(interface)?.lines() {
+            text.push_str(line);
+            text.push('\n');
+            if line.starts_with("axiom ") {
+                text.push_str("    // Why: synthetic ABI test fixture\n");
+            }
+        }
+        std::fs::write(dir.path().join(mir2llvm::AXIOMS), text).map_err(|it| it.to_string())?;
+    }
+    binding.clone().verify(dir.path(), program, interface)
 }
 
 /// Translates a text of our own.

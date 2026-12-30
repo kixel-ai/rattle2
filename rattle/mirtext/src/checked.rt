@@ -187,9 +187,11 @@ impl Checked {
     }
 
     /// The path of the function that drops the type, and then its fields.
-    pub fn drop_of(&self, ty: &Item) -> Option<String> {
+    pub fn drop_of(&self, ty: &Item) -> Option<(String, bool)> {
         let drop = ItemId::root("core").child("ops").child("Drop");
-        Some(format!("{}::drop", self.impl_of(ty, drop)?.path().as_str()))
+        let item = self.impl_of(ty, drop)?;
+        let ItemKind::Impl(it) = item.kind() else { return None };
+        Some((format!("{}::drop", item.path().as_str()), matches!(it.origin(), types::Origin::Derived)))
     }
 
     /// Whether the crate says itself what the type's values are, for any of its lifetimes. That can be an invariant.

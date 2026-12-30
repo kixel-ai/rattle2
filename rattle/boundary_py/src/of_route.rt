@@ -17,9 +17,11 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f74_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f74_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Route(python, this, "Route.__repr__", "Route.__repr__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = call::debug(own.get());
         own.end();
         given
@@ -27,7 +29,9 @@ pub fn f74_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     str(python, &given)
 }
 
-pub fn f75_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f75_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1, o2] = arguments(python, "Route.from_fields", &["port", "others", "sample"], given, names)?;
     let a0 = take_tuple_3(python, o0, "Route.from_fields() argument 'port'")?;
     let a2 = take_Sample(python, o2, "Route.from_fields() argument 'sample'")?;
@@ -45,7 +49,9 @@ pub fn f75_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], na
     give_Route(python, given)
 }
 
-pub fn f76_get_port(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f76_get_port(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Route(python, this, "Route.get_port", "Route.get_port() argument 'self'")?;
     let given = {
         let given = own.get().port.clone();
@@ -55,7 +61,9 @@ pub fn f76_get_port(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
     give_tuple_3(python, given)
 }
 
-pub fn f77_get_others(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f77_get_others(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Route(python, this, "Route.get_others", "Route.get_others() argument 'self'")?;
     let given = {
         let mut is_some = false;
@@ -77,7 +85,9 @@ pub fn f77_get_others(python: Python<'_>, this: &Object) -> Result<Owned, Raised
     give_Vec_tuple_u16_boolRef(python, given, keeper(python, this))
 }
 
-pub fn f78_get_sample(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f78_get_sample(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Route(python, this, "Route.get_sample", "Route.get_sample() argument 'self'")?;
     let given = {
         let given = own.get().sample.clone();
@@ -87,7 +97,9 @@ pub fn f78_get_sample(python: Python<'_>, this: &Object) -> Result<Owned, Raised
     give_Sample(python, given)
 }
 
-pub fn f79_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f79_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Route(python, this, "Route.into_fields", "Route.into_fields() argument 'self'")?;
     let given = {
         let own = own.into_value();
@@ -98,9 +110,11 @@ pub fn f79_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raise
     { let it = tuple(python, 3)?; let it = put(python, it, 0, give_tuple_3(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_Vec_tuple_u16_bool(python, it) })?; let it = put(python, it, 2, give_Sample(python, r2))?; Ok(it) }
 }
 
-pub fn f80_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f80_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Route(python, this, "Route.clone", "Route.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().clone();
         own.end();
         given

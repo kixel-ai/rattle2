@@ -38,6 +38,8 @@ from std.Path use ap, sym, ◌∙◌, ◌≡◌
 from Rattle.mir2llvm_wide.crate.needs {𝓁} use roundeven-overflow_shr-odd-goal,
     roundeven-cast-size-goal, roundeven-overflow_shr-size-goal, roundeven-overflow_shl-size-goal,
     roundevenf-overflow_shr-odd-goal, roundevenf-overflow_shr-size-goal, roundevenf-overflow_shl-size-goal
+from Rattle.mir2llvm_wide.crate.needs {𝓁} use halves-returns-goal, __ashlti3-returns-then-by-ge64-goal, __ashlti3-returns-goal, __lshrti3-returns-then-by-ge64-goal, __lshrti3-returns-goal
+from native.Nat use mul-div-mul_right
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub roundeven-overflow_shr-odd : roundeven-overflow_shr-odd-goal
 roundeven-overflow_shr-odd known = grind_qf
@@ -397,3 +399,49 @@ __divti3-returns known = grind (signed, known.divrem-quotient.ensures.value, div
 pub __modti3-returns : __modti3-returns-goal
 unfolding signed_remainder
 __modti3-returns known = grind (signed, known.divrem-rest.ensures.value, div-add-mod, lt-div-mul-add)
+
+pub halves-returns : halves-returns-goal
+halves-returns known = grind (bit_and-two-pow-sub-one 32 known.args.x, div-add-mod known.args.x (2 ^ 32))
+
+-- A shift by n places and one by the complementary distance span one limb.
+pub span : (n : ℕ) → n ≤ 64 → 2 ^ (64 - n) * 2 ^ n ≡ 2 ^ 64
+span n le = let e : 64 - n + n ≡ 64 = omega in sym (pow-add 2 (64 - n) n) ∙ ap (λ k. 2 ^ k) e
+
+pub carry : (x s t : ℕ) → 0 < s → t * s ≡ 2 ^ 64 → x * s / 2 ^ 64 ≡ x / t
+carry x s t pos size = rw (← size) (mul-div-mul_right x t pos)
+
+pub __ashlti3-returns : __ashlti3-returns-goal
+__ashlti3-returns known _ =
+    let s = 2 ^ known.args.by in
+    let t = 2 ^ (64 - known.args.by) in
+    let x = known.split-x.result in
+    let c = carry x.lo s t (two-pow-pos known.args.by) (span known.args.by omega) in
+    grind (c, div-add-mod (x.lo * s) (2 ^ 64))
+
+pub __ashlti3-returns-then-by-ge64 : __ashlti3-returns-then-by-ge64-goal
+__ashlti3-returns-then-by-ge64 known small =
+    let n = known.args.by in
+    let power : 2 ^ n ≡ 2 ^ 64 * 2 ^ (n - 64) = let e : n ≡ 64 + (n - 64) = omega in ap (λ k. 2 ^ k) e ∙ pow-add 2 64 (n - 64) in
+    grind (power)
+
+pub __lshrti3-returns-then-by-ge64 : __lshrti3-returns-then-by-ge64-goal
+__lshrti3-returns-then-by-ge64 known small =
+    let n = known.args.by in
+    let power : 2 ^ n ≡ 2 ^ 64 * 2 ^ (n - 64) = let e : n ≡ 64 + (n - 64) = omega in ap (λ k. 2 ^ k) e ∙ pow-add 2 64 (n - 64) in
+    grind (power, div-div-eq-div-mul known.args.a (2 ^ 64) (2 ^ (n - 64)))
+
+pub __lshrti3-returns : __lshrti3-returns-goal
+__lshrti3-returns known _ =
+    let n = known.args.by in
+    let s = 2 ^ n in
+    let t = 2 ^ (64 - n) in
+    let x = known.split-x.result in
+    let size = span n omega in
+    let div = mul-add-div_right (two-pow-pos n) (x.hi * t) x.lo in
+    let short : x.lo / s < t = (div-lt_iff_lt-mul (two-pow-pos n)).1 (omega) in
+    let fits : x.hi % s * t + t ≤ 2 ^ 64 =
+        omega (mul-le-mul_right t (mod-lt x.hi (two-pow-pos n)), mul_comm s t) in
+    let whole : x.hi * t ≡ x.hi / s * 2 ^ 64 + x.hi % s * t =
+        grind (div-add-mod x.hi s, mul_assoc (x.hi / s) s t, mul_comm s t, mul_comm s (x.hi / s)) in
+    let full : known.args.a ≡ x.hi * t * s + x.lo = grind (mul_assoc x.hi t s) in
+    grind (full, div, fits, short, whole)

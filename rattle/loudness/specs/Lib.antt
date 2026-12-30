@@ -1,0 +1,7 @@
+from RattleOwnership.Formula use Definition
+from RattleOwnership.Formula.Forms use ffalse
+from std.Option use none
+
+-- What nobody can have, as nothing makes a value of these types.
+abbrev pub owns_nothing {𝓁} : Definition {𝓁}
+owns_nothing = record { owned = λ _ _. ffalse; lent = λ _ _ _. ffalse; pinned = none; }

@@ -16,7 +16,7 @@ fn walk(mir: &str, module: &str) -> Result<Vec<Report>, String> {
 
 fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
     let reports = walk(mir, module).expect("both have rules");
-    let (mut all, _) = settle(&[reports], 20).expect("the solvers answer");
+    let (mut all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     all.remove(0)
 }
 
@@ -33,6 +33,189 @@ fn translate(mir: &str) -> String {
     mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
         .expect("it has a translation")
         .text
+}
+
+#[test]
+fn module_contracts_are_required() {
+    let mir = "fn t::f() -> u32 { abort oops }";
+    let module = validates(mir);
+    for prefix in [
+        "target triple",
+        "target datalayout",
+        "attributes #0",
+        "declare void @mir2llvm_abort",
+    ] {
+        let line = module.lines().find(|s| s.starts_with(prefix)).unwrap();
+        let why = walk(mir, &module.replace(line, "")).unwrap_err();
+        assert!(
+            why.contains(prefix.strip_prefix("declare void ").unwrap_or(prefix)),
+            "{why}"
+        );
+        let why = walk(mir, &format!("{module}\n{line}")).unwrap_err();
+        assert!(why.contains("duplicate"), "{why}");
+    }
+    for name in ["malloc", "calloc", "realloc", "free"] {
+        let attr = format!("no-builtin-{name}");
+        let why = walk(mir, &module.replace(&format!(" \"{attr}\""), "")).unwrap_err();
+        assert!(why.contains(&attr), "{why}");
+    }
+    for wrong in [
+        "call i32 @mir2llvm_abort()",
+        "call void @mir2llvm_abort(i32 1)",
+    ] {
+        let why = walk(mir, &module.replace("call void @mir2llvm_abort()", wrong)).unwrap_err();
+        assert!(why.contains("declaration of @mir2llvm_abort"), "{why}");
+    }
+}
+
+#[test]
+fn hardware_calls_require_the_right_target_and_feature() {
+    use Target::{LinuxArm64, LinuxX64, Wasm32};
+    let program = parse("fn t::f() -> u32 { return 1:u32 }").unwrap();
+    let request = Request {
+        exports: &["t::f".into()],
+        ..Default::default()
+    };
+    let check = |target, attrs: &str, call: &str| {
+        let options = Options {
+            target,
+            ..Default::default()
+        };
+        let module = mir2llvm::translate(&program, &request, &options)
+            .unwrap()
+            .text;
+        let body = module.replacen("entry:\n", &format!("entry:\n  %extra = call {call}\n"), 1);
+        assert_ne!(body, module);
+        let module = body;
+        let line = module
+            .lines()
+            .find(|line| line.starts_with("attributes #0"))
+            .unwrap();
+        let wrong = module.replace(
+            line,
+            &format!("{}{} }}", line.strip_suffix(" }").unwrap(), attrs),
+        );
+        mir2llvm_tv::llvm::parse(&wrong)
+    };
+    let flags = |list: &str| format!(" \"target-features\"=\"{list}\"");
+    let shuffle = "<16 x i8> @llvm.x86.ssse3.pshuf.b.128(<16 x i8> zeroinitializer, <16 x i8> zeroinitializer)";
+    for (native, feature, call) in [
+        (LinuxX64, "ssse3", shuffle),
+        (LinuxX64, "bmi2", "i32 @llvm.x86.bmi.pdep.32(i32 1, i32 1)"),
+        (LinuxX64, "bmi2", "i64 @llvm.x86.bmi.pext.64(i64 1, i64 1)"),
+        (
+            LinuxX64,
+            "pclmul",
+            "<2 x i64> @llvm.x86.pclmulqdq(<2 x i64> zeroinitializer, <2 x i64> zeroinitializer, i8 0)",
+        ),
+        (
+            LinuxX64,
+            "sha",
+            "<4 x i32> @llvm.x86.sha256msg1(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
+        ),
+        (
+            LinuxArm64,
+            "aes",
+            "<16 x i8> @llvm.aarch64.neon.pmull64(i64 1, i64 1)",
+        ),
+        (
+            LinuxArm64,
+            "sha2",
+            "<4 x i32> @llvm.aarch64.crypto.sha256su0(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
+        ),
+        (
+            Wasm32,
+            "simd128",
+            "<16 x i8> @llvm.wasm.swizzle(<16 x i8> zeroinitializer, <16 x i8> zeroinitializer)",
+        ),
+    ] {
+        let enabled = flags(&format!("-{feature},+{feature},-not{feature}"));
+        check(native, &enabled, call).unwrap();
+        for target in [LinuxX64, LinuxArm64, Wasm32] {
+            let attrs = if target == native { "" } else { &enabled };
+            let why = check(target, attrs, call).unwrap_err();
+            assert!(why.contains(&format!("+{feature}")), "{why}");
+        }
+        let disabled = flags(&format!("+{feature},-{feature}"));
+        assert!(check(native, &disabled, call).is_err());
+    }
+    // Generic AArch64 has NEON, until a flag takes it or what it needs away.
+    for count in [8, 16] {
+        let table = format!(
+            "<{count} x i8> @llvm.aarch64.neon.tbl1.v{count}i8(<16 x i8> zeroinitializer, <{count} x i8> zeroinitializer)"
+        );
+        check(LinuxArm64, "", &table).unwrap();
+        check(LinuxArm64, &flags("-neon,+neon"), &table).unwrap();
+        for wrong in [
+            flags("-neon"),
+            flags("-fp-armv8"),
+            " \"target-cpu\"=\"unknown\"".into(),
+        ] {
+            let why = check(LinuxArm64, &wrong, &table).unwrap_err();
+            assert!(why.contains("+neon"), "{why}");
+        }
+        for target in [LinuxX64, Wasm32] {
+            assert!(check(target, &flags("+neon"), &table).is_err());
+        }
+    }
+    let cpu = " \"target-cpu\"=\"x86-64-v3\"";
+    check(LinuxX64, cpu, shuffle).unwrap();
+    for list in ["-sse3", "+avx2,-ssse3", "+ssse3,", "ssse3"] {
+        assert!(check(LinuxX64, &format!("{cpu}{}", flags(list)), shuffle).is_err());
+    }
+}
+
+#[test]
+fn pointer_provenance_casts_are_not_interchangeable() {
+    let exposed = "fn t::f(_0: raw_pointer) -> raw_pointer {
+        let _1: usize let _2: raw_pointer
+        _1 = intrinsic expose_provenance(_0)
+        _2 = intrinsic with_exposed_provenance(_1)
+        return _2
+    }";
+    let with_addr = "fn t::f(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
+        let _2: usize let _3: raw_pointer
+        _2 = intrinsic addr(_1)
+        _3 = intrinsic with_addr(_0, _2)
+        return _3
+    }";
+    for (mir, from, to) in [
+        (exposed, "ptrtoint", "ptrtoaddr"),
+        (with_addr, "ptrtoaddr ptr %a1", "ptrtoint ptr %a1"),
+        (
+            with_addr,
+            "getelementptr i8, ptr %a0, i64 %v3",
+            "inttoptr i64 %v1 to ptr",
+        ),
+        (
+            with_addr,
+            "getelementptr i8, ptr %a0",
+            "getelementptr i8, ptr %a1",
+        ),
+    ] {
+        let module = validates(mir);
+        assert_eq!(module.matches(from).count(), 1, "{module}");
+        let all = verdicts(mir, &module.replace(from, to));
+        assert!(
+            all.iter().any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+            "{all:?}"
+        );
+    }
+}
+
+#[test]
+fn unknown_hardware_intrinsic_is_refused_by_the_function_walk() {
+    let mir = "fn t::f() -> u32 { return 1:u32 }";
+    let module = translate(mir).replace(
+        "entry:\n",
+        "entry:\n  %extra = call <16 x i8> @llvm.x86.ssse3.pshuf.b.128.extra(<16 x i8> zeroinitializer, <16 x i8> zeroinitializer)\n",
+    );
+    let reports = walk(mir, &module).expect("the unsupported intrinsic is a function refusal");
+    assert!(
+        format!("{reports:?}").contains("pshuf.b.128.extra"),
+        "{reports:?}"
+    );
 }
 
 #[track_caller]
@@ -112,7 +295,7 @@ fn each_mistake_has_its_place() {
     };
     let lines = Lines([("t::f".to_string(), written)].into());
     reports.iter_mut().for_each(|it| it.add_lines(&lines));
-    let (all, _) = settle(&[reports], 20).expect("the solvers answer");
+    let (all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     let own = all[0].iter().find(|it| it.path == "t::f");
     let own = own.expect("it is there");
     assert_eq!(own.kind, Kind::Failed);
@@ -383,6 +566,34 @@ fn a_call_for_a_copy() {
         .find(|it| it.path == "t::f")
         .expect("it is there");
     assert_eq!(found.kind, Kind::Failed, "{found:?}");
+}
+
+/// A trampoline emitted only by an FFI backend has no MIR item for the TV walk to pair with.
+/// Keeping it externally callable therefore fails closed instead of silently extending the
+/// validated surface.
+#[test]
+fn an_untracked_public_trampoline_is_rejected() {
+    let mir = "fn t::f() -> u32 { return 0:u32 }";
+    let module = translate(mir);
+    let extra = r#"
+define i32 @slab_c_trampoline() #0 {
+entry:
+  ret i32 0
+}
+"#;
+    let all = verdicts(mir, &(module + extra));
+    let trampoline = all
+        .iter()
+        .find(|it| it.name == "slab_c_trampoline")
+        .expect("the extra public function is reported");
+    assert_eq!(trampoline.kind, Kind::Failed, "{trampoline:?}");
+    assert!(
+        trampoline
+            .findings
+            .iter()
+            .any(|it| it.why.contains("isn't an export")),
+        "{trampoline:?}"
+    );
 }
 
 #[test]
@@ -683,4 +894,92 @@ fn a_table_without_its_padding() {
     let found = all.iter().find(|it| it.kind == Kind::Failed);
     let found = found.expect("its loads need 8");
     assert!(found.name.starts_with("table."), "{found:?}");
+}
+
+/// `mir2llvm-fuzz` found it: 255 is past all lanes, so MIR gives a 0, and LLVM's lane is only an arm of a `select` that isn't taken.
+#[test]
+fn a_swizzle_with_a_known_index_past_the_end() {
+    let lanes = ["255:u8"; 16].join(", ");
+    let mir = format!(
+        "fn t::f(_0: non_null) -> u8 {{
+           term t0 = [u8; 16] term t1 = simd [u8; 16]
+           let _1: t0 let _2: t1 let _3: t1 let _4: u8
+           _1 = load *(_0: t0)
+           _2 = vector from_array _1
+           _1 = construct t0.0({lanes})
+           _3 = vector from_array _1
+           _3 = vector swizzle _2, _3
+           _1 = vector to_array _3
+           _4 = extract _1.0.3
+           return _4
+         }}"
+    );
+    validates(&mir);
+    catches(
+        &mir,
+        "%v43 = select i1 %v41, i8 %v42, i8 0",
+        "%v43 = select i1 %v41, i8 %v42, i8 1",
+        "the result",
+    );
+}
+
+/// `mir2llvm-fuzz` found it: with one number in all lanes, the lane at any index is that number, which is still fine where nothing
+/// looked it up.
+#[test]
+fn a_swizzle_of_one_number() {
+    let lanes = ["_1"; 16].join(", ");
+    let mir = format!(
+        "fn t::f(_0: non_null, _1: u8) -> u8 {{
+           term t0 = [u8; 16] term t1 = simd [u8; 16]
+           let _2: t0 let _3: t1 let _4: t1 let _5: u8
+           _2 = load *(_0: t0)
+           _4 = vector from_array _2
+           _2 = construct t0.0({lanes})
+           _3 = vector from_array _2
+           _4 = vector swizzle _3, _4
+           _2 = vector to_array _4
+           _5 = extract _2.0.3
+           _5 = bit_xor u8 _5, _1
+           store *(_0: u8) = _1
+           return _5
+         }}"
+    );
+    validates(&mir);
+}
+
+/// `mir2llvm-fuzz` found it: LLVM has the number of the variant from its tag, so the index is another term than MIR's. Only a solver
+/// sees that both lead to the same byte, which is set, and it has to know which tags there are.
+#[test]
+fn a_byte_at_an_index_that_has_two_forms() {
+    let mir = "type t::S { variant() variant(i32) discriminants [-85, -79] tag i64 align 8 }
+        fn t::f(_0: bool, _1: u8, _2: u32, _3: i32) -> u8 {
+           term t0 = t::S term t1 = [u8; 64] term t2 = maybe_uninit t1
+           let _4: t0 let _5: t0 let _6: t0 let _7: non_null let _8: u32 let _9: usize let _10: usize let _11: non_null let _12: non_null let _13: unit let _14: u8
+           _5 = construct t0.0() _4 = _5
+           cond _0 { _6 = construct t0.0() _4 = _6 }
+           with_storage _7: t0 {
+             store *(_7: t0) = _4
+             _8 = variant_at *(_7: t0)
+           }
+           _8 = bit_xor u32 _8, _2
+           _8 = bit_and u32 _8, 63:u32
+           _9 = cast u32 -> usize _8
+           _8 = bit_and u32 _2, 31:u32
+           _10 = cast u32 -> usize _8
+           with_storage _11: t2 {
+             _13 = bulk fill_bytes(_11, _1, 64:usize)
+             _12 = address_of *(_11: t1)[_10]
+             store *(_12: i32).unaligned = _3
+             _14 = load *(_11: t1)[_9]
+           }
+           _14 = bit_xor u8 _14, _1
+           return _14
+         }";
+    validates(mir);
+    catches(
+        mir,
+        "= icmp eq i64 %v8, 18446744073709551537",
+        "= icmp eq i64 %v8, 18446744073709551531",
+        "the result",
+    );
 }

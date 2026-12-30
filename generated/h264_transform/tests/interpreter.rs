@@ -14,7 +14,7 @@ const CASES: &str = include_str!("../../../rattle/h264_transform/mir/cases.txt")
 
 #[test]
 fn transform_cases() {
-    record::each_set(h264_transform::allow_avx2, || {
+    record::each_set!(h264_transform, || {
         record::replay(CASES, "transform_cases", cases::transform_cases);
     });
 }

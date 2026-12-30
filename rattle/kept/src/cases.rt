@@ -15,6 +15,15 @@ impl Page {
         self.bytes.push(byte);
     }
 
+    /// The page with the bytes of a title after its own.
+    pub fn titled(self, title: &str) -> Page {
+        let mut page = self;
+        for it in title.as_bytes().iter() {
+            page.bytes.push(*it);
+        }
+        page
+    }
+
     pub fn reader(&self) -> Reader<'_> {
         Reader { rest: self.bytes.as_slice() }
     }

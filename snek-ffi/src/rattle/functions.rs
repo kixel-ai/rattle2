@@ -134,9 +134,39 @@ pub(super) fn lend_for(
     Ok(out)
 }
 
+/// The arm of a check that fails: it gives back what these took, and then returns why.
+pub(super) fn refusal(passes: &[Pass]) -> String {
+    let undo: String = (passes.iter().rev())
+        .filter_map(|it| it.undo.as_ref())
+        .map(|it| format!("            {it}\n"))
+        .collect();
+    format!("Err(why) => {{\n{undo}            return call::code(why);\n        }}")
+}
+
 impl Writer<'_> {
     /// The closure of ours that calls a function of C's, whose declaration has this name.
     pub(super) fn closure(&mut self, name: &str, closure: &Closure) -> Result<String> {
+        // C++ transfers only handles whose previous borrows have been invalidated.
+        // The exclusive round trip ends old epochs before the raw callback takes ownership.
+        for ty in [&closure.ok].into_iter().chain(&closure.err) {
+            if let Type::Object(i) = ty.some() {
+                let object = self.abi.object(*i);
+                let symbol = format!("{object}_callback_check");
+                let key = format!("functions::{symbol}");
+                // What isn't `Sync` has a handle within its handle, which says who has the value.
+                let check = match self.abi.api.objects[*i].sync {
+                    true => "call::put_back(it.own()); 0",
+                    false => {
+                        "let mut own = it.own();\n            let status = match call::take(own.get_mut()) {\n                Err(why) => call::code(why),\n                Ok(it) => { call::put_back(it.own()); 0 }\n            };\n            call::put_back(own);\n            status"
+                    }
+                };
+                if self.exports.insert(key, symbol.clone()).is_none() {
+                    self.line("functions", format!(
+                        "pub unsafe fn {symbol}(source: Option<&{object}>) -> i32\n    requires {{ ⊤ }}\n{{\n    let Some(source) = source else {{ return 1 }};\n    match call::take(&source.handle) {{\n        Err(why) => call::code(why),\n        Ok(it) => {{ {check} }}\n    }}\n}}\n"
+                    ));
+                }
+            }
+        }
         let mut signature = format!("(function: &{name}, data: Option<&{name}_data>");
         let mut model =
             "(_function: &".to_string() + &format!("{name}, _data: Option<&{name}_data>");
@@ -191,7 +221,7 @@ impl Writer<'_> {
                 let inner = if self.abi.api.objects[*i].sync {
                     "it"
                 } else {
-                    "it.into_inner()"
+                    "match call::into_value(it) { Some(value) => value.into_inner(), None => missing() }"
                 };
                 let it = format!(
                     "{{ let {object} {{ handle }} = it; match call::into_value(handle) {{ None => missing(), Some(it) => {inner} }} }}"
@@ -252,7 +282,7 @@ impl Writer<'_> {
         };
         let mutable = if closure.is_mut { "mut " } else { "" };
         // A closure has the crate's mark unless it says so itself.
-        let clause = match self.never_panics && body.contains("missing()") {
+        let clause = match body.contains("missing()") {
             true => "panics_only_if { ⊤ } ",
             false => "",
         };
@@ -276,30 +306,62 @@ impl Writer<'_> {
             self.generics.extend(NEARBY);
         }
 
-        let zero = match &sig.ret {
-            Ty::Void => String::new(),
-            ret => format!(" {}", self.nothing(ret)?),
-        };
         let mut checks = String::new();
         let mut panics: Vec<String> = Vec::new();
-        if sig.has_status() {
-            panics.push("(c_status ≡ None)".into());
-        }
         if function.access == Access::Item {
             // The length that says so is the value's.
             panics.push("⊤".into());
         }
         let mut passes: Vec<Pass> = Vec::new();
+        // Inspect raw extents before acquiring any exclusive use, reserving a handle or reading text.
+        let mut views = Vec::new();
         for (arg, ty) in &args {
-            let undo: String = passes
-                .iter()
-                .rev()
-                .filter_map(|it| it.undo.as_ref())
-                .map(|it| format!("            {it}\n"))
-                .collect();
-            let fail = format!(
-                "Err(why) => {{\n{undo}            refused(c_status, why);\n            return{zero};\n        }}"
-            );
+            let Type::Ref(m, inner) = ty.some() else {
+                continue;
+            };
+            let Type::Slice(i) = **inner else { continue };
+            if function.keeps() == Some(*arg) {
+                continue;
+            }
+            let name = match arg {
+                Arg::Param(n) => raw(&parameter(&function.params[*n].name)),
+                Arg::Receiver => raw("self"),
+                Arg::Static => continue,
+            };
+            let view = format!("{name}.lent.view_range()");
+            if function
+                .slots()
+                .any(|(ty, lender)| ty.some().is_ref() && lender == Some(*arg))
+            {
+                let _ = writeln!(
+                    checks,
+                    "    if {view}.is_some() {{ return call::code(Status::Outlived); }}"
+                );
+            }
+            let width = match &self.abi.api.objects[i].form {
+                Form::String => "1".to_string(),
+                Form::List(item) => format!("std::mem::size_of::<{}>()", self.own(item)?),
+                _ => continue,
+            };
+            views.push((*m == Mutability::Mut, view, width));
+        }
+        for (n, left) in views.iter().enumerate() {
+            for right in &views[n + 1..] {
+                let (other, mutable, status) = match (left.0, right.0) {
+                    (false, false) => continue,
+                    (true, true) => (left, right, "Exclusive"),
+                    (false, true) => (left, right, "Borrowed"),
+                    (true, false) => (right, left, "Borrowed"),
+                };
+                let _ = writeln!(
+                    checks,
+                    "    if ffi_runtime::cross::overlaps({}, {}, {}) {{ return call::code(Status::{status}); }}",
+                    other.1, mutable.1, other.2
+                );
+            }
+        }
+        for (arg, ty) in &args {
+            let fail = refusal(&passes);
             if let (Type::Closure(closure), Arg::Param(n)) = (ty.base(), arg) {
                 let c = raw(&parameter(&function.params[*n].name));
                 let name = format!("{}_{}", sig.name, parameter(&function.params[*n].name));
@@ -329,25 +391,17 @@ impl Writer<'_> {
             false => format!("    panics_only_if {{ {} }}\n", panics.join(" ⊎ ")),
         };
         let module = self.module(owner);
-        self.export(&module, &sig, &clauses, &(checks + &body))
+        let may_panic = self.abi.api.may_panic.contains(&function.path);
+        self.export(&module, &sig, &clauses, &(checks + &body), may_panic)
     }
 
-    /// What a call gives that failed.
-    pub(super) fn nothing(&self, ret: &Ty) -> Result<String> {
+    /// The absent arm of a checked optional value.
+    fn absent(&self, ret: &Ty) -> Result<String> {
         Ok(match ret {
-            Ty::Void => "()".into(),
             Ty::Bool => "false".into(),
-            Ty::Int(_) => "0".into(),
-            Ty::F32 => "std::num::MaybeNan::<f32>::new(0.0)".into(),
-            Ty::F64 => "std::num::MaybeNan::<f64>::new(0.0)".into(),
-            Ty::U128 => "snek_u128 { lo: 0, hi: 0 }".into(),
-            Ty::Struct(name) | Ty::Enum(name) => match self.named(name) {
-                Some(it) => match self.zero(&it) {
-                    Some(it) => it,
-                    None => format!("{name}_given {{ value: MaybeUninit::uninit() }}"),
-                },
-                None => return Err(format!("no value of {name}")),
-            },
+            Ty::Struct(name) if matches!(self.named(name), Some(Type::Option(_))) => {
+                format!("{name}::None")
+            }
             Ty::Handle { .. } => "None".into(),
             Ty::Ref(i) => format!(
                 "{} {{ lent: {}::none() }}",
@@ -427,6 +481,79 @@ impl Writer<'_> {
                 ..pass
             });
         }
+        if let Type::Object(i) = some.base()
+            && !api.objects[*i].sync
+        {
+            let guard = format!("guard_{name}");
+            if is_option {
+                if some.is_ref() {
+                    return Err("it takes an optional borrow of what isn't `Sync`".into());
+                }
+                let end = format!("if let Some(it) = {guard} {{ it.end(); }}");
+                let inner_fail = fail.replacen(
+                    "Err(why) => {",
+                    &format!("Err(why) => {{\n            {end}"),
+                    1,
+                );
+                let _ = writeln!(
+                    checks,
+                    "    let {guard} = match {c} {{ None => None, Some(it) => Some(match call::share(&it.handle) {{\n        {fail}\n        Ok(it) => it,\n    }}) }};\n    \
+                     let {name} = match &{guard} {{ None => None, Some(it) => Some(match call::take(it.get()) {{\n        {inner_fail}\n        Ok(it) => it,\n    }}) }};"
+                );
+                return Ok(Pass {
+                    undo: Some(format!("if let Some(it) = {name} {{ it.undo(); }} {end}")),
+                    generics: &NEARBY,
+                    ready: Some(format!(
+                        "let {name} = match {name} {{ None => None, Some(it) => Some(it.into_value().into_inner()) }}; {end}"
+                    )),
+                    ..Pass::plain(name)
+                });
+            }
+            let generics: &'static [&'static str] = if matches!(some, Type::Ref(Mutability::Not, _))
+            {
+                panics.push(format!("(¬ (IsThere {c}.old.lent))"));
+                let _ = writeln!(
+                    checks,
+                    "    if {c}.lent.is_none() {{ missing() }}\n    let {guard} = match {c}.lent.pass() {{\n        {fail}\n        Ok(it) => it,\n    }};"
+                );
+                &[SINGLE]
+            } else {
+                panics.push(format!("({c} ≡ None)"));
+                let _ = writeln!(
+                    checks,
+                    "    let {guard} = match {c} {{ None => missing(), Some(it) => match call::share(&it.handle) {{\n        {fail}\n        Ok(it) => it,\n    }} }};"
+                );
+                &NEARBY
+            };
+            let inner_fail = fail.replacen(
+                "Err(why) => {",
+                &format!("Err(why) => {{\n            {guard}.end();"),
+                1,
+            );
+            let _ = writeln!(
+                checks,
+                "    let {name} = match call::take({guard}.get()) {{\n        {inner_fail}\n        Ok(it) => it,\n    }};"
+            );
+            let undo = Some(format!("{name}.undo(); {guard}.end();"));
+            if matches!(some, Type::Object(_)) {
+                return Ok(Pass {
+                    undo,
+                    generics,
+                    ready: Some(format!(
+                        "let {name} = {name}.into_value().into_inner(); {guard}.end();"
+                    )),
+                    ..Pass::plain(name)
+                });
+            }
+            return Ok(Pass {
+                undo,
+                generics,
+                ready: Some(format!("let mut {name} = {name}.own();")),
+                end: Some(format!("call::put_back({name}); {guard}.end();")),
+                lender: Lender::Owned { is_exclusive: true },
+                ..Pass::plain(format!("{name}.get_mut().get_mut()"))
+            });
+        }
         match some {
             it if it.is_plain() => Ok(Pass::plain(self.lift(it, &c))),
             Type::Ref(Mutability::Not, it) if it.is_plain() => {
@@ -447,12 +574,7 @@ impl Writer<'_> {
                     ..Pass::plain(format!("&mut {name}"))
                 })
             }
-            Type::Object(i) => {
-                let inner = if api.objects[*i].sync {
-                    ""
-                } else {
-                    ".into_inner()"
-                };
+            Type::Object(_) => {
                 let begin = format!(
                     "match call::take(&it.handle) {{\n        {fail}\n        Ok(it) => it,\n    }}"
                 );
@@ -465,7 +587,7 @@ impl Writer<'_> {
                         Ok(Pass {
                             undo: Some(format!("if let Some(it) = {name} {{ it.undo(); }}")),
                             ready: Some(format!(
-                                "let {name} = match {name} {{ None => None, Some(it) => Some(it.into_value(){inner}) }};"
+                                "let {name} = match {name} {{ None => None, Some(it) => Some(it.into_value()) }};"
                             )),
                             ..Pass::plain(name)
                         })
@@ -483,7 +605,7 @@ impl Writer<'_> {
                                 (Access::Take(Some(_)), Arg::Receiver) => {
                                     format!("let mut {name} = {name}.own();")
                                 }
-                                _ => format!("let {name} = {name}.into_value(){inner};"),
+                                _ => format!("let {name} = {name}.into_value();"),
                             }),
                             ..Pass::plain(name)
                         })
@@ -533,23 +655,6 @@ impl Writer<'_> {
                 _ => Err("it takes a callback".into()),
             },
             Type::Ref(Mutability::Not, it) => match &**it {
-                Type::Object(i) if !api.objects[*i].sync => {
-                    if is_option {
-                        return Err("it takes an optional borrow of what isn't `Sync`".into());
-                    }
-                    panics.push(format!("(¬ (IsWhole {c}.old.lent))"));
-                    let _ = writeln!(
-                        checks,
-                        "    let {name} = match {c}.lent.whole() {{ None => missing(), Some(it) => match call::take(it) {{\n        {fail}\n        Ok(it) => it,\n    }} }};"
-                    );
-                    Ok(Pass {
-                        undo: Some(format!("{name}.undo();")),
-                        ready: Some(format!("let mut {name} = {name}.own();")),
-                        end: Some(format!("call::put_back({name});")),
-                        lender: Lender::Owned { is_exclusive: true },
-                        ..Pass::plain(format!("{name}.get_mut().get_mut()"))
-                    })
-                }
                 Type::Object(_) => {
                     // A use that lends nothing ends with its call, and takes no lock unless something else has the value.
                     let lends = function
@@ -830,6 +935,7 @@ impl Writer<'_> {
     }
 
     /// The call, what comes after it, and what it gives.
+    #[allow(clippy::expect_used)] // variant take signatures always carry their output slot.
     pub(super) fn body(
         &self,
         function: &Function,
@@ -839,10 +945,10 @@ impl Writer<'_> {
         passes: &[Pass],
     ) -> Result<String> {
         let mut out = String::new();
-        let nothing = format!("return {};", self.nothing(&sig.ret)?);
+
         let around = Around {
             class: &|i| Ok(self.abi.object(i)),
-            fail: &format!("refused(c_status, why);\n            {nothing}"),
+            fail: "return call::code(why);",
             give: &|class, parts| {
                 format!(
                     "    Some({class} {{ handle: call::handle(retained::Kept::new({parts})) }})\n"
@@ -859,6 +965,14 @@ impl Writer<'_> {
         let Some(lending) = self.lending(function, owner, args, passes)? else {
             if let (Access::Take(Some(variant)), Some(Type::Object(_))) = (&function.access, owner)
             {
+                let nothing = match sig.value() {
+                    Ty::Void => "return 0;".into(),
+                    value => format!(
+                        "{}.put({}); return 0;",
+                        raw(&sig.params.last().expect("variant output").0),
+                        self.absent(value)?
+                    ),
+                };
                 out = self.taken(owner, variant, function.is_group(), &nothing)?;
                 out += &self.give(function, sig, "given")?;
                 return Ok(out);
@@ -875,11 +989,11 @@ impl Writer<'_> {
             return Ok(out);
         };
         out += &lending.lines;
-        let (ret, lent) = (self.c(&sig.ret)?, &lending.lent);
+        let (ret, lent) = (self.c(sig.value())?, &lending.lent);
         if lending.is_option && !lending.is_static {
             let none = match function.access == Access::Item {
                 true => "missing()".to_string(),
-                false => format!("return {}", self.nothing(&sig.ret)?),
+                false => format!("c_out.put({}); return 0", self.absent(sig.value())?),
             };
             let _ = writeln!(out, "    if !is_some {{ {none}; }}");
         }
@@ -971,6 +1085,18 @@ impl Writer<'_> {
             false => one(&call),
         };
         out += &lend(args, passes, at, &closure, is_text, *m == Mutability::Mut)?;
+        if matches!(passes[at].lender, Lender::Owned { is_exclusive: true })
+            && passes[at]
+                .end
+                .as_ref()
+                .is_some_and(|end| end.contains("guard_"))
+        {
+            let name = match args[at].0 {
+                Arg::Param(n) => format!("a{n}"),
+                _ => "own".into(),
+            };
+            let _ = writeln!(out, "    guard_{name}.end();");
+        }
         Ok(Some(made(out, "lent".into(), false)))
     }
 
@@ -1001,17 +1127,17 @@ impl Writer<'_> {
             [it] if !is_group => it.clone(),
             _ => format!("({},)", names.join(", ")),
         };
-        let (get, inner) = match object.sync {
-            true => ("get_mut()", ""),
-            false => ("get_mut().get_mut()", ".into_inner()"),
-        };
+        // Each variant has a getter too, and none may lend what isn't `Sync`.
+        if !object.sync {
+            return Err("it takes a variant of what isn't `Sync`".into());
+        }
         let other = match all.len() {
             1 => "",
             _ => ", _other => unreachable!()",
         };
         Ok(format!(
-            "    let is_it = match own.{get} {{ {path} {{ .. }} => true{} }};\n    if !is_it {{\n        call::put_back(own);\n        {nothing}\n    }}\n    \
-             let given = match call::move_out(own){inner} {{ {path} {{ {} }} => Some({whole}){other} }};\n",
+            "    let is_it = match own.get_mut() {{ {path} {{ .. }} => true{} }};\n    if !is_it {{\n        call::put_back(own);\n        {nothing}\n    }}\n    \
+             let given = match call::move_out(own) {{ {path} {{ {} }} => Some({whole}){other} }};\n",
             if all.len() == 1 { "" } else { ", _ => false" },
             fields.join(", ")
         ))
@@ -1022,7 +1148,9 @@ impl Writer<'_> {
         let name = self.abi.object(i);
         match self.abi.api.objects[i].sync {
             true => format!("{name} {{ handle: call::handle({value}) }}"),
-            false => format!("{name} {{ handle: call::handle(Exclusive::new({value})) }}"),
+            false => {
+                format!("{name} {{ handle: call::handle(call::handle(Exclusive::new({value}))) }}")
+            }
         }
     }
 
@@ -1050,15 +1178,9 @@ impl Writer<'_> {
         };
         if oks.len() == 1 && function.err.is_none() && !function.is_group() {
             let made = one(&oks[0], value)?;
-            return Ok(match (&oks[0], &sig.ret) {
+            return Ok(match (&oks[0], sig.value()) {
                 (Type::Unit, _) => format!("    {value}\n"),
                 (ty, Ty::Handle { .. }) if ty.is_object() => format!("    Some({made})\n"),
-                (_, Ty::Struct(name)) if sig.has_status() => match self.named(name) {
-                    Some(it) if self.zero(&it).is_none() => {
-                        format!("    {name}_given {{ value: MaybeUninit::new({made}) }}\n")
-                    }
-                    _ => format!("    {made}\n"),
-                },
                 _ => format!("    {made}\n"),
             });
         }

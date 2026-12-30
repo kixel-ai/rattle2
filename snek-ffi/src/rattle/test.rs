@@ -64,7 +64,7 @@ fn proofs(objects: Vec<Object>, functions: Vec<Function>) -> Option<String> {
 /// The C functions, or why there are none.
 fn glue(objects: Vec<Object>, functions: Vec<Function>) -> Result<Files> {
     written(objects, functions, |abi, sources, names| {
-        files(abi, sources, names, 0, false)
+        files(abi, sources, names, 0)
     })
 }
 
@@ -113,7 +113,7 @@ fn a_handle_of_javascript_that_is_not_sync() {
         let objects = vec![object(Form::Hidden, sync, vec![new])];
         let files = written(objects, vec![], |abi, sources, names| {
             let native = crate::native::Native::new(abi.api, sources)?;
-            node::files(abi, &native, sources, names, false)
+            node::files(abi, &native, sources, names)
         })
         .expect("the addon");
         let values = files.iter().find(|it| it.0 == "c_node/src/values.rt");
@@ -131,7 +131,7 @@ fn a_handle_of_javascript_that_is_not_sync() {
 fn addon(objects: Vec<Object>, functions: Vec<Function>) -> Result<Files> {
     written(objects, functions, |abi, sources, names| {
         let native = crate::native::Native::new(abi.api, sources)?;
-        node::files(abi, &native, sources, names, false)
+        node::files(abi, &native, sources, names)
     })
 }
 
@@ -260,9 +260,9 @@ fn a_handle_alone() {
         method("set", Receiver::Mut, &[COUNT], Type::Unit),
         method("into_count", Receiver::Owned, &[], COUNT),
     ];
-    assert_eq!(
+    has(
         proofs(vec![object(Form::Hidden, true, methods)], vec![]),
-        None
+        &["cross-Packed"],
     );
 }
 
@@ -276,7 +276,7 @@ fn a_handle_that_calls_share() {
     // Each call has the value alone.
     has(
         proofs(vec![object(Form::Hidden, false, get())], vec![]),
-        &["cross-Packed"],
+        &["cross-Packed", "cross-Single"],
     );
 }
 

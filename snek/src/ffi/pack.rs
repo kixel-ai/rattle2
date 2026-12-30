@@ -97,14 +97,7 @@ pub(super) fn run(request: Request) -> Result<()> {
     } else {
         requested
     };
-    let caller = languages
-        .iter()
-        .find(|it| !matches!(it, Language::Web))
-        .map(Language::caller)
-        .unwrap_or(Caller::JavaScript);
-    let library = snek_ffi::read(&folder, caller)
-        .map_err(|it| anyhow!(it))
-        .with_context(|| format!("read FFI library {}", folder.display()))?;
+    let library = read_library(&folder, &languages)?;
     let mut seen = BTreeSet::new();
     for language in &languages {
         ensure!(
@@ -241,7 +234,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         facts: &facts,
         source_commit: commit,
         rattle_commit: &settings.rattle.commit,
-        axioms: axioms(&repo, &manifest, mir.keys())?,
+        axioms: axioms(&repo, &manifest, mir.all.keys())?,
         mir,
         maven_group: group,
         kotlin,
@@ -361,13 +354,44 @@ fn cargo_version_text(text: &str) -> Result<String> {
         .context("Cargo.toml has no package.version")
 }
 
-fn mir_inputs(
+pub(crate) fn read_library(folder: &Path, languages: &[Language]) -> Result<snek_ffi::Library> {
+    let caller = languages
+        .iter()
+        .find(|it| !matches!(it, Language::Web))
+        .map(Language::caller)
+        .unwrap_or(Caller::JavaScript);
+    snek_ffi::read(folder, caller)
+        .map_err(|it| anyhow!(it))
+        .with_context(|| format!("read FFI library {}", folder.display()))
+}
+
+/// Only glue added by the packager is language-specific. An API crate can itself
+/// have a name like "demo_c".
+pub(crate) struct MirInputs {
+    pub(crate) all: BTreeMap<String, String>,
+    glue: BTreeMap<String, &'static str>,
+}
+
+impl MirInputs {
+    pub(crate) fn for_language(&self, language: Language) -> BTreeMap<String, String> {
+        let mut inputs = self.all.clone();
+        for (name, suffix) in &self.glue {
+            if !kinds(language).iter().any(|kind| kind.suffix == *suffix) {
+                inputs.remove(name);
+            }
+        }
+        inputs
+    }
+}
+
+pub(crate) fn mir_inputs(
     repo: &Repo,
     manifest: &Manifest,
     library: &snek_ffi::Library,
     languages: &[Language],
-) -> Result<BTreeMap<String, String>> {
+) -> Result<MirInputs> {
     let mut result = BTreeMap::new();
+    let mut glue = BTreeMap::new();
     fn add_mir(result: &mut BTreeMap<String, String>, name: &str, folder: PathBuf) -> Result<()> {
         let path = folder.join("mir/rpkg.sha256");
         ensure!(path.is_file(), "{} has no committed MIR", folder.display());
@@ -379,16 +403,18 @@ fn mir_inputs(
         let folder = repo.folder(folder_name);
         add_mir(&mut result, name_of(folder_name), folder)?;
     }
+    ensure!(!result.is_empty(), "no API MIR inputs for {}", library.name);
     for language in languages {
         for kind in kinds(*language) {
             let name = format!("{}_{}", library.name, kind.suffix);
             if !result.contains_key(&name) {
                 add_mir(&mut result, &name, repo.root.join(&repo.crates_dir).join(&name))
                     .with_context(|| format!("need committed MIR for {name}. Run `snek ffi` for that language and `snek prove --write {name}`"))?;
+                glue.insert(name, kind.suffix);
             }
         }
     }
-    Ok(result)
+    Ok(MirInputs { all: result, glue })
 }
 
 /// What the `imports.axioms` of each of these crates names, if it has one.
@@ -795,7 +821,7 @@ struct Pack<'a> {
     facts: &'a Facts,
     source_commit: &'a str,
     rattle_commit: &'a str,
-    mir: BTreeMap<String, String>,
+    mir: MirInputs,
     /// The foreign functions whose contracts the proof of each of those crates assumes.
     axioms: BTreeMap<String, Vec<String>>,
     maven_group: &'a str,
@@ -828,16 +854,12 @@ impl Pack<'_> {
 
     fn metadata(&self, language: Option<Language>) -> BTreeMap<&'static str, Value> {
         // Packing another language alongside this one must not change its bytes.
-        let (mut mir, mut axioms) = (self.mir.clone(), self.axioms.clone());
-        if let Some(language) = language {
-            for kind in LANGUAGES.into_iter().flat_map(kinds) {
-                if !kinds(language).iter().any(|own| own.suffix == kind.suffix) {
-                    let glue = format!("{}_{}", self.name, kind.suffix);
-                    mir.remove(&glue);
-                    axioms.remove(&glue);
-                }
-            }
-        }
+        let mir = match language {
+            Some(language) => self.mir.for_language(language),
+            None => self.mir.all.clone(),
+        };
+        let mut axioms = self.axioms.clone();
+        axioms.retain(|name, _| mir.contains_key(name));
         BTreeMap::from([
             ("schema", json!(1)),
             ("name", json!(self.name)),

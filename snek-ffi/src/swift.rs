@@ -1,4 +1,4 @@
-//! Swift over the C ABI. As in rust2, each owner is noncopyable. The C ABI checks
+//! Swift over the C ABI. Each owner is noncopyable. The C ABI checks
 //! each borrow, and only a hold lets Swift open one as a Span. Only tested.
 
 use crate::abi::{Abi, Ty};

@@ -221,12 +221,61 @@ impl<'a> Program<'a> {
     }
 }
 
+/// What each name of the program has in front, such as `p0123456789abcdef.`, so that it is no name of another one in the same image.
+fn tag(texts: &[String]) -> Result<&str> {
+    let names = texts.iter().flat_map(|it| it.split('@').skip(1));
+    let mut tags = names.filter_map(|it| {
+        let tag = it.get(..18)?;
+        let digits = tag.strip_prefix('p')?.strip_suffix('.')?;
+        let is_digit = |it: char| it.is_ascii_digit() || ('a'..='f').contains(&it);
+        digits.chars().all(is_digit).then_some(tag)
+    });
+    tags.next()
+        .ok_or_else(|| "no program's name in the units".into())
+}
+
+/// The same unit without the tag, as the one module of a program is written. Everything that isn't public has to have it, and it has to
+/// be the same one. Bytes between quotes stay as they are.
+fn untagged(text: &str, tag: &str) -> Result<String> {
+    for line in text.lines() {
+        let linkages = [" internal ", " hidden ", " fastcc "];
+        let is_own = (line.starts_with(['@', '%'])
+            || line.starts_with("define ")
+            || line.starts_with("declare "))
+            && linkages.iter().any(|it| line.contains(it));
+        if is_own {
+            let name = names(line)?.next().ok_or("a line without its name")?;
+            if !name.starts_with(tag) {
+                return Err(format!("{name} isn't in the program's namespace {tag}"));
+            }
+        }
+    }
+    let (from, mut all) = (format!("@{tag}"), String::with_capacity(text.len()));
+    // LLVM writes a quote within quotes as `\22`.
+    for (index, part) in text.split('"').enumerate() {
+        if index > 0 {
+            all.push('"');
+        }
+        match index % 2 {
+            0 => all.push_str(&part.replace(&from, "@")),
+            _ => all.push_str(part),
+        }
+    }
+    Ok(all)
+}
+
 /// Read the native units of a plain program. Only the runtime may be external.
 pub fn parse_units(texts: &[String]) -> Result<Module> {
     let target = Target::of(texts.first().ok_or("no codegen units")?)?;
     if target == Target::Wasm32 {
         return Err("wasm32 has no codegen units".into());
     }
+    let tag = tag(texts)?;
+    let texts = texts
+        .iter()
+        .enumerate()
+        .map(|(index, it)| untagged(it, tag).map_err(|why| format!("unit {index}: {why}")));
+    let texts: Vec<String> = texts.collect::<Result<_>>()?;
     let mut program = Program::default();
     for (index, text) in texts.iter().enumerate() {
         program

@@ -57,7 +57,7 @@ On wasm32, in wasmtime, and on armv7, natively on `pi` (`public-aarch32`), `just
 
 ## Recorded cases
 
-Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](../rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript (by rust2), WebAssembly, C, C++, Go and Python all read it.
+Each program that Rattle's interpreter runs has one file of cases, such as [`moq_wire`'s](../rattle/moq_wire/mir/cases.txt), with a line for each: the function, its input as hexadecimal, and what it answers. The tests of the Rust, TypeScript, WebAssembly, C, C++, Go and Python all read it.
 
 ```
 lite_cases 010700 31 oracle miri

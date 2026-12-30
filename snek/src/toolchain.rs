@@ -9,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 use snek::Digest;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,61 @@ pub fn commit_key(commit: &str) -> Digest {
 /// Whether the pinned Rattle is here.
 pub fn is_here(pins: &Pins) -> bool {
     pins.checkout.exists() && pins.stdlib.exists()
+}
+
+/// Refuses before any download if this host lacks a program that setup is going to start, and says how to get each. `is_proving`
+/// is whether the native runner is still to be proven and linked.
+pub fn check_programs(pins: &Pins, is_proving: bool, path: &OsStr) -> Result<()> {
+    let needed = [
+        (
+            "curl",
+            "downloads the pinned standard library",
+            "install `curl`",
+            !pins.stdlib.exists(),
+        ),
+        (
+            "git",
+            "gets Rattle's source and lists a repository's files",
+            "install `git`",
+            !pins.checkout.exists() || is_proving,
+        ),
+        (
+            "cc",
+            "is the C compiler that links the native runner",
+            "install `gcc` or `clang`, such as with `build-essential`, or run `snek toolchain --unsafe-rust-runner`",
+            is_proving,
+        ),
+    ];
+    let missing: Vec<_> = needed
+        .into_iter()
+        .filter(|(name, _, _, is_needed)| *is_needed && !is_on(path, name))
+        .map(|(name, what, how, _)| format!("`{name}`, which {what}: {how}"))
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "`snek toolchain` needs programs that aren't on PATH:\n  {}",
+        missing.join("\n  ")
+    );
+    Ok(())
+}
+
+/// Whether a folder of this `PATH` has a program of this name.
+fn is_on(path: &OsStr, name: &str) -> bool {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(path).any(|it| is_program(&it.join(&name)))
+}
+
+fn is_program(path: &Path) -> bool {
+    let Ok(found) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        found.is_file() && found.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    found.is_file()
 }
 
 /// Gets the pinned Rattle, unless it is here: its source, and our bundle of this host's compiler and its proven standard library.
@@ -229,9 +285,9 @@ fn key(pins: &Pins) -> String {
 
 fn download(pins: &Pins, work: &Path) -> Result<PathBuf> {
     let base = pins
-        .mir_url
+        .stdlib_url
         .as_deref()
-        .context("mir-url must be set in snek.toml")?;
+        .context("no mir-url or rattle.url in snek.toml says where the pinned Rattle is")?;
     let url = format!("{}/{}", base.trim_end_matches('/'), key(pins));
     let path = work.join("stdlib.tar.zst");
     http::get(&url, &path)?;
@@ -254,18 +310,23 @@ fn unpack(bundle: &Path, pins: &Pins, work: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Git, for the repository in the folder that it is told. A hook that runs `snek` has variables that name the user's own.
+pub fn git() -> Command {
+    let mut git = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            git.env_remove(name);
+        }
+    }
+    git
+}
+
 /// The files of this commit of Rattle's, without Git's own.
 fn source(commit: &str, to: &Path) -> Result<()> {
     let git = |words: &[&str]| {
-        let mut git = Command::new("git");
-        // A hook that runs `snek` has these, and they name the user's own repository.
-        for (name, _) in std::env::vars_os() {
-            if name.as_encoded_bytes().starts_with(b"GIT_") {
-                git.env_remove(name);
-            }
-        }
         output(
-            git.args(["-c", "core.hooksPath=/dev/null", "-C"])
+            self::git()
+                .args(["-c", "core.hooksPath=/dev/null", "-C"])
                 .arg(to)
                 .args(words),
         )

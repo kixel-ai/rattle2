@@ -219,7 +219,7 @@ fn convert<'a>(
             .map_err(|error| format!("no C form of {}: {error}", it.path))?;
     }
     for it in &made.conversions {
-        let (from, to) = (it.from.rust(), it.to.rust());
+        let [from, to] = [&it.from, &it.to].map(|it| collector.rust(it));
         collector
             .conversion(it)
             .map_err(|error| format!("no C form of `From<{from}> for {to}`: {error}"))?;
@@ -324,6 +324,18 @@ impl<'a> Collector<'a> {
     /// The type that MIR has at this path.
     fn made(&self, path: &str) -> Option<&'a Named<'a>> {
         self.unit.exports.named.iter().find(|it| it.path == path)
+    }
+
+    /// What the type at this path is called, which `[rs.types]` may say.
+    fn name(&self, path: &str) -> Result<&'a str> {
+        let made = self.made(path);
+        let made = made.ok_or_else(|| format!("{path} isn't one of the crate's types"))?;
+        Ok(&made.name)
+    }
+
+    /// Its Rust, for people to read. A type that no export has keeps the source's name.
+    fn rust(&self, surface: &Surface) -> String {
+        surface.rust_with(&|name, path| self.name(path).unwrap_or(name).to_owned())
     }
 
     /// The path of a method of a type.
@@ -747,7 +759,8 @@ impl<'a> Collector<'a> {
             None => it.to.clone(),
             Some(error) => Surface::Result(Box::new(it.to.clone()), Box::new(error.clone())),
         };
-        if let Surface::Named { name, .. } = &it.to {
+        if let Surface::Named { path, .. } = &it.to {
+            let name = self.name(path)?;
             let fallible = it.error.is_some();
             let (verb, docs) = match fallible {
                 true => ("try_from", format!("A `{name}` of `value`, if it is one.")),
@@ -767,9 +780,10 @@ impl<'a> Collector<'a> {
         let (Surface::Named { .. }, None) = (&it.from, &it.error) else {
             return Err("neither is one of the crate's own types, passed by value".into());
         };
+        let made = self.rust(&it.to);
         let function = self.finish(Raw {
             path: self.below(&from, &join("into", &snake(&self.key(&to)))),
-            docs: format!("What `{}` makes of it.", it.to.rust()),
+            docs: format!("What `{made}` makes of it."),
             receiver: Some(it.from.clone()),
             params: Vec::new(),
             result,

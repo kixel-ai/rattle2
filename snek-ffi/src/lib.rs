@@ -1,4 +1,4 @@
-//! Writes the C ABI of a proven crate, a port of rust2's for what Rattle has: the C header, and the Rattle under it.
+//! Writes the C ABI of a proven crate, with the C header and the Rattle runtime under it.
 //!
 //! Rattle proves those functions with the crate, and `mir2llvm` makes the library of their MIR. The headers and all that is in another
 //! language are only tested.

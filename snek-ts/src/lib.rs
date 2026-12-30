@@ -33,6 +33,8 @@ pub enum Type<'a> {
     Number,
     Integer(u32, bool),
     Reference(usize),
+    /// A fixed-size array of numbers, which is JavaScript's own copy. Only the binding checks the length.
+    Array(TypedArray),
     Hidden,
     /// Nothing that the API takes or gives is of this type, so it has no declaration.
     Undeclared,
@@ -45,6 +47,51 @@ pub enum Type<'a> {
         can_make: bool,
         can_split: bool,
     },
+}
+
+/// JavaScript's arrays of numbers with a fixed width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypedArray {
+    Int8,
+    Uint8,
+    Int16,
+    Uint16,
+    Int32,
+    Uint32,
+    BigInt64,
+    BigUint64,
+    Float32,
+    Float64,
+}
+
+impl TypedArray {
+    pub const ALL: [TypedArray; 10] = [
+        TypedArray::Int8,
+        TypedArray::Uint8,
+        TypedArray::Int16,
+        TypedArray::Uint16,
+        TypedArray::Int32,
+        TypedArray::Uint32,
+        TypedArray::BigInt64,
+        TypedArray::BigUint64,
+        TypedArray::Float32,
+        TypedArray::Float64,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TypedArray::Int8 => "Int8Array",
+            TypedArray::Uint8 => "Uint8Array",
+            TypedArray::Int16 => "Int16Array",
+            TypedArray::Uint16 => "Uint16Array",
+            TypedArray::Int32 => "Int32Array",
+            TypedArray::Uint32 => "Uint32Array",
+            TypedArray::BigInt64 => "BigInt64Array",
+            TypedArray::BigUint64 => "BigUint64Array",
+            TypedArray::Float32 => "Float32Array",
+            TypedArray::Float64 => "Float64Array",
+        }
+    }
 }
 
 pub struct Variant<'a> {
@@ -76,7 +123,8 @@ export interface Region {
   readBytes(): Uint8Array;
   fill<T>(run: (bytes: Uint8Array) => T): T;
 }
-export type Field = Owned | null | boolean | number | bigint;
+export type NumericArray = Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | BigInt64Array | BigUint64Array | Float32Array | Float64Array;
+export type Field = Owned | null | boolean | number | bigint | NumericArray;
 "#;
 
 const API: &str = r#"
@@ -226,8 +274,30 @@ fn parts(full: &str) -> (&str, &str) {
     }
 }
 
+/// Tells an array from a slice, which only its length does.
+fn with_arrays(full: &str) -> String {
+    let mut out = String::new();
+    let mut open = Vec::new();
+    for it in full.chars() {
+        match it {
+            '[' => open.push(out.len()),
+            ';' => {
+                if let Some(&at) = open.last() {
+                    out.replace_range(at..=at, "Array_");
+                }
+            }
+            ']' => {
+                open.pop();
+            }
+            _ => {}
+        }
+        out.push(it);
+    }
+    out
+}
+
 fn qualified(full: &str) -> String {
-    let path = full
+    let path = with_arrays(full)
         .replace("()", "unit")
         .replace('(', "Tuple_")
         .replace('[', "Slice_")
@@ -363,13 +433,15 @@ pub fn generate<'a>(
         "U128",
         "I128",
         "Iterable",
-        "Uint8Array",
+        "NumericArray",
         "BufferSource",
         "Promise",
         "AbortSignal",
     ]
+    .into_iter()
+    .chain(TypedArray::ALL.map(TypedArray::name))
     .map(String::from)
-    .into();
+    .collect();
     let mut method_owners = BTreeMap::new();
     let mut all = Names {
         types,
@@ -387,6 +459,7 @@ pub fn generate<'a>(
             Type::Integer(128, false) => "U128",
             Type::Integer(128, true) => "I128",
             Type::Integer(bits, _) => return Err(format!("unsupported {bits}-bit integer")),
+            Type::Array(it) => it.name(),
             Type::Reference(_) | Type::Undeclared => "never",
             _ => "",
         };

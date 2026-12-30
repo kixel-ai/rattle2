@@ -6,7 +6,7 @@
 use super::tools::{self, LIMIT, run, run_within};
 use super::{Crate, platforms};
 use mir2llvm::library::{Built, Library};
-use mir2llvm::{Options, Target};
+use mir2llvm::{NativeOptions, NativeTarget};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -235,13 +235,12 @@ fn symbolize(shared: &Path, folder: &Path, all: &[u64]) -> Result<BTreeMap<u64, 
 }
 
 /// Compares each instruction of a library with the source, and says how many have a line.
-pub fn check(root: &Path, folder: &Path, target: Target) -> Result<String> {
-    let options = |level| Options {
-        target,
+pub fn check(root: &Path, folder: &Path, target: NativeTarget) -> Result<String> {
+    let options = |level| NativeOptions {
         facts: mir2llvm::Facts::ALL,
         is_checked: level == 0,
         has_debug: true,
-        ..Options::default()
+        ..NativeOptions::new(target)
     };
     let (mut known, mut all) = (0, 0);
     for level in [0, 3] {
@@ -605,7 +604,7 @@ fn is_private(root: &Path, built: &Built) -> Result<()> {
 }
 
 /// Functions of `spike`, which call nothing and have loops and branches in place of that.
-fn spike(root: &Path, folder: &Path, options: &Options) -> Result<Code> {
+fn spike(root: &Path, folder: &Path, options: &NativeOptions) -> Result<Code> {
     let own = Crate::read(&root.join("rattle/spike"))?;
     let exports = ["spike::sum", "spike::tally"].map(String::from);
     let library = Library {

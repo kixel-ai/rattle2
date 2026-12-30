@@ -2,7 +2,7 @@
 //! The Rust and foreign bindings use the same decisions about ownership, layout and derived traits.
 
 use crate::export::{ExportSchema, ExportedFunction};
-use crate::library::{LibraryModules, crate_of};
+use crate::library::{LibraryModules, crate_of, name_of};
 use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, ValidatedUnit};
 use rattle_ir::arms::Instance;
 use rattle_ir::interface::{self, Form, Impl, Interface, NON_ZERO, RANGE, Shape, Variant};
@@ -95,6 +95,7 @@ pub struct Named<'p> {
     pub ty: Id,
     pub path: String,
     pub module: Option<String>,
+    /// What each language calls it: the end of its path, or what `[rs.types]` says. No other type of the module has it.
     pub name: String,
     pub shape: &'p Shape,
     pub kind: Rc<Kind>,
@@ -259,6 +260,8 @@ pub struct Boundary<'p> {
     pub modules: &'p LibraryModules,
     /// The Rust module that takes the place of a Rattle crate.
     pub stand_ins: &'p BTreeMap<String, String>,
+    /// What `[rs.types]` calls a type, by its path. The web names each by the path itself.
+    pub names: &'p BTreeMap<String, String>,
 }
 
 pub(crate) fn prepare<'p>(
@@ -331,11 +334,12 @@ fn prepare_with<'p>(
     while let Some((id, name, at)) = builder.pending.get(done).cloned() {
         done += 1;
         let named = builder
-            .named(id, &name, at, exports)
+            .named(id, at, exports)
             .map_err(|error| format!("can't export the type {name}: {error}"))?;
         exports.named.push(named);
     }
     if for_rust {
+        check_types(source.names, &exports.named)?;
         for (id, it) in exports.functions() {
             exports
                 .check_boundary(id, true)
@@ -350,6 +354,43 @@ fn prepare_with<'p>(
     }
     check_aliases(exports)?;
     Ok(builder.entries)
+}
+
+/// Checks the names of the types, of which each module has one namespace.
+fn check_types(aliases: &BTreeMap<String, String>, named: &[Named]) -> Result<()> {
+    let of = |it: &Named| match &it.module {
+        Some(name) => format!(" of the module `{name}`"),
+        None => String::new(),
+    };
+    let mut names: HashMap<(&Option<String>, &str), &Named> = HashMap::new();
+    for it in named {
+        if let Some(other) = names.insert((&it.module, &it.name), it) {
+            return Err(format!(
+                "can't export {} and {}, which have one name in Rust{}. `[rs.types]` can give each its own",
+                other.path,
+                it.path,
+                of(it)
+            ));
+        }
+    }
+    // Rust and the foreign bindings call a borrow of `T` a `TRef`. Only they know whether they write one of this type.
+    for it in named {
+        let lender = it.name.strip_suffix("Ref");
+        if let Some(lender) = lender.and_then(|name| names.get(&(&it.module, name)))
+            && [&it.path, &lender.path]
+                .iter()
+                .any(|it| aliases.contains_key(*it))
+        {
+            return Err(format!(
+                "can't export {} as `{}`{}, which is what a borrow of {} is called",
+                it.path,
+                it.name,
+                of(it),
+                lender.path
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// An alias must not give two functions or two types one name.
@@ -440,13 +481,7 @@ impl<'p> Builder<'_, 'p> {
         Ok(())
     }
 
-    fn named(
-        &mut self,
-        id: Id,
-        name: &str,
-        at: usize,
-        exports: &mut ExportSchema<'p>,
-    ) -> Result<Named<'p>> {
+    fn named(&mut self, id: Id, at: usize, exports: &mut ExportSchema<'p>) -> Result<Named<'p>> {
         let path = self.path_of(id)?;
         let kind = self.kind(id)?;
         let shape = &self.interface.types[&path];
@@ -496,8 +531,8 @@ impl<'p> Builder<'_, 'p> {
         };
         Ok(Named {
             ty: id,
+            name: name_of(self.source.names, &path),
             path,
-            name: name.into(),
             module: self.source.modules.name(at).map(str::to_owned),
             shape,
             kind,

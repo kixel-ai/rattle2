@@ -62,6 +62,10 @@ pub struct Library {
     stand_ins: BTreeMap<String, String>,
     /// The crates whose bodies are only for proofs.
     model_only: Vec<String>,
+    /// The `[rs.types]` of its crates: what a type at a path is called, if not by the end of that.
+    types: BTreeMap<String, String>,
+    /// Whether it is one crate with all of its exports, which then have to reach each of `types`.
+    is_whole: bool,
     /// What bindings call the modules of its crates.
     aliases: Aliases,
 }
@@ -129,6 +133,11 @@ impl Library {
     pub fn stand_ins(&self) -> &BTreeMap<String, String> {
         &self.stand_ins
     }
+    /// What Rust and the foreign bindings call the public type at this path. JavaScript has `aliases`.
+    pub fn type_name(&self, path: &str) -> String {
+        name_of(&self.types, path)
+    }
+    /// What bindings call the modules of its crates.
     pub fn aliases(&self) -> &Aliases {
         &self.aliases
     }
@@ -151,9 +160,9 @@ impl Library {
             LibraryModules::Root(root) => remove(root),
             LibraryModules::Named(named) => named.iter_mut().find_map(|it| remove(&mut it.module)),
         };
-        removed
-            .map(|_| ())
-            .ok_or_else(|| format!("it doesn't export {path}, which is to be left out"))
+        removed.ok_or_else(|| format!("it doesn't export {path}, which is to be left out"))?;
+        self.is_whole = false;
+        Ok(())
     }
 
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
@@ -255,6 +264,7 @@ impl Library {
             ));
         }
         crate::stand_ins::check(name, &own.stand_ins)?;
+        check_types(&own.types, &interface)?;
         Ok(Library {
             name: name.to_string(),
             program,
@@ -271,6 +281,8 @@ impl Library {
             }),
             stand_ins: own.stand_ins,
             model_only,
+            types: own.types,
+            is_whole: exports.is_none(),
             aliases: config::aliases(folder)?,
         })
     }
@@ -305,6 +317,8 @@ impl Library {
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
         let mut crate_folders = BTreeMap::new();
+        // Each name with the crate that gives it.
+        let mut types: BTreeMap<String, (String, &str)> = BTreeMap::new();
         let mut aliases = Aliases::default();
         for it in &manifest.crates {
             let folder = config::named(&rattle, &it.of)?;
@@ -318,6 +332,17 @@ impl Library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
                 });
+            }
+            for (path, name) in own.iter().flat_map(|own| &own.types) {
+                let own = (name.clone(), it.of.as_str());
+                if let Some((other, of)) = types.insert(path.clone(), own)
+                    && other != *name
+                {
+                    return Err(format!(
+                        "the `[rs.types]` of {of} calls {path} `{other}`, and that of {} calls it `{name}`",
+                        it.of
+                    ));
+                }
             }
             configs.push(own);
         }
@@ -336,6 +361,13 @@ impl Library {
             }
         }
         library.crate_folders = crate_folders;
+        library.types = types
+            .into_iter()
+            .map(|(path, (name, _))| (path, name))
+            .collect();
+        library.is_whole = false;
+        // One without a proof of its own has no other check.
+        check_types(&library.types, &library.interface)?;
         library.aliases = aliases;
         library.modules =
             LibraryModules::Named(modules(&manifest.name, &manifest.crates, &configs)?);
@@ -389,8 +421,17 @@ impl Library {
             interface: &self.interface,
             modules: &self.modules,
             stand_ins: &self.stand_ins,
+            names: &self.types,
         };
         let entries = crate::safe::prepare(boundary, &mut types, &mut exports)?;
+        let is_used = |path: &String| exports.named.iter().any(|it| it.path == *path);
+        if self.is_whole
+            && let Some(path) = self.types.keys().find(|it| !is_used(it))
+        {
+            return Err(format!(
+                "`[rs.types]` has {path}, which none of the crate's exports uses"
+            ));
+        }
         let request = mono::Request {
             entries: &entries,
             hooks,
@@ -398,6 +439,16 @@ impl Library {
             ..mono::Request::default()
         };
         Ok(mono::lower(types, exports, &request))
+    }
+}
+
+/// Whether each path that has a name of its own is that of a public type, which some export may not reach.
+fn check_types(types: &BTreeMap<String, String>, interface: &Interface) -> Result<()> {
+    match types.keys().find(|it| !interface.types.contains_key(*it)) {
+        None => Ok(()),
+        Some(path) => Err(format!(
+            "`[rs.types]` has {path}, which isn't a public type of the crate"
+        )),
     }
 }
 
@@ -546,6 +597,11 @@ pub fn short(path: &str) -> String {
     end.chars()
         .map(|it| if it.is_ascii_alphanumeric() { it } else { '_' })
         .collect()
+}
+
+/// What a type at a path is called: its own name, if it has one here, or the end of the path.
+pub(crate) fn name_of(names: &BTreeMap<String, String>, path: &str) -> String {
+    names.get(path).cloned().unwrap_or_else(|| short(path))
 }
 
 use config::Config;

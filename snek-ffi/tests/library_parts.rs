@@ -383,3 +383,40 @@ fn a_key_of_another_name_is_refused() {
         assert!(error.contains("unknown field"), "{error}");
     }
 }
+
+/// The bindings have the names, and their glue still finds Rattle's own.
+#[test]
+fn bindings_have_the_names_of_the_types() {
+    let types = |line: &str| {
+        let fixture = Fixture::new();
+        fixture.crate_from("kept", "kept", &format!("\n[rs.types]\n{line}\n"));
+        fixture.crate_from("slab", "slab", "");
+        (fixture.library(CRATES), fixture)
+    };
+    let (folder, fixture) = types("\"kept::cases::Page\" = \"Sheet\"");
+    for folder in [folder, fixture.root.path().join("rattle/kept")] {
+        for caller in [Caller::C, Caller::Python, Caller::Kotlin] {
+            let library = read(&folder, caller).expect("a library");
+            let name = |path: &str| {
+                let found = library.sources.types.iter().find(|it| it.1 == path);
+                found.expect(path).0.last().expect("a name").clone()
+            };
+            assert_eq!(name("kept::cases::Page"), "Sheet");
+            assert_eq!(name("kept::cases::Reader"), "Reader");
+            let files = snek_ffi::files(&library).expect("bindings");
+            let text: String = files.iter().map(|it| it.1.as_str()).collect();
+            assert!(text.contains("Sheet") && !text.contains("Page"), "{text}");
+            if caller == Caller::C {
+                let glue = snek_ffi::crossing(&library, &names()).expect("glue");
+                let glue: String = glue.iter().map(|it| it.1.as_str()).collect();
+                assert!(glue.contains("kept::Page"), "{glue}");
+                assert!(!glue.contains("kept::Sheet"), "{glue}");
+            }
+        }
+    }
+    // It has a class of its own that is called so.
+    let (folder, _fixture) = types("\"kept::cases::Page\" = \"Handle\"");
+    let library = read(&folder, Caller::Kotlin).expect("a library");
+    let error = snek_ffi::kotlin::files(&library).expect_err("a taken name");
+    assert!(error.contains("Handle"), "{error}");
+}

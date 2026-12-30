@@ -355,7 +355,7 @@ fn try_execute(
                 |digest: &Digest| Ok::<_, anyhow::Error>(fs::read(context.store.file(*digest)?)?);
             let compared =
                 |extension: &str| only(&resolved.inputs, extension)?.map(read).transpose();
-            hosted_llvm::check_proven(
+            let proof = hosted_llvm::check_proven(
                 entry,
                 compared(HOSTED_JOINED)?.as_deref(),
                 compared(HOSTED_PROVEN)?.as_deref(),
@@ -371,7 +371,7 @@ fn try_execute(
                 entry,
                 level,
                 context.policy == Policy::Afresh,
-                proven,
+                proof,
                 lto,
                 allocator,
                 count,

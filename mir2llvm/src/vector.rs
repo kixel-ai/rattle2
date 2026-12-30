@@ -44,7 +44,7 @@ impl Body<'_, '_> {
 
     /// Notes that the operation goes lane by lane, for who asked for that.
     fn goes_by_lane(&mut self, operation: String, lane: Id, count: u64, why: String) {
-        if !self.code.options.has_simd_report {
+        if !self.code.options.has_simd_report() {
             return;
         }
         let line = self.number.and_then(|it| {
@@ -320,7 +320,7 @@ impl Body<'_, '_> {
         let (size, count) = (from.lanes.unwrap_or(0), own.lanes.unwrap_or(0));
         let ty = own.text();
         let options = self.code.options;
-        let is_arm = options.target.is_arm();
+        let is_arm = options.target().is_arm();
         if size == 16 && is_arm && matches!(count, 8 | 16) {
             return Ok(self.code.value(format_args!(
                 "call {ty} @llvm.aarch64.neon.tbl1.v{count}i8(<16 x i8> {table}, {ty} {indices})"
@@ -336,14 +336,14 @@ impl Body<'_, '_> {
                 "call {ty} @llvm.x86.ssse3.pshuf.b.128({ty} {table}, {ty} {indices})"
             )));
         }
-        if size == 16 && count == 16 && options.target.is_wasm() && options.enabled("simd128") {
+        if size == 16 && count == 16 && options.has_simd128() {
             // It gives 0 for each index past the end.
             return Ok(self.code.value(format_args!(
                 "call {ty} @llvm.wasm.swizzle({ty} {table}, {ty} {indices})"
             )));
         }
         let why = match (is_arm, size, count) {
-            _ if options.target.is_wasm() => {
+            _ if options.target().is_wasm() => {
                 format!(
                     "`i8x16.swizzle` of `simd128` looks up 16 bytes in 16, and these are {count} in {size}"
                 )

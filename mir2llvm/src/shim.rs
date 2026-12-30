@@ -10,6 +10,7 @@ use crate::crossing::{ours, result_text, whole_type};
 use crate::emit::Emitter;
 use crate::value;
 use rattle_ir::interface::{MUT_SLICE, SLICE, STR};
+use rattle_ir::layout::Width;
 use rattle_ir::syntax::{Definition, Shim, Term, Ty};
 use rattle_ir::types::{Id, Result, Type};
 
@@ -81,7 +82,7 @@ impl<'t> Emitter<'t> {
         parameters: &[Id],
         result: Id,
     ) -> Result<Code<'t>> {
-        let target = self.options.target;
+        let target = abi::with_c(self.options.target())?;
         if parameters.len() != shim.slices.len() {
             return Err("its shim has another number of parameters".into());
         }
@@ -108,8 +109,8 @@ impl<'t> Emitter<'t> {
         let returned = match passed {
             Passed::Nothing => None,
             Passed::One(it) => Some(Value {
-                size: it.bytes(target.width()),
-                align: it.bytes(target.width()),
+                size: it.bytes(Width::Bits64),
+                align: it.bytes(Width::Bits64),
                 scalars: vec![(0, it)],
                 is_aggregate: false,
             }),

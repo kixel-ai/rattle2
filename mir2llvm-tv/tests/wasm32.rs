@@ -1,7 +1,7 @@
 //! That modules for wasm32 are read with addresses of 32 bits, and that LLVM traps just where a strict operator has no result with those:
 //! small functions are validated, a mistake in each is seen, and what only a proof for 64 bits says is refused by name.
 
-use mir2llvm::{Options, Request, Target};
+use mir2llvm::{Request, Wasm32Options};
 use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{Kind, Verdict, settle};
 use rattle_ir::parse::parse;
@@ -12,11 +12,8 @@ fn translate(mir: &str) -> String {
         ..Request::default()
     };
     // It takes no facts, as Rattle proves them for 64 bits alone.
-    let options = Options {
-        target: Target::Wasm32,
-        ..Options::default()
-    };
-    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
+    let options = Wasm32Options::default();
+    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, options)
         .expect("it has a translation")
         .text
 }
@@ -392,12 +389,9 @@ fn each_strict_operator_of_each_type() {
         exports: &exports,
         ..Request::default()
     };
-    let options = Options {
-        target: Target::Wasm32,
-        ..Options::default()
-    };
+    let options = Wasm32Options::default();
     let program = parse(&mir).expect("it is MIR");
-    let module = mir2llvm::translate(&program, &request, &options).expect("it has a translation");
+    let module = mir2llvm::translate(&program, &request, options).expect("it has a translation");
     let reports = subject::walk(&program, &module.text, &exports).expect("both have rules");
     let (all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     for it in &all[0] {

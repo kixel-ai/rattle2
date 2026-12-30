@@ -3,6 +3,7 @@
 use super::{Description, Subject, Types};
 use crate::layout::Layouts;
 use mir2llvm::web::{Is, Variant};
+use rattle_ir::interface::Shape;
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::{Format, Int};
 use rattle_ir::types::{Id, Type};
@@ -265,6 +266,30 @@ impl Graph<'_, '_> {
             }
             (S::Reference(element), Is::Reference(memory)) => {
                 self.memory(*memory, Some(element))?
+            }
+            // Only its crate knows its fields, and the drop export and the layout below are all that a caller needs.
+            (S::Struct(_), Is::Hidden) if shape.is_some_and(Shape::has_private) => (),
+            (S::Struct(_), Is::Struct(_)) if shape.is_some_and(Shape::has_private) => {
+                return Err(format!(
+                    "web type {index} shows the private fields of {}",
+                    self.types.name(id)
+                ));
+            }
+            // The size that `layout` checks is of this many elements, whose own size the typed array has.
+            (S::Array(element, len), Is::Array(array)) if len == array.len => {
+                self.visit(element, array.of)?;
+                let is_number = match &self.desc.types[array.of] {
+                    Is::Integer(bits, _) => *bits <= 64,
+                    it => matches!(
+                        it,
+                        Is::Single | Is::Double | Is::MaybeSingle | Is::MaybeDouble
+                    ),
+                };
+                if !is_number || self.desc.layouts[array.of].word {
+                    return Err(format!(
+                        "web array {index} has elements that no typed array has"
+                    ));
+                }
             }
             (S::Struct(fields), Is::Struct(v)) => owns = self.variant(id, 0, &fields, v)?,
             (S::Enum(variants), Is::Enum(all)) if variants.len() == all.len() => {

@@ -17,7 +17,10 @@ use kit::{Crate, Foreign, caller, cases, lines, packaged, shims, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::node::Host;
 use mir2llvm::python::{Abi, Entry};
-use mir2llvm::{Binding, Facts, Module, Options, Request, Target, units};
+use mir2llvm::{
+    Arm64Cpu, Arm64Feature, Binding, Facts, Feature, Lto, Machine, Module, NativeOptions,
+    NativeTarget, Processor, Request, X64Cpu, X64Feature, units,
+};
 use rattle_ir::interface::Interface;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
@@ -46,7 +49,7 @@ struct Replay {
 struct Variant {
     name: String,
     level: u32,
-    options: Options,
+    options: NativeOptions,
     /// As this many modules, or as one that has everything.
     units: Option<NonZeroUsize>,
 }
@@ -56,10 +59,9 @@ impl Variant {
         Variant {
             name: format!("{name}-O{level}"),
             level,
-            options: Options {
-                target: tools::host(),
+            options: NativeOptions {
                 facts,
-                ..Options::default()
+                ..NativeOptions::new(tools::host())
             },
             units: None,
         }
@@ -139,7 +141,7 @@ fn check() -> Result<()> {
     }
     if matches!(
         tools::host(),
-        Target::LinuxX64 | Target::LinuxArm64 | Target::MacArm64
+        NativeTarget::LinuxX64 | NativeTarget::LinuxArm64 | NativeTarget::MacArm64
     ) && (has(&parts, "gate") || has(&parts, "hosted"))
     {
         jobs.push(Job {
@@ -191,10 +193,10 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
             Some((name, host)) => (name, Some(host)),
             None => (it.as_str(), None),
         };
-        all.push((Target::named(name)?, host));
+        all.push((NativeTarget::named(name)?, host));
     }
     if all.is_empty() {
-        all = Target::ALL.map(|it| (it, None)).into();
+        all = NativeTarget::ALL.map(|it| (it, None)).into();
     }
     let folder = root.join(".tmp/mir2llvm/platforms");
     let jobs = all.into_iter().map(|(target, host)| Job {
@@ -314,10 +316,7 @@ fn stub(exports: &[String], folder: &Path) -> Result<()> {
     let text = exports.iter().map(|it| mir2llvm::symbol(it));
     let text: String = text.map(|it| format!("void {it}(void) {{}}\n")).collect();
     std::fs::write(&source, text).map_err(|it| it.to_string())?;
-    let options = Options {
-        target: tools::host(),
-        ..Options::default()
-    };
+    let options = NativeOptions::new(tools::host());
     tools::link(folder, &[source], &options)
 }
 
@@ -337,7 +336,11 @@ fn make(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
             units::objects(&modules, folder, variant.level, options, jobs, tools::LIMIT)?
         }
     };
-    objects.push(replay.runtimes.get(options.target, options.is_sanitized)?);
+    objects.push(
+        replay
+            .runtimes
+            .get(options.target(), options.is_sanitized)?,
+    );
     tools::link(folder, &objects, options)
 }
 
@@ -473,8 +476,16 @@ fn gate<'t>(replays: &'t [Replay], runtimes: &'t Runtimes) -> Vec<Job<'t>> {
         });
     }
     jobs.push(Job {
-        name: "pshufb".into(),
-        run: Box::new(shuffles),
+        name: "processors".into(),
+        run: Box::new(processors),
+    });
+    jobs.push(Job {
+        name: "wide".into(),
+        run: Box::new(wide),
+    });
+    jobs.push(Job {
+        name: "thinlto".into(),
+        run: Box::new(thinlto),
     });
     for it in replays {
         jobs.push(job(it, tested()));
@@ -504,7 +515,7 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
     }];
     // The second has what async functions need.
     for own in ["slab_node", "tasks_node"] {
-        for target in Target::ALL {
+        for target in NativeTarget::ALL {
             jobs.push(Job {
                 name: format!("node-abi-{own}-{}", target.name()),
                 run: Box::new(move |folder| node_abi(root, folder, own, target)),
@@ -585,7 +596,7 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
             name: format!("cpython-tables-header-{name}"),
             run: Box::new(move |folder| tables_header(root, folder, abi)),
         });
-        for target in Target::ALL {
+        for target in NativeTarget::ALL {
             jobs.push(Job {
                 name: format!("cpython-{name}-{}", target.name()),
                 run: Box::new(move |folder| extension(root, folder, target, abi)),
@@ -629,14 +640,14 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
             Ok(format!(" ({})", programs.run(root, &place)?))
         }),
     }];
-    let package = move |folder: &Path, target| {
+    let package = move |folder: &Path, target: NativeTarget| {
         // Without optimizations, it still calls the runtime.
         let mut options = tested().options;
-        (options.target, options.is_sanitized) = (target, false);
+        (options.machine, options.is_sanitized) = (target.into(), false);
         let (built, exports) = platforms::shipped(root, "ours", folder, 0, &options)?;
         packaged::check(target, &built, &exports).map(|_| String::new())
     };
-    jobs.extend(Target::ALL.map(|target| Job {
+    jobs.extend(NativeTarget::ALL.map(|target| Job {
         name: format!("package-{}", target.name()),
         run: Box::new(move |folder| package(folder, target)),
     }));
@@ -645,8 +656,9 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
         "only a library for this host",
         move |folder| {
             let mut options = tested().options;
-            let is_other = |it: &Target| *it != options.target;
-            options.target = Target::ALL.into_iter().find(is_other).ok_or("one target")?;
+            let is_other = |it: &NativeTarget| *it != options.target();
+            let other = NativeTarget::ALL.into_iter().find(is_other);
+            options.machine = other.ok_or("one target")?.into();
             platforms::shipped(root, "ours", folder, 0, &options).map(|_| String::new())
         },
     ));
@@ -678,7 +690,7 @@ fn rust_jobs<'t>(rust: &'t shims::Rust, runtimes: &'t Runtimes) -> Vec<Job<'t>> 
 /// Debug information on each target.
 fn traces(root: &Path) -> Vec<Job<'_>> {
     let mut jobs = Vec::new();
-    for target in Target::ALL {
+    for target in NativeTarget::ALL {
         let name = format!("lines-{}", target.name());
         jobs.push(Job {
             name,
@@ -729,14 +741,14 @@ fn programs(
     source: &Path,
     built: &Built,
     folder: &Path,
-    options: &Options,
+    options: &NativeOptions,
 ) -> Result<[(&'static str, PathBuf); 2]> {
     let all = [
         ("shared", folder.join("shared")),
         ("static", folder.join("static")),
     ];
     for ((_, program), library) in all.iter().zip([&built.shared, &built.archive]) {
-        let mut clang = tools::clang(options.target);
+        let mut clang = tools::clang(options.target());
         clang.args(["-std=c23", "-O1", "-Wall", "-Wextra", "-Werror"]);
         clang.arg(source).arg(library).arg("-lm");
         clang.arg(format!("-Wl,-rpath,{}", folder.display()));
@@ -778,7 +790,7 @@ fn library(
         mir2llvm::python::add(
             tables,
             &mut module,
-            options.target,
+            options.target(),
             &foreign.binding,
             &package,
             &foreign.host,
@@ -814,7 +826,7 @@ fn root_of(own: &Path) -> &Path {
 /// The module of a crate with a `[c]`, as it is after these changes.
 fn bound(
     own: &Path,
-    options: &Options,
+    options: &NativeOptions,
     changes: impl Fn(&mut Foreign),
 ) -> Result<(Module, Package, Foreign)> {
     let mut foreign = kit::foreign(own)?;
@@ -827,7 +839,7 @@ fn bound(
         interface: Some(&interface),
         ..Request::default()
     };
-    let module = mir2llvm::translate(&program, &request, options)?;
+    let module = mir2llvm::translate(kit::proven(&program), &request, options)?;
     Ok((module, Package { program, interface }, foreign))
 }
 
@@ -917,7 +929,7 @@ fn header(
             uncalled.push(*it);
             continue;
         };
-        if !cases::are_same(options.target, own, header) {
+        if !cases::are_same(options.target(), own, header) {
             let (own, header) = (own.join(", "), header.join(", "));
             return Err(format!("CPython's {it} is `{header}`, and not `{own}`"));
         }
@@ -960,12 +972,12 @@ fn declared(names: &BTreeSet<String>, folder: &Path) -> Result<BTreeMap<String, 
 }
 
 /// The module of `boundary_py`, which calls every import of an extension, as it is before and after its tables.
-fn tables(root: &Path, options: &Options, abi: Abi) -> Result<(String, Module, Entry)> {
+fn tables(root: &Path, options: &NativeOptions, abi: Abi) -> Result<(String, Module, Entry)> {
     let own = root.join("rattle/boundary_py");
     let (mut module, package, foreign) = bound(&own, options, |_| ())?;
     let before = module.text.clone();
     let tables = foreign.python.as_ref().ok_or("no tables")?;
-    let (target, binding) = (options.target, &foreign.binding);
+    let (target, binding) = (options.target(), &foreign.binding);
     let entry = mir2llvm::python::add(
         tables,
         &mut module,
@@ -993,7 +1005,7 @@ fn tables_header(root: &Path, folder: &Path, abi: Abi) -> Result<String> {
     for it in &names {
         let own = ours.get(it).ok_or(format!("nothing declares {it}"))?;
         let header = theirs.get(it).ok_or(format!("no header has {it}"))?;
-        if !cases::are_same(options.target, own, header) {
+        if !cases::are_same(options.target(), own, header) {
             return Err(format!("CPython's {it} is {header:?}, and not {own:?}"));
         }
     }
@@ -1002,12 +1014,11 @@ fn tables_header(root: &Path, folder: &Path, abi: Abi) -> Result<String> {
 
 /// Makes the extension for a target, and compares each call of what `mir2llvm` defines itself with the definition: LLVM lets the two
 /// differ, and the program then does anything.
-fn extension(root: &Path, folder: &Path, target: Target, abi: Abi) -> Result<String> {
+fn extension(root: &Path, folder: &Path, target: NativeTarget, abi: Abi) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let options = Options {
-        target,
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(target)
     };
     let (before, module, entry) = tables(root, &options, abi)?;
     let text = tools::save(folder.join("module.ll"), &module.text)?;
@@ -1107,16 +1118,15 @@ fn extension(root: &Path, folder: &Path, target: Target, abi: Abi) -> Result<Str
 }
 
 /// Makes the Node-API addon for every target and checks every helper declaration, call and definition against one another.
-fn node_abi(root: &Path, folder: &Path, name: &str, target: Target) -> Result<String> {
+fn node_abi(root: &Path, folder: &Path, name: &str, target: NativeTarget) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let own = root.join("rattle").join(name);
     let foreign = kit::foreign(&own)?;
     let addon = (foreign.node.as_ref()).ok_or_else(|| format!("{name} has no [c.node]"))?;
     let Package { program, interface } = proof::package(&own)?;
-    let options = Options {
-        target,
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(target)
     };
     let binding = kit::checked(&foreign.binding, &program, &interface)?;
     let request = Request {
@@ -1124,7 +1134,7 @@ fn node_abi(root: &Path, folder: &Path, name: &str, target: Target) -> Result<St
         interface: Some(&interface),
         ..Request::default()
     };
-    let mut module = mir2llvm::translate(&program, &request, &options)?;
+    let mut module = mir2llvm::translate(kit::proven(&program), &request, options)?;
     let before = module.text.clone();
     mir2llvm::node::add(
         addon,
@@ -1294,16 +1304,15 @@ fn sanitizers(replay: &Replay) -> Vec<Job<'_>> {
 
 /// Compiles for each target. Only this host's run, above.
 fn targets(replay: &Replay) -> Vec<Job<'_>> {
-    Target::ALL
+    NativeTarget::ALL
         .into_iter()
         .map(|target| Job {
             name: format!("{}-{}", replay.subject.name, target.name()),
             run: Box::new(move |folder| {
                 std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-                let options = Options {
-                    target,
+                let options = NativeOptions {
                     facts: Facts::ALL,
-                    ..Options::default()
+                    ..NativeOptions::new(target)
                 };
                 let layout = tools::data_layout(target, folder)?;
                 if layout != target.data_layout() {
@@ -1330,7 +1339,7 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
     let source = folder.join("cases.c");
     std::fs::write(&source, cases.c()).map_err(|it| it.to_string())?;
     let binding = kit::checked(&binding, &rattle_ir::parse::parse(&mir)?, &interface)?;
-    let translate = |options: &Options| {
+    let translate = |options: &NativeOptions| {
         let request = Request {
             binding: Some(&binding),
             interface: Some(&interface),
@@ -1339,11 +1348,8 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
         kit::translate(&mir, &request, options)
     };
     let mut wrong = Vec::new();
-    for target in Target::ALL {
-        let options = Options {
-            target,
-            ..Options::default()
-        };
+    for target in NativeTarget::ALL {
+        let options = NativeOptions::new(target);
         let ours = cases::signatures(&translate(&options)?, cases::is_own);
         let mut clang = tools::clang(target);
         clang.args(["-std=c23", "-S", "-emit-llvm", "-O0", "-o", "-"]);
@@ -1366,41 +1372,39 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
         ));
     }
     for level in [0, 3] {
-        let options = Options {
-            target: tools::host(),
+        let options = NativeOptions {
             facts: Facts::ALL,
             is_checked: level == 0,
             is_sanitized: level == 0,
-            ..Options::default()
+            ..NativeOptions::new(tools::host())
         };
         let module = folder.join(format!("cases{level}.ll"));
         std::fs::write(&module, translate(&options)?).map_err(|it| it.to_string())?;
         let program = folder.join(format!("cases{level}"));
-        let mut clang = tools::clang(options.target);
+        let mut clang = tools::clang(options.target());
         clang.args(["-std=c23", &format!("-O{level}")]).arg(&source);
         if options.is_sanitized {
             clang.arg("-fsanitize=address");
         }
         clang.arg(tools::object(&module, level, &options)?);
-        clang.arg(runtimes.get(options.target, options.is_sanitized)?);
+        clang.arg(runtimes.get(options.target(), options.is_sanitized)?);
         tools::run(clang.arg("-lm").arg("-o").arg(&program))?;
         tools::run(&mut Command::new(&program))?;
     }
     Ok(format!(
         " ({} functions, on {} targets)",
         2 * cases.count(),
-        Target::ALL.len()
+        NativeTarget::ALL.len()
     ))
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
 fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let options = Options {
-        target: tools::host(),
+    let options = NativeOptions {
         facts: Facts::ALL,
         has_debug,
-        ..Options::default()
+        ..NativeOptions::new(tools::host())
     };
     let exports = [
         "small::constants",
@@ -1427,16 +1431,16 @@ fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
         ..Request::default()
     };
     let module = folder.join("module.ll");
-    let text = kit::translate(include_str!("small.mir"), &request, &options)?;
+    let text = kit::translate(include_str!("small.mir"), &request, options)?;
     std::fs::write(&module, text).map_err(|it| it.to_string())?;
     let (source, program) = (folder.join("small.c"), folder.join("small"));
     std::fs::write(&source, include_str!("small.c")).map_err(|it| it.to_string())?;
     for level in [0, 3] {
-        let mut clang = tools::clang(options.target);
+        let mut clang = tools::clang(options.target());
         clang
             .arg(&source)
             .arg(tools::object(&module, level, &options)?);
-        clang.arg(runtimes.get(options.target, false)?);
+        clang.arg(runtimes.get(options.target(), false)?);
         tools::run(clang.arg("-o").arg(&program))?;
         tools::run(&mut Command::new(&program))?;
     }
@@ -1539,7 +1543,7 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     let jni = tools::save(folder.join("jni.ll"), &jni)?;
     let (source, program) = (folder.join("stops.c"), folder.join("stops"));
     std::fs::write(&source, include_str!("stops.c")).map_err(|it| it.to_string())?;
-    let mut clang = tools::clang(options.target);
+    let mut clang = tools::clang(options.target());
     clang
         .arg("-DTEST_JNI")
         .arg(tools::object(&jni, variant.level, options)?);
@@ -1550,7 +1554,7 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     clang
         .arg(&source)
         .arg(tools::object(&module, variant.level, options)?);
-    clang.arg(runtimes.get(options.target, options.is_sanitized)?);
+    clang.arg(runtimes.get(options.target(), options.is_sanitized)?);
     tools::run(clang.arg("-o").arg(&program))?;
     // It ends the process otherwise, where C gives a null.
     let is_quiet = ("ASAN_OPTIONS", "allocator_may_return_null=1");
@@ -1593,16 +1597,15 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
 
 /// The same allocations through a library, in which LLVM optimizes our module and the runtime as one.
 fn linked_stops(folder: &Path, level: u32) -> Result<String> {
-    let options = Options {
-        target: tools::host(),
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(tools::host())
     };
     let (module, exports) = with_stops(|it| {
         let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
         let exports = it.binding.map(|it| it.exports.values().cloned().collect());
         Ok((
-            mir2llvm::translate(&program, it, &options)?,
+            mir2llvm::translate(kit::proven(&program), it, options)?,
             exports.unwrap_or_default(),
         ))
     })?;
@@ -1630,10 +1633,9 @@ fn linked_stops(folder: &Path, level: u32) -> Result<String> {
 /// MIR that was put together by hand, once, at the pinned commit.
 fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let options = Options {
-        target: tools::host(),
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(tools::host())
     };
     let names = ["add", "sub", "and", "or", "xor", "nand", "min", "max"];
     let exports = names.map(|it| format!("pointers::{it}"));
@@ -1642,57 +1644,88 @@ fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
         ..Request::default()
     };
     let module = folder.join("module.ll");
-    let text = kit::translate(include_str!("pointers.mir"), &request, &options)?;
+    let text = kit::translate(include_str!("pointers.mir"), &request, options)?;
     std::fs::write(&module, text).map_err(|it| it.to_string())?;
     let (source, answers) = (folder.join("pointers.c"), folder.join("pointers.txt"));
     std::fs::write(&source, include_str!("pointers.c")).map_err(|it| it.to_string())?;
     std::fs::write(&answers, include_str!("pointers.txt")).map_err(|it| it.to_string())?;
     let program = folder.join("pointers");
-    let mut clang = tools::clang(options.target);
+    let mut clang = tools::clang(options.target());
     clang
         .arg(&source)
         .arg(tools::object(&module, level, &options)?);
-    clang.arg(runtimes.get(options.target, false)?);
+    clang.arg(runtimes.get(options.target(), false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(Command::new(&program).arg(&answers)).map(|_| ())
 }
 
-/// LLVM stops at a `pshufb` for a processor that it takes to have none, so it has to agree with us on who has one.
-fn shuffles(folder: &Path) -> Result<String> {
-    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 {
-        term t0 = simd [u8; 16] let _2: t0 let _3: t0
-        _2 = load *(_0: t0) _3 = load *(_1: t0) _2 = vector swizzle _2, _3 store *(_0: t0) = _2 return 0:u32 }";
-    let request = Request {
-        exports: &["t::f".to_string()],
-        ..Request::default()
-    };
-    let all = [
-        ("x86-64-v2", ""),
-        ("core2", ""),
-        ("haswell", ""),
-        ("skylake", ""),
-        ("znver4", ""),
-        ("", "+ssse3"),
-        ("x86-64", "+avx2"),
-        ("haswell", "-ssse3,+avx"),
-    ];
-    for (index, (cpu, features)) in all.into_iter().enumerate() {
-        let options = Options {
-            target: Target::LinuxX64,
-            cpu: cpu.into(),
-            features: features.into(),
-            ..Options::default()
-        };
-        let text = kit::translate(mir, &request, &options)?;
-        if !text.contains("@llvm.x86.ssse3.pshuf.b.128(") {
-            return Err(format!("`{cpu}` with `{features}` has no `pshufb`"));
-        }
-        let module = folder.join(format!("module{index}.ll"));
-        std::fs::write(&module, text).map_err(|it| it.to_string())?;
-        tools::object(&module, 3, &options)?;
+/// Compares what our lists say that a processor has with what `clang` says for the same one: each by itself, the least one with each
+/// feature, and the newest without each.
+fn processors(_: &Path) -> Result<String> {
+    let (x64, arm64) = (NativeTarget::LinuxX64, NativeTarget::LinuxArm64);
+    let mut all: Vec<(NativeTarget, &str, String)> = Vec::new();
+    let names = X64Cpu::ALL.iter().map(|it| it.name());
+    all.extend(names.map(|it| (x64, it, String::new())));
+    let names = Arm64Cpu::ALL.iter().map(|it| it.name());
+    all.extend(names.map(|it| (arm64, it, String::new())));
+    for it in X64Feature::ALL.iter().map(|it| it.name()) {
+        all.extend([
+            (x64, "", format!("+{it}")),
+            (x64, "znver4", format!("-{it}")),
+        ]);
     }
-    Ok(" (only compiled)".into())
+    for it in Arm64Feature::ALL.iter().map(|it| it.name()) {
+        all.extend([
+            (arm64, "", format!("+{it}")),
+            (arm64, "apple-m1", format!("-{it}")),
+        ]);
+    }
+    for (target, cpu, features) in &all {
+        let machine = Machine::parse(*target, cpu, features)?;
+        let mut clang = tools::plain_clang(*target);
+        if !cpu.is_empty() {
+            let flag = if target.is_arm() { "mcpu" } else { "march" };
+            clang.arg(format!("-{flag}={cpu}"));
+        }
+        // What LLVM's text says, and not what the command line did.
+        let told = machine.processor().features();
+        for it in told.split(',').filter(|it| !it.is_empty()) {
+            clang.args(["-Xclang", "-target-feature", "-Xclang", it]);
+        }
+        clang.args(["-S", "-emit-llvm", "-o", "-", "-x", "c"]);
+        let source = tempfile::NamedTempFile::new().map_err(|it| it.to_string())?;
+        std::fs::write(&source, "void f(void) {}").map_err(|it| it.to_string())?;
+        let text = tools::run(clang.arg(source.path()))?;
+        let list = text.split_once("\"target-features\"=\"");
+        let list = list.and_then(|(_, it)| it.split_once('"'));
+        let (list, _) = list.ok_or("a function without features")?;
+        let seen: BTreeSet<&str> = list
+            .split(',')
+            .filter_map(|it| it.strip_prefix('+'))
+            .collect();
+        let (known, own): (Vec<&str>, Vec<&str>) = match machine.processor() {
+            Processor::X64(_, own) => (
+                X64Feature::ALL.iter().map(|it| it.name()).collect(),
+                own.iter().map(|it| it.name()).collect(),
+            ),
+            Processor::Arm64(_, own) => (
+                Arm64Feature::ALL.iter().map(|it| it.name()).collect(),
+                own.iter().map(|it| it.name()).collect(),
+            ),
+        };
+        for it in known {
+            // `clang` alone takes `sse4.2` to bring `popcnt`, and LLVM's backend doesn't.
+            if it == "popcnt" && own.contains(&"sse4.2") && !own.contains(&it) {
+                continue;
+            }
+            if seen.contains(it) != own.contains(&it) {
+                return Err(format!(
+                    "`{cpu}` with `{features}` has {own:?} here, and `clang` disagrees on `{it}`"
+                ));
+            }
+        }
+    }
+    Ok(format!(" ({} alike)", all.len()))
 }
 
 /// No target's shifts of 128 bits call a function, which would be the host's `libgcc` or nobody's.
@@ -1714,12 +1747,9 @@ fn shifts(folder: &Path) -> Result<String> {
         exports: &exports,
         ..Request::default()
     };
-    for target in Target::ALL {
-        let options = Options {
-            target,
-            ..Options::default()
-        };
-        let text = kit::translate(&mir, &request, &options)?;
+    for target in NativeTarget::ALL {
+        let options = NativeOptions::new(target);
+        let text = kit::translate(&mir, &request, options)?;
         for it in [" = shl i128 ", " = lshr i128 ", " = ashr i128 "] {
             if !text.contains(it) {
                 return Err(format!("no `{it}` for {}: {text}", target.name()));
@@ -1739,6 +1769,124 @@ fn shifts(folder: &Path) -> Result<String> {
     Ok(" (only compiled)".into())
 }
 
+/// All that a target may do with 128 bits calls nothing but the proven helpers, at the least and the highest level. Another name
+/// would come from the host's `compiler-rt` or `libgcc`, or from nobody. The helpers themselves call nothing.
+fn wide(folder: &Path) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let mut statements = Vec::new();
+    for (ty, own) in [("u128", "_2"), ("i128", "_3")] {
+        for name in ["add", "sub", "mul"] {
+            for kind in ["wrapping", "strict", "saturating"] {
+                if (ty, name, kind) != ("i128", "mul", "saturating") {
+                    statements.push(format!("{own} = {name}.{kind} {ty} {own}, {own}"));
+                }
+            }
+        }
+        for name in ["div", "rem"] {
+            statements.push(format!("{own} = {name}.wrapping {ty} {own}, {own}"));
+        }
+        for name in ["shl", "shr"] {
+            statements.push(format!("{own} = {name}.wrapping {ty} {own}, _1"));
+        }
+        for (float, to) in [("f32", "_4"), ("f64", "_5")] {
+            statements.push(format!("{to} = rounding_cast.strict {ty} -> {float} {own}"));
+        }
+    }
+    let mut mir = String::new();
+    let mut exports = Vec::new();
+    for (index, statement) in statements.iter().enumerate() {
+        mir += &format!(
+            "fn t::f{index}(_0: non_null, _1: u32) -> u32 {{ let _2: u128 let _3: i128 let _4: f32 let _5: f64
+             _2 = load *(_0: u128) _3 = load *(_0: i128) _4 = load *(_0: f32) _5 = load *(_0: f64) {statement}
+             store *(_0: u128) = _2 store *(_0: i128) = _3 store *(_0: f32) = _4 store *(_0: f64) = _5 return 0:u32 }}\n"
+        );
+        exports.push(format!("t::f{index}"));
+    }
+    let request = Request {
+        exports: &exports,
+        ..Request::default()
+    };
+    let listed = |object: &Path, which: &str| -> Result<BTreeSet<String>> {
+        let mut nm = Command::new("llvm-nm");
+        let shown = tools::run(nm.args([which, "--format=just-symbols"]).arg(object))?;
+        Ok(shown.lines().map(String::from).collect())
+    };
+    for target in NativeTarget::ALL {
+        let options = NativeOptions {
+            facts: Facts::ALL,
+            ..NativeOptions::new(target)
+        };
+        let made = kit::module(&mir, &request, options)?;
+        if !made.needs_wide {
+            return Err(format!("{} asks for no helpers", target.name()));
+        }
+        let helpers = mir2llvm::wide(options)?.text;
+        for level in [0, 3] {
+            let save = |name: &str, text: &str| {
+                let module = folder.join(format!("{}-{name}{level}.ll", target.name()));
+                tools::object(&tools::save(module, text)?, level, &options)
+            };
+            let own = listed(&save("own", &made.text)?, "--undefined-only")?;
+            let helpers = save("helpers", &helpers)?;
+            let mut given = listed(&helpers, "--defined-only")?;
+            if target.is_windows() {
+                // Ours too, in place of the compiler's own library there.
+                let source = tools::save(folder.join("windows.c"), mir2llvm::WINDOWS)?;
+                let support = folder.join(format!("{}-windows{level}.o", target.name()));
+                let mut compile = mir2llvm::tools::compile(&source, target, false, &support);
+                tools::run(&mut compile)?;
+                given.extend(listed(&support, "--defined-only")?);
+            }
+            let own = &own | &listed(&helpers, "--undefined-only")?;
+            let left: Vec<&String> = own.difference(&given).collect();
+            if !left.is_empty() {
+                return Err(format!("{} at -O{level} calls {left:?}", target.name()));
+            }
+        }
+    }
+    Ok(" (only compiled)".into())
+}
+
+/// ThinLTO of units that each define one weak function, as headers in C++ and the helpers do, in a folder that some tools would split.
+fn thinlto(folder: &Path) -> Result<String> {
+    let mir = "fn t::f(_0: u32) -> u32 { let _1: u32 _1 = call t::g(_0) return _1 }
+               fn t::g(_0: u32) -> u32 { hint inline_never return _0 }";
+    let program = rattle_ir::parse::parse(mir)?;
+    let request = Request {
+        exports: &["t::f".to_string()],
+        ..Request::default()
+    };
+    let two = NonZeroUsize::new(2).ok_or("two")?;
+    for target in NativeTarget::ALL {
+        let options = NativeOptions::new(target);
+        let mut units = mir2llvm::translate_units(&program, &request, &options, two)?;
+        for it in &mut units {
+            it.text += "define weak i32 @twice() { ret i32 1 }\n";
+        }
+        let work = folder.join(format!("{}, with a \"comma\"", target.name()));
+        let build = |units: &[Module]| {
+            units::objects_with_lto(units, &work, 2, &options, two, tools::LIMIT, Lto::Thin)
+        };
+        let mut nm = Command::new("llvm-nm");
+        nm.args(["--extern-only", "--defined-only", "--format=just-symbols"]);
+        let shown = tools::run(nm.args(build(&units)?))?;
+        for name in ["t_f", "twice"] {
+            let is_own = |it: &&str| it.strip_prefix('_').unwrap_or(it) == name || *it == name;
+            let count = shown.lines().filter(is_own).count();
+            if count != 1 {
+                return Err(format!("{} has {count} of {name}: {shown}", target.name()));
+            }
+        }
+        for it in &mut units {
+            it.text = it.text.replace("define weak", "define");
+        }
+        if build(&units).is_ok() {
+            return Err(format!("{} takes two strong definitions", target.name()));
+        }
+    }
+    Ok(" (only linked)".into())
+}
+
 /// Every target's helpers for wide integers as an object of their own, which shows only what LLVM calls. An image may have two.
 fn helpers(folder: &Path) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
@@ -1750,13 +1898,10 @@ fn helpers(folder: &Path) -> Result<String> {
         "__floattidf",
         "__floattisf",
     ]);
-    for target in Target::ALL {
+    for target in NativeTarget::ALL {
         let name = target.name();
-        let options = Options {
-            target,
-            ..Options::default()
-        };
-        let text = mir2llvm::wide(&options)?.text;
+        let options = NativeOptions::new(target);
+        let text = mir2llvm::wide(options)?.text;
         let mut objects = Vec::new();
         for index in 0..2 {
             let module = tools::save(folder.join(format!("{name}-{index}.ll")), &text)?;
@@ -1854,10 +1999,10 @@ fn bits(folder: &Path) -> Result<String> {
     let arm = if host.is_arm() {
         host
     } else {
-        Target::LinuxArm64
+        NativeTarget::LinuxArm64
     };
     let x86 = if host.is_arm() {
-        Target::LinuxX64
+        NativeTarget::LinuxX64
     } else {
         host
     };
@@ -1866,13 +2011,11 @@ fn bits(folder: &Path) -> Result<String> {
         ("arm", arm, "+sha2,+aes"),
         ("x86", x86, "+sha,+pclmulqdq,+bmi2"),
     ] {
-        let options = Options {
-            target,
-            features: features.into(),
+        let options = NativeOptions {
             facts: Facts::ALL,
-            ..Options::default()
+            ..NativeOptions::new(Machine::parse(target, "", features)?)
         };
-        let text = mir2llvm::translate(&program, &request, &options)?.text;
+        let text = mir2llvm::translate(kit::proven(&program), &request, options)?.text;
         let module = folder.join(format!("{name}.ll"));
         std::fs::write(&module, text).map_err(|it| it.to_string())?;
         let object = tools::object(&module, 3, &options)?;

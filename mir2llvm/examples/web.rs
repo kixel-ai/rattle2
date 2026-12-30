@@ -8,18 +8,19 @@
 #[allow(dead_code, reason = "the tests use the rest")]
 mod kit;
 
+use mir2llvm::Features;
 use mir2llvm::web::{Built, Level, Source};
 use std::path::Path;
 
 fn main() -> Result<(), String> {
-    let (mut level, mut features, mut exports) = (Level::Speed, String::new(), Vec::new());
+    let (mut level, mut features, mut exports) = (Level::Speed, Features::default(), Vec::new());
     let mut paths = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().ok_or(format!("{argument} needs a value"));
         match argument.as_str() {
             "--size" => level = Level::Size,
-            "--features" => features = value()?,
+            "--features" => features = features.parse(&value()?)?,
             "--export" => exports.push(value()?),
             it if it.starts_with("--") => return Err(format!("there is no {it}")),
             _ => paths.push(argument),
@@ -46,5 +47,5 @@ fn main() -> Result<(), String> {
     }
     let source = Source::join(sources)?;
     let work = tempfile::tempdir().map_err(|it| it.to_string())?;
-    Built::new(&source, &features, level, work.path())?.write(Path::new(out))
+    Built::new(&source, features, level, work.path())?.write(Path::new(out))
 }

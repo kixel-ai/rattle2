@@ -6,6 +6,7 @@ pub mod check;
 pub mod explain;
 pub mod fetch;
 pub mod host;
+pub mod init;
 pub mod prove;
 pub mod status;
 pub mod upload;

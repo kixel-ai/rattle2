@@ -1087,3 +1087,57 @@ fn a_skipped_folder_must_be_there() {
         assert!(error.contains("skipped directory"), "{error}");
     }
 }
+
+/// The bundle of a pin is where that pin is from. A repository's own store needn't have the one of `snek`.
+#[test]
+fn an_inherited_pin_has_the_store_of_snek() {
+    let ours = bundle::root().unwrap();
+    let own = "repository = \"o/r\"\nmir-url = \"https://own.test\"\n";
+    let with = |more: &str| {
+        let text = format!("{own}{more}");
+        let (_folder, repo) = another(&text, &[("rattle/p/snek.toml", "")]);
+        repo.settings()
+    };
+    let store = |root: &Root| {
+        assert_eq!(root.mir_url.as_deref(), Some("https://own.test"));
+        let pins = Repo::pins_for(root, Path::new("/c"), "x86_64", "linux").unwrap();
+        pins.stdlib_url.unwrap()
+    };
+    let inherited = with("").unwrap();
+    assert_eq!(inherited.rattle.commit, ours.rattle.commit);
+    assert_eq!(Some(store(&inherited)), ours.mir_url);
+
+    let table = &ROOT[ROOT.find("[rattle]").unwrap()..];
+    let declared = with(table).unwrap();
+    assert_eq!(store(&declared), "https://own.test");
+    let url = |it: &str| table.replacen("[rattle]", &format!("[rattle]\nurl = \"{it}\""), 1);
+    let named = with(&url("https://bundles.test")).unwrap();
+    assert_eq!(store(&named), "https://bundles.test");
+    let refused = with(&url("http://bundles.test")).unwrap_err().to_string();
+    assert!(refused.contains("rattle.url"), "{refused}");
+}
+
+/// Only where there is no snek.toml at all do the pins of `snek` stand in for a repository's.
+#[test]
+fn no_repository_is_not_a_broken_one() {
+    let folder = TempDir::new().unwrap();
+    let inside = folder.path().join("a/b");
+    fs::create_dir_all(&inside).unwrap();
+    assert!(Repo::any_above(&inside).unwrap().is_none());
+    let ours = bundle::root().unwrap();
+    let pins = Repo::pins_for(&ours, Path::new("/c"), "x86_64", "linux").unwrap();
+    assert_eq!(pins.stdlib_url, ours.mir_url);
+
+    let file = folder.path().join("snek.toml");
+    for broken in [
+        "",
+        "mir-url = \"https://own.test\"",
+        "repository = ",
+        "typo = 1",
+    ] {
+        fs::write(&file, broken).unwrap();
+        assert!(Repo::any_above(&inside).is_err(), "{broken}");
+    }
+    fs::write(&file, "repository = \"o/r\"").unwrap();
+    assert!(Repo::any_above(&inside).unwrap().is_some());
+}

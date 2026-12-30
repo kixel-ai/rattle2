@@ -12,7 +12,7 @@
 | The generated C, C++, Python, Kotlin and Node async bindings, their mir2llvm lowering, and dispatcher, cancellation, teardown, fork and sanitizer behavior | **Tested only** by the binding and sanitizer suites. They are outside Rattle's proof |
 <!-- /proven -->
 
-[`ffi_runtime`](.) is the runtime of what [`snek ffi`](../../docs/snek-ffi.md#other-languages-without-rust2) writes: who may use a value that C or Python has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](../ffi_cases) is a small library over it by hand, which [a C program](../ffi_cases/test.c) uses, with the claims about it. Python's functions are over the same runtime.
+[`ffi_runtime`](.) is the runtime of what [`snek ffi`](../../docs/snek-ffi.md#language-bindings) writes: who may use a value that C or Python has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](../ffi_cases) is a small library over it by hand, which [a C program](../ffi_cases/test.c) uses, with the claims about it. Python's functions are over the same runtime.
 
 ```toml
 # rattle/ffi_cases/snek.toml

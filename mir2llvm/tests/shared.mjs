@@ -81,6 +81,10 @@ export class Web extends Values {
 		}
 		if (t.integer) return [t.integer[0] > 32 ? BigInt(json) : json];
 		if (t === "boolean" || t === "unit") return [json];
+		if (t.array) {
+			const items = typeof json === "string" ? bytesOf(json) : json.map((it) => this.take(t.array.of, it)[0]);
+			return [kindOf(this.types[t.array.of]).from(items)];
+		}
 		const list = t.vec ?? t.slice ?? t.text ?? t.string;
 		if (list) {
 			const item = this.memories[list.memory].of;
@@ -99,6 +103,12 @@ export class Web extends Values {
 		}
 		if (t.integer) return typeof value === "bigint" ? String(value) : value;
 		if (t === "boolean" || t === "unit") return value;
+		if (t.array) {
+			const element = this.types[t.array.of];
+			assert(value.constructor === kindOf(element) && value.length === t.array.len, "another typed array");
+			if (element.integer?.[0] === 8 && !element.integer[1]) return hexOf(value);
+			return Array.from(value, (it, i) => this.show(t.array.of, [it], wanted?.[i]));
+		}
 		const list = t.vec ?? t.slice ?? t.text ?? t.string;
 		if (list) {
 			const items = this.own.copyOut(value);
@@ -116,6 +126,14 @@ export class Web extends Values {
 	member(member, [, members, fields], wanted) {
 		return this.show(member.of, [fields[members.indexOf(member)]], wanted);
 	}
+}
+
+/** The typed array for elements of this type. */
+function kindOf(t) {
+	const name = t.integer ? `${t.integer[0] === 64 ? "Big" : ""}${t.integer[1] ? "Int" : "Uint"}${t.integer[0]}Array` :
+		t.endsWith("single") ? "Float32Array" : "Float64Array";
+	assert(name in globalThis, name);
+	return globalThis[name];
 }
 
 function encodeLent(types, memories, of, json) {

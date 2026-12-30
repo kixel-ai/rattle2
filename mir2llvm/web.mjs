@@ -27,9 +27,25 @@ export async function load() {
 }
 
 const isFloat = (t) => t === "single" || t === "double" || t === "maybe_single" || t === "maybe_double";
-const isPlain = (t) => t === "unit" || t === "boolean" || isFloat(t) || t.integer !== undefined;
-// What a call takes and gives as it is. A number of 128 bits goes by its address.
-const isDirect = (t) => isPlain(t) && t.integer?.[0] !== 128;
+const isPlain = (t) => t === "unit" || t === "boolean" || isFloat(t) || t.integer !== undefined || t.array !== undefined;
+// What a call takes and gives as it is. A number of 128 bits goes by its address, and so does an array.
+const isDirect = (t) => isPlain(t) && t.integer?.[0] !== 128 && !t.array;
+
+// The typed array whose elements are of this type, if there is one.
+function arrayOf(t) {
+	if (isFloat(t)) return t.endsWith("single") ? Float32Array : Float64Array;
+	const [bits, isSigned] = t.integer ?? [];
+	switch (bits) {
+		case 8: return isSigned ? Int8Array : Uint8Array;
+		case 16: return isSigned ? Int16Array : Uint16Array;
+		case 32: return isSigned ? Int32Array : Uint32Array;
+		case 64: return isSigned ? BigInt64Array : BigUint64Array;
+		default: return undefined;
+	}
+}
+
+// What kind of typed array a value is, which neither a subclass nor a prototype can change.
+const kindOf = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
 
 export async function instantiate(wasm, json) {
 	if (typeof json !== "string") throw new TypeError("expected index.json as text");
@@ -351,6 +367,7 @@ export async function instantiate(wasm, json) {
 
 	// The name of a kind is a string, which has a `slice` itself.
 	const listOf = (t) => typeof t === "object" ? t.vec ?? t.string ?? t.slice ?? t.text : undefined;
+	const isSlice = (t) => typeof t === "object" && (t.slice ?? t.text) !== undefined;
 
 	function partsOf(of, at) {
 		const { list } = layouts[of];
@@ -388,9 +405,21 @@ export async function instantiate(wasm, json) {
 
 	// ---- Values
 
-	/** The argument for a number, a `bool` or a unit, which has no argument. */
+	/** A copy of a typed array, which nobody else changes and which stays when the memory grows. */
+	function snapshot({ of: element, len }, value) {
+		const t = types[element];
+		const Kind = arrayOf(t);
+		if (kindOf.call(value) !== Kind.name) throw new TypeError(`expected ${Kind.name}`);
+		const own = new Kind(value);
+		if (own.length !== len) throw new RangeError(`expected ${len} elements, not ${own.length}`);
+		if (isFloat(t)) own.forEach((it) => check(t, it));
+		return own;
+	}
+
+	/** What `writePlain` or a call takes for a number, a `bool`, an array or a unit, which has no argument. */
 	function plain(of, value) {
 		const t = types[of];
+		if (t.array) return snapshot(t.array, value);
 		check(t, value);
 		if (t === "boolean") return Number(value);
 		if (!layouts[of].word) return value;
@@ -415,6 +444,12 @@ export async function instantiate(wasm, json) {
 		if (t === "unit") return null;
 		if (t === "boolean") return view.getUint8(at) !== 0;
 		if (isFloat(t)) return t.endsWith("single") ? view.getFloat32(at, true) : view.getFloat64(at, true);
+		if (t.array) {
+			const { of: element, len } = t.array;
+			if (isBytes(element)) return bytes.slice(at, at + len);
+			const { size } = layouts[element];
+			return arrayOf(types[element]).from({ length: len }, (_, i) => readPlain(element, at + i * size));
+		}
 		const [bits, isSigned] = t.integer;
 		if (layouts[of].word) return BigInt(isSigned ? view.getInt32(at, true) : view.getUint32(at, true));
 		switch (bits) {
@@ -429,10 +464,16 @@ export async function instantiate(wasm, json) {
 		}
 	}
 
-	function writePlain(of, at, value) {
-		const it = plain(of, value);
+	/** Puts what `plain` gave at an address. */
+	function writePlain(of, at, it) {
 		const t = types[of];
 		if (t === "unit") return;
+		if (t.array) {
+			const { of: element } = t.array;
+			if (isBytes(element)) bytes.set(it, at);
+			else it.forEach((each, i) => writePlain(element, at + i * layouts[element].size, each));
+			return;
+		}
 		if (t === "boolean") view.setUint8(at, it);
 		else if (isFloat(t)) t.endsWith("single") ? view.setFloat32(at, it, true) : view.setFloat64(at, it, true);
 		else if (layouts[of].word) view.setInt32(at, it, true);
@@ -480,13 +521,13 @@ export async function instantiate(wasm, json) {
 		/** Checks a value that moves, and gives what puts it at an address. */
 		function move(of, value) {
 			if (isPlain(types[of])) {
-				plain(of, value);
-				return (to) => writePlain(of, to, value);
+				const it = plain(of, value);
+				return (to) => writePlain(of, to, it);
 			}
 			// The elements of a slice stay with its handle, so that what has the slice now only borrows it.
-			const isSlice = types[of].slice || types[of].text;
-			const item = use(of, value, !isSlice ? "move" : writable.has(of) ? "unique" : "shared");
-			if (isSlice) return (to) => bytes.copyWithin(to, item.at, item.at + layouts[of].size);
+			const isLoan = isSlice(types[of]);
+			const item = use(of, value, !isLoan ? "move" : writable.has(of) ? "unique" : "shared");
+			if (isLoan) return (to) => bytes.copyWithin(to, item.at, item.at + layouts[of].size);
 			return (to) => {
 				bytes.copyWithin(to, item.at, item.at + layouts[of].size);
 				freeBlock(item);
@@ -565,8 +606,7 @@ export async function instantiate(wasm, json) {
 			const input = inputs();
 			const numbers = [];
 			const number = (of, value) => {
-				plain(of, value);
-				numbers.push([given.push(0) - 1, of, value]);
+				numbers.push([given.push(0) - 1, of, plain(of, value)]);
 			};
 			fn.parameters.forEach((parameter, i) => {
 				const { of, lent, is_changed } = parameter;
@@ -579,7 +619,7 @@ export async function instantiate(wasm, json) {
 				} else if (isDirect(types[of])) given.push(plain(of, args[i]) ?? 1);
 				else if (isPlain(types[of])) number(of, args[i]);
 				// The caller keeps the elements of a slice.
-				else if (types[of].slice) given.push(input.use(of, args[i], "shared").at);
+				else if (isSlice(types[of])) given.push(input.use(of, args[i], "shared").at);
 				else {
 					const item = input.use(of, args[i], "move");
 					blocks.push(item);
@@ -745,12 +785,7 @@ export async function instantiate(wasm, json) {
 		if (t.slice && !writable.has(item.of)) throw new TypeError("a view could write to a shared slice, for which there is copyOut()");
 		const memory = memories[list.memory];
 		const element = types[memory.of];
-		let Ctor;
-		if (element?.integer) {
-			const [bits, signed] = element.integer;
-			Ctor = bits === 8 ? (signed ? Int8Array : Uint8Array) : bits === 16 ? (signed ? Int16Array : Uint16Array) :
-				bits === 32 ? (signed ? Int32Array : Uint32Array) : bits === 64 ? (signed ? BigInt64Array : BigUint64Array) : undefined;
-		} else if (isFloat(element)) Ctor = element.endsWith("single") ? Float32Array : Float64Array;
+		const Ctor = arrayOf(element);
 		if (!Ctor) throw new TypeError("no numeric list view");
 		if (element === "single" || element === "double") throw new TypeError("a view could write NaN to f32 or f64, for which there is copyOut()");
 		if (layouts[memory.of]?.word || memory.linear !== Ctor.BYTES_PER_ELEMENT) throw new TypeError("no fixed-width numeric list view");

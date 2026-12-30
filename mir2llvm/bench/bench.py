@@ -439,7 +439,7 @@ def run(crates, runs):
             # It gives each input to each function, whichever has it as a case.
             lines = (ROOT / f"rattle/{crate}/mir/cases.txt").read_text().splitlines()
             cases.write_text("".join(f"{it}\n" for it in dict.fromkeys(line.split(" ")[1] for line in lines)))
-        inputs = [cases, whole, ROOT / f"rattle/{crate}/mir/rpkg.sha256", source, ROOT / "mir2llvm/src/hosted.c", *allocator_inputs()]
+        inputs = [cases, whole, ROOT / f"rattle/{crate}/mir/rpkg.sha256", source, ROOT / "mir2llvm/src/hosted.c", ROOT / "mir2llvm/src/hosted.h", *allocator_inputs()]
         inputs += sorted((ROOT / f"mir2llvm/bench/bench_{crate}/src").glob("*.rt"))
         rounds = CRATES[crate]
         answers = {}

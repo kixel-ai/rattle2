@@ -1,10 +1,10 @@
 // What the binding itself does: who frees what and when, regions, arenas, and what it refuses.
 
-function assert(ok, message) {
+export function assert(ok, message) {
 	if (!ok) throw new Error(message);
 }
 
-function refuses(Kind, run, why) {
+export function refuses(Kind, run, why) {
 	try {
 		run();
 	} catch (error) {

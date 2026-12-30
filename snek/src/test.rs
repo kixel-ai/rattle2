@@ -173,7 +173,7 @@ hosts = {}
         compiler: snek::Digest::of(b"compiler"),
         stdlib_hash: "0".repeat(64),
         manifest: Some(snek::Digest::of(b"")),
-        mir_url: None,
+        stdlib_url: None,
         stdlib: caches.join("stdlib"),
         checkout: caches.join("src"),
         shell: String::new(),

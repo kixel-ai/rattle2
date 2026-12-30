@@ -165,7 +165,11 @@ impl<'t> Emitter<'t> {
             values.extend(it.values.iter().cloned());
         }
         Ok(Boundary {
-            convention: abi::convention(self.options.target, &values, result.as_ref())?,
+            convention: abi::convention(
+                abi::with_c(self.options.target())?,
+                &values,
+                result.as_ref(),
+            )?,
             parameters: crossings,
         })
     }

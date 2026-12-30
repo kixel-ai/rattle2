@@ -4,7 +4,7 @@
 #[allow(dead_code, reason = "`check.rs` uses the rest")]
 mod kit;
 
-use mir2llvm::{Module, Options, Request, Target};
+use mir2llvm::{Module, NativeOptions, NativeTarget, Request};
 use rattle_ir::pkg;
 use rattle_ir::syntax::Program;
 use serde_json::{Value, json};
@@ -21,11 +21,8 @@ fn program(whole: &Value) -> Program {
     pkg::hosted(whole.to_string().as_bytes()).expect("a program")
 }
 
-fn options(target: Target) -> Options {
-    Options {
-        target,
-        ..Options::default()
-    }
+fn options(target: NativeTarget) -> NativeOptions {
+    NativeOptions::new(target)
 }
 
 fn units(count: usize) -> Vec<Module> {
@@ -34,7 +31,7 @@ fn units(count: usize) -> Vec<Module> {
         ..Request::default()
     };
     let count = NonZeroUsize::new(count).expect("some");
-    let options = options(Target::LinuxArm64);
+    let options = options(NativeTarget::LinuxArm64);
     mir2llvm::translate_units(&program(&whole()), &request, &options, count).expect("its units")
 }
 
@@ -116,20 +113,20 @@ fn units_can_be_empty() {
         ..Request::default()
     };
     let count = NonZeroUsize::new(5).expect("some");
-    let options = options(Target::LinuxArm64);
+    let options = options(NativeTarget::LinuxArm64);
     let units = mir2llvm::translate_units(&program, &request, &options, count).expect("its units");
     let has_code = units.iter().filter(|it| it.text.contains("define "));
     assert_eq!((units.len(), has_code.count()), (5, 1));
 }
 
 #[track_caller]
-fn refused(whole: &Value, path: &str, target: Target, why: &str) {
+fn refused(whole: &Value, path: &str, target: NativeTarget, why: &str) {
     let request = Request {
         exports: &[path.to_string()],
         ..Request::default()
     };
     let program = program(whole);
-    let error = mir2llvm::translate(&program, &request, &options(target)).expect_err(why);
+    let error = mir2llvm::translate(&program, &request, options(target)).expect_err(why);
     assert!(error.contains(why), "{error}");
     let two = NonZeroUsize::new(2).expect("some");
     let other = mir2llvm::translate_units(&program, &request, &options(target), two);
@@ -155,7 +152,7 @@ fn with_result(path: &str, terms: Value, result: &str) -> Value {
 
 #[test]
 fn what_a_shim_cannot_take() {
-    let host = Target::LinuxArm64;
+    let host = NativeTarget::LinuxArm64;
     let to = "to or from an `extern \"Rust\"` function";
     refused(
         &whole(),
@@ -182,7 +179,7 @@ fn what_a_shim_cannot_take() {
     refused(
         &whole(),
         "hosted_example::as_str",
-        Target::WindowsX64,
+        NativeTarget::WindowsX64,
         "no translation for a slice from Rust on windows-x64",
     );
 }
@@ -202,7 +199,7 @@ fn a_shim_whose_slices_are_others() {
         refused(
             &whole,
             &format!("hosted_example::{path}"),
-            Target::LinuxArm64,
+            NativeTarget::LinuxArm64,
             &why,
         );
     }

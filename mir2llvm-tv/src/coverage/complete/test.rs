@@ -105,7 +105,14 @@ fn a_manifest_has_one_section() {
 
 #[test]
 fn an_exclusion_needs_its_reason() {
-    let stale = |walked| stale("rattle/jni", Target::LinuxX64, "no rule", walked);
+    let stale = |walked| {
+        stale(
+            "rattle/jni",
+            mir2llvm::NativeTarget::LinuxX64.into(),
+            "no rule",
+            walked,
+        )
+    };
     assert_eq!(stale(Err("line 5: no rule for it".into())), None);
     assert!(stale(Ok(())).unwrap().contains("cover it"));
     assert!(

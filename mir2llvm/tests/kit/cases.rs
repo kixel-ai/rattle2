@@ -4,7 +4,7 @@
 //! twice with the same values, and C overwrites its own copies of them, as it may.
 //! `clang` says how it calls both on each target, and this host runs them.
 
-use mir2llvm::{Binding, Target};
+use mir2llvm::{Binding, NativeTarget};
 use rattle_ir::interface::Interface;
 use rattle_ir::layout::Width;
 use rattle_ir::parse;
@@ -859,10 +859,10 @@ fn registers(text: &str) -> Vec<String> {
 
 /// Whether two signatures say the same. Of eight bytes that end in padding, `clang` names fewer or more for the System V ABI, and it
 /// tells an address from a number in other places. The register is the same, and running them checks what is in it.
-pub fn are_same(target: Target, left: &[String], right: &[String]) -> bool {
+pub fn are_same(target: NativeTarget, left: &[String], right: &[String]) -> bool {
     let is_system_v = matches!(
         target,
-        Target::LinuxX64 | Target::MacX64 | Target::AndroidX64
+        NativeTarget::LinuxX64 | NativeTarget::MacX64 | NativeTarget::AndroidX64
     );
     let is_word = |it: &str| {
         let bits = it.strip_prefix('i').and_then(|it| it.parse::<u32>().ok());

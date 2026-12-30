@@ -8,7 +8,7 @@ use super::tools::{self, LIMIT, run};
 use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
-use mir2llvm::{Facts, Options, Request, Target, WINDOWS};
+use mir2llvm::{Facts, NativeOptions, NativeTarget, Request, WINDOWS};
 use rattle_ir::proof;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -22,7 +22,7 @@ type Result<T> = std::result::Result<T, String>;
 const ALL: Duration = Duration::from_secs(1200);
 
 /// What the programs call beside what a library may.
-fn more(target: Target) -> &'static [Part] {
+fn more(target: NativeTarget) -> &'static [Part] {
     match target {
         _ if target.is_windows() => &[
             (
@@ -107,7 +107,7 @@ enum Says {
 
 /// The programs of a target.
 pub struct Programs {
-    target: Target,
+    target: NativeTarget,
     /// Everything that goes to the system which runs them.
     run: PathBuf,
     /// Everything else.
@@ -118,7 +118,7 @@ pub struct Programs {
 
 impl Programs {
     /// Makes all of them.
-    pub fn build(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
+    pub fn build(root: &Path, folder: &Path, target: NativeTarget) -> Result<Programs> {
         let mut programs = Programs::new(folder, target)?;
         programs.runtime(root)?;
         programs.crossings()?;
@@ -133,7 +133,7 @@ impl Programs {
     }
 
     /// Makes only those that no replay is like: of the runtime and of a library.
-    pub fn of_library(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
+    pub fn of_library(root: &Path, folder: &Path, target: NativeTarget) -> Result<Programs> {
         let mut programs = Programs::new(folder, target)?;
         programs.runtime(root)?;
         programs.library(root)?;
@@ -141,7 +141,7 @@ impl Programs {
         programs.list()
     }
 
-    fn new(folder: &Path, target: Target) -> Result<Programs> {
+    fn new(folder: &Path, target: NativeTarget) -> Result<Programs> {
         let (run, work) = (folder.join("run"), folder.join("work"));
         if run.exists() {
             std::fs::remove_dir_all(&run).map_err(|it| format!("{}: {it}", run.display()))?;
@@ -168,12 +168,11 @@ impl Programs {
         Ok(self)
     }
 
-    fn options(&self, level: u32) -> Options {
-        Options {
-            target: self.target,
+    fn options(&self, level: u32) -> NativeOptions {
+        NativeOptions {
             facts: Facts::ALL,
             is_checked: level == 0,
-            ..Options::default()
+            ..NativeOptions::new(self.target)
         }
     }
 
@@ -219,10 +218,7 @@ impl Programs {
         let end = if target.is_windows() { ".exe" } else { "" };
         let name = format!("{name}{end}");
         let output = self.run.join(&name);
-        let mut linker = system::linker(&Options {
-            target,
-            ..Options::default()
-        });
+        let mut linker = system::linker(&NativeOptions::new(target));
         linker.args(inputs).args(&self.stand_ins);
         if target.is_windows() {
             let support = self.text("windows", WINDOWS, &["-O1", "-DMIR2LLVM_TLS"])?;
@@ -237,7 +233,7 @@ impl Programs {
             }
             linker.arg("-o").arg(&output);
         }
-        if target == Target::IosArm64 {
+        if target == NativeTarget::IosArm64 {
             // iOS can't spawn programs. Load each one beside the libraries it tests.
             linker.args([
                 "-dylib",
@@ -256,7 +252,7 @@ impl Programs {
         if !target.is_apple() && !target.is_windows() {
             let loader = match target {
                 _ if target.is_android() => "/system/bin/linker64",
-                Target::LinuxX64 => "/lib64/ld-linux-x86-64.so.2",
+                NativeTarget::LinuxX64 => "/lib64/ld-linux-x86-64.so.2",
                 _ => "/lib/ld-linux-aarch64.so.1",
             };
             linker.args(["-pie", "--eh-frame-hdr", "-dynamic-linker", loader]);
@@ -275,7 +271,7 @@ impl Programs {
         let options = self.options(1);
         let wide = tools::save(
             self.work.join("runtime-wide.ll"),
-            &mir2llvm::wide(&options)?.text,
+            &mir2llvm::wide(options)?.text,
         )?;
         let wide = tools::object(&wide, 1, &options)?;
         let mut inputs = vec![self.c(&source, &["-O1"])?];
@@ -305,7 +301,7 @@ impl Programs {
                 ..Request::default()
             };
             let options = self.options(level);
-            let text = super::translate(&cases.mir(), &request, &options)?;
+            let text = super::translate(&cases.mir(), &request, options)?;
             let module = tools::save(self.work.join("crossings.ll"), &text)?;
             let inputs = [
                 self.text("cases", &cases.c(), &[&format!("-O{level}"), "-Wno-unused"])?,
@@ -372,7 +368,10 @@ impl Programs {
 
     /// Whether it is a system that may have GDB. No program on macOS may debug another unless a person turned that on.
     fn has_debugger(&self) -> bool {
-        matches!(self.target, Target::LinuxX64 | Target::LinuxArm64)
+        matches!(
+            self.target,
+            NativeTarget::LinuxX64 | NativeTarget::LinuxArm64
+        )
     }
 
     /// Has this file go along to where the programs run.
@@ -388,7 +387,7 @@ impl Programs {
         root: &Path,
         library: &str,
         level: u32,
-        options: &Options,
+        options: &NativeOptions,
         callers: &[(&str, PathBuf)],
     ) -> Result<()> {
         let (built, _) = shipped(root, library, &self.work, level, options)?;
@@ -438,7 +437,7 @@ impl Programs {
             "int main(void) {{\n{main}  return failures == 0 ? 0 : 3;\n}}"
         );
         let programs = format!("-I{}", root.join("mir2llvm/tests/programs").display());
-        let wide = tools::save(self.work.join("wide.ll"), &mir2llvm::wide(&options)?.text)?;
+        let wide = tools::save(self.work.join("wide.ll"), &mir2llvm::wide(options)?.text)?;
         let mut inputs = vec![
             self.text("cases", &text, &["-O1", &programs])?,
             tools::object(&module, level, &options)?,
@@ -548,7 +547,7 @@ impl Programs {
     pub fn place(&self, host: Option<&str>) -> Result<Option<Place>> {
         let target = self.target;
         if host == Some("device") {
-            return match target == Target::IosArm64 && cfg!(target_os = "macos") {
+            return match target == NativeTarget::IosArm64 && cfg!(target_os = "macos") {
                 true => Ok(Some(Place::Device)),
                 false => Err("only ios-arm64 on a Mac can run @device".into()),
             };
@@ -577,14 +576,14 @@ impl Programs {
         }
         let own = tools::host();
         let is_same = own.is_arm() == target.is_arm();
-        let is_linux = matches!(own, Target::LinuxX64 | Target::LinuxArm64);
+        let is_linux = matches!(own, NativeTarget::LinuxX64 | NativeTarget::LinuxArm64);
         Ok(match target {
             _ if target == own => Some(Place::Here(Vec::new())),
             _ if target.is_android() && is_linux && is_same => {
                 Some(Place::Here(vec!["./linker64".into()]))
             }
-            Target::IosSimulatorArm64 if own == Target::MacArm64 => simulator()?,
-            Target::MacX64 if own == Target::MacArm64 => {
+            NativeTarget::IosSimulatorArm64 if own == NativeTarget::MacArm64 => simulator()?,
+            NativeTarget::MacX64 if own == NativeTarget::MacArm64 => {
                 // Only a Mac with Rosetta runs that.
                 let mut probe = Command::new("/usr/bin/arch");
                 let is_there = run(probe.args(["-x86_64", "/usr/bin/true"])).is_ok();
@@ -601,7 +600,7 @@ pub fn shipped(
     name: &str,
     folder: &Path,
     level: u32,
-    options: &Options,
+    options: &NativeOptions,
 ) -> Result<(Built, BTreeSet<String>)> {
     let own = root.join("rattle/c_abi_models");
     let foreign = foreign(&own)?;

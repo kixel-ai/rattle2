@@ -75,7 +75,7 @@ just test [CRATE...]            # test generated Rust on all runnable host targe
 just test-fast [CRATE...]       # test generated Rust in debug on this host only
 just miri [-E 'package(slab)']  # run Miri on uncached crates or filtered tests
 just clippy [PACKAGE...]        # run Clippy with warnings denied on changed or named packages
-just test-prove                 # test snek against true/false contracts and damaged caches
+just test-prove                 # test snek against true/false contracts and damaged caches, as `just ci` does on Linux
 just test-runner                # test the native Rattle runner plus test-prove and test-external
 just test-standalone [SNEK]     # test snek in an isolated repository with none of our scripts
 just test-external              # test snek on crates using [external] pinned repositories
@@ -99,7 +99,7 @@ just snek-ffi-kotlin-android    # run JNI tests on Android API 36 emulator with 
 just snek-ffi-javascript [PART] # test Node, Bun, and Deno bindings (`replay`, `misuse`, `kept`, `consumer`)
 just ffi-release [CRATE]        # run `snek ffi pack` in two fresh checkouts and verify byte reproducibility
 just ffi-release-consume [LANG] # install packed moq_wire packages outside this checkout and replay recorded calls
-just ffi-test [typescript|python] # compare snek-moq TypeScript (rust2) and Python (`snek ffi`) with Rust
+just ffi-test [typescript|python] # compare snek-moq TypeScript and Python bindings with generated Rust answers
 just ffi-js                     # compare auth, mux, wire, route, and track against moq/js (needs network)
 just native-ffi                 # prove rattle/native_ffi under committed axioms and run it
 just native-moq                 # prove rattle/native_ffi and test interoperability with moq's stock client
@@ -134,11 +134,10 @@ just rs-inspect CRATE [--bench NAME] [--base REV]        # attribute generated R
 just llvm-bench run|compile     # compare mir2llvm runtime or compile time against mir2rs and Rattle
 just web-bench [web]            # compare mir2llvm wasm32 against mir2rs and moq/js (`web` for streams/WebCodecs)
 just size                       # compare wasm32 size contribution of ports vs. upstreams
-just ffi-measure                # measure snek-moq wasm size, copies, and call times across TS/Python
 just ffi-bench                  # time snek-moq calls from Rust
-just snek-ffi-python-measure    # compare `snek ffi` vs. rust2 Python call times and copies
+just snek-ffi-python-measure    # measure generated Python calls and copies
 just snek-ffi-kotlin-measure [hotspot|android]           # time direct JNI workloads on HotSpot or ART
-just snek-ffi-javascript-measure # compare `snek ffi` Node addon, rust2, and wasm32 times, copies, and sizes
+just snek-ffi-javascript-measure # measure native and wasm32 JavaScript times, copies, and sizes
 just crypto-bench               # benchmark proven third-party crypto against rind and aws-lc
 just flate-native [TRACK...]    # compare DEFLATE instructions/cycles across zlib-rs, mir2rs, and native Rattle
 just native-ffi-bench sim|bench # compare native Rattle <-> foreign call overhead vs. Rust

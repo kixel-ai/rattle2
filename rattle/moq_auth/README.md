@@ -26,7 +26,7 @@ A path below is its list of segments, so `foo` doesn't cover `foobar`, and `a\/b
 
 Every function ends, and none panics or overflows.
 
-[`decide.rt`](src/decide.rt) has all that Rust and [other languages](../../docs/rust2.md#other-languages) can call. It takes and gives texts, numbers and lists, and a refusal is a code and a message. Rows 6 and 7 are **proven** of its functions too, for a scope and claims whose prefixes may be malformed.
+[`decide.rt`](src/decide.rt) has all that Rust and [other languages](../../docs/rust2.md#what-is-proven-and-what-is-tested) can call. It takes and gives texts, numbers and lists, and a refusal is a code and a message. Rows 6 and 7 are **proven** of its functions too, for a scope and claims whose prefixes may be malformed.
 
 **Not proven:** that `authorize`, `rooted` and `allows` refuse only what they must, what an error says, which roots, tiers, details and metadata are valid, and what `Prefixes::overlaps` answers. These are only tested.
 

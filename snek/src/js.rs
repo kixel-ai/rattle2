@@ -3,6 +3,7 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
+use mir2llvm::Features;
 use mir2llvm::web::{Built, Level, Source};
 use rattle_ir::proof;
 use rattle_lower::library::{Library, MANIFEST, config};
@@ -88,7 +89,7 @@ pub fn run(task: Task) -> Result<()> {
     let source = source.map_err(|it| anyhow!(it))?;
     let level = if task.size { Level::Size } else { Level::Speed };
     let work = tempfile::tempdir().context("can't create a web build folder")?;
-    Built::new(&source, "", level, work.path())
+    Built::new(&source, Features::default(), level, work.path())
         .map_err(|it| anyhow!(it))?
         .write(&task.out)
         .map_err(|it| anyhow!(it))

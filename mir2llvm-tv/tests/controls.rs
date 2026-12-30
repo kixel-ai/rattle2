@@ -2,7 +2,7 @@
 //! `mir2llvm` writes for it, with one thing wrong in that text. Some errors stop the parser or the walk. For a failed goal the solvers
 //! have to give a counterexample in the model.
 
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{Facts, NativeOptions, NativeTarget, Options, Request, Target, UnprovedProgram};
 use mir2llvm_tv::module::Report;
 use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{Finding, Kind, Verdict, dump, settle};
@@ -25,14 +25,17 @@ fn translate(mir: &str) -> String {
         exports: &["t::f".to_string()],
         ..Request::default()
     };
-    let options = Options {
-        target: Target::LinuxX64,
+    let options = NativeOptions {
         facts: Facts::ALL,
-        ..Options::default()
+        ..NativeOptions::new(NativeTarget::LinuxX64)
     };
-    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
-        .expect("it has a translation")
-        .text
+    mir2llvm::translate(
+        UnprovedProgram::new(&parse(mir).expect("it is MIR")).assume_proven_for_testing(),
+        &request,
+        options,
+    )
+    .expect("it has a translation")
+    .text
 }
 
 #[test]
@@ -70,18 +73,16 @@ fn module_contracts_are_required() {
 
 #[test]
 fn hardware_calls_require_the_right_target_and_feature() {
-    use Target::{LinuxArm64, LinuxX64, Wasm32};
+    use Target::Wasm32;
+    let [x64, arm64] = [NativeTarget::LinuxX64, NativeTarget::LinuxArm64].map(Target::Native);
     let program = parse("fn t::f() -> u32 { return 1:u32 }").unwrap();
     let request = Request {
         exports: &["t::f".into()],
         ..Default::default()
     };
     let check = |target, attrs: &str, call: &str| {
-        let options = Options {
-            target,
-            ..Default::default()
-        };
-        let module = mir2llvm::translate(&program, &request, &options)
+        let options = Options::new(target);
+        let module = mir2llvm::translate(&program, &request, options)
             .unwrap()
             .text;
         let body = module.replacen("entry:\n", &format!("entry:\n  %extra = call {call}\n"), 1);
@@ -100,26 +101,26 @@ fn hardware_calls_require_the_right_target_and_feature() {
     let flags = |list: &str| format!(" \"target-features\"=\"{list}\"");
     let shuffle = "<16 x i8> @llvm.x86.ssse3.pshuf.b.128(<16 x i8> zeroinitializer, <16 x i8> zeroinitializer)";
     for (native, feature, call) in [
-        (LinuxX64, "ssse3", shuffle),
-        (LinuxX64, "bmi2", "i32 @llvm.x86.bmi.pdep.32(i32 1, i32 1)"),
-        (LinuxX64, "bmi2", "i64 @llvm.x86.bmi.pext.64(i64 1, i64 1)"),
+        (x64, "ssse3", shuffle),
+        (x64, "bmi2", "i32 @llvm.x86.bmi.pdep.32(i32 1, i32 1)"),
+        (x64, "bmi2", "i64 @llvm.x86.bmi.pext.64(i64 1, i64 1)"),
         (
-            LinuxX64,
+            x64,
             "pclmul",
             "<2 x i64> @llvm.x86.pclmulqdq(<2 x i64> zeroinitializer, <2 x i64> zeroinitializer, i8 0)",
         ),
         (
-            LinuxX64,
+            x64,
             "sha",
             "<4 x i32> @llvm.x86.sha256msg1(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
         ),
         (
-            LinuxArm64,
+            arm64,
             "aes",
             "<16 x i8> @llvm.aarch64.neon.pmull64(i64 1, i64 1)",
         ),
         (
-            LinuxArm64,
+            arm64,
             "sha2",
             "<4 x i32> @llvm.aarch64.crypto.sha256su0(<4 x i32> zeroinitializer, <4 x i32> zeroinitializer)",
         ),
@@ -131,7 +132,7 @@ fn hardware_calls_require_the_right_target_and_feature() {
     ] {
         let enabled = flags(&format!("-{feature},+{feature},-not{feature}"));
         check(native, &enabled, call).unwrap();
-        for target in [LinuxX64, LinuxArm64, Wasm32] {
+        for target in [x64, arm64, Wasm32] {
             let attrs = if target == native { "" } else { &enabled };
             let why = check(target, attrs, call).unwrap_err();
             assert!(why.contains(&format!("+{feature}")), "{why}");
@@ -144,24 +145,24 @@ fn hardware_calls_require_the_right_target_and_feature() {
         let table = format!(
             "<{count} x i8> @llvm.aarch64.neon.tbl1.v{count}i8(<16 x i8> zeroinitializer, <{count} x i8> zeroinitializer)"
         );
-        check(LinuxArm64, "", &table).unwrap();
-        check(LinuxArm64, &flags("-neon,+neon"), &table).unwrap();
+        check(arm64, "", &table).unwrap();
+        check(arm64, &flags("-neon,+neon"), &table).unwrap();
         for wrong in [
             flags("-neon"),
             flags("-fp-armv8"),
             " \"target-cpu\"=\"unknown\"".into(),
         ] {
-            let why = check(LinuxArm64, &wrong, &table).unwrap_err();
+            let why = check(arm64, &wrong, &table).unwrap_err();
             assert!(why.contains("+neon"), "{why}");
         }
-        for target in [LinuxX64, Wasm32] {
+        for target in [x64, Wasm32] {
             assert!(check(target, &flags("+neon"), &table).is_err());
         }
     }
     let cpu = " \"target-cpu\"=\"x86-64-v3\"";
-    check(LinuxX64, cpu, shuffle).unwrap();
+    check(x64, cpu, shuffle).unwrap();
     for list in ["-sse3", "+avx2,-ssse3", "+ssse3,", "ssse3"] {
-        assert!(check(LinuxX64, &format!("{cpu}{}", flags(list)), shuffle).is_err());
+        assert!(check(x64, &format!("{cpu}{}", flags(list)), shuffle).is_err());
     }
 }
 
@@ -982,4 +983,59 @@ fn a_byte_at_an_index_that_has_two_forms() {
         "= icmp eq i64 %v8, 18446744073709551531",
         "the result",
     );
+}
+
+/// A local and a part of another have one value on each way, so only the order in which they are set says whose each `alloca` is.
+/// `_3` is the pair and `_4` the length, so where `_4` is set first the numbers are in the other order. `_7`, the pair's first part,
+/// is the number of a variant, for which LLVM has another term than MIR, so that the length is known before the pair is.
+fn set_together(first: &str, second: &str) -> String {
+    let arm = |n: u32| format!("{first} {second}").replace("LENGTH", &format!("{n}:u64"));
+    format!(
+        "type t::S {{ variant(u32, u64) }}
+         type t::E {{ variant() variant(i32) discriminants [-85, -79] tag i64 align 8 }}
+         fn t::f(_0: u8, _1: u64, _2: non_null) -> u64 {{
+           term t0 = t::S term t1 = t::E
+           let _3: t0 let _4: u64 let _5: u64 let _6: u64 let _7: u32 let _8: u32
+           _7 = variant_at *(_2: t1)
+           switch _0 {{ 0 => {{ {} }} 1 => {{ {} }} otherwise => {{ {} }} }}
+           _8 = extract _3.0.0
+           _5 = extract _3.0.1
+           _5 = bit_xor u64 _5, _1
+           _6 = bit_and u64 _4, _1
+           _5 = add.wrapping u64 _5, _6
+           _6 = cast u32 -> u64 _8
+           _5 = add.wrapping u64 _5, _6
+           return _5
+         }}",
+        arm(3),
+        arm(4),
+        arm(9)
+    )
+}
+
+const LENGTH: &str = "_4 = LENGTH";
+
+#[test]
+fn locals_that_are_set_to_one_value_in_each_arm() {
+    for first in ["7:u32", "_7"] {
+        let pair = format!("_3 = construct t0.0({first}, LENGTH)");
+        validates(&set_together(LENGTH, &pair));
+        validates(&set_together(&pair, LENGTH));
+    }
+    // Neither takes the other's `alloca` where one of them has something else on a way.
+    let mir = set_together(LENGTH, "_3 = construct t0.0(7:u32, LENGTH)");
+    let module = validates(&mir);
+    let stores: Vec<&str> = module
+        .lines()
+        .filter(|it| it.contains("store i64 4, "))
+        .collect();
+    assert_eq!(stores.len(), 2, "{module}");
+    for store in stores {
+        catches(
+            &mir,
+            store,
+            &store.replace("i64 4", "i64 5"),
+            "LLVM's memory for _",
+        );
+    }
 }

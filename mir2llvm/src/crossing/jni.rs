@@ -22,7 +22,7 @@ impl<'t> Emitter<'t> {
         parameters: &[Id],
         result: Id,
     ) -> Result<Code<'t>> {
-        if self.options.target.is_wasm() {
+        if self.options.target().is_wasm() {
             return Err("JNI is unsupported on wasm32".into());
         }
         if path != "jni_raw::address"
@@ -59,7 +59,7 @@ impl<'t> Emitter<'t> {
         if !symbol.starts_with("Java_") {
             return Err(format!("invalid JNI entry name {symbol}"));
         }
-        if self.options.target.is_wasm() {
+        if self.options.target().is_wasm() {
             return Err("JNI is unsupported on wasm32".into());
         }
         let mut has_float = false;
@@ -157,7 +157,7 @@ impl<'t> Emitter<'t> {
                     let invalid = code.value(format_args!("icmp ugt i64 {raw}, 1"));
                     aborts_if(&mut code, &invalid);
                 }
-                let width = self.options.target.width();
+                let width = self.options.target().width();
                 let scalar = Scalar::of(self.types, ty, width).ok_or("JNI needs an integer")?;
                 let text = scalar.text();
                 let it = match scalar.bytes(width) {

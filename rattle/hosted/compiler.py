@@ -31,11 +31,16 @@ def hosted_sources():
     return source / "main.rt"
 
 
-def marked_source(folder):
-    shutil.copytree(Path(os.environ.get("RATTLE_SOURCE", "/rattle")) / "rattle/compiler/lower", folder)
+def rattle_source(path, folder):
+    """A copy of this folder of the pinned Rattle that is ours to change."""
+    shutil.copytree(Path(os.environ.get("RATTLE_SOURCE", "/rattle")) / "rattle" / path, folder)
     folder.chmod(folder.stat().st_mode | 0o200)
     for path in folder.rglob("*"):
         path.chmod(path.stat().st_mode | 0o200)
+
+
+def marked_source(folder):
+    rattle_source("compiler/lower", folder)
     file = folder / "src/emitter.rt"
     text = file.read_text()
     if text.count(lines.BEFORE) != 1:
@@ -49,14 +54,33 @@ steps.RATTLE = steps.STDLIB / "rattle"
 LIBRARY = ",".join(steps.standard_library(Path("library")))
 
 
-def compile_mir(name, root, dependencies, export):
-    """Reuse exactly the interfaces that compiled the other crates."""
+def words_for(name, dependencies, export):
+    """Reuse exactly the interfaces that compiled the other crates. `compile_interface` made those that the compiler lacks."""
     words = ["--crate-name", name, "--library-crates", LIBRARY]
     for dep in dependencies:
-        words.extend(["--interface", export / f"{dep}.interface", "--codegen-interface", export / f"{dep}.codegen-interface"])
+        folder = TMP if (TMP / f"{dep}.interface").exists() else export
+        words.extend(["--interface", folder / f"{dep}.interface", "--codegen-interface", folder / f"{dep}.codegen-interface"])
+    return words
+
+
+def compile_interface(name, root, dependencies, export):
+    for step in ["interface", "codegen-interface"]:
+        steps.rattle(step, TMP / f"{name}.{step}", *words_for(name, dependencies, export), root)
+
+
+def compile_mir(name, root, dependencies, export):
     path = TMP / f"{name}.mir"
-    steps.rattle("mir", path, *words, root)
+    steps.rattle("mir", path, *words_for(name, dependencies, export), root)
     return path
+
+
+def below(deps, crates, files):
+    """The MIR of these crates and of all that they use, in the order of `crates`."""
+    needed = set(deps)
+    for crate in reversed(crates):
+        if crate in needed:
+            needed.update(crates[crate])
+    return {it: files[it] for it in crates if it in needed}
 
 
 def package(name, files, join, hosted_mir, out):
@@ -141,7 +165,7 @@ def main(export=None, out=None, join=None, hosted_mir=None):
     package("rattle", files.values(), join, hosted_mir, out)
     shutil.copyfile(export / "antt.shims", out / "antt.shims")
 
-    # The same direct dependencies as steps.make_on_compiler and lines/make.py.
+    # The same direct dependencies as steps.compiler_labels and lines/make.py.
     common = "core std codegen object base encoding interpreter limits mir resolve syntax types mir_library file_header"
     programs = {
         "join": (str(OURS / "corpus/join/src/main.rt"), common),
@@ -152,14 +176,18 @@ def main(export=None, out=None, join=None, hosted_mir=None):
     }
     for name, (root, uses) in programs.items():
         deps = uses.split()
-        needed = set(deps)
-        for crate in reversed(crates):
-            if crate in needed:
-                needed.update(crates[crate])
-        inputs = {it: files[it] for it in crates if it in needed}
+        inputs = below(deps, crates, files)
         if name == "lines":
             inputs["lower"] = compile_mir("lower", marked_source(TMP / "lower"), crates["lower"], export)
         package(name, [*inputs.values(), compile_mir(name, root, deps, export)], join, hosted_mir, out)
+
+    # Rattle's own formatter, of which the compiler uses nothing.
+    rattle_source("tools/format", TMP / "format")
+    root, deps = TMP / "format/src/lib.rt", "core std base walk goal_lemmas syntax".split()
+    compile_interface("format", root, deps, export)
+    inputs = [*below(deps, crates, files).values(), compile_mir("format", root, deps, export)]
+    program = compile_mir("rattle_format", TMP / "format/cli/src/main.rt", "core std base format".split(), export)
+    package("rattle_format", [*inputs, program], join, hosted_mir, out)
 
 
 if __name__ == "__main__":

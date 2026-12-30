@@ -1489,9 +1489,9 @@ run = '''
 if [ "$(uname -s)" = Darwin ]; then
   # Darwin 27's clang 21 AddressSanitizer can stall before main. Keep the default shell's clang for mbx sharing, and run the
   # sanitizer target with the repository's LLVM 23 shell instead.
-  nix develop .#llvm --command env SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test
+  nix develop .#llvm --command env SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test --strict-targets
 else
-  SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test
+  SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test --strict-targets
 fi
 '''
 

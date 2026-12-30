@@ -90,7 +90,8 @@ use() { { cat "$work/root.toml" && pin test_double codecs "$1"; } >snek.toml; }
 use "$good"
 crate rattle/test_shipped 'deps = ["test_double"]
 [rs]
-exports = ["test_shipped::six"]' main.rt <<'RATTLE'
+exports = ["test_shipped::six"]
+no-interp-reason = "This checks where crates come from."' main.rt <<'RATTLE'
 use test_double::double;
 
 pub fn six() -> u64

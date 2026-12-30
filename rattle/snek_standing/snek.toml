@@ -2,6 +2,7 @@ deps = ["sha256", "snek_builds", "snek_schedule"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as replayed for interpreter replay."
 # Nothing ships it: only its tests run it, beside `snek`.
 targets = ["host"]
 # What safe Rust can call.

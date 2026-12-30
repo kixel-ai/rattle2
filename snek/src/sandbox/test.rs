@@ -570,3 +570,30 @@ fn expected_panics_require_the_backend_signal_and_message() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn ignored_tests_alone_cannot_pass() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let sealed = sealed(root.path())?;
+    let list = root.path().join("list");
+    fs::write(&list, "1 ignored_test ignored\n")?;
+    for op in ["test", "hosted-test"] {
+        let work = sealed.stage(vec![("proofs/list", list.clone())], None, false)?;
+        let result = work.run(
+            &[op.into(), "proofs/exe".into(), "proofs/list".into()],
+            &["proofs/report".into()],
+            None,
+            None,
+            None,
+            None,
+        )?;
+        assert_eq!(result.status, 1);
+        assert!(
+            result.text.contains("0 passed, 0 failed"),
+            "{}",
+            result.text
+        );
+    }
+    Ok(())
+}

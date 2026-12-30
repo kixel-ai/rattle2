@@ -4,6 +4,7 @@ deps = []
 [rs]
 test-32bit = true
 targets = ["host", "asan", "wasm32", "armv7"]
+no-interp-reason = "The typed API needs a byte-input driver such as views_cases for interpreter replay."
 # What safe Rust can call.
 exports = [
   "views::views_cases",

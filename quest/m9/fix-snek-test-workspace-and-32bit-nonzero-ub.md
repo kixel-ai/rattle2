@@ -35,5 +35,4 @@ Implementation steps:
 
 ## Related
 
-- [Fail closed on snek test metadata typos, 32-bit target demotion, empty parity cases, and external snek record](/quest/m9/fail-closed-snek-test-and-parity-coverage.md) - sibling `snek/src/tester/` hardening
 - [Guard 32-bit mir2rs NonZero, native minsize i128 shifts, and Kotlin pack outputs](https://github.com/kixel-ai/snek/pull/714) - closed by-value `NonZero` on 32-bit targets

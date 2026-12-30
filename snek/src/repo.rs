@@ -7,7 +7,7 @@ use snek::answers::Wanted;
 use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{self, Entry, Host, Manifest, Root};
+use snek::manifest::{self, Entry, Host, Manifest, Root, Targets};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -986,7 +986,14 @@ fn find(
     let file = folder.join("snek.toml");
     let is_crate = file.is_file();
     if is_crate {
-        let entry: Entry = read_toml(&file)?;
+        let mut entry: Entry = read_toml(&file)?;
+        // Leave the archived file in the format its own build scripts read.
+        if repo.adapted.is_some()
+            && let Some(rs) = &mut entry.rs
+            && matches!(&rs.targets, Some(Targets::Workspace(it)) if it.is_empty())
+        {
+            rs.targets = Some(Targets::External);
+        }
         // Or nobody could tell which of the two was proven.
         let part = PARTS.iter().find(|it| folder.join(it).exists());
         if let (Some(_), Some(part)) = (&entry.generated, part) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""choose.py CRATE PACKAGE ANSWERS FUNCTION...
+"""choose.py CRATES_DIR CRATE PACKAGE ANSWERS FUNCTION...
 
-Picks the cases of rattle/CRATE/mir/cases.txt, for `just record`. ANSWERS is a file with what the original answers, with a line
-`FUNCTION INPUT ANSWER` for each input, or empty. rattle/CRATE/cases.py prints more inputs, or rattle/cases.py if the crate has
+Picks the cases of CRATES_DIR/CRATE/mir/cases.txt, for `just record`. ANSWERS is a file with what the original answers, with a line
+`FUNCTION INPUT ANSWER` for each input, or empty. CRATES_DIR/CRATE/cases.py prints more inputs, or CRATES_DIR/cases.py if the crate has
 neither. Each of those is a line `[FUNCTION] INPUT [keep]`: for all functions without a name, and always picked with `keep`.
 The FUNCTIONs are those that Rattle's interpreter runs.
 
@@ -69,7 +69,7 @@ class Candidate:
         self.is_kept = False
 
 
-def candidates(crate, answers, functions):
+def candidates(crates_dir, crate, answers, functions):
     """Of each function that has cases, its candidates by their inputs. The original also answers for some that the interpreter
     doesn't run, which only have those."""
     own, everywhere = {it: {} for it in functions}, {}
@@ -91,9 +91,9 @@ def candidates(crate, answers, functions):
             # What has a name of its own for being too long for the interpreter is for no other.
             if not function.endswith("_long"):
                 everywhere[given] = None
-    script = REPO / "rattle" / crate / "cases.py"
+    script = crate / "cases.py"
     if script.exists() or not answers:
-        script = script if script.exists() else REPO / "rattle/cases.py"
+        script = script if script.exists() else crates_dir / "cases.py"
         for line in output_of([sys.executable, "-I", script], cwd=REPO).splitlines():
             line, is_kept = line.removesuffix(" keep"), line.endswith(" keep")
             function, _, given = line.rpartition(" ")
@@ -428,11 +428,13 @@ def choose(work):
     return lines, said
 
 
-def main(crate, package, answers, functions):
+def main(crates_dir, crate, package, answers, functions):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         sys.exit("this runs x86-64 Linux programs, so it needs such a host")
-    found = candidates(crate, answers, functions)
-    recorded = REPO / "rattle" / crate / "mir/cases.txt"
+    crates_dir = REPO / crates_dir
+    crate = crates_dir / crate
+    found = candidates(crates_dir, crate, answers, functions)
+    recorded = crate / "mir/cases.txt"
     # The tests of a new crate include it.
     recorded.parent.mkdir(exist_ok=True)
     # A new crate has no cases yet, but its generated interpreter test includes
@@ -521,6 +523,6 @@ def main(crate, package, answers, functions):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 5:
+    if len(sys.argv) < 6:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:])
+    main(*sys.argv[1:5], sys.argv[5:])

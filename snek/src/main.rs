@@ -215,6 +215,9 @@ enum Task {
         /// Also keep the MIR of each program that we translate, and write its hash and the interpreter's answers to its folder
         #[arg(long, group = "mode")]
         write: bool,
+        /// Initialize local MIR before picking any interpreter cases. Cannot upload
+        #[arg(long, requires_all = ["write", "crates"], conflicts_with_all = ["upload", "affected"])]
+        bootstrap_cases: bool,
         /// Take any crate, and also each program that we translate which uses one of these and whose folder has the MIR of
         /// other sources
         #[arg(long, requires = "write")]
@@ -462,6 +465,8 @@ enum Answers {
     Skip,
     /// Write the MIR's hash and the rest beside the program.
     Write,
+    /// Write local MIR before any inputs exist for the case picker.
+    Bootstrap,
     /// Compare them with what is there.
     Check,
 }
@@ -1077,7 +1082,7 @@ impl Host {
             || match answers {
                 // The check fails if the run makes other MIR than Git has the hashes of. Without the MIR, the rest runs still.
                 Answers::Skip | Answers::Check => can_write()?,
-                Answers::Write => generated.is_empty(),
+                Answers::Write | Answers::Bootstrap => generated.is_empty(),
             };
         if is_one {
             glue::write_all(&self.repo, &self.manifest, &generated)?;
@@ -1138,6 +1143,12 @@ impl Host {
                 (Some(folder), Some(sources)) => {
                     let wanted = repo::wanted(&self.manifest, folder)?;
                     let cases = self.repo.cases(folder)?;
+                    let bootstrap = answers == Answers::Bootstrap;
+                    ensure!(
+                        !bootstrap || cases.is_empty(),
+                        "{} already has cases; omit --bootstrap-cases",
+                        self.repo.path(folder)
+                    );
                     let mut inputs = BTreeMap::new();
                     for (function, short) in
                         wanted.interpreted.iter().zip(cases::functions(&wanted))
@@ -1145,15 +1156,15 @@ impl Host {
                         let own = cases::inputs(&cases, short);
                         // Before a crate's first MIR, nothing can pick any.
                         ensure!(
-                            !own.is_empty() || answers == Answers::Write,
-                            "{}/{} has no input of {function}. Give it a line `{short} INPUT`, or run `snek record {}`",
+                            !own.is_empty() || bootstrap,
+                            "{}/{} has no input of {function}. Give it a line `{short} INPUT miri`, or run `snek record {}` (use --write --bootstrap-cases for the first local MIR)",
                             self.repo.path(folder),
                             cases::PATH,
                             name_of(folder)
                         );
                         // The test that replays these in Miri fails if it gets none.
                         ensure!(
-                            cases::has_miri(&cases, short) || answers == Answers::Write,
+                            cases::has_miri(&cases, short) || bootstrap,
                             "{}/{} has no Miri case of {function}. End a cheap `{short}` line with ` miri`, or run `snek record {}`",
                             self.repo.path(folder),
                             cases::PATH,
@@ -1408,7 +1419,22 @@ impl Host {
                 }
             }
             outcome.ok &= standing.is_good();
-            outcome.crates.push(line);
+            // A print-only claim settles too, but no interpreter answered.
+            if *standing == Standing::Answered
+                && let Claim::Answered { ran, .. } = &aim.claim
+                && ran.is_empty()
+            {
+                let why = self
+                    .repo
+                    .inside(&aim.folder)
+                    .and_then(|folder| self.manifest.no_interp_reason(folder));
+                outcome.notes.push(Note {
+                    step: aim.folder.clone(),
+                    text: format!("MIR only, no interpreter runs. {}", why.unwrap_or_default()),
+                });
+            } else {
+                outcome.crates.push(line);
+            }
         }
         let recorded: Vec<_> = recorded.into_iter().collect();
         let remembered = parallel(&recorded, |((_, target), (_, at, aim, was))| {
@@ -1629,6 +1655,21 @@ impl Host {
                 self.mirs.add(&json)?
             }
         };
+        ensure!(
+            wanted.ran().count() == ran.len(),
+            "{folder} lacks interpreter results"
+        );
+        if wanted.calls.is_none()
+            && self.manifest.js(&before.folder).is_none()
+            && self.manifest.no_interp_reason(&before.folder).is_none()
+        {
+            let uncovered = wanted.uncalled("");
+            ensure!(
+                uncovered.is_empty(),
+                "{folder} exports {} without calls, interpreted cases or a no-interp-reason",
+                uncovered.join(", ")
+            );
+        }
         let mut answered = BTreeMap::new();
         for ((function, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
@@ -1978,6 +2019,10 @@ struct Explained {
 
 /// Refuses calls that no other language could replay, or that leave out an export.
 fn check_calls(wanted: &answers::Wanted, folder: &str, calls: &str) -> Result<()> {
+    ensure!(
+        !calls.trim().is_empty(),
+        "{folder}/mir/calls.txt would be empty"
+    );
     if let Some(line) = answers::malformed(calls) {
         bail!(
             "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
@@ -2081,6 +2126,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             no_cache,
             recheck,
             write,
+            bootstrap_cases,
             affected,
             upload,
             check,
@@ -2100,6 +2146,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             no_cache,
             recheck,
             write,
+            bootstrap_cases,
             affected,
             upload,
             check,

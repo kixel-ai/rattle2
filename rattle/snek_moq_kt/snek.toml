@@ -14,6 +14,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
   "snek_moq_kt::types::snek_moq_Bytes",

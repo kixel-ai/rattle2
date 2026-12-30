@@ -8,6 +8,7 @@ pub(crate) fn run(
     no_cache: bool,
     recheck: bool,
     write: bool,
+    bootstrap_cases: bool,
     affected: bool,
     upload: bool,
     check: bool,
@@ -78,6 +79,7 @@ pub(crate) fn run(
         _ => Mode::Prove { executable: level },
     };
     let answers = match (write, check) {
+        (true, _) if bootstrap_cases => Answers::Bootstrap,
         (true, _) => Answers::Write,
         (_, true) => Answers::Check,
         _ => Answers::Skip,

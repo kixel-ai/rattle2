@@ -10,6 +10,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These extension callbacks require a running CPython interpreter."
 handles = ["cpython_cases_raw::Value"]
 opaque = [
   "cpython_raw::ModuleDef",

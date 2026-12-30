@@ -228,11 +228,15 @@ impl Language for C<'_> {
     }
 
     fn lend(&self, object: usize, handle: &str) -> String {
-        self.own(object, "as_ref", &format!("{handle}, &status"))
+        let name = self.0.object(object);
+        format!("VALUE({name}_ref, {name}_as_ref, {handle})")
     }
 
     fn lend_mut(&self, object: usize, handle: &str) -> String {
-        self.own(object, "as_mut", &format!("{handle}, &status"))
+        {
+            let name = self.0.object(object);
+            format!("VALUE({name}_mut, {name}_as_mut, {handle})")
+        }
     }
 
     fn change_plain(&self, variable: &str) -> String {
@@ -331,18 +335,24 @@ impl Language for C<'_> {
                 outs.push(name);
             }
         }
+        let mut made = format!("{}({})", sig.name, args.join(", "));
         if sig.has_status() {
-            args.push("&status".into());
+            if *sig.value() == Ty::Void {
+                self.check(text, &format!("{made} == SNEK_STATUS_OK"));
+                return Ok(outs);
+            }
+            made = format!(
+                "VALUE({}, {}, {})",
+                self.declare(sig.value(), "").trim(),
+                sig.name,
+                args.join(", ")
+            );
         }
-        let made = format!("{}({})", sig.name, args.join(", "));
         match answer {
-            Answer::Whole if sig.ret == Ty::Void => text.line(made + ";"),
-            Answer::Whole => outs = vec![self.local(text, &sig.ret, "got", &made)],
+            Answer::Whole if *sig.value() == Ty::Void => text.line(made + ";"),
+            Answer::Whole => outs = vec![self.local(text, sig.value(), "got", &made)],
             Answer::Some | Answer::Ok => self.check(text, &made),
             Answer::None | Answer::Err => self.check(text, &format!("!{made}")),
-        }
-        if sig.has_status() {
-            self.check(text, "status == 0");
         }
         let has_error = function.err.as_ref().is_some_and(|it| *it != Type::Unit);
         match answer {

@@ -72,7 +72,7 @@ fn crate_in(folder: &str) -> Crate {
             .map(|it| (it.0.clone(), Digest::of(it.1)))
             .collect(),
         below: Vec::new(),
-        is_foreign: sources.values().any(|it| modules::declares_foreign(it)),
+        is_foreign: sources.values().any(|it| modules::may_declare_foreign(it)),
         of_program: modules::of_program(&sources),
     }
 }

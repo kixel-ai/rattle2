@@ -8,6 +8,19 @@ use ffi_runtime::call;
 fn lent_Tally_add_then_call(_function: &lent_Tally_add_then, _data: Option<&lent_Tally_add_then_data>) {
 }
 
+#[unsafe(defines(lent_raw::calls::lent_dispatcher_call))]
+fn lent_dispatcher_call(_function: &lent_dispatcher, data: Option<&lent_dispatcher_data>, work: std::boxed::Box<Work>) {
+    let _ = data;
+    crate::tasks::run(*work);
+}
+
+#[unsafe(defines(lent_raw::calls::lent_either_async_callback_call))]
+fn lent_either_async_callback_call(_function: &lent_either_async_callback, _data: Option<&lent_either_async_callback_data>, p0: bool, p1: bool, p2: Option<lent_Vec_Mark>) {
+    let _ = p0;
+    let _ = p1;
+    match p2 { None => {}, Some(it) => { let lent_Vec_Mark { handle } = it; ffi_free::free(handle); } }
+}
+
 #[unsafe(defines(lent_raw::calls::lent_handed_then_call))]
 fn lent_handed_then_call(_function: &lent_handed_then, _data: Option<&lent_handed_then_data>, p0: lent_Tally, _ok: &mut Option<lent_Tally>, _err: &mut lent_Refused) -> bool {
     let it = p0;
@@ -15,7 +28,21 @@ fn lent_handed_then_call(_function: &lent_handed_then, _data: Option<&lent_hande
     false
 }
 
+#[unsafe(defines(lent_raw::calls::lent_routed_async_callback_call))]
+fn lent_routed_async_callback_call(_function: &lent_routed_async_callback, _data: Option<&lent_routed_async_callback_data>, p0: bool, p1: Option<lent_Vec_Mark>, p2: Option<lent_Vec_Mark>) {
+    let _ = p0;
+    match p1 { None => {}, Some(it) => { let lent_Vec_Mark { handle } = it; ffi_free::free(handle); } }
+    match p2 { None => {}, Some(it) => { let lent_Vec_Mark { handle } = it; ffi_free::free(handle); } }
+}
+
 #[unsafe(defines(lent_raw::calls::lent_sum_after_then_call))]
 fn lent_sum_after_then_call(_function: &lent_sum_after_then, _data: Option<&lent_sum_after_then_data>) {
+}
+
+#[unsafe(defines(lent_raw::calls::lent_taken_async_callback_call))]
+fn lent_taken_async_callback_call(_function: &lent_taken_async_callback, _data: Option<&lent_taken_async_callback_data>, p0: bool, p1: bool, p2: lent_option_u32) {
+    let _ = p0;
+    let _ = p1;
+    let _ = p2;
 }
 

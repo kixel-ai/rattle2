@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f15_moved(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f15_moved(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Sample.moved", &["by"], given, names)?;
     let own = take_Sample(python, this, "Sample.moved() argument 'self'")?;
     let a0 = take_u64(python, o0, "Sample.moved() argument 'by'")?;
@@ -28,7 +30,9 @@ pub fn f15_moved(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     give_Sample(python, given)
 }
 
-pub fn f16_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f16_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1] = arguments(python, "Sample.new", &["at", "level"], given, names)?;
     let a0 = take_u64(python, o0, "Sample.new() argument 'at'")?;
     let a1 = take_i16(python, o1, "Sample.new() argument 'level'")?;
@@ -39,9 +43,11 @@ pub fn f16_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Opt
     give_Sample(python, given)
 }
 
-pub fn f17_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f17_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Sample(python, this, "Sample.__repr__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = call::debug(&own);
         given
     });

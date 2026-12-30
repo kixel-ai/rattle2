@@ -1,13 +1,14 @@
 // All that each engine runs of the native packages: the interpreter's recordings, what none of them has, and the program that also
 // runs over WebAssembly.
+import { handshake } from "./handshake.mjs";
 import { borrowers } from "./kept.mjs";
 import { misuse } from "./misuse.mjs";
 import { recorded } from "./replay.mjs";
 
 // `packages` has the `load`, the table and the recorded case functions of each crate. `kept` has the first two, of a crate that the
-// interpreter recorded no call of. `raw` has the native functions of `slab` and of `kept`. `read` gives the text of one of a crate's
+// interpreter recorded no call of. `bindNative` is what loads `slab` itself. `raw` has the native functions of `slab` and of `kept`. `read` gives the text of one of a crate's
 // files, and `consumer` is the program over this engine's packages.
-export async function suite({ packages, kept, raw, read, collect, consumer, only }) {
+export async function suite({ bindNative, packages, kept, raw, read, collect, consumer, only }) {
 	const lines = [];
 	const apis = {};
 	for (const [crate, { load, table, cases }] of Object.entries(packages)) {
@@ -19,6 +20,7 @@ export async function suite({ packages, kept, raw, read, collect, consumer, only
 	}
 	if (!only || only === "misuse") {
 		misuse({ ...apis, raw: raw.slab, table: packages.slab.table, collect });
+		handshake({ bindNative, raw: raw.slab, table: packages.slab.table });
 		lines.push("misuse: refused");
 	}
 	if (!only || only === "kept") {

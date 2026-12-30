@@ -38,18 +38,17 @@ typedef struct snek_u128 {
 	uint64_t hi;
 } snek_u128;
 
-/** Why a call failed a check of a handle or a borrow, before it ran any of the crate's code: a borrow or move that Rust's
- * borrow checker would refuse. A function that can fail one takes a status last, through which it writes the failure, which isn't
- * 0 and whose text <library>_status_message gives. What the function returns is then unspecified, and the caller must ignore it.
- * Passed null for the status, a failed check aborts the process, and prints no message. A call that fails none writes nothing, so
- * start with 0. No status is 4, 5 or 7. */
+/** Checked calls return SNEK_STATUS_OK on success. Supply a distinct, writable pointer for each output.
+ * On failure, read no output. The library's status_message describes the error. */
 typedef int32_t snek_status;
 enum {
+	SNEK_STATUS_OK = 0,
 	SNEK_STATUS_MOVED = 1,
 	SNEK_STATUS_EXCLUSIVE = 2,
 	SNEK_STATUS_BORROWED = 3,
 	SNEK_STATUS_OUTLIVED = 6,
 	SNEK_STATUS_CALLBACK = 8, /* A C++ callback threw after the call began. */
+	SNEK_STATUS_NULL_OUT = 9, /* The pointer for an output, or for a hold, was null. */
 };
 
 #ifdef __cplusplus

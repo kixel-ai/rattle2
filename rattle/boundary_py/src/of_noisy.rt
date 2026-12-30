@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f131_amount(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f131_amount(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Noisy(python, this, "Noisy.amount", "Noisy.amount() argument 'self'")?;
     let given = {
         let given = boundary::values::Noisy::amount(own.get());
@@ -27,7 +29,9 @@ pub fn f131_amount(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f132_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f132_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Noisy.new", &["amount"], given, names)?;
     let a0 = take_u64(python, o0, "Noisy.new() argument 'amount'")?;
     let given = {

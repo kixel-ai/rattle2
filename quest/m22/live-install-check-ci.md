@@ -35,7 +35,6 @@ Non-goals: running full Rattle proof suites on low-RAM GitHub-hosted runners (wh
 
 ## Required
 
-- [POSIX shell (`install.sh`) and Windows PowerShell (`install.ps1`) installers](/quest/m22/install-scripts.md) - exercises `install.sh` and `install.ps1`
 - [Extend `snek-kixel-me` Worker for `/apt`, `/rpm`, `/mir` and add signed repo publishing](/quest/m22/snek-kixel-me-apt-rpm-mir-worker.md) - exercises signed `apt` and `dnf` installs from `snek.kixel.me`
 - [Brew tap (`kixel-ai/homebrew-tap`) and `winget` publishing workflows](/quest/m22/brew-tap-and-winget-publish.md) - exercises `brew install kixel-ai/tap/snek`
 

@@ -4,10 +4,26 @@ axiom lent_raw::calls::lent_Tally_add_then_call, of the function that its first 
     // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
     pub safe fn lent_Tally_add_then_call(function: &lent_Tally_add_then, data: Option<&lent_Tally_add_then_data>);
 
+axiom lent_raw::calls::lent_dispatcher_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_dispatcher_call(function: &lent_dispatcher, data: Option<&lent_dispatcher_data>, work: std::boxed::Box<Work>);
+
+axiom lent_raw::calls::lent_either_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_either_async_callback_call(function: &lent_either_async_callback, data: Option<&lent_either_async_callback_data>, p0: bool, p1: bool, p2: Option<lent_Vec_Mark>);
+
 axiom lent_raw::calls::lent_handed_then_call, of the function that its first argument leads to
     // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
     pub safe fn lent_handed_then_call(function: &lent_handed_then, data: Option<&lent_handed_then_data>, p0: lent_Tally, ok: &mut Option<lent_Tally>, err: &mut lent_Refused) -> bool;
 
+axiom lent_raw::calls::lent_routed_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_routed_async_callback_call(function: &lent_routed_async_callback, data: Option<&lent_routed_async_callback_data>, p0: bool, p1: Option<lent_Vec_Mark>, p2: Option<lent_Vec_Mark>);
+
 axiom lent_raw::calls::lent_sum_after_then_call, of the function that its first argument leads to
     // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
     pub safe fn lent_sum_after_then_call(function: &lent_sum_after_then, data: Option<&lent_sum_after_then_data>);
+
+axiom lent_raw::calls::lent_taken_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn lent_taken_async_callback_call(function: &lent_taken_async_callback, data: Option<&lent_taken_async_callback_data>, p0: bool, p1: bool, p2: lent_option_u32);

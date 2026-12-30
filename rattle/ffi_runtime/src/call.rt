@@ -25,17 +25,8 @@ pub fn code(status: Status) -> i32 {
     }
 }
 
-/// Says why a call did nothing. A caller that gives no room for that can't go on.
-#[cold]
-#[partial]
-pub fn refused(status: Option<&mut i32>, why: Status)
-    panics_only_if { status ≡ None }
-{
-    match status {
-        None => abort(),
-        Some(status) => *status = code(why),
-    }
-}
+/// The number that C has for null where a call writes what it gives.
+pub const NULL_OUT: i32 = 9;
 
 /// C gave null for what a call needs.
 #[cold]
@@ -479,17 +470,13 @@ impl Hold {
 #[total]
 pub fn message(status: i32) -> &'static [u8] {
     match status {
+        0 => b"success\0",
         1 => b"a handle's value was moved out\0",
         2 => b"a handle is borrowed exclusively\0",
         3 => b"a handle is already borrowed\0",
         6 => b"a borrow is invalid, as what lent it was borrowed exclusively, moved out, or freed since: get it again\0",
         8 => b"a callback failed after the call began\0",
+        NULL_OUT => b"a required output pointer was null\0",
         _ => b"an unknown status\0",
     }
-}
-
-/// Which handle a status is about, as C's text. None is known.
-#[total]
-pub fn holder() -> *const u8 {
-    std::ptr::null()
 }

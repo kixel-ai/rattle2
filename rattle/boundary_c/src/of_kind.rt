@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use boundary_raw::calls::*;
 use boundary_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -21,74 +21,99 @@ pub unsafe fn boundary_Kind_free(c_self: Option<boundary_Kind>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn boundary_Kind_as_ref(c_self: Option<&boundary_Kind>, c_status: Option<&mut i32>) -> boundary_Kind_ref
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_as_ref(c_self: Option<&boundary_Kind>, c_out: Option<&mut Slot<boundary_Kind_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return boundary_Kind_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     boundary_Kind_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_debug(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> Option<boundary_String>
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_debug(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<Option<boundary_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = call::debug(own.get());
     own.end();
     Some(boundary_String { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_which(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> boundary_Kind_Kind
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_which(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<boundary_Kind_Kind>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return boundary_Kind_Kind::Plain;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = match own.get() { boundary::values::Kind::Plain => boundary_Kind_Kind::Plain, boundary::values::Kind::Tagged { .. } => boundary_Kind_Kind::Tagged, boundary::values::Kind::Levels { .. } => boundary_Kind_Kind::Levels, };
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn boundary_Kind_new_plain() -> Option<boundary_Kind>
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let given = boundary::values::Kind::Plain;
     Some(boundary_Kind { handle: call::handle(given) })
 }
 
-pub unsafe fn boundary_Kind_new_tagged(c_value: Option<&boundary_String>, c_status: Option<&mut i32>) -> Option<boundary_Kind>
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_new_tagged(c_value: Option<&boundary_String>, c_out: Option<&mut Slot<Option<boundary_Kind>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let a0 = match c_value { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a0 = a0.into_value();
     let given = boundary::values::Kind::Tagged { 0: a0 };
     Some(boundary_Kind { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_get_tagged(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> boundary_String_ref
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_get_tagged(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<boundary_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let mut is_some = false;
     let some = &mut is_some;
@@ -100,22 +125,26 @@ pub unsafe fn boundary_Kind_get_tagged(c_self: &mut boundary_Kind_ref, c_status:
         }
     }) {
         Err(why) => {
-            refused(c_status, why);
-            return boundary_String_ref { lent: Text::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
-    if !is_some { return boundary_String_ref { lent: Text::none() }; }
+    if !is_some { c_out.put(boundary_String_ref { lent: Text::none() }); return 0; }
     boundary_String_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_into_tagged(c_self: Option<&boundary_Kind>, c_status: Option<&mut i32>) -> Option<boundary_String>
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_into_tagged(c_self: Option<&boundary_Kind>, c_out: Option<&mut Slot<Option<boundary_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -123,30 +152,41 @@ pub unsafe fn boundary_Kind_into_tagged(c_self: Option<&boundary_Kind>, c_status
     let is_it = match own.get_mut() { boundary::values::Kind::Tagged { .. } => true, _ => false };
     if !is_it {
         call::put_back(own);
-        return None;
+        c_out.put(None); return 0;
     }
     let given = match call::move_out(own) { boundary::values::Kind::Tagged { 0: f0 } => Some(f0), _other => unreachable!() };
     match given { None => None, Some(it) => Some(boundary_String { handle: call::handle(it) }) }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_new_levels(c_levels: Option<&boundary_Vec_u32>, c_pair: boundary_tuple_u8_bool, c_status: Option<&mut i32>) -> Option<boundary_Kind>
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_new_levels(c_levels: Option<&boundary_Vec_u32>, c_pair: boundary_tuple_u8_bool, c_out: Option<&mut Slot<Option<boundary_Kind>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let a0 = match c_levels { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a0 = a0.into_value();
     let given = boundary::values::Kind::Levels { levels: a0, pair: lift_boundary_tuple_u8_bool(c_pair) };
     Some(boundary_Kind { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_get_levels_levels(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> boundary_Vec_u32_ref
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_get_levels_levels(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<boundary_Vec_u32_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let mut is_some = false;
     let some = &mut is_some;
@@ -158,39 +198,51 @@ pub unsafe fn boundary_Kind_get_levels_levels(c_self: &mut boundary_Kind_ref, c_
         }
     }) {
         Err(why) => {
-            refused(c_status, why);
-            return boundary_Vec_u32_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
-    if !is_some { return boundary_Vec_u32_ref { lent: Borrow::none() }; }
+    if !is_some { c_out.put(boundary_Vec_u32_ref { lent: Borrow::none() }); return 0; }
     boundary_Vec_u32_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_get_levels_pair(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> boundary_option_tuple_u8_bool
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_get_levels_pair(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<boundary_option_tuple_u8_bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return boundary_option_tuple_u8_bool::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = match own.get() { boundary::values::Kind::Levels { pair: it, .. } => Some(it.clone()), _ => None };
     own.end();
     lower_boundary_option_tuple_u8_bool(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_into_levels(c_self: Option<&boundary_Kind>, c_out0: &mut Slot<Option<boundary_Vec_u32>>, c_out1: &mut Slot<boundary_tuple_u8_bool>, c_status: Option<&mut i32>) -> bool
-    requires { c_out1.old ≡ None }
-    requires { c_out0.old ≡ None }
+pub unsafe fn boundary_Kind_into_levels(c_self: Option<&boundary_Kind>, c_out0: Option<&mut Slot<Option<boundary_Vec_u32>>>, c_out1: Option<&mut Slot<boundary_tuple_u8_bool>>, c_matched: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_matched ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out1 ≡ Some it → it.old ≡ None }
+    requires { (it : _) → c_out0 ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out0) = c_out0 else { return call::NULL_OUT };
+    let Some(c_out1) = c_out1 else { return call::NULL_OUT };
+    let Some(c_matched) = c_matched else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -198,7 +250,7 @@ pub unsafe fn boundary_Kind_into_levels(c_self: Option<&boundary_Kind>, c_out0: 
     let is_it = match own.get_mut() { boundary::values::Kind::Levels { .. } => true, _ => false };
     if !is_it {
         call::put_back(own);
-        return false;
+        c_matched.put(false); return 0;
     }
     let given = match call::move_out(own) { boundary::values::Kind::Levels { levels: f0, pair: f1 } => Some((f0, f1,)), _other => unreachable!() };
     match given {
@@ -209,21 +261,29 @@ pub unsafe fn boundary_Kind_into_levels(c_self: Option<&boundary_Kind>, c_out0: 
         }
         None => false,
     }
+    };
+    c_matched.put(result);
+    0
 }
 
-pub unsafe fn boundary_Kind_clone(c_self: &mut boundary_Kind_ref, c_status: Option<&mut i32>) -> Option<boundary_Kind>
-    requires { ⊤ }
+pub unsafe fn boundary_Kind_clone(c_self: &mut boundary_Kind_ref, c_out: Option<&mut Slot<Option<boundary_Kind>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = own.get().clone();
     own.end();
     Some(boundary_Kind { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 

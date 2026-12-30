@@ -163,7 +163,6 @@ impl Writer<'_> {
             Ty::Ref(i) if !self.abi.api.objects[*i].form.is_sliced() => {
                 format!("&mut {}", self.c(ty)?)
             }
-            Ty::Out(it) if **it == Ty::Status => "Option<&mut i32>".into(),
             Ty::Out(it) => format!(
                 "&mut Slot<{}>",
                 match &**it {
@@ -178,14 +177,8 @@ impl Writer<'_> {
     }
 
     /// The type of what a function gives.
-    pub(super) fn result(&self, ty: &Ty, has_status: bool) -> Result<String> {
+    pub(super) fn result(&self, ty: &Ty) -> Result<String> {
         Ok(match ty {
-            // One that may fail gives something then, and no safe code makes an opaque value of nothing.
-            Ty::Struct(name) if has_status => match self.named(name) {
-                Some(it) if self.zero(&it).is_none() => format!("{name}_given"),
-                Some(it) => self.passed(&it)?,
-                None => name.clone(),
-            },
             Ty::Struct(_) => self.parameter(ty)?,
             Ty::Handle { object, .. } => format!("Option<{}>", self.abi.object(*object)),
             _ => self.c(ty)?,
@@ -391,18 +384,6 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
             "#[derive(Drop)]\n{text}\n\n#[inline]\npub(crate) fn lower_{name}(it: {own}) -> {name} {{\n    {lower}\n}}\n\n\
              #[inline]\npub(crate) fn lift_{name}(it: {name}) -> {own} {{\n    {lift}\n}}\n\n"
         );
-        self.given(ty)
-    }
-
-    /// What a call gives that may fail, and then has no value.
-    pub(super) fn given(&mut self, ty: &Type) -> Result<()> {
-        if self.zero(ty).is_none() {
-            let (name, passed) = (self.key(ty), self.passed(ty)?);
-            let _ = write!(
-                self.types,
-                "#[repr(C)]\n#[derive(Drop)]\npub struct {name}_given {{\n    pub(crate) value: MaybeUninit<{passed}>,\n}}\n\n"
-            );
-        }
         Ok(())
     }
 
@@ -553,7 +534,7 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         if let Some(room) = &record.opaque {
             let unit = format!("[u{}; {}]", 8 * room.unit(), room.units());
             self.values.insert(self.source(&ty)?, unit);
-            return self.given(&ty);
+            return Ok(());
         }
         let (name, own) = (self.key(&ty), self.own(&ty)?);
         let [fields, lower, lift] = self.fields(&record.fields, "it")?;

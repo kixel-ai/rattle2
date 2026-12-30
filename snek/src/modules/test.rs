@@ -114,13 +114,25 @@ fn a_declaration_without_a_body_is_seen() {
     }
     // A library's proof takes these as given too, but a program of it can have the bodies.
     for it in [
+        "extern /* nested /* comment */ */ // ABI\n \"Rattle\" {}",
         "unsafe extern \"Rattle\" {",
         "extern\r\n\t\u{c}\"Rattle\" {",
     ] {
         assert!(declares_foreign(it.as_bytes()), "{it}");
         assert!(!needs_image(it.as_bytes()), "{it}");
     }
-    for it in ["external \"C\"", "fn f() {}", ""] {
+    for it in [
+        "external \"C\"",
+        "fn f() {}",
+        "",
+        "is_extern",
+        "3extern",
+        "extern_",
+        "// no extern",
+        "/* /* */ extern */",
+        r#""extern \"C\"""#,
+        r##"br#"extern "Rust""#"##,
+    ] {
         assert!(!declares_foreign(it.as_bytes()), "{it}");
         assert!(!needs_image(it.as_bytes()), "{it}");
     }

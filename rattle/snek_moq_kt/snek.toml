@@ -174,6 +174,7 @@ borrows = [
 "snek_moq_kt::functions::snek_moq_wire_read" = "Java_org_kixel_rattle_snek_1moq_Native_snek_1moq_1wire_1read"
 "snek_moq_kt::functions::snek_moq_wire_write" = "Java_org_kixel_rattle_snek_1moq_Native_snek_1moq_1wire_1write"
 "snek_moq_kt::jni::address" = "Java_org_kixel_rattle_snek_1moq_Native_address"
+"snek_moq_kt::jni::contract" = "Java_org_kixel_rattle_snek_1moq_Native_contract"
 "snek_moq_kt::jni::snek_moq_Bytes_copy" = "Java_org_kixel_rattle_snek_1moq_Native_snek_1moq_1Bytes_1copy"
 "snek_moq_kt::jni::snek_moq_Bytes_copy_mut" = "Java_org_kixel_rattle_snek_1moq_Native_snek_1moq_1Bytes_1copy_1mut"
 "snek_moq_kt::jni::snek_moq_Bytes_write" = "Java_org_kixel_rattle_snek_1moq_Native_snek_1moq_1Bytes_1write"

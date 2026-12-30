@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use boundary_raw::calls::*;
 use boundary_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -21,33 +21,40 @@ pub unsafe fn boundary_Counter_free(c_self: Option<boundary_Counter>)
     ffi_free::free_with(handle, |inner| panics_only_if { ⊥ } { ffi_free::free_alone(inner) });
 }
 
-pub unsafe fn boundary_Counter_as_ref(c_self: Option<&boundary_Counter>, c_status: Option<&mut i32>) -> boundary_Counter_ref
-    requires { ⊤ }
+pub unsafe fn boundary_Counter_as_ref(c_self: Option<&boundary_Counter>, c_out: Option<&mut Slot<boundary_Counter_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return boundary_Counter_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     boundary_Counter_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Counter_add(c_self: &mut boundary_Counter_ref, c_amount: u32, c_status: Option<&mut i32>) -> u32
-    requires { ⊤ }
+pub unsafe fn boundary_Counter_add(c_self: &mut boundary_Counter_ref, c_amount: u32, c_out: Option<&mut Slot<u32>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let guard_own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match call::take(guard_own.get()) {
         Err(why) => {
             guard_own.end();
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -55,10 +62,14 @@ pub unsafe fn boundary_Counter_add(c_self: &mut boundary_Counter_ref, c_amount: 
     let given = boundary::owned::Counter::add(own.get_mut().get_mut(), c_amount);
     call::put_back(own); guard_own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn boundary_Counter_new() -> Option<boundary_Counter>
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let given = boundary::owned::Counter::new();
     Some(boundary_Counter { handle: call::handle(call::handle(Exclusive::new(given))) })

@@ -45,7 +45,7 @@ impl Action {
             Claim::Trial => self == Action::Check || self == Action::Status,
             Claim::Tested(_) => self == Action::Tests || self == Action::Status,
             Claim::Unproved => self == Action::Build,
-            Claim::Answered => self == Action::Prove,
+            Claim::Answered(_) => self == Action::Prove,
         }
     }
 }
@@ -107,7 +107,7 @@ fn aim(from: &mut Reader) -> Result<Aim, String> {
         4 => Claim::Tested(output(from)?),
         5 => Claim::Trial,
         6 => Claim::Unproved,
-        7 => Claim::Answered,
+        7 => Claim::Answered(output(from)?),
         it => return Err(format!("{it} is no claim")),
     };
     Ok(Aim { claim, needs: from.list(|it| it.number())? })
@@ -226,7 +226,9 @@ fn subject(ask: &Ask, disk: &Disk) -> Result<Subject, String> {
     }
     let logic = Logic { crates: disk.logic.crates.clone(), linux: disk.logic.linux.clone() };
     let has_main = chain.last().is_some_and(|it: &Crate| it.files.iter().any(|it| it.path == b"src/main.rt"));
-    Ok(Subject { logic, chain, as_program: ask.is_last && has_main })
+    // The tests of a program that is a library too are the library's.
+    let is_tests = matches!(&ask.aim.claim, Claim::Tested(_));
+    Ok(Subject { logic, chain, as_program: ask.is_last && has_main && !is_tests })
 }
 
 fn files(them: &[Source_]) -> Vec<Source_> {

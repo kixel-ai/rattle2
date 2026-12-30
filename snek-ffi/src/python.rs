@@ -115,7 +115,7 @@ pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
         api: &api,
         package: "",
     };
-    let glue = Glue::new(&abi, python, &library.sources, names, library.may_panic);
+    let glue = Glue::new(&abi, python, &library.sources, names);
     let writer = Writer {
         library: &library.name,
         python,

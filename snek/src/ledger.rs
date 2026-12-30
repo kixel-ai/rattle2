@@ -2,7 +2,7 @@
 
 use crate::Digest;
 use crate::explain::{Record, Was};
-use crate::plan::{Aim, Claim, Kind, RATTLE, Step, StepId};
+use crate::plan::{Aim, Claim, From as PlanFrom, HOSTED_PROVEN, Kind, RATTLE, Step, StepId};
 use crate::session::{Session, State};
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
@@ -421,12 +421,18 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Result<Standing, LedgerReject
                 list: axioms.as_ref().map(proven).transpose()?,
             })
         }
-        Claim::Tested { report } => Standing::Tested(Tested {
-            report: output(report)?,
-        }),
+        Claim::Tested { report } => {
+            tested_is_sound(session, aim, report)?;
+            Standing::Tested(Tested {
+                report: output(report)?,
+            })
+        }
         Claim::Trial { only } => Standing::Trial(Trial { only: only.clone() }),
         Claim::Unproved => Standing::Unproved,
-        Claim::Answered { .. } => Standing::Answered,
+        Claim::Answered { printed, ran } => {
+            answered_is_sound(session, aim, printed, ran)?;
+            Standing::Answered
+        }
     })
 }
 
@@ -497,7 +503,19 @@ pub(crate) fn is_proof_command(step: &Step, may_assume: bool) -> bool {
 /// Refuses a claim unless its steps are only those of a proof, with the last ones of each crate, and with all that those read. One that takes
 /// axioms may have those of its foreign code too.
 fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> Result<(), LedgerRejection> {
-    let needs: BTreeSet<_> = aim.needs.iter().copied().collect();
+    rests_on_proof_steps(
+        session,
+        &aim.needs,
+        matches!(aim.claim, Claim::Conditional { .. }),
+    )
+}
+
+fn rests_on_proof_steps(
+    session: &Session<'_>,
+    proof_ids: &[StepId],
+    is_conditional: bool,
+) -> Result<(), LedgerRejection> {
+    let needs: BTreeSet<_> = proof_ids.iter().copied().collect();
     let steps: Vec<_> = needs
         .iter()
         .map(|id| {
@@ -511,7 +529,6 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> Result<(), LedgerRejecti
             .iter()
             .any(|it| it.crate_name == *name && it.kind == kind)
     };
-    let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
     for step in &steps {
         if let Some(path) = &step.kept {
             return Err(LedgerRejection::Kept {
@@ -550,6 +567,155 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> Result<(), LedgerRejecti
         }
     }
     Ok(())
+}
+
+/// The interpreter may consume only the MIR from a verdict that is itself in
+/// the proof chain. This keeps a planner from wiring `print` to an unproved
+/// executable or MIR package.
+fn answered_is_sound(
+    session: &Session<'_>,
+    aim: &Aim,
+    printed: &(StepId, String),
+    ran: &[(StepId, String)],
+) -> Result<(), LedgerRejection> {
+    let print = session
+        .plan()
+        .step(printed.0)
+        .ok_or(LedgerRejection::UnknownStep { id: printed.0.0 })?;
+    if print.kind != Kind::Print || !aim.needs.contains(&printed.0) {
+        return Err(LedgerRejection::NotAProof {
+            step: print.name(),
+            command: print.command.join(" "),
+        });
+    }
+    let Some((mir_path, mir_id)) = print.inputs.iter().find_map(|(path, from)| {
+        path.ends_with(".mir")
+            .then_some((path, *from))
+            .and_then(|(path, from)| match from {
+                PlanFrom::Step(id) => Some((path, id)),
+                PlanFrom::File(_) => None,
+            })
+    }) else {
+        return Err(LedgerRejection::MissingStep {
+            crate_name: print.crate_name.clone(),
+            kind: "MIR verdict input",
+        });
+    };
+    let verdict = session
+        .plan()
+        .step(mir_id)
+        .ok_or(LedgerRejection::UnknownStep { id: mir_id.0 })?;
+    if !aim.needs.contains(&mir_id)
+        || verdict.kind != Kind::Verdict
+        || !verdict.command.iter().any(|it| it == "--mir")
+        || !verdict.outputs.contains(mir_path)
+    {
+        return Err(LedgerRejection::MissingStep {
+            crate_name: print.crate_name.clone(),
+            kind: "Covers-verified MIR verdict",
+        });
+    }
+    rests_on_proof_steps(session, &proof_steps(session, aim), false)?;
+    require_output(session, printed)?;
+    for output in ran {
+        require_output(session, output)?;
+    }
+    Ok(())
+}
+
+/// A test report is meaningful only when the test step ran the executable that a verdict in the same proof chain made, or that was
+/// built from the MIR of one where Rattle's own backend can't run.
+fn tested_is_sound(
+    session: &Session<'_>,
+    aim: &Aim,
+    report: &(StepId, String),
+) -> Result<(), LedgerRejection> {
+    let step = |id: StepId| {
+        session
+            .plan()
+            .step(id)
+            .ok_or(LedgerRejection::UnknownStep { id: id.0 })
+    };
+    let needed = |id: StepId, kind: &'static str| {
+        let step = step(id)?;
+        if aim.needs.contains(&id) {
+            return Ok(step);
+        }
+        Err(LedgerRejection::MissingStep {
+            crate_name: step.crate_name.clone(),
+            kind,
+        })
+    };
+    // The step that made this input of that step, if one did.
+    let maker = |of: &Step, is_it: &dyn Fn(&str) -> bool, kind| {
+        let made = of.inputs.iter().find_map(|(path, from)| match from {
+            PlanFrom::Step(id) if is_it(path) => Some((*id, path.clone())),
+            _ => None,
+        });
+        made.ok_or_else(|| LedgerRejection::MissingStep {
+            crate_name: of.crate_name.clone(),
+            kind,
+        })
+    };
+    let test = needed(report.0, "test harness")?;
+    let executable = test.command.get(1).filter(|_| test.kind == Kind::Test);
+    let Some(executable) = executable else {
+        return Err(LedgerRejection::NotAProof {
+            step: test.name(),
+            command: test.command.join(" "),
+        });
+    };
+    if !test.outputs.contains(&report.1) {
+        return Err(LedgerRejection::MissingOutput {
+            step: test.name(),
+            output: report.1.clone(),
+        });
+    }
+    let (compiled, _) = maker(test, &|it| it == executable, "test harness executable")?;
+    let built = needed(compiled, "test harness executable")?;
+    let (verdict, output) = if built.kind == Kind::Build {
+        let is_proven = |it: &str| it.ends_with(HOSTED_PROVEN);
+        let (printed, _) = maker(built, &is_proven, "proven MIR of the test harness")?;
+        let printed = needed(printed, "proven MIR of the test harness")?;
+        let (id, path) = maker(printed, &|it| it.ends_with(".mir"), "MIR verdict input")?;
+        (id, path)
+    } else {
+        (compiled, executable.clone())
+    };
+    let kind = "Covers-verified test harness verdict";
+    let verdict = needed(verdict, kind)?;
+    if verdict.kind != Kind::Verdict || !verdict.outputs.contains(&output) {
+        return Err(LedgerRejection::MissingStep {
+            crate_name: test.crate_name.clone(),
+            kind,
+        });
+    }
+    rests_on_proof_steps(session, &proof_steps(session, aim), false)?;
+    require_output(session, report)?;
+    Ok(())
+}
+
+/// Those that a claim needs and that prove something.
+fn proof_steps(session: &Session<'_>, aim: &Aim) -> Vec<StepId> {
+    let proves = |id: &StepId| {
+        let step = session.plan().step(*id);
+        step.is_some_and(|it| it.kind.proof().is_some())
+    };
+    aim.needs.iter().copied().filter(proves).collect()
+}
+
+fn require_output(
+    session: &Session<'_>,
+    place: &(StepId, String),
+) -> Result<Digest, LedgerRejection> {
+    session
+        .outputs(place.0)
+        .and_then(|all| all.get(&place.1))
+        .copied()
+        .ok_or_else(|| LedgerRejection::MissingOutput {
+            step: name_of(session, place.0),
+            output: place.1.clone(),
+        })
 }
 
 /// What is known of an aim if nothing runs: what the cache still shows, or what the last run here showed of other inputs.

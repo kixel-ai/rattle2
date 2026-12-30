@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -12,59 +12,72 @@ use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
-pub unsafe fn moq_track_ahead_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_ahead_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::ahead::ahead_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_asked_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_asked_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::below::asked_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_datagram_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_datagram_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::below::datagram_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn moq_track_folded_groups(c_count: u64, c_freed: u64) -> moq_track_Folded
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::given::folded_groups(c_count, c_freed);
     lower_moq_track_Folded(given)
@@ -72,6 +85,7 @@ pub unsafe fn moq_track_folded_groups(c_count: u64, c_freed: u64) -> moq_track_F
 
 pub unsafe fn moq_track_given_groups(c_count: u64, c_by: u64, c_is_backlog: bool) -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::given::given_groups(c_count, c_by, c_is_backlog);
     given
@@ -79,287 +93,353 @@ pub unsafe fn moq_track_given_groups(c_count: u64, c_by: u64, c_is_backlog: bool
 
 pub unsafe fn moq_track_late_groups(c_count: u64, c_patience: u64) -> moq_track_Late
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::given::late_groups(c_count, c_patience);
     lower_moq_track_Late(given)
 }
 
-pub unsafe fn moq_track_heads_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_heads_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::heads::heads_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_late_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_late_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::drift::late_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_moves_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_moves_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::moves::moves_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_cache_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_cache_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::script::cache_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn moq_track_settled_scene(c_number: u64) -> u64
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::settled_scene(c_number);
     given
 }
 
-pub unsafe fn moq_track_wanted_trace(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_track_Bytes>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_wanted_trace(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<Option<moq_track_Bytes>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::wanted::wanted_trace(a0.get());
     a0.end();
     Some(moq_track_Bytes { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_ahead_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_ahead_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::ahead_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_asked_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_asked_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::asked_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_datagram_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_datagram_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::datagram_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_heads_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_heads_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::heads_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_late_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_late_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::late_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_moves_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_moves_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::moves_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_engine_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_engine_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::engine_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_quiet_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_quiet_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::quiet_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_cache_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_cache_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::cache_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_settled_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_settled_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::settled_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_wanted_cases(c_bytes: moq_track_Bytes_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_wanted_cases(c_bytes: moq_track_Bytes_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_bytes.lent.is_none() { missing() }
     let a0 = match c_bytes.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::wanted_cases(a0.get());
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

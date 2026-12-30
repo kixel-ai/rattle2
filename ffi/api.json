@@ -1,4 +1,5 @@
-{"library":"snek_moq","rules":3,"api":{
+{"library":"snek_moq","rules":4,"api":{
+"may_panic":[],
 "crates":[
   "moq_wire",
   "slab",

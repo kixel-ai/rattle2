@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use boundary_raw::calls::*;
 use boundary_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -21,35 +21,47 @@ pub unsafe fn boundary_Noisy_free(c_self: Option<boundary_Noisy>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn boundary_Noisy_as_ref(c_self: Option<&boundary_Noisy>, c_status: Option<&mut i32>) -> boundary_Noisy_ref
-    requires { ⊤ }
+pub unsafe fn boundary_Noisy_as_ref(c_self: Option<&boundary_Noisy>, c_out: Option<&mut Slot<boundary_Noisy_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return boundary_Noisy_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     boundary_Noisy_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn boundary_Noisy_amount(c_self: &mut boundary_Noisy_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
+pub unsafe fn boundary_Noisy_amount(c_self: &mut boundary_Noisy_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = boundary::values::Noisy::amount(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn boundary_Noisy_new(c_amount: u64) -> Option<boundary_Noisy>
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let given = boundary::values::Noisy::new(c_amount);
     Some(boundary_Noisy { handle: call::handle(given) })

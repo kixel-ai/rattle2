@@ -25,11 +25,11 @@ borrows = [
 [c.exports]
 "slab_c::functions::slab_cache_cases" = "slab_cache_cases"
 "slab_c::functions::slab_store_cases" = "slab_store_cases"
+"slab_c::library::slab_abi_0eacebce33e0d75e" = "slab_abi_0eacebce33e0d75e"
 "slab_c::library::slab_contract" = "slab_contract"
 "slab_c::library::slab_hold_len" = "slab_hold_len"
 "slab_c::library::slab_hold_ptr" = "slab_hold_ptr"
 "slab_c::library::slab_hold_release" = "slab_hold_release"
-"slab_c::library::slab_status_holder" = "slab_status_holder"
 "slab_c::library::slab_status_message" = "slab_status_message"
 "slab_c::of_bytes::slab_Bytes_as_mut" = "slab_Bytes_as_mut"
 "slab_c::of_bytes::slab_Bytes_as_ref" = "slab_Bytes_as_ref"

@@ -4,6 +4,8 @@ use super::*;
 fn raw_output_keeps_success_notes() {
     let outcome = Outcome {
         ok: true,
+        runner_warning: None,
+        foreign_image_unchecked: false,
         dependencies: checked::Dependencies::default(),
         is_narrow: false,
         ran: Vec::new(),
@@ -189,6 +191,7 @@ stack = 4096
         commit: "0".repeat(40),
         compiler: snek::Digest::of(b"compiler"),
         stdlib_hash: "0".repeat(64),
+        manifest: Some(snek::Digest::of(b"")),
         mir_url: None,
         stdlib: caches.join("stdlib"),
         checkout: caches.join("src"),
@@ -223,20 +226,29 @@ stack = 4096
         hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
     };
     let mode = Mode::Prove { executable: None };
-    let noted = |chains: &[Chain]| -> Result<Vec<String>> {
+    let run = |chains: &[Chain]| {
         // No step can run, as what a run says of its crates doesn't need one.
-        let (outcome, _) = host.run(
+        host.run(
             chains,
             &mode,
             Policy::OnlyLook,
             Answers::Skip,
             O3Options::default(),
-        )?;
+        )
+    };
+    let noted = |chains: &[Chain]| -> Result<Vec<String>> {
+        let (outcome, folders) = run(chains)?;
+        let shown: serde_json::Value = serde_json::from_str(&json(&outcome)?)?;
+        let is_partial = shown["foreign_image_unchecked"] == true;
+        let warns = outcome.text(&folders).contains("WARNING: [foreign] images");
+        assert_eq!(is_partial, warns);
         let notes = outcome.notes.into_iter();
-        Ok(notes
+        let steps: Vec<_> = notes
             .filter(|it| it.text.starts_with("its axioms aren't checked here"))
             .map(|it| it.step)
-            .collect())
+            .collect();
+        assert_eq!(is_partial, !steps.is_empty());
+        Ok(steps)
     };
     let named = |name: &str| {
         host.crates()
@@ -246,8 +258,46 @@ stack = 4096
     assert_eq!(named("calls")?, ["calls"]);
     assert!(named("plain")?.is_empty());
     // A run of all says it once.
-    let (all, left_out) = host.without_images(host.all()?)?;
-    assert!(left_out.is_empty());
+    let all = host.all()?;
     assert_eq!(noted(&all)?, ["calls"]);
+
+    // Only a real declaration needs an image, and a run of all may not leave such a program out.
+    let main = host.repo.root.join("rattle/plain/src/main.rt");
+    fs::write(&main, "// no extern \"C\"\nfn is_extern() {}\nfn main() {}")?;
+    assert_eq!(noted(&all)?, ["calls"]);
+    fs::write(&main, "unsafe extern \"C\" { fn far(); }\nfn main() {}")?;
+    let refused = run(&all).err().context("it was left out")?;
+    assert!(refused.is::<Undeclared>(), "{refused}");
+    let refused = refused.to_string();
+    assert!(
+        refused.contains("plain calls foreign code in rattle/plain/src/main.rt"),
+        "{refused}"
+    );
     Ok(())
+}
+
+#[test]
+fn an_unproven_runner_shares_no_receipts_and_publishes_nothing() {
+    let cache = Path::new("cache");
+    let rust = Selection {
+        unsafe_rust_runner: true,
+        runner: None,
+    };
+    let named = Selection {
+        unsafe_rust_runner: false,
+        runner: Some("runner".into()),
+    };
+    let root = |it: &Selection, native, publish| it.root(cache, native, publish).ok();
+    let own = |name: &str| Some(cache.join(name));
+    assert_eq!(root(&rust, true, false), own("unsafe-rust-runner"));
+    assert_eq!(root(&rust, true, true), None);
+    assert!(rust.unverified(true).is_some());
+    assert_eq!(root(&named, true, false), own("custom-runner"));
+    // `setup::find` then compares its digest with that of the installed one.
+    assert_eq!(root(&named, true, true), Some(cache.to_owned()));
+    // Elsewhere the Rust decides anyway.
+    for it in [&rust, &named, &Selection::default()] {
+        assert_eq!(root(it, false, true), Some(cache.to_owned()));
+        assert!(it.unverified(false).is_none());
+    }
 }

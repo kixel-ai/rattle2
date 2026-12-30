@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f181_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f181_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Wide.new", &["room"], given, names)?;
     let a0 = take_usize(python, o0, "Vec_Wide.new() argument 'room'")?;
     let given = {
@@ -27,7 +29,9 @@ pub fn f181_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Op
     give_Vec_Wide(python, given)
 }
 
-pub fn f182_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f182_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Wide.push", &["item"], given, names)?;
     let a0 = take_Wide(python, o0, "Vec_Wide.push() argument 'item'")?;
     let own = taken_Vec_Wide(python, this, "Vec_Wide.push", "Vec_Wide.push() argument 'self'")?;
@@ -40,7 +44,9 @@ pub fn f182_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     give_unit(python, given)
 }
 
-pub fn f183_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f183_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Vec_Wide(python, this, "Vec_Wide.pop", "Vec_Wide.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -51,7 +57,9 @@ pub fn f183_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Wide(python, it) }
 }
 
-pub fn f184_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f184_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Wide.get", &["index"], given, names)?;
     let own = read_Vec_Wide(python, this, "Vec_Wide.get", "Vec_Wide.get() argument 'self'")?;
     let a0 = match index(python, o0, own.get().len(), "Vec_Wide.get() argument 'index'") {
@@ -72,9 +80,11 @@ pub fn f184_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     }
 }
 
-pub fn f185_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f185_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Vec_Wide(python, this, "Vec_Wide.clone", "Vec_Wide.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().to_vec();
         own.end();
         given

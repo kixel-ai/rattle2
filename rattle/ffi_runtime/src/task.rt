@@ -1,0 +1,286 @@
+//! A task owns the right to request cancellation. Exactly one linear completion owns the callback.
+//! The dispatcher and the callback each owe a return, even if the dispatcher runs the work inline.
+//!
+//! What each owes is a piece of the runtime's life, so none can be forgotten, and shutdown is done only once the logic says that
+//! nobody has a piece. Whoever returns the last one while a shutdown waits gets its `Wake`, which is linear too.
+
+ghost { from Rattle.ffi_runtime.specs.Tasks use IsClosed, IsDone, IsDrain };
+
+use crate::life::{Idle, Life, Piece, Vacant};
+use std::cell::{HasKey, Seen as Of};
+use std::marker::Unconditional;
+use std::slot::{Slot, from_array};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Condvar, KeyedMutex, Listener, OnceLock};
+
+static STARTED: AtomicBool = AtomicBool::new(false);
+static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+
+const PENDING: u8 = 0;
+const CANCELLED: u8 = 1;
+const COMPLETED: u8 = 2;
+
+/// The duty to wake whoever waits for the drain.
+struct Wake(());
+
+/// What only a drain that is done gives, so that a shutdown can't return before.
+struct Drained(());
+
+enum Phase {
+    Open(Life),
+    /// Nobody can start, and a shutdown waits for what is out.
+    Closing(Life, Wake),
+    /// While there is the name alone, nobody has a piece.
+    Done(Vacant),
+}
+
+/// The slot is full between visits.
+#[derive_where(Drop)]
+struct Drain {
+    phase: Slot<Phase>,
+    active: usize,
+    name: Of<Vacant>,
+    ghost counts: { IsDrain phase active name.1 },
+}
+
+impl HasKey for Drain {
+    ghost Key = { ℕ };
+    ghost key = { λ it. it.name.1 };
+}
+
+#[derive(Drop)]
+struct Runtime {
+    drain: KeyedMutex<Drain>,
+    quiet: Condvar,
+}
+
+/// One return that a runtime waits for.
+struct Owed {
+    to: &'static Runtime,
+    piece: Piece,
+    ghost its_own: { piece.name ≡ to.now.drain.first.name.1 },
+}
+
+impl Drain {
+    #[total]
+    fn new() -> Drain {
+        let vacant = Vacant::new();
+        let name = Of::of(&vacant);
+        let [phase] = from_array([Phase::Open(Life::new(vacant, Idle::new()))]);
+        Drain { phase, active: 0, name }
+    }
+
+    #[total]
+    fn enter(&mut self) -> Option<(Piece, Piece)>
+        ensures same { self.new.name ≡ self.old.name }
+        ensures admitted {
+            (it : _) → result ≡ Some it → (it.0.name ≡ self.old.name.1) × (it.1.name ≡ self.old.name.1)
+                × (self.new.active ≡ self.old.active + 2)
+        }
+        ensures refused { result ≡ None → self.new.active ≡ self.old.active }
+        ensures closed { IsClosed self.old.phase → result ≡ None }
+    {
+        match self.phase.take() {
+            Phase::Open(life) => {
+                if self.active > usize::MAX - 2 {
+                    self.phase.put(Phase::Open(life));
+                    return None;
+                }
+                let (life, one) = life.split();
+                let (life, other) = life.split();
+                self.active += 2;
+                self.phase.put(Phase::Open(life));
+                Some((one, other))
+            }
+            phase => {
+                self.phase.put(phase);
+                None
+            }
+        }
+    }
+
+    /// The last return gives back the duty of a shutdown that waits.
+    #[total]
+    fn leave(&mut self, piece: Piece) -> Option<Wake>
+        requires { piece.name ≡ self.old.name.1 }
+        ensures same { self.new.name ≡ self.old.name }
+        ensures count { self.new.active + 1 ≡ self.old.active }
+    {
+        match self.phase.take() {
+            Phase::Open(life) => {
+                let life = life.join(piece);
+                self.active -= 1;
+                self.phase.put(Phase::Open(life));
+                None
+            }
+            Phase::Closing(life, wake) => {
+                let life = life.join(piece);
+                self.active -= 1;
+                if self.active != 0 {
+                    self.phase.put(Phase::Closing(life, wake));
+                    return None;
+                }
+                let (vacant, _) = life.rest();
+                self.phase.put(Phase::Done(vacant));
+                Some(wake)
+            }
+            Phase::Done(vacant) => {
+                let _ = vacant.without(piece);
+                unreachable!()
+            }
+        }
+    }
+
+    /// Nobody can start from here on. It listens under the lock, so that the last return can't be missed.
+    #[total]
+    fn close<'a>(&mut self, quiet: &'a Condvar) -> Result<Drained, Listener<'a>>
+        ensures same { self.new.name ≡ self.old.name }
+        ensures closed { IsClosed self.new.phase }
+        ensures done { (it : _) → result ≡ Ok it → IsDone self.new.phase }
+    {
+        match self.phase.take() {
+            Phase::Open(life) => {
+                if self.active == 0 {
+                    let (vacant, _) = life.rest();
+                    self.phase.put(Phase::Done(vacant));
+                    return Ok(Drained(()));
+                }
+                self.phase.put(Phase::Closing(life, Wake(())));
+            }
+            Phase::Closing(life, wake) => self.phase.put(Phase::Closing(life, wake)),
+            Phase::Done(vacant) => {
+                self.phase.put(Phase::Done(vacant));
+                return Ok(Drained(()));
+            }
+        }
+        Err(quiet.listen())
+    }
+}
+
+impl Owed {
+    #[partial]
+    fn pay(self) {
+        let Owed { to, piece } = self;
+        let last = to.drain.with(move |drain|
+            requires { piece.name ≡ drain.old.name.1 }
+            ensures { drain.new.name ≡ drain.old.name }
+        { drain.leave(piece) });
+        if let Some(Wake(())) = last {
+            to.quiet.notify_all();
+        }
+    }
+}
+
+#[partial]
+fn runtime() -> &'static Runtime {
+    mark_started();
+    RUNTIME.get_or_init(|| Runtime { drain: KeyedMutex::new(Drain::new()), quiet: Condvar::new() })
+}
+
+/// Dropping the caller's handle detaches it. The work keeps its own reference.
+#[derive(Drop)]
+pub struct Task(Arc<AtomicU8>);
+
+/// Owed until the dispatcher returns.
+pub struct Dispatch(Owed);
+
+/// Owed until the callback returns.
+pub struct Completion(Arc<AtomicU8>, Owed);
+
+/// A post-fork check must never touch an inherited lock.
+#[total]
+pub fn started() -> bool {
+    STARTED.load(Ordering::Acquire)
+}
+
+/// Mark the first use before touching the runtime, including dispatcher installation.
+#[total]
+pub fn mark_started() {
+    STARTED.store(true, Ordering::Release);
+}
+
+/// None once shutdown began. Then the caller still owes its callback, as cancelled.
+#[partial]
+pub fn start() -> Option<(Task, Dispatch, Completion)> {
+    let to = runtime();
+    let (one, other) = to.drain.with(|drain|
+        ensures same { drain.new.name ≡ drain.old.name }
+        ensures its_own { (it : _) → result ≡ Some it → (it.0.name ≡ drain.old.name.1) × (it.1.name ≡ drain.old.name.1) }
+    { drain.enter() })?;
+    let flag = Arc::new(AtomicU8::new(PENDING));
+    Some((Task(flag.clone()), Dispatch(Owed { to, piece: one }), Completion(flag, Owed { to, piece: other })))
+}
+
+impl Task {
+    /// The task of a call that never started.
+    #[total]
+    pub fn cancelled() -> Task {
+        Task(Arc::new(AtomicU8::new(CANCELLED)))
+    }
+
+    #[total]
+    pub fn cancel(&self) {
+        let _ = self.0.compare_exchange(PENDING, CANCELLED, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+impl Completion {
+    /// A call cancelled before work began can skip the operation.
+    #[total]
+    pub fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == CANCELLED
+    }
+
+    /// Read cancellation after the operation. A completed value or error that lost the race
+    /// drops here, before the callback can release its user data.
+    #[partial]
+    pub fn finish<T: Drop, F: FnOnce(bool, Option<T>) + Unconditional>(self, value: Option<T>, callback: F)
+        ensures delivered {
+            F-FnOnce.post callback (false, value) tt ⊎
+            (((it : T) → value ≡ Some it → T-Drop.dropped it) × F-FnOnce.post callback (true, None) tt)
+        }
+    {
+        let Completion(flag, owed) = self;
+        let won = flag.compare_exchange(PENDING, COMPLETED, Ordering::AcqRel, Ordering::Acquire).is_ok();
+        if won {
+            callback(false, value);
+        } else {
+            if let Some(it) = value {
+                std::mem::drop(it);
+            }
+            callback(true, None);
+        }
+        owed.pay();
+    }
+}
+
+impl Dispatch {
+    #[partial]
+    pub fn returned(self) {
+        let Dispatch(owed) = self;
+        owed.pay();
+    }
+}
+
+impl Runtime {
+    /// Ends admission, and waits until nobody owes anything. Only a drain that is done lets it return.
+    #[partial]
+    fn drained(&self) -> Drained {
+        'drain: loop {
+            let closed = self.drain.with(|drain|
+                ensures same { drain.new.name ≡ drain.old.name }
+                ensures done { (it : _) → result ≡ Ok it → IsDone drain.new.phase }
+            { drain.close(&self.quiet) });
+            match closed {
+                Ok(drained) => return drained,
+                Err(listener) => listener.wait(),
+            }
+        }
+    }
+}
+
+/// Stop admission and drain both sides.
+#[partial]
+pub fn shutdown() {
+    let Drained(()) = runtime().drained();
+}

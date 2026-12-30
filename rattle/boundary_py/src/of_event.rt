@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f81_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f81_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Event(python, this, "Event.which", "Event.which() argument 'self'")?;
     let given = {
         let given = match own.get() { boundary::crossing::Event::Closed => 0, boundary::crossing::Event::Data { .. } => 1, boundary::crossing::Event::Noted { .. } => 2, };
@@ -27,7 +29,9 @@ pub fn f81_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     cpython_glue::protocols::member(python, &classes::Event_Kind_members, given)
 }
 
-pub fn f82_new_closed(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f82_new_closed(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::crossing::Event::Closed;
         given
@@ -35,7 +39,9 @@ pub fn f82_new_closed(python: Python<'_>, _this: &Object) -> Result<Owned, Raise
     give_Event(python, given)
 }
 
-pub fn f83_new_data(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f83_new_data(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Event.new_data", &["value"], given, names)?;
     let a0 = taken_Bytes(python, o0, "Event.new_data", "Event.new_data() argument 'value'")?;
     let given = {
@@ -46,7 +52,9 @@ pub fn f83_new_data(python: Python<'_>, _this: &Object, given: &[&Object], names
     give_Event(python, given)
 }
 
-pub fn f84_get_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f84_get_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Event(python, this, "Event.get_data", "Event.get_data() argument 'self'")?;
     let given = {
         let mut is_some = false;
@@ -68,7 +76,9 @@ pub fn f84_get_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> 
     give_BytesRef(python, given, keeper(python, this))
 }
 
-pub fn f85_into_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f85_into_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Event(python, this, "Event.into_data", "Event.into_data() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -83,7 +93,9 @@ pub fn f85_into_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
 }
 
-pub fn f86_new_noted(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f86_new_noted(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1] = arguments(python, "Event.new_noted", &["journal", "signal"], given, names)?;
     let a1 = take_Signal(python, o1, "Event.new_noted() argument 'signal'")?;
     let a0 = taken_Journal(python, o0, "Event.new_noted", "Event.new_noted() argument 'journal'")?;
@@ -95,7 +107,9 @@ pub fn f86_new_noted(python: Python<'_>, _this: &Object, given: &[&Object], name
     give_Event(python, given)
 }
 
-pub fn f87_get_noted_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f87_get_noted_journal(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Event(python, this, "Event.get_noted_journal", "Event.get_noted_journal() argument 'self'")?;
     let given = {
         let mut is_some = false;
@@ -120,7 +134,9 @@ pub fn f87_get_noted_journal(python: Python<'_>, this: &Object) -> Result<Owned,
     give_JournalRef(python, given, keeper(python, this))
 }
 
-pub fn f88_get_noted_signal(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f88_get_noted_signal(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Event(python, this, "Event.get_noted_signal", "Event.get_noted_signal() argument 'self'")?;
     let given = {
         let given = match own.get() { boundary::crossing::Event::Noted { signal: it, .. } => Some(it.clone()), _ => None };
@@ -130,7 +146,9 @@ pub fn f88_get_noted_signal(python: Python<'_>, this: &Object) -> Result<Owned, 
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Signal(python, it) }
 }
 
-pub fn f89_into_noted(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f89_into_noted(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Event(python, this, "Event.into_noted", "Event.into_noted() argument 'self'")?;
     let given = {
         let mut own = own.own();

@@ -225,6 +225,7 @@ borrows = [
 "moq_wire_kt::functions::moq_wire_write_subscribe" = "Java_org_kixel_rattle_moq_1wire_Native_moq_1wire_1write_1subscribe"
 "moq_wire_kt::functions::moq_wire_write_tracks" = "Java_org_kixel_rattle_moq_1wire_Native_moq_1wire_1write_1tracks"
 "moq_wire_kt::jni::address" = "Java_org_kixel_rattle_moq_1wire_Native_address"
+"moq_wire_kt::jni::contract" = "Java_org_kixel_rattle_moq_1wire_Native_contract"
 "moq_wire_kt::jni::moq_wire_Bytes_copy" = "Java_org_kixel_rattle_moq_1wire_Native_moq_1wire_1Bytes_1copy"
 "moq_wire_kt::jni::moq_wire_Bytes_copy_mut" = "Java_org_kixel_rattle_moq_1wire_Native_moq_1wire_1Bytes_1copy_1mut"
 "moq_wire_kt::jni::moq_wire_Bytes_write" = "Java_org_kixel_rattle_moq_1wire_Native_moq_1wire_1Bytes_1write"

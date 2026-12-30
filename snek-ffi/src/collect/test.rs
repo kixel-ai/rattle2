@@ -579,3 +579,56 @@ fn a_value_that_stays_on_one_thread() {
         "no thread of its own"
     );
 }
+
+/// Why no task can run this function, or its callback.
+fn task(receiver: &str, params: &[&str], result: &str, total: bool) -> Result<Vec<Type>> {
+    let api = api_of(receiver, params, result)?;
+    let mut function = collected(receiver, params, result)?;
+    function.total = total;
+    adapter(&api, &function).map(|it| it.callback.params)
+}
+
+#[test]
+fn what_a_task_can_run() {
+    let maybe = |ty| Type::Option(Box::new(ty));
+    let (yes, u64) = (Type::Bool, Type::Int(Int::U64));
+    // A unit has no value to be there, so its slot says whether it is.
+    let given = task("", &["u64"], "()", true).unwrap();
+    assert_eq!(given, [yes.clone(), yes.clone(), yes.clone()]);
+    let given = task("", &[], "Result<u64, u64>", true).unwrap();
+    assert_eq!(given, [yes, maybe(u64.clone()), maybe(u64)]);
+
+    for (receiver, params, result, total, why) in [
+        (
+            "",
+            &["&[u8]"][..],
+            "()",
+            true,
+            "unsupported async argument `p0` of `c::f`",
+        ),
+        (
+            "",
+            &[],
+            "(Page, u64)",
+            true,
+            "unsupported async result of `c::f`",
+        ),
+        (
+            "",
+            &["u64"],
+            "u64",
+            false,
+            "unsupported async function `c::f`: expected a total",
+        ),
+    ] {
+        let error = task(receiver, params, result, total).unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+#[test]
+fn a_task_that_no_export_has() {
+    let mut api = api_of("", &["u64"], "u64").unwrap();
+    let error = asynchronous(&mut api, &Sources::default(), &["c::gone".into()]).unwrap_err();
+    assert_eq!(error, "async-functions: no export at `c::gone`");
+}

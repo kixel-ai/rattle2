@@ -69,6 +69,8 @@ pub(super) enum Mode {
     LentBorrow,
     LentPointer(bool),
     Reference(Id),
+    /// The address of C's room for a borrow, which the call writes unless it is null.
+    Room,
 }
 
 pub(super) struct Arg {
@@ -211,6 +213,7 @@ impl Module<'_> {
         let mut mode = Mode::Value;
         let base = self.transparent(id)?;
         let target = self.llvm.target;
+        let is_room = !result && self.is_room_for_borrow(written);
         let (maybe, written) = match written {
             Written::Named {
                 path, arguments, ..
@@ -236,6 +239,9 @@ impl Module<'_> {
             || matches!(self.types.get(base),Type::Named(path,_) if binding.borrows.contains(path))
         {
             mode = Mode::Borrow;
+        }
+        if is_room {
+            mode = Mode::Room;
         }
         if let Type::Named(path, args) = self.types.get(id).clone()
             && matches!(path.as_str(), interface::SLICE | interface::MUT_SLICE)
@@ -307,6 +313,34 @@ impl Module<'_> {
             outer,
             inner,
         })
+    }
+
+    /// Whether the source has `&mut` of a `Slot` or a `MaybeUninit` of a borrow here, or an `Option` of that.
+    fn is_room_for_borrow(&self, written: &Written) -> bool {
+        let argument = |it: &Written, paths: &[&str]| match it {
+            Written::Named {
+                path, arguments, ..
+            } if paths.contains(&path.as_str()) => arguments.first().cloned(),
+            _ => None,
+        };
+        let inner = argument(written, &[interface::OPTION]);
+        let Written::Reference {
+            target,
+            access: interface::Access::Unique,
+            ..
+        } = inner.as_ref().unwrap_or(written)
+        else {
+            return false;
+        };
+        let place = match target.as_ref() {
+            Written::MaybeUninit(it) => Some(it.as_ref().clone()),
+            it => argument(
+                it,
+                &["core::mem::maybe_uninit::MaybeUninit", "core::slot::Slot"],
+            ),
+        };
+        let binding = self.binding.map(|it| it.0);
+        matches!((place, binding), (Some(Written::Named { path, .. }), Some(binding)) if binding.borrows.contains(&path))
     }
 
     fn c_fields(&mut self, id: Id, at: u64, fields: &mut Vec<(u64, Ty)>) -> Step<()> {

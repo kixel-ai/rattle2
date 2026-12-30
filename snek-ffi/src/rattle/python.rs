@@ -95,9 +95,8 @@ impl<'a> Glue<'a> {
         python: Python<'a>,
         sources: &'a Sources,
         names: &'a Names,
-        may_panic: bool,
     ) -> Self {
-        let mut writer = Writer::new(abi, sources, names, may_panic);
+        let mut writer = Writer::new(abi, sources, names);
         writer.for_python = true;
         Self {
             writer,
@@ -775,7 +774,14 @@ impl<'a> Glue<'a> {
             result = format!("({result})");
             body = format!("        let given = {{\n{body}        }};\n        ({returned})\n");
         }
-        let run = self.detached(is_leaf, &format!("{{\n{body}    }}"));
+        let may_panic = self.api().may_panic.contains(&function.path);
+        // A closure has the crate's mark too, unless it says so itself.
+        let says = match may_panic && !is_leaf {
+            true => "panics_only_if { ⊤ } ",
+            false => "",
+        };
+        let run = self.detached(is_leaf, &format!("{says}{{\n{body}    }}"));
+        let clause = super::panics(may_panic);
         let _ = writeln!(lines, "    let {result} = {run};");
         lines += &release;
         lines += &give;
@@ -783,17 +789,17 @@ impl<'a> Glue<'a> {
         let own = format!("f{n}_{}", snake(function.name()));
         let text = match (&function.access, owner) {
             (Access::Eq, Some(owner)) => format!(
-                "pub fn {own}(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {{\n    \
+                "pub fn {own}(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>{clause}{{\n    \
                  if !compares(is_{}(o0), operation) {{\n        return Ok(known(python, Known::NotImplemented));\n    }}\n{lines}    \
                  give_bool(python, holds(given, operation))\n}}\n",
                 self.class(owner)
             ),
             (Access::Hash, Some(_)) => format!(
-                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {{\n    let keys = cpython_glue::module::hash_keys(python)?;\n{lines}    Ok(given)\n}}\n\n\
-                 pub fn {own}(python: Python<'_>, this: &Object) -> isize {{\n    hashed({own}_of(python, this))\n}}\n"
+                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>{clause}{{\n    let keys = cpython_glue::module::hash_keys(python)?;\n{lines}    Ok(given)\n}}\n\n\
+                 pub fn {own}(python: Python<'_>, this: &Object) -> isize{clause}{{\n    hashed({own}_of(python, this))\n}}\n"
             ),
             (Access::Debug, Some(_)) => format!(
-                "pub fn {own}(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {{\n{lines}    str(python, &given)\n}}\n"
+                "pub fn {own}(python: Python<'_>, this: &Object) -> Result<Owned, Raised>{clause}{{\n{lines}    str(python, &given)\n}}\n"
             ),
             _ => {
                 let params = match has_params {
@@ -805,7 +811,7 @@ impl<'a> Glue<'a> {
                     true => params.to_string(),
                     false => params.replace("this: ", "_this: "),
                 };
-                format!("pub fn {own}({params}) -> Result<Owned, Raised> {{\n{lines}}}\n")
+                format!("pub fn {own}({params}) -> Result<Owned, Raised>{clause}{{\n{lines}}}\n")
             }
         };
         Ok(self.add(&module, &own, &text))
@@ -1410,12 +1416,8 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
             let _ = writeln!(manifest, "\"{path}\" = \"{symbol}\"");
         }
         let mut main = format!(
-            "{HEAD}\n//! The CPython extension of {crates}, which Rattle proves with them. `snek c {name} --python abi3` makes the library.\n\n#![targets(\"x86_64-linux\")]\n"
+            "{HEAD}\n//! The CPython extension of {crates}, which Rattle proves with them. `snek c {name} --python abi3` makes the library.\n\n#![targets(\"x86_64-linux\")]\n#![never_panics]\n\n"
         );
-        if self.writer.never_panics {
-            main += "#![never_panics]\n";
-        }
-        main.push('\n');
         self.writer.modules.values_mut().for_each(|it| {
             *it = format!("{HEAD}\n{USES}\n{it}");
         });

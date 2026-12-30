@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f174_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f174_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_String.new", &["room"], given, names)?;
     let a0 = take_usize(python, o0, "Vec_String.new() argument 'room'")?;
     let given = {
@@ -27,7 +29,9 @@ pub fn f174_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Op
     give_Vec_String(python, given)
 }
 
-pub fn f175_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f175_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_String.push", &["item"], given, names)?;
     let own = taken_Vec_String(python, this, "Vec_String.push", "Vec_String.push() argument 'self'")?;
     let a0 = match taken_String(python, o0, "Vec_String.push", "Vec_String.push() argument 'item'") {
@@ -47,7 +51,9 @@ pub fn f175_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     give_unit(python, given)
 }
 
-pub fn f176_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f176_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Vec_String(python, this, "Vec_String.pop", "Vec_String.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -58,7 +64,9 @@ pub fn f176_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
 }
 
-pub fn f177_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f177_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_String.get", &["index"], given, names)?;
     let own = read_Vec_String(python, this, "Vec_String.get", "Vec_String.get() argument 'self'")?;
     let a0 = match index(python, o0, own.get().len(), "Vec_String.get() argument 'index'") {
@@ -88,9 +96,11 @@ pub fn f177_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     give_StringRef(python, given, keeper(python, this))
 }
 
-pub fn f178_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f178_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Vec_String(python, this, "Vec_String.clone", "Vec_String.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().to_vec();
         own.end();
         given
@@ -98,7 +108,9 @@ pub fn f178_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_Vec_String(python, given)
 }
 
-pub fn f179_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+pub fn f179_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     if !compares(is_Vec_String(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
@@ -110,7 +122,7 @@ pub fn f179_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
             return Err(raised);
         }
     };
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get() == a0.get();
         own.end();
         a0.end();
@@ -119,10 +131,12 @@ pub fn f179_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
     give_bool(python, holds(given, operation))
 }
 
-fn f180_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+fn f180_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>
+    panics_only_if { ⊤ }
+{
     let keys = cpython_glue::module::hash_keys(python)?;
     let own = read_Vec_String(python, this, "Vec_String.__hash__", "Vec_String.__hash__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = cpython_glue::protocols::hash(keys, &own.get());
         own.end();
         given
@@ -130,7 +144,9 @@ fn f180_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
     Ok(given)
 }
 
-pub fn f180_hash(python: Python<'_>, this: &Object) -> isize {
+pub fn f180_hash(python: Python<'_>, this: &Object) -> isize
+    panics_only_if { ⊤ }
+{
     hashed(f180_hash_of(python, this))
 }
 

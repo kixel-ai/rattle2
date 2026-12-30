@@ -134,6 +134,15 @@ pub(super) fn lend_for(
     Ok(out)
 }
 
+/// The arm of a check that fails: it gives back what these took, and then returns why.
+pub(super) fn refusal(passes: &[Pass]) -> String {
+    let undo: String = (passes.iter().rev())
+        .filter_map(|it| it.undo.as_ref())
+        .map(|it| format!("            {it}\n"))
+        .collect();
+    format!("Err(why) => {{\n{undo}            return call::code(why);\n        }}")
+}
+
 impl Writer<'_> {
     /// The closure of ours that calls a function of C's, whose declaration has this name.
     pub(super) fn closure(&mut self, name: &str, closure: &Closure) -> Result<String> {
@@ -273,7 +282,7 @@ impl Writer<'_> {
         };
         let mutable = if closure.is_mut { "mut " } else { "" };
         // A closure has the crate's mark unless it says so itself.
-        let clause = match self.never_panics && body.contains("missing()") {
+        let clause = match body.contains("missing()") {
             true => "panics_only_if { ⊤ } ",
             false => "",
         };
@@ -297,15 +306,8 @@ impl Writer<'_> {
             self.generics.extend(NEARBY);
         }
 
-        let zero = match &sig.ret {
-            Ty::Void => String::new(),
-            ret => format!(" {}", self.nothing(ret)?),
-        };
         let mut checks = String::new();
         let mut panics: Vec<String> = Vec::new();
-        if sig.has_status() {
-            panics.push("(c_status ≡ None)".into());
-        }
         if function.access == Access::Item {
             // The length that says so is the value's.
             panics.push("⊤".into());
@@ -333,7 +335,7 @@ impl Writer<'_> {
             {
                 let _ = writeln!(
                     checks,
-                    "    if {view}.is_some() {{ refused(c_status, Status::Outlived); return{zero}; }}"
+                    "    if {view}.is_some() {{ return call::code(Status::Outlived); }}"
                 );
             }
             let width = match &self.abi.api.objects[i].form {
@@ -353,21 +355,13 @@ impl Writer<'_> {
                 };
                 let _ = writeln!(
                     checks,
-                    "    if ffi_runtime::cross::overlaps({}, {}, {}) {{ refused(c_status, Status::{status}); return{zero}; }}",
+                    "    if ffi_runtime::cross::overlaps({}, {}, {}) {{ return call::code(Status::{status}); }}",
                     other.1, mutable.1, other.2
                 );
             }
         }
         for (arg, ty) in &args {
-            let undo: String = passes
-                .iter()
-                .rev()
-                .filter_map(|it| it.undo.as_ref())
-                .map(|it| format!("            {it}\n"))
-                .collect();
-            let fail = format!(
-                "Err(why) => {{\n{undo}            refused(c_status, why);\n            return{zero};\n        }}"
-            );
+            let fail = refusal(&passes);
             if let (Type::Closure(closure), Arg::Param(n)) = (ty.base(), arg) {
                 let c = raw(&parameter(&function.params[*n].name));
                 let name = format!("{}_{}", sig.name, parameter(&function.params[*n].name));
@@ -397,25 +391,17 @@ impl Writer<'_> {
             false => format!("    panics_only_if {{ {} }}\n", panics.join(" ⊎ ")),
         };
         let module = self.module(owner);
-        self.export(&module, &sig, &clauses, &(checks + &body))
+        let may_panic = self.abi.api.may_panic.contains(&function.path);
+        self.export(&module, &sig, &clauses, &(checks + &body), may_panic)
     }
 
-    /// What a call gives that failed.
-    pub(super) fn nothing(&self, ret: &Ty) -> Result<String> {
+    /// The absent arm of a checked optional value.
+    fn absent(&self, ret: &Ty) -> Result<String> {
         Ok(match ret {
-            Ty::Void => "()".into(),
             Ty::Bool => "false".into(),
-            Ty::Int(_) => "0".into(),
-            Ty::F32 => "std::num::MaybeNan::<f32>::new(0.0)".into(),
-            Ty::F64 => "std::num::MaybeNan::<f64>::new(0.0)".into(),
-            Ty::U128 => "snek_u128 { lo: 0, hi: 0 }".into(),
-            Ty::Struct(name) | Ty::Enum(name) => match self.named(name) {
-                Some(it) => match self.zero(&it) {
-                    Some(it) => it,
-                    None => format!("{name}_given {{ value: MaybeUninit::uninit() }}"),
-                },
-                None => return Err(format!("no value of {name}")),
-            },
+            Ty::Struct(name) if matches!(self.named(name), Some(Type::Option(_))) => {
+                format!("{name}::None")
+            }
             Ty::Handle { .. } => "None".into(),
             Ty::Ref(i) => format!(
                 "{} {{ lent: {}::none() }}",
@@ -949,6 +935,7 @@ impl Writer<'_> {
     }
 
     /// The call, what comes after it, and what it gives.
+    #[allow(clippy::expect_used)] // variant take signatures always carry their output slot.
     pub(super) fn body(
         &self,
         function: &Function,
@@ -958,10 +945,10 @@ impl Writer<'_> {
         passes: &[Pass],
     ) -> Result<String> {
         let mut out = String::new();
-        let nothing = format!("return {};", self.nothing(&sig.ret)?);
+
         let around = Around {
             class: &|i| Ok(self.abi.object(i)),
-            fail: &format!("refused(c_status, why);\n            {nothing}"),
+            fail: "return call::code(why);",
             give: &|class, parts| {
                 format!(
                     "    Some({class} {{ handle: call::handle(retained::Kept::new({parts})) }})\n"
@@ -978,6 +965,14 @@ impl Writer<'_> {
         let Some(lending) = self.lending(function, owner, args, passes)? else {
             if let (Access::Take(Some(variant)), Some(Type::Object(_))) = (&function.access, owner)
             {
+                let nothing = match sig.value() {
+                    Ty::Void => "return 0;".into(),
+                    value => format!(
+                        "{}.put({}); return 0;",
+                        raw(&sig.params.last().expect("variant output").0),
+                        self.absent(value)?
+                    ),
+                };
                 out = self.taken(owner, variant, function.is_group(), &nothing)?;
                 out += &self.give(function, sig, "given")?;
                 return Ok(out);
@@ -994,11 +989,11 @@ impl Writer<'_> {
             return Ok(out);
         };
         out += &lending.lines;
-        let (ret, lent) = (self.c(&sig.ret)?, &lending.lent);
+        let (ret, lent) = (self.c(sig.value())?, &lending.lent);
         if lending.is_option && !lending.is_static {
             let none = match function.access == Access::Item {
                 true => "missing()".to_string(),
-                false => format!("return {}", self.nothing(&sig.ret)?),
+                false => format!("c_out.put({}); return 0", self.absent(sig.value())?),
             };
             let _ = writeln!(out, "    if !is_some {{ {none}; }}");
         }
@@ -1183,15 +1178,9 @@ impl Writer<'_> {
         };
         if oks.len() == 1 && function.err.is_none() && !function.is_group() {
             let made = one(&oks[0], value)?;
-            return Ok(match (&oks[0], &sig.ret) {
+            return Ok(match (&oks[0], sig.value()) {
                 (Type::Unit, _) => format!("    {value}\n"),
                 (ty, Ty::Handle { .. }) if ty.is_object() => format!("    Some({made})\n"),
-                (_, Ty::Struct(name)) if sig.has_status() => match self.named(name) {
-                    Some(it) if self.zero(&it).is_none() => {
-                        format!("    {name}_given {{ value: MaybeUninit::new({made}) }}\n")
-                    }
-                    _ => format!("    {made}\n"),
-                },
                 _ => format!("    {made}\n"),
             });
         }

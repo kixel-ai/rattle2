@@ -146,25 +146,49 @@ fn is_letter(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// Whether a source has an `extern`: for C, for Rust, or for Rattle too, as a library's proof takes the contract of each such function
-/// as given, whoever has its body. Only the verdict of a program shows which bodies are proven. It may be in a comment, and then the
-/// crate only seems to rest on more than it does.
+/// Whether the source declares a foreign function, including one implemented by another Rattle crate.
 pub fn declares_foreign(source: &[u8]) -> bool {
     externs(source).next().is_some()
 }
 
-/// Whether a source has an `extern` that isn't clearly for Rattle's own functions, so that a program has to be linked with foreign code.
-/// Another needs none if a crate of it has the bodies, and its verdict fails if none has.
-pub fn needs_image(source: &[u8]) -> bool {
-    externs(source).any(|it| !it.trim_ascii_start().starts_with(b"\"Rattle\""))
+/// Library standing agrees with the runner's conservative scan, even in comments and literals.
+pub fn may_declare_foreign(source: &[u8]) -> bool {
+    words(source).any(|word| word == b"extern")
 }
 
-/// What comes after each `extern`.
+/// Only the Rattle ABI can be satisfied by the program's own bodies.
+pub fn needs_image(source: &[u8]) -> bool {
+    externs(source).any(|rest| !rest.starts_with(b"\"Rattle\""))
+}
+
+/// The first token after each keyword. Keep the ABI literal intact, including when comments precede it.
 fn externs(source: &[u8]) -> impl Iterator<Item = &[u8]> {
-    const EXTERN: &[u8] = b"extern";
-    let starts = source.windows(EXTERN.len()).enumerate();
-    let starts = starts.filter(|it| it.1 == EXTERN);
-    starts
-        .filter_map(|it| source.get(it.0.saturating_add(EXTERN.len())..))
-        .filter(|it| !it.first().is_some_and(|it| is_letter(*it)))
+    let mut place = Place::Plain;
+    source.iter().enumerate().filter_map(move |(i, &byte)| {
+        let after = source.get(i.saturating_add(1)..)?;
+        let plain = matches!(place, Place::Plain);
+        place = place.next(byte, after);
+        if !plain
+            || byte != b'e'
+            || i.checked_sub(1)
+                .and_then(|i| source.get(i))
+                .is_some_and(|b| is_letter(*b))
+        {
+            return None;
+        }
+        let mut rest = after.strip_prefix(b"xtern")?;
+        if rest.first().is_some_and(|b| is_letter(*b)) {
+            return None;
+        }
+        let mut at = Place::Plain;
+        while let Some((&first, tail)) = rest.split_first() {
+            let next = at.next(first, tail);
+            if matches!(at, Place::Plain) && !next.is_comment() && !first.is_ascii_whitespace() {
+                break;
+            }
+            at = next;
+            rest = tail;
+        }
+        Some(rest)
+    })
 }

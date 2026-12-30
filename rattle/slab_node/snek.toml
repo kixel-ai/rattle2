@@ -17,6 +17,7 @@ opaque = ["napi_raw::Env", "napi_raw::Js"]
 end = "slab_node::types::end"
 
 [c.node.functions]
+"::contract" = "slab_node::values::contract"
 "::free" = "slab_node::values::free"
 "::read_Bytes" = "slab_node::values::read_Bytes"
 "::read_Bytes_mut" = "slab_node::values::read_Bytes_mut"
@@ -98,6 +99,7 @@ end = "slab_node::types::end"
 "slab_node::of_stream_slab::f33_tail" = "slab_node_of_stream_slab_f33_tail"
 "slab_node::of_stream_slab::f34_trim" = "slab_node_of_stream_slab_f34_trim"
 "slab_node::types::end" = "slab_node_types_end"
+"slab_node::values::contract" = "slab_node_values_contract"
 "slab_node::values::free" = "slab_node_values_free"
 "slab_node::values::read_Bytes" = "slab_node_values_read_Bytes"
 "slab_node::values::read_Bytes_mut" = "slab_node_values_read_Bytes_mut"

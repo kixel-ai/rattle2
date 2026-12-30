@@ -1,8 +1,9 @@
 //! The C header of an [`Abi`].
 
 use crate::abi::{Abi, Own, Sig, Ty};
-use crate::ir::{Field, Function, Int, Object, Type};
+use crate::ir::{AsyncFunction, Field, Function, Int, Object, Type};
 use crate::name::{escape, join, member, parameter};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 #[cfg(test)]
@@ -29,7 +30,7 @@ pub fn header(abi: &Abi) -> Header {
     writer.write();
     let body = writer.out;
     // A library made with another snek/std.h is another one too.
-    let contract = fnv(&(STD.to_string() + &body));
+    let contract = contract_hash(abi);
     let library = &abi.prefix;
     let upper = library.to_uppercase();
     let crates = abi.api.crates.join(", ");
@@ -72,6 +73,21 @@ extern "C" {{
 /** Check that {library}_contract returns this before any other call: the library then is of this header. */
 #define {upper}_CONTRACT ((uint64_t)0x{contract:016x}ULL)
 uint64_t {library}_contract(void);
+/* Every generated header references this versioned witness. A header/library mismatch
+ * is a hard link-time error, even when no function is called. */
+void {library}_abi_{contract:016x}(void);
+#if defined(_MSC_VER)
+#pragma comment(linker, "/include:{library}_abi_{contract:016x}")
+#else
+/* Without `retain`, such as before GCC 11, a linker that drops unused sections may drop the reference too. {library}_contract still tells. */
+#if defined(__ELF__) && defined(__has_attribute)
+#if __has_attribute(retain)
+__attribute__((retain))
+#endif
+#endif
+__attribute__((used))
+static void (*const {library}_abi_witness)(void) = &{library}_abi_{contract:016x};
+#endif
 
 {body}
 #ifdef __cplusplus
@@ -94,8 +110,11 @@ pub fn outline(abi: &Abi) -> String {
         defined: BTreeSet::new(),
     };
     writer.write();
+    declarations(&writer.out)
+}
+
+fn declarations(mut rest: &str) -> String {
     let mut text = String::new();
-    let mut rest = writer.out.as_str();
     while let Some((before, after)) = rest.split_once("/*") {
         text += before;
         rest = after.split_once("*/").map_or("", |it| it.1);
@@ -135,11 +154,25 @@ pub fn alone(it: &Object) -> &'static str {
     }
 }
 
-/// FNV-1a, which is the same on every host.
-fn fnv(text: &str) -> u64 {
-    (text.bytes()).fold(0xcbf2_9ce4_8422_2325, |hash, it| {
-        (hash ^ u64::from(it)).wrapping_mul(0x100_0000_01b3)
-    })
+/// The lock covers the doc-free API, opaque layouts, tags and rule version. The outline adds the C declarations.
+#[allow(clippy::expect_used)] // ABI serialization and the fixed digest prefix are structurally infallible.
+pub(crate) fn contract_hash(abi: &Abi) -> u64 {
+    let lock = crate::lock::Lock::new(abi.api, &abi.prefix);
+    let input =
+        serde_json::to_vec(&(lock, outline(abi), declarations(STD))).expect("serializable ABI");
+    let digest = Sha256::digest(input);
+    u64::from_be_bytes(digest[..8].try_into().expect("eight digest bytes"))
+}
+
+/// The Node addon keeps opaque values inside Rattle and has no C ABI for them.
+/// Its load-time contract still covers the semantic lock and shared runtime
+/// declarations, while avoiding C layout lowering that Node does not use.
+#[allow(clippy::expect_used)] // ABI serialization and the fixed digest prefix are structurally infallible.
+pub(crate) fn native_contract_hash(abi: &Abi) -> u64 {
+    let lock = crate::lock::Lock::new(abi.api, &abi.prefix);
+    let input = serde_json::to_vec(&(lock, declarations(STD))).expect("serializable ABI");
+    let digest = Sha256::digest(input);
+    u64::from_be_bytes(digest[..8].try_into().expect("eight digest bytes"))
 }
 
 struct Writer<'a> {
@@ -159,20 +192,18 @@ impl Writer<'_> {
         let abi = self.abi;
         let api = abi.api;
         let library = &abi.prefix;
+        let upper = library.to_uppercase();
         self.line(format!(
             "/** What a status says broke. */
 const char *{library}_status_message(snek_status status);
-
-/** The C function whose call or returned value held the borrow that this thread's last failed status met: NULL if none is
- * known, or for a status but SNEK_STATUS_EXCLUSIVE and SNEK_STATUS_BORROWED. */
-const char *{library}_status_holder(void);
 
 /** What keeps a borrow open, to read it in place whatever other threads do. Start it as all zeros, which holds nothing. T_ref_hold and
  * T_mut_hold fill it, and until {library}_hold_release a call that would end the borrow fails. The holder of a T_mut may write through
  * the address, and is the only one. It allocates nothing. Copy it nowhere, and let one thread at a time use it.
  *
  * Filling one that holds something fails with SNEK_STATUS_BORROWED, and leaves it as it was. Releasing one that holds nothing fails
- * with SNEK_STATUS_OUTLIVED and does nothing, so a second release is harmless. The address is NULL and the length 0 then. */
+ * with SNEK_STATUS_OUTLIVED and does nothing, so a second release is harmless, and the status may be ignored. The address is NULL and
+ * the length 0 then. */
 typedef struct {library}_hold {{
 	uint64_t room[{HOLD_WORDS}];
 }} {library}_hold;
@@ -200,6 +231,30 @@ size_t {library}_hold_len(const {library}_hold *held);
  * The comment of each function says what passing its values copies and allocates. What the crate's own code does comes on top. */
 "
         ));
+
+        if !api.async_functions.is_empty() {
+            self.line(format!(r#"typedef struct {library}_task {library}_task;
+typedef struct {library}_work {library}_work;
+typedef void (*{library}_dispatcher)(void *user_data, {library}_work *work);
+
+/** Install once before starting tasks. A second ends the process. The dispatcher owns each work item and must
+ * run it once, inline or on another thread. Keep its user_data alive until shutdown returns.
+ * Neither dispatcher nor callbacks may unwind or call shutdown. */
+void {library}_set_dispatcher({library}_dispatcher dispatcher, void *user_data);
+void {library}_work_run({library}_work *work);
+
+/** Request cancellation. If completion already won this does nothing. As anywhere but in a free, NULL ends the process. */
+void {library}_task_cancel(const {library}_task *task);
+/** Detach without cancelling. Free once, after the last use of the task pointer. NULL is allowed. */
+void {library}_task_free({library}_task *task);
+
+/** Stop starting tasks before shutdown. Keep pumping queued work on another thread
+ * until shutdown returns. It waits for all dispatch calls and callbacks, including inline ones. */
+void {library}_shutdown(void);
+/** Lock-free, sticky once the async runtime is used. Safe to query after fork. */
+bool {library}_started(void);
+"#));
+        }
         for (i, object) in api.objects.iter().enumerate() {
             let name = abi.object(i);
             self.line(format!("typedef struct {name} {name};"));
@@ -214,8 +269,9 @@ size_t {library}_hold_len(const {library}_hold *held);
                     );
                 }
                 if form.is_readable() {
-                    text +=
-                        &format!("\nsnek_status {name}_hold({name} self, {library}_hold *held);");
+                    text += &format!(
+                        "\n{upper}_MUST_USE snek_status {name}_hold({name} self, {library}_hold *held);"
+                    );
                 }
                 text + "\n"
             };
@@ -272,6 +328,54 @@ size_t {library}_hold_len(const {library}_hold *held);
             self.functions(&it.methods, Some(&Type::Enum(i)));
         }
         self.functions(&api.functions, None);
+        for function in &api.async_functions {
+            self.async_function(function);
+        }
+    }
+
+    fn async_function(&mut self, async_function: &AsyncFunction) {
+        let abi = self.abi;
+        let sig = abi.async_sig(async_function);
+        let callback = join(&sig.name, "callback");
+        let slots = sig
+            .callback
+            .iter()
+            .map(|(name, ty)| declare(ty, name, abi))
+            .collect::<Vec<_>>();
+        self.line(format!(
+            "typedef void (*{callback})(void *user_data, {});",
+            slots.join(", ")
+        ));
+        let mut params = sig
+            .params
+            .iter()
+            .map(|(name, ty)| declare(ty, name, abi))
+            .collect::<Vec<_>>();
+        params.extend([format!("{callback} callback"), "void *user_data".into()]);
+        let task = abi.rt("task");
+        let (gives, returns) = match sig.has_status {
+            false => ("Returns a non-null task", format!("{task} *")),
+            true => {
+                params.push(format!("{task} **out"));
+                (
+                    "Any status but SNEK_STATUS_OK says why a handle or a NULL `out` was refused. Then this takes nothing, writes nothing and never calls back, so user_data stays the caller's. Else it writes a non-null task to `out`",
+                    "snek_status ".into(),
+                )
+            }
+        };
+        self.out += &comment(
+            &format!(
+                "Dispatch `{}` with owned arguments. {gives}, which the caller frees. The callback runs exactly once, owns any handles it receives and releases user_data. Cancellation delivers neither error nor value. A unit slot is true when present. A callback may run before this returns. Once shutdown began it does so, cancelled. With no callback or no dispatcher this ends the process.",
+                async_function.function.path.join("::")
+            ),
+            "",
+        );
+        self.line(format!(
+            "{}_MUST_USE {returns}{}({});\n",
+            abi.prefix.to_uppercase(),
+            sig.name,
+            params.join(", ")
+        ));
     }
 
     /// The struct of a plain value, after the structs that its fields hold.
@@ -421,6 +525,9 @@ size_t {library}_hold_len(const {library}_hold *held);
         let abi = self.abi;
         let sig = abi.sig(function, owner);
         let mut docs = function.docs.clone();
+        if abi.api.may_panic.contains(&function.path) {
+            docs += "\n\nmay-panic: the defining crate allows this call to panic.";
+        }
         for it in &function.params {
             if let Type::Closure(closure) = it.ty.base() {
                 let (name, data) = (parameter(&it.name), Abi::data(it));
@@ -439,8 +546,9 @@ size_t {library}_hold_len(const {library}_hold *held);
         docs += "\n\n";
         docs += &abi.api.notes(function, &parameter).join("\n");
         self.out += &comment(&docs, "");
-        let is_kept =
-            matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();
+        let is_kept = sig.has_status()
+            || matches!(sig.ret, Ty::Handle { .. })
+            || sig.ret == Ty::Bool && function.err.is_some();
         self.line(prototype(&sig, is_kept.then_some(&*abi.prefix), abi) + "\n");
     }
 }

@@ -8,7 +8,7 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let host = Host::open()?;
+    let host = Host::with(Repo::find()?, Policy::Reuse, &chosen.selection, false)?;
     let chains = if chosen.crates.is_empty() {
         let (lines, _) = host.standings(&[], Some(Target::Mir))?;
         let proven = |it: &Chain| {
@@ -32,6 +32,7 @@ pub(crate) fn run(
         O3Options::default(),
     );
     if let Ok((outcome, _)) = &mut ran {
+        outcome.runner_warning = chosen.selection.unverified(is_native());
         misses::explain(&host, &chains, outcome);
     }
     tidy(&host.store, limits);

@@ -1,9 +1,10 @@
 -- What a text that declares no function looks like, written without the function that looks for one.
 from Rattle.snek_ledger.specs.Commands use Text
-from Rattle.snek_standing.specs.Foreign use declares_foreign
+from Rattle.snek_standing.specs.Foreign use declares_foreign, scan
+from Rattle.snek_standing.specs.Lemmas.Named use ends_word
 from Rattle.snek_standing.specs.Lemmas.Words use starts_is, starts_itself
 from Rattle.snek_standing.specs.Names use starts
-from Rattle.snek_standing.specs.Words use goes_on, has_word
+from Rattle.snek_standing.specs.Words use goes_on, has_word, is_letter
 from Rattle.snek_standing.types use foreign-EXTERN as EXTERN
 from native.List use drop, drop_left, length
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
@@ -32,30 +33,36 @@ here_is after =
     ap (λ it. it && not (goes_on (drop (length EXTERN) (EXTERN ++ after)))) (starts_itself EXTERN after)
       ∙ ap (λ it. not (goes_on it)) (drop_left EXTERN after)
 
-each_goes_on : (text before after : Text) → declares_foreign text ≡ false → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true
-each_goes_on [] [] _ _ never = absurd (grind only (ap length never))
-each_goes_on [] (_ ∷ _) _ _ never = absurd (grind only (ap length never))
-each_goes_on (first ∷ rest) [] after none is =
-    goes (goes_on after)
-      (sym (here_is after) ∙ ap (λ it. has_word it EXTERN) (sym is) ∙ (neither (has_word (first ∷ rest) EXTERN) (declares_foreign rest) none).0)
-each_goes_on (first ∷ rest) (_ ∷ before) after none is =
-    each_goes_on rest before after (neither (has_word (first ∷ rest) EXTERN) (declares_foreign rest) none).1 (ap (drop 1) is)
+abbrev pub NoWord : Bool → Text → Type 0
+NoWord prior text = (before after : Text) → text ≡ before ++ (EXTERN ++ after) → ends_word prior before ≡ false → goes_on after ≡ true
 
-all_go_on : (text : Text) → ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true) → declares_foreign text ≡ false
-all_go_on [] _ = refl
-all_go_on (first ∷ rest) each =
-    ap (λ it. has_word (first ∷ rest) EXTERN || it) (all_go_on rest λ before after is. each (first ∷ before) after (ap (λ it. first ∷ it) is))
-      ∙ by (split (has_word (first ∷ rest) EXTERN))
+each_goes_on : (prior : Bool) (text : Text) → scan prior text ≡ false → NoWord prior text
+each_goes_on _ [] _ [] _ never _ = absurd (grind only (ap length never))
+each_goes_on _ [] _ (_ ∷ _) _ never _ = absurd (grind only (ap length never))
+each_goes_on prior (first ∷ rest) none [] after is boundary =
+    let no = (neither (not prior && has_word (first ∷ rest) EXTERN) (scan (is_letter first) rest) none).0 in
+    goes (goes_on after) (sym (here_is after) ∙ ap (λ it. has_word it EXTERN) (sym is) ∙ (rw boundary at no))
+each_goes_on prior (first ∷ rest) none (_ ∷ before) after is boundary =
+    each_goes_on (is_letter first) rest
+      (neither (not prior && has_word (first ∷ rest) EXTERN) (scan (is_letter first) rest) none).1
+      before after (ap (drop 1) is) (ap (λ it. ends_word it before) (ap goes_on is) ∙ boundary)
+
+all_go_on : (prior : Bool) (text : Text) → NoWord prior text → scan prior text ≡ false
+all_go_on _ [] _ = refl
+all_go_on prior (first ∷ rest) each =
+    ap (λ it. (not prior && has_word (first ∷ rest) EXTERN) || it)
+      (all_go_on (is_letter first) rest λ before after is boundary. each (first ∷ before) after (ap (λ it. first ∷ it) is) boundary)
+      ∙ by (split (not prior && has_word (first ∷ rest) EXTERN))
   where
-    by : (has_word (first ∷ rest) EXTERN ≡ true) ⊎ (has_word (first ∷ rest) EXTERN ≡ false) → has_word (first ∷ rest) EXTERN || false ≡ false
+    by : ((not prior && has_word (first ∷ rest) EXTERN) ≡ true) ⊎ ((not prior && has_word (first ∷ rest) EXTERN) ≡ false)
+      → (not prior && has_word (first ∷ rest) EXTERN) || false ≡ false
     by (inl is) =
         let after = drop (length EXTERN) (first ∷ rest) in
-        let (starts_so, ends) = parts (starts (first ∷ rest) EXTERN) (not (goes_on after)) is in
-        absurd (grind only (ends, each [] after (starts_is (first ∷ rest) EXTERN starts_so)))
+        let (boundary, word) = parts (not prior) (has_word (first ∷ rest) EXTERN) is in
+        let (starts_so, ends) = parts (starts (first ∷ rest) EXTERN) (not (goes_on after)) word in
+        absurd (grind only (ends, each [] after (starts_is (first ∷ rest) EXTERN starts_so) (grind only boundary)))
     by (inr isnt) = ap (λ it. it || false) isnt
 
--- A text declares no function exactly if every `extern` in it, wherever it stands, only starts a longer word. So one for Rattle's own
--- functions counts too.
-pub none_declared : (text : Text)
-    → declares_foreign text ≡ false ↔ ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true)
-none_declared text = (λ none before after is. each_goes_on text before after none is, all_go_on text)
+-- Every occurrence must have an adjacent name byte on at least one side.
+pub none_declared : (text : Text) → declares_foreign text ≡ false ↔ NoWord false text
+none_declared text = (each_goes_on false text, all_go_on false text)

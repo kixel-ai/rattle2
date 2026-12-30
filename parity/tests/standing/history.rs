@@ -88,7 +88,9 @@ fn both_say_the_same_of_each_run_and_of_the_last_one() {
                 if random.below(2) == 0 {
                     edit(&mut crates, &mut random);
                 }
-                let mut plan = Plan::new();
+                // The harness of a crate's tests is built from its MIR on hosts that Rattle's own backend can't run on.
+                let is_hosted = mode == Mode::Tests && random.below(2) == 0;
+                let mut plan = Plan::new().for_hosted(is_hosted);
                 if plan
                     .add(&crates, &mode, &logic(), &tools(), Some(&printing()))
                     .is_err()

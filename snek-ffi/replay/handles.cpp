@@ -386,8 +386,8 @@ static void callbacks() {
 	THROWS(lent::handed(tally(), [](Tally) -> Given { throw 7; }), SNEK_STATUS_CALLBACK);
 	THROWS(lent::handed(tally(), [](Tally it) -> Given {
 		// It stays an empty shell, as C's functions leave the handle.
-		snek_status status = 0;
-		CHECK(lent_ended(it.c_raw(), &status) == 2 && status == 0);
+		size_t count = 0;
+		CHECK(lent_ended(it.c_raw(), &count) == SNEK_STATUS_OK && count == 2);
 		return it;
 	}), SNEK_STATUS_MOVED);
 	CHECK(lent::ended(std::nullopt) == 0 && lent::ended(tally()) == 2);

@@ -1,11 +1,14 @@
 -- Whether a source declares functions that nothing in its crate proves.
 from Rattle.snek_ledger.specs.Commands use Text
-from Rattle.snek_standing.specs.Words use has_word
+from Rattle.snek_standing.specs.Words use has_word, is_letter
 from Rattle.snek_standing.types use foreign-EXTERN as EXTERN
-from std.Bool use Bool, false, ◌||◌
+from std.Bool use Bool, false, not, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
 
--- Whether the text has the word `extern` somewhere, or a longer one that ends in it.
+-- Whether the text has the word `extern` with a boundary on each side.
+abbrev pub scan : Bool → Text → Bool
+scan _ [] = false
+scan prior (first ∷ rest) = (not prior && has_word (first ∷ rest) EXTERN) || scan (is_letter first) rest
+
 abbrev pub declares_foreign : Text → Bool
-declares_foreign [] = false
-declares_foreign (first ∷ rest) = has_word (first ∷ rest) EXTERN || declares_foreign rest
+declares_foreign text = scan false text

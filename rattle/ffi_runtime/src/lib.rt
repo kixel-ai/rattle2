@@ -21,3 +21,4 @@ pub mod part;
 pub mod refs;
 pub mod retained;
 pub mod spare;
+pub mod task;

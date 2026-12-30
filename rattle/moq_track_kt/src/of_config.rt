@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -14,6 +14,7 @@ use std::slot::Slot;
 
 pub unsafe fn moq_track_Config_new(c_capacity: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::new(c_capacity);
     given
@@ -21,6 +22,7 @@ pub unsafe fn moq_track_Config_new(c_capacity: u64) -> moq_track::config::Config
 
 pub unsafe fn moq_track_Config_with_costs(c_self: moq_track::config::Config, c_entry: u64, c_lost: u64, c_gap: u64, c_slot: u64, c_segment: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_costs(c_self, c_entry, c_lost, c_gap, c_slot, c_segment);
     given
@@ -28,6 +30,7 @@ pub unsafe fn moq_track_Config_with_costs(c_self: moq_track::config::Config, c_e
 
 pub unsafe fn moq_track_Config_with_expiry(c_self: moq_track::config::Config, c_ticks: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_expiry(c_self, c_ticks);
     given
@@ -35,6 +38,7 @@ pub unsafe fn moq_track_Config_with_expiry(c_self: moq_track::config::Config, c_
 
 pub unsafe fn moq_track_Config_with_floor(c_self: moq_track::config::Config, c_ticks: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_floor(c_self, c_ticks);
     given
@@ -42,6 +46,7 @@ pub unsafe fn moq_track_Config_with_floor(c_self: moq_track::config::Config, c_t
 
 pub unsafe fn moq_track_Config_with_grace(c_self: moq_track::config::Config, c_ticks: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_grace(c_self, c_ticks);
     given
@@ -49,6 +54,7 @@ pub unsafe fn moq_track_Config_with_grace(c_self: moq_track::config::Config, c_t
 
 pub unsafe fn moq_track_Config_with_max(c_self: moq_track::config::Config, c_max: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_max(c_self, c_max);
     given
@@ -56,6 +62,7 @@ pub unsafe fn moq_track_Config_with_max(c_self: moq_track::config::Config, c_max
 
 pub unsafe fn moq_track_Config_with_pins(c_self: moq_track::config::Config, c_bytes: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_pins(c_self, c_bytes);
     given
@@ -63,6 +70,7 @@ pub unsafe fn moq_track_Config_with_pins(c_self: moq_track::config::Config, c_by
 
 pub unsafe fn moq_track_Config_with_slabs(c_self: moq_track::config::Config, c_size: u32, c_count: u32) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_slabs(c_self, c_size, c_count);
     given
@@ -70,6 +78,7 @@ pub unsafe fn moq_track_Config_with_slabs(c_self: moq_track::config::Config, c_s
 
 pub unsafe fn moq_track_Config_with_tail(c_self: moq_track::config::Config, c_bytes: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_tail(c_self, c_bytes);
     given
@@ -77,6 +86,7 @@ pub unsafe fn moq_track_Config_with_tail(c_self: moq_track::config::Config, c_by
 
 pub unsafe fn moq_track_Config_with_warm(c_self: moq_track::config::Config, c_bytes: u64) -> moq_track::config::Config
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::config::Config::with_warm(c_self, c_bytes);
     given

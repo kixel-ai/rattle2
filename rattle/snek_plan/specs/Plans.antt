@@ -2,7 +2,10 @@
 from Prim.Native.Nat use ℕ, suc, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use Less, text_cmp
 from Rattle.snek_ledger.specs.Commands use Text, is_same
-from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.specs.Steps use Has, at, written
+from Rattle.snek_ledger.specs.Runs use Grounded, IsProven, Run
+from Rattle.snek_plan.specs.Steps use in_proofs
+from Rattle.snek_plan.types use covers-PRINT as PRINT, covers-HOSTED_PRINT as HOSTED_PRINT, covers-PRINTED as PRINTED, covers-TEST as TEST, covers-HOSTED_TEST as HOSTED_TEST, covers-TEST_LIST as TEST_LIST, covers-VERDICT as VERDICT
 from Rattle.snek_ledger.types use Proven, ledger-Input as Input, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Crates use is_one_of, stem
@@ -145,3 +148,65 @@ pub record Covers (steps : List Step) (aim : Aim) (of : Subject) : Type 0 where
     ((of.as_program ≡ false) × (length made ≡ length of.chain) × (aim.claim ≡ Proven None) × AreOurs of.chain)
     ⊎ ((of.as_program ≡ true) × (suc (length made) ≡ length of.chain)
       × ((one : Crate) × (at of.chain (length made) ≡ Some one) × IsProgram steps aim of.logic made one))
+
+-- The published package comes from a print of the same verdict path and hash.
+-- A test report comes from a run of an executable that a verdict of the claim wrote, above proven libraries.
+-- `tests` also compares the harness's other steps with the fixed plan, which these fields don't state.
+
+-- The claim needs this step, and its command is that word of the compiler.
+abbrev pub IsProofStep : List Step → List ℕ → ℕ → Text → Type 0
+IsProofStep steps needs id word = Has needs id × ((one : Step) × (at steps id ≡ Some one) × (at one.command 1 ≡ Some word))
+
+-- This step built what that verdict's MIR was printed for.
+abbrev pub IsHostedBuild : List Step → ℕ → ℕ → Type 0
+IsHostedBuild steps build verdict =
+    (built : Step) × (printed : Step) × (id : ℕ) × (proven : Text) × (mir : Text)
+    × (at steps build ≡ Some built) × Has built.inputs (record { path = proven; source = ledger.Step id })
+    × (at steps id ≡ Some printed) × Has printed.inputs (record { path = mir; source = ledger.Step verdict })
+
+-- The report is what a run of this executable wrote, which this step made.
+pub record IsTestRun (it : ledger.ledger-Ledger) (needs : List ℕ) (out : Place) (compiled : ℕ) (executable : Text) : Type 0 where
+  pub test : Step
+  pub needed : Has needs out.step
+  pub step : at it.steps out.step ≡ Some test
+  pub worker : (at test.command 0 ≡ Some TEST) ⊎ (at test.command 0 ≡ Some HOSTED_TEST)
+  pub program : at test.command 1 ≡ Some executable
+  pub reads : Has test.inputs (record { path = executable; source = ledger.Step compiled })
+  pub report : (hash : Text) × (written it.states out.step out.path ≡ Some hash)
+
+pub record IsHarness (it : ledger.ledger-Ledger) (needs : List ℕ) (out : Place) : Type 0 where
+  pub maker : ℕ
+  pub executable : Text
+  pub run : IsTestRun it needs out maker executable
+  pub compiled : ℕ
+  pub verdict : IsProofStep it.steps needs compiled VERDICT
+  -- Rattle's own backend made it, or a build of the MIR that the verdict is about, whose lowering is only tested.
+  pub made_it : (maker ≡ compiled) ⊎ IsHostedBuild it.steps maker compiled
+
+pub record CoversTested (it : ledger.ledger-Ledger) (aim : Aim) (of : Subject) : Type 0 where
+  pub out : Place
+  pub claim : aim.claim ≡ ledger.Tested out
+  pub made : List Planned
+  pub chain : IsChain of.chain
+  pub below : AreLibraries it.steps aim.needs of.logic of.chain made
+  pub harness : IsHarness it aim.needs out
+
+pub record CoversAnswers (it : ledger.ledger-Ledger) (aim : Aim) (of : Subject) : Type 0 where
+  pub proof : Aim
+  pub name : Text
+  pub id : ℕ
+  pub digest : Text
+  pub out : Place
+  pub print : Step
+  pub claim : aim.claim ≡ ledger.Answered out
+  pub needed : Has aim.needs out.step
+  pub step : at it.steps out.step ≡ Some print
+  pub worker : (at print.command 0 ≡ Some PRINT) ⊎ (at print.command 0 ≡ Some HOSTED_PRINT)
+  pub printed : out.path ≡ in_proofs name PRINTED
+  pub produced : (hash : Text) × (written it.states out.step out.path ≡ Some hash)
+  pub covered : Covers it.steps proof of
+  pub verdict : proof.claim ≡ ledger.Proven (Some (record { step = id; path = made_by name Mir }))
+  pub proven : (h : List Run) → Grounded h it → IsProven h it proof (Some digest)
+  pub unique : AreApart print.inputs
+  pub reads : Has print.inputs (record { path = made_by name Mir; source = ledger.Step id })
+  pub same : written it.states id (made_by name Mir) ≡ Some digest

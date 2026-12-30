@@ -32,10 +32,6 @@ Implementation steps:
    - **Proven:** `snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`, and `snek_runner` 64-bit MIR proofs (conditional on `snek_runner.verdict.axioms`).
    - **Tested only:** Runner IPC, Mach-O/ELF binary validation, tampered-input rejection tests across `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`, `scale.py` 500-crate status latency, and `just ci`.
 
-## Required
-
-- [Close snek_runner trust-boundary, extern-skip, and stdlib-integrity bypasses](/quest/m12/harden-snek-runner-trust-boundary.md) - closes `Covers`, `stdlib.manifest.sha256`, and `--unsafe-rust-runner` / `--runner` gaps first (PR `#706`)
-
 ## Related
 
 - [Complete SHA-256 backend acceleration after fork pin](/quest/m19/adopt-wave1-fork-stdlib.md) - promotes SHA2-accelerated hosted `snek_runner` on ARM64 Linux

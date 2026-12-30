@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -21,19 +21,17 @@ const _: () = if size_of::<Hold>() != 7 * 8 || align_of::<Hold>() != 8 { abort()
 pub unsafe fn slab_contract() -> u64
     requires { ⊤ }
 {
-    0xa31063daa0e0c424
+    0x0eacebce33e0d75e
 }
+
+pub unsafe fn slab_abi_0eacebce33e0d75e()
+    requires { ⊤ }
+{}
 
 pub unsafe fn slab_status_message(status: i32) -> *const u8
     requires { ⊤ }
 {
     call::message(status).as_ptr()
-}
-
-pub unsafe fn slab_status_holder() -> *const u8
-    requires { ⊤ }
-{
-    call::holder()
 }
 
 pub unsafe fn slab_hold_release(held: &mut Hold) -> i32

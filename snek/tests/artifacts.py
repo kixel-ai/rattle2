@@ -117,31 +117,38 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
 
     # A tiny toolchain whose archive digest covers the compressed bytes.
     # Its four-byte compiler cannot build a runner. The standalone test uses the real one.
-    environment["SNEK_RUNNER"] = "rust"
     tar = io.BytesIO()
     with tarfile.open(fileobj=tar, mode="w") as archive:
         info = tarfile.TarInfo("stdlib/rattle")
         info.size = 4
         archive.addfile(info, io.BytesIO(b"tool"))
     bundle = packed(tar.getvalue())
+    # The hash of each path and of the hash of the hashes of that file's pieces, each after its length.
+    pieces = bytes.fromhex(sha(bytes.fromhex(sha(b"tool"))))
+    manifest = sha(b"".join(len(it).to_bytes(8, "little") + it for it in [b"rattle", pieces]))
     commit = "0" * 40
     config.write_text(base + f'[rattle]\ncommit = "{commit}"\nhosts = {{}}\n')
-    run("toolchain", error="which has none")
+    run("toolchain", "--unsafe-rust-runner", error="which has none")
     # A host that can prove takes its own compiler and stdlib bundle.
     config.write_text(base + f'[rattle]\ncommit = "{commit}"\n' + "".join(
-        f'[rattle.hosts.{host}]\ncompiler = "{sha(b"tool")}"\nstdlib = "{sha(bundle)}"\n'
+        f'[rattle.hosts.{host}]\ncompiler = "{sha(b"tool")}"\nstdlib = "{sha(bundle)}"\nmanifest = "{manifest}"\n'
         for host in ["aarch64-darwin", "aarch64-linux", "x86_64-linux"]))
     (root / "snek/rattle" / commit / "src").mkdir(parents=True)
     stdlib = f"/public/stdlib-{sha(bundle)}.tar.zst"
     objects[stdlib] = b"wrong"
-    run("toolchain", error="not the pinned")
+    run("toolchain", "--unsafe-rust-runner", error="not the pinned")
     objects[stdlib] = bundle
     pins = config.read_text()
     config.write_text(pins.replace(sha(b"tool"), sha(b"other")))
-    run("toolchain", error="not the pinned")
+    run("toolchain", "--unsafe-rust-runner", error="not the pinned")
     assert not (root / "snek/rattle" / commit / ("stdlib-" + sha(bundle))).exists()
+    # A bundle that nobody pinned the files of is refused, with what to pin.
+    config.write_text(pins.replace(f'manifest = "{manifest}"\n', ""))
+    run("toolchain", "--unsafe-rust-runner", error=manifest)
+    config.write_text(pins.replace(manifest, "0" * 64))
+    run("toolchain", "--unsafe-rust-runner", error="differs from the pinned library")
     config.write_text(pins)
-    run("toolchain")
+    run("toolchain", "--unsafe-rust-runner")
     # Missing mir-url is refused instead of falling back to GitHub Releases.
     config.write_text(base.replace('mir-url = "https://store.test/public/"\n', ""))
     run("upload", "--check", error="mir-url")

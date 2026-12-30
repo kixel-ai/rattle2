@@ -5,7 +5,7 @@
 # proved: `--check` refuses MIR of others than `snek ffi` writes now. Then
 # Node, Bun and Deno:
 # - make each call that Rattle's interpreter recorded, by the public API, and compare the answers (replay.mjs),
-# - use all that wrongly (misuse.mjs), also on other threads,
+# - use all that wrongly (misuse.mjs), also on other threads, and load an addon of another ABI (handshake.mjs),
 # - borrow values of `kept` that borrow, end them in each order, and lose them to the collector (kept.mjs),
 # - run consumer.ts, which `tsc --strict` compiles against each package, and against that of `snek js`, whose answer has to be the same.
 #

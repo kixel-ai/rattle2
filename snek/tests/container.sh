@@ -3,7 +3,7 @@
 set -euo pipefail
 snek=$(realpath "$1")
 cd "$(dirname "$0")/../.."
-unset SNEK_RUNNER CARGO_MANIFEST_DIR
+unset CARGO_MANIFEST_DIR
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # shellcheck source=snek/tests/without-nix.sh

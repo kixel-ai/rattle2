@@ -2,7 +2,18 @@
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
 import { bind, check, decode, regions } from "./shared.mjs";
 
-export function bindNative(native, { functions, types, bindings }) {
+export function bindNative(native, { contract, functions, types, bindings }) {
+	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
+	for (const { handle } of types) for (const name of [handle?.make, handle?.split, handle?.write]) if (name) expected.add(name);
+	const actual = Object.keys(native).sort();
+	const wanted = [...expected].sort();
+	if (actual.length !== wanted.length || actual.some((name, i) => name !== wanted[i])) {
+		throw new TypeError("native export table mismatch");
+	}
+	const expectedContract = BigInt(contract);
+	if (typeof native["::contract"] !== "function" || native["::contract"]() !== expectedContract) {
+		throw new TypeError("native ABI contract mismatch");
+	}
 	const exports = new Map(functions.map((fn) => [fn.export, fn]));
 	// The parts of each type that has some, as `variants` of the web's description: an `Option` has two.
 	const none = { name: "None", members: [] };
@@ -55,9 +66,15 @@ export function bindNative(native, { functions, types, bindings }) {
 		[Symbol.dispose]() {
 			const item = Handle.get(this);
 			if (!item) return;
+			// Reserve a composite before freeing any member. If a later member refuses,
+			// the caller cannot retain a half-moved live composite. Opaque handles
+			// retain the old failure-atomic native check.
+			const { of, raw } = item;
+			const composite = !types[of].handle;
+			if (composite) Handle.end(this);
 			// It throws while something borrows the value, which stays as it was then.
-			free(item.of, item.raw);
-			Handle.end(this);
+			free(of, raw);
+			if (!composite) Handle.end(this);
 		}
 	}
 	class View {
@@ -84,7 +101,12 @@ export function bindNative(native, { functions, types, bindings }) {
 			return;
 		}
 		const { parts, members } = open(of, raw);
-		members.forEach((member, i) => free(member.of, parts[i]));
+		// One that refuses keeps none of the others alive: the caller has no handle left to end them with.
+		const refused = [];
+		members.forEach((member, i) => {
+			try { free(member.of, parts[i]); } catch (error) { refused.push(error); }
+		});
+		if (refused.length) throw refused[0];
 	}
 
 	// `keep` has what lent the borrows in it, which has to stay for as long as they do.
@@ -128,6 +150,9 @@ export function bindNative(native, { functions, types, bindings }) {
 				if (check(types[of].is, value)) return value;
 				const item = get(value);
 				if (item.of !== of) throw new TypeError("wrong handle type");
+				// Copy records are passed by value. Treat a move-shaped binding as a
+				// shared use so `f(x, x)` does not consume the caller's copy.
+				if (types[of].is_copy && access === "move") access = "shared";
 				const prior = uses.get(value);
 				if (prior && (access !== "shared" || prior !== "shared")) throw new TypeError("overlapping object borrows");
 				uses.set(value, access);
@@ -158,6 +183,7 @@ export function bindNative(native, { functions, types, bindings }) {
 	// The caller's own bytes as a region, without a copy.
 	function view(bytes) {
 		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+		if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError("expected an ArrayBuffer-backed Uint8Array");
 		return new View(bytes);
 	}
 

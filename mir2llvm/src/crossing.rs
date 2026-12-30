@@ -8,7 +8,7 @@ mod jni;
 use crate::abi::{self, Convention, Part, Value, Way};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
-use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
+use crate::entering::{aborts_if, clears_none, clears_none_at, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
 use rattle_ir::interface::{self, Access, MUT_SLICE, SLICE, Shape, Signature};
@@ -292,6 +292,15 @@ impl<'t> Emitter<'t> {
         }
         let within = self.within(ty)?;
         Ok(is_listed(self, within))
+    }
+
+    /// Whether a parameter is room of C's for a borrow, which ours writes.
+    fn is_room_for_borrow(&self, written: &interface::Type) -> bool {
+        matches!(
+            option_of(written).unwrap_or(written),
+            interface::Type::Reference { access: Access::Unique, target, .. }
+                if room_for(target).is_some_and(|(path, is_maybe)| !is_maybe && self.is_borrow_path(path))
+        )
     }
 
     fn is_borrow_path(&self, path: &str) -> bool {
@@ -614,11 +623,14 @@ impl<'t> Emitter<'t> {
             access: Access::Unique,
             target,
             ..
-        } = written
+        } = option_of(written).unwrap_or(written)
             && let Some((path, is_maybe)) = room_for(target)
-            && self.is_pointer_path(path)
+            && (self.is_pointer_path(path) || self.is_borrow_path(path))
         {
             let ty = self.types.find(&Type::Named(path.into(), Vec::new()))?;
+            if self.is_borrow_path(path) && !is_maybe {
+                return self.check_borrow(ty, path);
+            }
             self.check_pointer(ty, path)?;
             return match !is_maybe || self.is_address(ty)? {
                 true => Ok(()),
@@ -864,7 +876,11 @@ impl<'t> Emitter<'t> {
         let mut entering: Vec<(Id, String)> = Vec::new();
         // Whether C gave a length for elements at null, for each slice and borrow.
         let mut missing: Vec<String> = Vec::new();
-        for it in &boundary.parameters {
+        // C's room for each borrow that ours writes.
+        let mut rooms: Vec<String> = Vec::new();
+        let written = source.receiver.iter();
+        let written = written.chain(source.parameters.iter().map(|it| &it.ty));
+        for (it, written) in boundary.parameters.iter().zip(written) {
             let is_borrow = self.is_borrow(it.ty)?;
             let form = self.form(it.ty)?;
             let first = arguments.len();
@@ -879,6 +895,9 @@ impl<'t> Emitter<'t> {
                 if is_borrow || it.lent == Some(Lent::Borrow) {
                     // Every target passes its 32 bytes by their address.
                     missing.push(is_borrow_missing(&mut code, &registers[0]));
+                }
+                if self.is_room_for_borrow(written) {
+                    rooms.push(registers[0].clone());
                 }
                 if it.slice.is_some() {
                     taken.extend(registers);
@@ -945,6 +964,9 @@ impl<'t> Emitter<'t> {
             let count = form.registers().map_or(0, |it| it.len());
             value::split(&mut code, &signature.result, count, value)
         };
+        for it in rooms {
+            clears_none_at(&mut code, &it);
+        }
         let way = &boundary.convention.result;
         match way {
             Way::Address(_) => {

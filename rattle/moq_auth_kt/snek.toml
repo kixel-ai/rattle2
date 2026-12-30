@@ -70,6 +70,7 @@ borrows = [
 "moq_auth_kt::functions::moq_auth_wire_cases" = "Java_org_kixel_rattle_moq_1auth_Native_moq_1auth_1wire_1cases"
 "moq_auth_kt::functions::moq_auth_write_pattern" = "Java_org_kixel_rattle_moq_1auth_Native_moq_1auth_1write_1pattern"
 "moq_auth_kt::jni::address" = "Java_org_kixel_rattle_moq_1auth_Native_address"
+"moq_auth_kt::jni::contract" = "Java_org_kixel_rattle_moq_1auth_Native_contract"
 "moq_auth_kt::jni::moq_auth_Bytes_copy" = "Java_org_kixel_rattle_moq_1auth_Native_moq_1auth_1Bytes_1copy"
 "moq_auth_kt::jni::moq_auth_Bytes_copy_mut" = "Java_org_kixel_rattle_moq_1auth_Native_moq_1auth_1Bytes_1copy_1mut"
 "moq_auth_kt::jni::moq_auth_Bytes_write" = "Java_org_kixel_rattle_moq_1auth_Native_moq_1auth_1Bytes_1write"

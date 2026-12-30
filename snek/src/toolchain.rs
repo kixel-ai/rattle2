@@ -1,20 +1,29 @@
 //! Fetches and verifies the pinned source and standard library bundle.
 
+use crate::chains::in_threads;
 use crate::http;
 use crate::repo::{Pins, output};
+use crate::seen::{Reading, Seen, Stamp};
 use crate::store::{Store, hash};
 use anyhow::{Context, Result, ensure};
 use snek::Digest;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 #[cfg(test)]
 mod test;
 
 /// Our fork, which has the source of every commit that we pin.
 const SOURCE: &str = "https://github.com/kixel-ai/rattle";
+
+/// The bytes of a file that one thread hashes, as `rattle/snek_runner/src/library.rt` has it too.
+const PIECE: u64 = 16 << 20;
 
 /// Shares the run's pin list without sharing a namespace with any step key.
 pub fn commit_key(commit: &str) -> Digest {
@@ -69,7 +78,109 @@ fn check(pins: &Pins, folder: &Path) -> Result<()> {
         folder.display(),
         pins.compiler
     );
+    verify_files(pins, folder, None)
+}
+
+/// That this is the unpacked bundle, each file of it. With what this host has seen, one whose stamp is the same counts as read.
+pub(crate) fn verify_files(pins: &Pins, folder: &Path, seen: Option<&Seen>) -> Result<()> {
+    let found = contents(folder, seen)?;
+    let pinned = pinned(pins).with_context(|| format!("{} has {found}", folder.display()))?;
+    ensure!(
+        found == pinned,
+        "{} differs from the pinned library: its files have the hash {found}, and not {pinned}. Delete it, and run `snek toolchain`",
+        folder.display()
+    );
     Ok(())
+}
+
+pub(crate) fn pinned(pins: &Pins) -> Result<Digest> {
+    pins.manifest.with_context(|| {
+        format!(
+            "snek.toml has no `manifest` beside the `stdlib` {} in `[rattle.hosts]`, which is the hash of its files",
+            pins.stdlib_hash
+        )
+    })
+}
+
+/// The hash of the path and the bytes of each file below this folder, in the order of their paths. It refuses a link, as what that
+/// names can change. The native runner computes the same.
+fn contents(root: &Path, seen: Option<&Seen>) -> Result<Digest> {
+    let mut paths = BTreeSet::new();
+    walk(root, "", &mut paths)?;
+    let next = Mutex::new(paths.iter());
+    let found = Mutex::new(BTreeMap::new());
+    in_threads(usize::MAX, || {
+        loop {
+            let next = next.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some(path) = next else { return Ok(()) };
+            let digest = file(&root.join(path), seen)?;
+            let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
+            found.insert(path.as_str(), digest);
+        }
+    })?;
+    let found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let parts = found
+        .iter()
+        .flat_map(|(path, digest)| [path.as_bytes(), digest.as_bytes()]);
+    Ok(Digest::of_parts(parts))
+}
+
+fn walk(root: &Path, inside: &str, to: &mut BTreeSet<String>) -> Result<()> {
+    let folder = root.join(inside);
+    ensure!(
+        folder.symlink_metadata()?.is_dir(),
+        "{} isn't a folder",
+        folder.display()
+    );
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().context("a name in it isn't UTF-8")?;
+        let path = if inside.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{inside}/{name}")
+        };
+        if entry.file_type()?.is_dir() {
+            walk(root, &path, to)?;
+        } else {
+            ensure!(
+                entry.file_type()?.is_file(),
+                "{} isn't a regular file",
+                entry.path().display()
+            );
+            to.insert(path);
+        }
+    }
+    Ok(())
+}
+
+/// The hash of the hashes of a file's pieces, each of which has `PIECE` bytes but the last.
+fn file(path: &Path, seen: Option<&Seen>) -> Result<Digest> {
+    // Not the name that `looked` has for it, as that is of the plain hash.
+    let name = Digest::of_parts([b"pieces".as_slice(), path.as_os_str().as_encoded_bytes()]);
+    if let Some(it) = seen.and_then(|it| it.get(name, Stamp::of(&fs::metadata(path).ok()?))) {
+        return Ok(it);
+    }
+    let file = File::open(path)?;
+    let reading = Reading::start(&file, SystemTime::now())?;
+    let mut pieces = Vec::new();
+    loop {
+        let mut piece = Vec::new();
+        (&file).take(PIECE).read_to_end(&mut piece)?;
+        if piece.is_empty() && !pieces.is_empty() {
+            break;
+        }
+        pieces.extend_from_slice(Digest::of(&piece).as_bytes());
+        if (piece.len() as u64) < PIECE {
+            break;
+        }
+    }
+    let digest = Digest::of(&pieces);
+    if let Some(seen) = seen {
+        seen.note(name, reading.end(&file)?, digest);
+    }
+    Ok(digest)
 }
 
 /// Puts a finished folder in its place, or finds that another run did.
@@ -153,11 +264,26 @@ fn source(commit: &str, to: &Path) -> Result<()> {
                 git.env_remove(name);
             }
         }
-        output(git.arg("-C").arg(to).args(words))
+        output(
+            git.args(["-c", "core.hooksPath=/dev/null", "-C"])
+                .arg(to)
+                .args(words),
+        )
     };
     fs::create_dir(to)?;
-    git(&["init", "-q"])?;
+    git(&["init", "-q", "--template="])?;
+    fs::create_dir_all(to.join(".git/info"))?;
+    fs::write(
+        to.join(".git/info/attributes"),
+        "* -text -ident -filter -working-tree-encoding\n",
+    )?;
     git(&["fetch", "-q", "--depth", "1", SOURCE, commit])?;
-    git(&["checkout", "-q", "FETCH_HEAD"])?;
+    git(&["checkout", "-q", "--detach", "FETCH_HEAD"])?;
+    let head = git(&["rev-parse", "HEAD"])?;
+    ensure!(
+        head.trim() == commit,
+        "Git gave {} instead of {commit}",
+        head.trim()
+    );
     Ok(fs::remove_dir_all(to.join(".git"))?)
 }

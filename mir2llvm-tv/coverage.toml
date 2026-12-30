@@ -43,7 +43,7 @@ c = true
 
 ["rattle/slab_c"]
 c = true
-unreached = ["f1078.swap_bytes", "s15.LEDGER"]
+unreached = ["f1086.swap_bytes", "s17.LEDGER"]
 
 ["rattle/boundary"]
 native = ["linux-arm64"]

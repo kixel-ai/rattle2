@@ -132,7 +132,8 @@ impl Reader<'_> {
             4 => Claim::Tested(self.place()?),
             5 => Claim::Trial,
             6 => Claim::Unproved,
-            _ => Claim::Answered,
+            7 => Claim::Answered(self.place()?),
+            _ => return None,
         };
         let count = self.number()?;
         let mut needs = Vec::new();

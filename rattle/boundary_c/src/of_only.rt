@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use boundary_raw::calls::*;
 use boundary_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -15,6 +15,7 @@ use std::slot::Slot;
 
 pub unsafe fn boundary_Only_debug(c_self: boundary_Only) -> Option<boundary_String>
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let own = lift_boundary_Only(c_self);
     let given = call::debug(&own);

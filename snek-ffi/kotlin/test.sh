@@ -86,11 +86,55 @@ if [ -d "$out/slab" ]; then
 	jar uf "$out/tests.jar" -C "$out" Caller.class
 	tests+=(Caller)
 fi
+
+# How a program ends that must not start: `refused WHAT TEXT COMMAND...`.
+refused() {
+	local log=$out/$1.refused
+	if "${@:3}" >"$log" 2>&1; then
+		echo "$1 was accepted" >&2
+		return 1
+	fi
+	grep -qF -- "$2" "$log" || { cat "$log" >&2 && return 1; }
+}
+caller=(-cp "$out/tests.jar:$KOTLIN_STDLIB:$COROUTINES" Caller)
+# Each processor that no library is for, though one for this host is on the path.
+arch() {
+	local it
+	for it in x86 i386 arm armv7l riscv64; do
+		refused "arch-$it" "unsupported or 32-bit architecture: $it" java -Dos.arch="$it" -Djava.library.path="$out" "${caller[@]}"
+	done
+	echo "Kotlin refuses other processors"
+}
+# A library with the right names and another contract.
+contract() {
+	mkdir "$out/skew"
+	echo '#include <stdint.h>
+int64_t Java_org_kixel_rattle_slab_Native_contract(void *env, void *class) { (void)env, (void)class; return 1; }' >"$out/skew/slab.c"
+	nix/with-llvm.sh clang -shared -fPIC "$out/skew/slab.c" -o "$out/skew/libslab_kt.$extension"
+	refused contract "native ABI contract mismatch" java -Djava.library.path="$out/skew" "${caller[@]}"
+	echo "Kotlin refuses another contract"
+}
+# Another module can't take the wakes of `ReaderPump`.
+pump() {
+	local it
+	mkdir "$out/pump"
+	for it in poll pop_woken hold close_reader; do
+		echo "val $it = org.kixel.rattle.moq_track.Bindings::Engine_$it"
+	done >"$out/pump/Outside.kt"
+	refused pump "it is internal in" kotlinc -nowarn -cp "$out/tests.jar" "$out/pump/Outside.kt" -d "$out/pump/out.jar"
+	[ "$(grep -c "it is internal in" "$out/pump.refused")" = 4 ] || { cat "$out/pump.refused" >&2 && return 1; }
+	echo "Kotlin keeps the calls of ReaderPump to itself"
+}
 if [ "${#target[@]}" != 0 ]; then
 	nix develop .#android --command snek-ffi/kotlin/android.sh "$out" "${tests[@]}"
 else
 	check() {
 		java -Xcheck:jni -Djava.library.path="$out" -cp "$out/tests.jar:$KOTLIN_STDLIB:$COROUTINES" "$1"
 	}
+	skews=()
+	[ ! -d "$out/slab" ] || skews+=(arch contract)
+	[ ! -d "$out/moq_track" ] || skews+=(pump)
 	together check "${tests[@]}"
+	guard() { "$1"; }
+	[ "${#skews[@]}" = 0 ] || together guard "${skews[@]}"
 fi

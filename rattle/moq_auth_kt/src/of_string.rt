@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -20,19 +20,23 @@ pub unsafe fn moq_auth_String_free(c_self: Option<moq_auth_String>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn moq_auth_String_as_ref(c_self: Option<&moq_auth_String>, c_status: Option<&mut i32>) -> moq_auth_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn moq_auth_String_as_ref(c_self: Option<&moq_auth_String>, c_out: Option<&mut Slot<moq_auth_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_text(&c_self.handle, |it| it.as_str()) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_String_ref { lent: Text::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     moq_auth_String_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn moq_auth_String_view(c_text: &'static [u8], c_out: &mut Slot<moq_auth_String_ref>) -> bool
@@ -47,32 +51,37 @@ pub unsafe fn moq_auth_String_view(c_text: &'static [u8], c_out: &mut Slot<moq_a
     }
 }
 
-pub unsafe fn moq_auth_String_clone(c_self: moq_auth_String_ref, c_status: Option<&mut i32>) -> Option<moq_auth_String>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent.lent)) }
+pub unsafe fn moq_auth_String_clone(c_self: moq_auth_String_ref, c_out: Option<&mut Slot<Option<moq_auth_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = std::string::String::from(own.get());
     own.end();
     Some(moq_auth_String { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_String_eq(c_self: moq_auth_String_ref, c_other: moq_auth_String_ref, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent.lent)) ⊎ (¬ (IsSome c_other.lent.lent)) }
+pub unsafe fn moq_auth_String_eq(c_self: moq_auth_String_ref, c_other: moq_auth_String_ref, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent.lent)) ⊎ (¬ (IsSome c_other.lent.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -80,8 +89,7 @@ pub unsafe fn moq_auth_String_eq(c_self: moq_auth_String_ref, c_other: moq_auth_
     let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -89,5 +97,8 @@ pub unsafe fn moq_auth_String_eq(c_self: moq_auth_String_ref, c_other: moq_auth_
     own.end();
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

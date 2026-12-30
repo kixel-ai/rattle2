@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -20,35 +20,40 @@ pub unsafe fn gates_waits_Count_free(c_self: Option<gates_waits_Count>)
     ffi_free::free_with(handle, |inner| panics_only_if { ⊥ } { ffi_free::free_alone(inner) });
 }
 
-pub unsafe fn gates_waits_Count_as_ref(c_self: Option<&gates_waits_Count>, c_status: Option<&mut i32>) -> gates_waits_Count_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn gates_waits_Count_as_ref(c_self: Option<&gates_waits_Count>, c_out: Option<&mut Slot<gates_waits_Count_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return gates_waits_Count_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     gates_waits_Count_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn gates_waits_Count_after(c_self: &mut gates_waits_Count_ref, c_gate: &mut gates_waits_Gate_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_gate.old.lent)) }
+pub unsafe fn gates_waits_Count_after(c_self: &mut gates_waits_Count_ref, c_gate: &mut gates_waits_Gate_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_gate.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let guard_own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let own = match call::take(guard_own.get()) {
         Err(why) => {
             guard_own.end();
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -56,8 +61,7 @@ pub unsafe fn gates_waits_Count_after(c_self: &mut gates_waits_Count_ref, c_gate
     let a0 = match c_gate.lent.pass() {
         Err(why) => {
             own.undo(); guard_own.end();
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -66,10 +70,14 @@ pub unsafe fn gates_waits_Count_after(c_self: &mut gates_waits_Count_ref, c_gate
     call::put_back(own); guard_own.end();
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn gates_waits_Count_new() -> Option<gates_waits_Count>
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = waits::gate::Count::new();
     Some(gates_waits_Count { handle: call::handle(call::handle(Exclusive::new(given))) })

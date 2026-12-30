@@ -24,7 +24,6 @@ Decided 2026-12-25: ✅ drop `moq` `0.23/ffi-exporter.md` (`rust2-ffi`) and buil
 
 ## Related
 
-- [Add proven async task runtime and C/C++ async handles in snek ffi](/quest/m18/ffi-async-runtime-and-c-cpp.md) - companion async contract for `moq-ffi`
 - [Pack the bindings for every registry, reproducibly](/docs/snek-ffi.md#packing-a-release) - provides multi-platform library linking and packaging
 - [Replace 0.23 rust2-wasm and rust2-ffi plans with rattle2](https://github.com/moq-dev/moq/issues/13782) - downstream `moq-ffi` cutover waiting on `snek ffi` v2
 

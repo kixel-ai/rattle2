@@ -12,6 +12,8 @@ from Rattle.snek_plan.specs.Plans use Is
 from Rattle.snek_plan.specs.Steps use made_by
 from Rattle.snek_plan.types use Mir, draft-Draft as Draft
 from RattleGenerated.Prelude use List, Some, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Logic use inl, inr
+use Rattle.snek_ledger.types as ledger
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- What was made is what the specs say, so the step is that one too.
@@ -68,3 +70,61 @@ covers-is_chain-returns known _ =
 pub covers-are_ours-returns {𝓁} : needs.covers-are_ours-returns-goal {𝓁}
 covers-are_ours-returns known _ i one there =
     let below = at_bound known.args.chain.now i there in known.crates.invariant.0 i one omega there
+
+pub covers-answers-returns-clause-whole {𝓁} : needs.covers-answers-returns-clause-whole-goal {𝓁}
+covers-answers-returns-clause-whole known same =
+    let path = known.made_by-path.ensures.value ∙ ap (λ it. made_by it Mir) known.deref.ensures.value in
+    let copied = known.copy.ensures.value ∙ known.deref-2.ensures.value ∙ path in
+    let op = rw known.deref-op.ensures.value at known.element-value-4.is in
+    let read = known.is_in.ensures.value known.if-not-is_in.is in
+    let found = sym known.written-found.ensures.value ∙ known.in-Some-written-2.is
+        ∙ ap Some (same_text _ _ (sym known.is_same-2.ensures.value ∙ same)) in
+    record {
+      proof = record {
+        claim = ledger.Proven (Some (record { step = known.element-value-2.value; path = known.copy.result }));
+        needs = known.to_vec.result
+      };
+      name = known.element-value.value.name;
+      id = known.element-value-2.value;
+      digest = known.in-Some.field-0;
+      out = known.in-Answered.field-0;
+      print = known.element-value-3.value;
+      claim = known.in-Answered.is;
+      needed = rw known.deref-4.ensures.value at (known.has.ensures.value known.if-not-has.is);
+      step = rw known.deref-print.ensures.value at known.element-value-3.is;
+      worker = elim known.not-then-not-is_same.branch [
+        | inl way ↦ inl (op ∙ ap Some (sym known.deref-5.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ way.if-not-is_same.is)))
+        | inr way ↦ inr (op ∙ ap Some (sym way.deref-then-not-is_same.ensures.value
+            ∙ same_text _ _ (sym way.is_same-then-not-is_same.ensures.value ∙ way.if-not-is_same-then-not-is_same.is)))
+      ];
+      printed = sym known.deref-else-not-is_leaf.ensures.value
+        ∙ same_text _ _ (sym known.is_same-else-not-is_leaf.ensures.value ∙ known.if-not-is_same-else-not-is_leaf.is)
+        ∙ known.deref-else-not-is_leaf-3.ensures.value ∙ (rw known.deref-else-not-is_leaf-2.ensures.value at known.in_proofs.ensures.value);
+      produced = (known.in-Some-written.field-0, rw (known.deref-9.ensures.value, known.deref-10.ensures.value)
+        at (sym known.written-_printed.ensures.value ∙ known.in-Some-written.is));
+      covered = known.covers.ensures.whole known.if-not-covers.is;
+      verdict = ap (λ it. ledger.Proven (Some (record { step = known.element-value-2.value; path = it }))) copied;
+      proven = known.settle-digest.ensures.proven _ (known.in-Proven.is ∙ ap ledger.Proven known.in-Some.is);
+      unique = rw known.deref-11.ensures.value at (known.are_in_order.ensures.value known.if-not-are_in_order.is);
+      reads = rw (known.deref-12.ensures.value, path) at read;
+      same = rw (known.deref-13.ensures.value, known.deref-14.ensures.value, path) at found
+    }
+
+pub covers-is_test_run-returns {𝓁} : needs.covers-is_test_run-returns-goal {𝓁}
+covers-is_test_run-returns known found =
+    let op = rw known.deref-op.ensures.value at known.element-value-2.is in
+    record {
+      test = known.element-value.value;
+      needed = known.has.ensures.value known.if-not-has.is;
+      step = rw known.deref-test.ensures.value at known.element-value.is;
+      worker = elim known.not-then-not-is_same.branch [
+        | inl way ↦ inl (op ∙ ap Some (sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ way.if-not-is_same.is)))
+        | inr way ↦ inr (op ∙ ap Some (sym way.deref-then-not-is_same.ensures.value
+            ∙ same_text _ _ (sym way.is_same-then-not-is_same.ensures.value ∙ way.if-not-is_same-then-not-is_same.is)))
+      ];
+      program = (rw known.deref-2.ensures.value at known.element-value-3.is)
+        ∙ ap Some (sym known.deref-3.ensures.value ∙ same_text _ _ (sym known.is_same-2.ensures.value ∙ known.if-not-is_same-2.is));
+      reads = rw (known.deref-6.ensures.value, known.copy.ensures.value) at (known.is_in.ensures.value found);
+      report = (known.in-Some.field-0, rw (known.deref-4.ensures.value, known.deref-5.ensures.value)
+        at (sym known.written-_wrote.ensures.value ∙ known.in-Some.is))
+    }

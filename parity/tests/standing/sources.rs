@@ -68,7 +68,7 @@ fn same(files: &Files) -> Crate {
     assert_eq!(crate_.of_program, modules::of_program(&sources));
     let list: Vec<_> = files.iter().rev().collect();
     for ((path, text), (is_foreign, is_of_program)) in list.iter().zip(asked(&list)) {
-        assert_eq!(is_foreign, modules::declares_foreign(text), "{path}");
+        assert_eq!(is_foreign, modules::may_declare_foreign(text), "{path}");
         assert_eq!(is_of_program, crate_.of_program.contains(*path), "{path}");
     }
     crate_

@@ -13,7 +13,7 @@
 
 use crate::abi::{Abi, Own, Ty};
 use crate::header::{alone, comment, declare};
-use crate::ir::{Access, Arg, Closure, Form, Function, Mutability, Receiver, Type};
+use crate::ir::{Access, Arg, AsyncFunction, Closure, Form, Function, Mutability, Receiver, Type};
 use crate::name::{escape, join, member, parameter};
 use crate::package::{Files, Library};
 
@@ -57,6 +57,7 @@ fn header(abi: &Abi) -> String {
     } = Writer::write(abi);
     let library = &abi.prefix;
     let upper = library.to_uppercase();
+    let contract = crate::header::contract_hash(abi);
     let crates = abi.api.crates.join(", ");
     format!(
         r#"/* Written by `snek ffi`: C++ over the C ABI of {crates}. Do not edit. It needs C++23, and exceptions.
@@ -77,6 +78,15 @@ fn header(abi: &Abi) -> String {
 
 #include "{library}.h"
 #include "snek/std.hpp"
+#include <cstdlib>
+
+static_assert({upper}_CONTRACT == 0x{contract:016x}ULL, "C and C++ header ABI mismatch");
+namespace snek::detail {{
+inline const bool {library}_abi_checked = [] {{
+    if (::{library}_contract() != {upper}_CONTRACT) ::std::abort();
+    return true;
+}}();
+}}
 
 {declared}
 {defined}
@@ -378,7 +388,7 @@ impl Cpp<'_> {
             Type::Object(i) => {
                 let c = self.0.object(*i);
                 format!(
-                    "[&] {{ ::{c}_ref text{{}}; ::snek_status status = 0; [[maybe_unused]] bool valid = ::{c}_view(\"\", 0, &text); return ::{c}_clone(text, &status); }}()"
+                    "[&] {{ ::{c}_ref text{{}}; ::{c} *copy = nullptr; [[maybe_unused]] const bool valid = ::{c}_view(\"\", 0, &text); [[maybe_unused]] const auto status = ::{c}_clone(text, &copy); return copy; }}()"
                 )
             }
             ty => self.first(ty),
@@ -421,6 +431,9 @@ impl<'a> Writer<'a> {
                 it.declared
             );
         }
+        if !api.async_functions.is_empty() {
+            it.runtime();
+        }
         let bare: Vec<String> = (0..api.objects.len())
             .map(|i| it.cpp.bare(&abi.object(i)))
             .collect();
@@ -440,11 +453,84 @@ impl<'a> Writer<'a> {
                 it.function(function, owner.as_ref());
             }
         }
+        for function in &api.async_functions {
+            it.async_function(function);
+        }
         it.declared += &format!("}} // namespace {}\n", abi.prefix);
         for (owner, function) in api.all() {
             it.compared(function, owner.as_ref());
         }
         it
+    }
+
+    fn runtime(&mut self) {
+        let abi = self.cpp.0;
+        let library = &abi.prefix;
+        self.declared += &format!(
+            "class task {{\n\t::{} *_raw;\npublic:\n\texplicit task(::{} *raw) noexcept : _raw(raw) {{}}\n\ttask(task &&other) noexcept : _raw(::std::exchange(other._raw, nullptr)) {{}}\n\ttask &operator=(task other) noexcept {{ ::std::swap(_raw, other._raw); return *this; }}\n\t~task() {{ if (_raw) ::{}_task_free(_raw); }}\n\tvoid cancel() noexcept {{ if (_raw) ::{}_task_cancel(_raw); }}\n\t::{} *c_release() noexcept {{ return ::std::exchange(_raw, nullptr); }}\n}};\n\n",
+            abi.rt("task"),
+            abi.rt("task"),
+            library,
+            library,
+            abi.rt("task")
+        );
+        self.declared += &format!(
+            "inline void set_dispatcher(::{}_dispatcher dispatcher, void *user_data) noexcept {{ ::{}_set_dispatcher(dispatcher, user_data); }}\ninline void shutdown() noexcept {{ ::{}_shutdown(); }}\ninline bool started() noexcept {{ return ::{}_started(); }}\n\n",
+            library, library, library, library
+        );
+    }
+
+    fn async_function(&mut self, async_function: &AsyncFunction) {
+        let (cpp, abi) = (self.cpp, self.cpp.0);
+        let function = &async_function.function;
+        let sig = abi.async_sig(async_function);
+        let name = cpp.bare(&sig.name);
+        let callback = join(&sig.name, "callback");
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for param in &function.params {
+            let parameter = Cpp::apart(parameter(&param.name));
+            params.push(format!("{} {parameter}", cpp.takes(&param.ty, false)));
+            args.extend(cpp.passes(&param.ty, &parameter, false));
+        }
+        params.push(format!("::{callback} callback"));
+        params.push("void *user_data".into());
+        args.push("callback".into());
+        args.push("user_data".into());
+        // A refused handle throws, as in the call itself.
+        let (noexcept, body) = match sig.has_status {
+            false => (
+                " noexcept",
+                format!(
+                    "return ::{}::task(::{}({}));",
+                    abi.prefix,
+                    sig.name,
+                    args.join(", ")
+                ),
+            ),
+            true => (
+                "",
+                format!(
+                    "::{} *c_ok = nullptr; auto c_status = ::{}({}, &c_ok); {} return ::{}::task(c_ok);",
+                    abi.rt("task"),
+                    sig.name,
+                    args.join(", "),
+                    checked(abi, &format!("{}::{name}", abi.prefix)),
+                    abi.prefix
+                ),
+            ),
+        };
+        self.declared += &format!(
+            "[[nodiscard]] inline task {name}({}){noexcept};\n",
+            params.join(", ")
+        );
+        self.defined += &format!(
+            "inline auto ::{}::{}({}){noexcept} -> ::{}::task {{ {body} }}\n\n",
+            abi.prefix,
+            name,
+            params.join(", "),
+            abi.prefix,
+        );
     }
 
     fn class(&mut self, i: usize, class: &str) {
@@ -521,11 +607,10 @@ impl<'a> Writer<'a> {
         let c = format!("::{}", abi.object(i));
         let item = abi.api.objects[i].form.block();
         let item = item.map_or(String::new(), |it| self.cpp.gives(it));
-        let status = if has_status { ", &c_status" } else { "" };
         let lend = |part: &str, give: &str| {
             let check = match has_status {
                 true => format!(
-                    "\n\t\t::snek_status c_status = 0;\n\t\tauto c_ok = {c}_{part}(this->c_raw(){status});\n\t\t{}\n\t\treturn {class}_{give}(c_ok);\n\t",
+                    "\n\t\t{c}_{give} c_ok{{}};\n\t\tauto c_status = {c}_{part}(this->c_raw(), &c_ok);\n\t\t{}\n\t\treturn {class}_{give}(c_ok);\n\t",
                     checked(abi, &format!("{class}::{part}"))
                 ),
                 false => format!(" return {class}_{give}({c}_{part}(this->c_raw())); "),
@@ -659,12 +744,13 @@ impl<'a> Writer<'a> {
                 }
             }
         }
-        if sig.has_status() {
-            body = format!("\t::snek_status c_status = 0;\n{body}");
-            args.push("&c_status".into());
+        if sig.has_status() && *sig.value() != Ty::Void {
+            body += &format!("\t{}{{}};\n", self.local(sig.value(), "c_ok"));
+            args.push("&c_ok".into());
         }
         let call = format!("::{}({})", sig.name, args.join(", "));
         body += &match sig.ret {
+            Ty::Status => format!("\tauto c_status = {call};\n"),
             Ty::Void => format!("\t{call};\n"),
             _ => format!("\tauto c_ok = {call};\n"),
         };
@@ -735,9 +821,11 @@ impl<'a> Writer<'a> {
             Access::Hash => ("it", "std::hash"),
             _ => return,
         };
-        let body = match abi.sig(function, owner).has_status() {
+        let sig = abi.sig(function, owner);
+        let local = self.local(sig.value(), "c_ok");
+        let body = match sig.has_status() {
             true => format!(
-                "::snek_status c_status = 0;\n\tauto c_ok = {c}({args}, &c_status);\n\t{}\n\treturn c_ok;",
+                "{local}{{}};\n\tauto c_status = {c}({args}, &c_ok);\n\t{}\n\treturn c_ok;",
                 checked(abi, &format!("{}: {name}", &ty[2..]))
             ),
             false => format!("return {c}({args});"),
@@ -765,7 +853,5 @@ impl<'a> Writer<'a> {
 /// Throws if a check of the call failed.
 fn checked(abi: &Abi, call: &str) -> String {
     let lib = &abi.prefix;
-    format!(
-        "::snek::detail::check(c_status, \"{call}\", ::{lib}_status_message, ::{lib}_status_holder);"
-    )
+    format!("::snek::detail::check(c_status, \"{call}\", ::{lib}_status_message);")
 }

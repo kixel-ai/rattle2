@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test.sh [CRATE | handles | messages | go | swift]...
+# test.sh [CRATE | async | handles | messages | go | swift]...
 #
 # Calls every C function that `snek ffi` writes for `boundary`, `lent`, `moq_wire` and `slab` from C, and every C++ one from C++. It
 # makes each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it runs with
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 crates=(boundary moq_wire slab)
-known=("${crates[@]}" handles messages go swift)
+known=("${crates[@]}" async handles messages go swift)
 for it in "$@"; do
 	[[ " ${known[*]} " = *" $it "* ]] || { echo "there is no \`$it\`, only ${known[*]}" >&2 && exit 2; }
 done
@@ -33,7 +33,7 @@ trap 'rm -rf "$out"' EXIT
 
 needed=()
 ! wants boundary handles go || needed+=(boundary=boundary_c)
-! wants handles go || needed+=(lent=lent_c)
+! wants async handles go || needed+=(lent=lent_c)
 ! wants moq_wire messages go swift || needed+=(moq_wire=moq_wire_c)
 ! wants slab handles go swift || needed+=(slab=slab_c)
 ! wants swift || needed+=(kept=kept_c)
@@ -44,9 +44,37 @@ handles() {
 	program "$1" "snek-ffi/replay/$1" -Wno-unused-result
 	run "$1"
 }
+# Tasks that race with their cancellation, and the end of the runtime. `async.sh` also runs these with ThreadSanitizer.
+async() {
+	program "$1" "snek-ffi/replay/$1"
+	run "$1"
+}
 messages() {
 	program "$1" "snek-ffi/replay/$1"
 	run "$1"
+}
+# A header of another ABI than the library's fails to link, though the program calls nothing.
+skew() {
+	local language=$1 header=slab.h own=$out/skew.$1 hash other=0123456789abcdef it
+	[ "$language" = c ] || header=slab.hpp
+	mkdir -p "$own/same"
+	cp -r "$out/headers/slab_c/include/." "$own/same"
+	cp -r "$own/same" "$own/other"
+	hash=$(sed -nE 's/^void slab_abi_([0-9a-f]{16})\(void\);$/\1/p' "$own/same/slab.h")
+	[ "${#hash}" = 16 ] || { echo "slab.h names no witness" >&2 && return 1; }
+	sed -i.old "s/$hash/$other/g" "$own/other/"slab.h*
+	printf '#include "%s"\nint main(void) { return 0; }\n' "$header" >"$own/main.$language"
+	for it in same other; do
+		"compile_$language" -fsanitize=address -I "$own/$it" -c "$own/main.$language" -o "$own/$it.o"
+	done
+	link() { "compile_$language" -fsanitize=address "$own/$1.o" "$out/lib/libslab_c.$extension" "-Wl,-rpath,$out/lib" -o "$own/$1.run"; }
+	link same && "$own/same.run"
+	if link other >"$own/log" 2>&1; then
+		echo "$language linked a library of another ABI" >&2
+		return 1
+	fi
+	grep -q "slab_abi_$other" "$own/log" || { cat "$own/log" >&2 && return 1; }
+	echo "$language refuses to link another ABI"
 }
 go() {
 	mkdir "$out/go"
@@ -66,11 +94,11 @@ if wants swift; then
 fi
 all=()
 ! wants go || all+=(go)
-for it in "${crates[@]}" handles messages; do ! wants "$it" || all+=("$it.c" "$it.cpp"); done
+for it in "${crates[@]}" async handles messages; do ! wants "$it" || all+=("$it.c" "$it.cpp"); done
 for it in "${all[@]}"; do
 	case $it in
 	go) go & ;;
-	handles.* | messages.*) "${it%.*}" "$it" & ;;
+	async.* | handles.* | messages.*) "${it%.*}" "$it" & ;;
 	# Replay Signal, its payloads and Refused out parameters with short enums in C11, C23 and C++23.
 	boundary.*)
 		if [ "$it" = boundary.c ]; then
@@ -83,6 +111,12 @@ for it in "${all[@]}"; do
 	esac
 	jobs+=($!)
 done
+if wants slab; then
+	for it in c cpp; do
+		skew "$it" &
+		jobs+=($!)
+	done
+fi
 failed=0
 for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 [ "$failed" = 0 ] || exit 1

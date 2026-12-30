@@ -357,7 +357,7 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
         assert_ne!(wrong, module);
         wrong
     };
-    let wrong = mutate("slab_Bytes_as_mut", "store ptr %a1,", "store ptr %a2,");
+    let wrong = mutate("slab_Bytes_as_mut", "store ptr %a0,", "store ptr %a1,");
     c_fails(&subject, &wrong, "slab_Bytes_as_mut", "indirect or lent");
     let wrong = mutate("slab_Bytes_eq", "icmp ne i64 %v3, 0", "icmp ne i64 %v3, 1");
     c_fails(
@@ -365,6 +365,25 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
         &wrong,
         "slab_Bytes_eq",
         "borrow or enum check bypassed",
+    );
+    // C's room for a chunk that isn't there gets no length, unless there is no room.
+    let wrong = mutate("slab_Cache_chunk", ", i64 0, i64 ", ", i64 1, i64 ");
+    c_fails(
+        &subject,
+        &wrong,
+        "slab_Cache_chunk",
+        "absent borrow in C's room",
+    );
+    let wrong = mutate(
+        "slab_Cache_chunk",
+        "icmp eq ptr %a4, null",
+        "icmp ne ptr %a4, null",
+    );
+    c_fails(
+        &subject,
+        &wrong,
+        "slab_Cache_chunk",
+        "without a check for null",
     );
 }
 

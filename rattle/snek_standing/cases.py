@@ -136,7 +136,7 @@ def case():
             events += random.choice([b"\3" + number(id) + files, b"\3" + number(id) + files, b"\4" + number(id)])
     for _ in range(4):
         needs = random.sample(range(count), random.randrange(count + 1))
-        claim = random.choice([b"\0", b"\2", b"\3" + number(0) + text("/proofs/a.axioms"), b"\5", b"\6", b"\7"])
+        claim = random.choice([b"\0", b"\2", b"\3" + number(0) + text("/proofs/a.axioms"), b"\5", b"\6", b"\7" + number(0) + text("proofs/a.printed")])
         aim = claim + number(len(needs)) + b"".join(map(number, needs))
         last = maybe(record(steps, parts) if some(0.8) else None)
         events += b"\7" + subject() + role() + aim + last

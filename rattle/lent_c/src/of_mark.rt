@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use lent_raw::calls::*;
 use lent_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -15,6 +15,7 @@ use std::slot::Slot;
 
 pub unsafe fn lent_Mark_new(c_number: u32) -> lent::Mark
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = lent::Mark::new(c_number);
     given

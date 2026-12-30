@@ -159,8 +159,10 @@ fn facts() -> Facts {
     }
 }
 
+static EMPTY: std::collections::BTreeSet<Vec<String>> = std::collections::BTreeSet::new();
 fn pack<'a>(root: &'a Path, facts: &'a Facts) -> Pack<'a> {
     Pack {
+        may_panic: &EMPTY,
         root,
         name: "demo",
         facts,

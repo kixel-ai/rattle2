@@ -29,6 +29,7 @@ borrows = [
 "slab_kt::functions::slab_cache_cases" = "Java_org_kixel_rattle_slab_Native_slab_1cache_1cases"
 "slab_kt::functions::slab_store_cases" = "Java_org_kixel_rattle_slab_Native_slab_1store_1cases"
 "slab_kt::jni::address" = "Java_org_kixel_rattle_slab_Native_address"
+"slab_kt::jni::contract" = "Java_org_kixel_rattle_slab_Native_contract"
 "slab_kt::jni::slab_Bytes_copy" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1copy"
 "slab_kt::jni::slab_Bytes_copy_mut" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1copy_1mut"
 "slab_kt::jni::slab_Bytes_write" = "Java_org_kixel_rattle_slab_Native_slab_1Bytes_1write"

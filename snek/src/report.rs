@@ -103,6 +103,9 @@ pub struct Note {
 /// What came of `check` or `prove`.
 #[derive(Debug, Serialize)]
 pub struct Outcome {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner_warning: Option<&'static str>,
+    pub foreign_image_unchecked: bool,
     pub ok: bool,
     #[serde(skip)]
     pub dependencies: crate::checked::Dependencies,
@@ -128,6 +131,7 @@ impl Outcome {
     /// Adds what came of a second run after this one.
     pub fn extend(&mut self, then: Outcome) {
         self.ok &= then.ok;
+        self.foreign_image_unchecked |= then.foreign_image_unchecked;
         self.dependencies.steps.extend(then.dependencies.steps);
         self.dependencies.objects.extend(then.dependencies.objects);
         self.ran.extend(then.ran);
@@ -422,6 +426,14 @@ impl Outcome {
     /// The short answer.
     pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
         let mut text = String::new();
+        if let Some(warning) = self.runner_warning {
+            let _ = writeln!(text, "{warning}");
+        }
+        if self.foreign_image_unchecked {
+            text.push_str(
+                "WARNING: [foreign] images and their axiom lists were not checked on this host.\n",
+            );
+        }
         // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();
         let mut room = if self.is_narrow { NARROW } else { BROAD };

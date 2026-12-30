@@ -26,7 +26,8 @@ pub(crate) fn symbol(name: &str, method: &str) -> String {
 
 pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::new(&library.api, &library.name)?;
-    rattle::jni(&abi, &library.sources, names, library.may_panic)
+    let contract = crate::header::contract_hash(&abi);
+    rattle::jni(&abi, &library.sources, names, contract)
 }
 
 #[derive(Clone, Copy)]
@@ -84,8 +85,9 @@ pub fn files(library: &Library) -> Result<Files> {
     }
     let kt = Kotlin(&abi);
     let mut out = include_str!("kotlin/runtime.kt").replace("PREFIX", p);
+    let contract = crate::header::contract_hash(&abi).cast_signed();
     let mut declarations = format!(
-        "\nprivate object Native {{\n    init {{ loadNative(\"{p}_kt\") }}\n    @JvmStatic external fun address(buffer: ByteBuffer): Long\n"
+        "\nprivate object Native {{\n    init {{ loadNative(\"{p}_kt\"); check(contract() == {contract}L) {{ \"native ABI contract mismatch\" }} }}\n    @JvmStatic external fun contract(): Long\n    @JvmStatic external fun address(buffer: ByteBuffer): Long\n"
     );
     let mut size = 48; // borrow, status, handle
     let mut roots = 2; // A byte transfer pins the loan and its direct buffer.
@@ -147,6 +149,12 @@ pub fn files(library: &Library) -> Result<Files> {
         }
         kt.object(i, &mut out, &mut declarations)?;
     }
+    let pump = library
+        .sources
+        .poll
+        .as_ref()
+        .map(|pair| kt.readers(pair))
+        .transpose()?;
     out += "\nobject Bindings {\n";
     for (owner, f) in abi.api.all() {
         let sig = abi.sig(f, owner.as_ref());
@@ -167,8 +175,14 @@ pub fn files(library: &Library) -> Result<Files> {
         );
         roots = roots.max(sig.params.len());
         size = size.max(
-            kt.function(owner.as_ref(), f, &mut out)
-                .map_err(|e| format!("{}: {e}", sig.name))?,
+            kt.function(
+                owner.as_ref(),
+                f,
+                &mut out,
+                pump.as_ref()
+                    .is_some_and(|(_, _, methods)| methods.contains(&method(f))),
+            )
+            .map_err(|e| format!("{}: {e}", sig.name))?,
         );
     }
     out += "}\n";
@@ -190,8 +204,7 @@ pub fn files(library: &Library) -> Result<Files> {
             include_str!("kotlin/fast.kt").into(),
         ),
     ];
-    if let Some(pair) = &library.sources.poll {
-        let (engine, readers) = kt.readers(pair)?;
+    if let Some((engine, readers, _)) = pump {
         let class = format!(
             "class {engine} private constructor(word: Long): Handle.Owner(Lifetime(word, Native::{p}_{engine}_free)) {{"
         );
@@ -207,7 +220,7 @@ pub fn files(library: &Library) -> Result<Files> {
 }
 
 impl Kotlin<'_> {
-    fn readers(self, pair: &[String; 2]) -> Result<(String, String)> {
+    fn readers(self, pair: &[String; 2]) -> Result<(String, String, [String; 4])> {
         let api = self.0.api;
         let lookup = |key: &str| {
             api.all()
@@ -279,7 +292,7 @@ impl Kotlin<'_> {
             .replace("GROUP", &self.ty(&hold.params[0].ty)?)
             .replace("HOLD", &method(hold))
             .replace("CLOSE", &method(close));
-        Ok((engine, code))
+        Ok((engine, code, [poll, pop, hold, close].map(method)))
     }
 
     pub fn class(self, i: usize) -> String {
@@ -339,12 +352,12 @@ impl Kotlin<'_> {
         );
         let _ = writeln!(
             out,
-            "    fun asRef() = call {{ b.putInt(32, 0); Native.{raw}_as_ref(base, owner(40, this@{name}), base + 32); checkStatus(32); {name}Ref.wrap(read(0, this@{name})) }}"
+            "    fun asRef() = call {{ Native.{raw}_as_ref(base + 32, owner(40, this@{name}), base); checkStatus(32); {name}Ref.wrap(read(0, this@{name})) }}"
         );
         if form.is_bytes() {
             let _ = writeln!(
                 out,
-                "    fun asMut() = call {{ b.putInt(32, 0); Native.{raw}_as_mut(base, owner(40, this@{name}), base + 32); checkStatus(32); {name}Mut.wrap(read(0, this@{name})) }}"
+                "    fun asMut() = call {{ Native.{raw}_as_mut(base + 32, owner(40, this@{name}), base); checkStatus(32); {name}Mut.wrap(read(0, this@{name})) }}"
             );
         }
         *out += "}\n";
@@ -405,7 +418,13 @@ impl Kotlin<'_> {
         Ok(())
     }
 
-    fn function(self, owner: Option<&Type>, f: &Function, out: &mut String) -> Result<usize> {
+    fn function(
+        self,
+        owner: Option<&Type>,
+        f: &Function,
+        out: &mut String,
+        internal: bool,
+    ) -> Result<usize> {
         let sig = self.0.sig(f, owner);
         let recv = f.receiver.zip(owner).map(|(r, t)| r.of(self.0.api, t));
         let params: Vec<_> = recv.iter().chain(f.params.iter().map(|p| &p.ty)).collect();
@@ -494,8 +513,10 @@ impl Kotlin<'_> {
         }
         let mut check = String::new();
         if sig.has_status() {
-            setup += &format!("        b.putInt({offset}, 0)\n");
-            args.push(format!("base + {offset}"));
+            args[0] = format!("base + {offset}");
+            if *sig.value() != Ty::Void {
+                args.push("base".into());
+            }
             check = format!("        checkStatus({offset})\n");
             offset += 8;
         }
@@ -525,9 +546,14 @@ impl Kotlin<'_> {
             }
             *out += "     */\n";
         }
+        let visibility = if internal {
+            "@JvmSynthetic internal "
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
-            "    @JvmStatic fun {}({}): {result} = call {{\n{setup}        Native.{}({})\n{check}        {answer}\n    }}",
+            "    @JvmStatic {visibility}fun {}({}): {result} = call {{\n{setup}        Native.{}({})\n{check}        {answer}\n    }}",
             method(f),
             fields.join(", "),
             sig.name,

@@ -16,8 +16,6 @@ pub struct Library {
     pub name: String,
     pub api: Api,
     pub sources: Sources,
-    /// Whether some export may panic. The proof of the glue shows of any other library that none does.
-    pub may_panic: bool,
 }
 
 /// What calls a library.
@@ -122,20 +120,27 @@ pub fn from_source(
         let unit = source.lower(&[])?.finalize()?;
         let (mut api, mut sources) = collect(source.name(), &unit, caller)?;
         api.crates = source.crates().to_vec();
-        let (parts, poll, may_panic) = if folder.join(rattle_lower::library::MANIFEST).exists() {
-            let (parts, may_panic) = library_ffi(&source, &api, &sources)?;
-            (parts, manifest(folder)?.poll, may_panic)
+        let all = manifest(folder)?;
+        let (parts, panicking, tasks) = if folder.join(rattle_lower::library::MANIFEST).exists() {
+            library_ffi(&source, &api, &sources)?
         } else {
-            let all = manifest(folder)?;
             for path in all.parts.keys() {
                 if !sources.types.values().any(|it| it == path) {
                     return Err(format!("`parts` has {path}, which no export has"));
                 }
             }
-            (all.parts, all.poll, all.may_panic)
+            let panicking = if all.may_panic {
+                BTreeSet::from([source.name().to_owned()])
+            } else {
+                BTreeSet::new()
+            };
+            (all.parts, panicking, all.async_functions)
         };
+        if caller == Caller::C {
+            crate::collect::asynchronous(&mut api, &sources, &tasks)?;
+        }
         sources.parts = parts;
-        sources.poll = poll;
+        sources.poll = all.poll;
         api.of_rattle(matches!(caller, Caller::C | Caller::JavaScript));
         // Kotlin data classes provide their own hashCode. Never request a synthetic Rust hash from JNI.
         if caller == Caller::Kotlin {
@@ -150,15 +155,40 @@ pub fn from_source(
                 all.retain(|it| it.access != crate::ir::Access::Hash);
             }
         }
+        let may_panic = !panicking.is_empty();
+        api.may_panic = api
+            .all()
+            .filter(|(owner, f)| {
+                let path = sources.functions.get(&f.path).or_else(|| {
+                    owner
+                        .as_ref()
+                        .and_then(|t| api.path(t))
+                        .and_then(|p| sources.types.get(p))
+                });
+                path.map_or(may_panic, |path| {
+                    panicking.contains(path.split("::").next().unwrap_or_default())
+                })
+            })
+            .map(|(_, f)| f.path.clone())
+            .collect();
+        let mut tasks = api.async_functions.iter().map(|it| &it.function.path);
+        if let Some(path) = tasks.find(|it| api.may_panic.contains(*it)) {
+            return Err(format!(
+                "unsupported async function `{}`: its crate may panic",
+                path.join("::")
+            ));
+        }
         Ok(Library {
             name: source.name().to_owned(),
             api,
             sources,
-            may_panic,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))
 }
+
+/// The `parts` of a library's types, its crates that may panic, and its async functions.
+type Declared = (BTreeMap<String, String>, BTreeSet<String>, Vec<String>);
 
 /// The `[ffi]` declarations of a multi-crate library, with the listed crates' declarations taking
 /// their metadata from the folders that the library resolved for the manifest.
@@ -166,10 +196,10 @@ fn library_ffi(
     source: &rattle_lower::library::Library,
     api: &Api,
     sources: &Sources,
-) -> Result<(BTreeMap<String, String>, bool)> {
+) -> Result<Declared> {
     let mut all = BTreeMap::new();
     let mut owners: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
-    let mut may_panic = false;
+    let (mut may_panic, mut tasks) = (BTreeSet::new(), Vec::new());
     let listed: BTreeSet<&str> = source.modules().iter().map(|it| it.of.as_str()).collect();
     for (crate_name, crate_folder) in source.crate_folders() {
         if !listed.contains(crate_name.as_str()) {
@@ -177,7 +207,10 @@ fn library_ffi(
         }
         let path = crate_folder.join("snek.toml");
         let ffi = manifest(crate_folder)?;
-        may_panic |= ffi.may_panic;
+        if ffi.may_panic {
+            may_panic.insert(crate_name.clone());
+        }
+        tasks.extend(ffi.async_functions);
         merge_parts(&mut all, &mut owners, crate_name, &path, ffi.parts)?;
     }
 
@@ -215,9 +248,10 @@ fn library_ffi(
     }
 
     // A library may intentionally export only part of a crate. Keep declarations for exported
-    // types and ignore declarations for omitted types. Single-crate mode remains strict above.
+    // types and calls, and ignore declarations for omitted ones. Single-crate mode remains strict above.
     all.retain(|path, _| sources.types.values().any(|it| it == path));
-    Ok((all, may_panic))
+    tasks.retain(|path| sources.functions.values().any(|it| it == path));
+    Ok((all, may_panic, tasks))
 }
 
 fn merge_parts(
@@ -278,11 +312,5 @@ pub fn files(library: &Library) -> Result<Files> {
 /// The crate of Rattle with the C functions that the header of [`files`] declares, for a folder [`crate_of`](crate::rattle::crate_of) it.
 pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::new(&library.api, &library.name)?;
-    rattle::files(
-        &abi,
-        &library.sources,
-        names,
-        header::header(&abi).contract,
-        library.may_panic,
-    )
+    rattle::files(&abi, &library.sources, names, header::contract_hash(&abi))
 }

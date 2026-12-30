@@ -15,12 +15,17 @@ pub(crate) fn list(program: Option<String>) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-pub(crate) fn toolchain() -> Result<ExitCode> {
+pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     let manifest = Repo::find()?.manifest()?;
     let pins = Repo::pins(manifest.root(), &caches()?)?;
     let store = Store::open(&cache()?, SystemTime::now())?;
     toolchain::fetch(&pins, &store)?;
-    runner::install(&pins, &store)?;
+    if !selection.unsafe_rust_runner && selection.runner.is_none() {
+        runner::install(&pins, &store)?;
+    }
+    if let Some(warning) = selection.unverified(is_native()) {
+        eprintln!("{warning}");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

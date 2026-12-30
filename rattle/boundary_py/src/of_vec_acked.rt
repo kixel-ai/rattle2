@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f156_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f156_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Acked.new", &["room"], given, names)?;
     let a0 = take_usize(python, o0, "Vec_Acked.new() argument 'room'")?;
     let given = {
@@ -27,7 +29,9 @@ pub fn f156_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Op
     give_Vec_Acked(python, given)
 }
 
-pub fn f157_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f157_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Acked.push", &["item"], given, names)?;
     let a0 = take_Acked(python, o0, "Vec_Acked.push() argument 'item'")?;
     let own = taken_Vec_Acked(python, this, "Vec_Acked.push", "Vec_Acked.push() argument 'self'")?;
@@ -40,7 +44,9 @@ pub fn f157_push(python: Python<'_>, this: &Object, given: &[&Object], names: Op
     give_unit(python, given)
 }
 
-pub fn f158_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f158_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Vec_Acked(python, this, "Vec_Acked.pop", "Vec_Acked.pop() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -51,7 +57,9 @@ pub fn f158_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     match given { None => Ok(known(python, Known::None)), Some(it) => give_Acked(python, it) }
 }
 
-pub fn f159_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f159_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Vec_Acked.get", &["index"], given, names)?;
     let own = read_Vec_Acked(python, this, "Vec_Acked.get", "Vec_Acked.get() argument 'self'")?;
     let a0 = match index(python, o0, own.get().len(), "Vec_Acked.get() argument 'index'") {
@@ -72,9 +80,11 @@ pub fn f159_get(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     }
 }
 
-pub fn f160_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f160_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Vec_Acked(python, this, "Vec_Acked.clone", "Vec_Acked.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().to_vec();
         own.end();
         given
@@ -82,7 +92,9 @@ pub fn f160_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_Vec_Acked(python, given)
 }
 
-pub fn f161_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+pub fn f161_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     if !compares(is_Vec_Acked(o0), operation) {
         return Ok(known(python, Known::NotImplemented));
     }
@@ -94,7 +106,7 @@ pub fn f161_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
             return Err(raised);
         }
     };
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get() == a0.get();
         own.end();
         a0.end();
@@ -103,10 +115,12 @@ pub fn f161_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
     give_bool(python, holds(given, operation))
 }
 
-fn f162_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+fn f162_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>
+    panics_only_if { ⊤ }
+{
     let keys = cpython_glue::module::hash_keys(python)?;
     let own = read_Vec_Acked(python, this, "Vec_Acked.__hash__", "Vec_Acked.__hash__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = cpython_glue::protocols::hash(keys, &own.get());
         own.end();
         given
@@ -114,7 +128,9 @@ fn f162_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
     Ok(given)
 }
 
-pub fn f162_hash(python: Python<'_>, this: &Object) -> isize {
+pub fn f162_hash(python: Python<'_>, this: &Object) -> isize
+    panics_only_if { ⊤ }
+{
     hashed(f162_hash_of(python, this))
 }
 

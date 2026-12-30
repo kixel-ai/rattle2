@@ -345,6 +345,8 @@ enum Task {
     ///
     /// That is 450 MB over public HTTPS. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with them.
     Toolchain {
+        #[command(flatten)]
+        selection: Selection,
         /// Get nothing, and exit with 0 if this `snek` proves on this host, or with 1 if not. This needs no repository
         #[arg(long)]
         can_prove: bool,
@@ -405,8 +407,40 @@ enum Task {
     Cache(cmd::cache::Cache),
 }
 
+#[derive(Args, Default)]
+struct Selection {
+    /// Bootstrap with Rust. On x86-64 Linux this isolates receipts and forbids publication.
+    #[arg(long, conflicts_with = "runner")]
+    unsafe_rust_runner: bool,
+    /// Use this host's runner executable. Native publication requires the installed digest.
+    #[arg(long, value_name = "PATH")]
+    runner: Option<PathBuf>,
+}
+
+impl Selection {
+    fn unverified(&self, native: bool) -> Option<&'static str> {
+        (native && self.unsafe_rust_runner).then_some("unverified (x86-64 rust override)")
+    }
+
+    fn root(&self, cache: &Path, native: bool, publish: bool) -> Result<PathBuf> {
+        if self.unverified(native).is_some() {
+            ensure!(
+                !publish,
+                "--unsafe-rust-runner refuses --write and --upload on x86-64 Linux"
+            );
+            return Ok(cache.join("unsafe-rust-runner"));
+        }
+        if native && self.runner.is_some() && !publish {
+            return Ok(cache.join("custom-runner"));
+        }
+        Ok(cache.to_owned())
+    }
+}
+
 #[derive(Args)]
 struct Chosen {
+    #[command(flatten)]
+    selection: Selection,
     #[arg(value_name = "CRATE")]
     crates: Vec<String>,
     /// Print everything as JSON
@@ -439,6 +473,17 @@ struct Kept {
     differs: Vec<String>,
     outdated: BTreeSet<String>,
 }
+
+#[derive(Debug)]
+struct Undeclared(String);
+
+impl std::fmt::Display for Undeclared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Undeclared {}
 
 /// All that a command needs of this checkout and host.
 struct Host {
@@ -507,11 +552,11 @@ impl Host {
 
     /// The same for this checkout, or for a commit's files.
     fn at(repo: Repo) -> Result<Self> {
-        Host::with(repo, Policy::Reuse)
+        Host::with(repo, Policy::Reuse, &Selection::default(), false)
     }
 
     /// The same for steps with this policy. With `OnlyLook`, none can run.
-    fn with(repo: Repo, policy: Policy) -> Result<Self> {
+    fn with(repo: Repo, policy: Policy, selection: &Selection, publish: bool) -> Result<Self> {
         ensure!(
             can_prove(),
             "this `snek` can't run the pinned Rattle on this host. x86-64 Linux, ARM64 Linux and ARM64 macOS can with the `llvm` feature"
@@ -519,8 +564,14 @@ impl Host {
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
-        let store = Store::open(&caches.join("snek"), SystemTime::now())?;
+        let root = selection.root(&caches.join("snek"), is_native(), publish)?;
+        let store = Store::open(&root, SystemTime::now())?;
         store.toolchain(&pins.commit)?;
+        // A run with a cache of its own still uses the toolchain in this one, which a cleanup would else take from it.
+        let shared = caches.join("snek");
+        if root != shared {
+            Store::open(&shared, SystemTime::now())?.toolchain(&pins.commit)?;
+        }
         ensure!(
             toolchain::is_here(&pins),
             "the pinned Rattle isn't here; run `snek toolchain`"
@@ -541,8 +592,23 @@ impl Host {
         let budget = jobs::proof_budget(drive::HEAVY, drive::BUDGET)?;
         let sandbox =
             Sandbox::new_with_images(&caches, &pins, need_image_tools, jobs::interpreter_cores()?)?;
-        let runner = Program::open(&repo, &store, &sandbox, &pins, policy == Policy::OnlyLook)?;
+        let runner = Program::open(
+            &repo,
+            &store,
+            &sandbox,
+            &pins,
+            policy == Policy::OnlyLook,
+            selection,
+            publish,
+        )?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
+        match (&runner, policy) {
+            // Nothing runs, so a file with the same stamp does, as for the compiler.
+            (_, Policy::OnlyLook) => toolchain::verify_files(&pins, &pins.stdlib, Some(&seen))?,
+            // It hashes all of them itself.
+            (Some(_), _) => {}
+            (None, _) => toolchain::verify_files(&pins, &pins.stdlib, None)?,
+        }
         let compiler = match (&runner, policy) {
             // It hashes that itself, and refuses to do anything if this isn't what it gets. `drive_here` does without it.
             (_, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
@@ -565,8 +631,8 @@ impl Host {
         Ok(Host {
             manifest,
             externals,
-            mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
-            lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
+            mirs: Mirs::new(&root, mir::Kind::Mir),
+            lines: Mirs::new(&root, mir::Kind::Lines),
             logic: repo::logic(&pins)?,
             tools: repo::tools(&pins, &store)?,
             out: None,
@@ -691,49 +757,30 @@ impl Host {
         glue::among(&self.manifest, ours)
     }
 
-    /// Leaves out the programs that call foreign code and don't say which, each with a note. They get no verdict.
-    fn without_images(&self, chains: Vec<Chain>) -> Result<(Vec<Chain>, Vec<Note>)> {
-        let (mut known, mut kept, mut notes) = (BTreeMap::new(), Vec::new(), Vec::new());
-        for chain in chains {
-            // What `snek ffi` writes needs none, and may not be there yet.
-            if !self.generated([&chain]).is_empty() {
-                kept.push(chain);
-                continue;
-            }
-            let crates = self.read(&chain, &mut known)?;
-            let is_program = crates
-                .last()
-                .is_some_and(|it| it.files.contains_key("src/main.rt"));
-            match crates.last() {
-                Some(last)
-                    if is_program
-                        && self.declared(&chain).is_none()
-                        && self.need_image(&crates)? =>
+    /// Check the same snapshot the planner reads, including generated crates. A dependency's
+    /// program-only sources are absent when it is used as a library.
+    fn undeclared(&self, crates: &[Crate]) -> Result<Option<String>> {
+        let Some((last, libraries)) = crates.split_last() else {
+            return Ok(None);
+        };
+        if !last.files.contains_key("src/main.rt") {
+            return Ok(None);
+        }
+        for one in libraries.iter().chain([last]).filter(|it| it.is_foreign) {
+            for (path, digest) in &one.files {
+                if path.starts_with("src/")
+                    && (one.folder == last.folder || !one.of_program.contains(path))
+                    && needs_image(&fs::read(self.store.file(*digest)?)?)
                 {
-                    let why =
-                        "not proved: it calls foreign code, and its snek.toml has no [foreign]\n";
-                    notes.push(Note {
-                        step: last.name().to_owned(),
-                        text: why.to_owned(),
-                    });
-                }
-                _ => kept.push(chain),
-            }
-        }
-        Ok((kept, notes))
-    }
-
-    /// Whether any of these may call C or Rust. One that only declares functions of Rattle's own needs no image, as the verdict of a
-    /// program refuses each that no crate has a body for.
-    fn need_image(&self, crates: &[Crate]) -> Result<bool> {
-        for it in crates.iter().filter(|it| it.is_foreign) {
-            for (_, digest) in it.files.iter().filter(|it| it.0.starts_with("src/")) {
-                if needs_image(&fs::read(self.store.file(*digest)?)?) {
-                    return Ok(true);
+                    return Ok(Some(format!(
+                        "{} calls foreign code in {}/{path}, but its snek.toml has no [foreign] image",
+                        last.name(),
+                        one.folder
+                    )));
                 }
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// Reads a chain for steps that may run.
@@ -817,9 +864,6 @@ impl Host {
                 asks.note(&plan, inputs, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
-        }
-        if self.runner.as_ref().is_some_and(|it| it.reuse_status) {
-            asks.status(&known, &self.logic);
         }
         let session = Session::new(
             &plan,
@@ -1008,6 +1052,7 @@ impl Host {
             .transpose()?;
         let mut befores = Vec::new();
         let (mut asks, mut notes) = (Asks::default(), Vec::new());
+        let mut foreign_image_unchecked = false;
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match (&chain.program, &mut sources) {
@@ -1074,12 +1119,19 @@ impl Host {
                 _ => mode.clone(),
             };
             if let (Mode::HostedLinked { .. }, Some(last)) = (&own, crates.last()) {
+                foreign_image_unchecked = true;
                 let why =
                     "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
                 notes.push(Note {
                     step: last.name().to_owned(),
                     text: why.to_owned(),
                 });
+            }
+            if matches!(own, Mode::Prove { .. })
+                && self.declared(chain).is_none()
+                && let Some(why) = self.undeclared(&crates)?
+            {
+                return Err(Undeclared(why).into());
             }
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
@@ -1115,6 +1167,8 @@ impl Host {
             it.refuse_wrong(&plan)?;
         }
         let mut outcome = Outcome {
+            foreign_image_unchecked,
+            runner_warning: None,
             ok: true,
             dependencies: checked::Dependencies::default(),
             is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
@@ -1835,6 +1889,9 @@ fn finish(
     if is_json {
         println!("{}", json(&outcome)?);
     } else if is_raw {
+        if let Some(warning) = outcome.runner_warning {
+            eprintln!("{warning}");
+        }
         print!("{}", raw_text(&outcome));
     } else {
         print!("{}", outcome.text(&folders));
@@ -1953,8 +2010,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             cmd::inspect::wide(catalog, programs)
         }
         Task::List { program } => cmd::host::list(program),
-        Task::Toolchain { can_prove: true } => Ok(ExitCode::from(u8::from(!can_prove()))),
-        Task::Toolchain { can_prove: false } => cmd::host::toolchain(),
+        Task::Toolchain {
+            can_prove: true, ..
+        } => Ok(ExitCode::from(u8::from(!can_prove()))),
+        Task::Toolchain {
+            can_prove: false,
+            selection,
+        } => cmd::host::toolchain(selection),
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {
@@ -2080,9 +2142,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let cli = if scale() {
-        if std::env::var_os("SNEK_RUNNER").as_deref() != Some("rust".as_ref())
+        if std::env::args().nth(3).as_deref() != Some("--unsafe-rust-runner")
             || !matches!(std::env::args().nth(2).as_deref(), Some("prove" | "status"))
-            || std::env::args_os().len() != 3
+            || std::env::args_os().len() != 4
         {
             eprintln!("invalid scale harness invocation");
             return ExitCode::from(2);
@@ -2103,7 +2165,7 @@ fn main() -> ExitCode {
         Err(error) => {
             json_error(&format!("{error:#}"));
             eprintln!("error: {error:#}");
-            ExitCode::from(2)
+            ExitCode::from(if error.is::<Undeclared>() { 1 } else { 2 })
         }
     }
 }

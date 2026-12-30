@@ -99,7 +99,7 @@ def place(step, path):
 def claims(steps, verdict):
     path = random.choice(steps[verdict].outputs + ["/nothing"]) if some(0.3) else steps[verdict].outputs[0]
     at = place(verdict if some(0.9) else random.randrange(len(steps) + 1), path)
-    return [b"\0", b"\1" + at, b"\2", b"\3" + at, b"\4" + at, b"\5", b"\6", b"\7"]
+    return [b"\0", b"\1" + at, b"\2", b"\3" + at, b"\4" + at, b"\5", b"\6", b"\7" + at]
 
 
 def case():

@@ -20,7 +20,7 @@ check-changed: toolchain
 [positional-arguments]
 lookup +words:
     # Looking up lemmas must still work while the runner's own proofs are open.
-    SNEK_RUNNER=rust quest gate rattle/snek.sh toolchain
+    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
     rattle/snek.sh lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.

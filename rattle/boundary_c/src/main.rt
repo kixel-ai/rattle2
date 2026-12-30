@@ -1,6 +1,7 @@
 // Written by `snek ffi`. Do not edit.
 //! The C functions of boundary, which Rattle proves with them. `just c` makes the library.
 #![targets("x86_64-linux")]
+#![never_panics]
 
 pub mod functions;
 pub mod library;

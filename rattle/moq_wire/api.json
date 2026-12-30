@@ -1,4 +1,5 @@
-{"library":"moq_wire","rules":3,"api":{
+{"library":"moq_wire","rules":4,"api":{
+"may_panic":[],
 "crates":[
   "moq_wire"],
 "records":[

@@ -7,21 +7,31 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-# Exercise the default, even in a shell that asks for the Rust.
-unset SNEK_RUNNER
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+compare=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/snek-compare.XXXXXX")
+trap 'rm -rf "$work" "$compare"' EXIT
 
 cc -std=c23 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
 	-o "$work/process_test" rattle/snek_runner/process_test.c
 "$work/process_test"
 
 rattle/snek.sh toolchain
-SNEK_RUNNER=rust rattle/snek.sh status --json >"$work/rust.json"
-rattle/snek.sh status --json >"$work/rattle.json"
+# Compare like-for-like snapshots, on the file system of the cache, whose files are linked. The bootstrap must never write to the native store.
+mkdir -p "$compare/snek"
+cp -a --reflink=auto "${XDG_CACHE_HOME:-$HOME/.cache}/snek/steps" "$compare/snek/steps"
+for dir in rattle git runners objects unpacked; do
+	ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/$dir" "$compare/snek/$dir"
+done
+mkdir "$compare/snek/unsafe-rust-runner"
+cp -a --reflink=auto "$compare/snek/steps" "$compare/snek/unsafe-rust-runner/steps"
+for dir in objects unpacked; do ln -s "../$dir" "$compare/snek/unsafe-rust-runner/$dir"; done
+XDG_CACHE_HOME=$compare rattle/snek.sh status --unsafe-rust-runner --json >"$work/marked.json"
+jq -e '.runner_warning == "unverified (x86-64 rust override)" and (.crates | type == "array")' "$work/marked.json" >/dev/null
+jq -S .crates "$work/marked.json" >"$work/rust.json"
+XDG_CACHE_HOME=$compare rattle/snek.sh status --json | jq -S . >"$work/rattle.json"
 diff "$work/rust.json" "$work/rattle.json"
 # The same answer with each receipt checked again.
-rattle/snek.sh status --json | diff "$work/rust.json" -
+XDG_CACHE_HOME=$compare rattle/snek.sh status --json | jq -S . | diff "$work/rust.json" -
 # Missing setup must never pick the Rust silently. A manually named program must actually run.
 mkdir -p "$work/cache/snek"
 # External pins are read-only Git checkouts. Share them so the missing-setup
@@ -41,7 +51,24 @@ for program in "$work/cache/snek/runners"/*/snek_runner; do
 done
 if XDG_CACHE_HOME=$work/cache rattle/snek.sh status snek_plan >"$work/missing" 2>&1; then exit 1; fi
 grep -qF 'the runner or its states changed' "$work/missing"
-if SNEK_RUNNER=$(type -P false) rattle/snek.sh status snek_plan >"$work/failed" 2>&1; then exit 1; fi
+if rattle/snek.sh status --runner "$(type -P false)" snek_plan >"$work/failed" 2>&1; then exit 1; fi
+# Neither the Rust nor another program publishes what it decided here, and an old variable picks nothing.
+mkdir -p "$work/own/snek"
+for dir in git rattle runners; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/$dir" "$work/own/snek/$dir"; done
+for publish in "--write" "--write --upload"; do
+	# shellcheck disable=SC2086 # These are two flags.
+	if XDG_CACHE_HOME=$work/own rattle/snek.sh prove $publish --unsafe-rust-runner snek_ledger >"$work/refused" 2>&1; then exit 1; fi
+	grep -qF 'refuses --write and --upload' "$work/refused"
+	# shellcheck disable=SC2086
+	if XDG_CACHE_HOME=$work/own rattle/snek.sh prove $publish --runner "$(type -P false)" snek_ledger >"$work/refused" 2>&1; then exit 1; fi
+	grep -qF 'refusing --write and --upload' "$work/refused"
+done
+SNEK_RUNNER=$(type -P false) XDG_CACHE_HOME=$work/own rattle/snek.sh status snek_key >/dev/null
+# What the Rust proves here is marked, and the native runner takes none of it.
+XDG_CACHE_HOME=$work/own rattle/snek.sh prove --unsafe-rust-runner snek_key >"$work/marked"
+grep -qF 'unverified (x86-64 rust override)' "$work/marked"
+[ -n "$(ls "$work/own/snek/unsafe-rust-runner/steps")" ]
+[ -z "$(ls "$work/own/snek/steps" 2>/dev/null)" ]
 if [ -z "${SNEK_BIN:-}" ]; then
 	cargo build -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek
 	SNEK_BIN="${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}/debug/snek"

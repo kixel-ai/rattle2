@@ -223,7 +223,12 @@ impl Job {
 fn copy_out(root: &str, path: &[u8], place: &str) -> Result<Vec<u8>, String> {
     let path = String::from_utf8(path.to_vec()).map_err(|_| String::from("a staged path isn't UTF-8"))?;
     safe_path(&path)?;
-    let bytes = fs::read(format!("{root}/{path}")).map_err(|it| format!("can't read staged {path}: {it}"))?;
+    let staged = format!("{root}/{path}");
+    let meta = fs::symlink_metadata(&staged).map_err(|it| format!("can't inspect staged {path}: {it}"))?;
+    if !meta.is_file() {
+        return Err(format!("staged output {path} isn't a regular file"));
+    }
+    let bytes = fs::read(staged).map_err(|it| format!("can't read staged {path}: {it}"))?;
     File::create(place).and_then(|mut it| it.write_all(&bytes)).map_err(|it| format!("can't write {place}: {it}"))?;
     Ok(bytes)
 }

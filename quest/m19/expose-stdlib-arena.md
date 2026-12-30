@@ -40,7 +40,7 @@ Implementation steps (all stdlib sites verified on `main`):
    - [`rattle/snek_builds/src/words.rt`](/rattle/snek_builds/src/words.rt#L134) (`in_order()`), [`rattle/snek_builds/src/programs.rt`](/rattle/snek_builds/src/programs.rt#L84) (`build()`), [`rattle/snek_builds/src/foreign.rt`](/rattle/snek_builds/src/foreign.rt#L68) (`library_bodies`), and [`rattle/snek_builds/specs/Foreign.antt`](/rattle/snek_builds/specs/Foreign.antt#L51-L67).
    - [`rattle/lines/src/main.rt`](/rattle/lines/src/main.rt#L34): add `"arena"` to `const LIBRARY` so `marks()` (`set_may_be_library` at [`L108`](/rattle/lines/src/main.rt#L108)) treats `arena` as a library crate.
    - [`rattle/corpus/answers.py`](/rattle/corpus/answers.py#L27): add `"arena"` to `BUNDLED`.
-   - Re-prove `snek_plan`, `snek_builds`, `snek_standing`, and `snek_runner` via `just prove` / `just mir --upload` (using `SNEK_RUNNER=rust` during proof iteration per [`rattle/snek_runner/README.md`](/rattle/snek_runner/README.md)).
+   - Re-prove `snek_plan`, `snek_builds`, `snek_standing`, and `snek_runner` via `just prove` / `just mir --upload` (using `--unsafe-rust-runner` during proof iteration per [`rattle/snek_runner/README.md`](/rattle/snek_runner/README.md)).
 
 4. **Update downstream translators, test/bench scripts, and agent docs:**
    - [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs#L249): add `"arena"` to `const LIBRARY`.

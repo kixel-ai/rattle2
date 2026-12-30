@@ -249,6 +249,8 @@ impl Object {
 #[derive(Clone, Default)]
 struct State {
     referents: HashMap<Vec<T>, Value>,
+    /// What a branch has to say of C's address before anything looks there.
+    present: HashMap<Vec<T>, T>,
     registers: HashMap<usize, Value>,
     memory: Vec<Object>,
     path: Vec<T>,
@@ -314,11 +316,15 @@ impl State {
     fn address_of(&self, op: &O) -> Step<(usize, usize)> {
         let value = self.reg(op)?;
         match &value {
-            Value::Bits(bytes) => self
-                .referents
-                .get(bytes)
-                .ok_or("untracked boundary address")?
-                .address(),
+            Value::Bits(bytes) => {
+                if (self.present.get(bytes)).is_some_and(|it| !self.path.contains(it)) {
+                    return failed("C's room is used without a check for null");
+                }
+                self.referents
+                    .get(bytes)
+                    .ok_or("untracked boundary address")?
+                    .address()
+            }
             _ => value.address(),
         }
     }
@@ -539,7 +545,30 @@ impl State {
     }
 }
 
+/// C's room for a borrow.
+struct Room {
+    address: Vec<T>,
+    null: T,
+    present: T,
+    written: Vec<T>,
+    cleared: Vec<T>,
+}
+
 impl Module<'_> {
+    /// C gets no length and no epoch of a borrow that is none.
+    fn clear_none(&mut self, borrow: &mut [T]) -> Step<()> {
+        let address = self.zero_at(borrow, 0)?;
+        let node = self.zero_at(borrow, 16)?;
+        let none = self.terms.and(address, node);
+        let zero = self.terms.constant(0, 8);
+        for offset in [8, 24] {
+            for it in &mut borrow[offset..offset + 8] {
+                *it = self.terms.pick(none, zero, *it);
+            }
+        }
+        Ok(())
+    }
+
     fn zero_at(&mut self, bytes: &[T], at: u64) -> Step<T> {
         let value = self.terms.concat(read(bytes, at, 8)?);
         let zero = self.terms.zero();
@@ -724,7 +753,7 @@ impl Module<'_> {
                         self.terms.or(present, empty)
                     }
                     Mode::Value => self.valid_tags(arg.id, &bytes)?,
-                    Mode::LentPointer(_) => self.terms.bit(true),
+                    Mode::LentPointer(_) | Mode::Room => self.terms.bit(true),
                     Mode::Reference(id) => {
                         let shape = self.shape(id)?;
                         let contents: Vec<_> =
@@ -746,15 +775,26 @@ impl Module<'_> {
         let returned = self.fresh_bytes(result)?;
         let mut expected = returned.clone();
         if export && result.mode == Mode::Borrow {
-            let address = self.zero_at(&expected, 0)?;
-            let node = self.zero_at(&expected, 16)?;
-            let none = self.terms.and(address, node);
-            let zero = self.terms.constant(0, 8);
-            for offset in [8, 24] {
-                for it in &mut expected[offset..offset + 8] {
-                    *it = self.terms.pick(none, zero, *it);
-                }
+            self.clear_none(&mut expected)?;
+        }
+        // What the call writes to each room, and what C has to find there. The rooms are apart, as `snek/std.h` asks of C.
+        let mut rooms = vec![];
+        for (arg, address) in contract.params.iter().zip(&input) {
+            if !export || arg.mode != Mode::Room {
+                continue;
             }
+            let written: Vec<_> = (0..32).map(|_| self.terms.variable(8)).collect();
+            let mut cleared = written.clone();
+            self.clear_none(&mut cleared)?;
+            let null = self.zero_at(address, 0)?;
+            let present = self.terms.not(null);
+            rooms.push(Room {
+                address: address.clone(),
+                null,
+                present,
+                written,
+                cleared,
+            });
         }
         if !export {
             valid = self.valid_tags(result.id, &returned)?;
@@ -844,6 +884,12 @@ impl Module<'_> {
                                 state.put(line.result, value)?;
                             }
                         }
+                        for room in &rooms {
+                            let bytes = room.written.iter().copied().map(Some).collect();
+                            let at = state.allocate(Owner::Output, 8, bytes);
+                            state.referents.insert(room.address.clone(), at);
+                            state.present.insert(room.address.clone(), room.present);
+                        }
                         state.called = true;
                         calls += 1;
                     }
@@ -858,6 +904,19 @@ impl Module<'_> {
             }
             match &end.does {
                 I::Return(value) if state.called => {
+                    for room in &rooms {
+                        if state.path.contains(&room.null) {
+                            continue;
+                        }
+                        let (root, _) = state.referents[&room.address].address()?;
+                        if !state.path.contains(&room.present)
+                            || state.memory[root].load(0, 32, 8)? != room.cleared
+                        {
+                            return failed(
+                                "an absent borrow in C's room keeps a length or an epoch",
+                            );
+                        }
+                    }
                     if !export {
                         self.prove_path(
                             &state,

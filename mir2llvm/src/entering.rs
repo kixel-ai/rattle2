@@ -45,6 +45,20 @@ pub(crate) fn clears_none(code: &mut Code, borrow: &str) {
     }
 }
 
+/// The same for a borrow that ours wrote to room of C's, unless C gave null for that. After a call that failed, the room has whatever C
+/// left there, which nobody may read.
+pub(crate) fn clears_none_at(code: &mut Code, room: &str) {
+    let id = code.number();
+    let is_null = code.value(format_args!("icmp eq ptr {room}, null"));
+    code.line(format_args!(
+        "br i1 {is_null}, label %cleared{id}, label %written{id}"
+    ));
+    code.starts(format!("written{id}"));
+    clears_none(code, room);
+    code.line(format_args!("br label %cleared{id}"));
+    code.starts(format!("cleared{id}"));
+}
+
 /// Aborts if the condition holds.
 pub(crate) fn aborts_if(code: &mut Code, condition: &str) {
     let id = code.number();

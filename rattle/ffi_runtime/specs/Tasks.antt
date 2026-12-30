@@ -1,0 +1,30 @@
+-- What the drain of `task.rt` keeps under its lock.
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Life use Life
+from Rattle.ffi_runtime.types use Closing, Done, Open, task-Phase
+from RattleGenerated.Prelude use ◌<◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Phase : Type 0
+Phase = task-Phase Life ℕ
+
+-- The count is of the pieces that are out. Once it is done, no life goes on under the name, so nobody has a piece.
+abbrev pub Counts : Phase → (active name : ℕ) → Type 0
+Counts (Open life) active name = (life.name ≡ name) × (life.out ≡ active)
+Counts (Closing life _) active name = (life.name ≡ name) × (life.out ≡ active) × (0 < active)
+Counts (Done vacant) active name = (vacant ≡ name) × (active ≡ 0)
+
+abbrev pub IsDrain : Option Phase → (active name : ℕ) → Type 0
+IsDrain none _ _ = ⊥
+IsDrain (some phase) active name = Counts phase active name
+
+abbrev pub IsDone : Option Phase → Type 0
+IsDone (some (Done _)) = Unit {0}
+IsDone _ = ⊥
+
+-- Nobody can start.
+abbrev pub IsClosed : Option Phase → Type 0
+IsClosed (some (Open _)) = ⊥
+IsClosed none = ⊥
+IsClosed (some _) = Unit {0}

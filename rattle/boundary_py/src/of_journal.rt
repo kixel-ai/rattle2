@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f66_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f66_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Journal.append", &["other"], given, names)?;
     let own = taken_Journal(python, this, "Journal.append", "Journal.append() argument 'self'")?;
     let a0 = match taken_Journal(python, o0, "Journal.append", "Journal.append() argument 'other'") {
@@ -27,7 +29,7 @@ pub fn f66_append(python: Python<'_>, this: &Object, given: &[&Object], names: O
             return Err(raised);
         }
     };
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let mut own = own.own();
         let a0 = a0.into_value();
         let given = boundary::owned::Journal::append(own.get_mut(), a0);
@@ -37,7 +39,9 @@ pub fn f66_append(python: Python<'_>, this: &Object, given: &[&Object], names: O
     give_unit(python, given)
 }
 
-pub fn f67_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f67_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Journal(python, this, "Journal.bytes", "Journal.bytes() argument 'self'")?;
     let given = {
         let (own, lent) = own.lend(move |it| boundary::owned::Journal::bytes(it));
@@ -47,7 +51,9 @@ pub fn f67_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_BytesRef(python, given, keeper(python, this))
 }
 
-pub fn f68_bytes_mut(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f68_bytes_mut(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Journal(python, this, "Journal.bytes_mut", "Journal.bytes_mut() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -57,9 +63,11 @@ pub fn f68_bytes_mut(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
     give_BytesMut(python, given, keeper(python, this))
 }
 
-pub fn f69_finish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f69_finish(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Journal(python, this, "Journal.finish", "Journal.finish() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let own = own.into_value();
         let given = boundary::owned::Journal::finish(own);
         given
@@ -67,7 +75,9 @@ pub fn f69_finish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f70_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f70_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::owned::Journal::new();
         given
@@ -75,11 +85,13 @@ pub fn f70_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     give_Journal(python, given)
 }
 
-pub fn f71_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f71_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Journal.push", &["byte"], given, names)?;
     let a0 = take_u8(python, o0, "Journal.push() argument 'byte'")?;
     let own = taken_Journal(python, this, "Journal.push", "Journal.push() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let mut own = own.own();
         let given = boundary::owned::Journal::push(own.get_mut(), a0);
         call::put_back(own);
@@ -88,7 +100,9 @@ pub fn f71_push(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     give_unit(python, given)
 }
 
-pub fn f72_reader(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f72_reader(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Journal(python, this, "Journal.reader", "Journal.reader() argument 'self'")?;
     let given = {
         let mut rest = None;
@@ -106,7 +120,9 @@ pub fn f72_reader(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_Reader(python, given, keeper(python, this))
 }
 
-pub fn f73_take(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f73_take(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Journal(python, this, "Journal.take", "Journal.take() argument 'self'")?;
     let given = {
         let mut own = own.own();

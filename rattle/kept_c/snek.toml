@@ -24,11 +24,11 @@ borrows = [
 [c.exports]
 "kept_c::functions::kept_label" = "kept_label"
 "kept_c::functions::kept_sum" = "kept_sum"
+"kept_c::library::kept_abi_d7688ae5fe60610d" = "kept_abi_d7688ae5fe60610d"
 "kept_c::library::kept_contract" = "kept_contract"
 "kept_c::library::kept_hold_len" = "kept_hold_len"
 "kept_c::library::kept_hold_ptr" = "kept_hold_ptr"
 "kept_c::library::kept_hold_release" = "kept_hold_release"
-"kept_c::library::kept_status_holder" = "kept_status_holder"
 "kept_c::library::kept_status_message" = "kept_status_message"
 "kept_c::of_bytes::kept_Bytes_as_mut" = "kept_Bytes_as_mut"
 "kept_c::of_bytes::kept_Bytes_as_ref" = "kept_Bytes_as_ref"

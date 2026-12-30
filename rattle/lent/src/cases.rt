@@ -86,6 +86,7 @@ impl Scale {
 }
 
 /// The sum of a list that it only looks at.
+#[total]
 pub fn marked(marks: &[Mark]) -> u32 {
     let mut sum: u32 = 0;
     for it in marks.iter() {
@@ -95,8 +96,21 @@ pub fn marked(marks: &[Mark]) -> u32 {
 }
 
 /// The same of one that it gets.
+#[total]
 pub fn taken(marks: Vec<Mark>) -> u32 {
     marked(&marks)
+}
+
+/// It takes two, so a call that is refused the second has to give the first one back.
+#[total]
+pub fn either(one: Vec<Mark>, other: Vec<Mark>, first: bool) -> Vec<Mark> {
+    if first { one } else { other }
+}
+
+/// Both outcomes own the allocation, including when cancelled during delivery.
+#[total]
+pub fn routed(marks: Vec<Mark>, success: bool) -> Result<Vec<Mark>, Vec<Mark>> {
+    if success { Ok(marks) } else { Err(marks) }
 }
 
 /// Reads the page's bytes after it called `then`, which may free every handle that C has.

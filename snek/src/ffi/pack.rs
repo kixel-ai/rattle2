@@ -204,6 +204,7 @@ pub(super) fn run(request: Request) -> Result<()> {
     fs::create_dir_all(&libraries)
         .with_context(|| format!("create library staging {}", libraries.display()))?;
     let pack = Pack {
+        may_panic: &library.api.may_panic,
         root: &staged,
         name: &package_name,
         facts: &facts,
@@ -731,6 +732,7 @@ impl Facts {
 }
 
 struct Pack<'a> {
+    may_panic: &'a BTreeSet<Vec<String>>,
     root: &'a Path,
     name: &'a str,
     facts: &'a Facts,
@@ -800,6 +802,7 @@ impl Pack<'_> {
         targets: impl IntoIterator<Item = &'a str>,
     ) -> Result<()> {
         let mut info = self.metadata(Some(language));
+        info.insert("may_panic", json!(self.may_panic));
         if language != Language::Web {
             let targets: BTreeSet<_> = targets.into_iter().collect();
             ensure!(

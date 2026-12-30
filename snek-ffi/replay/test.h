@@ -28,10 +28,17 @@ static snek_status status;
 		} \
 	} while (0)
 
+// Use a value only after checking the direct status. In race tests the caller
+// examines status itself and gets a zero placeholder when the call fails.
+#define VALUE(type, function, ...) \
+	__extension__ ({ type result_; CHECK(function(__VA_ARGS__, &result_) == SNEK_STATUS_OK); result_; })
+#define TRY_VALUE(type, function, ...) \
+	__extension__ ({ type result_ = {0}; status = function(__VA_ARGS__, &result_); result_; })
+
 // What each library has beside the functions of its crate.
 #define RUNTIME(lib, contract) \
 	do { \
-		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0 && !lib##_status_holder()); \
+		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0); \
 		/* All zeros hold nothing, and nothing is there to release. */ \
 		lib##_hold held = {{0}}; \
 		CHECK(lib##_hold_release(&held) == SNEK_STATUS_OUTLIVED && !lib##_hold_ptr(&held) && lib##_hold_len(&held) == 0); \
@@ -157,7 +164,8 @@ HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(const
 // `function` of a library, as `cases` calls it.
 #define ANSWERS(function, library) \
 	static uint64_t function##_of(const uint8_t *ptr, size_t len) { \
-		uint64_t it = function(library##_Bytes_view(ptr, len), &status); \
+		uint64_t it = 0; \
+		status = function(library##_Bytes_view(ptr, len), &it); \
 		CHECK(status == 0); \
 		return it; \
 	}

@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use lent_raw::calls::*;
 use lent_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -22,19 +22,17 @@ const _: () = if size_of::<Hold>() != 7 * 8 || align_of::<Hold>() != 8 { abort()
 pub unsafe fn lent_contract() -> u64
     requires { ⊤ }
 {
-    0x50eb06d5984f79a2
+    0x971ee8f5a6995430
 }
+
+pub unsafe fn lent_abi_971ee8f5a6995430()
+    requires { ⊤ }
+{}
 
 pub unsafe fn lent_status_message(status: i32) -> *const u8
     requires { ⊤ }
 {
     call::message(status).as_ptr()
-}
-
-pub unsafe fn lent_status_holder() -> *const u8
-    requires { ⊤ }
-{
-    call::holder()
 }
 
 pub unsafe fn lent_hold_release(held: &mut Hold) -> i32

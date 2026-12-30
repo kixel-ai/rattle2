@@ -17,7 +17,9 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f26_low(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f26_low(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Wide(python, this, "Wide.low() argument 'self'")?;
     let given = {
         let given = boundary::values::Wide::low(&own);
@@ -26,9 +28,11 @@ pub fn f26_low(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f27_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f27_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_Wide(python, this, "Wide.__repr__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = call::debug(&own);
         given
     });

@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -20,32 +20,41 @@ pub unsafe fn slab_SliceRef_free(c_self: Option<slab_SliceRef>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn slab_SliceRef_as_ref(c_self: Option<&slab_SliceRef>, c_status: Option<&mut i32>) -> slab_SliceRef_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn slab_SliceRef_as_ref(c_self: Option<&slab_SliceRef>, c_out: Option<&mut Slot<slab_SliceRef_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return slab_SliceRef_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     slab_SliceRef_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn slab_SliceRef_len(c_self: &mut slab_SliceRef_ref, c_status: Option<&mut i32>) -> u32
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn slab_SliceRef_len(c_self: &mut slab_SliceRef_ref, c_out: Option<&mut Slot<u32>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = slab::store::SliceRef::len(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

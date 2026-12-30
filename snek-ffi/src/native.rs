@@ -32,13 +32,15 @@ fn public_name(name: &str) -> String {
 pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::for_names(&library.api, &library.name)?;
     let native = Native::new(&library.api, &library.sources)?;
-    crate::rattle::node::files(&abi, &native, &library.sources, names, library.may_panic)
+    crate::rattle::node::files(&abi, &native, &library.sources, names)
 }
 
 /// The JavaScript package around that addon, which finds it beside itself as `NAME.node`.
 pub fn node(library: &Library) -> Result<Files> {
     let load = NODE.replace("NAME", &library.name);
-    Native::new(&library.api, &library.sources)?.files(&load)
+    let abi = Abi::for_names(&library.api, &library.name)?;
+    Native::new(&library.api, &library.sources)?
+        .files(&load, crate::header::native_contract_hash(&abi))
 }
 
 const NODE: &str = include_str!("native/node.mjs");
@@ -646,8 +648,8 @@ impl<'a> Native<'a> {
     }
 
     /// The package of Node, whose `index.mjs` is `load`.
-    fn files(&self, load: &str) -> Result<Files> {
-        let [table, declarations] = self.described()?;
+    fn files(&self, load: &str, contract: u64) -> Result<Files> {
+        let [table, declarations] = self.described(contract)?;
         Ok(vec![
             ("index.mjs".into(), load.into()),
             ("index.json".into(), table),
@@ -659,7 +661,7 @@ impl<'a> Native<'a> {
     }
 
     /// `index.json`, which has all that only this library needs, and its declarations.
-    fn described(&self) -> Result<[String; 2]> {
+    fn described(&self, contract: u64) -> Result<[String; 2]> {
         #[derive(Serialize)]
         struct One<'a> {
             is: &'a Is,
@@ -672,6 +674,7 @@ impl<'a> Native<'a> {
         }
         #[derive(Serialize)]
         struct Table<'a> {
+            contract: String,
             names: Vec<&'a str>,
             functions: &'a [Call],
             types: Vec<One<'a>>,
@@ -688,6 +691,7 @@ impl<'a> Native<'a> {
             is_kept: self.keeps(&it.ty),
         });
         let table = Table {
+            contract: contract.to_string(),
             names: self.types.iter().map(|it| &*it.name).collect(),
             functions: &self.calls,
             types: types.collect(),

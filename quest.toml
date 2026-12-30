@@ -145,6 +145,14 @@ phase = "fast"
 paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
 run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
 
+# What `curl https://snek.kixel.me/install.sh | sh` does, with releases and a network that the test makes up.
+# `install.test.ps1` beside it is the same for Windows. Our dev shell has no PowerShell, so that one runs by hand.
+[tests.install]
+tier = "gate"
+phase = "fast"
+paths = ["site/public/install.sh", "packaging/tests/install.test.sh"]
+run = "packaging/tests/install.test.sh"
+
 # That `just fix` would change nothing. It runs the same `treefmt` on a copy, as the other tests read these files.
 [tests.format]
 tier = "gate"
@@ -259,11 +267,11 @@ if rattle/snek.sh toolchain --can-prove; then
     # verdict is about their x86-64 executables here.
     own=$(git ls-files 'rattle/**/snek.toml' ':!rattle/corpus' | xargs grep -L '^\\[foreign\\]' | xargs -n1 dirname)
     rattle/snek.sh status --json $own > .tmp/rust.json
-    SNEK_RUNNER="$PWD/.tmp/proofs/snek_runner" rattle/snek.sh status --json $own | diff .tmp/rust.json -
+    rattle/snek.sh status --runner "$PWD/.tmp/proofs/snek_runner-unproved" --json $own | diff .tmp/rust.json -
     # The runner also has to refuse the plans of a planner that lies.
-    SNEK_RUNNER="$PWD/.tmp/proofs/snek_runner" SNEK_WORKER="$SNEK_BIN" cargo test -q --target-dir .tmp/targets/setup -p snek --bin snek runner:: -- --ignored
+    SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved" SNEK_WORKER="$SNEK_BIN" cargo test -q --target-dir .tmp/targets/setup -p snek --bin snek runner:: -- --ignored
     # One that fails must fail this too, or the Rust was compared with itself.
-    if SNEK_RUNNER=$(type -P false) rattle/snek.sh status snek_plan > .tmp/failed.txt 2>&1; then exit 1; fi
+    if rattle/snek.sh status --runner "$(type -P false)" snek_plan > .tmp/failed.txt 2>&1; then exit 1; fi
   fi
   rm -f .tmp/proofs/native_klaw_handoff.mir .tmp/proofs/native_klaw_lifecycle.mir
 else
@@ -1067,6 +1075,7 @@ export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
 export SNEK_FFI_BIND="$PWD/.tmp/targets/setup/ffi/debug/examples/bind"
 snek-ffi/test.sh
+snek-ffi/async.sh
 '''
 
 # Two libraries of several crates each: `ffi`'s, of which it calls every function from C, C++ and Go, and one whose crates share a type.

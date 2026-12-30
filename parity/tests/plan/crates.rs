@@ -61,6 +61,7 @@ pub fn subject(crates: &[Crate], aim: &Aim) -> Subject {
         as_program: matches!(
             aim.claim,
             Claim::Proven { mir: Some(_) }
+                | Claim::Answered { .. }
                 | Claim::Conditional {
                     axioms: Some(_),
                     ..
@@ -105,6 +106,43 @@ fn remade(of: &Subject, modes: &[Mode]) -> Vec<(Plan, Aim)> {
 
 /// What `snek` claims of these crates in one of these modes, if this is the same and rests on the same steps.
 pub fn made_again(plan: &Plan, aim: &Aim, of: &Subject, modes: &[Mode]) -> Option<Claim> {
+    let is_whole = |wanted: &Aim| wanted.needs.len() == aim.needs.len();
+    found(plan, aim, remade(of, modes), is_whole)
+}
+
+/// Whether the steps that a claim about what ran starts with are those of a proof of these crates, which is all of the MIR's proof
+/// for an answer, and all but the harness for a test.
+pub fn rests_on_these(plan: &Plan, aim: &Aim, of: &Subject) -> bool {
+    let mut proof = aim.clone();
+    let count = of.chain.len() * 5;
+    if count == 0 || proof.needs.len() < count {
+        return false;
+    }
+    let wanted = if matches!(aim.claim, Claim::Answered { .. }) {
+        let mir = proof.needs[count - 2];
+        let name = of.chain.last().map_or("", Crate::name);
+        proof.claim = Claim::Proven {
+            mir: Some((mir, format!("proofs/{name}.mir"))),
+        };
+        // Which executable goes with it is up to who asks.
+        proof.needs.truncate(count - 1);
+        remade(of, &[Mode::Prove { executable: None }])
+    } else {
+        proof.needs.truncate(count);
+        let mut plan = Plan::new();
+        let made = plan.add(&of.chain, &Mode::Tests, &of.logic, &tools(), None);
+        let wanted = plan.aims().last().filter(|_| made.is_ok()).cloned();
+        wanted.map(|it| (plan, it)).into_iter().collect()
+    };
+    found(plan, &proof, wanted, |_| true).is_some()
+}
+
+fn found(
+    plan: &Plan,
+    aim: &Aim,
+    wanted: Vec<(Plan, Aim)>,
+    is_whole: impl Fn(&Aim) -> bool,
+) -> Option<Claim> {
     let is_it = |(other, wanted): &(Plan, Aim)| {
         let same: BTreeMap<StepId, StepId> = wanted
             .needs
@@ -121,6 +159,7 @@ pub fn made_again(plan: &Plan, aim: &Aim, of: &Subject, modes: &[Mode]) -> Optio
             (Claim::Conditional { axioms: it, .. }, Claim::Conditional { axioms: other, .. }) => {
                 it.as_ref().map(|it| (Some(it.0), it.1.clone())) == other.as_ref().map(place)
             }
+            (Claim::Tested { .. }, Claim::Tested { .. }) => true,
             _ => false,
         };
         let is_same = |(id, own): (&StepId, &StepId)| {
@@ -143,11 +182,9 @@ pub fn made_again(plan: &Plan, aim: &Aim, of: &Subject, modes: &[Mode]) -> Optio
                 && it.has_checkout == other.has_checkout
                 && inputs.eq(own)
         };
-        claims
-            && wanted.needs.len() == aim.needs.len()
-            && wanted.needs.iter().zip(&aim.needs).all(is_same)
+        claims && is_whole(wanted) && wanted.needs.iter().zip(&aim.needs).all(is_same)
     };
-    let same = remade(of, modes).into_iter().find(is_it);
+    let same = wanted.into_iter().find(is_it);
     same.map(|it| it.1.claim)
 }
 

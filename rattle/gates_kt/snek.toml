@@ -28,6 +28,7 @@ borrows = [
 "gates_kt::functions::gates_lent_same" = "Java_org_kixel_rattle_gates_Native_gates_1lent_1same"
 "gates_kt::functions::gates_waits_live" = "Java_org_kixel_rattle_gates_Native_gates_1waits_1live"
 "gates_kt::jni::address" = "Java_org_kixel_rattle_gates_Native_address"
+"gates_kt::jni::contract" = "Java_org_kixel_rattle_gates_Native_contract"
 "gates_kt::jni::gates_Bytes_copy" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1copy"
 "gates_kt::jni::gates_Bytes_copy_mut" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1copy_1mut"
 "gates_kt::jni::gates_Bytes_write" = "Java_org_kixel_rattle_gates_Native_gates_1Bytes_1write"

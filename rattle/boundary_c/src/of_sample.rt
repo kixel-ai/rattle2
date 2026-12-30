@@ -5,7 +5,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use boundary_raw::calls::*;
 use boundary_raw::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -15,6 +15,7 @@ use std::slot::Slot;
 
 pub unsafe fn boundary_Sample_moved(c_self: boundary_Sample, c_by: u64) -> boundary_Sample
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let own = lift_boundary_Sample(c_self);
     let given = boundary::values::Sample::moved(&own, c_by);
@@ -23,6 +24,7 @@ pub unsafe fn boundary_Sample_moved(c_self: boundary_Sample, c_by: u64) -> bound
 
 pub unsafe fn boundary_Sample_new(c_at: u64, c_level: i16) -> boundary_Sample
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let given = boundary::values::Sample::new(c_at, c_level);
     lower_boundary_Sample(given)
@@ -30,6 +32,7 @@ pub unsafe fn boundary_Sample_new(c_at: u64, c_level: i16) -> boundary_Sample
 
 pub unsafe fn boundary_Sample_raise(c_self: &mut boundary_Sample, c_by: i16)
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let mut own = lift_boundary_Sample(std::mem::replace(c_self, boundary_Sample { is_last: false, at: 0, level: 0 }));
     let given = boundary::values::Sample::raise(&mut own, c_by);
@@ -39,6 +42,7 @@ pub unsafe fn boundary_Sample_raise(c_self: &mut boundary_Sample, c_by: i16)
 
 pub unsafe fn boundary_Sample_debug(c_self: boundary_Sample) -> Option<boundary_String>
     requires { ⊤ }
+    panics_only_if { ⊤ }
 {
     let own = lift_boundary_Sample(c_self);
     let given = call::debug(&own);

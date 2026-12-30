@@ -21,6 +21,7 @@ fn a_key_of_another_name_is_refused_at_every_level() {
         "unknown = 1",
         "[ffi]\nmay_panic = true",
         "[ffi]\nrefused_by_python = []",
+        "[ffi]\nasync_functions = []",
         "[c]\nexports = {}\nimport = {}",
     ] {
         let text = format!("{ENTRY}{more}");
@@ -45,12 +46,23 @@ fn ffi_names_only_what_it_can() {
         check("refused = [\"c::f\"]\nrefused-by-python = [\"c::g\"]"),
         Ok(())
     );
+    // Python has no async calls to lose.
+    assert_eq!(
+        check("refused-by-python = [\"c::g\"]\nasync-functions = [\"c::f\", \"c::g\"]"),
+        Ok(())
+    );
     for (ffi, why) in [
         ("refused = [\"c::h\"]", "doesn't export c::h"),
         ("refused-by-python = [\"c::h\"]", "doesn't export c::h"),
         (
             "refused = [\"c::f\"]\nrefused-by-python = [\"c::f\"]",
             "duplicate",
+        ),
+        ("async-functions = [\"c::h\"]", "no export at `c::h`"),
+        ("async-functions = [\"c::f\", \"c::f\"]", "duplicate"),
+        (
+            "refused = [\"c::f\"]\nasync-functions = [\"c::f\"]",
+            "is refused",
         ),
         ("poll = [\"a\", \"a\"]", "two distinct paths"),
         ("parts = { \"c::T\" = \"usize\" }", "invalid parts"),

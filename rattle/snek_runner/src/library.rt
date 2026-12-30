@@ -1,0 +1,87 @@
+//! Whether the unpacked standard library is the pinned one, each file of it. `contents` in `snek/src/toolchain.rs` computes the same
+//! hash: that of each path and of the hash of the hashes of that file's pieces.
+
+use crate::disk::inventory;
+use sha256::sha256;
+use snek_key::parts::frame;
+use snek_key::request::Digest;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::thread;
+
+/// The bytes that a thread hashes at once, as two files have most of the library.
+const PIECE: usize = 16 * 1024 * 1024;
+const THREADS: usize = 16;
+
+/// A part of a file, by the file's place among the others.
+#[derive(Clone)]
+struct Piece {
+    file: usize,
+    path: String,
+    start: usize,
+    count: usize,
+    is_last: bool,
+}
+
+pub fn verify(root: &str, pinned: Digest) -> Result<(), String> {
+    let files = inventory(root)?;
+    let mut work: Vec<Vec<Piece>> = Vec::new();
+    'threads: for _ in 0..THREADS {
+        work.push(Vec::new());
+    }
+    let mut next = 0;
+    'files: for (file, inside) in files.iter().enumerate() {
+        let path = format!("{root}/{inside}");
+        let mut left = std::fs::metadata(&path).map_err(|it| format!("can't read {path}: {it}"))?.len() as usize;
+        let mut start = 0;
+        'pieces: loop {
+            let count = if left < PIECE { left } else { PIECE };
+            left -= count;
+            work[next % THREADS].push(Piece { file, path: path.clone(), start, count, is_last: left == 0 });
+            next += 1;
+            start += count;
+            if left == 0 {
+                break;
+            }
+        }
+    }
+    let mut workers = Vec::new();
+    'spawn: for mine in work {
+        workers.push(thread::spawn(move || mine.iter().map(|it| Ok((it.file, it.start, hash(it)?))).collect::<Result<Vec<_>, String>>()));
+    }
+    let mut hashed = Vec::new();
+    'join: for worker in workers {
+        let Ok(it) = worker.join() else { return Err(String::from("a thread that hashes the library panicked")) };
+        hashed.extend(it?);
+    }
+    hashed.sort();
+    let mut parts = Vec::new();
+    let mut hashed = hashed.into_iter().peekable();
+    'frames: for (file, inside) in files.iter().enumerate() {
+        let mut pieces = Vec::new();
+        'own: while let Some((_, _, digest)) = hashed.next_if(|it| it.0 == file) {
+            pieces.extend_from_slice(&digest);
+        }
+        parts.push(inside.as_bytes().to_vec());
+        parts.push(sha256(pieces).to_vec());
+    }
+    if sha256(frame(&parts)) != pinned {
+        return Err(format!("{root} differs from the pinned library. Delete it, and run `snek toolchain`"));
+    }
+    Ok(())
+}
+
+fn hash(it: &Piece) -> Result<Digest, String> {
+    let path = &it.path;
+    let failed = |it| format!("can't read {path}: {it}");
+    let mut file = File::open(path).map_err(failed)?;
+    file.seek(SeekFrom::Start(it.start as u64)).map_err(failed)?;
+    // With room for the padding, so that the hash copies nothing.
+    let mut data = Vec::with_capacity(it.count + 128);
+    data.resize(it.count, 0_u8);
+    file.read_exact(&mut data).map_err(failed)?;
+    if it.is_last && file.read(&mut [0_u8]).map_err(failed)? != 0 {
+        return Err(format!("{path} grew while it was read"));
+    }
+    Ok(sha256(data))
+}

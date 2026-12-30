@@ -17,9 +17,11 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f107_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f107_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.__repr__", "Kind.__repr__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = call::debug(own.get());
         own.end();
         given
@@ -27,7 +29,9 @@ pub fn f107_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     str(python, &given)
 }
 
-pub fn f108_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f108_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.which", "Kind.which() argument 'self'")?;
     let given = {
         let given = match own.get() { boundary::values::Kind::Plain => 0, boundary::values::Kind::Tagged { .. } => 1, boundary::values::Kind::Levels { .. } => 2, };
@@ -37,7 +41,9 @@ pub fn f108_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     cpython_glue::protocols::member(python, &classes::Kind_Kind_members, given)
 }
 
-pub fn f109_new_plain(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f109_new_plain(python: Python<'_>, _this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let given = {
         let given = boundary::values::Kind::Plain;
         given
@@ -45,7 +51,9 @@ pub fn f109_new_plain(python: Python<'_>, _this: &Object) -> Result<Owned, Raise
     give_Kind(python, given)
 }
 
-pub fn f110_new_tagged(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f110_new_tagged(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0] = arguments(python, "Kind.new_tagged", &["value"], given, names)?;
     let a0 = taken_String(python, o0, "Kind.new_tagged", "Kind.new_tagged() argument 'value'")?;
     let given = {
@@ -56,7 +64,9 @@ pub fn f110_new_tagged(python: Python<'_>, _this: &Object, given: &[&Object], na
     give_Kind(python, given)
 }
 
-pub fn f111_get_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f111_get_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.get_tagged", "Kind.get_tagged() argument 'self'")?;
     let given = {
         let mut is_some = false;
@@ -78,7 +88,9 @@ pub fn f111_get_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Raise
     give_StringRef(python, given, keeper(python, this))
 }
 
-pub fn f112_into_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f112_into_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Kind(python, this, "Kind.into_tagged", "Kind.into_tagged() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -93,7 +105,9 @@ pub fn f112_into_tagged(python: Python<'_>, this: &Object) -> Result<Owned, Rais
     match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
 }
 
-pub fn f113_new_levels(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f113_new_levels(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let [o0, o1] = arguments(python, "Kind.new_levels", &["levels", "pair"], given, names)?;
     let a1 = take_tuple_4(python, o1, "Kind.new_levels() argument 'pair'")?;
     let a0 = taken_Vec_u32(python, o0, "Kind.new_levels", "Kind.new_levels() argument 'levels'")?;
@@ -105,7 +119,9 @@ pub fn f113_new_levels(python: Python<'_>, _this: &Object, given: &[&Object], na
     give_Kind(python, given)
 }
 
-pub fn f114_get_levels_levels(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f114_get_levels_levels(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.get_levels_levels", "Kind.get_levels_levels() argument 'self'")?;
     let given = {
         let mut is_some = false;
@@ -127,7 +143,9 @@ pub fn f114_get_levels_levels(python: Python<'_>, this: &Object) -> Result<Owned
     give_Vec_u32Ref(python, given, keeper(python, this))
 }
 
-pub fn f115_get_levels_pair(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f115_get_levels_pair(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.get_levels_pair", "Kind.get_levels_pair() argument 'self'")?;
     let given = {
         let given = match own.get() { boundary::values::Kind::Levels { pair: it, .. } => Some(it.clone()), _ => None };
@@ -137,7 +155,9 @@ pub fn f115_get_levels_pair(python: Python<'_>, this: &Object) -> Result<Owned, 
     match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_4(python, it) }
 }
 
-pub fn f116_into_levels(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f116_into_levels(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = taken_Kind(python, this, "Kind.into_levels", "Kind.into_levels() argument 'self'")?;
     let given = {
         let mut own = own.own();
@@ -155,9 +175,11 @@ pub fn f116_into_levels(python: Python<'_>, this: &Object) -> Result<Owned, Rais
     }
 }
 
-pub fn f117_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f117_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = read_Kind(python, this, "Kind.clone", "Kind.clone() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = own.get().clone();
         own.end();
         given

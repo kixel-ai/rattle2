@@ -17,7 +17,6 @@ fn library(folder: &Path) -> Result<Library, Error> {
     }
     let name = folder.file_name().and_then(|it| it.to_str());
     Ok(Library {
-        may_panic: false,
         name: name.ok_or("a folder has a name")?.into(),
         api: serde_json::from_str(&fs::read_to_string(folder.join("api.json"))?)?,
         sources: Default::default(),

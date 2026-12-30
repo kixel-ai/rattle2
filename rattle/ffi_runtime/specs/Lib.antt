@@ -14,6 +14,7 @@ pub mod Owners
 pub mod Parts
 pub mod Refs
 pub mod Spare
+pub mod Tasks
 pub use Rattle.ffi_runtime.specs.Block as block
 pub use Rattle.ffi_runtime.specs.Cross as cross
 pub use Rattle.ffi_runtime.specs.Exclusives as exclusive
@@ -29,3 +30,4 @@ pub use Rattle.ffi_runtime.specs.Owners as owners
 pub use Rattle.ffi_runtime.specs.Parts as parts
 pub use Rattle.ffi_runtime.specs.Refs as refs
 pub use Rattle.ffi_runtime.specs.Spare as spare
+pub use Rattle.ffi_runtime.specs.Tasks as tasks

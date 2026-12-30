@@ -17,6 +17,7 @@ opaque = ["napi_raw::Env", "napi_raw::Js"]
 end = "kept_node::types::end"
 
 [c.node.functions]
+"::contract" = "kept_node::values::contract"
 "::free" = "kept_node::values::free"
 "::make_Bytes" = "kept_node::values::make_Bytes"
 "::read_Bytes" = "kept_node::values::read_Bytes"
@@ -44,6 +45,7 @@ end = "kept_node::types::end"
 "kept_node::of_reader::f5_over" = "kept_node_of_reader_f5_over"
 "kept_node::of_reader::f6_rest" = "kept_node_of_reader_f6_rest"
 "kept_node::types::end" = "kept_node_types_end"
+"kept_node::values::contract" = "kept_node_values_contract"
 "kept_node::values::free" = "kept_node_values_free"
 "kept_node::values::make_Bytes" = "kept_node_values_make_Bytes"
 "kept_node::values::read_Bytes" = "kept_node_values_read_Bytes"

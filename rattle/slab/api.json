@@ -1,4 +1,5 @@
-{"library":"slab","rules":3,"api":{
+{"library":"slab","rules":4,"api":{
+"may_panic":[],
 "crates":[
   "slab"],
 "records":[

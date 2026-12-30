@@ -48,6 +48,21 @@ impl<'t> Emitter<'t> {
         }
         let name = self.function(id);
         let mut code = self.code(symbol, symbol, None);
+        if symbol.ends_with("_Native_contract") {
+            if !parameters.is_empty()
+                || !source.parameters.is_empty()
+                || source.receiver.is_some()
+                || !matches!(self.types.get(result), Type::Int(i) if i.bits() == 64)
+            {
+                return Err("JNI contract requires a nullary 64-bit integer function".into());
+            }
+            let value = code.value(format_args!("call fastcc i64 {name}()"));
+            code.line(format_args!("ret i64 {value}"));
+            return Ok(self.defined(
+                &format!("\ndefine i64 @{symbol}(ptr %env, ptr %class) #0"),
+                code,
+            ));
+        }
         if symbol.ends_with("_address") {
             if parameters.len() != 2
                 || parameters
@@ -82,6 +97,7 @@ impl<'t> Emitter<'t> {
             return Err("JNI requires a free function matching its interface".into());
         }
         let mut has_lent = false;
+        let mut rooms = Vec::new();
         for (&ty, arg) in parameters.iter().zip(&source.parameters) {
             let mut next = || {
                 let var = format!("%p{}", own.len());
@@ -116,6 +132,9 @@ impl<'t> Emitter<'t> {
                 continue;
             }
             let at = code.value(format_args!("inttoptr i64 {raw} to ptr"));
+            if self.is_room_for_borrow(&arg.ty) {
+                rooms.push(at.clone());
+            }
             if lent.is_some()
                 || matches!(arg.ty, interface::Type::Reference { .. })
                 || option_of(&arg.ty)
@@ -146,6 +165,9 @@ impl<'t> Emitter<'t> {
             let count = form.registers().map_or(0, |it| it.len());
             let registers = value::split(&mut code, &signature.result, count, value);
             value::put(&mut code, &form, &registers, &returned);
+        }
+        for it in rooms {
+            clears_none_at(&mut code, &it);
         }
         if self.is_borrow(result)? {
             clears_none(&mut code, &returned);

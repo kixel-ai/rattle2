@@ -24,7 +24,12 @@ pub(crate) fn run(
     raw: bool,
     limits: Limits,
 ) -> Result<ExitCode> {
-    let mut host = Host::open()?;
+    let mut host = Host::with(
+        Repo::find()?,
+        Policy::Reuse,
+        &chosen.selection,
+        write || upload,
+    )?;
     if (notes || no_fallback) && host.uses_hosted() {
         bail!(
             "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend, not hosted mir2llvm"
@@ -62,7 +67,7 @@ pub(crate) fn run(
     let tree = (is_of_all && is_plain)
         .then(|| Tree::of(&host).ok())
         .flatten();
-    let checked = cache()?.join(checked::FOLDER);
+    let checked = host.store.cache_root().join(checked::FOLDER);
     if let Some(tree) = &tree
         && !no_cache
         && !recheck
@@ -78,15 +83,12 @@ pub(crate) fn run(
         print!("{said}");
         return Ok(ExitCode::SUCCESS);
     }
-    let mut left_out = Vec::new();
     let chains = if chosen.crates.is_empty() {
         ensure!(
             mode == (Mode::Prove { executable: None }),
             "say which crate"
         );
-        let (chains, foreign) = host.without_images(host.all()?)?;
-        left_out = foreign;
-        chains
+        host.all()?
     } else if affected {
         let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
         let chains = folders.iter().map(|it| host.chain(it));
@@ -110,7 +112,7 @@ pub(crate) fn run(
     } else {
         Policy::Reuse
     };
-    let mut ran = host.run(
+    let ran = host.run(
         &chains,
         &mode,
         policy,
@@ -118,10 +120,8 @@ pub(crate) fn run(
         O3Options { notes, no_fallback },
     );
     tidy(&host.store, limits);
-    if let Ok((outcome, _)) = &mut ran {
-        outcome.notes.extend(left_out);
-    }
     let mut ran = ran?;
+    ran.0.runner_warning = chosen.selection.unverified(is_native());
     let dependencies = std::mem::take(&mut ran.0.dependencies);
     let said = ran.0.text(&ran.1);
     let done = finish(ran, chosen.json, raw)?;

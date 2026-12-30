@@ -3,6 +3,7 @@
 //! The CPython extension of boundary, which Rattle proves with them. `snek c boundary_py --python abi3` makes the library.
 
 #![targets("x86_64-linux")]
+#![never_panics]
 
 pub mod classes;
 pub mod functions;

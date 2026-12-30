@@ -50,7 +50,6 @@ def main():
         environment = os.environ | {
             "XDG_CACHE_HOME": str(root / "cache"),
             "CARGO_MANIFEST_DIR": str(root / "checkout"),
-            "SNEK_RUNNER": "rust",
         }
 
         def run(snek, *words):
@@ -58,14 +57,17 @@ def main():
             # __scale is available only in builds with the non-default
             # scale-stub feature. Its cache keys carry a scale marker and can
             # never be reused as proof receipts.
-            done = subprocess.run([snek.resolve(), "__scale", *words], env=environment, capture_output=True, text=True)
+            done = subprocess.run([snek.resolve(), "__scale", *words, "--unsafe-rust-runner"], env=environment, capture_output=True, text=True)
             if done.returncode != 0:
                 raise SystemExit(f"{snek} {' '.join(words)} failed: {done.stdout[-2000:]}{done.stderr[-2000:]}")
             return time.monotonic() - start, done.stdout
 
         # The last one is the newest, which starts the most steps at once.
         print(f"the first run of all steps took {run(asked.snek[-1], 'prove')[0]:.1f} s")
-        steps = len(list((root / "cache/snek/steps").iterdir()))
+        store = root / "cache/snek"
+        if (store / "unsafe-rust-runner").is_dir():
+            store /= "unsafe-rust-runner"
+        steps = len(list((store / "steps").iterdir()))
         print(f"{asked.crates} crates, {steps} steps in the cache")
         seen = set()
         for snek in asked.snek:

@@ -57,14 +57,8 @@ struct Glue<'a> {
 }
 
 /// The crates of Rattle with the functions of an addon, for the folder of all crates.
-pub fn files(
-    abi: &Abi,
-    native: &Native,
-    sources: &Sources,
-    names: &Names,
-    may_panic: bool,
-) -> Result<Files> {
-    let mut writer = Writer::new(abi, sources, names, may_panic);
+pub fn files(abi: &Abi, native: &Native, sources: &Sources, names: &Names) -> Result<Files> {
+    let mut writer = Writer::new(abi, sources, names);
     writer.for_python = true;
     let mut glue = Glue {
         writer,
@@ -1120,8 +1114,9 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
             .iter()
             .map(|it| format!(", {}: &'s Js", place(it.0).1))
             .collect();
+        let clause = super::panics(self.native.api.may_panic.contains(&function.path));
         let text = format!(
-            "/// `{called}`.\npub fn {own}<'s>(env: &mut Env<'s>{params}) -> Result<&'s Js, Raised> {{\n{lines}}}\n"
+            "/// `{called}`.\npub fn {own}<'s>(env: &mut Env<'s>{params}) -> Result<&'s Js, Raised>{clause}{{\n{lines}}}\n"
         );
         let module = self.writer.module(owner);
         self.add(&module, called, &own, &text)
@@ -1130,6 +1125,13 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
     fn finish(mut self) -> Result<Files> {
         let library = self.writer.abi.prefix.clone();
         let (name, raw) = (crate_of(&library), raw_of(&library));
+        let contract = crate::header::native_contract_hash(self.writer.abi);
+        self.add_own(
+            "contract",
+            &format!(
+                "/// The semantic ABI contract of this addon.\npub fn contract<'s>(env: &mut Env<'s>) -> Result<&'s Js, Raised> {{\n    raw::bigint(env, false, {contract}, 0)\n}}\n"
+            ),
+        )?;
         let free = format!(
             "/// Drops what a handle has now. It does nothing for one without a value.\npub fn {FREE}<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {{\n    \
              let begun = match value(env, js) {{\n        None => return Err(unexpected(env, \"the handle\", \"a handle of {library}\", js)),\n{}        \
@@ -1251,12 +1253,7 @@ pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {{
             let _ = writeln!(manifest, "\"{path}\" = \"{symbol}\"");
         }
         let mut main = format!(
-            "{HEAD}\n//! The Node-API addon of {crates}, which Rattle proves with them. `snek c {name} --node` makes it.\n\n#![targets(\"x86_64-linux\")]\n{}\n",
-            if self.writer.never_panics {
-                "#![never_panics]\n"
-            } else {
-                ""
-            }
+            "{HEAD}\n//! The Node-API addon of {crates}, which Rattle proves with them. `snek c {name} --node` makes it.\n\n#![targets(\"x86_64-linux\")]\n#![never_panics]\n\n"
         );
         let modules = &mut self.writer.modules;
         for (it, text) in modules.iter_mut() {

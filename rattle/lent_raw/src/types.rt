@@ -6,6 +6,10 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::handle::Handle;
 use std::mem::MaybeUninit;
 
+pub struct lent_task {
+    pub task: std::boxed::Box<ffi_runtime::task::Task>,
+}
+
 /// C has no number of 128 bits.
 #[repr(C)]
 #[derive(Clone, Copy, Drop)]
@@ -51,10 +55,21 @@ pub fn lift_lent_option_Mark(it: lent_option_Mark) -> Option<lent::Mark> {
     match it { lent_option_Mark::None => None, lent_option_Mark::Some(it) => Some(it) }
 }
 
-#[repr(C)]
 #[derive(Drop)]
-pub struct lent_Mark_given {
-    pub value: MaybeUninit<lent::Mark>,
+#[repr(u8)]
+pub enum lent_option_u32 {
+    None,
+    Some(u32),
+}
+
+#[inline]
+pub fn lower_lent_option_u32(it: Option<u32>) -> lent_option_u32 {
+    match it { None => lent_option_u32::None, Some(it) => lent_option_u32::Some(it) }
+}
+
+#[inline]
+pub fn lift_lent_option_u32(it: lent_option_u32) -> Option<u32> {
+    match it { lent_option_u32::None => None, lent_option_u32::Some(it) => Some(it) }
 }
 
 #[derive(Drop)]

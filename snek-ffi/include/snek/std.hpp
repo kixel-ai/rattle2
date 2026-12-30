@@ -158,11 +158,9 @@ auto transfer(Owner &owner, Check check) {
 }
 
 /** Throws if a check of the call failed. */
-inline void check(::snek_status status, const char *call, const char *(*message)(::snek_status), const char *(*holder)()) {
+inline void check(::snek_status status, const char *call, const char *(*message)(::snek_status)) {
 	if (status == 0) return;
 	::std::string what = ::std::string(call) + ": " + message(status);
-	const bool is_held = status == SNEK_STATUS_EXCLUSIVE || status == SNEK_STATUS_BORROWED;
-	if (const char *by = is_held ? holder() : nullptr) what += ::std::string(", held by ") + by;
 	throw error(status, what);
 }
 

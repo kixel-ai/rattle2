@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The number of the rules that make a C ABI of an [`Api`]. Count it up when the same `Api` gets another ABI.
-pub const RULES: u32 = 3;
+pub const RULES: u32 = 4;
 
 /// The name of the file, next to the crate's `snek.toml`.
 pub const FILE: &str = "api.json";
@@ -41,13 +41,20 @@ impl Lock {
     /// The file's text, with a line for each item, so that a review can read a change.
     pub fn text(&self) -> Result<String, String> {
         let api = &self.api;
-        let lists = [
+        let mut lists = vec![
+            (
+                "may_panic",
+                lines(&api.may_panic.iter().collect::<Vec<_>>())?,
+            ),
             ("crates", lines(&api.crates)?),
             ("records", lines(&api.records)?),
             ("enums", lines(&api.enums)?),
             ("objects", lines(&api.objects)?),
             ("functions", lines(&api.functions)?),
         ];
+        if !api.async_functions.is_empty() {
+            lists.push(("async_functions", lines(&api.async_functions)?));
+        }
         let lists: Vec<String> = (lists.iter())
             .map(|(name, items)| format!("\"{name}\":[{items}]"))
             .collect();
@@ -84,6 +91,11 @@ impl Lock {
                 breaks.push(format!("`{name}` had the types\n{was}\nand has\n{is}"));
             }
         }
+        for path in now.api.may_panic.difference(&self.api.may_panic) {
+            if self.api.all().any(|(_, f)| f.path == *path) {
+                breaks.push(format!("`{}` may now panic", path.join("::")));
+            }
+        }
         // And whether two calls can use a handle at once.
         for old in self.api.objects.iter().filter(|it| it.sync) {
             let new = now.api.objects.iter().find(|it| it.path == old.path);
@@ -114,6 +126,22 @@ fn shapes(api: &Api) -> Result<BTreeMap<String, Value>, String> {
         let params: Vec<&Type> = it.params.iter().map(|it| &it.ty).collect();
         let shape = json(&(it.receiver, params, &it.ok, &it.err, it.holds, &it.loans))?;
         add(&it.path, shape);
+    }
+    for it in &api.async_functions {
+        let function = &it.function;
+        let params: Vec<&Type> = function.params.iter().map(|param| &param.ty).collect();
+        let shape = json(&(
+            function.receiver,
+            params,
+            &function.ok,
+            &function.err,
+            function.holds,
+            &function.loans,
+            &it.callback,
+        ))?;
+        let mut path = function.path.clone();
+        path.push("async".into());
+        add(&path, shape);
     }
     let types = |fields: &[Field]| fields.iter().map(|it| json(&it.ty)).collect();
     for it in &api.records {
@@ -162,6 +190,11 @@ fn lines<T: Serialize>(items: &[T]) -> Result<String, String> {
 
 /// The name that a C declaration declares: a function's is before its parameters, and a type's comes last.
 fn declares(declaration: &str) -> &str {
+    if declaration.starts_with("typedef void (*")
+        && let Some((name, _)) = declaration[15..].split_once(')')
+    {
+        return name;
+    }
     // An enum's constants follow its typedef in the same declaration group.
     let declaration = declaration
         .split_once(";\nenum {")

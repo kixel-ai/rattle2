@@ -228,7 +228,7 @@ pub fn add(
         let passed: String = (0..count).map(|n| format!(", ptr %a.{n}")).collect();
         let text = text
             .replace("NUMBER", &n.to_string())
-            .replace("ROOM", &count.max(1).to_string())
+            .replace("ROOM", &(count + 1).to_string())
             .replace("COUNT", &count.to_string())
             .replace("LOADS\n", &loads)
             .replace("PASSED", &passed);
@@ -321,21 +321,28 @@ fn bytes(target: Target) -> Result<String> {
     ))
 }
 
-/// Node-API fills in `undefined` for each argument that JavaScript didn't give. The environment has no scope of its own in the call.
+/// Allow one extra argument so even hosts that cap argc at the supplied capacity detect excess arguments.
 const CALL: &str = "\
 define internal ptr @node.call.NUMBER(ptr %env, ptr %info) {
   %args = alloca [ROOM x ptr], align 8
   %count = alloca i64, align 8
-  store i64 COUNT, ptr %count, align 8
+  store i64 ROOM, ptr %count, align 8
   %status = call i32 @napi_get_cb_info(ptr %env, ptr %info, ptr %count, ptr %args, ptr null, ptr null)
   %is_ok = icmp eq i32 %status, 0
-  br i1 %is_ok, label %go, label %no
+  br i1 %is_ok, label %check_count, label %no
+check_count:
+  %got = load i64, ptr %count, align 8
+  %is_count = icmp eq i64 %got, COUNT
+  br i1 %is_count, label %go, label %arity
 go:
 LOADS
   %r = call ptr @SYMBOL(ptr %envPASSED)
   ret ptr %r
 no:
   call void @node.failed(ptr %env)
+  ret ptr null
+arity:
+  call void @node.wrong_arity(ptr %env)
   ret ptr null
 }
 ";
@@ -354,6 +361,11 @@ throw:
   %thrown = call i32 @napi_throw_error(ptr %env, ptr null, ptr @node.text.failed)
   br label %end
 end:
+  ret void
+}
+@node.text.arity = private unnamed_addr constant [26 x i8] c\"wrong number of arguments\\00\"
+define internal void @node.wrong_arity(ptr %env) cold noinline {
+  %thrown = call i32 @napi_throw_type_error(ptr %env, ptr null, ptr @node.text.arity)
   ret void
 }
 define i32 @node_api_module_get_api_version_v1() {
@@ -831,6 +843,7 @@ const API: &[(&str, &str)] = &[
     ("napi_set_named_property", "(ptr, ptr, ptr, ptr)"),
     ("napi_throw", "(ptr, ptr)"),
     ("napi_throw_error", "(ptr, ptr, ptr)"),
+    ("napi_throw_type_error", "(ptr, ptr, ptr)"),
     ("napi_type_tag_object", "(ptr, ptr, ptr)"),
     ("napi_typeof", "(ptr, ptr, ptr)"),
 ];

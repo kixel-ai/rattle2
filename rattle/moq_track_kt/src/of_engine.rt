@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -20,26 +20,31 @@ pub unsafe fn moq_track_Engine_free(c_self: Option<moq_track_Engine>)
     ffi_free::free(handle);
 }
 
-pub unsafe fn moq_track_Engine_as_ref(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>) -> moq_track_Engine_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn moq_track_Engine_as_ref(c_self: Option<&moq_track_Engine>, c_out: Option<&mut Slot<moq_track_Engine_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole_value(&c_self.handle) {
-        Err(why) => { refused(c_status, why); return moq_track_Engine_ref { lent: Near::none() }; }
+        Err(why) => return call::code(why),
         Ok(it) => it,
     };
     moq_track_Engine_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_abort(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_abort(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -47,16 +52,18 @@ pub unsafe fn moq_track_Engine_abort(c_self: Option<&moq_track_Engine>, c_group:
     let given = moq_track::edge::Engine::abort(own.get_mut(), c_group);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_advance(c_self: Option<&moq_track_Engine>, c_now: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_advance(c_self: Option<&moq_track_Engine>, c_now: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -64,33 +71,39 @@ pub unsafe fn moq_track_Engine_advance(c_self: Option<&moq_track_Engine>, c_now:
     let given = moq_track::edge::Engine::advance(own.get_mut(), c_now);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_allocated(c_self: &mut moq_track_Engine_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_allocated(c_self: &mut moq_track_Engine_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::allocated(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_ask(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_range: moq_track_option_Range, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_ask(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_range: moq_track_option_Range) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -98,16 +111,19 @@ pub unsafe fn moq_track_Engine_ask(c_self: Option<&moq_track_Engine>, c_reader: 
     let given = moq_track::edge::Engine::ask(own.get_mut(), c_reader, lift_moq_track_option_Range(c_range));
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_begin(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_key: u64, c_status: Option<&mut i32>) -> moq_track_option_Group
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_begin(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_key: u64, c_out: Option<&mut Slot<moq_track_option_Group>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Group::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -115,12 +131,17 @@ pub unsafe fn moq_track_Engine_begin(c_self: Option<&moq_track_Engine>, c_track:
     let given = moq_track::edge::Engine::begin(own.get_mut(), c_track, c_key);
     call::put_back(own);
     lower_moq_track_option_Group(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_bytes(c_self: &mut moq_track_Engine_ref, c_reader: moq_track::edge::Reader, c_status: Option<&mut i32>) -> moq_track_Bytes_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_bytes(c_self: &mut moq_track_Engine_ref, c_reader: moq_track::edge::Reader, c_out: Option<&mut Slot<moq_track_Bytes_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let mut is_some = false;
     let some = &mut is_some;
@@ -132,40 +153,46 @@ pub unsafe fn moq_track_Engine_bytes(c_self: &mut moq_track_Engine_ref, c_reader
         }
     }) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_Bytes_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
-    if !is_some { return moq_track_Bytes_ref { lent: Borrow::none() }; }
+    if !is_some { c_out.put(moq_track_Bytes_ref { lent: Borrow::none() }); return 0; }
     moq_track_Bytes_ref { lent: lent }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_came(c_self: &mut moq_track_Engine_ref, c_group: moq_track::edge::Group, c_status: Option<&mut i32>) -> moq_track_option_Came
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_came(c_self: &mut moq_track_Engine_ref, c_group: moq_track::edge::Group, c_out: Option<&mut Slot<moq_track_option_Came>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Came::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::came(own.get(), c_group);
     own.end();
     lower_moq_track_option_Came(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_close_reader(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_close_reader(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -173,16 +200,18 @@ pub unsafe fn moq_track_Engine_close_reader(c_self: Option<&moq_track_Engine>, c
     let given = moq_track::edge::Engine::close_reader(own.get_mut(), c_reader);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_close_session(c_self: Option<&moq_track_Engine>, c_session: moq_track::edge::Session, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_close_session(c_self: Option<&moq_track_Engine>, c_session: moq_track::edge::Session) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -190,16 +219,18 @@ pub unsafe fn moq_track_Engine_close_session(c_self: Option<&moq_track_Engine>, 
     let given = moq_track::edge::Engine::close_session(own.get_mut(), c_session);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_close_track(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_close_track(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -207,16 +238,19 @@ pub unsafe fn moq_track_Engine_close_track(c_self: Option<&moq_track_Engine>, c_
     let given = moq_track::edge::Engine::close_track(own.get_mut(), c_track);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_cut(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_cut(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -224,16 +258,20 @@ pub unsafe fn moq_track_Engine_cut(c_self: Option<&moq_track_Engine>, c_group: m
     let given = moq_track::edge::Engine::cut(own.get_mut(), c_group);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_demand(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_status: Option<&mut i32>) -> Option<moq_track_Vec_Range>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_demand(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_out: Option<&mut Slot<Option<moq_track_Vec_Range>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -241,33 +279,40 @@ pub unsafe fn moq_track_Engine_demand(c_self: Option<&moq_track_Engine>, c_track
     let given = moq_track::edge::Engine::demand(own.get_mut(), c_track);
     call::put_back(own);
     match given { None => None, Some(it) => Some(moq_track_Vec_Range { handle: call::handle(it) }) }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_due(c_self: &mut moq_track_Engine_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_due(c_self: &mut moq_track_Engine_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::due(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_end(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_end(c_self: Option<&moq_track_Engine>) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -275,16 +320,18 @@ pub unsafe fn moq_track_Engine_end(c_self: Option<&moq_track_Engine>, c_status: 
     let given = moq_track::edge::Engine::end(own.get_mut());
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_expect(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_first: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_expect(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_first: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -292,16 +339,19 @@ pub unsafe fn moq_track_Engine_expect(c_self: Option<&moq_track_Engine>, c_track
     let given = moq_track::edge::Engine::expect(own.get_mut(), c_track, c_first);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_finish(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_finish(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -309,16 +359,20 @@ pub unsafe fn moq_track_Engine_finish(c_self: Option<&moq_track_Engine>, c_group
     let given = moq_track::edge::Engine::finish(own.get_mut(), c_group);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_finish_at(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_end: u64, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_finish_at(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_end: u64, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -326,16 +380,19 @@ pub unsafe fn moq_track_Engine_finish_at(c_self: Option<&moq_track_Engine>, c_gr
     let given = moq_track::edge::Engine::finish_at(own.get_mut(), c_group, c_end);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_finish_track(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_finish_track(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -343,33 +400,40 @@ pub unsafe fn moq_track_Engine_finish_track(c_self: Option<&moq_track_Engine>, c
     let given = moq_track::edge::Engine::finish_track(own.get_mut(), c_track);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_group_size(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_key: u64, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_group_size(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_key: u64, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::group_size(own.get(), c_track, c_key);
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_hold(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_partial: u64, c_window: u64, c_waker: u64, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_hold(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_partial: u64, c_window: u64, c_waker: u64, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -377,57 +441,70 @@ pub unsafe fn moq_track_Engine_hold(c_self: Option<&moq_track_Engine>, c_group: 
     let given = moq_track::edge::Engine::hold(own.get_mut(), c_group, c_partial, c_window, c_waker);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn moq_track_Engine_new(c_config: moq_track::config::Config) -> Option<moq_track_Engine>
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = moq_track::edge::Engine::new(c_config);
     Some(moq_track_Engine { handle: call::handle(given) })
 }
 
-pub unsafe fn moq_track_Engine_newest(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_at: u64, c_status: Option<&mut i32>) -> moq_track_option_Newest
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_newest(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_at: u64, c_out: Option<&mut Slot<moq_track_option_Newest>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Newest::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::newest(own.get(), c_track, c_at);
     own.end();
     lower_moq_track_option_Newest(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_next_key(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_status: Option<&mut i32>) -> moq_track_option_u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_next_key(c_self: &mut moq_track_Engine_ref, c_track: moq_track::edge::Track, c_out: Option<&mut Slot<moq_track_option_u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_u64::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::next_key(own.get(), c_track);
     own.end();
     lower_moq_track_option_u64(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_open_reader(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_start: moq_track_option_u64, c_end: u64, c_budget: u64, c_status: Option<&mut i32>) -> moq_track_option_Reader
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_open_reader(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_start: moq_track_option_u64, c_end: u64, c_budget: u64, c_out: Option<&mut Slot<moq_track_option_Reader>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Reader::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -435,16 +512,20 @@ pub unsafe fn moq_track_Engine_open_reader(c_self: Option<&moq_track_Engine>, c_
     let given = moq_track::edge::Engine::open_reader(own.get_mut(), c_track, lift_moq_track_option_u64(c_start), c_end, c_budget);
     call::put_back(own);
     lower_moq_track_option_Reader(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_open_session(c_self: Option<&moq_track_Engine>, c_limit: moq_track_option_u64, c_floors: bool, c_status: Option<&mut i32>) -> moq_track_option_Session
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_open_session(c_self: Option<&moq_track_Engine>, c_limit: moq_track_option_u64, c_floors: bool, c_out: Option<&mut Slot<moq_track_option_Session>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Session::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -452,16 +533,20 @@ pub unsafe fn moq_track_Engine_open_session(c_self: Option<&moq_track_Engine>, c
     let given = moq_track::edge::Engine::open_session(own.get_mut(), lift_moq_track_option_u64(c_limit), c_floors);
     call::put_back(own);
     lower_moq_track_option_Session(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_open_track(c_self: Option<&moq_track_Engine>, c_session: moq_track_option_Session, c_rank: u64, c_fills: bool, c_status: Option<&mut i32>) -> moq_track_option_Track
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_open_track(c_self: Option<&moq_track_Engine>, c_session: moq_track_option_Session, c_rank: u64, c_fills: bool, c_out: Option<&mut Slot<moq_track_option_Track>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Track::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -469,16 +554,20 @@ pub unsafe fn moq_track_Engine_open_track(c_self: Option<&moq_track_Engine>, c_s
     let given = moq_track::edge::Engine::open_track(own.get_mut(), lift_moq_track_option_Session(c_session), c_rank, c_fills);
     call::put_back(own);
     lower_moq_track_option_Track(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_park_encoder(c_self: Option<&moq_track_Engine>, c_bytes: u64, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_park_encoder(c_self: Option<&moq_track_Engine>, c_bytes: u64, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -486,16 +575,20 @@ pub unsafe fn moq_track_Engine_park_encoder(c_self: Option<&moq_track_Engine>, c
     let given = moq_track::edge::Engine::park_encoder(own.get_mut(), c_bytes);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_pin(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_first: u64, c_last: u64, c_status: Option<&mut i32>) -> moq_track_option_Pin
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_pin(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_first: u64, c_last: u64, c_out: Option<&mut Slot<moq_track_option_Pin>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Pin::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -503,33 +596,41 @@ pub unsafe fn moq_track_Engine_pin(c_self: Option<&moq_track_Engine>, c_track: m
     let given = moq_track::edge::Engine::pin(own.get_mut(), c_track, c_first, c_last);
     call::put_back(own);
     lower_moq_track_option_Pin(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_pinned(c_self: &mut moq_track_Engine_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_pinned(c_self: &mut moq_track_Engine_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::pinned(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_poll(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_waker: u64, c_status: Option<&mut i32>) -> moq_track_Step
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_poll(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_waker: u64, c_out: Option<&mut Slot<moq_track_Step>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_Step::Wait;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -537,16 +638,20 @@ pub unsafe fn moq_track_Engine_poll(c_self: Option<&moq_track_Engine>, c_reader:
     let given = moq_track::edge::Engine::poll(own.get_mut(), c_reader, c_waker);
     call::put_back(own);
     lower_moq_track_Step(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_pop_event(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>) -> moq_track_option_Event
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_pop_event(c_self: Option<&moq_track_Engine>, c_out: Option<&mut Slot<moq_track_option_Event>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Event::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -554,16 +659,20 @@ pub unsafe fn moq_track_Engine_pop_event(c_self: Option<&moq_track_Engine>, c_st
     let given = moq_track::edge::Engine::pop_event(own.get_mut());
     call::put_back(own);
     lower_moq_track_option_Event(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_pop_woken(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>) -> moq_track_option_u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_pop_woken(c_self: Option<&moq_track_Engine>, c_out: Option<&mut Slot<moq_track_option_u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_u64::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -571,16 +680,20 @@ pub unsafe fn moq_track_Engine_pop_woken(c_self: Option<&moq_track_Engine>, c_st
     let given = moq_track::edge::Engine::pop_woken(own.get_mut());
     call::put_back(own);
     lower_moq_track_option_u64(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_record(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_bytes: u64, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_record(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_bytes: u64, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -588,16 +701,19 @@ pub unsafe fn moq_track_Engine_record(c_self: Option<&moq_track_Engine>, c_reade
     let given = moq_track::edge::Engine::record(own.get_mut(), c_reader, c_bytes);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_refuse(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_key: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_refuse(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_key: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -605,16 +721,18 @@ pub unsafe fn moq_track_Engine_refuse(c_self: Option<&moq_track_Engine>, c_track
     let given = moq_track::edge::Engine::refuse(own.get_mut(), c_track, c_key);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_reroute(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_reroute(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -622,16 +740,18 @@ pub unsafe fn moq_track_Engine_reroute(c_self: Option<&moq_track_Engine>, c_trac
     let given = moq_track::edge::Engine::reroute(own.get_mut(), c_track);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_resize(c_self: Option<&moq_track_Engine>, c_capacity: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_resize(c_self: Option<&moq_track_Engine>, c_capacity: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -639,16 +759,19 @@ pub unsafe fn moq_track_Engine_resize(c_self: Option<&moq_track_Engine>, c_capac
     let given = moq_track::edge::Engine::resize(own.get_mut(), c_capacity);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_retry(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_retry(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -656,16 +779,20 @@ pub unsafe fn moq_track_Engine_retry(c_self: Option<&moq_track_Engine>, c_group:
     let given = moq_track::edge::Engine::retry(own.get_mut(), c_group);
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_room(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_partial: u64, c_window: u64, c_status: Option<&mut i32>) -> moq_track_option_u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_room(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_partial: u64, c_window: u64, c_out: Option<&mut Slot<moq_track_option_u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_u64::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -673,16 +800,19 @@ pub unsafe fn moq_track_Engine_room(c_self: Option<&moq_track_Engine>, c_group: 
     let given = moq_track::edge::Engine::room(own.get_mut(), c_group, c_partial, c_window);
     call::put_back(own);
     lower_moq_track_option_u64(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_set_age(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_age: moq_track_Moment, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_set_age(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_age: moq_track_Moment) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -690,16 +820,18 @@ pub unsafe fn moq_track_Engine_set_age(c_self: Option<&moq_track_Engine>, c_trac
     let given = moq_track::edge::Engine::set_age(own.get_mut(), c_track, lift_moq_track_Moment(c_age));
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_set_budget(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_budget: moq_track_Moment, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_set_budget(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_budget: moq_track_Moment) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -707,16 +839,18 @@ pub unsafe fn moq_track_Engine_set_budget(c_self: Option<&moq_track_Engine>, c_r
     let given = moq_track::edge::Engine::set_budget(own.get_mut(), c_reader, lift_moq_track_Moment(c_budget));
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_set_end(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_end: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_set_end(c_self: Option<&moq_track_Engine>, c_reader: moq_track::edge::Reader, c_end: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -724,16 +858,18 @@ pub unsafe fn moq_track_Engine_set_end(c_self: Option<&moq_track_Engine>, c_read
     let given = moq_track::edge::Engine::set_end(own.get_mut(), c_reader, c_end);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_set_rank(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_rank: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_set_rank(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_rank: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -741,16 +877,18 @@ pub unsafe fn moq_track_Engine_set_rank(c_self: Option<&moq_track_Engine>, c_tra
     let given = moq_track::edge::Engine::set_rank(own.get_mut(), c_track, c_rank);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_skip(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_from: u64, c_end: u64, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_skip(c_self: Option<&moq_track_Engine>, c_track: moq_track::edge::Track, c_from: u64, c_end: u64) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -758,16 +896,18 @@ pub unsafe fn moq_track_Engine_skip(c_self: Option<&moq_track_Engine>, c_track: 
     let given = moq_track::edge::Engine::skip(own.get_mut(), c_track, c_from, c_end);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_sweep(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_sweep(c_self: Option<&moq_track_Engine>) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -775,33 +915,40 @@ pub unsafe fn moq_track_Engine_sweep(c_self: Option<&moq_track_Engine>, c_status
     let given = moq_track::edge::Engine::sweep(own.get_mut());
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_tab(c_self: &mut moq_track_Engine_ref, c_session: moq_track::edge::Session, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_tab(c_self: &mut moq_track_Engine_ref, c_session: moq_track::edge::Session, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::tab(own.get(), c_session);
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_take_encoder(c_self: Option<&moq_track_Engine>, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_track_Engine_take_encoder(c_self: Option<&moq_track_Engine>, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -809,33 +956,40 @@ pub unsafe fn moq_track_Engine_take_encoder(c_self: Option<&moq_track_Engine>, c
     let given = moq_track::edge::Engine::take_encoder(own.get_mut());
     call::put_back(own);
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_time(c_self: &mut moq_track_Engine_ref, c_reader: moq_track::edge::Reader, c_status: Option<&mut i32>) -> moq_track_option_u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_time(c_self: &mut moq_track_Engine_ref, c_reader: moq_track::edge::Reader, c_out: Option<&mut Slot<moq_track_option_u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_u64::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::time(own.get(), c_reader);
     own.end();
     lower_moq_track_option_u64(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_unpin(c_self: Option<&moq_track_Engine>, c_pin: moq_track::edge::Pin, c_status: Option<&mut i32>)
+pub unsafe fn moq_track_Engine_unpin(c_self: Option<&moq_track_Engine>, c_pin: moq_track::edge::Pin) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+    panics_only_if { (c_self ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -843,33 +997,40 @@ pub unsafe fn moq_track_Engine_unpin(c_self: Option<&moq_track_Engine>, c_pin: m
     let given = moq_track::edge::Engine::unpin(own.get_mut(), c_pin);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_track_Engine_used(c_self: &mut moq_track_Engine_ref, c_status: Option<&mut i32>) -> u64
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+pub unsafe fn moq_track_Engine_used(c_self: &mut moq_track_Engine_ref, c_out: Option<&mut Slot<u64>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsThere c_self.old.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.pass() {
         Err(why) => {
-            refused(c_status, why);
-            return 0;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = moq_track::edge::Engine::used(own.get());
     own.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_write(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_bytes: moq_track_Bytes_ref, c_left: u64, c_status: Option<&mut i32>) -> moq_track_option_Taken
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_Engine_write(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_bytes: moq_track_Bytes_ref, c_left: u64, c_out: Option<&mut Slot<moq_track_option_Taken>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Taken::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -877,8 +1038,7 @@ pub unsafe fn moq_track_Engine_write(c_self: Option<&moq_track_Engine>, c_group:
     let a1 = match c_bytes.lent.begin() {
         Err(why) => {
             own.undo();
-            refused(c_status, why);
-            return moq_track_option_Taken::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -887,16 +1047,20 @@ pub unsafe fn moq_track_Engine_write(c_self: Option<&moq_track_Engine>, c_group:
     call::put_back(own);
     a1.end();
     lower_moq_track_option_Taken(given)
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_track_Engine_write_timed(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_time: u64, c_bytes: moq_track_Bytes_ref, c_left: u64, c_status: Option<&mut i32>) -> moq_track_option_Taken
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+pub unsafe fn moq_track_Engine_write_timed(c_self: Option<&moq_track_Engine>, c_group: moq_track::edge::Group, c_time: u64, c_bytes: moq_track_Bytes_ref, c_left: u64, c_out: Option<&mut Slot<moq_track_option_Taken>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_track_option_Taken::None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -904,8 +1068,7 @@ pub unsafe fn moq_track_Engine_write_timed(c_self: Option<&moq_track_Engine>, c_
     let a2 = match c_bytes.lent.begin() {
         Err(why) => {
             own.undo();
-            refused(c_status, why);
-            return moq_track_option_Taken::None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -914,5 +1077,8 @@ pub unsafe fn moq_track_Engine_write_timed(c_self: Option<&moq_track_Engine>, c_
     call::put_back(own);
     a2.end();
     lower_moq_track_option_Taken(given)
+    };
+    c_out.put(result);
+    0
 }
 

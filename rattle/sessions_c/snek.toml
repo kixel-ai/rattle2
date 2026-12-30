@@ -27,11 +27,11 @@ borrows = [
 "session_edge::Stream" = "[u64; 2]"
 
 [c.exports]
+"sessions_c::library::sessions_abi_fc208115bf8f00ee" = "sessions_abi_fc208115bf8f00ee"
 "sessions_c::library::sessions_contract" = "sessions_contract"
 "sessions_c::library::sessions_hold_len" = "sessions_hold_len"
 "sessions_c::library::sessions_hold_ptr" = "sessions_hold_ptr"
 "sessions_c::library::sessions_hold_release" = "sessions_hold_release"
-"sessions_c::library::sessions_status_holder" = "sessions_status_holder"
 "sessions_c::library::sessions_status_message" = "sessions_status_message"
 "sessions_c::of_bytes::sessions_Bytes_as_mut" = "sessions_Bytes_as_mut"
 "sessions_c::of_bytes::sessions_Bytes_as_ref" = "sessions_Bytes_as_ref"

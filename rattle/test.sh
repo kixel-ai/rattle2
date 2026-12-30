@@ -25,13 +25,20 @@ fail() {
 	exit 1
 }
 
-# Rattle's own cache stays the same, and `snek` gets a new one.
+# A copy of the standard library in this folder, as nothing takes one through a link.
+library() {
+	cp -a --reflink=auto "$STDLIB" "$1/"
+	chmod -R u+w "$1/${STDLIB##*/}"
+}
+
+# Rattle's own cache stays the same, and `snek` gets a new one, with the pinned library and no other that this host has.
 mkdir -p "$work/cache/snek" "$work/one/rattle/corpus"
-ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
-# Elsewhere the Rust decides, and the toolchain has no runner.
-if [ "$(uname -m)" != x86_64 ]; then export SNEK_RUNNER="${SNEK_RUNNER:-rust}"; fi
-# Keep the toolchain's runner but none of the receipts of other runs.
-if [ -z "${SNEK_RUNNER:-}" ]; then
+eval "$("$snek" pins)"
+mkdir -p "$work/cache/snek/rattle/$RATTLE_COMMIT"
+for shared in roots "$RATTLE_COMMIT/src"; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
+library "$work/cache/snek/rattle/$RATTLE_COMMIT"
+# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
+if [ "$(uname -m)" = x86_64 ]; then
 	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 fi
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
@@ -157,8 +164,8 @@ ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/snek/rattle/roots/rattle
 sandboxes "whose root is gone" 2
 
 # Only the scripts build the loader cache. A concurrent status never needs it.
-if [ -z "${SNEK_RUNNER:-}" ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
-ln -s "$STDLIB" "$new/"
+if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
+library "$new"
 roots=$work/new/snek/rattle/roots
 cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
 cold "$snek" status || fail "a status with a new cache"
@@ -183,6 +190,9 @@ cp "$mir" "$work/mir"
 
 # `--write` plans the real print and interpreter steps. Their helper binaries are inputs to the
 # sandbox, not public proof exports, so recover the freshly recorded object by its output path.
+# The print step runs the program, which has to end well.
+cp "$program" "$work/main.rt"
+sed -i 's/result ≡ 6/result ≡ 0/; s/double(3) as u8/(double(3) - 6) as u8/' "$program"
 prove --write || fail "write answers"
 says 'rattle/test_program: proven'
 helper() {
@@ -246,6 +256,7 @@ done
 # The fixture manifest above only exists to make Snek build its real interpreter helper. Return to
 # the ordinary proof-only fixture before the rest of this script exercises release and fetch flows.
 echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
+cp "$work/main.rt" "$program"
 
 # The write-only pass intentionally removes executable exports. Restore this output before the
 # cache-hit check below, so that the check compares two identical executable plans.
@@ -322,7 +333,7 @@ grep -q '^fn test_shipped::main() -> u8 {$' "$work/program.mir" || fail "it is n
 # A host that only fetched it has the same bytes, and nothing proven.
 elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
 mkdir -p "$work/elsewhere/snek"
-if [ -z "${SNEK_RUNNER:-}" ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
+if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
 ln -s "$work/cache/snek/rattle" "$work/elsewhere/snek/rattle"
 elsewhere fetch || fail "a fetch"
 says 'fetched the MIR of shipped, which proves nothing here'
@@ -437,20 +448,16 @@ again
 says "$checked"
 says 'rattle/test_shipped: proven'
 # Even a pass has to check the compiler from its first block to its last. Keep the real toolchain read-only.
-if [ -z "${SNEK_RUNNER:-}" ]; then
+if [ "$(uname -m)" = x86_64 ]; then
 	changed=$work/changed/snek/rattle/$RATTLE_COMMIT
 	private_lib=$changed/${STDLIB##*/}
-	mkdir -p "$private_lib"
+	mkdir -p "$changed"
 	for entry in "$XDG_CACHE_HOME/snek"/*; do
 		name=${entry##*/}
 		if [ "$name" != rattle ]; then ln -s "$entry" "$work/changed/snek/$name"; fi
 	done
 	ln -s "$RATTLE_CACHE/src" "$changed/src"
-	for file in "$STDLIB"/*; do
-		if [ "${file##*/}" != rattle ]; then ln -s "$file" "$private_lib/"; fi
-	done
-	cp "$STDLIB/rattle" "$private_lib/rattle"
-	chmod u+w "$private_lib/rattle"
+	library "$changed"
 	XDG_CACHE_HOME=$work/changed again
 	says "$checked"
 	size=$(stat -c %s "$private_lib/rattle")
@@ -465,9 +472,23 @@ with open(sys.argv[1], "r+b") as f:
     f.write(bytes([byte ^ 1]))' "$private_lib/rattle" "$at"
 		if XDG_CACHE_HOME=$work/changed "$snek" prove --check >"$work/log" 2>&1; then fail "a pass with a changed compiler"; fi
 		silent "$checked"
-		says "the compiler isn't the pinned one"
+		says 'differs from the pinned library'
 	done
-	chmod u+w "$private_lib"
+	cp "$STDLIB/rattle" "$private_lib/rattle"
+	XDG_CACHE_HOME=$work/changed again
+	# So is any other file of it, for a look, for a run and for a check of the whole cache.
+	theorem=$(basename "$(find "$private_lib/crates" -name '*.theorem' | sort | head -n 1)")
+	for file in "crates/$theorem" "$(cd "$private_lib" && find checked_logic -type f | sort | head -n 1)"; do
+		echo >>"$private_lib/$file"
+		for command in 'prove --check' 'prove test_double' status; do
+			# shellcheck disable=SC2086 # Each is a few words.
+			if XDG_CACHE_HOME=$work/changed "$snek" $command >"$work/log" 2>&1; then fail "$command with a changed $file"; fi
+			says 'differs from the pinned library'
+		done
+		if XDG_CACHE_HOME=$work/changed "$snek" cache verify >"$work/log" 2>&1; then fail "a changed $file was verified"; fi
+		says 'differs from the pinned library'
+		cp "$STDLIB/$file" "$private_lib/$file"
+	done
 fi
 again --recheck
 silent "$checked"

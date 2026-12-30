@@ -4,7 +4,7 @@ ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 
 use crate::types::*;
-use ffi_runtime::call::{self, Hold, Text, missing, refused};
+use ffi_runtime::call::{self, Hold, Text, missing};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::{Status, unseen};
@@ -20,44 +20,48 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_free(c_self: Option<moq_auth_Vec_
     ffi_free::free(handle);
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_as_ref(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_status: Option<&mut i32>) -> moq_auth_Vec_Tuple_String_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+pub unsafe fn moq_auth_Vec_Tuple_String_String_as_ref(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_out: Option<&mut Slot<moq_auth_Vec_Tuple_String_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { c_self ≡ None }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let Some(c_self) = c_self else { missing() };
     let lent = match call::lend_whole(&c_self.handle, |it| it.as_slice()) {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_Vec_Tuple_String_String_ref { lent: Borrow::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
     moq_auth_Vec_Tuple_String_String_ref { lent }
+    };
+    c_out.put(result);
+    0
 }
 
 pub unsafe fn moq_auth_Vec_Tuple_String_String_new(c_room: usize) -> Option<moq_auth_Vec_Tuple_String_String>
     requires { ⊤ }
+    panics_only_if { ⊥ }
 {
     let given = std::vec::Vec::with_capacity(c_room);
     Some(moq_auth_Vec_Tuple_String_String { handle: call::handle(given) })
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_push(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_item: Option<&moq_auth_Tuple_String_String>, c_status: Option<&mut i32>)
+pub unsafe fn moq_auth_Vec_Tuple_String_String_push(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_item: Option<&moq_auth_Tuple_String_String>) -> i32
     requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_item ≡ None) }
+    panics_only_if { (c_self ≡ None) ⊎ (c_item ≡ None) }
 {
+    let () = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
     let a0 = match c_item { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
             own.undo();
-            refused(c_status, why);
-            return;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -66,16 +70,19 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_push(c_self: Option<&moq_auth_Vec
     let given = own.get_mut().push(a0);
     call::put_back(own);
     given
+    };
+    0
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_pop(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_status: Option<&mut i32>) -> Option<moq_auth_Tuple_String_String>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+pub unsafe fn moq_auth_Vec_Tuple_String_String_pop(c_self: Option<&moq_auth_Vec_Tuple_String_String>, c_out: Option<&mut Slot<Option<moq_auth_Tuple_String_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (c_self ≡ None) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     } };
@@ -83,18 +90,22 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_pop(c_self: Option<&moq_auth_Vec_
     let given = own.get_mut().pop();
     call::put_back(own);
     match given { None => None, Some(it) => Some(moq_auth_Tuple_String_String { handle: call::handle(it) }) }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_get(c_self: moq_auth_Vec_Tuple_String_String_ref, c_index: usize, c_status: Option<&mut i32>) -> moq_auth_Tuple_String_String_ref
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ ⊤ ⊎ (¬ (IsSome c_self.lent)) }
+pub unsafe fn moq_auth_Vec_Tuple_String_String_get(c_self: moq_auth_Vec_Tuple_String_String_ref, c_index: usize, c_out: Option<&mut Slot<moq_auth_Tuple_String_String_ref>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { ⊤ ⊎ (¬ (IsSome c_self.lent)) }
 {
-    if c_self.lent.view_range().is_some() { refused(c_status, Status::Outlived); return moq_auth_Tuple_String_String_ref { lent: Near::none() }; }
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
+    if c_self.lent.view_range().is_some() { return call::code(Status::Outlived); }
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return moq_auth_Tuple_String_String_ref { lent: Near::none() };
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -110,34 +121,42 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_get(c_self: moq_auth_Vec_Tuple_St
     own.end();
     if !is_some { missing(); }
     moq_auth_Tuple_String_String_ref { lent: lent.near() }
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_clone(c_self: moq_auth_Vec_Tuple_String_String_ref, c_status: Option<&mut i32>) -> Option<moq_auth_Vec_Tuple_String_String>
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+pub unsafe fn moq_auth_Vec_Tuple_String_String_clone(c_self: moq_auth_Vec_Tuple_String_String_ref, c_out: Option<&mut Slot<Option<moq_auth_Vec_Tuple_String_String>>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return None;
+            return call::code(why);
         }
         Ok(it) => it,
     };
     let given = own.get().to_vec();
     own.end();
     Some(moq_auth_Vec_Tuple_String_String { handle: call::handle(given) })
+    };
+    c_out.put(result);
+    0
 }
 
-pub unsafe fn moq_auth_Vec_Tuple_String_String_eq(c_self: moq_auth_Vec_Tuple_String_String_ref, c_other: moq_auth_Vec_Tuple_String_String_ref, c_status: Option<&mut i32>) -> bool
-    requires { ⊤ }
-    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
+pub unsafe fn moq_auth_Vec_Tuple_String_String_eq(c_self: moq_auth_Vec_Tuple_String_String_ref, c_other: moq_auth_Vec_Tuple_String_String_ref, c_out: Option<&mut Slot<bool>>) -> i32
+    requires { (it : _) → c_out ≡ Some it → it.old ≡ None }
+    panics_only_if { (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
 {
+    let Some(c_out) = c_out else { return call::NULL_OUT };
+    let result = {
     if c_self.lent.is_none() { missing() }
     let own = match c_self.lent.begin() {
         Err(why) => {
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -145,8 +164,7 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_eq(c_self: moq_auth_Vec_Tuple_Str
     let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
-            refused(c_status, why);
-            return false;
+            return call::code(why);
         }
         Ok(it) => it,
     };
@@ -154,5 +172,8 @@ pub unsafe fn moq_auth_Vec_Tuple_String_String_eq(c_self: moq_auth_Vec_Tuple_Str
     own.end();
     a0.end();
     given
+    };
+    c_out.put(result);
+    0
 }
 

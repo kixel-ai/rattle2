@@ -286,18 +286,19 @@ run status doubled --target mir
 says 'rattle/doubled mir: proven'
 # Every step runs in it, so none is proven any more.
 planted "$work/step" 'SNEK_SANDBOX_DIGEST='
-if [ -z "${SNEK_RUNNER:-}" ] && [ "$(uname -m)" = x86_64 ]; then
+if [ "$(uname -m)" = x86_64 ]; then
 	if "$work/step" status doubled --target mir >"$work/log" 2>&1; then fail "a runner for another sandbox"; fi
 	says 'snek toolchain'
 fi
-# Check the stale proof without building and caching a runner for a one-off sandbox.
-SNEK_RUNNER=${SNEK_RUNNER:-rust} "$work/step" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another sandbox"
+# That needs no runner of its own, which would be proven again for each new sandbox.
+"$work/step" status --unsafe-rust-runner doubled --target mir >"$work/log" 2>&1 || fail "a status with another sandbox"
 says 'rattle/doubled mir: stale'
 # Only worker steps use this executable. Direct proofs retain their keys.
 planted "$work/print" 'SNEK_PRINT_DIGEST='
-SNEK_RUNNER=${SNEK_RUNNER:-rust} "$work/print" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another printer"
+"$work/print" toolchain >"$work/log" 2>&1 || fail "setup with another printer"
+"$work/print" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another printer"
 says 'rattle/doubled mir: proven'
-SNEK_RUNNER=${SNEK_RUNNER:-rust} "$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another printer"
+"$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another printer"
 jq -e --argjson steps "$steps" '
 	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build"]
 	and (.ran | length) >= 5
@@ -308,13 +309,14 @@ jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir
 # The sources have the interpreter's too, as it gives `calls.txt`. Without that, it runs nothing, and an edit of it stales nothing.
 planted "$work/interpret" 'SNEK_INTERPRET_DIGEST='
 grep -q '  SNEK_INTERPRET_DIGEST$' rattle/doubled/mir/sources.sha256 || fail "the sources lack the interpreter that ran"
-SNEK_RUNNER=${SNEK_RUNNER:-rust} "$work/interpret" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another interpreter"
+"$work/interpret" toolchain >"$work/log" 2>&1 || fail "setup with another interpreter"
+"$work/interpret" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another interpreter"
 jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another interpreter"
 sed -i.old '/^calls = /d' rattle/doubled/snek.toml
 rm rattle/doubled/snek.toml.old
 run prove --write doubled
 if grep -q 'SNEK_INTERPRET_DIGEST\|  rattle/interpret/' rattle/doubled/mir/sources.sha256; then fail "the sources have an interpreter that runs nothing"; fi
-SNEK_RUNNER=${SNEK_RUNNER:-rust} "$work/interpret" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof without the interpreter"
+"$work/interpret" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof without the interpreter"
 jq -e '.wrote == []' "$work/log" >/dev/null || fail "another interpreter changed a crate that it never runs"
 
 echo "snek proves a crate in another repository, and what is bundled in it is in the keys"

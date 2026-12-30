@@ -15,9 +15,18 @@ sealed interface Outcome<out T, out E> {
 // The library that a JAR has for this system, which only loads from a file, or else that of java.library.path or an APK.
 private fun loadNative(name: String) {
     val system = System.getProperty("os.name").lowercase().let {
-        if (it.startsWith("mac")) "mac" else if (it.startsWith("windows")) "windows" else "linux"
+        when {
+            it.startsWith("mac") -> "mac"
+            it.startsWith("windows") -> "windows"
+            it.startsWith("linux") -> "linux"
+            else -> error("unsupported operating system: $it")
+        }
     }
-    val processor = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x64"
+    val processor = when (System.getProperty("os.arch").lowercase()) {
+        "aarch64", "arm64" -> "arm64"
+        "x86_64", "amd64" -> "x64"
+        else -> error("unsupported or 32-bit architecture: ${System.getProperty("os.arch")}")
+    }
     val file = System.mapLibraryName(name)
     val packed = Lifetime::class.java.getResourceAsStream("/lib/$system-$processor/$file")
     if (packed == null) return System.loadLibrary(name)

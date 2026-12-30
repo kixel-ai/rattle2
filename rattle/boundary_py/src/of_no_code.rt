@@ -17,9 +17,11 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f59_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f59_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised>
+    panics_only_if { ⊤ }
+{
     let own = take_NoCode(python, this, "NoCode.__repr__() argument 'self'")?;
-    let given = cpython::detached(python, move || {
+    let given = cpython::detached(python, move || panics_only_if { ⊤ } {
         let given = call::debug(&own);
         given
     });

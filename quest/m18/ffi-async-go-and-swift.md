@@ -27,8 +27,6 @@ Decided 2026-12-28 (maintainer, `/quest-plan`): ✅ split Go + Swift async bindi
 ## Related
 
 - [Direct mir2llvm FFI trampoline spike](/docs/direct-mir2llvm-ffi-spike.md) - settled as no-go for a cutover, so bindings stay on generated `.rt` glue
-- [Async Python asyncio bindings and post-fork safety in snek ffi](/quest/m18/ffi-async-python-and-fork.md) - parallel sibling `m18` async quest
-- [Async Kotlin coroutines and Node Promise bindings in snek ffi](/quest/m18/ffi-async-kotlin-and-node.md) - parallel sibling `m18` async quest
 - [Replace 0.23 rust2-wasm and rust2-ffi plans with rattle2](https://github.com/moq-dev/moq/issues/13782) - downstream `moq-ffi` cutover
 
 ## Hosts

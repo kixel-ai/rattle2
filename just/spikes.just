@@ -24,6 +24,11 @@ packages folder=".tmp/packages": toolchain
 stdlib-arm64 folder=".tmp/packages": toolchain
     if [ "$(uname -s)" = Darwin ]; then nix develop .#llvm --command quest gate --timeout 2h bash -euc 'rattle/bootstrap-arm64.sh "$1" .tmp/rattle-arm64; sum=$(sha256sum <.tmp/rattle-arm64); SNEK_BOOTSTRAP=$1 rattle/stdlib.sh .tmp/stdlib.tar.zst .tmp/rattle-arm64 "${sum%% *}"' - {{ folder }}; else nix develop .#bootstrap --command quest gate --timeout 2h bash -euc 'rattle/bootstrap-arm64.sh "$1" .tmp/rattle-arm64; sum=$(sha256sum <.tmp/rattle-arm64); SNEK_BOOTSTRAP=$1 rattle/stdlib.sh .tmp/stdlib.tar.zst .tmp/rattle-arm64 "${sum%% *}"' - {{ folder }}; fi
 
+# On ARM64 Linux or ARM64 macOS, test that the compiler can be built again byte for byte. `reference` is the `packages.sha256` that this wrote on the other host. Takes about 15 minutes.
+[group('spikes')]
+self-host reference="": toolchain
+    nix develop .#{{ if os() == "macos" { "llvm" } else { "bootstrap" } }} --command quest gate --timeout 2h rattle/self_host.sh .tmp/self-host {{ reference }}
+
 # Prove rattle/wait with the pinned Rattle, and run its tests and its two-thread program.
 [group('spikes')]
 wait: toolchain

@@ -13,7 +13,13 @@ const TRANSLATOR_CRATES: [&str; 5] = [
     "mir2rs-rt",
 ];
 #[allow(dead_code)]
-const HOSTED_CRATES: [&str; 4] = ["mir2llvm", "rattle-ir", "rattle-lower", "snek-manifest"];
+const HOSTED_CRATES: [&str; 5] = [
+    "mir2llvm",
+    "mir2llvm-ir",
+    "rattle-ir",
+    "rattle-lower",
+    "snek-manifest",
+];
 
 /// The hash of the manifest and the sources of each, and every file and folder that this read.
 pub fn digest(root: &Path) -> io::Result<(String, Vec<PathBuf>)> {

@@ -1,7 +1,7 @@
 //! What each crate of the workspace, and its tests, are made of.
 
 use super::Error;
-use crate::manifest::Manifest;
+use crate::manifest::{Manifest, Targets};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -41,10 +41,16 @@ struct PackageMetadata {
     snek: SnekMetadata,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    Tool,
+}
+
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SnekMetadata {
-    #[serde(default)]
-    role: Option<String>,
+    role: Option<Role>,
     #[serde(default)]
     targets: Vec<String>,
     #[serde(default)]
@@ -93,6 +99,8 @@ pub struct Workspace {
     programs: BTreeMap<String, String>,
     /// The recorded answers of each of those, and of the libraries that it has the Rust of.
     answers: BTreeMap<String, BTreeSet<String>>,
+    /// Why the Rust of a member can't be tested, though a `snek.toml` is beside its `Cargo.toml`.
+    unsupported: BTreeMap<String, String>,
 }
 
 /// A crate with all below it.
@@ -115,6 +123,7 @@ impl Workspace {
         let (mut names, mut members) = (BTreeMap::new(), BTreeMap::new());
         let (mut specs, mut folders, mut package_metadata) =
             (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let targets = super::targets::names();
         for it in metadata.packages {
             if member_ids.contains(&it.id) {
                 let folder = it
@@ -130,7 +139,16 @@ impl Workspace {
                 folders.insert(it.name.clone(), folder.to_owned());
                 specs.insert(it.name.clone(), format!("{}@{}", it.name, it.version));
                 members.insert(it.name.clone(), it.id.clone());
-                package_metadata.insert(it.name.clone(), it.metadata.unwrap_or_default().snek);
+                let snek = it.metadata.unwrap_or_default().snek;
+                for target in &snek.targets {
+                    if !targets.contains(target.as_str()) {
+                        return Err(Error(format!(
+                            "{}: unknown [package.metadata.snek] target `{target}`; name individual targets such as debug and release",
+                            it.manifest_path
+                        )));
+                    }
+                }
+                package_metadata.insert(it.name.clone(), snek);
             }
             names.insert(it.id, it.name);
         }
@@ -139,6 +157,14 @@ impl Workspace {
         let (mut programs, mut answers) = (BTreeMap::new(), BTreeMap::new());
         for (name, folder) in manifest.programs() {
             if members.contains_key(name) {
+                if matches!(
+                    manifest.rs(folder).and_then(|it| it.targets.as_ref()),
+                    Some(Targets::External)
+                ) {
+                    return Err(Error(format!(
+                        "{name} is a workspace member, so its [rs] targets cannot be external"
+                    )));
+                }
                 let recorded = manifest.answers(folder);
                 answers.insert(
                     name.to_owned(),
@@ -147,6 +173,11 @@ impl Workspace {
                 programs.insert(name.to_owned(), manifest.path(folder));
             }
         }
+        let unsupported = folders
+            .iter()
+            .filter(|(_, folder)| files.contains(&format!("{folder}/snek.toml")))
+            .filter_map(|(name, folder)| Some((name.clone(), misplaced(manifest, name, folder)?)))
+            .collect();
         Ok(Workspace {
             names,
             nodes: nodes.map(|it| (it.id.clone(), it)).collect(),
@@ -157,6 +188,7 @@ impl Workspace {
             files,
             programs,
             answers,
+            unsupported,
         })
     }
 
@@ -205,9 +237,35 @@ impl Workspace {
         self.programs.contains_key(name)
     }
 
+    /// Whether this is the repository of `mir2rs`, whose own files and checks no other has.
+    pub fn has_translator(&self) -> bool {
+        self.members.contains_key(TRANSLATOR)
+    }
+
+    /// Fails if one of these crates, or one of ours below it, has a `snek.toml` whose program no key would have.
+    pub fn check_layout<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> Result<(), Error> {
+        let mut found = BTreeSet::new();
+        for name in names {
+            for it in self.closure(name)?.own {
+                found.extend(self.unsupported.get(&it).map(String::as_str));
+            }
+        }
+        if found.is_empty() {
+            return Ok(());
+        }
+        let found: Vec<_> = found.into_iter().collect();
+        Err(Error(found.join("\n")))
+    }
+
     /// Whether a package is a tool that has its own checks instead of crate tests.
     pub fn is_tool(&self, name: &str) -> bool {
-        self.metadata.get(name).and_then(|it| it.role.as_deref()) == Some("tool")
+        matches!(
+            self.metadata.get(name).and_then(|it| it.role.as_ref()),
+            Some(Role::Tool)
+        )
     }
 
     /// Whether a package has opted into a target by name.
@@ -295,7 +353,8 @@ impl Workspace {
                 found.extend(self.recorded(program));
                 let answers = self.answers.get(&it).into_iter().flatten();
                 found.extend(answers.filter(|it| self.files.contains(*it)).cloned());
-                // These are between what `mir2rs` writes and what a build has.
+                // These are between what `mir2rs` writes and what a build has. In another repository that is the crate's own
+                // build script, and `mir2rs` is a dependency whose ID is in the key.
                 let between = [
                     "generated/build.rs",
                     "generated/lib.rs",
@@ -305,7 +364,9 @@ impl Workspace {
                     "rattle-lower/src/library.rs",
                     "snek-manifest/src/lib.rs",
                 ];
-                found.extend(between.map(ToOwned::to_owned));
+                if self.has_translator() {
+                    found.extend(between.map(ToOwned::to_owned));
+                }
             }
         }
         Ok(found)
@@ -342,4 +403,24 @@ impl Workspace {
 /// The path of this file inside of a folder.
 fn below<'a>(file: &'a str, folder: &str) -> Option<&'a str> {
     file.strip_prefix(folder)?.strip_prefix('/')
+}
+
+/// Why `snek test` can't test this member, whose folder has a `snek.toml`, if it can't.
+fn misplaced(manifest: &Manifest, name: &str, folder: &str) -> Option<String> {
+    let Some((inside, _)) = manifest
+        .entries()
+        .find(|(inside, _)| manifest.path(inside) == folder)
+    else {
+        return Some(format!(
+            "`snek test` can't test `{name}`: {folder}/snek.toml is outside of the root's `crates-dir`, where no key would have \
+             its MIR; move that crate there"
+        ));
+    };
+    match manifest.program_in(inside)? {
+        package if package == name => None,
+        package => Some(format!(
+            "`snek test` can't test `{name}`: the `[rs]` of {folder}/snek.toml is for the package `{package}`; call the package \
+             that, or name it by `package` in that `[rs]`, where a name has no `-`"
+        )),
+    }
 }

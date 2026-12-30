@@ -15,6 +15,8 @@ const TYPES: &[(&str, &str)] = &[
     ("Mark", "copy"),
     ("Id", "copy eq"),
     ("Own", "copy eq unhashed"),
+    // A translation can write a `Hash` for it, but its crate has none that glue could call.
+    ("Even", "copy eq unwritten"),
 ];
 
 fn interface(types: &[(&str, &str)]) -> Interface {
@@ -26,6 +28,9 @@ fn interface(types: &[(&str, &str)]) -> Interface {
             if !marks.contains("unsync") {
                 text += "sync\n";
             }
+        }
+        if marks.contains("eq") && !marks.contains("unhashed") && !marks.contains("unwritten") {
+            text += "implements \"Hash\"\n";
         }
         if marks.contains("borrows") {
             text += "lifetime \"'a\"\n";
@@ -58,6 +63,7 @@ fn fixture<'a>(
             is_eq: marks.contains("eq"),
             is_hash: marks.contains("eq") && !marks.contains("unhashed"),
             is_zeroed: false,
+            is_ref_unwind_safe: marks.contains("copy"),
             compared: Vec::new(),
         });
     }
@@ -123,7 +129,7 @@ fn a_struct_without_fields() {
     let mut unit = fixture(&program, &interface, &types);
     unit.exports.named[0].kind = Rc::new(Kind::Value(Value {
         variants: vec![(String::new(), Shape::Unit, Vec::new())],
-        order: None,
+        memory: None,
         traits: ValueTraits::ALL,
     }));
     let refused = convert("c", &unit, crate::Caller::C, std::iter::empty()).err();
@@ -374,7 +380,12 @@ fn what_is_compared() {
     assert!(has("Vec<Id>", "Vec_Id") && !has("Vec<Mark>", "Vec_Mark"));
     assert!(has("Vec<u8>", "Bytes") && has("String", "String"));
     assert!(!has("Vec<f32>", "Vec_f32"));
-    for (param, name) in [("Own", "Own"), ("Vec<Own>", "Vec_Own")] {
+    for (param, name) in [
+        ("Own", "Own"),
+        ("Vec<Own>", "Vec_Own"),
+        ("Even", "Even"),
+        ("Vec<Even>", "Vec_Even"),
+    ] {
         let all = added(param, name);
         assert!(all.contains(&"eq".into()) && !all.contains(&"hash".into()));
     }

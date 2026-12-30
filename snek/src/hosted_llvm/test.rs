@@ -8,8 +8,10 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
         let [joined, verdict] = [joined, verdict].map(|it| it.map(str::as_bytes));
         check_proven("a::main", joined, verdict, is_proven).map_err(|it| it.to_string())
     };
-    check(Some("same"), Some("same"), true).unwrap();
-    check(None, None, false).unwrap();
+    assert!(check(Some("same"), Some("same"), true).unwrap().is_some());
+    // A proof that nobody asked for gives LLVM no facts.
+    assert!(check(Some("same"), Some("same"), false).unwrap().is_none());
+    assert!(check(None, None, false).unwrap().is_none());
     for is_proven in [true, false] {
         let error = check(Some("other"), Some("same"), is_proven).unwrap_err();
         assert!(error.contains("isn't the one that was proven"), "{error}");
@@ -31,7 +33,7 @@ fn hosted_selection_keeps_x86_native_default() {
 #[test]
 fn an_empty_path_names_each_missing_tool() {
     let path = tempfile::tempdir().unwrap();
-    let error = check_tools(Target::LinuxArm64, Lto::None, Some(path.path()))
+    let error = check_tools(NativeTarget::LinuxArm64, Lto::None, Some(path.path()))
         .unwrap_err()
         .to_string();
     assert!(error.contains("clang"), "{error}");
@@ -46,23 +48,18 @@ fn an_empty_path_names_each_missing_tool() {
 #[cfg(unix)]
 #[test]
 fn only_thinlto_needs_the_targets_linker() {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = tempfile::tempdir().unwrap();
     let install = |name: &str, args: &str| {
         let tool = path.path().join(name);
-        let script = format!(
-            "#!/bin/sh\n[ \"$*\" = '{args}' ] || exit 1\necho LLVM version {LLVM_MAJOR}.0\n"
-        );
-        fs::write(&tool, script).unwrap();
-        fs::set_permissions(tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = format!("[ \"$*\" = '{args}' ] || exit 1\necho LLVM version {LLVM_MAJOR}.0\n");
+        crate::stub::install(&tool, &script).unwrap();
     };
     for name in ["clang", "opt", "llvm-link", "llc"] {
         install(name, "--version");
     }
     for (target, linker, args) in [
-        (Target::LinuxArm64, "ld.lld", "--version"),
-        (Target::MacArm64, "llvm-lto2", "run --version"),
+        (NativeTarget::LinuxArm64, "ld.lld", "--version"),
+        (NativeTarget::MacArm64, "llvm-lto2", "run --version"),
     ] {
         let check = |lto| check_tools(target, lto, Some(path.path()));
         check(Lto::None).unwrap();
@@ -77,7 +74,7 @@ fn only_thinlto_needs_the_targets_linker() {
 #[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64"))]
 #[test]
 fn builder_compiles_and_runs_a_hosted_fixture() {
-    if let Err(error) = check_tools(Target::host().unwrap(), Lto::None, None) {
+    if let Err(error) = check_tools(NativeTarget::host().unwrap(), Lto::None, None) {
         eprintln!("skipping hosted compilation fixture without LLVM: {error}");
         return;
     }
@@ -89,7 +86,7 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
             "fixture::main",
             2,
             true,
-            false,
+            None,
             Lto::None,
             Allocator::System,
             NonZeroUsize::MIN,
@@ -109,7 +106,7 @@ fn builder_matches_the_hosted_reference_fixture() {
         return;
     };
     let expected = env::var_os("SNEK_HOSTED_EXPECTED").expect("hosted fixture expected path");
-    check_tools(Target::host().unwrap(), Lto::None, None)
+    check_tools(NativeTarget::host().unwrap(), Lto::None, None)
         .expect("the hosted fixture test requires LLVM 23");
     let cache = tempfile::tempdir().unwrap();
     let builder = Builder::new(cache.path().to_owned()).unwrap();
@@ -119,7 +116,7 @@ fn builder_matches_the_hosted_reference_fixture() {
             "hosted::main",
             2,
             true,
-            false,
+            None,
             Lto::None,
             Allocator::System,
             NonZeroUsize::MIN,
@@ -232,10 +229,7 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
         binding: Some(&binding),
         ..mir2llvm::Request::default()
     };
-    let options = Options {
-        target: Target::LinuxArm64,
-        ..Options::default()
-    };
+    let options = NativeOptions::new(NativeTarget::LinuxArm64);
     hosted::translate_units_with_request(
         &program,
         "snek_runner::main",

@@ -10,15 +10,20 @@ import sys
 import tempfile
 from pathlib import Path
 
-OURS = Path(os.environ.get("RATTLE_OURS", "/ours"))
-sys.path.insert(0, str(OURS))
+CHECKOUT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(CHECKOUT))
 import steps
 from hosted import make as hosted
 from lines import make as lines
 
+# Panic messages have the names that sources were compiled by. So every host names them alike: relative to a folder that
+# `main` makes, where `ours` leads to this checkout's `rattle/` and `tmp` has what we generate.
+OURS = Path("ours")
+TMP = Path("tmp")
+
 
 def hosted_sources():
-    source = Path(os.environ.get("RATTLE_TMP", "/tmp")) / "hosted/src"
+    source = TMP / "hosted/src"
     source.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(OURS / "hosted/src", source)
     for name in hosted.SHARED:
@@ -44,24 +49,18 @@ steps.RATTLE = steps.STDLIB / "rattle"
 LIBRARY = ",".join(steps.standard_library(Path("library")))
 
 
-def temp_path(name):
-    path = Path(os.environ.get("RATTLE_TMP", "/tmp")) / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def compile_mir(name, root, dependencies, export):
     """Reuse exactly the interfaces that compiled the other crates."""
     words = ["--crate-name", name, "--library-crates", LIBRARY]
     for dep in dependencies:
         words.extend(["--interface", export / f"{dep}.interface", "--codegen-interface", export / f"{dep}.codegen-interface"])
-    path = temp_path(f"{name}.mir")
+    path = TMP / f"{name}.mir"
     steps.rattle("mir", path, *words, root)
     return path
 
 
 def package(name, files, join, hosted_mir, out):
-    whole = temp_path("whole")
+    whole = TMP / "whole"
     subprocess.run([join, whole, name, *files], check=True)
     with (out / f"{name}.hosted.json").open("wb") as file:
         subprocess.run([hosted_mir, whole, f"{name}::main", "os::thread_local::destroy_all"], stdout=file, check=True)
@@ -128,6 +127,9 @@ def main(export=None, out=None, join=None, hosted_mir=None):
     out = out or Path(os.environ.get("RATTLE_OUT", "/out"))
     join = join or tools / "join"
     hosted_mir = hosted_mir or tools / "hosted_mir"
+    os.chdir(tempfile.mkdtemp(prefix="packages-"))
+    OURS.symlink_to(CHECKOUT)
+    TMP.mkdir()
     if not (export / "SHA256SUMS").is_file():
         export_compiler(export)
     subprocess.run(["sha256sum", "--check", "--quiet", "SHA256SUMS"], cwd=export, check=True)
@@ -156,7 +158,7 @@ def main(export=None, out=None, join=None, hosted_mir=None):
                 needed.update(crates[crate])
         inputs = {it: files[it] for it in crates if it in needed}
         if name == "lines":
-            inputs["lower"] = compile_mir("lower", marked_source(temp_path("lower")), crates["lower"], export)
+            inputs["lower"] = compile_mir("lower", marked_source(TMP / "lower"), crates["lower"], export)
         package(name, [*inputs.values(), compile_mir(name, root, deps, export)], join, hosted_mir, out)
 
 

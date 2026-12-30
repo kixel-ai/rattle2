@@ -9,25 +9,15 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use rattle_ir::stdlib::LIBRARY;
 pub use snek_manifest::{
     Avx2, Bench, Binaries, C, Entry, External, Ffi, Foreign, Generated, Glue, Host, Js, Oracle,
-    Rattle, Rs, Runner, Upstream, crates_dir,
+    Rattle, Rs, Runner, Targets, Upstream, crates_dir,
 };
 pub type Root = snek_manifest::Root<Rattle>;
 
 #[cfg(test)]
 mod test;
-
-/// The crates of the standard library, each with those that it uses.
-pub const LIBRARY: [(&str, &[&str]); 7] = [
-    ("core", &[]),
-    ("os", &["core"]),
-    ("access", &["core", "os"]),
-    ("heap", &["core", "access", "os"]),
-    ("global", &["core"]),
-    ("alloc", &["core", "global"]),
-    ("std", &["core", "access", "alloc", "global", "heap", "os"]),
-];
 
 pub trait CheckExternal {
     fn check(&self, name: &str) -> Result<(), Error>;
@@ -142,6 +132,8 @@ pub enum Error {
     Cycle(Vec<String>),
     /// This crate has a stand-in for one that it doesn't use.
     NoStandIn(String, String),
+    /// The `aliases` of this crate say this, which makes no sense.
+    BadAliases(String, String),
     /// This crate is `model-only`, and something is made of its MIR.
     TranslatedModel(String),
     /// This crate names a file or folder that could be anywhere.
@@ -153,6 +145,10 @@ pub enum Error {
     BadFfi(String, String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
+    /// A driver must name its imports and a facade needs drivers.
+    BadDriver(String),
+    /// A translation has no exports, targets or explanation for missing coverage.
+    Coverage(String, &'static str),
     /// A web test crate needs exports of its own and no other target.
     BadJs(String),
     /// The root's `[external]` has a crate of this name, about which it says this.
@@ -201,6 +197,10 @@ impl fmt::Display for Error {
                     "`{it}` has a stand-in for `{name}`, which it doesn't use"
                 )
             }
+            Error::BadDriver(it) => write!(
+                f,
+                "`{it}` needs [c] drivers and imports for [ffi] exports, or [c] exports for generated glue"
+            ),
             Error::BadPath(it, path) => {
                 write!(
                     f,
@@ -222,6 +222,7 @@ impl fmt::Display for Error {
                     "{a} and {b} are both `{name}`, and Rattle tells crates apart only by name"
                 )
             }
+            Error::BadAliases(it, why) => write!(f, "the aliases of `{it}`: {why}"),
             Error::BadFfi(it, why) => write!(f, "the [ffi] of `{it}`: {why}"),
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
             Error::ForeignRs(it) => {
@@ -236,6 +237,7 @@ impl fmt::Display for Error {
                     "`{it}` has both [c] and [{other}], and a program is for only one of them"
                 )
             }
+            Error::Coverage(it, why) => write!(f, "`{it}` {why}"),
             Error::BadJs(it) => write!(
                 f,
                 "`{it}` needs exports in [js] and no [rs], [c] or [foreign]"
@@ -324,6 +326,18 @@ fn check_commit(commit: &str) -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::BadCommit(commit.to_owned()))
+    }
+}
+
+/// Checks that this can be the `repository` of a root: an owner and a name, as GitHub has them.
+pub fn check_repository(repository: &str) -> Result<(), Error> {
+    check_word(repository)?;
+    let parts: Vec<_> = repository.split('/').collect();
+    let is_plain = |it: &&str| !it.is_empty() && *it != "." && *it != "..";
+    if parts.len() == 2 && parts.iter().all(is_plain) {
+        Ok(())
+    } else {
+        Err(Error::BadWord(repository.to_owned()))
     }
 }
 
@@ -505,8 +519,16 @@ impl Manifest {
                         return Err(Error::OtherThanC(folder.clone(), other));
                     }
                 }
-                let mut sources = c.sources.iter();
+                let mut sources = c.sources.iter().chain(&c.drivers);
                 sources.try_for_each(|it| check_path(folder, it))?;
+            }
+            let facade = entry.ffi.as_ref().is_some_and(|it| !it.exports.is_empty());
+            let drivers = entry.c.as_ref().filter(|it| !it.drivers.is_empty());
+            if (facade && drivers.is_none())
+                || drivers
+                    .is_some_and(|it| it.imports.is_empty() || facade != it.exports.is_empty())
+            {
+                return Err(Error::BadDriver(folder.clone()));
             }
             if let Some(js) = &entry.js
                 && (js.exports.is_empty()
@@ -523,6 +545,47 @@ impl Manifest {
                     || entry.ffi.is_some())
             {
                 return Err(Error::TranslatedModel(folder.clone()));
+            }
+            if !entry.aliases.is_empty() && entry.rs.is_none() && entry.js.is_none() {
+                let why = "it has no [rs] or [js], so no binding is made of it";
+                return Err(Error::BadAliases(folder.clone(), why.into()));
+            }
+            if let Some(rs) = &entry.rs {
+                if rs.exports.is_empty() {
+                    return Err(Error::Coverage(
+                        folder.clone(),
+                        "needs nonempty [rs] exports",
+                    ));
+                }
+                if matches!(&rs.targets, Some(Targets::External))
+                    && (rs.test_32bit || !rs.wrappers.is_empty())
+                {
+                    return Err(Error::Coverage(
+                        folder.clone(),
+                        "has external targets with test-32bit or wrappers",
+                    ));
+                }
+                if matches!(&rs.targets, Some(Targets::Workspace(it)) if it.is_empty()) {
+                    return Err(Error::Coverage(
+                        folder.clone(),
+                        "needs nonempty [rs] targets",
+                    ));
+                }
+            }
+            if !facade && entry.c.as_ref().is_some_and(|c| c.exports.is_empty()) {
+                return Err(Error::Coverage(
+                    folder.clone(),
+                    "needs nonempty [c] exports",
+                ));
+            }
+            if manifest
+                .no_interp_reason(folder)
+                .is_some_and(|why| why.trim().is_empty())
+            {
+                return Err(Error::Coverage(
+                    folder.clone(),
+                    "has a blank no-interp-reason",
+                ));
             }
             if let Some(it) = &entry.generated {
                 check_path(folder, &it.from)?;
@@ -553,6 +616,13 @@ impl Manifest {
             for name in entry.rs.iter().flat_map(|it| it.stand_ins.keys()) {
                 if !chain.iter().any(|it| it != folder && name_of(it) == name) {
                     return Err(Error::NoStandIn(folder.clone(), name.clone()));
+                }
+            }
+            for path in entry.aliases.sources() {
+                let name = path.split("::").next().unwrap_or(path);
+                if !chain.iter().any(|it| name_of(it) == name) {
+                    let why = format!("`{path}` is of a crate that it doesn't use");
+                    return Err(Error::BadAliases(folder.clone(), why));
                 }
             }
         }
@@ -771,12 +841,22 @@ impl Manifest {
         used.unwrap_or(before)
     }
 
+    /// Why the remaining exports have no direct interpreter calls.
+    pub fn no_interp_reason(&self, folder: &str) -> Option<&str> {
+        self.rs(folder)
+            .and_then(|it| it.no_interp_reason.as_deref())
+            .or_else(|| self.c(folder)?.no_interp_reason.as_deref())
+    }
+
     /// What is printed of this folder's program, and run in the interpreter, if we keep any of it.
     pub fn wanted(&self, folder: &str) -> Option<Wanted> {
         if let Some(it) = self.c(folder) {
             return Some(Wanted {
                 shown: it.shown.clone(),
-                exports: it.exports.keys().cloned().collect(),
+                exports: match self.facade(folder) {
+                    Some(exports) => exports.to_vec(),
+                    None => it.exports.keys().cloned().collect(),
+                },
                 interpreted: it.interpreted.clone(),
                 calls: it.calls.clone(),
             });
@@ -828,6 +908,12 @@ impl Manifest {
     /// The library that C calls of this folder's crate, if there is one.
     pub fn c(&self, folder: &str) -> Option<&C> {
         self.crates.get(folder)?.c.as_ref()
+    }
+
+    /// What a driver facade exports to its generated glue, if this folder's crate is one.
+    pub fn facade(&self, folder: &str) -> Option<&[String]> {
+        let ffi = self.crates.get(folder)?.ffi.as_ref()?;
+        (!ffi.exports.is_empty()).then_some(&ffi.exports)
     }
 
     /// The exports of a program kept only for web tests.
@@ -946,13 +1032,14 @@ impl Manifest {
         let mut found = Vec::new();
         for (package, folder) in self.programs() {
             let Some(rs) = self.rs(folder) else { continue };
+            let targets = match &rs.targets {
+                Some(Targets::External) => continue,
+                Some(Targets::Workspace(it)) => it,
+                None => &self.root.targets,
+            };
             let is_tested = match runner {
                 Runner::Avx2 => rs.avx2 != Avx2::Off,
-                _ => rs
-                    .targets
-                    .as_ref()
-                    .unwrap_or(&self.root.targets)
-                    .contains(&runner),
+                _ => targets.contains(&runner),
             };
             found.extend(is_tested.then_some(package));
             let wrappers = rs.wrappers.iter();

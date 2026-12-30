@@ -33,20 +33,61 @@ export function check(t, value) {
 	throw new TypeError("invalid scalar");
 }
 
+export const isFloat = (t) => t === "single" || t === "double" || t === "maybe_single" || t === "maybe_double";
+
+// The typed array whose elements are of this type, if there is one. A word has none, which only its binding can tell from 64 bits.
+export function arrayOf(t) {
+	if (isFloat(t)) return t.endsWith("single") ? Float32Array : Float64Array;
+	const [bits, isSigned] = t.integer ?? [];
+	switch (bits) {
+		case 8: return isSigned ? Int8Array : Uint8Array;
+		case 16: return isSigned ? Int16Array : Uint16Array;
+		case 32: return isSigned ? Int32Array : Uint32Array;
+		case 64: return isSigned ? BigInt64Array : BigUint64Array;
+		default: return undefined;
+	}
+}
+
+// What a typed array is, which neither a subclass, a prototype nor a property of its own can change. The kind is `undefined` for others.
+const [kindOf, bufferOf, offsetOf, lengthOf] = [Symbol.toStringTag, "buffer", "byteOffset", "length"].map((name) => {
+	const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), name);
+	return (it) => get.call(it);
+});
+
+export const isKind = (Kind, it) => kindOf(it) === Kind.name;
+
+// Numbers of this type as the typed array for it, from one of that kind or from whatever has or gives them, each of which is checked.
+// It has the caller's own memory only if no other thread changes that and it isn't `memory`, whose growth would detach it.
+export function numbersOf(t, source, memory) {
+	const Kind = arrayOf(t);
+	if (!isKind(Kind, source)) {
+		if (source?.length > 0x7fff_ffff) throw new RangeError("array too long");
+		return Kind.from(source, (it) => check(t, it) && it);
+	}
+	let own = new Kind(bufferOf(source), offsetOf(source), lengthOf(source));
+	if (!(own.buffer instanceof ArrayBuffer) || own.buffer === memory) own = own.slice();
+	// Any bits are a number of the other types.
+	if (t === "single" || t === "double") for (let i = 0; i < own.length; i++) if (Number.isNaN(own[i])) check(t, own[i]);
+	return own;
+}
+
 export function decode(bytes) {
 	return utf8.decode(bytes);
 }
 
 // Byte ranges of a memory with `base` bytes that are not the host's, a `buffer`, and `grow(bytes)` for at least that many more.
-// Offsets are relative to the base. Reacquire .bytes after growing the memory, including after a bulk byte conversion.
 export function regions(memory, base = 0) {
 	const ranges = new WeakMap();
 	const temporary = new Set();
 	let reserved = base;
 	let scratch = base;
 	let explicitEnd = base;
+	// Growing or reusing the memory during `fill` would lose what its callback writes.
+	let filling = false;
+	const idle = () => { if (filling) throw new TypeError("re-entrant call during a region fill"); };
 
 	function region(offset, length, isTemporary = false) {
+		idle();
 		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
 			throw new RangeError("invalid byte range");
 		const at = base + offset;
@@ -55,21 +96,40 @@ export function regions(memory, base = 0) {
 		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
 		const more = end - memory.buffer.byteLength;
 		if (more > 0) memory.grow(more);
-		const token = Object.freeze({
+		const token = {
 			at,
 			length,
-			get bytes() {
+			write(source, offset = 0) {
+				idle();
 				const range = ranges.get(token);
 				if (!range) throw new TypeError("expired region");
-				// The caller can shadow .buffer on the view. Keep the identity private.
-				const buffer = memory.buffer;
-				if (range.buffer !== buffer) {
-					range.view = new Uint8Array(buffer, at, length);
-					range.buffer = buffer;
-				}
-				return range.view;
+				if (!Number.isSafeInteger(offset) || offset < 0 || offset > length) throw new RangeError("invalid byte offset");
+				if (!(source instanceof Uint8Array)) source = Uint8Array.from(source, (it) => check({ integer: [8, false] }, it) && it);
+				if (ranges.get(token) !== range) throw new TypeError("expired region");
+				if (source.byteLength > length - offset) throw new RangeError("too many bytes");
+				new Uint8Array(memory.buffer, at + offset, source.byteLength).set(source);
 			},
-		});
+			readBytes() {
+				const range = ranges.get(token);
+				if (!range) throw new TypeError("expired region");
+				return new Uint8Array(memory.buffer, at, length).slice();
+			},
+			fill(run) {
+				idle();
+				const range = ranges.get(token);
+				if (!range) throw new TypeError("expired region");
+				if (typeof run !== "function") throw new TypeError("expected fill callback");
+				filling = true;
+				try {
+					const result = run(new Uint8Array(memory.buffer, at, length));
+					if (typeof result?.then === "function") throw new TypeError("a region fill can't wait");
+					return result;
+				} finally {
+					filling = false;
+				}
+			},
+		};
+		Object.freeze(token);
 		ranges.set(token, { at, end, length });
 		if (isTemporary) temporary.add(token);
 		else explicitEnd = Math.max(explicitEnd, end);
@@ -77,6 +137,7 @@ export function regions(memory, base = 0) {
 	}
 
 	function reserve(length) {
+		idle();
 		if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("invalid reserved length");
 		if (temporary.size) throw new TypeError("cannot reserve while a temporary copy is live");
 		const at = Math.max(reserved, scratch, Math.ceil(explicitEnd / 16) * 16);
@@ -88,6 +149,7 @@ export function regions(memory, base = 0) {
 	}
 
 	function copy(bytes) {
+		idle();
 		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
 		// Growing the memory may detach what the bytes are of.
 		const source = bytes.slice();
@@ -96,11 +158,12 @@ export function regions(memory, base = 0) {
 		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
 		const target = region(at - base, source.byteLength, true);
 		scratch = Math.ceil(end / 16) * 16;
-		target.bytes.set(source);
+		target.write(source);
 		return target;
 	}
 
 	function end() {
+		idle();
 		for (const token of temporary) ranges.delete(token);
 		temporary.clear();
 		scratch = reserved;
@@ -108,6 +171,7 @@ export function regions(memory, base = 0) {
 
 	return {
 		range(token) {
+			idle();
 			const range = ranges.get(token);
 			if (!range) throw new TypeError("expected a region from this instance");
 			return range;

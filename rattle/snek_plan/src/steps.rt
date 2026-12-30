@@ -4,7 +4,7 @@ use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_o
 use crate::draft::{Draft, joined};
 use snek_ledger::command::{
     AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
-    AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_O3, AN_OUTPUT, AN_SPEC, AN_TESTS, AN_THREADS,
+    AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_NOTES, AN_NO_FALLBACK, AN_O3, AN_OUTPUT, AN_SPEC, AN_TESTS, AN_THREADS,
     AN_UNTRACKED, AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
 };
 use snek_ledger::ledger::Source;
@@ -29,8 +29,9 @@ pub enum Making {
     Mir,
     /// An executable.
     Executable,
-    /// One that runs as fast as it can.
-    Fast,
+    /// One that runs as fast as it can. Rattle may also say what it didn't optimize, or refuse where it would make slower code
+    /// instead. Neither has it take more as proven.
+    Fast { notes: bool, no_fallback: bool },
 }
 
 pub const IN_PROOFS: [u8; 7] = *b"proofs/";
@@ -410,9 +411,15 @@ pub fn verdict(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize)
     match making {
         Making::Mir => draft.say(&AN_MIR),
         Making::Executable => {}
-        Making::Fast => {
+        Making::Fast { notes, no_fallback } => {
             draft.say(&AN_O3);
             draft.say(&AN_WHOLE_PROGRAM);
+            if notes {
+                draft.say(&AN_NOTES);
+            }
+            if no_fallback {
+                draft.say(&AN_NO_FALLBACK);
+            }
         }
     }
     links(&mut draft, it, made, own);

@@ -1,6 +1,7 @@
 deps = []
 
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as exercise for interpreter replay."
 targets = ["host", "asan", "wasm32", "armv7"]
 exports = [
   "mir2rs_portability::replace",

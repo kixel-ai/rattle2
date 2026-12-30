@@ -28,6 +28,7 @@ use crate::ask::{Action, Ask, Disk, ask, is_open, is_script_of, read_foreign, re
 use crate::disk::Place;
 use crate::drive::{Event, Extra, Run, listen};
 use crate::job::Shared;
+use crate::library::Library;
 use crate::seal::{Host, Sealed};
 use crate::wire::{Reader, Writer, receive};
 use snek_key::request::Digest;
@@ -64,12 +65,18 @@ fn settle() -> Result<bool, String> {
     let mut first = receive(&mut io::stdin())?;
     let host = Host::read(&mut first)?;
     let compiler = format!("{}/rattle", host.stdlib);
-    let only_look = first.flag()?;
+    let (only_look, is_whole_first) = match first.byte()? {
+        0 => (false, true),
+        1 => (true, false),
+        2 => (false, false),
+        it => return Err(format!("{it} is no way to check the library")),
+    };
     let hints = first.list(|it| it.digest())?;
     let compiler = if only_look { None } else { Some(thread::spawn(move || compiler::hash(compiler, hints))) };
-    // As for the compiler, a look takes the word of `snek`, which has the stamp of each file.
-    if !only_look {
-        library::verify(&host.stdlib, host.manifest)?;
+    // Until a step may leave something for a proof, this takes the word of `snek`, which has the stamp of each file.
+    let mut library = Library::new(&host.stdlib, host.manifest);
+    if is_whole_first {
+        library.confirm()?;
     }
     let sealed = Sealed::new(&host)?;
     let logic = disk::logic(&host.stdlib)?;
@@ -94,6 +101,9 @@ fn settle() -> Result<bool, String> {
         2 => Policy::OnlyLook,
         it => return Err(format!("{it} is no policy")),
     };
+    if matches!(policy, Policy::Afresh) {
+        library.confirm()?;
+    }
     // A status runs nothing, whatever the plan says.
     let policy = if action == Action::Status { Policy::OnlyLook } else { policy };
     let expected = from.digest()?;
@@ -144,7 +154,7 @@ fn settle() -> Result<bool, String> {
     let mut compiler = Compiler { expected, hash: compiler };
     let mut damage = Vec::new();
     damage.resize_with(called.len(), || None);
-    drive::run(&mut schedule, &run, &mut compiler, &sender, &events, &mut damage)?;
+    drive::run(&mut schedule, &run, &mut compiler, &mut library, &sender, &events, &mut damage)?;
     compiler.confirm()?;
 
     let standings = settle_all(action, &schedule, &disk, &asks, &foreign)?;

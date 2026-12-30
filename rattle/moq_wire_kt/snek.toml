@@ -13,6 +13,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
   "moq_wire_kt::types::moq_wire_Announce",

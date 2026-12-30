@@ -1,11 +1,11 @@
-//! moq-auth's scripts on `snek_moq::auth`.
+//! moq-auth's scripts on the generated `moq_auth` crate.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 use std::time::Duration;
 
+use moq_auth::{self as auth, Closed, Due, Fields, Lease, Link, Reason};
 use serde_json::{Value, json};
-use snek_moq::auth::{self, Closed, Due, Fields, Lease, Link, Reason};
 
 use super::calls::{Given, call, give, int, maybe, result, variant};
 

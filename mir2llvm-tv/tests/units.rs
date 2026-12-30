@@ -1,5 +1,5 @@
 //! Validate real split output and corrupt one unit at a time.
-use mir2llvm::{Facts, Options, Request};
+use mir2llvm::{Facts, NativeOptions, NativeTarget, Request, UnprovedProgram};
 use mir2llvm_tv::{
     llvm, subject,
     verdict::{Kind, settle},
@@ -10,14 +10,14 @@ fn units(mir: &str, exports: &[&str]) -> Vec<String> {
     let program = parse(mir).unwrap();
     let exports: Vec<_> = exports.iter().map(|s| s.to_string()).collect();
     let modules = mir2llvm::translate_units(
-        &program,
+        UnprovedProgram::new(&program).assume_proven_for_testing(),
         &Request {
             exports: &exports,
             ..Request::default()
         },
-        &Options {
+        &NativeOptions {
             facts: Facts::ALL,
-            ..Options::default()
+            ..NativeOptions::new(NativeTarget::LinuxX64)
         },
         4.try_into().unwrap(),
     )
@@ -81,6 +81,27 @@ fn functions_tables_and_statics_have_one_home_and_identical_copies() {
         table,
         &table.replace("i64 ", "i32 "),
         "copy of table.",
+    );
+    // Without the program's own names, another program in the same image could have the same ones.
+    rejects(
+        &texts,
+        "define internal fastcc i32 @p",
+        "define internal fastcc i32 @q",
+        "isn't in the program's namespace",
+    );
+    let other: Vec<_> = texts
+        .iter()
+        .enumerate()
+        .map(|(at, it)| match at {
+            1 => it.replace("@p", "@p0"),
+            _ => it.clone(),
+        })
+        .collect();
+    assert_ne!(other, texts);
+    let error = llvm::parse_units(&other).expect_err("a unit of another program");
+    assert!(
+        error.contains("isn't in the program's namespace"),
+        "{error}"
     );
     let copy = texts
         .iter()

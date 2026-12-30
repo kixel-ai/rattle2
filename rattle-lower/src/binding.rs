@@ -69,6 +69,21 @@ impl std::ops::Deref for CheckedBinding {
     }
 }
 
+impl CheckedBinding {
+    /// Both in one library. Each was checked against its own crate, so only what they share is left.
+    pub(crate) fn join(mut self, more: Self) -> Result<Self> {
+        let more = more.binding;
+        for (path, symbol) in more.imports {
+            if self.imports.values().any(|it| *it == symbol) || self.imports.contains_key(&path) {
+                return Err(format!("two drivers for {path} or {symbol}"));
+            }
+            self.binding.imports.insert(path, symbol);
+        }
+        self.binding.opaque.extend(more.opaque);
+        Ok(self)
+    }
+}
+
 /// In the place of a name: the function that an import's first argument leads to, as C passes a callback. Its type is on the list of
 /// what only C knows.
 pub const CALLED: &str = "*";
@@ -117,6 +132,17 @@ pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> 
 }
 
 impl Binding {
+    /// Every declaration of a driver facade must be audited, even if the same edit
+    /// removed both the import mapping and its entry in imports.axioms.
+    pub fn check_facade(&self, interface: &Interface) -> Result<()> {
+        for path in interface.imports.keys() {
+            if !self.imports.contains_key(path) {
+                return Err(format!("{path} is missing from [c.imports] and {AXIOMS}"));
+            }
+        }
+        Ok(())
+    }
+
     /// Validate every invariant needed by a backend and seal this binding.
     pub fn verify(
         self,

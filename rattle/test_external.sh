@@ -47,6 +47,7 @@ commit() {
 pin() { printf '[external.%s]\ngit = "https://example.com/%s"\nrev = "%s"\npath = "rattle/%s"\n' "$1" "$2" "$3" "$1"; }
 
 git init -q "$work/base" && git init -q "$work/codecs" && git init -q "$work/ours"
+printf 'rattle/** -text\n' >"$work/ours/.gitattributes"
 crate "$work/base/rattle/test_low" '' lib.rt <<'RATTLE'
 #[total]
 pub fn low(x: u32) -> u64
@@ -89,7 +90,8 @@ use() { { cat "$work/root.toml" && pin test_double codecs "$1"; } >snek.toml; }
 use "$good"
 crate rattle/test_shipped 'deps = ["test_double"]
 [rs]
-exports = ["test_shipped::six"]' main.rt <<'RATTLE'
+exports = ["test_shipped::six"]
+no-interp-reason = "This checks where crates come from."' main.rt <<'RATTLE'
 use test_double::double;
 
 pub fn six() -> u64

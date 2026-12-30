@@ -1,6 +1,9 @@
 deps = ["kuic_varint", "rangemap"]
 program-deps = ["record"]
 
+# Public package paths for items imported from the foundation crate.
+aliases = { "kuic_varint::coding" = "kuic_base::coding", "kuic_varint::varint" = "kuic_base::varint" }
+
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 test-32bit = true

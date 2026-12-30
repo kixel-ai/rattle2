@@ -258,6 +258,70 @@ fn a_script_that_nobody_asked_for_is_refused() {
     assert!(done.is_err());
 }
 
+/// The runner checks the library and the compiler for the step that it asks about, so no answer may start another one.
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn files_that_nobody_asked_for_start_no_step() {
+    let world = World::new(TWO);
+    let (plan, asks) = world.plan(&world.crates(1), &PROVE);
+    let toolchain = &world.host.toolchain;
+    let session = Session::new(&plan, toolchain.clone(), Policy::Afresh, 1);
+    let folders = BTreeMap::new();
+    let runner = Runner {
+        program: world.host.runner.as_ref().expect(NEEDS),
+        action: Action::Prove,
+        crates: world.host.crates(),
+        store: &world.host.store,
+        sandbox: &world.host.sandbox,
+        folders: &folders,
+    };
+    let request = runner.request(&session, toolchain, &asks).expect("a plan");
+    let mut child = runner.program.take().expect("the runner");
+    let to = Mutex::new(child.child.stdin.take().expect("stdin"));
+    let mut from = child.child.stdout.take().expect("stdout");
+    send(&to, &request).expect("a request");
+    let mut other = None;
+    while let Ok((tag, mut it)) = receive(&mut from) {
+        match tag {
+            LOOK => {
+                let mut out = Message::tagged(LOOK);
+                out.number(it.number().expect("a step"));
+                out.flag(false);
+                out.text("");
+                send(&to, &out).expect("an answer");
+            }
+            WANT => {
+                let asked = it.number().expect("a step");
+                assert!(other.is_none(), "the budget is for one step");
+                // One that reads just files, so that nothing else keeps it from starting.
+                let ready = |step: &Step| {
+                    let mut inputs = step.inputs.values();
+                    inputs.all(|it| matches!(it, snek::plan::From::File(_)))
+                };
+                let at = plan.steps().enumerate();
+                let mut ready = at.filter(|(at, it)| *at != asked && ready(it.1));
+                let (at, (_, step)) = ready.next().expect("another step");
+                for it in step.inputs.values() {
+                    if let snek::plan::From::File(it) = it {
+                        world.host.store.file(*it).expect("a file");
+                    }
+                }
+                other = Some(at);
+                let mut out = Message::tagged(WANT);
+                out.number(at);
+                out.text("");
+                out.text("");
+                send(&to, &out).expect("an answer");
+            }
+            MADE | ENDED => panic!("it ran step {other:?}, which it never asked about"),
+            _ => {}
+        }
+    }
+    assert!(other.is_some(), "it asked for no step");
+    assert!(!child.child.wait().expect("its end").success());
+    child.group.reaped();
+}
+
 #[test]
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_trial_is_no_proof() {
@@ -319,7 +383,7 @@ fn what_ran_has_to_come_from_a_verdict() {
             interpreted: Vec::new(),
             calls: None,
         },
-        cases: BTreeMap::new(),
+        cases: Some(BTreeMap::new()),
     };
     let (mut plan, mut asks) = (Plan::new(), Asks::default());
     let (logic, tools) = (&world.host.logic, &world.host.tools);

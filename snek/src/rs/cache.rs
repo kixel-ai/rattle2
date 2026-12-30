@@ -42,13 +42,17 @@ impl Cache {
     pub fn get(&self, key: Digest) -> Option<Files> {
         let folder = self.root.join(key.to_string());
         let sums = fs::read_to_string(folder.join(SUMS)).ok()?;
+        let (seal, body) = sums.split_once("  __sums__\n")?;
+        if Digest::of(body.as_bytes()).to_string() != seal {
+            return None;
+        }
         let read = |line: &str| {
             let (digest, name) = line.split_once("  ")?;
             let text = fs::read_to_string(folder.join(name)).ok()?;
             let is_whole = Digest::of(text.as_bytes()).to_string() == digest;
             is_whole.then(|| (name.to_owned(), text))
         };
-        let files: Files = sums.lines().map(read).collect::<Option<_>>()?;
+        let files: Files = body.lines().map(read).collect::<Option<_>>()?;
         // Without it, the entry is only deleted earlier.
         let used = fs::File::options().write(true).open(folder.join(SUMS));
         let _ = used.and_then(|it| it.set_modified(SystemTime::now()));
@@ -65,7 +69,8 @@ impl Cache {
             fs::write(new.path().join(name), text).with_context(failed)?;
             sums.push_str(&format!("{}  {name}\n", Digest::of(text.as_bytes())));
         }
-        fs::write(new.path().join(SUMS), sums).with_context(failed)?;
+        let sealed = format!("{}  __sums__\n{sums}", Digest::of(sums.as_bytes()));
+        fs::write(new.path().join(SUMS), sealed).with_context(failed)?;
         let place = self.root.join(key.to_string());
         if fs::rename(new.path(), &place).is_err() && self.get(key).is_none() {
             // A damaged one is in its place.

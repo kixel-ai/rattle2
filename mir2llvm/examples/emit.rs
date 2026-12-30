@@ -15,11 +15,12 @@
 #[allow(dead_code, reason = "the tests use the rest")]
 mod kit;
 
-use mir2llvm::{Facts, Options, Target};
+use mir2llvm::{Facts, Machine, NativeOptions, NativeTarget};
 use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), String> {
-    let mut options = Options::default();
+    let mut options = NativeOptions::new(NativeTarget::LinuxX64);
+    let (mut target, mut cpu, mut features) = (options.target(), String::new(), String::new());
     let mut exports = Vec::new();
     let (mut folder, mut mir, mut rust, mut package, mut hosted) = (None, None, None, None, None);
     let mut arguments = std::env::args().skip(1);
@@ -39,11 +40,9 @@ fn main() -> Result<(), String> {
                     }
                 }
             }
-            "--target" => {
-                options.target = Target::named(&value()?)?;
-            }
-            "--cpu" => options.cpu = value()?,
-            "--features" => options.features = value()?,
+            "--target" => target = NativeTarget::named(&value()?)?,
+            "--cpu" => cpu = value()?,
+            "--features" => features = value()?,
             "--simd-report" => options.has_simd_report = true,
             "--checked" => options.is_checked = true,
             "--debug" => options.has_debug = true,
@@ -57,8 +56,9 @@ fn main() -> Result<(), String> {
             _ => folder = Some(argument),
         }
     }
+    options.machine = Machine::parse(target, &cpu, &features)?;
     if wide {
-        print!("{}", mir2llvm::wide(&options)?.text);
+        print!("{}", mir2llvm::wide(options)?.text);
         return Ok(());
     }
     if let Some(entry) = hosted {
@@ -68,7 +68,7 @@ fn main() -> Result<(), String> {
         let path = mir.as_ref().ok_or("--hosted needs --mir PROGRAM.json")?;
         let bytes = std::fs::read(path).map_err(|it| format!("{path}: {it}"))?;
         let program = rattle_ir::pkg::program(&bytes)?;
-        let module = mir2llvm::hosted::translate(&program, &entry, &options)?;
+        let module = mir2llvm::hosted::translate(kit::proven(&program), &entry, &options)?;
         print!("{}", module.text);
         return Ok(());
     }

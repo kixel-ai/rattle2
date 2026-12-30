@@ -9,7 +9,7 @@ fn c_module() -> (Subject, String) {
     let subject = Subject::of_crate(
         &root().join("rattle/c_abi_models"),
         rattle_ir::proof::package(&root().join("rattle/c_abi_models")).unwrap(),
-        Target::LinuxX64,
+        mir2llvm::NativeTarget::LinuxX64.into(),
         &[],
     )
     .unwrap();
@@ -32,7 +32,13 @@ fn c_fails(subject: &Subject, module: &str, path: &str, reason: &str) {
                 .findings
                 .iter()
                 .any(|finding| finding.why.contains(reason))),
-        "{path} did not fail for {reason}"
+        "{path} did not fail for {reason}: {:?}",
+        verdicts[0]
+            .iter()
+            .filter(|it| it.path.contains(path))
+            .flat_map(|it| &it.findings)
+            .map(|finding| &finding.why)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -154,11 +160,7 @@ fn wire_web_subject() -> Subject {
 
 fn web_parts(subject: &Subject) -> mir2llvm::web::Web {
     let source = subject.web.as_ref().unwrap();
-    let options = Options {
-        target: Target::Wasm32,
-        facts: Facts::default(),
-        ..Options::default()
-    };
+    let options = Wasm32Options::default();
     mir2llvm::web::emit(source, &options, &subject.plain).unwrap()
 }
 
@@ -346,7 +348,7 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
     let subject = Subject::of_crate(
         &root().join("rattle/slab_c"),
         rattle_ir::proof::package(&root().join("rattle/slab_c")).unwrap(),
-        Target::LinuxX64,
+        mir2llvm::NativeTarget::LinuxX64.into(),
         &[],
     )
     .unwrap();
@@ -359,7 +361,11 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
     };
     let wrong = mutate("slab_Bytes_as_mut", "store ptr %a0,", "store ptr %a1,");
     c_fails(&subject, &wrong, "slab_Bytes_as_mut", "indirect or lent");
-    let wrong = mutate("slab_Bytes_eq", "icmp ne i64 %v3, 0", "icmp ne i64 %v3, 1");
+    let wrong = mutate(
+        "slab_Bytes_eq",
+        "icmp ne i64 %v15, 0",
+        "icmp ne i64 %v15, 1",
+    );
     c_fails(
         &subject,
         &wrong,
@@ -374,10 +380,18 @@ fn catches_wrong_lent_pointer_and_borrow_length() {
         "slab_Cache_chunk",
         "absent borrow in C's room",
     );
+    // The room itself has to be aligned, or null, before the call.
+    let wrong = mutate("slab_Cache_chunk", "and i64 %v26, 7", "and i64 %v26, 3");
+    c_fails(
+        &subject,
+        &wrong,
+        "slab_Cache_chunk",
+        "bypassed before the call",
+    );
     let wrong = mutate(
         "slab_Cache_chunk",
-        "icmp eq ptr %a4, null",
-        "icmp ne ptr %a4, null",
+        "%v35 = icmp eq ptr %a4, null",
+        "%v35 = icmp ne ptr %a4, null",
     );
     c_fails(
         &subject,
@@ -434,7 +448,13 @@ fn checks_web_variant_discriminant() {
 fn glue(name: &str) -> (Subject, String) {
     let folder = root().join("rattle").join(name);
     let package = rattle_ir::proof::package(&folder).unwrap();
-    let subject = Subject::of_crate(&folder, package, Target::LinuxX64, &[]).unwrap();
+    let subject = Subject::of_crate(
+        &folder,
+        package,
+        mir2llvm::NativeTarget::LinuxX64.into(),
+        &[],
+    )
+    .unwrap();
     let module = subject.translate(&subject.exports).unwrap();
     (subject, module)
 }
@@ -467,13 +487,13 @@ fn catches_wrong_c_callbacks() {
     let name = "extern_lent_handed_then_call";
     for (from, to, why) in [
         // Another function, a context and an output that changed places, and a boolean without its extension.
-        ("i1 %a0(ptr %a1,", "i1 %a1(ptr %a0,", "boundary"),
+        ("i8 %a0(ptr %a1,", "i8 %a1(ptr %a0,", "boundary"),
         ("(ptr %a1, ptr %a2,", "(ptr %a2, ptr %a1,", "source byte"),
-        ("call zeroext i1", "call i1", "signature differs"),
+        ("call zeroext i8", "call i8", "signature differs"),
         ("ptr %a4) nounwind", "ptr %a3) nounwind", "source byte"),
         // The tag that C left has to be one that there is.
         ("i32 7, label", "i32 8, label", "enum tag"),
-        ("load i32, ptr %a4", "load i32, ptr %a3", "boundary"),
+        ("load i32, ptr %a4", "load i32, ptr %a3", "enum tag"),
         // It reads the tag before C writes it.
         (
             "%v1 = call",
@@ -506,16 +526,16 @@ fn only_padding_may_be_undefined() {
     let (made, pushed) = ("@lent_Mark_new", "@lent_Vec_Mark_push");
     for (name, from, to, why) in [
         // The flag is in the padding, or nowhere.
-        (made, "ptr %v4, i64 4", "ptr %v4, i64 5", "register part"),
+        (made, "ptr %v5, i64 4", "ptr %v5, i64 5", "register part"),
         (
             made,
-            "\n  store i8 %v6, ptr %v5, align 1",
+            "\n  store i8 %v7, ptr %v6, align 1",
             "",
             "register part",
         ),
         (
             made,
-            "\n  store i32 %v2, ptr %v4, align 4",
+            "\n  store i32 %v3, ptr %v5, align 4",
             "",
             "register part",
         ),
@@ -531,5 +551,157 @@ fn only_padding_may_be_undefined() {
     ] {
         let wrong = changed(&module, name, from, to);
         c_fails(&subject, &wrong, &name[1..], why);
+    }
+}
+
+/// Each branch doubles the ways through a wrapper, which nobody may wait minutes for. It is open, and never passes.
+#[test]
+fn refuses_a_wrapper_with_too_many_ways() {
+    let (subject, module) = c_module();
+    let call = "  %v8 = call fastcc i32 @f5.picked(";
+    assert!(module.contains(call), "the wrapper changed");
+    let mut branches = String::new();
+    for n in 1..=13 {
+        branches += &format!(
+            "  br i1 %v5, label %one{n}, label %other{n}\none{n}:\n  br label %both{n}\n\
+             other{n}:\n  br label %both{n}\nboth{n}:\n"
+        );
+    }
+    let wrong = module.replacen(call, &(branches + call), 1);
+    let interface = subject.interface.as_ref().unwrap();
+    let reports = walk_c(
+        &subject.program,
+        &wrong,
+        interface,
+        subject.binding.as_ref().unwrap(),
+    )
+    .unwrap();
+    let mut refused = reports.iter().filter(|it| {
+        matches!(&it.outcome, Outcome::Refused(why, _) if why.contains("too many ways through"))
+    });
+    let one = refused.next().expect("nobody refused it");
+    assert!(one.path.contains("c_abi::picked") && refused.next().is_none());
+}
+
+/// Exports with fixed-size arrays in public fields and by value, and one with private fields.
+fn array_web_subject() -> Subject {
+    let folder = root().join("rattle/boundary");
+    let exports = [
+        "values::scaled",
+        "values::impl-Message::new",
+        "values::impl-Code::gap",
+    ]
+    .map(|it| format!("boundary::{it}"));
+    let untranslated = ["boundary::aliases::asked".to_string()];
+    let package = rattle_ir::proof::package(&folder).unwrap();
+    let mut subject = Subject::of_web_crate(&folder, package, &untranslated, &exports).unwrap();
+    // Only the wrappers of JavaScript's have a description.
+    subject.plain.clear();
+    subject
+}
+
+#[test]
+fn catches_a_wrong_web_array() {
+    use mir2llvm::web::Is;
+    let subject = array_web_subject();
+    let right = web_parts(&subject);
+    description::validate(&subject, &right.description).unwrap();
+    let named = |name: &str| {
+        let all = &right.description.names;
+        all.iter().position(|it| it == name).unwrap()
+    };
+    let (parts, key, code) = (
+        named("[u16; 3]"),
+        named("[u8; 4]"),
+        named("boundary::values::Code"),
+    );
+    let (short, byte) = (named("u16"), named("u8"));
+    let fails = |change: &dyn Fn(&mut Description), reason: &str| {
+        let mut web = web_parts(&subject);
+        change(&mut web.description);
+        let error = description::validate(&subject, &web.description).unwrap_err();
+        assert!(error.contains(reason), "{error} instead of {reason}");
+    };
+    let array = |at: usize, of: usize, len: u64| {
+        move |it: &mut Description| it.types[at] = Is::Array(mir2llvm::web::Array { of, len })
+    };
+    fails(&array(parts, short, 4), "another kind");
+    fails(&array(key, byte, 3), "another kind");
+    // As many bytes, but of other elements.
+    fails(&array(parts, byte, 6), "another kind");
+    // Another element of as many, which is one that its own signature has.
+    fails(&array(parts, byte, 3), "references");
+    fails(&array(key, short, 4), "references");
+    fails(&|it| it.layouts[parts].size += 2, "differs from MIR");
+    fails(&|it| it.types[parts] = Is::Hidden, "another kind");
+    // A type with private fields says nothing of them, and one without any hides nothing.
+    assert!(matches!(right.description.types[code], Is::Hidden));
+    let empty = |name: &str| mir2llvm::web::Variant {
+        name: name.into(),
+        members: Vec::new(),
+        tag: None,
+    };
+    fails(
+        &|it| it.types[code] = Is::Struct(empty("")),
+        "private fields",
+    );
+    let scale = named("boundary::values::Scale");
+    fails(&|it| it.types[scale] = Is::Hidden, "another kind");
+}
+
+/// CPython gives `t0_chosen` a slice of objects, and the wrapper looks for null in each before the call.
+#[test]
+fn catches_a_wrong_scan_of_a_slice() {
+    let (subject, module) = glue("waits_py");
+    let name = "@waits_py_functions_t0_chosen";
+    for (from, to, why) in [
+        // It starts after the first element, or has another stride.
+        ("store i64 0, ptr", "store i64 1, ptr", "first element"),
+        ("= mul i64 %v24, 8", "= mul i64 %v24, 16", "another stride"),
+        // It skips each second element, or never goes on.
+        ("= add i64 %v24, 1", "= add i64 %v24, 2", "skips an element"),
+        ("= add i64 %v24, 1", "= add i64 %v24, 0", "skips an element"),
+        // It leaves after the first, or runs past the last.
+        (
+            "br i1 %v32, label %done21, label %scan21",
+            "br i1 %v32, label %scan21, label %done21",
+            "before the last element",
+        ),
+        (
+            "%v32 = icmp eq i64 %v31, %a2",
+            "%v32 = icmp eq i64 %v31, 7",
+            "after the last element",
+        ),
+        // It takes null as an element, or stops at each that isn't.
+        (
+            "%v28 = icmp eq ptr %v27, null",
+            "%v28 = icmp ne ptr %v27, null",
+            "after an invalid element",
+        ),
+        (
+            "%v28 = icmp eq ptr %v27, null",
+            "%v28 = icmp ne ptr %v27, null",
+            "abort on a valid",
+        ),
+        // It looks at no element, or at those of a slice that may not be there.
+        (
+            "br i1 %v23, label %done21, label %scan21",
+            "br i1 %v23, label %scan21, label %done21",
+            "that C may not have there",
+        ),
+        (
+            "%v23 = icmp eq i64 %a2, 0",
+            "%v23 = icmp eq i64 %a2, 1",
+            "bypassed before the call",
+        ),
+        // It loops over C's own address, which may be null.
+        (
+            "getelementptr i8, ptr %v20, i64 %v25",
+            "getelementptr i8, ptr %a1, i64 %v25",
+            "none of C's slices",
+        ),
+    ] {
+        let wrong = changed(&module, name, from, to);
+        c_fails(&subject, &wrong, "waits_py::functions::t0_chosen", why);
     }
 }

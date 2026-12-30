@@ -21,8 +21,10 @@ ffi = [
   "dep:base64",
   "dep:flate2",
   "dep:regex-lite",
+  "dep:roxmltree",
   "dep:semver",
   "dep:snek-ffi",
+  "dep:snek-semver",
   "dep:zip",
 ]
 release = ["dep:snek-release"]
@@ -49,6 +51,7 @@ rattle-lower = { workspace = true }
 base64 = { version = "0.22", optional = true }
 flate2 = { workspace = true, optional = true }
 regex-lite = { version = "0.1", optional = true }
+roxmltree = { version = "0.21", optional = true }
 zip = { version = "9", default-features = false, features = [
   "deflate-flate2",
 ], optional = true }
@@ -57,6 +60,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Only for `snek ffi`.
 snek-ffi = { workspace = true, optional = true }
+snek-semver = { workspace = true, optional = true }
 # Only for `snek release`.
 snek-release = { workspace = true, optional = true }
 # Only for the names that Git gives the files of other repositories.
@@ -69,7 +73,6 @@ zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 rattle-fixtures = { workspace = true }
-roxmltree = "0.21"
 
 [build-dependencies]
 sha2 = { workspace = true }

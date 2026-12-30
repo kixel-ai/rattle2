@@ -1,4 +1,4 @@
-//! Swift over the C ABI. As in rust2, each owner is noncopyable. The C ABI checks
+//! Swift over the C ABI. Each owner is noncopyable. The C ABI checks
 //! each borrow, and only a hold lets Swift open one as a Span. Only tested.
 
 use crate::abi::{Abi, Ty};
@@ -426,6 +426,21 @@ public struct {name}: ~Copyable{send} {{
         Ok(())
     }
 
+    /// The argument whose owner Swift itself ends. A single unconditional move has one owner to return on refusal, in a `MoveFailure`.
+    /// Conditional extraction and multi-owner moves must remain retryable as a group, so they only empty their handles.
+    pub fn consumes(self, f: &Function, owner: Option<&Type>) -> Option<Arg> {
+        let own = f.receiver.zip(owner);
+        let own = own.filter(|(it, owner)| it.of(self.0.api, owner).is_object());
+        let own = own.map(|_| Arg::Receiver);
+        let params = f.params.iter().enumerate();
+        let params = params.filter(|(_, it)| it.ty.is_object());
+        let mut moves = own.into_iter().chain(params.map(|(n, _)| Arg::Param(n)));
+        match (moves.next(), moves.next()) {
+            (Some(it), None) if !matches!(f.access, Access::Take(Some(_))) => Some(it),
+            _ => None,
+        }
+    }
+
     fn function(self, owner: Option<&Type>, f: &Function, out: &mut String) -> Result<()> {
         let abi = self.0;
         let sig = abi.sig(f, owner);
@@ -442,14 +457,13 @@ public struct {name}: ~Copyable{send} {{
         all.extend(
             (f.params.iter().enumerate()).map(|(n, p)| (local(&p.name), Arg::Param(n), &p.ty)),
         );
-        // A single unconditional move has one owner to return on refusal.
-        // Conditional extraction and multi-owner moves must remain retryable as a group.
-        let mut moves = all.iter().filter(|(_, _, t)| t.is_object());
-        let moved = match (moves.next(), moves.next()) {
-            (Some((v, _, t)), None) if !matches!(f.access, Access::Take(Some(_))) => {
+        let moved = match self.consumes(f, owner) {
+            Some(at) => {
+                let found = all.iter().find(|it| it.1 == at);
+                let (v, _, t) = found.ok_or("Swift needs what a call moves")?;
                 Some((v, self.ty(t)?))
             }
-            _ => None,
+            None => None,
         };
         for ((v, at, t), (_, c)) in all.iter().zip(&sig.params) {
             let ty = self.argument(f, *at, t)?;

@@ -1,4 +1,4 @@
-use mir2llvm::{Options, Request, Target, hosted};
+use mir2llvm::{Machine, NativeOptions, NativeTarget, Request, hosted};
 use rattle_ir::parse::parse;
 use std::num::NonZeroUsize;
 
@@ -6,11 +6,8 @@ fn program(body: &str) -> String {
     format!("fn test::main() -> u8 {{ {body} return 0:u8 }}")
 }
 
-fn translate(mir: &str, target: Target) -> Result<String, String> {
-    let options = Options {
-        target,
-        ..Options::default()
-    };
+fn translate(mir: &str, target: NativeTarget) -> Result<String, String> {
+    let options = NativeOptions::new(target);
     hosted::translate(&parse(mir)?, "test::main", &options).map(|it| it.text)
 }
 
@@ -19,7 +16,12 @@ fn library(mir: &str) -> Result<String, String> {
         exports: &["test::main".into()],
         ..Request::default()
     };
-    mir2llvm::translate(&parse(mir)?, &request, &Options::default()).map(|it| it.text)
+    mir2llvm::translate(
+        &parse(mir)?,
+        &request,
+        NativeOptions::new(NativeTarget::LinuxX64),
+    )
+    .map(|it| it.text)
 }
 
 #[test]
@@ -28,14 +30,21 @@ fn carryless_multiply_uses_llvm_feature_names() {
         parse("fn test::main() -> u8 { let _0: u8 _0 = carryless_mul u8 3:u8, 5:u8 return _0 }")
             .unwrap();
     for (target, features, llvm, intrinsic) in [
-        (Target::LinuxX64, "+pclmulqdq", "+pclmul", "x86.pclmulqdq"),
-        (Target::LinuxArm64, "+pmull", "+aes", "aarch64.neon.pmull64"),
+        (
+            NativeTarget::LinuxX64,
+            "+pclmulqdq",
+            "+pclmul",
+            "x86.pclmulqdq",
+        ),
+        (
+            NativeTarget::LinuxArm64,
+            "+pmull",
+            "+aes",
+            "aarch64.neon.pmull64",
+        ),
     ] {
-        let options = Options {
-            target,
-            features: features.into(),
-            ..Options::default()
-        };
+        let options =
+            NativeOptions::new(Machine::parse(target, "", features).expect("a processor"));
         let text = hosted::translate(&mir, "test::main", &options)
             .unwrap()
             .text;
@@ -63,7 +72,7 @@ fn only_hosted_processes_can_drop_thread_locals() {
         program("let _0: non_null _0 = thread_local_pointer os::thread_local::REGISTERED")
     );
     assert!(
-        translate(&mir, Target::LinuxX64)
+        translate(&mir, NativeTarget::LinuxX64)
             .unwrap_err()
             .contains("destroy_all")
     );
@@ -73,18 +82,15 @@ fn only_hosted_processes_can_drop_thread_locals() {
             .unwrap_err()
             .contains("thread local with a drop")
     );
-    for target in Target::ALL {
-        let options = Options {
-            target,
-            ..Options::default()
-        };
+    for target in NativeTarget::ALL {
+        let options = NativeOptions::new(target);
         let program = parse(&mir).unwrap();
         let request = Request {
             exports: &["test::main".into()],
             ..Request::default()
         };
         assert!(
-            mir2llvm::translate(&program, &request, &options)
+            mir2llvm::translate(&program, &request, options)
                 .unwrap_err()
                 .contains("thread local with a drop"),
             "{}",
@@ -99,7 +105,7 @@ fn only_hosted_processes_can_drop_thread_locals() {
         );
         if matches!(
             target,
-            Target::LinuxX64 | Target::LinuxArm64 | Target::MacArm64
+            NativeTarget::LinuxX64 | NativeTarget::LinuxArm64 | NativeTarget::MacArm64
         ) {
             assert!(single.unwrap().text.contains(".destroy_all()"));
             let units = units.unwrap();
@@ -142,11 +148,11 @@ fn a_library_does_not_use_the_hosted_runtime() {
     let mir = program("let _0: non_null _0 = static_pointer #7d1");
     assert!(library(&mir).unwrap_err().contains("runtime"));
     assert!(
-        translate(&mir, Target::LinuxArm64)
+        translate(&mir, NativeTarget::LinuxArm64)
             .unwrap()
             .contains("load ptr, ptr @mir2llvm_inputs")
     );
-    assert!(translate(&mir.replace("#7d1", "#7d2"), Target::LinuxArm64).is_err());
+    assert!(translate(&mir.replace("#7d1", "#7d2"), NativeTarget::LinuxArm64).is_err());
     let mir = program(
         "let _0: raw_pointer let _1: unit
         _0 = intrinsic map_pages(65536:usize)
@@ -154,7 +160,7 @@ fn a_library_does_not_use_the_hosted_runtime() {
         _1 = intrinsic unmap_pages(_0, 131072:usize)",
     );
     assert!(library(&mir).unwrap_err().contains("map_pages"));
-    let hosted = translate(&mir, Target::LinuxArm64).unwrap();
+    let hosted = translate(&mir, NativeTarget::LinuxArm64).unwrap();
     assert!(hosted.contains("call ptr @mir2llvm_map_pages"));
     assert!(hosted.contains("call ptr @mir2llvm_remap_pages"));
     assert!(hosted.contains("call void @mir2llvm_unmap_pages"));
@@ -171,7 +177,7 @@ fn only_calls_with_a_known_linux_signature() {
         let mir = program(&format!(
             "let _0: isize _0 = intrinsic system_call.{name}({operands})"
         ));
-        let error = translate(&mir, Target::LinuxX64).unwrap_err();
+        let error = translate(&mir, NativeTarget::LinuxX64).unwrap_err();
         assert!(error.contains(name), "{error}");
     }
     for bad in [
@@ -179,7 +185,7 @@ fn only_calls_with_a_known_linux_signature() {
         "fn test::main() -> unit { return 0:unit }",
     ] {
         assert!(
-            translate(bad, Target::LinuxX64)
+            translate(bad, NativeTarget::LinuxX64)
                 .unwrap_err()
                 .contains("test::main")
         );
@@ -189,10 +195,7 @@ fn only_calls_with_a_known_linux_signature() {
 #[test]
 fn hosted_units_include_one_process_entry() {
     let mir = program("");
-    let options = Options {
-        target: Target::LinuxArm64,
-        ..Options::default()
-    };
+    let options = NativeOptions::new(NativeTarget::LinuxArm64);
     let units = hosted::translate_units(
         &parse(&mir).unwrap(),
         "test::main",
@@ -211,7 +214,7 @@ fn hosted_units_include_one_process_entry() {
     assert!(
         units
             .iter()
-            .any(|it| it.text.contains("define internal fastcc i8 @f"))
+            .any(|it| it.text.contains("define internal fastcc i8 @p"))
     );
 }
 
@@ -240,12 +243,12 @@ fn hosted_linux_socket_calls_have_exact_signatures_and_refuse_macos() {
         let mir = program(&format!(
             "let _0: isize _0 = intrinsic system_call.{name}({operands})"
         ));
-        for target in [Target::LinuxX64, Target::LinuxArm64] {
+        for target in [NativeTarget::LinuxX64, NativeTarget::LinuxArm64] {
             let text = translate(&mir, target)
                 .unwrap_or_else(|error| panic!("{name} on {target:?}: {error}"));
             assert!(text.contains(&format!("@mir2llvm_sys_{name}")), "{text}");
         }
-        let error = translate(&mir, Target::MacArm64).unwrap_err();
+        let error = translate(&mir, NativeTarget::MacArm64).unwrap_err();
         assert!(error.contains(name) && error.contains("macOS"), "{error}");
     }
 }

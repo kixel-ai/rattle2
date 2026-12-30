@@ -64,12 +64,24 @@ impl Passes {
         miri: Vec<Vec<u8>>,
     ) -> Result<Self> {
         let environment = &processes.environment;
-        let path = |it: Option<PathBuf>| match it {
-            Some(it) => fs::canonicalize(&it).unwrap_or(it).into_os_string(),
-            None => "".into(),
+        let fingerprint = |name: &str| -> Result<Vec<u8>> {
+            let Some(path) = which(environment, name) else {
+                return Ok(Vec::new());
+            };
+            let digest = crate::hash(&path)?;
+            // A wrapper can also select its tool relative to its own path.
+            let path = fs::canonicalize(path)?;
+            Ok(
+                Digest::of_parts([path.as_os_str().as_encoded_bytes(), digest.as_bytes()])
+                    .as_bytes()
+                    .to_vec(),
+            )
         };
-        let clang = path(which(environment, "clang")).into_encoded_bytes();
-        let tools = TOOLS.map(|it| path(which(environment, it)).into_encoded_bytes());
+        let clang = fingerprint("clang")?;
+        let tools = TOOLS
+            .into_iter()
+            .map(fingerprint)
+            .collect::<Result<Vec<_>>>()?;
         let home = match environment.get(OsStr::new("CARGO_HOME")) {
             Some(it) if !it.is_empty() => PathBuf::from(it),
             _ => std::env::home_dir()
@@ -86,7 +98,7 @@ impl Passes {
             [std::env::consts::ARCH, rustc]
                 .map(|it| it.as_bytes().to_vec())
                 .into(),
-            tools.into(),
+            tools,
             settings(environment, &checkout.root),
             configs,
             [manifest(&cargo)?].into(),
@@ -323,14 +335,13 @@ pub fn cargo_configs(home: &Path, checkout: &Path) -> Vec<PathBuf> {
 }
 
 /// The root's manifest without its lists of what is a member, what isn't, and of dependencies. A new member changes none of the
-/// others, and Cargo's own answers say what it resolved.
+/// others, and Cargo's own answers say what it resolved. Each list is optional.
 fn manifest(text: &str) -> Result<Vec<u8>> {
     let mut found: toml::Table = toml::from_str(text)?;
     let workspace = found.get_mut("workspace").and_then(|it| it.as_table_mut());
     let workspace = workspace.context("the root's Cargo.toml has no workspace")?;
     for list in ["members", "exclude", "dependencies"] {
-        let list = workspace.remove(list);
-        list.context("the root's Cargo.toml lacks members, exclude or dependencies")?;
+        workspace.remove(list);
     }
     if let Some(profiles) = found.get_mut("profile").and_then(toml::Value::as_table_mut) {
         for (_, profile) in profiles.iter_mut() {

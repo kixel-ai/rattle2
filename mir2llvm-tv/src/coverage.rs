@@ -2,7 +2,7 @@
 
 use crate::subject::{Build, Subject};
 use crate::verdict::{self, Kind, Verdict};
-use mir2llvm::Target;
+use mir2llvm::{NativeTarget, Target};
 use rattle_ir::pkg::Package;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
@@ -15,12 +15,16 @@ pub mod complete;
 
 type Result<T> = std::result::Result<T, String>;
 
-pub const TARGETS: [Target; 4] = [
-    Target::LinuxX64,
-    Target::LinuxArm64,
-    Target::WindowsX64,
-    Target::Wasm32,
-];
+const LINUX_X64: Target = Target::Native(NativeTarget::LinuxX64);
+const LINUX_ARM64: Target = Target::Native(NativeTarget::LinuxArm64);
+const WINDOWS_X64: Target = Target::Native(NativeTarget::WindowsX64);
+
+pub const TARGETS: [Target; 4] = [LINUX_X64, LINUX_ARM64, WINDOWS_X64, Target::Wasm32];
+
+fn all_targets() -> impl Iterator<Item = Target> + Clone {
+    let native = NativeTarget::ALL.into_iter().map(Target::Native);
+    native.chain([Target::Wasm32])
+}
 pub const SECONDS: u64 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,7 +179,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
         if let Some(value) = own.remove("native") {
             for name in value.as_array().ok_or("native must list targets")? {
                 let target = Target::named(name.as_str().ok_or("expected a target name")?)?;
-                if matches!(target, Target::Wasm32 | Target::LinuxX64) || extra.contains(&target) {
+                if matches!(target, Target::Wasm32 | LINUX_X64) || extra.contains(&target) {
                     return Err(format!("{path}: invalid extra native target {target:?}"));
                 }
                 extra.push(target);
@@ -195,7 +199,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                     .ok_or_else(|| format!("{path}: expected a positive unit count"))
             })
             .transpose()?;
-        let native = Entry::read(&path, Target::LinuxX64, &own)?;
+        let native = Entry::read(&path, LINUX_X64, &own)?;
         if native.mode == Mode::Web {
             return Err(format!("{path}: web belongs in the wasm32 table"));
         }
@@ -205,12 +209,12 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                 "{path}: SIMD and unit checks require plain exports"
             ));
         }
-        for target in Target::ALL.into_iter().chain([Target::Wasm32]) {
+        for target in all_targets() {
             let selected = if gate {
-                target == Target::LinuxX64
+                target == LINUX_X64
                     || target == Target::Wasm32
                     || extra.contains(&target)
-                    || is_c && matches!(target, Target::LinuxArm64 | Target::WindowsX64)
+                    || is_c && matches!(target, LINUX_ARM64 | WINDOWS_X64)
             } else {
                 sweep || targets.contains(&target)
             };
@@ -219,14 +223,14 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
             }
             let entry = match target {
                 Target::Wasm32 => Entry::read(&path, target, &wasm)?,
-                Target::LinuxArm64 if !is_c && !repository => Entry::read(&path, target, &arm)?,
+                LINUX_ARM64 if !is_c && !repository => Entry::read(&path, target, &arm)?,
                 _ => Entry {
                     target,
                     ..native.clone()
                 },
             };
             if repository {
-                if simd && matches!(target, Target::LinuxX64 | Target::Wasm32) {
+                if simd && matches!(target, LINUX_X64 | Target::Wasm32) {
                     entries.push(Entry {
                         build: if target == Target::Wasm32 {
                             Build::Simd128
@@ -237,7 +241,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                     });
                 }
                 if let Some(count) = units
-                    && matches!(target, Target::LinuxX64 | Target::LinuxArm64)
+                    && matches!(target, LINUX_X64 | LINUX_ARM64)
                 {
                     entries.push(Entry {
                         build: Build::Units(count),

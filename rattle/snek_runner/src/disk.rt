@@ -92,7 +92,9 @@ fn by_folder(a: &str, b: &str) -> Ordering {
 
 /// Files of the package of Rust in the same folder, as `is_of_cargo` in `snek/src/repo.rs` has them.
 fn is_of_cargo(path: &str) -> bool {
-    path.ends_with(".rs") || path == "src/generated/snek.toml"
+    path.ends_with(".rs")
+        || path == "src/generated/snek.toml"
+        || path == "src/generated/manifest.sha256"
 }
 
 /// Adds the paths of all files at or below this path. A link could name anything on this host, so it is refused.

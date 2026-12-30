@@ -123,7 +123,13 @@ pub fn check(
             };
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let diff = snek_semver::diff_with_lists(&baseline, &current, &old_lists, &rattle.lists);
+            let diff = snek_semver::diff_with_lists(
+                snek_semver::Callers::Rust,
+                &baseline,
+                &current,
+                &old_lists,
+                &rattle.lists,
+            );
             report.checked = true;
             report
                 .breaks

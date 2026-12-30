@@ -18,6 +18,7 @@ mod map;
 mod modules;
 mod ops;
 mod surface;
+mod view;
 
 pub use config::files;
 pub use config::{MAP, build, generate, write};

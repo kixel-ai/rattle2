@@ -4,8 +4,8 @@ import { type Api, type NativeApi, type U53, type U64, load } from "kept";
 export async function run(): Promise<U64> {
 	const api: NativeApi = await load();
 	const { Page, Reader, Label, label, sum } = api.kept;
-	const { Option, Slice, Vec } = api.types;
-	using page = Page.new(api.view(new Uint8Array([1, 2])));
+	const { Option_u8: Option, Slice_u8: Slice, Vec_u8: Vec } = api.types;
+	using page = Page.new(api.borrowBytes(new Uint8Array([1, 2])));
 	using reader = Page.reader(page);
 	const next = Option.split(Reader.next(reader));
 	const first: U53 | undefined = next.tag === "Some" ? next.fields._0 : undefined;

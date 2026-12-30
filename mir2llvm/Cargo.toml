@@ -12,12 +12,13 @@ autotests = false
 doctest = false
 
 [dependencies]
+mir2llvm-ir = { workspace = true }
+jni-sys = "0.4"
 snek-manifest = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 snek-ts = { workspace = true }
 
 [dev-dependencies]

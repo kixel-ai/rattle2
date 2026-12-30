@@ -6,37 +6,11 @@
 
 #include <pthread.h>
 #include <sched.h>
-#include <signal.h>
 #include <stdatomic.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #define BYTES(library, text) library##_Bytes_view((const uint8_t *)text, sizeof(text) - 1)
 #define SAYS(borrow, text) SAME(borrow, text, sizeof(text) - 1)
-#define FAILS(call, why) \
-	do { \
-		status = (call); \
-		CHECK(status == why); \
-		status = 0; \
-	} while (0)
-
-// Whether a call aborts, in a process of its own.
-#define ABORTS(call) \
-	do { \
-		fflush(NULL); \
-		pid_t child = fork(); \
-		CHECK(child >= 0); \
-		if (child == 0) { \
-			signal(SIGABRT, SIG_DFL); \
-			CHECK(freopen("/dev/null", "w", stderr)); \
-			(void)(call); \
-			_exit(0); \
-		} \
-		int how; \
-		CHECK(waitpid(child, &how, 0) == child); \
-		CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT); \
-	} while (0)
-
 static boundary_Journal *journal_of(uint8_t byte) {
 	boundary_Journal *journal = boundary_Journal_new();
 	CHECK(boundary_Journal_push(journal, byte) == SNEK_STATUS_OK);

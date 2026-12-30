@@ -12,6 +12,7 @@ deps = [
 ]
 
 [rs]
+no-interp-reason = "The native relay loopback test drives shard state through parity/native outside the workspace."
 # What safe Rust can call.
 exports = [
   "shard::inbound::impl-Shard::receive",
@@ -36,4 +37,4 @@ exports = [
 ]
 
 # No package here uses it. `parity/native` does, and only the relay's loopback test checks it.
-targets = []
+targets = "external"

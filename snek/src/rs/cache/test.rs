@@ -41,6 +41,15 @@ fn it_gives_what_it_got_and_nothing_damaged() {
         cache.put(key, &files("one")).unwrap();
         assert_eq!(cache.get(key), Some(files("one")));
     }
+    cache.put(key, &files("one")).unwrap();
+    let sums = folder.join(SUMS);
+    let text = fs::read_to_string(&sums).unwrap();
+    fs::write(&sums, &text[..text.len() - 1]).unwrap();
+    assert_eq!(
+        cache.get(key),
+        None,
+        "a truncated sealed sums file must miss"
+    );
     assert_eq!(fs::read_dir(&cache.root).unwrap().count(), 1);
 }
 

@@ -8,6 +8,9 @@ use crate::{Caller, Files, Library, kotlin, native, python, rattle};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+mod drivers;
+pub(crate) use drivers::Drivers;
+
 /// The key of a `snek.toml` whose crate Git doesn't have whole.
 const MARK: &str = "generated = ";
 
@@ -38,12 +41,17 @@ pub fn crate_of(library: &str, caller: Caller) -> String {
 
 /// All files of that crate, and of the one below it if it needs one, by their paths in rattle/.
 pub fn crossing(library: &Library, names: &Names, caller: Caller) -> Result<Files, String> {
-    match caller {
+    let mut files = match caller {
         Caller::C => crate::crossing(library, names),
         Caller::Python => python::crossing(library, names),
         Caller::JavaScript => native::crossing(library, names),
         Caller::Kotlin => kotlin::crossing(library, names),
-    }
+    }?;
+    library
+        .sources
+        .drivers
+        .add(&crate_of(&library.name, caller), &mut files)?;
+    Ok(files)
 }
 
 /// Whether Rattle sees this file, by its path in rattle/. The others are for `snek`, and Git always has them.

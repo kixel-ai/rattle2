@@ -2,6 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "jni_raw", "moq_track"]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 jni = true
 pointers = [
   "moq_track_kt::types::moq_track_Bytes",

@@ -1,6 +1,8 @@
 //! The C that replays the calls of one crate.
 
-use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
+use crate::walk::{
+    Answer, Language, Misuse, Part, Recorded, Refused, Reply, Result, Shape, Text, Walk,
+};
 use snek_ffi::abi::{Abi, Ty};
 use snek_ffi::header::{c_int, declare};
 use snek_ffi::ir::{Closure, Function, Type};
@@ -68,6 +70,17 @@ pub fn number(ty: &Type, digits: &str) -> Result<String> {
 pub fn quoted(bytes: &[u8]) -> String {
     let text: String = bytes.iter().map(|it| format!("\\{it:03o}")).collect();
     format!("\"{text}\"")
+}
+
+/// The status of a call that is refused.
+pub fn status(misuse: Misuse) -> Result<&'static str> {
+    Ok(match misuse {
+        Misuse::Moved => "SNEK_STATUS_MOVED",
+        Misuse::Borrowed => "SNEK_STATUS_BORROWED",
+        Misuse::Outlived => "SNEK_STATUS_OUTLIVED",
+        Misuse::Out => "SNEK_STATUS_NULL_OUT",
+        Misuse::Freed | Misuse::Null | Misuse::Tag => return Err("no call returns then".into()),
+    })
 }
 
 /// How C names a part of a plain value, which C++ shares.
@@ -362,6 +375,67 @@ impl Language for C<'_> {
             _ => {}
         }
         Ok(outs)
+    }
+
+    fn refused(&self, text: &mut Text, it: &Refused) -> Result<()> {
+        let sig = self.0.sig(it.function, it.owner);
+        let ty = self.0.ty(&it.ty);
+        // Before C has a borrow, it asks for one, and that may say so already.
+        let lend = match (&it.ty, it.is_lent()) {
+            (Type::Ref(_, own), true) => match **own {
+                Type::Object(i) => Some(self.0.object(i)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let wrong = match it.misuse {
+            Misuse::Null => "NULL".into(),
+            Misuse::Tag => format!("({})77", self.declare(&ty, "").trim_end()),
+            Misuse::Out => it.args[it.at].clone(),
+            _ => it.handle.clone(),
+        };
+        let borrow = text.fresh("lent");
+        let mut args = match &lend {
+            Some(_) => it.with(&borrow),
+            None => it.with(&wrong),
+        };
+        for (_, ty) in &sig.params[args.len()..] {
+            let Ty::Out(ty) = ty else {
+                return Err("a callback".into());
+            };
+            let name = text.fresh("out");
+            text.line(format!("{}; (void){name};", self.declare(ty, &name)));
+            args.push(match it.misuse {
+                Misuse::Out => "NULL".into(),
+                _ => format!("&{name}"),
+            });
+        }
+        let call = format!("{}({})", sig.name, args.join(", "));
+        let is_checked = matches!(it.misuse, Misuse::Null | Misuse::Tag);
+        if let Some(object) = lend {
+            text.line(format!("{object}_ref {borrow} = {{0}};"));
+            let ask = format!("{object}_as_ref({wrong}, &{borrow})");
+            if is_checked {
+                text.line(format!("ABORTS(status = {ask});"));
+                return Ok(());
+            }
+            text.line(format!("status = {ask};"));
+            text.line(format!("if (status == SNEK_STATUS_OK) status = {call};"));
+            text.line(format!("CHECK(status == {});", status(it.misuse)?));
+            text.line("status = 0;");
+            return Ok(());
+        }
+        match is_checked {
+            true if *sig.value() == Ty::Void && !sig.has_status() => {
+                text.line(format!("ABORTS({call});"))
+            }
+            // Some say that a caller has to use what they give.
+            true => text.line(format!(
+                "ABORTS(__extension__ ({{ __auto_type got = {call}; (void)got; }}));"
+            )),
+            false => text.line(format!("FAILS({call}, {});", status(it.misuse)?)),
+        }
+        Ok(())
     }
 
     /// Its data counts the calls.

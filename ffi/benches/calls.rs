@@ -1,8 +1,9 @@
 //! The calls that `measure.ts` and `measure.py` time, from Rust, for what each takes without a binding.
 
-use snek_moq::auth::Claims;
-use snek_moq::mux::{Defaults, Timescale, Timestamp, Track, annexb_units, fragment_frames};
-use snek_moq::{Cache, Datagram, Group, GroupId, Kind, Message, TrackId, Version, read, write};
+use moq_auth::Claims;
+use moq_mux_core::{Defaults, Timescale, Timestamp, Track, annexb_units, fragment_frames};
+use moq_wire::{Datagram, Group, Kind, Message, Version, read, write};
+use slab::{Cache, GroupId, TrackId};
 use std::hint::black_box;
 use swole::bench;
 

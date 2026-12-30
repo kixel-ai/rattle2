@@ -25,6 +25,13 @@ pub struct Lock {
     api: Api,
 }
 
+/// The lock differences used by release gating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changes {
+    pub breaks: Vec<String>,
+    pub additions: Vec<String>,
+}
+
 impl Lock {
     pub fn new(api: &Api, library: &str) -> Self {
         Self {
@@ -68,14 +75,24 @@ impl Lock {
 
     /// Each thing that a caller of this library loses if it becomes `now`.
     pub fn breaks(&self, now: &Lock) -> Result<Vec<String>, String> {
+        Ok(self.changes(now)?.breaks)
+    }
+
+    /// Compare the old lock with the current one, reporting both incompatible changes and
+    /// compatible declarations added by the current library.
+    pub fn changes(&self, now: &Lock) -> Result<Changes, String> {
         if self.rules != now.rules {
-            let (old, new) = (self.rules, now.rules);
-            return Ok(vec![format!(
-                "the C ABI of everything: its rules were {old} and are {new}"
-            )]);
+            return Ok(Changes {
+                breaks: vec![format!(
+                    "the C ABI of everything: its rules were {} and are {}",
+                    self.rules, now.rules
+                )],
+                additions: Vec::new(),
+            });
         }
         let (old, new) = (self.declared()?, now.declared()?);
-        let mut breaks: Vec<String> = (old.iter())
+        let breaks: Vec<String> = old
+            .iter()
             .filter_map(|(name, declared)| match new.get(name) {
                 None => Some(format!("`{name}` is gone")),
                 Some(it) if it != declared => {
@@ -84,8 +101,13 @@ impl Lock {
                 Some(_) => None,
             })
             .collect();
-        // What C's declarations don't show: the types that are the same there, and what a result borrows.
+        let additions: Vec<String> = new
+            .keys()
+            .filter(|name| !old.contains_key(*name))
+            .map(|name| format!("`{name}` was added"))
+            .collect();
         let (old, new) = (shapes(&self.api)?, shapes(&now.api)?);
+        let mut breaks = breaks;
         for (name, was) in &old {
             if let Some(is) = new.get(name).filter(|it| *it != was) {
                 breaks.push(format!("`{name}` had the types\n{was}\nand has\n{is}"));
@@ -103,7 +125,7 @@ impl Lock {
                 breaks.push(format!("`{}` isn't `Sync` anymore", old.path.join("::")));
             }
         }
-        Ok(breaks)
+        Ok(Changes { breaks, additions })
     }
 
     /// Each declaration of C, by the name that it declares.

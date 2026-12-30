@@ -169,6 +169,7 @@ fn library_and_package_only_commands_refuse_their_misuse() {
             out: None,
             export: vec!["anything".into()],
             size: false,
+            allow_stale_mir: false,
             entries: Vec::new(),
         }),
         limits,

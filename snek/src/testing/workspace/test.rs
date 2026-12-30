@@ -1,6 +1,7 @@
 use super::*;
 use crate::manifest::{Entry, Root};
 use alloc::string::ToString;
+use alloc::vec;
 
 /// `app` uses `low`, which `mir2rs` writes, and `serde`, and tests with `record`. `low` tests with `loom`.
 const METADATA: &str = r#"{
@@ -81,7 +82,7 @@ fn workspace() -> Workspace {
     let answers =
         "[oracle]\nharness = \"parity/it\"\ncheckout = \"moq.all\"\nanswers = \"moq.txt\"";
     let entries = [
-        ("deep/low", "deps = [\"part\"]\n[rs]\nexports = []"),
+        ("deep/low", "deps = [\"part\"]\n[rs]\nexports = ['p::f']"),
         ("other", answers),
         ("part", answers),
     ];
@@ -190,4 +191,92 @@ fn a_member_elsewhere_is_refused() {
     )
     .unwrap();
     assert!(Workspace::new(metadata, BTreeSet::new(), &manifest).is_err());
+}
+
+/// In another repository `mir2rs` is a dependency, whose sources aren't there.
+#[test]
+fn another_repository_has_no_files_of_the_translator() {
+    let ours = workspace();
+    assert!(ours.has_translator());
+    let mut other = workspace();
+    other.members.remove("mir2rs");
+    assert!(!other.has_translator());
+    let known = other.inputs("low").unwrap();
+    assert!(known.is_subset(&ours.inputs("low").unwrap()));
+    assert!(known.contains("rattle/deep/low/mir/calls.txt"));
+    assert!(!known.contains("mir2rs/src/config.rs") && !known.contains("generated/build.rs"));
+}
+
+#[test]
+fn a_program_beside_its_package_names_it() {
+    let manifest = |package: &str| {
+        let root = toml::from_str(&format!(
+            "targets = []\nrepository = \"a/b\"\n[rattle]\ncommit = \"{}\"\nhosts = {{}}\n[upstream]\n",
+            "0".repeat(40)
+        ));
+        let entry = toml::from_str(&format!("[rs]\n{package}exports = ['p::f']")).unwrap();
+        let library = toml::from_str("deps = []").unwrap();
+        let entries = vec![("low".to_owned(), entry), ("part".to_owned(), library)];
+        Manifest::new(root.unwrap(), entries).unwrap()
+    };
+    let plain = manifest("");
+    assert_eq!(misplaced(&plain, "low", "rattle/low"), None);
+    // It has no Rust that `mir2rs` writes.
+    assert_eq!(misplaced(&plain, "part", "rattle/part"), None);
+    let other = misplaced(&plain, "the_low", "rattle/low").unwrap();
+    assert!(other.contains("is for the package `low`"), "{other}");
+    let named = manifest("package = \"the_low\"\n");
+    assert_eq!(misplaced(&named, "the_low", "rattle/low"), None);
+    let outside = misplaced(&plain, "low", "low").unwrap();
+    assert!(outside.contains("low/snek.toml is outside"), "{outside}");
+}
+
+#[test]
+fn package_metadata_requires_a_known_role_and_individual_targets() {
+    let metadata = |fields: &str| {
+        let text = METADATA.replacen(r#""inputs": ["generated/sorted.rs"]"#, fields, 1);
+        serde_json::from_str::<Metadata>(&text)
+    };
+    for fields in [r#""target": ["debug"]"#, r#""role": "tools""#] {
+        assert!(metadata(fields).is_err(), "{fields}");
+    }
+    let root = toml::from_str(&format!(
+        "repository = 'a/b'\n[rattle]\ncommit = '{}'\nhosts = {{}}",
+        "0".repeat(40)
+    ))
+    .unwrap();
+    let manifest = Manifest::new(root, Vec::new()).unwrap();
+    for name in ["host", "debig", "wasm"] {
+        let data = metadata(&format!(r#""targets": ["debug", "{name}"]"#)).unwrap();
+        let error = Workspace::new(data, BTreeSet::new(), &manifest)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(name) && error.contains("/w/app/Cargo.toml"),
+            "{error}"
+        );
+    }
+    let data = metadata(r#""targets": ["debug", "neon", "avx2", "miri", "interp"]"#).unwrap();
+    Workspace::new(data, BTreeSet::new(), &manifest).unwrap();
+}
+
+#[test]
+fn a_workspace_package_cannot_claim_external_targets() {
+    let root = toml::from_str(&format!(
+        "repository = 'a/b'\n[rattle]\ncommit = '{}'\nhosts = {{}}",
+        "0".repeat(40)
+    ))
+    .unwrap();
+    let entry = toml::from_str("[rs]\nexports = ['app::f']\ntargets = 'external'").unwrap();
+    let manifest = Manifest::new(root, Vec::from([("app".to_owned(), entry)])).unwrap();
+    let error = Workspace::new(
+        serde_json::from_str(METADATA).unwrap(),
+        BTreeSet::new(),
+        &manifest,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("app is a workspace member"),
+        "{error}"
+    );
 }

@@ -225,18 +225,6 @@ impl Externals {
         found.map(|it| it.0.as_str())
     }
 
-    /// Reads a file by the commit and path recorded in a proof's `sources.sha256`.
-    #[cfg(feature = "llvm")]
-    pub fn source(&self, commit: &str, path: &str) -> Result<Option<Vec<u8>>> {
-        let Some(tree) = self.trees.get(commit) else {
-            return Ok(None);
-        };
-        if !tree.blobs.contains_key(path) {
-            return Ok(None);
-        }
-        tree.read(path).map(Some)
-    }
-
     /// Reads the crate that this stands for, as `Repo::read` does one of ours. Its bytes are checked against its commit for
     /// a look too.
     pub fn read(&self, folder: &str, reader: Reader<'_>) -> Result<Crate> {
@@ -263,7 +251,7 @@ pub fn resolve(
     if manifest.is_resolved() {
         return Ok((manifest, all));
     }
-    // The runner bootstrap also has our root manifest, but none of the crates that use klaw.
+    // The runner bootstrap shares the root manifest but needs only the pins its crates use.
     let mut wanted = Vec::new();
     for (_, entry) in manifest.entries() {
         for dep in entry.deps.iter().chain(&entry.program_deps) {

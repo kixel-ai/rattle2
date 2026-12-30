@@ -102,12 +102,24 @@ pub fn text(path: &str) -> Result<&'static str> {
     Ok(str::from_utf8(bytes)?)
 }
 
-/// The exact file at this path in the repository that `snek` bundles.
-#[cfg(feature = "llvm")]
-pub fn file(path: &str) -> Option<&'static [u8]> {
-    FILES
-        .iter()
-        .find_map(|(name, bytes)| (*name == path).then_some(*bytes))
+/// The root's `snek.toml` of the repository of `snek`, whose pins hold where nobody has any.
+pub fn root() -> Result<Root> {
+    Ok(toml::from_str(text("snek.toml")?)?)
+}
+
+/// The `[rattle]` of that, for a repository without one. It names where our bundles are, which that repository's `mir-url` needn't have.
+pub fn rattle() -> Result<toml::Table> {
+    let mut ours: toml::Table = toml::from_str(text("snek.toml")?)?;
+    let url = ours.remove("mir-url").context("ours has a mir-url")?;
+    let rattle = ours.remove("rattle").context("ours has one")?;
+    let mut rattle: toml::Table = rattle.try_into()?;
+    rattle.entry("url").or_insert(url);
+    Ok(rattle)
+}
+
+/// Whether a new crate of this name would hide or meet something that `snek` brings.
+pub fn is_taken(name: &str) -> bool {
+    CRATES.contains(&name) || PROGRAMS.iter().any(|it| it.split('/').next() == Some(name))
 }
 
 /// The files of the crate in this folder, by their paths there, if `snek` brings it.

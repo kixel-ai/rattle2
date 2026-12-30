@@ -16,6 +16,7 @@ rand = { workspace = true }
 rand_pcg = { workspace = true }
 
 [dev-dependencies]
+rattle-ir = { workspace = true }
 snek = { path = "../snek" }
 snek_ledger = { path = "../generated/snek_ledger" }
 snek_plan = { path = "../generated/snek_plan" }

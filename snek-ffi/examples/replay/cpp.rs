@@ -1,7 +1,9 @@
 //! The C++ that replays the calls of one crate. Its plain values are C's.
 
-use crate::c::{is, literal, part, quoted, steps};
-use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
+use crate::c::{is, literal, part, quoted, status, steps};
+use crate::walk::{
+    Answer, Language, Misuse, Part, Recorded, Refused, Reply, Result, Shape, Text, Walk,
+};
 use snek_ffi::abi::Abi;
 use snek_ffi::cpp::{Cpp as Names, Place};
 use snek_ffi::ir::{Access, Closure, Function, Type};
@@ -29,6 +31,25 @@ pub fn program(abi: &Abi, calls: &[Recorded], answered: &[&Function]) -> Result<
 }
 
 impl Cpp<'_> {
+    fn expression(&self, owner: Option<&Type>, function: &Function, args: &[String]) -> String {
+        let place = self.0.place(function, owner);
+        let name = self.0.name(function, place);
+        let lib = &self.0.0.prefix;
+        match (&function.access, place, args) {
+            (Access::Eq, _, [one, other]) => format!("({one} == {other})"),
+            (Access::Hash, _, [one]) => {
+                format!("::std::hash<::std::decay_t<decltype({one})>>{{}}({one})")
+            }
+            (_, Place::Class(_) | Place::Ref(_), [this, args @ ..]) => {
+                format!("{this}.{name}({})", args.join(", "))
+            }
+            (_, Place::Static(i), args) => {
+                format!("{}::{name}({})", self.0.class(i), args.join(", "))
+            }
+            (_, _, args) => format!("::{lib}::{name}({})", args.join(", ")),
+        }
+    }
+
     /// A condition or a value of one slot of a tuple, or of all that a call gave.
     fn slots(function: &Function, got: &str) -> Vec<String> {
         let oks = function.oks();
@@ -66,7 +87,12 @@ impl Language for Cpp<'_> {
         };
         if !is_global {
             let name = text.fresh("own");
-            text.line(format!("[[maybe_unused]] auto {name} = {value};"));
+            // The name of a variant is of another type than its enum.
+            let ty = match ty {
+                Type::Enum(_) => self.0.gives(ty),
+                _ => "auto".into(),
+            };
+            text.line(format!("[[maybe_unused]] {ty} {name} = {value};"));
             return name;
         }
         let name = text.fresh("kept");
@@ -158,22 +184,7 @@ impl Language for Cpp<'_> {
         args: Vec<String>,
         answer: Answer,
     ) -> Result<Vec<String>> {
-        let place = self.0.place(function, owner);
-        let name = self.0.name(function, place);
-        let lib = &self.0.0.prefix;
-        let made = match (&function.access, place, &args[..]) {
-            (Access::Eq, _, [one, other]) => format!("({one} == {other})"),
-            (Access::Hash, _, [one]) => {
-                format!("::std::hash<::std::decay_t<decltype({one})>>{{}}({one})")
-            }
-            (_, Place::Class(_) | Place::Ref(_), [this, args @ ..]) => {
-                format!("{this}.{name}({})", args.join(", "))
-            }
-            (_, Place::Static(i), args) => {
-                format!("{}::{name}({})", self.0.class(i), args.join(", "))
-            }
-            (_, _, args) => format!("::{lib}::{name}({})", args.join(", ")),
-        };
+        let made = self.expression(owner, function, &args);
         if answer == Answer::Whole && function.ok == Type::Unit {
             text.line(made + ";");
             return Ok(Vec::new());
@@ -192,6 +203,25 @@ impl Language for Cpp<'_> {
                 err.map(|_| format!("{got}.error()")).collect()
             }
         })
+    }
+
+    fn refused(&self, text: &mut Text, it: &Refused) -> Result<()> {
+        let wrong = match (&it.ty, it.misuse) {
+            (ty, Misuse::Tag) => format!("static_cast<{}>(77)", self.0.gives(ty)),
+            (_, Misuse::Null | Misuse::Out | Misuse::Freed) => {
+                return Err("C++ can't write that".into());
+            }
+            (_, Misuse::Outlived) => it.handle.clone(),
+            (Type::Object(_), _) => self.give(&it.handle),
+            (Type::Ref(..), _) if it.is_lent() => self.lend(0, &it.handle),
+            _ => it.handle.clone(),
+        };
+        let call = self.expression(it.owner, it.function, &it.with(&wrong));
+        match it.misuse {
+            Misuse::Tag => text.line(format!("ABORTS(({call}));")),
+            why => text.line(format!("THROWS(({call}), {});", status(why)?)),
+        }
+        Ok(())
     }
 
     /// A lambda that counts its calls.

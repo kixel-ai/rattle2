@@ -37,7 +37,6 @@ Steps once `Waiting` clears (if `[rattle].commit` in [`snek.toml`](/snek.toml) d
 
 ## Related
 
-- [Lower float SIMD comparisons to hardware instructions in mir2rs](/quest/m9/mir2rs-float-simd-comparisons.md) - sibling `kodecs-opus` float SIMD performance quest
 - [Lower codec SIMD MIR ops and masked vector loads/stores in mir2llvm and mir2rs](/quest/m21/lower-codec-simd-and-masked-ops.md) - sibling codec SIMD lowering quest
 
 ## Hosts

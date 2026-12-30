@@ -40,6 +40,5 @@ Non-goals: running full Rattle proof suites on low-RAM GitHub-hosted runners (wh
 
 ## Related
 
-- [Standalone `snek toolchain` and `snek init` project scaffolding](/quest/m22/standalone-toolchain-and-init.md) - exercises `snek init` smoke checks on installed binaries
 - [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - exercises `snek toolchain --llvm` on clean runners
 - [Release `snek-v0.4.0` across all channels](/quest/m22/release-snek-v0-4-0.md) - first live release verified by `install-check.yml`

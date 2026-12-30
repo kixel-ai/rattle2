@@ -3,6 +3,7 @@ use super::{Digest, Entries, Language, Libraries, Pack, archive, directory};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::fmt::Write;
+use std::process::Command;
 
 const PLATFORMS: [(&str, &str); 6] = [
     ("linux-x64", "manylinux_2_28_x86_64"),
@@ -12,6 +13,22 @@ const PLATFORMS: [(&str, &str); 6] = [
     ("windows-x64", "win_amd64"),
     ("windows-arm64", "win_arm64"),
 ];
+
+/// Pure libraries use unversioned imports. An SDK link can bind newer
+/// versions, e.g. pthread_create@GLIBC_2.34 even for a single worker.
+pub(super) fn linux_tag(platform: &str, versions: &str) -> Result<String> {
+    let mut required = 28;
+    for name in versions
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Name: GLIBC_"))
+    {
+        let Some(minor) = name.strip_prefix("2.").and_then(|v| v.split('.').next()) else {
+            anyhow::bail!("unsupported glibc requirement {name}");
+        };
+        required = required.max(minor.parse::<u32>()?);
+    }
+    Ok(platform.replace("manylinux_2_28_", &format!("manylinux_2_{required}_")))
+}
 
 /// A hyphen in the version introduces a build tag in a wheel filename (PEP 427).
 pub(super) fn check_version(version: &str) -> Result<()> {
@@ -89,6 +106,19 @@ Repository = {}
                 targets.push(target);
                 source.insert(format!("{root}/lib/{abi}/{file}"), extension.clone());
 
+                // Only driver builds have native-libs and versioned SDK imports.
+                // Pure wheels still need just the standalone tool set.
+                let platform = if target.starts_with("linux-")
+                    && native.contains_key(&format!("{target}/native-libs"))
+                {
+                    let path = self.root.join("libraries/python").join(abi).join(file);
+                    let info = super::run_tool(
+                        Command::new("llvm-readobj").arg("--version-info").arg(path),
+                    )?;
+                    linux_tag(platform, &info)?
+                } else {
+                    platform.to_owned()
+                };
                 let tag = format!("{python}-{abi}-{platform}");
                 let mut wheel = bindings.clone();
                 wheel.insert(format!("{package}/py.typed"), vec![]);

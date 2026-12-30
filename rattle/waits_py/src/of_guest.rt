@@ -17,7 +17,8 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f13_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f12_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = taken_Guest(python, this, "Guest.leave", "Guest.leave() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let own = own.into_value();
@@ -27,7 +28,8 @@ pub fn f13_leave(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f14_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f13_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = taken_Guest(python, this, "Guest.visit", "Guest.visit() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let mut own = own.own();
@@ -38,7 +40,8 @@ pub fn f14_visit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f15_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+pub fn f14_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = read_Guest(python, this, "Guest.visits", "Guest.visits() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Guest::visits(own.get());
@@ -49,6 +52,9 @@ pub fn f15_visits(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    if crate::tasks::forked() {
+        return give_unit(python, ());
+    }
     match call::take(own_Guest(python, this, "Guest.free() argument 'self'")?) {
         Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
         Err(Status::Moved) => {}
@@ -58,6 +64,7 @@ pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn incomparable_GuestRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     incomparable(python, this, is_Guest(other), operation)
 }
 

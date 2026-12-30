@@ -1,0 +1,4 @@
+# `snek` ships what it builds, so its facts need a proof. Only tests and measurements take a program's word.
+disallowed-methods = [
+  { path = "mir2llvm::UnprovedProgram::assume_proven_for_testing", reason = "take a `VerifiedPackage` or a `JoinedProof`" },
+]

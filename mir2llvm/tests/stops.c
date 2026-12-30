@@ -13,6 +13,20 @@ typedef struct {
 } Lent;
 
 size_t slice(const uint32_t *items, size_t len);
+typedef struct {
+  uint8_t value;
+} Bool;
+size_t invalid_bool(Bool value);
+size_t flag(uint8_t value);
+size_t flags(const uint8_t *items, size_t len);
+size_t reference(const void *address);
+#ifdef TEST_JNI
+void Java_stops_flag(void *, void *, int64_t, int64_t);
+void Java_stops_flags(void *, void *, int64_t, int64_t, int64_t);
+void Java_stops_slice(void *, void *, int64_t, int64_t, int64_t);
+void Java_stops_reference(void *, void *, int64_t, int64_t);
+void Java_stops_invalid_bool(void *, void *, int64_t, int64_t);
+#endif
 size_t lent(Lent it);
 size_t passed(Lent it);
 uint32_t left(uint32_t high, uint32_t low, uint64_t amount);
@@ -25,6 +39,18 @@ bool has_huge(const void *heap);
 static int works(void) {
   const uint32_t items[4] = {0};
   if (slice(NULL, 0) != 0 || slice(items, 4) != 4 || slice(items, 0) != 0) return 1;
+  const uint8_t bits[] = {0, 1, 0};
+  if (flags(bits, 3) != 3 || flag(1) != 1 || reference(items) != 0) return 9;
+#ifdef TEST_JNI
+  size_t answer = 99;
+  const intptr_t out = (intptr_t)&answer;
+  Java_stops_slice(NULL, NULL, out, 0, 0);
+  if (answer != 0) return 10;
+  Java_stops_flags(NULL, NULL, out, (intptr_t)bits, 3);
+  if (answer != 3) return 11;
+  Java_stops_flag(NULL, NULL, out, 1);
+  if (answer != 1) return 12;
+#endif
   // None, C's own, one of a lender that has nothing there, and one that only a lender says.
   const Lent all[] = {{NULL, 0, NULL, 0}, {items, 4, NULL, 0}, {NULL, 0, items, 1}, {NULL, 4, items, 1}};
   for (size_t n = 0; n < sizeof all / sizeof *all; n++) {
@@ -48,6 +74,29 @@ int main(int count, char **words) {
   const char *name = words[1];
   const Lent missing = {NULL, 4, NULL, 0};
   if (strcmp(name, "slice") == 0) slice(NULL, 4);
+  if (strcmp(name, "invalid_bool") == 0) invalid_bool((Bool){2});
+  const uint8_t bad[] = {0, 1, 2};
+  alignas(8) uint8_t storage[16] = {0};
+  const void *odd = storage + 1;
+  if (strcmp(name, "bad-bit") == 0) flag(2);
+  if (strcmp(name, "bad-element") == 0) flags(bad, 3);
+  if (strcmp(name, "misaligned-slice") == 0) slice(odd, 1);
+  if (strcmp(name, "null-ref") == 0) reference(NULL);
+  if (strcmp(name, "misaligned-ref") == 0) reference(odd);
+#ifdef TEST_JNI
+  size_t answer = 0;
+  const intptr_t out = (intptr_t)&answer;
+  if (strcmp(name, "jni-bit") == 0) Java_stops_flag(NULL, NULL, out, 2);
+  if (strcmp(name, "jni-element") == 0) Java_stops_flags(NULL, NULL, out, (intptr_t)bad, 3);
+  if (strcmp(name, "jni-null-slice") == 0) Java_stops_slice(NULL, NULL, out, 0, 5);
+  if (strcmp(name, "jni-misaligned-slice") == 0) Java_stops_slice(NULL, NULL, out, (intptr_t)odd, 1);
+  if (strcmp(name, "jni-null-ref") == 0) Java_stops_reference(NULL, NULL, out, 0);
+  if (strcmp(name, "jni-misaligned-ref") == 0) Java_stops_reference(NULL, NULL, out, (intptr_t)odd);
+  if (strcmp(name, "jni-null-out") == 0) Java_stops_flag(NULL, NULL, 0, 1);
+  if (strcmp(name, "jni-misaligned-out") == 0) Java_stops_flag(NULL, NULL, (intptr_t)odd, 1);
+  if (strcmp(name, "jni-null-buffer") == 0) Java_stops_invalid_bool(NULL, NULL, out, 0);
+  if (strcmp(name, "jni-bad-buffer") == 0) Java_stops_invalid_bool(NULL, NULL, out, (intptr_t)&bad[2]);
+#endif
   if (strcmp(name, "lent") == 0) lent(missing);
   if (strcmp(name, "passed") == 0) passed(missing);
   if (strcmp(name, "left") == 0) left(1, 2, 32);

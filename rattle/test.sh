@@ -56,7 +56,7 @@ for crate in test_double test_program test_shipped; do
 done
 touch rattle/test_double/snek.toml
 printf '%s\n' 'deps = ["test_double"]' '[rs]' 'exports = ["test_program::bytes_len", "test_program::read_once"]' 'interpreted = ["test_program::bytes_len", "test_program::read_once"]' >rattle/test_program/snek.toml
-printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' 'no-interp-reason = "The program only runs its main."' 'shown = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
 cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
@@ -101,11 +101,12 @@ fn main() -> u8
 }
 RATTLE
 mkdir -p rattle/test_program/mir
-printf '%s\n' 'bytes_len 00 miri' 'bytes_len 0102' >rattle/test_program/mir/cases.txt
+printf '%s\n' 'bytes_len 00 miri' 'bytes_len 0102' 'read_once 00 miri' >rattle/test_program/mir/cases.txt
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
 git init -q .
+printf 'rattle/** -text\n' >.gitattributes
 git add .
 
 prove() { "$snek" prove "$@" rattle/test_program >"$work/log" 2>&1; }
@@ -258,17 +259,17 @@ done
 echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
 cp "$work/main.rt" "$program"
 
-# The write-only pass intentionally removes executable exports. Restore this output before the
-# cache-hit check below, so that the check compares two identical executable plans.
-prove --executable || fail "restore executable after write"
-says 'rattle/test_program: proven'
-
 # `--notes` deliberately reruns only diagnostic steps after a cached pass. The JSON output makes
 # that coordination observable even when this small fixture has no optimizer declines to print.
 if [ "$(uname -m)" = x86_64 ]; then
 	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.first" 2>"$work/log" || fail "first notes run"
 	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.second" 2>"$work/log" || fail "repeated notes run"
 	jq -e '.ran | length > 0' "$work/notes.second" >/dev/null || fail "notes did not rerun a diagnostic step"
+	for options in --no-fallback '--notes --no-fallback'; do
+		# shellcheck disable=SC2086 # They are words.
+		prove --o3 $options || fail "prove --o3 $options"
+		says 'rattle/test_program: proven'
+	done
 fi
 
 # Hosted ARM64 refuses the native-only diagnostics before it reads a crate.
@@ -280,6 +281,11 @@ if [ "$(uname -m)" = aarch64 ]; then
 		says "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend"
 	done
 fi
+
+# The write-only pass removes executable exports, and `--o3` makes another one. Restore this output before the
+# cache-hit check below, so that the check compares two identical executable plans.
+prove --executable || fail "restore executable after write"
+says 'rattle/test_program: proven'
 
 # The same again writes neither the MIR, nor an executable, nor an unpacked object.
 inodes() { find .tmp/proofs "$work/cache/snek/unpacked" -type f -printf '%p %i\n' | sort; }
@@ -732,7 +738,7 @@ goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/
 exported() {
 	mkdir -p "rattle/$1"/{src,proofs}
 	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
-	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	printf '[rs]\nexports = [%s]\nno-interp-reason = "These fixtures only need the C functions."\n' "$2" >"rattle/$1/snek.toml"
 	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
 	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
 }
@@ -811,7 +817,8 @@ if "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1; then fail "a proof by hand 
 cp rattle/ffi_bytes_c/proofs/Invariants.antt "$stale"
 "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1 || fail "the C functions of ffi_plain again"
 [ ! -e rattle/ffi_plain_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for plain values"
-[ ! -e rattle/ffi_handle_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for a handle alone"
+# C can borrow any handle with its `_as_ref`, which begins a use of it.
+[ "$(goals ffi_handle)" = cross-Packed ] || fail "ffi_handle has the proofs of $(goals ffi_handle)"
 [ "$(goals ffi_part)" = cross-Packed ] || fail "ffi_part has the proofs of $(goals ffi_part)"
 [ "$(goals ffi_read)" = 'cross-Packed cross-Single' ] || fail "ffi_read has the proofs of $(goals ffi_read)"
 [ "$(goals ffi_lend)" = cross-Packed ] || fail "ffi_lend has the proofs of $(goals ffi_lend)"

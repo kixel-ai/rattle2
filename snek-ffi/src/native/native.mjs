@@ -1,9 +1,10 @@
 // The API over native functions, which take and give raw values: `native.rs` says what those are. Only a token of this module leads to
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
-import { bind, check, decode, regions } from "./shared.mjs";
+import { arrayOf, bind, check, decode, numbersOf, regions } from "./shared.mjs";
 
 export function bindNative(native, { contract, functions, types, bindings }) {
 	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
+	if (functions.some((fn) => fn.is_async)) expected.add("::cancel");
 	for (const { handle } of types) for (const name of [handle?.make, handle?.split, handle?.write]) if (name) expected.add(name);
 	const actual = Object.keys(native).sort();
 	const wanted = [...expected].sort();
@@ -22,12 +23,14 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		if (is.option) return [none, { name: "Some", members: [{ name: null, of: is.option[0] }] }];
 		return is.enum;
 	});
+	const byte = { integer: [8, false] };
+	// `number` is the type of the elements if there is a typed array for them. Native code has bytes as one, and other numbers as an array.
 	const lists = types.map(({ is }) => {
-		if (is === "string" || is === "text") return { isText: true, isBytes: true };
+		if (is === "string" || is === "text") return { isText: true, number: byte, isBytes: true };
 		const of = is.vec ?? is.lent;
 		if (of === undefined) return undefined;
-		const [bits, signed] = types[of].is.integer ?? [];
-		return { of, isText: false, isBytes: bits === 8 && !signed };
+		const Kind = types[of].word ? undefined : arrayOf(types[of].is);
+		return { of, isText: false, number: Kind && types[of].is, isBytes: Kind === Uint8Array };
 	});
 	const isLent = (of) => types[of].is === "text" || types[of].is.lent !== undefined;
 
@@ -83,8 +86,20 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 			this.#own = own;
 			this.at = own.byteOffset;
 			this.length = own.length;
-			this.bytes = own;
 			Object.freeze(this);
+		}
+		write(source, offset = 0) {
+			if (!(source instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+			if (!Number.isSafeInteger(offset) || offset < 0 || offset > this.length) throw new RangeError("invalid byte offset");
+			if (source.byteLength > this.length - offset) throw new RangeError("too many bytes");
+			this.#own.set(source, offset);
+		}
+		readBytes() { return new Uint8Array(this.#own); }
+		fill(run) {
+			if (typeof run !== "function") throw new TypeError("expected fill callback");
+			const result = run(this.#own);
+			if (typeof result?.then === "function") throw new TypeError("a region fill can't wait");
+			return result;
 		}
 		static get(it) { return typeof it === "object" && it !== null && #own in it ? it.#own : undefined; }
 	}
@@ -181,7 +196,7 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 	const { range, api } = regions(memory);
 
 	// The caller's own bytes as a region, without a copy.
-	function view(bytes) {
+	function borrowBytes(bytes) {
 		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
 		if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError("expected an ArrayBuffer-backed Uint8Array");
 		return new View(bytes);
@@ -198,11 +213,44 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 
 	function call(path, ...args) {
 		const fn = exports.get(path);
+		if (fn?.is_async) return start(fn, args);
 		if (!fn || args.length !== fn.parameters.length) throw new TypeError("unknown export or wrong arity");
 		const input = inputs();
 		const given = fn.parameters.map(({ of, access }, i) => access === "region" ? bytesOf(args[i]) : input.take(of, args[i], access));
 		const raw = native[fn.native](...given);
 		return wrap(fn.result, raw, input.commit());
+	}
+
+	// The work of an async function runs on another thread, and a signal cancels it. The promise is rejected as soon as the signal aborts:
+	// whatever the native code gives later has no owner, and is dropped here if it lost the race too late to be dropped there.
+	function start(fn, args) {
+		return new Promise((resolve, reject) => {
+			const { length } = fn.parameters;
+			if (args.length !== length && args.length !== length + 1) throw new TypeError("unknown export or wrong arity");
+			const signal = args[length];
+			if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError("expected an AbortSignal");
+			// Before anything moves.
+			signal?.throwIfAborted();
+			const input = inputs();
+			const given = fn.parameters.map(({ of, access }, i) => input.take(of, args[i], access));
+			let isAborted = false;
+			function abort() {
+				isAborted = true;
+				reject(signal.reason);
+				native["::cancel"](task);
+			}
+			// It gives `null` if it was cancelled, an array of one otherwise, and an error if there was no memory for that.
+			const task = native[fn.native](...given, (answer, ...error) => {
+				signal?.removeEventListener("abort", abort);
+				if (error.length) reject(error[0]);
+				if (!answer) return;
+				const it = wrap(fn.result, answer[0], null);
+				if (!isAborted) resolve(it);
+				else if (Handle.get(it)) it[Symbol.dispose]();
+			});
+			input.commit();
+			signal?.addEventListener("abort", abort, { once: true });
+		});
 	}
 
 	function make(of, tag, ...fields) {
@@ -233,21 +281,13 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		return wrap(of, raw, keep);
 	}
 
-	// Bytes that native code may copy where they are, as no other thread changes them. Anything else gets copied first.
-	function plain(source) {
-		if (source instanceof Uint8Array) return source.buffer instanceof ArrayBuffer ? source : new Uint8Array(source);
-		const items = Array.from(source);
-		for (const it of items) check({ integer: [8, false] }, it);
-		return new Uint8Array(items);
-	}
-
 	function copyIn(of, source) {
 		const list = lists[of];
 		if (!list || isLent(of)) throw new TypeError("use a region for a direct loan");
-		if (list.isBytes) {
-			const bytes = plain(source);
-			if (list.isText) decode(bytes);
-			return wrap(of, native[types[of].handle.make](bytes), null);
+		if (list.number) {
+			const from = numbersOf(list.number, source);
+			if (list.isText) decode(from);
+			return wrap(of, native[types[of].handle.make](list.isBytes ? from : Array.from(from)), null);
 		}
 		const input = inputs();
 		const items = Array.from(source, (it) => input.take(list.of, it));
@@ -261,7 +301,8 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		if (!list) throw new TypeError("no list");
 		const items = native[types[of].handle.split](raw);
 		Handle.end(token);
-		return list.isBytes ? items : Array.from(items, (it) => wrap(list.of, it, keep));
+		if (list.isBytes) return items;
+		return list.number ? arrayOf(list.number).from(items) : Array.from(items, (it) => wrap(list.of, it, keep));
 	}
 
 	function copyBytes(token) {
@@ -273,7 +314,7 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		const { of, raw } = get(token);
 		const write = types[of].handle?.write;
 		if (!write) throw new TypeError("not a mutable byte slice");
-		native[write](raw, plain(source));
+		native[write](raw, numbersOf(byte, source));
 	}
 
 	const tree = bind(bindings, {
@@ -286,5 +327,5 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		copyOut,
 		copyBytes,
 	});
-	return { ...api, view, call, make, split, duplicate, copyIn, copyOut, copyBytes, copyInto, ...tree };
+	return { ...api, borrowBytes, call, make, split, duplicate, copyIn, copyOut, copyBytes, copyInto, ...tree };
 }

@@ -9,8 +9,8 @@
 //!
 //! No type here has a larger alignment than 8, since `crossing.rs` refuses those.
 
-use crate::Target;
 use crate::code::{Kind, Scalar};
+use crate::{NativeTarget, Target};
 use rattle_ir::layout::Width;
 
 /// A value that C passes.
@@ -64,28 +64,31 @@ enum Rules {
     Arm,
 }
 
-fn rules(target: Target) -> Result<Rules, String> {
-    Ok(match target {
-        Target::LinuxX64 | Target::MacX64 | Target::AndroidX64 => Rules::SystemV,
-        Target::WindowsX64 => Rules::WindowsX64,
-        Target::LinuxArm64
-        | Target::AndroidArm64
-        | Target::WindowsArm64
-        | Target::MacArm64
-        | Target::IosArm64
-        | Target::IosSimulatorArm64 => Rules::Arm,
-        Target::Wasm32 => {
-            return Err("no translation for a function of C's on wasm32".into());
-        }
-    })
+fn rules(target: NativeTarget) -> Rules {
+    match target {
+        NativeTarget::LinuxX64 | NativeTarget::MacX64 | NativeTarget::AndroidX64 => Rules::SystemV,
+        NativeTarget::WindowsX64 => Rules::WindowsX64,
+        NativeTarget::LinuxArm64
+        | NativeTarget::AndroidArm64
+        | NativeTarget::WindowsArm64
+        | NativeTarget::MacArm64
+        | NativeTarget::IosArm64
+        | NativeTarget::IosSimulatorArm64 => Rules::Arm,
+    }
+}
+
+/// The refusal of what C calls, or is called by, where there is no C.
+pub fn with_c(target: Target) -> Result<NativeTarget, String> {
+    let why = "no translation for a function of C's on wasm32";
+    target.native().ok_or_else(|| why.into())
 }
 
 pub fn convention(
-    target: Target,
+    target: NativeTarget,
     parameters: &[Value],
     result: Option<&Value>,
 ) -> Result<Convention, String> {
-    let rules = rules(target)?;
+    let rules = rules(target);
     let result = match result {
         None => Way::Parts(Vec::new()),
         Some(it) if !it.is_aggregate => Way::Parts(vec![scalar(target, it)?]),
@@ -116,7 +119,10 @@ pub fn convention(
             _ if !it.is_aggregate => Way::Parts(vec![scalar(target, it)?]),
             Rules::WindowsX64 => whole(it).map_or_else(by_copy, Way::Parts),
             Rules::Arm => {
-                let is_plain = !matches!(target, Target::LinuxArm64 | Target::AndroidArm64);
+                let is_plain = !matches!(
+                    target,
+                    NativeTarget::LinuxArm64 | NativeTarget::AndroidArm64
+                );
                 let stacked = |mut it: Vec<Part>| {
                     for part in &mut it {
                         part.attribute = if is_plain { "" } else { "alignstack(8)" };
@@ -139,7 +145,7 @@ fn by_copy() -> Way {
 }
 
 /// One number or address, and how its register is filled up.
-fn scalar(target: Target, value: &Value) -> Result<Part, String> {
+fn scalar(target: NativeTarget, value: &Value) -> Result<Part, String> {
     let [(0, scalar)] = value.scalars[..] else {
         return Err("a scalar has other parts".into());
     };
@@ -152,15 +158,17 @@ fn scalar(target: Target, value: &Value) -> Result<Part, String> {
 }
 
 /// How whoever passes or returns a scalar has to fill up its register, or nothing where the other side can't rely on that.
-pub fn extension(target: Target, kind: Kind) -> &'static str {
+pub fn extension(target: impl Into<Target>, kind: Kind) -> &'static str {
     let (is_bool, is_small, is_signed) = match kind {
         Kind::Bool => (true, true, false),
         Kind::Int { bits, is_signed } => (false, bits < 32, is_signed),
         Kind::Float(_) | Kind::Pointer => (false, false, false),
     };
-    let extends = match target {
-        Target::LinuxArm64 | Target::AndroidArm64 | Target::WindowsArm64 => false,
-        Target::WindowsX64 => is_bool,
+    let extends = match target.into() {
+        Target::Native(
+            NativeTarget::LinuxArm64 | NativeTarget::AndroidArm64 | NativeTarget::WindowsArm64,
+        ) => false,
+        Target::Native(NativeTarget::WindowsX64) => is_bool,
         _ => is_small,
     };
     match (extends, is_signed) {
@@ -192,7 +200,7 @@ fn is_address(value: &Value, offset: u64) -> bool {
 
 // ---- System V
 
-fn system_v(target: Target, value: &Value, free: &mut Free) -> Result<Way, String> {
+fn system_v(target: NativeTarget, value: &Value, free: &mut Free) -> Result<Way, String> {
     let parts = match value.is_aggregate {
         true => eightbytes(value)?,
         false => Some(vec![scalar(target, value)?]),

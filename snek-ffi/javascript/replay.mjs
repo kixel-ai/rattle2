@@ -32,15 +32,15 @@ export function described({ names, types, functions, bindings }) {
 		functions: functions.map((fn) => ({
 			...fn,
 			call: callOf(fn.export),
-			parameters: fn.parameters.map(({ of, access }) => ({ of, lent: access === "region" ? of : null, is_changed: false })),
+			parameters: fn.parameters.map(({ of, access }) => ({ of, lent: access === "region" ? of : null, is_changed: access === "unique" })),
 		})),
 	};
 }
 
-// `slab::cache::impl-Cache::new` is recorded as `Cache::new`.
+// `slab::cache::impl-Cache::new` is recorded as `Cache::new`, and `kept::impl-Reader-a::next` as `Reader::next`.
 function callOf(path) {
 	const [, own] = path.split("::impl-");
-	return own ?? path.split("::").at(-1);
+	return own?.replace(/^(\w+)-\w+::/, "$1::") ?? path.split("::").at(-1);
 }
 
 /** `read` gives the text of a file in the crate's `mir`, or `undefined` if it has none. */

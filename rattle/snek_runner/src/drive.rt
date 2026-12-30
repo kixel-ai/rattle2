@@ -7,12 +7,13 @@ use crate::Compiler;
 use crate::entry;
 use crate::entry::hex;
 use crate::job::{Done, How, Job, Shared};
+use crate::library::Library;
 use crate::seal::Sealed;
 use crate::wire::{Reader, Writer, receive};
 use snek_key::request::{Digest, Entry};
 use snek_ledger::ledger::Step;
 use snek_schedule::schedule::{Ended, Found, Order, Schedule};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::sync::Arc;
@@ -84,11 +85,14 @@ pub fn run(
     schedule: &mut Schedule,
     run: &Run,
     compiler: &mut Compiler,
+    library: &mut Library,
     sender: &Sender<Event>,
     events: &Receiver<Event>,
     damage: &mut [Option<Vec<u8>>],
 ) -> Result<(), String> {
     let mut ended: HashMap<usize, (u8, Vec<Entry>, Vec<u8>)> = HashMap::new();
+    // The steps whose files `snek` was asked for. Only these may start, as the checks before a step were for the one that was asked for.
+    let mut wanted: HashSet<usize> = HashSet::new();
     let mut busy = 0_usize;
     loop {
         while let Some(order) = schedule.next() {
@@ -102,6 +106,11 @@ pub fn run(
                 }
                 Order::Run(id) => {
                     compiler.confirm()?;
+                    // Only what a trial makes is of no use to a proof. Whether a step is one is up to its command, as no proof has
+                    // that word, and not to what the plan says.
+                    if is_reusable(schedule, id) || !is_trial(&schedule.ledger.steps[id]) {
+                        library.confirm()?;
+                    }
                     let mut out = Writer::new(WANT);
                     out.number(id);
                     let digests: Vec<Digest> = inputs(schedule, id)?.into_iter().map(|it| it.digest).collect();
@@ -109,6 +118,7 @@ pub fn run(
                     for it in &digests {
                         out.digest(it);
                     }
+                    wanted.insert(id);
                     out.send()?;
                 }
             }
@@ -154,6 +164,9 @@ pub fn run(
                     let id = from.number()?;
                     let error = from.text()?;
                     let before = from.text()?;
+                    if !wanted.remove(&id) {
+                        return Err(format!("snek brings the files of step {id}, which nobody asked for"));
+                    }
                     if !error.is_empty() {
                         busy -= 1;
                         end(schedule, id, Ended::Broken, 2, error.as_bytes())?;
@@ -208,6 +221,10 @@ fn key(schedule: &Schedule, id: usize) -> Result<Digest, String> {
 /// Whether another run may use what a step made. What starts from a folder of an earlier run has that in no key.
 fn is_reusable(schedule: &Schedule, id: usize) -> bool {
     schedule.kinds[id].is_reusable && !schedule.ledger.steps[id].is_kept
+}
+
+fn is_trial(step: &Step) -> bool {
+    step.command.iter().any(|it| it == b"--trial")
 }
 
 /// Takes what the cache has for a step.
@@ -294,7 +311,7 @@ fn job(schedule: &Schedule, run: &Run, id: usize, before: String) -> Result<Job,
     let direct = step.command.first().is_some_and(|it| it == b"axioms" || it == b"stdlib/rattle")
         && (step.command.first().is_some_and(|it| it == b"axioms")
             || step.command.get(1).is_some_and(|it| matches!(it.as_slice(), b"interface" | b"bodies" | b"contracts" | b"theorem" | b"typing" | b"verdict" | b"build")))
-        && !step.command.iter().any(|it| it == b"--trial");
+        && !is_trial(step);
     let how = if direct {
         How::Direct { words: step.command.clone(), stdlib: run.sealed.stdlib.clone(), checkout: run.sealed.checkout.clone(), has_checkout: step.has_checkout }
     } else {

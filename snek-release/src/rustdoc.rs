@@ -154,6 +154,7 @@ pub fn build(side: &Side, crates: &[Request]) -> Result<BTreeMap<String, Doc>> {
                 )
                 .env(CAP_LINTS, &wrapper);
         }
+        cargo.env("SNEK_ALLOW_MATERIALIZED", "1");
         for krate in packages {
             cargo
                 .arg("-p")

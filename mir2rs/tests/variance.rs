@@ -1,12 +1,11 @@
 //! That Rust lets the lifetimes of an opaque type vary as the package of its crate says, and no more.
 
 use rattle_ir::interface::Variance::{self, Contravariant, Covariant, Invariant};
-use rattle_ir::pkg::{Package, UnverifiedPackage};
-use rattle_lower::library::Library;
+use rattle_ir::pkg::Package;
 use std::collections::BTreeSet;
-use std::fmt::Write;
 use std::path::Path;
-use std::process::Command;
+
+mod rustc;
 
 /// The types of [`vary`](../../rattle/loudness/src/vary.rt) that safe Rust can have, with what the compiler found of each lifetime.
 /// `Nested` is linear.
@@ -35,75 +34,15 @@ const TYPES: [(&str, &[Variance]); 17] = [
 fn package() -> (Package, Vec<String>) {
     let json = rattle_ir::proof::json(Path::new("../rattle/loudness")).expect("its package");
     let mut package = Package::read(&json).expect("a package");
-    let (mut interface, mut mir, mut exports) = (String::new(), String::new(), Vec::new());
-    for (name, variances) in TYPES {
-        let path = format!("loudness::vary::{name}");
-        let export = format!("loudness::vary::borrow_{}", name.to_lowercase());
-        let lifetimes = "lifetime 'x\n".repeat(variances.len());
-        let _ = write!(
-            interface,
-            "public_type {path} {{\n{lifetimes}}}\npublic_fn {export} {{\nparameter x \"&{name}\"\nresult \"()\"\n}}\n"
-        );
-        let _ = writeln!(
-            mir,
-            "fn \"{export}\"(_0: non_null) -> unit {{ return 0:unit }}"
-        );
-        exports.push(export);
-    }
-    let added = rattle_fixtures::package("loudness", &interface, &mir).expect("the functions");
-    package
-        .interface
-        .functions
-        .extend(added.interface.functions);
-    package.program.functions.extend(added.program.functions);
+    let types = TYPES.map(|(name, variances)| (name, variances.len()));
+    let exports = rustc::borrow(&mut package, "loudness::vary", &types);
     (package, exports)
 }
 
-fn generate(package: Package, exports: &[String]) -> Result<[(&'static str, String); 6], String> {
-    let folder = tempfile::tempdir().expect("a folder");
-    // The crate's own asks for a second copy of what uses vectors, which none of these does.
-    std::fs::write(folder.path().join("snek.toml"), "[rs]\nexports = []\n").expect("a file");
-    let package = UnverifiedPackage::for_testing(package);
-    let own = Library::for_testing(folder.path(), package, Some(exports))?;
-    mir2rs::files(&own, mir2rs::Goal::Speed)
-}
-
-/// Compiles these lines beside the types, and gives the errors of rustc for each, by its number.
+/// The errors of rustc for each of these lines beside the types.
 fn errors(lines: &[String]) -> BTreeSet<(usize, String)> {
     let (package, exports) = package();
-    let files = generate(package, &exports).expect("a translation");
-    let folder = tempfile::tempdir().expect("a folder");
-    for (name, text) in files {
-        // The crate's own root.
-        let name = if name == "lib.rs" { "vary.rs" } else { name };
-        std::fs::write(folder.path().join(name), text).expect("a file");
-    }
-    let text = format!(
-        "#![allow(warnings)] mod api; mod mir; mod rt; mod simd; use api::*;\n{}\n",
-        lines.join("\n")
-    );
-    std::fs::write(folder.path().join("main.rs"), text).expect("a file");
-    let output = Command::new("rustc")
-        .args(["--edition=2024", "--crate-type=lib", "--emit=metadata"])
-        .args(["--error-format=short", "main.rs"])
-        .current_dir(folder.path())
-        .output()
-        .expect("it starts");
-    let text = String::from_utf8(output.stderr).expect("text");
-    let errors: BTreeSet<_> = (text.lines())
-        .filter(|it| it.contains(": error") && !it.starts_with("error: aborting"))
-        .map(|it| {
-            let parts: Vec<&str> = it.splitn(4, ':').collect();
-            let ["main.rs", line, _, message] = parts[..] else {
-                panic!("an error elsewhere: {text}");
-            };
-            // The first line has the modules.
-            let line = line.parse::<usize>().expect("a number") - 2;
-            (line, message.trim().to_owned())
-        })
-        .collect();
-    assert_eq!(output.status.success(), errors.is_empty(), "{text}");
-    errors
+    rustc::errors(package, &exports, lines)
 }
 
 /// Rust checks all of these functions in one build, so one that it refuses doesn't hide another.
@@ -202,7 +141,7 @@ fn a_lifetime_without_a_variance_is_refused() {
         );
         let shape = package.interface.types.get_mut("loudness::vary::Slice");
         shape.expect("the type").variances = variances;
-        let error = generate(package, &exports).expect_err("another count");
+        let error = rustc::generate(package, &exports).expect_err("another count");
         assert!(error.contains(&message), "{error}");
     }
 }

@@ -344,6 +344,11 @@ axiom cpython_raw::mir2llvm_py_type_flags, of the symbol `mir2llvm_py_type_flags
     #[never_panics]
     pub safe fn mir2llvm_py_type_flags(class: &Object) -> u64;
 
+axiom waits_pyraw::process, of the symbol `mir2llvm_py_process`
+    // Why: it only asks the system for the number of this process, which each has, and where no process forks it is always 1.
+    #[never_panics]
+    pub safe fn process() -> u32;
+
 axiom waits_pyraw::store, of the symbol `mir2llvm_py_store`
     // Why: CPython makes an instance with aligned room for Value, as `mir2llvm_py_class` asked for, and the value moves there before anyone else has the instance. Without memory for one an exception is set, and the value stays.
     #[never_panics]

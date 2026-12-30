@@ -33,7 +33,8 @@ use tempfile::NamedTempFile;
 #[cfg(all(test, feature = "llvm"))]
 mod test;
 
-/// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
+/// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorem takes 8.1 GiB, as [`crate::heavy`]
+/// measured.
 pub const JOBS: usize = 5;
 
 /// How much of [`BUDGET`] a theorem takes.

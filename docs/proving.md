@@ -87,6 +87,8 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 
 **Light steps don't wait for heavy ones.** As many steps run at once as fit into the memory and the cores of five of the largest theorems, by [weights](../snek/src/drive.rs) that we measured. With nothing proven yet, `moq_session` and `moq_mux_core` took 75 s before and 58 s with that, in two runs of each.
 
+**Heavy steps share the host.** Each also takes one of the slots that all `snek` processes on the host share, one per [9 GiB and 7 cores](../snek/src/heavy.rs), or as many as `SNEK_HEAVY_SLOTS` says. One that waits for a slot keeps its weight in its own run, so on a full host that run's light steps can wait too.
+
 **Cache limits.** By default, cleanup removes steps unused for 30 days. Above 20 GB it removes unpacked copies first, then steps in order of last use. Change those limits with `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` or `--cache-days` and `--cache-gb`. On a shared host with room for many agents' working sets, set `SNEK_CACHE_GB=100` to keep more results across checkouts.
 
 Runs that add to the cache share an hourly cleanup interval. A tighter limit takes effect on the next write. The Rust cache has its own interval. Run `snek cache prune --dry-run` to preview cleanup or `snek cache prune` to run it immediately. Scans leave the cache open to readers and writers. Live runs pin their steps and objects, so usage can temporarily exceed the limit. If receipts change during the scan, object deletion can wait for the next pass. A deleted step runs again when needed.

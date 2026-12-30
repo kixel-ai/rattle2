@@ -310,7 +310,7 @@ fn web_publish_dry_run_uses_offline_cli_stubs() {
         (partial, "from the wrong MIR"),
         (c_attestation["mir"].clone(), "from the wrong MIR"),
         (wrong, "from the wrong MIR"),
-        (invalid, "from the wrong MIR"),
+        (invalid, "invalid snek-ffi.json"),
     ] {
         let mut bad = web_attestation.clone();
         bad["mir"] = inputs;

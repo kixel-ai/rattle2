@@ -134,6 +134,11 @@ class Checkout:
     def matches(self, pattern):
         return any(files_of(pattern).fullmatch(it) for it in self.files)
 
+    def hidden(self, exclude, reads):
+        """The files that a task reads and that this pattern leaves out. Only a README may be, unless the task reads it by its name."""
+        left = [it for it in self.files if files_of(exclude).fullmatch(it) and (it in reads or not it.endswith("/README.md"))]
+        return [it for it in left if any(files_of(own).fullmatch(it) for own in reads)]
+
     # ---- Cargo
 
     def load_cargo(self):
@@ -382,6 +387,8 @@ class Checkout:
     def cargo_roots(self, text):
         """The packages that the commands in a text name, and the folders of the workspaces that aren't ours."""
         roots, others = [], set()
+        if hidden := re.search(r"""\bcargo[ \t]+[+$"'][^\n;|&]*""", text):
+            raise Refused(f"`{hidden[0].strip()}` doesn't say its command first")
         for command, given in re.findall(r"\bcargo[ \t]+(?!=)([\w-]+)([^\n;|&]*)", text):
             if command == "fmt":
                 continue
@@ -389,24 +396,42 @@ class Checkout:
                 raise Refused(f"`cargo {command}` is a command that this doesn't know")
             given = re.split(r"\s--(?=\s|$)", given)[0].replace('"', "").replace("'", "").replace("=", " ").split()
             after = lambda *flags: [given[i + 1] for i, it in enumerate(given[:-1]) if it in flags]
-            if manifest := after("--manifest-path"):
-                if manifest[0] not in self.files:
-                    raise Refused(f"`cargo {command}` has the manifest {manifest[0]}, which isn't a file here")
-                others.add(dirname(manifest[0]))
-                continue
             names = after("-p", "--package") + ["*"] * ("--workspace" in given)
+            if manifest := after("--manifest-path"):
+                file = normpath(manifest[0])
+                if file not in self.files:
+                    raise Refused(f"`cargo {command}` has the manifest {manifest[0]}, which isn't a file here")
+                folder = dirname(file)
+                if folder in self.at:
+                    names = names or [self.at[folder]]
+                elif folder:
+                    others.add(self.alone(folder))
+                    continue
             if not names:
                 raise Refused(f"`cargo {command} {' '.join(given)}` names no package")
+            wanted = [it for given in after("--features") for it in given.split(",")]
             for name in names:
                 if name != "*" and name not in self.packages:
                     raise Refused(f"`cargo {command}` names {name}, which is no package")
-                own = name == "snek" or len(names) == 1
-                on = tuple(it for given in after("--features") for it in given.split(",")) if own else ()
+            for it in wanted:
+                if "*" not in names and not any(it in self.packages[name]["features"] for name in names):
+                    raise Refused(f"`cargo {command}` has the feature {it}, which none of its packages has")
+            for name in names:
+                on = tuple(it for it in wanted if name != "*" and it in self.packages[name]["features"])
                 default = not ("--no-default-features" in given)
                 roots.append((name, MODES[command], on, default))
                 if "--example" in given and self.has_example(name, after("--example")):
                     roots.append((name, "examples", on, default))
         return roots, others
+
+    def alone(self, folder):
+        """The folder of a workspace of its own, which can't use what is outside of it, as nothing here would follow that."""
+        for file in self.files:
+            if file.startswith(f"{folder}/") and file.endswith("Cargo.toml"):
+                for path in re.findall(r'\bpath\s*=\s*"([^"]+)"', uncommented(self.read(file))):
+                    if not normpath(f"{dirname(file)}/{path}").startswith(f"{folder}/"):
+                        raise Refused(f"{file} uses {path}, which is outside of its workspace")
+        return folder
 
     def has_example(self, name, wanted):
         return any(it["name"] in wanted and "example" in it["kind"] for it in self.packages[name]["targets"])
@@ -477,6 +502,11 @@ def bound(text):
     return {it for part in lists + given for it in re.split(r"[\s=\"']+", part)}
 
 
+def operands(text):
+    """Each command of `snek` in a text, and what it is given."""
+    return re.findall(r"""(?:\bsnek|\bsnek\.sh|\bSNEK_BIN\}?)["']*[ \t]+([a-z]+)\b([^\n;|&]*)""", text)
+
+
 def derived(checkout, name, run, extra, given):
     """All that a task reads, or nothing if quest.toml has its list by hand."""
     text, named = checkout.commands(run)
@@ -515,9 +545,16 @@ def derived(checkout, name, run, extra, given):
         found |= checkout.of_cargo(roots, given["packages"])
     crates = checkout.crates_in(text, given["words"], bound(text)) if "glue" in extra else set()
     libraries = checkout.libraries_in(text) if "glue" in extra else set()
+    for command, its in operands(text) if "glue" not in extra else ():
+        if command in ("ffi", "c", "js"):
+            raise Refused(f"[{name}] runs `snek {command}`, so it needs `glue` in {EXTRA}")
+        if "$" in its and not set(extra) & {"crates", "files", "names"}:
+            raise Refused(f"[{name}] runs `snek {command}{its.rstrip()}`, whose crates {EXTRA} has to say")
+        crates |= checkout.crates_in(its, given["words"], set(re.split(r"[\s=\"']+", its)))
     for file in extra.get("names", []):
         own = checkout.read(file)
-        found |= {file} | {it for it in re.findall(r"[\w./-]+", own) if it in checkout.files}
+        plain = re.sub(r"(?m)^\s*//.*$", "", own)
+        found |= {file} | {it for it in re.findall(r"[\w./-]+", plain) if it in checkout.files}
         if file.endswith((".rs", ".toml")):
             quoted = strings(own)
             crates |= checkout.crates_in("\n".join(quoted), given["words"], set(quoted))
@@ -601,7 +638,7 @@ def generate(checkout, text, extra, whole=None):
         if head and reads[head[2]] is not None:
             name = head[2]
             for it in both[name].get("exclude", []):
-                if hidden := [one for one in reads[name] if one in checkout.files and files_of(it).fullmatch(one)]:
+                if hidden := checkout.hidden(it, reads[name]):
                     raise Refused(f"[{head[1]}.{name}] excludes {it}, but reads {min(hidden)}")
             if name in tests and not least(reads[name], before(name)):
                 raise Refused(f"[tests.{name}] reads nothing that its setup steps don't")

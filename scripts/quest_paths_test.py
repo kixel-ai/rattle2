@@ -220,6 +220,12 @@ class Lists(unittest.TestCase):
         own = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
         path = "rattle/varint/README.md"
         self.refuses({"mir2llvm/tests/web.rs": f'{own}\nconst IT: &str = include_str!("../../{path}");\n'}, f"but reads {path}")
+        # Nor what only a pattern of its list has.
+        text = text_of("quest.toml")
+        at = text.index("exclude = [", text.index("[tests.snek-ffi-c]"))
+        for it in ["rattle/slab_store/**", "rattle/slab_store/snek.toml", "rattle/**"]:
+            own = text[:at] + text[at:].replace("exclude = [", f'exclude = ["{it}", ', 1)
+            self.refuses({"quest.toml": own}, f"[tests.snek-ffi-c] excludes {it}, but reads rattle/")
 
     def test_what_snek_bundles(self):
         more, _ = self.changed(edit("snek/build.rs", '    "rattle/steps.py",', '    "rattle/steps.py",\n    "rattle/varint",'))
@@ -246,10 +252,34 @@ class Lists(unittest.TestCase):
         more, _ = self.changed(edit("quest.toml", "cargo test -p snek-ts -p snek-ffi", "cargo test -p snek-ts -p snek-ffi -p rattle-wait"))
         self.assertIn("wait/**", more["snek-ffi"])
 
+    def test_a_package_that_a_manifest_names(self):
+        """One of our workspace is followed as `-p` is."""
+        new = '[tests.other]\ntier = "gate"\nrun = "cargo test {}"\n\n[tests.lint]'
+        of = lambda it: Edited(edit("quest.toml", "[tests.lint]", new.format(it))).lists()[1]["other"]
+        found = of("--manifest-path mir2llvm-fuzz/Cargo.toml")
+        self.assertEqual(found, of("-p mir2llvm-fuzz"))
+        for it in ["mir2llvm", "mir2rs", "mir2llvm-tv"]:
+            self.assertTrue(any(covers(own, f"{it}/src/lib.rs") for own in found), it)
+
+    def test_a_crate_that_a_task_gives_to_snek(self):
+        """With no entry in the TOML, it is followed or refused."""
+        new = '[tests.other]\ntier = "gate"\nafter = ["mir"]\nrun = \'.tmp/targets/setup/ffi/debug/snek {}\'\n\n[tests.lint]'
+        of = lambda it: edit("quest.toml", "[tests.lint]", new.format(it))
+        for it in ["js varint --out .tmp/js", "ffi varint --lang c", "c varint"]:
+            self.refuses(of(it), "so it needs `glue`")
+        self.refuses(of('status "$it"'), "has to say")
+        self.assertIn("rattle/varint/**", Edited(of("status varint")).lists()[1]["other"])
+        glue = {quest_paths.EXTRA: text_of(quest_paths.EXTRA) + "\n[other]\nglue = []\n"}
+        self.assertIn("rattle/varint/**", Edited(of("js varint --out .tmp/js") | glue).lists()[1]["other"])
+
     def test_what_nothing_can_follow_is_refused(self):
         clippy = "cargo clippy --workspace --all-targets"
         for new, wanted in [
             ("cargo clippy --all-targets", "names no package"),
+            ("cargo +nightly clippy --workspace", "doesn't say its command first"),
+            ('cargo "$@"', "doesn't say its command first"),
+            ("cargo clippy -p snek-ts -p snek --features gone", "has the feature gone, which none of its packages has"),
+            ("cargo clippy --manifest-path parity/auth/Cargo.toml", "which is outside of its workspace"),
             ("cargo clippy -p gone", "names gone, which is no package"),
             ("cargo tree --workspace", "`cargo tree` is a command that this doesn't know"),
             ("nix develop .#gone --command cargo clippy --workspace", "has the output `gone`"),
@@ -260,12 +290,11 @@ class Lists(unittest.TestCase):
         own = ROOT.joinpath(quest_paths.EXTRA).read_text()
         for more, wanted in [
             ("[gone]\n", "has [gone], which is no task"),
-            ("[lint]\nfiles = []\n", ""),
+            ("[lint]\nfiles = []\n", "runs neither Cargo nor `snek`"),
             ("[native]\nfile = []\n", "has the unknown key file"),
             ('[native]\nfiles = ["gone/**"]\n', "has gone/**, which no file matches"),
         ]:
-            if wanted:
-                self.refuses({quest_paths.EXTRA: own + "\n" + more}, wanted)
+            self.refuses({quest_paths.EXTRA: own + "\n" + more}, wanted)
 
     def test_a_task_that_a_merge_adds(self):
         new = '[tests.other]\ntier = "gate"\n{}run = "{}"\n\n[tests.lint]'

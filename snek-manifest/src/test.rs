@@ -69,6 +69,23 @@ fn a_model_only_crate_is_no_repository() {
     }
 }
 
+/// Nor must one that only picks its backend.
+#[test]
+fn a_hosted_crate_is_no_repository() {
+    let text = "hosted = true";
+    assert!(repository(text).unwrap().is_none());
+    assert!(toml::from_str::<Entry>(text).unwrap().hosted);
+    assert!(!toml::from_str::<Entry>(ENTRY).unwrap().hosted);
+    for text in [
+        "hosted = 1",
+        "hosted = \"true\"",
+        "Hosted = true",
+        "[hosted]",
+    ] {
+        assert!(repository(text).is_err(), "{text}");
+    }
+}
+
 #[test]
 fn ffi_names_only_what_it_can() {
     let check = |ffi: &str| {

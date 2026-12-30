@@ -1132,9 +1132,9 @@ pub fn tools(pins: &Pins, store: &Store) -> Result<Tools> {
     let mut stale_helpers = BTreeMap::new();
     let mut hosted_tooling = BTreeMap::new();
     let mut hosted_packages = BTreeMap::new();
-    let hosted = !crate::is_native();
     let mut attested = BTreeMap::new();
-    if hosted {
+    // On x86-64 the pinned compiler builds helpers from source for both backends.
+    if !crate::is_native() {
         let manifest = pins.stdlib.join("helpers.sha256");
         if let Ok(text) = fs::read_to_string(&manifest) {
             for line in text.lines().filter(|it| !it.trim().is_empty()) {
@@ -1200,6 +1200,7 @@ pub fn tools(pins: &Pins, store: &Store) -> Result<Tools> {
         }
     }
     Ok(Tools {
+        native_x64: crate::is_native(),
         harness: harness(pins, store)?,
         printing: ours(&bundle::PRINTING)?,
         joining: ours(&["corpus/join"])?,

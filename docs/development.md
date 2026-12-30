@@ -16,6 +16,7 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
 just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
+just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed since origin/main, or named files, folders, and crates (opt-in; no gate)
 just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step
 just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). site.yml does this when site/ changes on `main`
@@ -77,6 +78,7 @@ just miri [-E 'package(slab)']  # run Miri on uncached crates or filtered tests
 just clippy [PACKAGE...]        # run Clippy with warnings denied on changed or named packages
 just test-prove                 # test snek against true/false contracts and damaged caches, as `just ci` does on Linux
 just test-runner                # test the native Rattle runner plus test-prove and test-external
+just test-fmt                   # test `snek fmt` with the pinned bundle's formatters
 just test-standalone [SNEK]     # test snek in an isolated repository with none of our scripts
 just test-external              # test snek on crates using [external] pinned repositories
 just test-migrate               # test `just migrate` and rattle/thiserror
@@ -128,7 +130,7 @@ just kodecs-syntax-streams      # compare rattle/kodecs_h264 against kodecs-h264
 ### Benchmarks
 
 ```bash
-just bench [CRATE] [--base REV] [--compare-rs] [--wall] [--notes] [--no-fallback]  # measure Rattle native x86-64 binaries
+just bench [CRATE] [--hosted] [--base REV] [--compare-rs] [--wall] [--notes] [--no-fallback]  # measure Rattle native x86-64 binaries, or mir2llvm's for hosted crates
 just rs-bench [CRATE] [--base REV] [--wall]              # compare generated Rust via LLVM against upstreams or base
 just rs-inspect CRATE [--bench NAME] [--base REV]        # attribute generated Rust instructions back to .rt lines
 just llvm-bench run|compile     # compare mir2llvm runtime or compile time against mir2rs and Rattle
@@ -152,9 +154,9 @@ just worker-measure heap 2048   # measure worker heap or latency (`latency 50 1 
 
 ```bash
 just bootstrap                  # rebuild pinned Rattle compiler from source (hours, 32 GiB RAM)
-just stdlib                     # rebuild x86-64 stdlib bundle from source (~5 min)
+just stdlib [PACKAGES]          # rebuild this host's stdlib bundle from source with the pinned compiler (~5 min; ARM64 needs `just packages` first)
 just packages                   # export compiler + helper MIR on x86-64 Linux for ARM64 bootstrap
-just stdlib-arm64               # compile ARM64 Rattle binary via mir2llvm and prove ARM64 stdlib bundle
+just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
 just paths                      # prove rattle/paths contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
 just hls                        # prove rattle/hls leveled locks and run its two-thread program

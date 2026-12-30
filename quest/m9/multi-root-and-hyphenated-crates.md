@@ -79,7 +79,7 @@ Implementation steps:
 
 ## Related
 
-- [Add snek fmt for .rt and .antt files, and bundle its formatters](/quest/m9/snek-fmt-rattle-and-antt.md) - coordinate if `snek/src/fmt.rs` (`PR #782`) lands concurrently, as it uses `repo.path`/`folder`/`inside`/`name_of`
+- [Add snek fmt for .rt and .antt files, and bundle its formatters](https://github.com/kixel-ai/snek/pull/782) (done) - `snek/src/fmt.rs` uses `repo.path`/`folder`/`inside`/`name_of`
 - [Unify snek_runner across all proving hosts and retire duplicate Rust planning](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - also touches `rattle/snek_runner`
 
 ## Hosts

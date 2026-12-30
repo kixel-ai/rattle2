@@ -18,7 +18,7 @@ Verified baseline and critical conflict to check when `Waiting` clears:
     - **Preferred:** `kixel-ai/rattle#88` keeps `rattle bodies` free of `--unproved` (since `.rtb` is an intermediate artifact verified by `rattle verdict`, unlike `rattle mir` or `rattle object`).
     - **Otherwise:** update [`rattle/snek_ledger/src/command.rt`](/rattle/snek_ledger/src/command.rt), its AnTT specs/proofs (`rattle/snek_ledger/specs/Commands.antt`, `proofs/Commands.antt`), [`snek/src/ledger.rs`](/snek/src/ledger.rs), [`rattle/snek_plan/src/steps.rt`](/rattle/snek_plan/src/steps.rt), and [`snek/src/plan.rs`](/snek/src/plan.rs) to allow `--unproved` **strictly** on `bodies` and **never** on `interface`, `contracts`, `theorem`, `typing`, or `verdict`.
 
-Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin bump in [`snek.toml`](/snek.toml) and per-arch `stdlib` bundle rebuild with [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md), [`/quest/m21/mir2llvm-consume-mir-opt-metadata.md`](/quest/m21/mir2llvm-consume-mir-opt-metadata.md), and [`/quest/m21/snek-opt-in-x64-hosted-runner.md`](/quest/m21/snek-opt-in-x64-hosted-runner.md) — if `kixel-ai/rattle#56` is already an ancestor of the bumped commit, land `lower-relaxed-atomics-and-fences.md` first):
+Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin bump in [`snek.toml`](/snek.toml) and per-arch `stdlib` bundle rebuild with [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md), [`/quest/m21/mir2llvm-consume-mir-opt-metadata.md`](/quest/m21/mir2llvm-consume-mir-opt-metadata.md), and [PR #672](https://github.com/kixel-ai/snek/pull/672) — if `kixel-ai/rattle#56` is already an ancestor of the bumped commit, land `lower-relaxed-atomics-and-fences.md` first):
 
 1. **Binary `MirFile` header support in unproved tools ([`rattle/mirtext`](/rattle/mirtext/src/main.rt), [`rattle/hosted`](/rattle/hosted/src/main.rt), [`rattle/corpus/join`](/rattle/corpus/join/src/main.rt), [`rattle/lines`](/rattle/lines/src/main.rt)):**
    - Update `rattle/mirtext/src/main.rt` to split and validate `kixel-ai/rattle`'s `file_header::Header` (`ProvedMir`, `ConditionalMir`, `UnprovedMir`) before decoding `MirFile`, propagate the exact provenance kind (plus conditional axiom metadata if present) into the emitted `mirtext` JSON, and refuse unknown/corrupt headers loudly.
@@ -59,7 +59,7 @@ Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin
 
 - [Consume proved kixel-ai/rattle MIR optimization metadata in mir2llvm](/quest/m21/mir2llvm-consume-mir-opt-metadata.md) - sibling `MirFile` / `mirtext` / `rattle-ir` metadata consumer
 - [Lower Order::Relaxed and ordered fences in mir2llvm, mir2rs, and mir2llvm-tv](/quest/m21/lower-relaxed-atomics-and-fences.md) - coordinate pin bump if `kixel-ai/rattle#56` is an ancestor
-- [Add explicit opt-in x86-64 snek hosted-LLVM runner](/quest/m21/snek-opt-in-x64-hosted-runner.md) - shares `snek/src/hosted_llvm.rs` (`check_proven`) and `snek/src/plan.rs` (`hosted_package`)
+- [Add explicit opt-in x86-64 snek hosted-LLVM runner](https://github.com/kixel-ai/snek/pull/672) - shares `snek/src/hosted_llvm.rs` (`check_proven`) and `snek/src/plan.rs` (`hosted_package`)
 
 ## Hosts
 

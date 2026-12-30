@@ -186,6 +186,9 @@ pub struct Upstream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Entry {
+    /// Use the tested `mir2llvm` hosted executable backend for this crate's standalone programs.
+    #[serde(default)]
+    pub hosted: bool,
     /// The crates that it uses, by their folders in rattle/, or by their names in the root's `[external]`. It can also use all
     /// that those use.
     #[serde(default)]
@@ -773,6 +776,7 @@ pub fn repository(text: &str) -> Result<Option<Root>, toml::de::Error> {
         matches!(
             key.as_str(),
             "deps"
+                | "hosted"
                 | "program-deps"
                 | "model-only"
                 | "aliases"

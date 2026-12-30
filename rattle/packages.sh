@@ -24,7 +24,7 @@ if [ -e "$STDLIB/hosted_mir" ]; then
 else
 	rattle/sandbox.sh --offline --empty-home --ro-bind "$STDLIB" /stdlib --bind "$work/tools" /proofs bash -euo pipefail -c '
 		python3 -I /ours/hosted/make.py
-		python3 -I -c "import sys; sys.path.insert(0, \"/ours\"); import steps; steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\")"'
+		python3 -I -c "import sys; sys.path.insert(0, \"/ours\"); import steps; steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\", steps.compiler_labels())"'
 fi
 if [ "$(uname -s):$(uname -m)" = Darwin:arm64 ]; then
 	# macOS has no bwrap. The compiler export still stages every generated file under this run's work directory,

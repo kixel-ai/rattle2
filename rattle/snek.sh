@@ -16,15 +16,12 @@ if [ -n "${SNEK_BIN:-}" ]; then
 fi
 
 repo=$(realpath "$(dirname "$0")/..")
-core=(prove check status explain fetch upload lookup list pins toolchain cache)
+core=(prove check fmt status explain fetch upload lookup list pins toolchain cache)
 if [ "$#" -gt 0 ] && [[ " ${core[*]} " == *" ${1} "* ]]; then
 	target_dir="${CARGO_TARGET_DIR:-$repo/.tmp/targets}/snek-core"
 	# `ffi` writes the crates that Git doesn't have whole.
-	features=(--features ffi)
-	if [ "$(uname -m)" != x86_64 ]; then
-		features=(--features "ffi,llvm")
-	fi
-	exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --no-default-features "${features[@]}" --target-dir "$target_dir" -- "$@"
+	# A crate can select hosted execution in its own manifest on any supported host.
+	exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --no-default-features --features ffi,llvm --target-dir "$target_dir" -- "$@"
 fi
 target_dir="${CARGO_TARGET_DIR:-$repo/.tmp/targets}/snek-noncore"
 exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --target-dir "$target_dir" -- "$@"

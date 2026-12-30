@@ -259,6 +259,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
 | `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. It can take and give any type here by value, but no reference to one type, number or array. A function that could keep it is refused |
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
+| A `Copy` struct of plain numbers and `bool`s that `zeroed` names | Also [`zeroed_box` and `zeroed_vec`](#large-values-of-zeros), which make it in place on the heap |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
 | `Box`, `Duration` and others of the library | Refused |
 | A public type of another Rattle crate | [The same type](#types-of-other-crates), by the rules above |
@@ -318,6 +319,31 @@ assert_eq!(message.body, [5, 6, 7]);
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](../generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), on each target [below](testing.md#what-is-tested).
+
+### Large values of zeros
+
+```toml
+[rs]
+exports = ["codec::impl-State::init"]
+zeroed = ["codec::State"]
+```
+
+```rust
+let mut state = codec::State::zeroed_box(); // a `Box<State>`, and never a `State` on the stack
+state.init(48_000);                         // proven code sets what isn't zero
+let paths = codec::Path::zeroed_vec(8);     // a `Vec<Path>`, by one allocation
+```
+
+A `new()` gives its value by the stack, which a debug build copies more than once. That is too much for a state of hundreds of KiB on a worker's thread, and a template of it in a `static` makes a wasm32 binary as much larger. For each exported type in `zeroed`, `mir2rs` writes these two constructors instead. They ask the allocator for zeros, and abort or panic as `Vec` does if there is no room.
+
+- **Only a type that zeros are surely a value of can be there.** It is a `Copy` struct, and each field is an integer, a float, a `bool`, or an array, a tuple or such a struct of these. MIR says so of private fields too, with each generic argument filled in.
+- **Refused, by the path of the field:** a `NonZero`, any enum, `Option` among them, a pointer, a reference, a vector register, a cell, and a type with a destructor or a lifetime.
+- **Nor can a type or any part of it have an invariant**, a `ghost` field or an `Owns` of its own, even one that zeros would keep. Nothing here proves that they do.
+- **A struct inside it has to be `pub`, in a `pub` module**, since a package has the invariants of public types only.
+- **A type isn't there unasked**, as its private fields may mean something that no invariant says. By naming it, the crate says that zeros are fine.
+- `snek release` takes the loss of either constructor for a breaking change.
+
+The check and the constructors are **tested** only: [what is refused](../mir2rs/tests/refuse.rs), and [a value of over 512 KiB](../generated/mir2rs_portability/tests/layout.rs) on a thread with a stack of 256 KiB, without optimizations.
 
 ### Types of other crates
 

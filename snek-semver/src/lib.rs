@@ -914,15 +914,26 @@ impl<'a> Comparator<'a> {
     }
 }
 
-/// Compare snapshots while also comparing the old and new manifest export lists.
-pub fn diff_with_export_lists(
+/// What a crate's `snek.toml` says of the surface that its MIR package doesn't have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lists {
+    /// `[rs] exports`.
+    pub exports: Vec<String>,
+    /// `[ffi] refused`.
+    pub refused: Vec<String>,
+    /// `[rs] zeroed`, whose types have a `zeroed_box` and a `zeroed_vec` in Rust.
+    pub zeroed: Vec<String>,
+}
+
+/// Compare snapshots while also comparing the old and new manifest lists.
+pub fn diff_with_lists(
     old: &Package,
     new: &Package,
-    old_exports: &[String],
-    new_exports: &[String],
-    old_refused: &[String],
-    new_refused: &[String],
+    old_lists: &Lists,
+    new_lists: &Lists,
 ) -> Report {
+    let (old_exports, new_exports) = (&old_lists.exports, &new_lists.exports);
+    let (old_refused, new_refused) = (&old_lists.refused, &new_lists.refused);
     let filter = ExportFilter::new(old_exports.iter().cloned());
     let mut report = compare(old, new, Some(&filter));
     let old_set: BTreeSet<_> = old_exports.iter().collect();
@@ -944,6 +955,20 @@ pub fn diff_with_export_lists(
             format!("ffi export {path}"),
             "export was refused",
         ));
+    }
+    let [was_zeroed, is_zeroed] =
+        [old_lists, new_lists].map(|it| it.zeroed.iter().collect::<BTreeSet<_>>());
+    let constructors = |path: &str, change| {
+        Finding::new(
+            format!("type {path}"),
+            format!("zeroed_box and zeroed_vec {change}"),
+        )
+    };
+    for path in was_zeroed.difference(&is_zeroed) {
+        report.breaks.push(constructors(path, "removed"));
+    }
+    for path in is_zeroed.difference(&was_zeroed) {
+        report.additions.push(constructors(path, "added"));
     }
     report.finish()
 }
@@ -1121,7 +1146,11 @@ mod tests {
             .take(2)
             .cloned()
             .collect();
-        let scoped = diff_with_export_lists(&package, &package, &exports, &exports, &[], &[]);
+        let lists = Lists {
+            exports,
+            ..Lists::default()
+        };
+        let scoped = diff_with_lists(&package, &package, &lists, &lists);
         assert_eq!(scoped.level, Level::None);
         assert!(scoped.breaks.is_empty() && scoped.additions.is_empty());
     }
@@ -1446,17 +1475,46 @@ mod tests {
     #[test]
     fn export_list_changes_are_reported() {
         let p = package();
-        let r = diff_with_export_lists(
-            &p,
-            &p,
-            &["old".into(), "refused".into()],
-            &["new".into(), "refused".into()],
-            &[],
-            &["refused".into()],
-        );
+        let old = Lists {
+            exports: vec!["old".into(), "refused".into()],
+            ..Lists::default()
+        };
+        let new = Lists {
+            exports: vec!["new".into(), "refused".into()],
+            refused: vec!["refused".into()],
+            ..Lists::default()
+        };
+        let r = diff_with_lists(&p, &p, &old, &new);
         assert!(r.breaks.iter().any(|x| x.reason.contains("removed")));
         assert!(r.breaks.iter().any(|x| x.reason.contains("refused")));
         assert!(r.additions.iter().any(|x| x.reason.contains("added")));
+    }
+
+    #[test]
+    fn zeroed_constructors_are_public_api() {
+        let p = package();
+        let lists = |all: &[&str]| Lists {
+            zeroed: all.iter().map(|it| it.to_string()).collect(),
+            ..Lists::default()
+        };
+        let level = |old: &[&str], new: &[&str]| {
+            let report = diff_with_lists(&p, &p, &lists(old), &lists(new));
+            let all = report.breaks.into_iter().chain(report.additions);
+            (
+                report.level,
+                all.map(|it| it.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(level(&["c::T"], &["c::T"]), (Level::None, vec![]));
+        let (added, what) = level(&[], &["c::T"]);
+        assert_eq!(added, Level::Additive);
+        assert!(
+            what[0].contains("c::T") && what[0].contains("zeroed_box"),
+            "{what:?}"
+        );
+        let (removed, what) = level(&["c::T", "c::U"], &["c::T"]);
+        assert_eq!((removed, what.len()), (Level::Breaking, 1));
+        assert!(what[0].contains("c::U"), "{what:?}");
     }
 
     #[test]

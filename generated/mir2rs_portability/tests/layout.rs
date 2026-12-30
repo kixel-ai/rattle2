@@ -1,6 +1,6 @@
 //! Independent Rust expectations for both pointer widths, scalar alignments and byte orders.
 
-use mir2rs_portability::{Number, Sample, Wide, bytes, replace, tagged};
+use mir2rs_portability::{Bulk, Number, Sample, Wide, bytes, replace, tagged};
 
 #[test]
 fn vectors_keep_their_allocations_and_read_native_slices() {
@@ -57,4 +57,42 @@ fn scalar_and_vector_byte_order() {
     assert_eq!(big, u64::from_be_bytes(input).to_le_bytes());
     assert_eq!(lanes, [4, 3, 2, 1, 8, 7, 6, 5]);
     assert_eq!(read, [0x0403_0201, 0x0807_0605]);
+}
+
+/// What proven code finds in a value that it didn't make, and does to it.
+fn use_bulk(bulk: &mut Bulk) {
+    assert_eq!(bulk.mark(0x23, 5), (false, false));
+    assert_eq!(bulk.mark(0x23, 5), (true, true));
+    assert_eq!(bulk.mark(0x32, 5), (false, true));
+    // Miri would take minutes for all of them.
+    let count = if cfg!(miri) { 100 } else { 65536 };
+    for word in 0..count {
+        assert_eq!(bulk.swap(word + 1), 0);
+    }
+    if !cfg!(miri) {
+        // It starts again.
+        assert_eq!(bulk.swap(0), 0);
+        assert_eq!((bulk.swap(9), bulk.swap(9)), (1, 2));
+    }
+}
+
+#[test]
+fn zeros_in_place() {
+    let run = || {
+        const { assert!(size_of::<Bulk>() > 512 << 10) };
+        use_bulk(&mut Bulk::zeroed_box());
+        let mut all = Bulk::zeroed_vec(3);
+        assert_eq!((all.len(), all.capacity()), (3, 3));
+        use_bulk(&mut all[2]);
+        use_bulk(&mut all[0]);
+        assert!(Bulk::zeroed_vec(0).is_empty());
+    };
+    // The default stack of a wasm32 program has no room for two of them either.
+    if cfg!(target_family = "wasm") {
+        run();
+        return;
+    }
+    // A worker's stack, half as large as one of them.
+    let worker = std::thread::Builder::new().stack_size(256 << 10);
+    worker.spawn(run).unwrap().join().unwrap();
 }

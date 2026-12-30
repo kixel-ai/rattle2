@@ -2000,3 +2000,190 @@ fn a_manifest_with_a_key_of_another_name() {
         assert!(error.contains("unknown field"), "{error}");
     }
 }
+
+/// Asks for `zeroed_box` and `zeroed_vec` of `c::S`, which a function takes, with these types beside it.
+fn zeroed(types: &str, mir: &str) -> Result<String, String> {
+    let interface = function("parameter x \"S\" \"c::S\"\nresult \"u32\"") + types;
+    let mir = format!("fn c::f(_0: t0) -> u32 {{ term t0 = c::S return 0:u32 }} {mir}");
+    export(&interface, &mir, "zeroed = [\"c::S\"]\n")
+}
+
+/// One field of the type in quotes, which is private.
+fn zeroed_field(mir: &str) -> Result<String, String> {
+    zeroed(
+        "public_type c::S {\nderive \"Copy\"\nfield \"it\" \"u32\" private\n}\n",
+        mir,
+    )
+}
+
+#[test]
+fn zeros_of_plain_data() {
+    let nested = "public_type c::S {
+            derive \"Copy\"
+            field \"on\" \"bool\" private
+            field \"at\" \"usize\" private
+            field \"level\" \"f32\" private
+            field \"pair\" \"u32\" private
+            field \"grid\" \"u32\" private
+        }
+        public_type c::Cell {\nderive \"Copy\"\nfield \"n\" \"i128\" public\n}\n";
+    let mir = "type c::S { term t0 = u32 term t1 = bool term t2 = \"generated_2\"<t0, t1> term t3 = c::Cell term t4 = [t3; 4] term t5 = [t4; 4]
+            variant(bool, usize, f32, t2, t5) }
+        type \"generated_2\"<t0, t1> { variant(t0, t1) } type c::Cell { variant(i128) }";
+    let api = zeroed(nested, mir).expect("only numbers");
+    for part in [
+        "pub fn zeroed_box() -> std::boxed::Box<Self>",
+        "pub fn zeroed_vec(len: usize) -> std::vec::Vec<Self>",
+        "as it has no invariant",
+    ] {
+        assert!(api.contains(part), "{part}: {api}");
+    }
+    // Rust's own struct has them too, and nothing has them unasked.
+    let open = "public_type c::S {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";
+    let api = zeroed(open, "type c::S { variant(u32) }").expect("a plain struct");
+    assert!(api.contains("pub n: u32") && api.contains("pub fn zeroed_box()"));
+    let interface = function("parameter x \"S\" \"c::S\"\nresult \"u32\"") + open;
+    let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::S return 0:u32 } type c::S { variant(u32) }";
+    let api = export(&interface, mir, "").expect("a plain struct");
+    assert!(!api.contains("zeroed"), "{api}");
+}
+
+#[test]
+fn zeros_that_are_no_value() {
+    #[track_caller]
+    fn refused(result: Result<String, String>, why: &str) {
+        let error = result.expect_err(why);
+        assert!(
+            error.contains("can't make c::S of zeros") && error.contains(why),
+            "{why}: {error}"
+        );
+    }
+    // What MIR says of a private field.
+    for (mir, why) in [
+        (
+            "type c::S { term t0 = u32 term t1 = impl \"core::num::Z\" term t2 = core::num::nonzero::NonZero<t0, t1> variant(t2) }
+             type core::num::nonzero::NonZero<t0, t1> { variant(t0) }",
+            "`S.it` is a `NonZero`",
+        ),
+        ("type c::S { variant(non_null) }", "`S.it` is a pointer"),
+        (
+            "type c::S { variant(raw_pointer) }",
+            "`S.it` is a pointer",
+        ),
+        (
+            "type c::S { term t0 = u8 term t1 = core::slice::RefSlice<t0> variant(t1) }
+             type core::slice::RefSlice<t0> { variant(non_null, usize) }",
+            "`S.it` is a `core::slice::RefSlice<u8>`, which isn't a public type",
+        ),
+        (
+            "type c::S { term t0 = u32 term t1 = core::cell::UnsafeCell<t0> variant(t1) }
+             type core::cell::UnsafeCell<t0> { variant(t0) }",
+            "`S.it` is a `core::cell::UnsafeCell<u32>`, which isn't a public type",
+        ),
+        (
+            "type c::S { term t0 = u32 term t1 = core::option::Option<t0> variant(t1) }
+             type core::option::Option<t0> { variant(t0) variant() }",
+            "which isn't a public type",
+        ),
+        // A private type, whose invariants no package has.
+        (
+            "type c::S { term t0 = c::Hidden term t1 = [t0; 3] variant(t1) } type c::Hidden { variant(u32) }",
+            "`S.it[_]` is a `c::Hidden`, which isn't a public type",
+        ),
+    ] {
+        refused(zeroed_field(mir), why);
+    }
+    // What the interface says of the type itself, and of one inside it.
+    let plain = "derive \"Copy\"\nfield \"n\" \"u32\" private";
+    let outer = "public_type c::S {\nderive \"Copy\"\nfield \"it\" \"u32\" private\n}\n";
+    for (lines, own, why) in [
+        (
+            format!("{plain}\nghost \"small\""),
+            "variant(u32)",
+            "is a `c::T`, whose invariant `small` zeros could break",
+        ),
+        (
+            format!("{plain}\nowns"),
+            "variant(u32)",
+            "whose own `Owns` can be an invariant",
+        ),
+        (
+            "field \"n\" \"u32\" private\ndrop \"c::impl-T::drop\"".into(),
+            "variant(u32)",
+            "is a `c::T`, which isn't `Copy`",
+        ),
+        (
+            format!("lifetime \"'a\"\n{plain}"),
+            "variant(u32)",
+            "which borrows for `'a`",
+        ),
+        (
+            "enum\nderive \"Copy\"\nvariant \"One\" unit\nvariant \"Two\" unit".into(),
+            "variant() variant()",
+            "is the enum `c::T`",
+        ),
+    ] {
+        let types = format!("{outer}public_type c::T {{\n{lines}\n}}\n");
+        let mir = format!("type c::S {{ term t0 = c::T variant(t0) }} type c::T {{ {own} }}");
+        let error = zeroed(&types, &mir);
+        refused(error.clone(), "`S.it` ");
+        refused(error, why);
+    }
+}
+
+/// A type with parameters is here with what they are in MIR, and its fields' sources only have the names.
+#[test]
+fn zeros_of_an_instance() {
+    let types = "public_type c::S {\nderive \"Copy\"\nfield \"it\" \"u32\" private\n}
+        public_type c::Many {\ngeneric \"T\"\nderive \"Copy\"\nfield \"all\" \"u32\" private\n}\n";
+    let mir = |of: &str| {
+        format!(
+            "type c::S {{ term t0 = {of} term t1 = c::Many<t0> variant(t1) }}
+             type c::Many<t0> {{ term t1 = [t0; 512] variant(t1) }}"
+        )
+    };
+    zeroed(types, &mir("f32")).expect("512 numbers");
+    let error = zeroed(types, &mir("non_null")).expect_err("512 addresses");
+    assert!(error.contains("`S.it.all[_]` is a pointer"), "{error}");
+}
+
+#[test]
+fn a_manifest_that_asks_for_zeros_of_what_is_not_there() {
+    let interface = function("parameter x \"S\" \"c::S\"\nresult \"u32\"")
+        + "public_type c::S {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}
+           public_type c::Unused {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
+    let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::S return 0:u32 } type c::S { variant(u32) }
+               type c::Unused { variant(u32) }";
+    for (list, why) in [
+        ("\"c::S\", \"c::S\"", "`zeroed` lists it twice"),
+        (
+            "\"c::Unused\"",
+            "can't make c::Unused of zeros: no export has",
+        ),
+        ("\"c::Typo\"", "can't make c::Typo of zeros: no export has"),
+        ("\"S\"", "can't make S of zeros: no export has"),
+    ] {
+        let error = export(&interface, mir, &format!("zeroed = [{list}]\n")).expect_err(why);
+        assert!(error.contains(why), "{error}");
+    }
+    // An export of that name would be the same method.
+    let interface = interface
+        .replace("c::f ", "c::impl-S::zeroed_box ")
+        .replace(
+            "parameter x \"S\" \"c::S\"",
+            "on \"S\" \"c::S\"\nparameter x \"S\" \"c::S\"",
+        );
+    let mir = mir.replace("c::f(", "\"c::impl-S::zeroed_box\"(");
+    let folder = tempfile::tempdir().expect("a folder");
+    let manifest = "[rs]\nexports = [\"c::impl-S::zeroed_box\"]\nzeroed = [\"c::S\"]\n";
+    std::fs::write(folder.path().join("snek.toml"), manifest).expect("a file");
+    let package = rattle_fixtures::package("c", &interface, &mir).expect("a package");
+    let library = rattle_lower::library::Library::for_testing(
+        folder.path(),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        None,
+    );
+    let error = mir2rs::files(&library.expect("a library"), mir2rs::Goal::Speed)
+        .expect_err("two methods of one name");
+    assert!(error.contains("a `zeroed_box` of its own"), "{error}");
+}

@@ -7,5 +7,8 @@ exports = [
   "mir2rs_portability::tagged",
   "mir2rs_portability::bytes",
   "mir2rs_portability::exercise",
+  "mir2rs_portability::impl-Bulk::swap",
+  "mir2rs_portability::impl-Bulk::mark",
 ]
+zeroed = ["mir2rs_portability::Bulk"]
 interpreted = ["mir2rs_portability::exercise"]

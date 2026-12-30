@@ -2939,6 +2939,26 @@ fn rattle_interface_breaks_gate_exports_and_note_internal_changes() {
     );
 }
 
+/// The MIR is the same, and only the manifest says that Rust loses a constructor.
+#[test]
+fn a_type_that_leaves_zeroed_is_a_break() {
+    let fixture = Fixture::new(
+        "[release]\npolicy = { default = \"additive\" }\n",
+        &[("alpha", "0.1.0", "")],
+    );
+    let package = include_bytes!("../../../mir2llvm/src/mir2llvm_wide.rpkg.json");
+    install_rattle_package(&fixture, "alpha", package);
+    let manifest = fixture.root.join("alpha/snek.toml");
+    let plain = std::fs::read_to_string(&manifest).unwrap();
+    write(&manifest, &format!("{plain}zeroed = [\"c::State\"]\n"));
+    fixture.commit("feat(alpha): add Rattle package", "");
+    fixture.publish();
+    write(&manifest, &plain);
+    fixture.commit("refactor(alpha): make no zeros", "");
+    let error = fixture.run().unwrap_err();
+    assert!(error.contains("Rattle interface compatibility"), "{error}");
+}
+
 #[test]
 fn first_rattle_migration_skips_baseline_and_keeps_rust_checks() {
     let fixture = Fixture::new("", &[("alpha", "0.1.0", "")]);

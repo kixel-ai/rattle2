@@ -311,6 +311,9 @@ pub struct Rs {
     /// Additional entry points for leaf dispatch, by MIR path.
     #[serde(default, rename = "avx2-roots")]
     pub avx2_roots: Vec<String>,
+    /// The exported types, by MIR path, that safe Rust can make in place on the heap, of zeros.
+    #[serde(default)]
+    pub zeroed: Vec<String>,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Vec<Runner>>,
     /// Whether this crate's tests also run on 32-bit targets.

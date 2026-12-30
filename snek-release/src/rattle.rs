@@ -9,7 +9,7 @@ use rattle_ir::pkg::{self, Package};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use snek_semver::{self, Finding as InterfaceFinding};
+use snek_semver::{self, Finding as InterfaceFinding, Lists};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -32,7 +32,7 @@ pub struct Report {
 
 struct RattleCrate {
     source: PathBuf,
-    exports: Vec<String>,
+    lists: Lists,
 }
 
 /// Check every changed Rattle package in `crates` against its crate tag.
@@ -80,7 +80,20 @@ pub fn check(
                     continue;
                 }
             };
-            if baseline_hash == hash {
+            let old_lists = git::bytes(
+                &root,
+                &["show", &format!("{tag}:{}/snek.toml", relative.display())],
+            )
+            .ok()
+            .and_then(|bytes| {
+                std::str::from_utf8(&bytes)
+                    .ok()?
+                    .parse::<toml::Table>()
+                    .ok()
+            })
+            .map(|table| lists(&table));
+            // The manifest also decides what Rust gets of the same MIR.
+            if baseline_hash == hash && old_lists.as_ref().is_none_or(|it| *it == rattle.lists) {
                 continue;
             }
             let baseline_hash_bytes = git::bytes(&root, &["show", &format!("{tag}:{path}")])?;
@@ -103,27 +116,8 @@ pub fn check(
             };
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let old_exports = git::bytes(
-                &root,
-                &["show", &format!("{tag}:{}/snek.toml", relative.display())],
-            )
-            .ok()
-            .and_then(|bytes| {
-                std::str::from_utf8(&bytes)
-                    .ok()?
-                    .parse::<toml::Table>()
-                    .ok()
-            })
-            .map(|table| exports(&table));
-            let old_exports = old_exports.unwrap_or_default();
-            let diff = snek_semver::diff_with_export_lists(
-                &baseline,
-                &current,
-                &old_exports,
-                &rattle.exports,
-                &[],
-                &[],
-            );
+            let old_lists = old_lists.unwrap_or_default();
+            let diff = snek_semver::diff_with_lists(&baseline, &current, &old_lists, &rattle.lists);
             report.checked = true;
             report
                 .breaks
@@ -283,8 +277,12 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
             continue;
         }
         enclosing_package(&source)?;
-        let exports = rs.exports;
-        found.push(RattleCrate { source, exports });
+        let lists = Lists {
+            exports: rs.exports,
+            zeroed: rs.zeroed,
+            ..Lists::default()
+        };
+        found.push(RattleCrate { source, lists });
     }
     Ok(found)
 }
@@ -297,18 +295,26 @@ fn enclosing_package(source: &Path) -> Result<PathBuf> {
         .with_context(|| format!("{} has [rs] but no enclosing Cargo.toml", source.display()))
 }
 
-fn exports(table: &toml::Table) -> Vec<String> {
-    table
-        .get("rs")
-        .and_then(|rs| rs.get("exports"))
-        .and_then(toml::Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter_map(toml::Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+/// What an older manifest says, whose other keys may since have changed.
+fn lists(table: &toml::Table) -> Lists {
+    let list = |name: &str| {
+        table
+            .get("rs")
+            .and_then(|rs| rs.get(name))
+            .and_then(toml::Value::as_array)
+            .map(|all| {
+                all.iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Lists {
+        exports: list("exports"),
+        zeroed: list("zeroed"),
+        ..Lists::default()
+    }
 }
 
 fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {

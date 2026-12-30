@@ -92,6 +92,8 @@ pub struct Named<'p> {
     pub is_copy: bool,
     pub is_eq: bool,
     pub is_hash: bool,
+    /// Its crate opted in, and [`Builder::check_zeros`] found that zeros are a value of it.
+    pub is_zeroed: bool,
     /// Field projections to compare when an opaque type is made up only of numbers.
     pub compared: Vec<Vec<usize>>,
 }
@@ -274,6 +276,7 @@ pub(crate) fn prepare<'p>(
             .map_err(|error| format!("can't export the type {name}: {error}"))?;
         exports.named.push(named);
     }
+    builder.zeroed(exports)?;
     for (id, it) in exports.functions() {
         exports
             .check_boundary(id, true)
@@ -399,8 +402,102 @@ impl<'p> Builder<'_, 'p> {
             is_copy,
             is_eq,
             is_hash: self.is_hash(id)?,
+            is_zeroed: false,
             compared,
         })
+    }
+
+    /// Marks the types that the manifests say safe Rust can make of zeros, or fails if it can't.
+    fn zeroed(&mut self, exports: &mut ExportSchema<'p>) -> Result<()> {
+        for module in self.source.modules().iter() {
+            for (at, path) in module.zeroed.iter().enumerate() {
+                let failed = |error: String| format!("can't make {path} of zeros: {error}");
+                if module.zeroed[..at].contains(path) {
+                    return Err(failed("`zeroed` lists it twice".into()));
+                }
+                let Some(it) = exports.named.iter_mut().find(|it| it.path == *path) else {
+                    if self.interface.types.contains_key(path) && !module.has_all_exports {
+                        continue;
+                    }
+                    return Err(failed("no export has a public type of this path".into()));
+                };
+                self.check_zeros(it.ty, &it.name).map_err(failed)?;
+                it.is_zeroed = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fails unless zeros are a value of this type in MIR and in Rust, for which nothing has to be proved. This lists all that is
+    /// known to be so, and refuses the rest. `place` says where it is.
+    fn check_zeros(&mut self, id: Id, place: &str) -> Result<()> {
+        let refused = |why: &str| Err(format!("`{place}` {why}"));
+        let (path, arguments) = match self.types.get(id).clone() {
+            Type::Unit
+            | Type::Bool
+            | Type::Usize
+            | Type::Isize
+            | Type::Int(_)
+            | Type::Float(_)
+            | Type::MaybeNan(_) => return Ok(()),
+            Type::Array(element, _) => return self.check_zeros(element, &format!("{place}[_]")),
+            Type::RawPointer | Type::NonNull => return refused("is a pointer or a reference"),
+            Type::Named(path, arguments) => (path, arguments),
+            Type::MaybeUninit(_) | Type::Simd(..) | Type::Const(_) | Type::Witness(..) => {
+                return refused(&format!("is `{}`, which has no rule", self.types.name(id)));
+            }
+        };
+        if let Some(fields) = self.tuple(id)? {
+            for (at, field) in fields.into_iter().enumerate() {
+                self.check_zeros(field, &format!("{place}.{at}"))?;
+            }
+            return Ok(());
+        }
+        if path == NON_ZERO {
+            return refused("is a `NonZero`, which can't be zero");
+        }
+        let interface: &Interface = self.interface;
+        // Rattle records the invariants of no other type.
+        let Some(shape) = interface.types.get(&path) else {
+            return refused(&format!(
+                "is a `{}`, which isn't a public type of a crate of ours, so nothing here says whether it has an invariant",
+                self.types.name(id)
+            ));
+        };
+        if shape.variants.is_some() || !self.is_struct(id)? {
+            return refused(&format!(
+                "is the enum `{path}`, for which zeros may be no tag"
+            ));
+        }
+        if shape.has_owns {
+            return refused(&format!(
+                "is a `{path}`, whose own `Owns` can be an invariant that zeros break"
+            ));
+        }
+        if let Some(ghost) = shape.ghosts.first() {
+            return refused(&format!(
+                "is a `{path}`, whose invariant `{ghost}` zeros could break"
+            ));
+        }
+        if !self.is_copy(id)? || shape.drop.is_some() {
+            return refused(&format!(
+                "is a `{path}`, which isn't `Copy`, so it may own something"
+            ));
+        }
+        if let Some(it) = shape.lifetimes.first() {
+            return refused(&format!("is a `{path}`, which borrows for `{it}`"));
+        }
+        let variants = self.types.variants(&path, &arguments)?;
+        let [fields] = &variants[..] else {
+            return refused(&format!("has {} variants in its MIR", variants.len()));
+        };
+        if fields.len() != shape.fields.len() {
+            return refused(&format!("has {} fields in its MIR", fields.len()));
+        }
+        for (field, own) in shape.fields.iter().zip(fields.clone()) {
+            self.check_zeros(own, &format!("{place}.{}", field.name))?;
+        }
+        Ok(())
     }
 
     /// What a public type of the crate is in Rust, or why it can't be anything.

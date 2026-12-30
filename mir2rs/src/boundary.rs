@@ -102,6 +102,17 @@ impl Emitter<'_, '_> {
                 .wrapper(name, id)
                 .map_err(|error| format!("can't export the type {name}: {error}"))?;
             self.modules.texts[at] += &text;
+            if it.is_zeroed {
+                for method in ["zeroed_box", "zeroed_vec"] {
+                    if !names[at].insert(format!("{}::{method}", it.path)) {
+                        return Err(format!(
+                            "can't make {} of zeros: it exports a `{method}` of its own",
+                            it.path
+                        ));
+                    }
+                }
+                self.modules.texts[at] += &zeroed_text(name);
+            }
         }
         // Only an export lends, so each type is there by now. One may need another.
         let mut done = 0;
@@ -318,6 +329,12 @@ impl Emitter<'_, '_> {
         };
 
         let generics = lifetimes(&shape.lifetimes);
+        let origin = match named.is_zeroed {
+            true => {
+                "Only translated code makes one, or `zeroed_box` and `zeroed_vec` do of zeros, as it has no invariant"
+            }
+            false => "Only translated code makes one, so it has the invariant that Rattle proved",
+        };
         let mut marker = "*mut ()".to_string();
         for it in &shape.lifetimes {
             let _ = write!(marker, ", fn(&{it} ()) -> &{it} ()");
@@ -331,7 +348,7 @@ impl Emitter<'_, '_> {
         // The marker takes `Send` and `Sync` away, and keeps a longer lifetime from becoming shorter.
         let docs = docs(&shape.docs, "");
         let mut text = format!(
-            "{docs}/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.{reason}\n{derive}#[repr(transparent)]\n\
+            "{docs}/// `{path}`. {origin}.{reason}\n{derive}#[repr(transparent)]\n\
              pub struct {name}{generics}({inside}{field}, {inside}core::marker::PhantomData<({marker},)>);\n\n",
             inside = self.modules.inside()
         );
@@ -884,6 +901,21 @@ impl Emitter<'_, '_> {
         }
         Ok(text)
     }
+}
+
+/// What makes a value of zeros right on the heap. `rattle-lower` found that zeros are one, in Rust as in MIR.
+fn zeroed_text(name: &str) -> String {
+    format!(
+        "impl {name} {{\n    \
+         /// One of zeros, made in place on the heap, so no stack has to hold it.\n    #[inline]\n    \
+         pub fn zeroed_box() -> std::boxed::Box<Self> {{\n        \
+         // SAFETY: mir2rs checked that zeros are a value of each field, and that Rattle records no invariant of any.\n        \
+         unsafe {{ rt::zeroed_box() }}\n    }}\n\n    \
+         /// `len` of zeros, made in place on the heap, so no stack has to hold one.\n    #[inline]\n    \
+         pub fn zeroed_vec(len: usize) -> std::vec::Vec<Self> {{\n        \
+         // SAFETY: as for `zeroed_box`.\n        \
+         unsafe {{ rt::zeroed_vec(len) }}\n    }}\n}}\n\n"
+    )
 }
 
 /// How Rust declares a `self`, `&self` or `&mut self`.

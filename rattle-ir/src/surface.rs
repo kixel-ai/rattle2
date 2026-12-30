@@ -7,6 +7,7 @@ use crate::interface::{
 };
 pub use crate::interface::{STRING, VEC};
 use crate::syntax::Format;
+use std::collections::BTreeSet;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -54,8 +55,9 @@ pub enum Surface {
         /// As MIR names it.
         path: String,
     },
-    /// A reference to a number, to an array of what a slice can have, or to a public type of the crate, or a `&mut` to a `Vec` or
-    /// a `String`. If Rust lays out one of the last three in its own way, MIR gets a value of its own for the call.
+    /// A reference to a number, to an array of what a slice can have, or to a public type of the crate, a `&` to an `Option`, or a
+    /// `&mut` to a `Vec` or a `String`. If Rust lays out one of the last four in its own way, MIR gets a value of its own for the
+    /// call.
     Reference {
         lifetime: Option<String>,
         is_mut: bool,
@@ -121,7 +123,7 @@ impl Surface {
     }
 
     /// As [`Self::read`], but also what rustc checks of a caller and nobody else does: that a `NonZero` isn't zero, and that a
-    /// reference leads to a number or to a whole array. A `Range` is here too, as only Rust has the type.
+    /// reference leads to a number, to a whole array or to an `Option`. A `Range` is here too, as only Rust has the type.
     pub fn read_for_rust(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
         let read = callback(ty).unwrap_or_else(|| surface(ty, owner));
         read.map_err(|error| format!("no safe Rust type for `{ty}`: {error}"))
@@ -132,7 +134,8 @@ impl Surface {
         match self {
             Surface::NonZero(_) | Surface::Range(_) => Some(self),
             Surface::Reference { target, .. }
-                if target.is_number() || matches!(**target, Surface::Array { .. }) =>
+                if target.is_number()
+                    || matches!(**target, Surface::Array { .. } | Surface::Option(_)) =>
             {
                 Some(self)
             }
@@ -153,6 +156,23 @@ impl Surface {
             Surface::Tuple(fields) => fields.iter().collect(),
             Surface::Callback(it) => it.parameters.iter().chain([&*it.result]).collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Adds each lifetime in it that has a name.
+    pub fn lifetimes(&self, found: &mut BTreeSet<String>) {
+        match self {
+            Surface::Slice { lifetime, .. }
+            | Surface::Str { lifetime }
+            | Surface::Reference { lifetime, .. } => found.extend(lifetime.clone()),
+            Surface::Named { lifetimes, .. } => {
+                let own = lifetimes.iter().filter(|it| !is_elided(it));
+                found.extend(own.cloned());
+            }
+            _ => {}
+        }
+        for it in self.parts() {
+            it.lifetimes(found);
         }
     }
 
@@ -318,6 +338,7 @@ fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
                 }
                 (_, Ok(to))
                     if to.is_number()
+                        || !is_mut && matches!(to, Surface::Option(_))
                         || matches!(
                             to,
                             Surface::Named { .. }

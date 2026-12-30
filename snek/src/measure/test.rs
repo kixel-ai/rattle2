@@ -16,6 +16,7 @@ fn program(other: Option<Other>) -> Program {
         cases: [b"f", b"g"].map(|it| Digest::of(it)).into(),
         totals: TOTALS.into(),
         native: Digest::of(b"native"),
+        hosted: false,
         other,
     }
 }
@@ -99,6 +100,27 @@ fn each_table_has_only_its_own_compiler() {
         "Rattle-native / LLVM: 0.35, the geometric mean of 2 entries. Above 1, Rattle-native"
     ));
     assert_eq!(ratio.lines().count(), 1);
+}
+
+#[test]
+fn mixed_measurements_name_the_backend_of_each_entry() {
+    let native = program(None);
+    let mut hosted = program(None);
+    hosted.hosted = true;
+    hosted.entries = vec!["b::f".into(), "b::g".into()];
+    let measured = costs([5, 7], None, TOTALS);
+    let result = report(
+        Unit::Instructions,
+        None,
+        &[native, hosted],
+        &[measured.clone(), measured],
+    )
+    .unwrap();
+    assert_eq!(result.backend, "mixed");
+    let text = result.text().unwrap();
+    let (native, hosted) = text.split_once("tested (mir2llvm)").unwrap();
+    assert!(native.contains("a::f") && !native.contains("b::f"));
+    assert!(hosted.contains("b::f") && !hosted.contains("a::f"));
 }
 
 #[test]

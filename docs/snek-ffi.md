@@ -7,10 +7,10 @@
 | C and web wrappers agree with MIR before optimization | **Validated** by [`mir2llvm-tv`](mir2llvm.md#each-function-against-its-mir) for reached bodies and C guard paths. It checks symbolic argument and result bytes, ABI attributes and import symbols for the covered C bindings, and wasm32 wrapper layouts and exports. Clang agreement, runtimes and language engines remain **tested** only |
 | The binding test programs [`waits`](../rattle/waits) and [`lent`](../rattle/lent) never panic except for [`Tally::add` and `sum_after`](../rattle/lent/src/cases.rt) in `lent`, which call a callback that may panic | **Proven** by Rattle, about the MIR |
 | [`kept`](../rattle/kept), the binding test program for a value that borrows another, never panics | **Proven** by Rattle, about the MIR |
-| The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
-| The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms) |
+| The C entry points in [`moq_wire_c`](../rattle/moq_wire_c), [`snek_moq_c`](../rattle/snek_moq_c), [`sessions_c`](../rattle/sessions_c), [`slab_c`](../rattle/slab_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR |
+| The C entry points in [`boundary_c`](../rattle/boundary_c), [`lent_c`](../rattle/lent_c), [`kept_c`](../rattle/kept_c) keep the underlying functions’ `requires` and add no panics | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_c](../rattle/boundary_c/imports.axioms), [lent_c](../rattle/lent_c/imports.axioms), [kept_c](../rattle/kept_c/imports.axioms) |
 | The Python entry points in [`boundary_py`](../rattle/boundary_py), [`moq_wire_py`](../rattle/moq_wire_py), [`snek_moq_py`](../rattle/snek_moq_py), [`slab_py`](../rattle/slab_py), [`waits_py`](../rattle/waits_py) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle, about the MIR assuming the foreign contracts of [boundary_py](../rattle/boundary_py/imports.axioms), [moq_wire_py](../rattle/moq_wire_py/imports.axioms), [snek_moq_py](../rattle/snek_moq_py/imports.axioms), [slab_py](../rattle/slab_py/imports.axioms), [waits_py](../rattle/waits_py/imports.axioms) |
-| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
+| The Node-API entry points in [`moq_wire_node`](../rattle/moq_wire_node), [`slab_node`](../rattle/slab_node), [`kept_node`](../rattle/kept_node), [`tasks_node`](../rattle/tasks_node), which Node, Bun and Deno call, keep the underlying functions’ `requires`, stay in bounds and never overflow | **Proven** by Rattle, about the MIR assuming the foreign contracts about Node-API, 18 and one more for the last two, of [moq_wire_node](../rattle/moq_wire_node/imports.axioms), [slab_node](../rattle/slab_node/imports.axioms), [kept_node](../rattle/kept_node/imports.axioms), [tasks_node](../rattle/tasks_node/imports.axioms) |
 | The hand-written CPython extension [`cpython_cases`](../rattle/cpython_cases) meets its Rattle contracts | **Proven** by Rattle, about the MIR assuming the foreign contracts of [cpython_cases](../rattle/cpython_cases/imports.axioms) |
 | The Rattle functions behind JNI in [`slab_kt`](../rattle/slab_kt), [`moq_auth_kt`](../rattle/moq_auth_kt), [`moq_wire_kt`](../rattle/moq_wire_kt), [`moq_track_kt`](../rattle/moq_track_kt), [`gates_kt`](../rattle/gates_kt) and [`snek_moq_kt`](../rattle/snek_moq_kt) keep the underlying functions’ `requires` and stay in bounds | **Proven** by Rattle about the MIR, assuming the `jni_raw::address` contract in [slab_kt](../rattle/slab_kt/imports.axioms), [moq_auth_kt](../rattle/moq_auth_kt/imports.axioms), [moq_wire_kt](../rattle/moq_wire_kt/imports.axioms), [moq_track_kt](../rattle/moq_track_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms), [snek_moq_kt](../rattle/snek_moq_kt/imports.axioms) |
 <!-- /proven -->
@@ -150,7 +150,7 @@ Three crates never crossed, as each exports one of those shapes: `fir`, `kodecs_
 
 The binding surface leaves out futures, callback traits and constants because no proven crate exports any.
 
-**A call can also run elsewhere, and be cancelled**, in C, C++ and [Python](#asynchronous-calls-in-python), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
+**A call can also run elsewhere, and be cancelled**, in C, C++, [Python](#asynchronous-calls-in-python), [Go](#calls-with-a-context) and [Swift](../snek-ffi/swift/README.md#asynchronous-calls), as [a `suspend` function of Kotlin's](#kotlinjvm-and-android) and as [a promise of Node's](#node). `async-functions` below `[ffi]` in a crate's `snek.toml` names free functions, and each gets an `_async` form beside its own. In C:
 
 ```c
 static void routed(void *user_data, bool cancelled, lent_Vec_Mark *error, lent_Vec_Mark *value); // owns both, and at most one is there
@@ -166,9 +166,15 @@ lent_shutdown();        // waits for all dispatched work, so something else has 
 - **A call that takes a handle returns a status**, as any checked call does, and gives the task through its last parameter. C++ returns the task, or throws. If a handle or a null output is refused, nothing started: the callback never runs, no task is written, and `user_data` stays the caller's. A call that takes no handle returns the task itself.
 - **`_shutdown` ends admission for good**, so a later call runs its callback before it returns, as cancelled. It waits until each dispatch and callback returned, so call it before the host's runtime goes away, and never from a callback. `_started` reads one atomic and no lock, so a child may call it after `fork`.
 - **Every language refuses, by name:** a method, an argument or a result that borrows, a result that is neither plain nor one handle, a function that isn't `#[total]`, and one of a crate that `may-panic`.
-- **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C and C++ around the library.
+- **What is proven** is [the task's state machine](../rattle/ffi_runtime/README.md#tasks), about its MIR for 64 bits. The headers, what LLVM makes of the library, and the races of cancelling and shutting down are **tested** with AddressSanitizer by [`snek-ffi/test.sh`](../snek-ffi/test.sh) and ThreadSanitizer by [`snek-ffi/async.sh`](../snek-ffi/async.sh). The second only sees the C, C++ and Go around the library.
 
-**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](../rattle/moq_wire/api.json), [`slab`](../rattle/slab/api.json) and [`ffi`'s library](../ffi/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](../snek-ffi/surface/boundary.h) is there for a review to read.
+**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](../rattle/moq_wire/api.json), [`slab`](../rattle/slab/api.json) and [`ffi`'s library](../ffi/api.json). Each later run compares what the languages that it is for get with that:
+
+- **C, C++, Go and Swift** by C's declarations, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once.
+- **Python and Kotlin** by the items of their own binding, so an export in `refused` or `refused-by-python` is gone. The names of parameters count, as a call can say them. So do the [two facts of a leaf call](#leaf-calls), and the pair that Kotlin polls. The file has only what isn't as in C.
+- **Node and the web package** by their TypeScript declarations, with what those leave out: what Rust calls each number, array and lent region, as a `u8` refuses what a `u32` takes and both are a `number`, and whether a call reads, changes or takes a handle. Which crates never panic counts too.
+
+A language that has no binding for the crate is there with the reason, and losing one is a break. A lock that doesn't say what a language had counts as a break too. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](../snek-ffi/surface/boundary.h) is there for a review to read.
 
 **What it costs:** a handle for each value with memory, and one lock that a use of it takes twice, to begin and to end. A call that only reads a handle's own value, or lends from it, takes [the lane past the lock](../rattle/ffi_runtime/README.md#who-may-use-a-handle) instead, unless something else had the value alone since the last one. A read through a borrow that a call lent, bytes or text as an argument, a `&mut`, and a call that lends from one handle while it uses another still take it twice. Functions of plain numbers pay nothing (0.4 ns / 9 instructions).
 
@@ -263,7 +269,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 
 - **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the foreign contracts that its proof assumes, the commit of Rattle that proved it, the targets, and the hash of each file.
 - **What it refuses:** a checkout with changes, a crate without committed MIR, bindings of other MIR, and a library that isn't the one it built of this commit and MIR. For C, C++, Go and Swift, it also refuses a library that lacks a function of the header.
-- **A break needs an incompatible version.** It compares what the crate exports to C with the `api.json` of the last release: the highest `NAME-ffi-vVERSION` tag below this commit, or `--baseline COMMIT`. Without either, there is nothing to break. If that release has no `api.json`, it counts as a break. This is so whichever native languages are packed.
+- **A break needs an incompatible version.** It compares what each packed language gets, web included, with the `api.json` of the last release: the highest `NAME-ffi-vVERSION` tag below this commit, or `--baseline COMMIT`. Without either, there is nothing to break. If that release has no `api.json`, or one that doesn't say what a packed language had, it counts as a break.
 - **The license and the repository** in the metadata for npm, PyPI and Maven are those of the crate's `Cargo.toml`, or else of its workspace. Without them it packs nothing.
 - **CMake** gets an error for a system or a processor that the package has no library for, and never another's. A build for iOS gets iOS's, or its simulator's by `CMAKE_OSX_SYSROOT`.
 - **Go 1.24** is the oldest that takes the module, as its cgo is the first with `noescape` and `nocallback`.
@@ -356,6 +362,24 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 - **`Bytes_View` borrows Go's own memory**, and only a call that gets it looks there. [Each call checks](#language-bindings) that no `&mut` overlaps another view. Go can't check that no other goroutine writes there meanwhile.
 - **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` if the crate derives that, and can't be the key of a `map`.
 - **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
+
+### Calls with a context
+
+Each of a crate's [`async-functions`](#language-bindings) also has a form with `Context` at the end of its name, which runs on another goroutine:
+
+```go
+got, err := lent.RoutedContext(ctx, marks, true) // the Result of Routed, or ctx.Err()
+lent.Close() // ends all such calls for good, and waits until the library is done with them
+```
+
+- **The context wins.** Once it is done, the call returns `context.Canceled` or `context.DeadlineExceeded` at once. If a result or an error of the crate came first, that is freed. The library skips work that hasn't begun, and finishes what has.
+- **After `Close`, or if that comes while it waits, a call returns `ErrClosed`** and never panics. Other calls, and the values that the library gave, still work. A `Free` that races with a call returns `ErrFreed` from that, as anywhere.
+- **What the call took is gone** if it returns `ErrClosed` or the context's error once it began. It isn't if either came before. `Free` is right in both cases.
+- **The package installs the library's dispatcher** at the first such call, so nothing else in the process may. At most `GOMAXPROCS` calls run at once, as none ever waits.
+
+[The tests](../snek-ffi/go/tasks/tasks_test.go) race calls with their cancellation, `Free` and `Close`, under AddressSanitizer with its leak check, and under Go's race detector by [`async.sh`](../snek-ffi/async.sh). Like all of the Go, this is only **tested**. What is proven is [the task's state machine](../rattle/ffi_runtime/README.md#tasks) below it.
+
+### What is tested
 
 **None of the Go is proven**, only [the C functions that it calls](#language-bindings). [The tests](../snek-ffi/go) are part of [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
 
@@ -547,7 +571,7 @@ const sum = await api.lent.taken_async(marks, AbortSignal.timeout(100)); // reje
 
 ## Leaf calls
 
-Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file. Kotlin requires both for `@FastNative` and also checks that the wrapper only passes plain values and returns a scalar or unit. Python keeps the GIL across a call that has both, and Go gets `#cgo nocallback` for one with the first, and for a `Free` that only frees memory: Go panics if a call that is marked so calls back.
+Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. Losing one breaks callers in Python and Kotlin. C only has them in the file. Kotlin requires both for `@FastNative` and also checks that the wrapper only passes plain values and returns a scalar or unit. Python keeps the GIL across a call that has both, and Go gets `#cgo nocallback` for one with the first, and for a `Free` that only frees memory: Go panics if a call that is marked so calls back.
 
 | Fact | What the crate's function never does, with all that it calls |
 |---|---|
@@ -575,7 +599,7 @@ That is the thread's CPU time on one thread of a busy x86-64 host. It says nothi
 
 `snek ffi publish` validates a directory made by `snek ffi pack`, checks its source commit, version, committed MIR digests, Rattle pin, complete target coverage and per-archive `snek-ffi.json` attestations, then invokes the native ecosystem CLIs. Select targets with `--lang c,cpp,go,swift,python,kotlin,node,web` and use `--artifacts DIR` to resume from a particular pack. `--dry-run` runs validation and the platform dry-run commands without uploading or pushing the source baseline tag.
 
-The command discovers the previous `<library>-ffi-v<version>` tag from `origin` and refuses a missing local baseline. `--first-release` is accepted only when no earlier FFI tag exists. `--max` tightens `[release].policy`, while `--no-check` skips that policy ceiling. FFI changes are checked against both the Rattle `Interface` reachable from the configured exports and `api.json` when it exists. A breaking change requires an incompatible package version.
+The command discovers the previous `<library>-ffi-v<version>` tag from `origin` and refuses a missing local baseline. `--first-release` is accepted only when no earlier FFI tag exists. `--max` tightens `[release].policy`, while `--no-check` skips that policy ceiling. FFI changes are checked against both the Rattle `Interface` reachable from the configured exports, with the names of parameters for Python and Kotlin, and what `api.json`, when it exists, says of each published language. A breaking change requires an incompatible package version.
 
 Node and Web use `npm publish`, Python uses `uv publish` or `twine`, Kotlin uses Maven's deploy task, C and C++ use `gh release`, and Go and Swift commit and tag their configured destination repositories. Swift and Go require `--swift-repo` or `--go-repo` when no `[release.ffi.NAME]` destination is configured. Publishing always creates `<library>-ffi-v<version>` at the attested source commit, including npm- and PyPI-only releases.
 

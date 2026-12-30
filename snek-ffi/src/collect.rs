@@ -521,10 +521,11 @@ impl<'a> Collector<'a> {
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
             Surface::Reference { target, .. }
-                if target.is_number() || matches!(**target, Surface::Array { .. }) =>
+                if target.is_number()
+                    || matches!(**target, Surface::Array { .. } | Surface::Option(_)) =>
             {
                 return Err(format!(
-                    "no rule for `{}` in C, which has a number and an array by value",
+                    "no rule for `{}` in C, which has a number, an array and an `Option` by value",
                     surface.rust()
                 ));
             }

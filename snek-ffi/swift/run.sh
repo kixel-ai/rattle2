@@ -45,7 +45,11 @@ for name in slab moq_wire kept; do
 		if [ "$mode" = address ] && [ "$name" != kept ]; then client "$dir/replay.swift"; fi
 		case $name in
 		slab) client snek-ffi/swift/handles.swift ;;
-		kept) client snek-ffi/swift/kept.swift ;;
+		kept)
+			client snek-ffi/swift/kept.swift
+			# On Linux, ThreadSanitizer doesn't see that Dispatch and Swift's executor order what they hand to a thread. Apple's does.
+			if [ "$mode" = address ] || [ "$(uname)" = Darwin ]; then client snek-ffi/swift/tasks.swift; fi
+			;;
 		esac
 	done
 done

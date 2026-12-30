@@ -69,6 +69,7 @@ pub fn foreign() -> Foreign {
 pub fn tools() -> Tools {
     let named = |list: &[&str]| list.iter().map(|it| ((*it).to_owned(), file(it))).collect();
     Tools {
+        native_x64: false,
         harness: named(&["src/main.rt", "src/protocol.rt"]),
         printing: named(&["ours/mirtext/src/main.rt", "ours/interpret/src/main.rt"]),
         joining: named(&["ours/corpus/join/src/main.rt"]),

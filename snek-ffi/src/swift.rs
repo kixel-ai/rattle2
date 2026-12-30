@@ -2,7 +2,7 @@
 //! each borrow, and only a hold lets Swift open one as a Span. Only tested.
 
 use crate::abi::{Abi, Ty};
-use crate::ir::{Access, Arg, Field, Form, Function, Int, Receiver, Type};
+use crate::ir::{Access, Arg, AsyncFunction, Field, Form, Function, Int, Receiver, Type};
 use crate::name::{escape, member};
 use std::collections::BTreeSet;
 
@@ -23,6 +23,9 @@ pub fn files(lib: &crate::Library) -> Result<crate::Files> {
         .replace("PREFIX", p)
         .replace("UPPER", &p.to_uppercase())
         .replace("CONTRACT_VALUE", &format!("0x{contract:016x}"));
+    if !lib.api.async_functions.is_empty() {
+        out += &include_str!("swift/tasks.swift").replace("PREFIX", p);
+    }
     Names(&abi).write(&mut out)?;
     Ok(vec![
         (format!("swift/{p}.swift"), out),
@@ -31,6 +34,26 @@ pub fn files(lib: &crate::Library) -> Result<crate::Files> {
             format!("module C_{p} {{\n    header \"../include/{p}.h\"\n    export *\n}}\n"),
         ),
     ])
+}
+
+/// The Swift name of a parameter, which no other name of a body is.
+fn local(name: &str) -> String {
+    format!("arg_{name}")
+}
+
+/// The arguments of a call.
+struct Inputs<'a> {
+    /// The name and type of each, with the receiver first.
+    all: Vec<(String, Arg, &'a Type)>,
+    params: Vec<String>,
+    /// What C gets.
+    args: Vec<String>,
+    /// What keeps their owners until the call returned.
+    keep: String,
+    /// Those that may be memory of Swift's own.
+    views: Vec<String>,
+    /// The only one that moves, with its type.
+    moved: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy)]
@@ -317,6 +340,145 @@ impl Names<'_> {
             self.function(owner.as_ref(), f, out)
                 .map_err(|e| format!("{}: {e}", f.path.join("::")))?;
         }
+        if !api.async_functions.is_empty() {
+            for name in [
+                "shutdown",
+                "AsyncCall",
+                "CancellationError",
+                "DispatchQueue",
+                "dispatching",
+                "CheckedContinuation",
+                "Unmanaged",
+                "withCheckedContinuation",
+                "withTaskCancellationHandler",
+            ] {
+                claim(name.into())?;
+            }
+        }
+        for it in &api.async_functions {
+            let name = it.function.name();
+            claim(format!("{name}_async"))?;
+            claim(format!("start_{name}_async"))?;
+            self.async_function(it, out)
+                .map_err(|e| format!("{}: {e}", it.function.path.join("::")))?;
+        }
+        Ok(())
+    }
+
+    /// The `async` form. Its start is a function of its own, which ends each argument before anything waits.
+    fn async_function(self, it: &AsyncFunction, out: &mut String) -> Result<()> {
+        let f = &it.function;
+        let sig = self.0.async_sig(it);
+        let Inputs {
+            all,
+            params,
+            mut args,
+            keep,
+            moved,
+            ..
+        } = self.inputs(f, None, self.consumes(f, None), &sig.params)?;
+        let mut ret = self.ty(&f.ok)?;
+        if let Some(err) = &f.err {
+            if !err.is_plain() {
+                return Err("Swift requires a plain error".into());
+            }
+            ret = format!("Outcome<{ret}, {}>", self.ty(err)?);
+        }
+        // What is in a slot of the callback, which is there.
+        let given = |ty: &Type, slot: &str| -> Result<String> {
+            Ok(match (ty, self.0.ty(ty)) {
+                (Type::Unit, _) => "()".into(),
+                (_, Ty::Handle { object, .. }) => format!("{}({slot}!)", self.class(object)),
+                _ => {
+                    let whole = Type::Option(Box::new(ty.clone()));
+                    self.lift(&whole, slot)? + "!"
+                }
+            })
+        };
+        let value = given(&f.ok, "value")?;
+        let is_there = |ty: &Type, slot: &str| match self.0.ty(ty) {
+            _ if *ty == Type::Unit => slot.to_string(),
+            Ty::Handle { .. } => format!("{slot} != nil"),
+            _ => format!("{slot}.some"),
+        };
+        let (slot, completes) = match &f.err {
+            None => ("_", format!("        call.complete({value})\n")),
+            Some(err) => (
+                "error",
+                format!(
+                    "        if {} {{ call.complete(.err({})) }} else {{ call.complete(.ok({value})) }}\n",
+                    is_there(err, "error"),
+                    given(err, "error")?
+                ),
+            ),
+        };
+        let slots = match (&f.err, &f.ok) {
+            (_, Type::Unit) => format!("{slot}, _"),
+            _ => format!("{slot}, value"),
+        };
+        args.push("complete".into());
+        args.push("data.toOpaque()".into());
+        let (start, checks) = if sig.has_status {
+            args.push("&task".into());
+            let why = match &moved {
+                Some((v, ty)) => {
+                    format!("MoveFailure<{ty}>(BindingError.status(status), consume {v})")
+                }
+                None => "BindingError.status(status)".into(),
+            };
+            (
+                "    var task: OpaquePointer? = nil\n    let status = ",
+                format!(
+                    "    if status != 0 {{\n        data.release()\n        throw {why}\n    }}\n"
+                ),
+            )
+        } else {
+            ("    let task = ", String::new())
+        };
+        let (throws, tries) = match sig.has_status {
+            true => (" throws", "try "),
+            false => ("", ""),
+        };
+        let name = f.name();
+        let params = params.join(", ");
+        let passed = list(all.iter().map(|(v, _, _)| match &moved {
+            Some((own, _)) if own == v => format!("consume {v}"),
+            _ => v.clone(),
+        }));
+        let mut docs = String::new();
+        for line in f.docs.lines() {
+            docs += &format!("/// {line}\n");
+        }
+        for note in self.0.api.notes(f, &local) {
+            docs += &format!("/// {note}\n");
+        }
+        *out += &format!(
+            "
+private func start_{name}_async({params}){throws} -> AsyncCall<{ret}> {{
+    _ = checked
+    _ = dispatching
+{keep}    let call = AsyncCall<{ret}>()
+    let data = Unmanaged.passRetained(call)
+    let complete: {}_callback = {{ data, cancelled, {slots} in
+        let call = Unmanaged<AsyncCall<{ret}>>.fromOpaque(data!).takeRetainedValue()
+        if cancelled {{ return call.refuse() }}
+{completes}    }}
+{start}{}({})
+{checks}    call.own(task!)
+    return call
+}}
+
+{docs}/// It runs on another thread. If the Swift task is cancelled first, this throws a `CancellationError` at once, and
+/// what the call took is gone. After `shutdown()` it throws `BindingError.closed`.
+public func `{name}_async`({params}) async throws -> {ret} {{
+    let call = {tries}start_{name}_async({passed})
+    return try await call.result()
+}}
+",
+            sig.name,
+            sig.name,
+            args.join(", "),
+        );
         Ok(())
     }
 
@@ -441,34 +603,37 @@ public struct {name}: ~Copyable{send} {{
         }
     }
 
-    fn function(self, owner: Option<&Type>, f: &Function, out: &mut String) -> Result<()> {
-        let abi = self.0;
-        let sig = abi.sig(f, owner);
-        let receiver = f.receiver.zip(owner).map(|(r, t)| r.of(abi.api, t));
+    /// What a call of `f` passes to C for its receiver and parameters, whose C types are in `sig`. `moves` is what it consumes.
+    fn inputs<'a>(
+        self,
+        f: &'a Function,
+        receiver: Option<&'a Type>,
+        moves: Option<Arg>,
+        sig: &[(String, Ty)],
+    ) -> Result<Inputs<'a>> {
         let mut params = vec![];
         let mut args = vec![];
         let mut keep = String::new();
         let mut views = vec![];
         let mut all = vec![];
-        if let Some(t) = &receiver {
+        if let Some(t) = receiver {
             all.push(("self".into(), Arg::Receiver, t));
         }
-        let local = |name: &str| format!("arg_{name}");
         all.extend(
             (f.params.iter().enumerate()).map(|(n, p)| (local(&p.name), Arg::Param(n), &p.ty)),
         );
-        let moved = match self.consumes(f, owner) {
+        let moved = match moves {
             Some(at) => {
                 let found = all.iter().find(|it| it.1 == at);
                 let (v, _, t) = found.ok_or("Swift needs what a call moves")?;
-                Some((v, self.ty(t)?))
+                Some((v.clone(), self.ty(t)?))
             }
             None => None,
         };
-        for ((v, at, t), (_, c)) in all.iter().zip(&sig.params) {
+        for ((v, at, t), (_, c)) in all.iter().zip(sig) {
             let ty = self.argument(f, *at, t)?;
             if v != "self" {
-                let mode = if moved.as_ref().is_some_and(|(name, _)| *name == v) {
+                let mode = if moved.as_ref().is_some_and(|(name, _)| name == v) {
                     "consuming "
                 } else if matches!(c, Ty::Handle { .. } | Ty::Mut(_)) {
                     "borrowing "
@@ -504,7 +669,7 @@ public struct {name}: ~Copyable{send} {{
                     if t.some() != *t {
                         return Err("optional Span argument".into());
                     }
-                    views.push(v);
+                    views.push(v.clone());
                     format!("{v}Raw")
                 }
                 Ty::Ref(_) => {
@@ -525,6 +690,28 @@ public struct {name}: ~Copyable{send} {{
             };
             args.push(arg);
         }
+        Ok(Inputs {
+            all,
+            params,
+            args,
+            keep,
+            views,
+            moved,
+        })
+    }
+
+    fn function(self, owner: Option<&Type>, f: &Function, out: &mut String) -> Result<()> {
+        let abi = self.0;
+        let sig = abi.sig(f, owner);
+        let receiver = f.receiver.zip(owner).map(|(r, t)| r.of(abi.api, t));
+        let Inputs {
+            all,
+            params,
+            mut args,
+            keep,
+            views,
+            moved,
+        } = self.inputs(f, receiver.as_ref(), self.consumes(f, owner), &sig.params)?;
         let mut ret = self.ty(&f.ok)?;
         if let Some(err) = &f.err {
             if !err.is_plain() {
@@ -570,7 +757,7 @@ public struct {name}: ~Copyable{send} {{
             let owner_of = |arg: Arg| -> Result<(String, bool)> {
                 let of = all.iter().find(|it| it.1 == arg);
                 let (v, _, t) = of.ok_or("Swift needs the owner of a returned borrow")?;
-                if views.contains(&v) {
+                if views.contains(v) {
                     return Err("borrow returned from a Swift Span".into());
                 }
                 let borrows = matches!(t.base(), Type::Object(i) if self.borrows(*i));

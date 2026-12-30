@@ -43,6 +43,31 @@ if pushed, let chunk = try cache.asRef().chunk(group, 0) {
   `SnekStringRef` takes UTF-8 bytes, checked when passed to the library.
   On macOS 26 and iOS 26 or later, the example can use `BytesRef(payload.span)` directly.
 
+## Asynchronous calls
+
+Each of a crate's [`async-functions`](../../docs/snek-ffi.md#language-bindings) also has an `async throws` form, which runs on a Dispatch queue:
+
+```swift
+let got = try await routed_async(page, true) // the Outcome of routed
+shutdown() // ends such calls for good, and blocks until each that started is done
+```
+
+- If the Swift task is cancelled first, the call throws a `CancellationError` at
+  once. The library skips work that hasn't begun, and a result that still comes is
+  dropped. If the result was there first, the call returns it.
+- A cancelled call may have started, so what it took is gone. A refused one never
+  starts, and gives its handles back as any other call does.
+- After `shutdown()`, a call throws `BindingError.closed`. Don't call that on the
+  main thread if work may still run, as it blocks.
+- The binding installs the library's dispatcher at the first such call, so nothing
+  else in the process may.
+
+[The test](tasks.swift) races calls of `kept` with cancellation and `shutdown()`,
+with AddressSanitizer, and on macOS with ThreadSanitizer. On Linux that one doesn't
+see how Dispatch orders its work.
+
+## What is proven
+
 Rattle's proof covers the MIR, including the C entry points under their caller
 requirements. The LLVM translation and the bindings are only tested.
 [The tests](test.sh) replay both crates' recorded calls and cases through a

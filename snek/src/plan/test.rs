@@ -293,6 +293,50 @@ fn a_proof_sees_only_what_it_should() {
 }
 
 #[test]
+fn production_proofs_exclude_for_tests_files() {
+    let mut it = library("a");
+    for path in [
+        "proofs/ForTests.antt",
+        "proofs/ForTests/Sub.antt",
+        "src/ForTests/Helper.rt",
+        "specs/ForTests.antt",
+        "lemmas/ForTests/L.antt",
+        "proofs/ForTestsExtra.antt",
+    ] {
+        it.files.insert(path.to_owned(), file(path));
+    }
+
+    let production = plan(&[it.clone()], &PROVE);
+    for name in ["a.contracts", "a.theorem"] {
+        let step = step(&production, name);
+        assert!(!step.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            !step
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+        assert!(
+            step.inputs
+                .keys()
+                .any(|it| it.ends_with("src/ForTests/Helper.rt"))
+        );
+    }
+    let tested = plan(&[it], &Mode::Tests);
+    let contracts = step(&tested, "a-tests.contracts");
+    let theorem = step(&tested, "a-tests.theorem");
+    for planned in [contracts, theorem] {
+        assert!(planned.command.iter().any(|it| is_for_tests(it)));
+        assert!(
+            planned
+                .inputs
+                .keys()
+                .any(|it| is_for_tests(it) && !it.contains("/src/"))
+        );
+    }
+}
+
+#[test]
 fn printing_sees_the_types_of_the_crates_below() {
     let mut plan = Plan::new();
     let printing = printing();
@@ -306,6 +350,87 @@ fn printing_sees_the_types_of_the_crates_below() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn x64_can_mix_hosted_and_native_programs_and_harnesses() {
+    use crate::ledger::{Target, target_of};
+
+    let mut plan = Plan::new();
+    let mut tools = tools();
+    tools.native_x64 = true;
+    let compile = Mode::Prove {
+        executable: Some(Level::Default),
+    };
+    for (name, hosted, target) in [
+        ("one", false, Target::Linux),
+        ("two", true, Target::Hosted),
+        ("three", false, Target::Linux),
+    ] {
+        plan = plan.for_hosted(hosted);
+        plan.add(&[program(name)], &compile, &logic(), &tools, None)
+            .unwrap();
+        let executable = format!("proofs/{name}");
+        let build = plan
+            .steps()
+            .find(|(_, step)| step.outputs == [executable.as_str()])
+            .unwrap()
+            .1;
+        assert_eq!(build.command[0], if hosted { HOSTED_BUILD } else { RATTLE });
+        assert_eq!(build.kind, if hosted { Kind::Build } else { Kind::Verdict });
+        plan.add(&[library(name)], &Mode::Tests, &logic(), &tools, None)
+            .unwrap();
+        assert_eq!(target_of(&plan.aims()[plan.newest()].claim), Some(target));
+        assert_eq!(plan.needs_hosted_driver(), name != "one");
+    }
+    for name in ["join", "mirtext"] {
+        assert_eq!(
+            step(&plan, &format!("{name}.build")).command,
+            words(["tool", name])
+        );
+    }
+}
+
+#[test]
+fn no_name_of_an_image_script_picks_the_driver() {
+    let mut foreign = foreign();
+    for script in ["hosted-print", HOSTED_BUILD] {
+        foreign.image = script.to_owned();
+        let mut one = program("one");
+        one.is_foreign = true;
+        let mut plan = Plan::new();
+        plan.add(
+            &[one],
+            &Mode::Linked(foreign.clone()),
+            &logic(),
+            &tools(),
+            None,
+        )
+        .unwrap();
+        assert!(plan.steps().any(|(_, step)| step.command[0] == script));
+        assert!(!plan.needs_hosted_driver());
+    }
+}
+
+#[test]
+fn hosted_printing_keeps_the_mir_verdict_and_interpreter_without_a_native_link() {
+    let mut plan = Plan::new().for_hosted(true);
+    let mut tools = tools();
+    tools.native_x64 = true;
+    plan.add(&[program("b")], &PROVE, &logic(), &tools, Some(&printing()))
+        .unwrap();
+    // The native runner takes this one.
+    assert!(!plan.needs_hosted_driver());
+    assert_eq!(step(&plan, "b.mir").kind, Kind::Verdict);
+    assert!(plan.steps().any(|(_, step)| step.kind == Kind::Answers));
+    assert!(!plan.steps().any(|(_, step)| step.outputs == ["proofs/b"]));
+    let print = plan
+        .steps()
+        .find(|(_, step)| step.kind == Kind::Print)
+        .unwrap()
+        .1;
+    assert_eq!(print.command[0], "hosted-print");
+    assert!(!print.inputs.contains_key("proofs/b"));
 }
 
 #[test]

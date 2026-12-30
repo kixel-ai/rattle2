@@ -4,7 +4,7 @@
 
 Replace the brittle `is_other` and `is_of_cargo` deny-lists in [`snek/src/repo.rs`](/snek/src/repo.rs), [`snek/src/external.rs`](/snek/src/external.rs), [`mir2rs/src/config.rs`](/mir2rs/src/config.rs), and proven [`rattle/snek_runner/src/disk.rt`](/rattle/snek_runner/src/disk.rt) with one explicit Rattle-input allow-list so `mir/sources.sha256` and Rattle proof steps hash and stage only real proof/MIR inputs (`src/**/*.rt`, `{specs,lemmas,proofs}/**/*.antt`, `stand-ins.axioms`, and declared non-`mir/` `[oracle].answers`) — never `LICENSE-MIT`, `LICENSE-APACHE`, `fuzz/`, `tests/`, test streams, or Rust-only fixtures nested inside `src/`.
 
-Non-goals: changing root `snek.toml`'s `crates-dir` schema, discovering crates across multiple roots, normalizing hyphenated directory names, or isolating `ForTests.antt` (tracked in [`multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md) and [`isolate-for-tests-proofs.md`](/quest/m9/isolate-for-tests-proofs.md)).
+Non-goals: changing root `snek.toml`'s `crates-dir` schema, discovering crates across multiple roots, normalizing hyphenated directory names, or isolating `ForTests.antt` (tracked in [`multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md) and [#696](https://github.com/kixel-ai/snek/pull/696)).
 
 ## Plan
 
@@ -52,7 +52,6 @@ Implementation steps:
 
 - [#761](https://github.com/kixel-ai/snek/issues/761) - parent issue (owned by [`multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md))
 - [Support multi-root crates patterns and hyphenated directories](/quest/m9/multi-root-and-hyphenated-crates.md) - builds on this allow-list to support multi-root mixed Cargo+Rattle layouts
-- [Isolate ForTests.antt from production proofs and mir/sources.sha256](/quest/m9/isolate-for-tests-proofs.md) - both touch `Sources::lines` and `snek/src/repo.rs`
 
 ## Hosts
 

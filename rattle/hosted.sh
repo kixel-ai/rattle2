@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 to=mir2llvm/tests/shims
 rattle/sandbox.sh --offline --proofs bash -euc '
 	python3 -I /ours/hosted/make.py
-	python3 -Ic "import sys; sys.path.insert(0, \"/ours\"); import steps; steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\")"
+	python3 -Ic "import sys; sys.path.insert(0, \"/ours\"); import steps; steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\", steps.compiler_labels())"
 	python3 -I /ours/hosted/pack.py hosted_example /ours/hosted/example/src/main.rt hosted_example::run hosted_example::unsupported' >&2
 # Only a pipe leaves the sandbox.
 work=$(mktemp -d)

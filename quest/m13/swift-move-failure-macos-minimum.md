@@ -14,7 +14,7 @@ Decided 2026-12-30 (maintainer, `/quest-import` for [`#775`](https://github.com/
 Verified baseline on `main`:
 - [`snek/src/ffi/pack/Package.swift.in:6`](/snek/src/ffi/pack/Package.swift.in#L6) declares `platforms: [.macOS("12.3"), .iOS(.v16)]`, matching [`mir2llvm/src/target.rs:220-223,296-303`](/mir2llvm/src/target.rs#L220-L223) and [`docs/mir2llvm.md` (`Every platform`, line 462)](/docs/mir2llvm.md#every-platform).
 - [`snek-ffi/src/swift/runtime.swift:40-54`](/snek-ffi/src/swift/runtime.swift#L40-L54) defines `public final class MoveFailure<Value: ~Copyable>: Swift.Error, @unchecked Sendable` with `public let reason: any Swift.Error`, `NSLock`-guarded `private var value: Value?`, `fileprivate init(_ reason: any Swift.Error, _ value: consuming Value)`, and `public func recover() -> Value?`.
-- [`snek-ffi/src/swift.rs:446-453,631-656`](/snek-ffi/src/swift.rs#L631-L656) emits `throw MoveFailure<{ty}>(...)` on single-owner unconditional consuming calls that can fail (via UTF-8 view checks or non-zero C status). Apple Swift 6.4.4 (`swiftlang-6.4.4.3.6`) rejects throwing/casting a generic class with a `~Copyable` type argument below macOS 15.0 / iOS 18.0 (`runtime support for casting types with noncopyable generic arguments is only available in macOS 15.0.0 or newer`), breaking [`snek-ffi/swift/run.sh:28`](/snek-ffi/swift/run.sh#L28) (`-target $(uname -m)-apple-macosx12.3 -typecheck`) and blocking open PR `#762`.
+- [`snek-ffi/src/swift.rs:446-453,631-656`](/snek-ffi/src/swift.rs#L631-L656) emits `throw MoveFailure<{ty}>(...)` on single-owner unconditional consuming calls that can fail (via UTF-8 view checks or non-zero C status). Apple Swift 6.4.4 (`swiftlang-6.4.4.3.6`) rejects throwing/casting a generic class with a `~Copyable` type argument below macOS 15.0 / iOS 18.0 (`runtime support for casting types with noncopyable generic arguments is only available in macOS 15.0.0 or newer`), breaking [`snek-ffi/swift/run.sh:28`](/snek-ffi/swift/run.sh#L28) (`-target $(uname -m)-apple-macosx12.3 -typecheck`).
 - [`snek-ffi/src/swift.rs:146-190`](/snek-ffi/src/swift.rs#L146-L190) maintains the Swift top-level identifier `claim(...)` set; `MoveFailure` is not yet claimed there.
 - Existing tests and docs referencing `MoveFailure<T>`: [`snek-ffi/swift/handles.swift:49`](/snek-ffi/swift/handles.swift#L49) (`MoveFailure<SliceRef>`), [`snek-ffi/swift/kept.swift:99`](/snek-ffi/swift/kept.swift#L99) (`MoveFailure<Page>`), and [`snek-ffi/swift/README.md` (line 24)](/snek-ffi/swift/README.md).
 
@@ -43,7 +43,7 @@ Implementation steps:
      }
      ```
    - Update both `throw` sites in [`snek-ffi/src/swift.rs:636,653`](/snek-ffi/src/swift.rs#L636) to `throw {ty}MoveFailure(...)`.
-   - Note for coordination with open PR `#762` ([`/quest/m18/ffi-async-go-and-swift.md`](/quest/m18/ffi-async-go-and-swift.md)): PR `#762` adds `private final class AsyncCall<Value: ~Copyable>: @unchecked Sendable` (not conforming to `Swift.Error`, never cast dynamically); verify if `#762` merges first that `AsyncCall` still passes the macOS 12.3 and iOS 16 typechecks cleanly under Apple Swift 6.4.4.
+   - Also update the third `throw` site, in `async_function` ([`snek-ffi/src/swift.rs`](/snek-ffi/src/swift.rs)), which [PR `#762`](https://github.com/kixel-ai/snek/pull/762) added: `start_<name>_async` throws `MoveFailure<{ty}>` when a consuming call is refused, so async functions count when collecting the moved types. That PR also added `private final class AsyncCall<Value: ~Copyable>: @unchecked Sendable` (not conforming to `Swift.Error`, never cast dynamically); verify that `AsyncCall` passes the macOS 12.3 and iOS 16 typechecks cleanly under Apple Swift 6.4.4.
 
 2. **Update Swift clients, docs, and unit tests ([`snek-ffi/swift/`](/snek-ffi/swift), [`snek-ffi/src/swift/test.rs`](/snek-ffi/src/swift/test.rs)):**
    - Update [`snek-ffi/swift/handles.swift:49`](/snek-ffi/swift/handles.swift#L49) (`SliceRefMoveFailure`), [`snek-ffi/swift/kept.swift:99`](/snek-ffi/swift/kept.swift#L99) (`PageMoveFailure`), and [`snek-ffi/swift/README.md` (line 24)](/snek-ffi/swift/README.md).
@@ -65,7 +65,7 @@ Implementation steps:
 
 ## Related
 
-- [Async Go and Swift bindings with cancellation in snek ffi](/quest/m18/ffi-async-go-and-swift.md) - open PR `#762` is blocked on macOS by this failure and adds `AsyncCall<Value: ~Copyable>`
+- [Async Go and Swift bindings with cancellation in snek ffi](https://github.com/kixel-ai/snek/pull/762) - added `AsyncCall<Value: ~Copyable>` and an async `MoveFailure` throw site; its macOS tests ran with a local override that typechecked for 15.0, as the committed `snek-ffi/swift/run.sh` stops at its macOS 12.3 typecheck until this quest lands
 
 ## Hosts
 

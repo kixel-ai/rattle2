@@ -44,6 +44,7 @@ inputs = [
   "mir2llvm-ir/src/**",
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
+  "nix/fmt.nix",
   "rattle-ir/fixtures/Cargo.toml",
   "rattle-ir/fixtures/src/**",
   "rattle-ir/src/**",
@@ -731,6 +732,26 @@ after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2llvm-ir -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-manifest -p snek-release -p snek-semver -p snek-ts'
 
+# `snek fmt` with the formatters of the pinned bundle, on copies of three of our crates among others. Hosts without a bundle have none.
+[tests.fmt]
+tier = "gate"
+after = ["snek"]
+paths = [
+  "rattle/**/snek.toml",
+  "rattle/mir2llvm_wide/**",
+  "rattle/snek.sh",
+  "snek/**",
+]
+# A pass on a host that has no bundle says nothing, so no other host may take it.
+cache = false
+run = """
+export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+if rattle/snek.sh toolchain --can-prove; then
+  rattle/snek.sh toolchain --unsafe-rust-runner
+  CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p snek --test fmt -- --ignored
+fi
+"""
+
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
 tier = "gate"
@@ -1046,6 +1067,7 @@ paths = [
   "rattle/kept_c/**",
   "rattle/kept_node/**",
   "rattle/kept_node_raw/**",
+  "rattle/kept_raw/**",
   "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
@@ -1319,6 +1341,7 @@ paths = [
   "rattle/kept_c/**",
   "rattle/kept_node/**",
   "rattle/kept_node_raw/**",
+  "rattle/kept_raw/**",
   "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
@@ -1589,6 +1612,7 @@ paths = [
   "rattle/codec/**",
   "rattle/kept/**",
   "rattle/kept_c/**",
+  "rattle/kept_raw/**",
   "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/lent/**",

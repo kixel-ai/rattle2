@@ -153,6 +153,10 @@ files = [
   "rattle/wire_simd/**",
 ]
 
+[fmt]
+# It formats copies of these. The other crates that it names are its own.
+files = ["rattle/mir2llvm_wide/**", "rattle/sha256/**", "rattle/snek_key/**"]
+
 [plans-standing]
 # It hashes the files of all crates. Of those that `snek fetch` has `snek ffi` write to .tmp/ffi-glue, Git has the hashes.
 files = [

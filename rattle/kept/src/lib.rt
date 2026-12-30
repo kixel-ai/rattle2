@@ -3,4 +3,4 @@
 #![never_panics]
 
 pub mod cases;
-pub use cases::{Label, Page, Reader, label, sum};
+pub use cases::{Label, Page, Reader, doubled, either, ended, label, routed, sum};

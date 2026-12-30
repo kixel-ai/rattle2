@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use rattle_ir::modules::is_for_tests;
 use rattle_ir::stdlib::LIBRARY;
 
 #[cfg(test)]
@@ -333,8 +334,10 @@ pub enum Claim {
         /// Where the list of them is, which the verdict wrote for a program.
         axioms: Option<(StepId, String)>,
     },
-    /// Rattle's own binary passes the crate's tests.
+    /// The selected executable passes the crate's tests.
     Tested {
+        /// The test harness was compiled by mir2llvm.
+        hosted: bool,
         /// Where the tests' own report is.
         report: (StepId, String),
     },
@@ -436,6 +439,8 @@ pub struct Logic {
 /// The files of Rattle's own that run a crate's tests, and ours that print what we translate and that join crates' MIR.
 #[derive(Debug, Clone, Default)]
 pub struct Tools {
+    /// The host can link x86-64 images and build helpers with the pinned Rattle.
+    pub native_x64: bool,
     /// By their paths in the sandbox.
     pub harness: BTreeMap<String, Digest>,
     /// The same.
@@ -474,7 +479,7 @@ pub struct Plan {
     exports: Vec<Export>,
     /// By their folders, the libraries that it has all steps of. Most are below many crates.
     libraries: BTreeMap<String, Vec<Library>>,
-    /// Whether executable-running paths use the hosted LLVM backend on this host.
+    /// Whether the current crate uses hosted LLVM for its executables.
     hosted: bool,
     /// Explicit standalone hosted code-generation choices. Internal helper
     /// builds intentionally use the system allocator and independent objects.
@@ -694,7 +699,7 @@ impl Plan {
         Plan::default()
     }
 
-    /// Selects the executable backend chosen by the host, rather than by the target being compiled.
+    /// Selects the executable backend for subsequent additions to this plan.
     pub fn for_hosted(mut self, hosted: bool) -> Self {
         self.hosted = hosted;
         self
@@ -774,6 +779,15 @@ impl Plan {
             command.extend(words(["--allocator-digest", digest]));
         }
         command
+    }
+
+    /// The native runner knows the steps that print a hosted program, and none that builds one. A foreign image's script may have any
+    /// name, so its command says nothing.
+    pub fn needs_hosted_driver(&self) -> bool {
+        self.steps.iter().any(|step| {
+            step.kind == Kind::Build
+                && step.command.first().map(String::as_str) == Some(HOSTED_BUILD)
+        })
     }
 
     /// All steps, each after those that it needs.
@@ -1074,10 +1088,10 @@ impl Plan {
             draft.named(&own, &library());
             common_words(&mut draft, below, logic);
             draft
-                .add(each("--antt", specs(it)))
+                .add(each("--antt", specs(it, role == Role::Tested)))
                 .add(vec![root_of(it, role)])
                 .sees(&at(it), it.below("src"));
-            sees_specs(&mut draft, it);
+            sees_specs(&mut draft, it, role == Role::Tested);
             let beside = ["below", "layouts", "records"].map(|part| format!("{contracts}.{part}"));
             let outputs = [contracts].into_iter().chain(beside).collect();
             own.contracts = Some(self.push(draft.done(outputs)));
@@ -1144,16 +1158,17 @@ impl Plan {
             draft.reads(own.contracts, format!("{contracts}.below"));
             draft.reads(own.contracts, format!("{contracts}.records"));
         }
-        draft.add(each("--antt", proofs(it)));
+        let is_tested = own.role == Role::Tested;
+        draft.add(each("--antt", proofs(it, is_tested)));
         if own.role == Role::Program {
             // Its theorem checks its contracts, and its verdict its types.
-            draft.add(each("--spec", specs(it)));
-            sees_specs(&mut draft, it);
+            draft.add(each("--spec", specs(it, is_tested)));
+            sees_specs(&mut draft, it, is_tested);
         }
         draft.add(vec![root]);
         draft
             .sees(&at(it), it.below("src"))
-            .sees(&at(it), it.below("proofs"));
+            .sees(&at(it), visible(it, "proofs", is_tested));
         own.theorem = Some(self.push(draft.done(vec![theorem.clone()])));
 
         if own.role != Role::Program {
@@ -1666,7 +1681,7 @@ impl Plan {
             _ => None,
         };
         let executable = format!("proofs/{}", own.stem);
-        // On non-x86-64 hosts printing must not start Rattle's native executable. The MIR package
+        // For hosted crates printing must not start Rattle's native executable. The MIR package
         // and interpreter cases already exercise the translated functions. An explicit executable
         // request remains a build request and is handled by the hosted runner at the outer layer.
         let compiled = (level.is_some() || (printing.is_some() && !self.hosted)).then(|| {
@@ -1961,7 +1976,7 @@ impl Plan {
 
     /// Compiles rattle/corpus/join, which no proof covers either.
     fn join_tool(&mut self, tools: &Tools) -> StepId {
-        if self.hosted {
+        if self.hosted && !tools.native_x64 {
             if let Some(join) = tools.hosted_tooling.get("join") {
                 return self.push(Step {
                     kind: Kind::Build,
@@ -2098,6 +2113,7 @@ impl Plan {
         self.aim(
             &last.folder,
             Claim::Tested {
+                hosted: self.hosted,
                 report: (ran, report),
             },
             proof,
@@ -2145,13 +2161,13 @@ impl Plan {
                 .reads(it.contracts, records);
         }
         draft
-            .add(each("--spec", specs(last)))
-            .add(each("--antt", proofs(last)))
+            .add(each("--spec", specs(last, false)))
+            .add(each("--antt", proofs(last, false)))
             .add(vec![root_of(last, role)]);
-        for part in ["src", "proofs"] {
-            draft.sees(&at(last), last.below(part));
-        }
-        sees_specs(&mut draft, last);
+        draft
+            .sees(&at(last), last.below("src"))
+            .sees(&at(last), visible(last, "proofs", false));
+        sees_specs(&mut draft, last, false);
         let mut step = draft.done(Vec::new());
         step.kept = Some(format!("{output}.cache"));
         let trial = self.push(step);
@@ -2293,9 +2309,18 @@ fn common_words(draft: &mut Draft, below: &[Planned], logic: &Logic) {
     }
 }
 
-fn antt(it: &Crate, folder: &str) -> Vec<String> {
+fn antt(it: &Crate, folder: &str, is_tested: bool) -> Vec<String> {
     let files = it.below(folder).into_iter().map(|it| it.0);
-    files.filter(|it| it.ends_with(".antt")).collect()
+    files
+        .filter(|it| it.ends_with(".antt") && (is_tested || !is_for_tests(it)))
+        .collect()
+}
+
+fn visible(it: &Crate, folder: &str, is_tested: bool) -> Vec<(String, Digest)> {
+    it.below(folder)
+        .into_iter()
+        .filter(|it| is_tested || !is_for_tests(&it.0))
+        .collect()
 }
 
 /// These proofs give the members of impls, so contracts read them.
@@ -2312,27 +2337,32 @@ fn inside<'a>(folder: &str, path: &'a str) -> &'a str {
 }
 
 /// What states the contracts, by the names that Rattle's rules give it.
-fn specs(it: &Crate) -> Vec<String> {
+fn specs(it: &Crate, is_tested: bool) -> Vec<String> {
     let named = |name: &str, path: &str| format!("{name}={}/{path}", at(it));
-    let specs = antt(it, "specs").into_iter();
+    let specs = antt(it, "specs", is_tested).into_iter();
     let specs = specs.map(|path| named(inside("specs", &path), &path));
-    let lemmas = antt(it, "lemmas").into_iter();
+    let lemmas = antt(it, "lemmas", is_tested).into_iter();
     let lemmas = lemmas.map(|path| named(&format!("Lemmas/{}", inside("lemmas", &path)), &path));
-    let impls = antt(it, "proofs").into_iter().filter(|it| is_impls(it));
+    let impls = antt(it, "proofs", is_tested)
+        .into_iter()
+        .filter(|it| is_impls(it));
     let impls = impls.map(|path| named(&format!("../{path}"), &path));
     specs.chain(lemmas).chain(impls).collect()
 }
 
-fn sees_specs(draft: &mut Draft, it: &Crate) {
+fn sees_specs(draft: &mut Draft, it: &Crate, is_tested: bool) {
     draft
-        .sees(&at(it), it.below("specs"))
-        .sees(&at(it), it.below("lemmas"));
-    let impls = it.below("proofs").into_iter().filter(|it| is_impls(&it.0));
+        .sees(&at(it), visible(it, "specs", is_tested))
+        .sees(&at(it), visible(it, "lemmas", is_tested));
+    let impls = it
+        .below("proofs")
+        .into_iter()
+        .filter(|it| is_impls(&it.0) && (is_tested || !is_for_tests(&it.0)));
     draft.sees(&at(it), impls.collect());
 }
 
-fn proofs(it: &Crate) -> Vec<String> {
-    let files = antt(it, "proofs").into_iter();
+fn proofs(it: &Crate, is_tested: bool) -> Vec<String> {
+    let files = antt(it, "proofs", is_tested).into_iter();
     files
         .map(|path| format!("{}={}/{path}", inside("proofs", &path), at(it)))
         .collect()

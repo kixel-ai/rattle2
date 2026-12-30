@@ -1,7 +1,7 @@
 //! This checkout: its crates, its pins, and what a run leaves in it.
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use rattle_ir::modules::{may_declare_foreign, of_program};
+use rattle_ir::modules::{is_for_tests, may_declare_foreign, of_program};
 use snek::Digest;
 use snek::answers::Wanted;
 use snek::cases::{self, Case};
@@ -785,7 +785,16 @@ impl Sources<'_> {
         // Git's names for them start with a commit and a colon, as no path in rattle/ does.
         let all = manifest.chain(folder).unwrap_or_default();
         let outside = all.iter().filter_map(|it| manifest.outside(it));
-        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
+        // The folder of a crate can have any name, so only the path in it says which files are for tests.
+        let outside: BTreeMap<_, _> = outside
+            .flat_map(|it| {
+                let place = format!("{}/", it.from.place());
+                let files = it.files.iter();
+                files.filter(move |(file, _)| {
+                    !is_for_tests(file.strip_prefix(&place).unwrap_or(file))
+                })
+            })
+            .collect();
         for (file, digest) in outside {
             text.push_str(&format!("{digest}  {file}\n"));
         }
@@ -817,8 +826,10 @@ impl Sources<'_> {
             let mut owned = BTreeMap::<_, Vec<_>>::new();
             for file in self.files.iter().chain(self.brought.keys()) {
                 // Printing tools keep their bundled names even when crates_dir differs.
-                if file.strip_prefix("rattle/").is_some_and(is_printing) {
-                    owned.entry(None).or_default().push(file.clone());
+                if let Some(tool) = file.strip_prefix("rattle/").filter(|it| is_printing(it)) {
+                    if !tool.split_once('/').is_some_and(|it| is_for_tests(it.1)) {
+                        owned.entry(None).or_default().push(file.clone());
+                    }
                     continue;
                 }
                 let Some(inside) = self.repo.inside(file) else {
@@ -843,7 +854,7 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
-            if is_of_cargo(part) {
+            if is_of_cargo(part) || is_for_tests(part) {
                 return false;
             }
             // Of a crate below, only what a step sees of a library.
@@ -1121,9 +1132,9 @@ pub fn tools(pins: &Pins, store: &Store) -> Result<Tools> {
     let mut stale_helpers = BTreeMap::new();
     let mut hosted_tooling = BTreeMap::new();
     let mut hosted_packages = BTreeMap::new();
-    let hosted = !crate::is_native();
     let mut attested = BTreeMap::new();
-    if hosted {
+    // On x86-64 the pinned compiler builds helpers from source for both backends.
+    if !crate::is_native() {
         let manifest = pins.stdlib.join("helpers.sha256");
         if let Ok(text) = fs::read_to_string(&manifest) {
             for line in text.lines().filter(|it| !it.trim().is_empty()) {
@@ -1189,6 +1200,7 @@ pub fn tools(pins: &Pins, store: &Store) -> Result<Tools> {
         }
     }
     Ok(Tools {
+        native_x64: crate::is_native(),
         harness: harness(pins, store)?,
         printing: ours(&bundle::PRINTING)?,
         joining: ours(&["corpus/join"])?,

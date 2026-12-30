@@ -219,9 +219,14 @@ fn pack<'a>(root: &'a Path, facts: &'a Facts) -> Pack<'a> {
         rattle_commit: "12345678",
         maven_group: "ai.kixel",
         kotlin: None,
-        mir: ["demo", "demo_c", "demo_py", "demo_node"]
-            .map(|name| (name.into(), "mir".into()))
-            .into(),
+        mir: super::MirInputs {
+            all: ["demo", "demo_c", "demo_py", "demo_node"]
+                .map(|name| (name.into(), "mir".into()))
+                .into(),
+            glue: ["c", "py", "node"]
+                .map(|suffix| (format!("demo_{suffix}"), suffix))
+                .into(),
+        },
         axioms: [("demo_c", "raw::open"), ("demo_py", "raw::other")]
             .map(|(name, path)| (name.into(), vec![path.into()]))
             .into(),

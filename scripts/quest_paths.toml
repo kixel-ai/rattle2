@@ -121,8 +121,11 @@ files = [
 glue = []
 
 [tools]
+# The tests of publishing also hash the sources of the crates that they pack. Those are in the `mir/sources.sha256` of each, and `prove`
+# fails if that is stale.
 files = [
-  # The manifest of this checkout has to be one that `snek` takes.
+  # The manifest of this checkout has to be one that `snek` takes. The tests of publishing copy it, its API and the hashes of its MIR.
+  "ffi/api.json",
   "ffi/library.toml",
   "mir2llvm/tests/shims/example.json",
   # A test of `snek` checks that a test in `quest.toml` runs each of these.
@@ -135,6 +138,9 @@ files = [
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
+  "rattle/courier/imports.axioms",
+  "rattle/courier/mir/**",
+  "rattle/courier/src/**",
   "rattle/kodecs_h264/**",
   "rattle/kuic_connection/mir/**",
   "rattle/lock_free/mir/**",
@@ -144,11 +150,14 @@ files = [
   "rattle/moq_json/mir/**",
   "rattle/moq_model/mir/**",
   "rattle/moq_mux_core/mir/**",
+  "rattle/moq_session/mir/**",
   "rattle/moq_wire/mir/**",
   # The artifact transfer test copies programs and checks their source hashes.
   "rattle/print.sh",
   "rattle/slab/**",
   "rattle/slab_store/**",
+  "rattle/snek_moq_c/mir/rpkg.sha256",
+  "rattle/snek_moq_py/mir/rpkg.sha256",
   "rattle/spike/**",
   "rattle/wire_simd/**",
 ]

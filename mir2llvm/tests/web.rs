@@ -327,7 +327,7 @@ fn operators() -> Source {
         }
     }
     let package = rattle_fixtures::package("ops", &interface, &mir).expect("a package");
-    Source::new(package, exports, vec![]).expect("a source")
+    Source::new(package, exports, vec![], Default::default()).expect("a source")
 }
 
 /// LLVM never gets to count on what Rattle proved for 64 bits: a number that doesn't fit in fewer traps, and so does each other mistake.
@@ -660,7 +660,7 @@ fn a_borrow_ends_with_its_memory() {
     type alloc::alloc::Global { variant() }";
     let package = rattle_fixtures::package("t", interface, mir).expect("a package");
     let exports = vec!["t::same".into(), "t::all".into(), "t::nothing".into()];
-    let source = Source::new(package, exports, vec![]).expect("a source");
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
     let out = tempfile::tempdir().expect("a folder");
     build(&source, Level::Speed, out.path());
     let given = json!({ "run": "borrows", "folder": out.path() });
@@ -674,7 +674,7 @@ fn a_borrow_ends_with_its_memory() {
 fn passes(run: &str, interface: &str, mir: &str) {
     let package = rattle_fixtures::package("t", interface, mir).expect("a package");
     let exports = package.interface.functions.keys().cloned().collect();
-    let source = Source::new(package, exports, vec![]).expect("a source");
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
     let out = tempfile::tempdir().expect("a folder");
     build(&source, Level::Speed, out.path());
     let given = json!({ "run": run, "folder": out.path() });

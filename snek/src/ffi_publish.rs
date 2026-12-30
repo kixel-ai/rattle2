@@ -1160,8 +1160,15 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
     let (old, new) = (old.into_package(), new.into_package());
     let (mut level, mut lines) = (Level::None, BTreeSet::new());
     for (old_exports, new_exports) in old_exports.iter().zip(&new_exports) {
-        let report =
-            snek_semver::diff_with_export_lists(&old, &new, old_exports, new_exports, &[], &[]);
+        let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
+            &old,
+            &new,
+            old_exports,
+            new_exports,
+            &[],
+            &[],
+        );
         level = level.max(if !report.breaks.is_empty() {
             Level::Breaking
         } else if !report.additions.is_empty() {
@@ -3040,6 +3047,7 @@ mod test {
             .remove(&exported)
             .expect("remove exported function");
         let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
             &package,
             &interface_break,
             std::slice::from_ref(&exported),
@@ -3068,6 +3076,7 @@ mod test {
             .expect("internal signature");
         signature.is_total = !signature.is_total;
         let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Foreign,
             &package,
             &internal_change,
             std::slice::from_ref(&exported),
@@ -3307,6 +3316,51 @@ mod test {
         assert_eq!(level, Level::Breaking);
         let level = compare(same(), refuse("refused-by-python"), &both[1..]).unwrap();
         assert_eq!(level, Level::None);
+    }
+
+    /// `RefUnwindSafe` is only Rust's, so a private `Mutex` in place of bytes breaks nothing here.
+    #[test]
+    fn a_private_cell_breaks_only_rust() {
+        let mut checkout = std::env::current_dir().expect("current directory");
+        while !checkout.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+            checkout = checkout.parent().expect("repository root").to_owned();
+        }
+        let folder = checkout.join("rattle/boundary");
+        let library = |of: &str| {
+            let library = Library::baseline(&folder, &|folder| {
+                let mut package = rattle_ir::proof::package(folder)?;
+                let own = package.program.definitions[&format!("boundary::owned::{of}")].clone();
+                let journal = "boundary::owned::Journal".to_owned();
+                package.program.definitions.insert(journal, own);
+                Ok(package)
+            });
+            library.expect("library")
+        };
+        for language in [
+            Language::C,
+            Language::Python,
+            Language::Kotlin,
+            Language::Node,
+        ] {
+            let level = compare(library("Journal"), library("Vault"), &[language]).unwrap();
+            assert_eq!(level, Level::None, "{language:?}");
+        }
+        // The same change, of an export that each of them has.
+        let exports = ["boundary::owned::impl-Journal::new".to_owned()];
+        let refused = snek_ffi::refused_for_library(&library("Journal"), Caller::C).unwrap();
+        assert!(!refused.contains(&exports[0]));
+        let (old, new) = (library("Journal"), library("Vault"));
+        let report = snek_semver::diff_with_export_lists(
+            snek_semver::Callers::Rust,
+            &old.into_package(),
+            &new.into_package(),
+            &exports,
+            &exports,
+            &[],
+            &[],
+        );
+        assert_eq!(report.breaks.len(), 1);
+        assert_eq!(report.breaks[0].reason, "lost RefUnwindSafe");
     }
 
     #[test]

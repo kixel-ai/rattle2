@@ -221,8 +221,10 @@ if rattle/snek.sh toolchain --can-prove; then
   # Elsewhere, an edit of one of our tools has `mir2llvm` compile it again, with the LLVM of its shell.
   if [ "$(uname -m)" = x86_64 ]; then
     rattle/snek.sh prove --check
+    rattle/snek.sh prove --tests klaw
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
+    nix/with-llvm.sh rattle/snek.sh prove --tests klaw
   fi
   # Each `**Proven**` row has to be about a crate that this proved, with exactly the axioms that it took.
   rattle/snek.sh status --json > .tmp/status.json
@@ -471,10 +473,12 @@ paths = [
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
   "rattle/kodecs_h264/**",
+  "rattle/lock_free/mir/**",
   "rattle/loudness/mir/**",
   "rattle/moq_auth/**",
   "rattle/moq_jitter/mir/**",
   "rattle/moq_json/mir/**",
+  "rattle/moq_model/mir/**",
   "rattle/moq_mux_core/mir/**",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/snek_ledger/src/command.rt",
@@ -1462,9 +1466,9 @@ run = '''
 if [ "$(uname -s)" = Darwin ]; then
   # Darwin 27's clang 21 AddressSanitizer can stall before main. Keep the default shell's clang for mbx sharing, and run the
   # sanitizer target with the repository's LLVM 23 shell instead.
-  nix develop .#llvm --command env SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test
+  nix develop .#llvm --command env SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test --strict-targets
 else
-  SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test
+  SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test --strict-targets
 fi
 '''
 

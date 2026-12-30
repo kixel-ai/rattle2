@@ -2,6 +2,7 @@ deps = ["wait"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as queue_cases for interpreter replay."
 # What safe Rust can call.
 exports = [
   "moq_priority::cases::queue_cases",

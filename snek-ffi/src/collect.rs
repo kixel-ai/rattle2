@@ -14,6 +14,7 @@ use rattle_lower::export::ExportedFunction;
 use rattle_lower::library::short;
 use rattle_lower::mono::{LoweredUnit, effects::EffectFlags};
 use rattle_lower::safe::{Conversion, Kind, Named};
+use snek_manifest::Aliases;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 type Result<T> = std::result::Result<T, String>;
@@ -148,6 +149,8 @@ pub struct Sources {
     /// The number `T` for each type that borrows a `&[T]` in a private field, by its path in Rattle. The type has a `from_parts` that
     /// makes one of the slice, and an `into_parts` that gives the slice back.
     pub parts: BTreeMap<String, String>,
+    /// What JavaScript calls the modules, from the crates' manifests.
+    pub aliases: Aliases,
 }
 
 fn sources(name: &str, unit: &LoweredUnit) -> Sources {
@@ -180,6 +183,7 @@ fn sources(name: &str, unit: &LoweredUnit) -> Sources {
         functions,
         copies,
         parts: BTreeMap::new(),
+        aliases: made.aliases.clone(),
     }
 }
 

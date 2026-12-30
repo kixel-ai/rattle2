@@ -15,6 +15,14 @@ fn fixture(more: &str, script: &str) -> (Fixture, Repo) {
     (it, repo)
 }
 
+fn as_snek(it: &Fixture) {
+    let root = it
+        .read("snek.toml")
+        .unwrap()
+        .replace("a/b", "kixel-ai/snek");
+    it.write("snek.toml", &root);
+}
+
 fn names(all: &[&str]) -> Vec<String> {
     all.iter().map(|it| (*it).to_owned()).collect()
 }
@@ -72,12 +80,17 @@ fn a_crate_without_what_it_takes_is_refused() {
 #[test]
 fn answers_are_written_whole_or_not_at_all() {
     let (it, repo) = fixture("answers = \"moq.txt\"", "echo \"$@\"");
-    record(&repo, &[]).unwrap();
+    it.write("record/choose.py", "");
+    let error = record_on(&repo, &[], "x86_64", "linux").unwrap_err();
+    assert!(error.to_string().contains("kixel-ai/snek"));
+    as_snek(&it);
+    let run = || record_on(&repo, &[], "x86_64", "linux");
+    run().unwrap();
     let whole = Some("record c\n".to_owned());
     assert_eq!(it.read("rattle/c/moq.txt"), whole);
     for script in ["echo half; exit 1", "exit 0"] {
         it.write("parity/c/run.sh", script);
-        let error = record(&repo, &[]).unwrap_err().to_string();
+        let error = run().unwrap_err().to_string();
         assert!(error.contains("nothing was written"), "{error}");
         assert_eq!(it.read("rattle/c/moq.txt"), whole, "{script}");
     }
@@ -129,4 +142,61 @@ fn a_package_runs_with_its_profile_and_a_test_as_one() {
         command(Work::Record, "", false).join(" "),
         "bash parity/c/run.sh record c"
     );
+}
+
+#[test]
+fn no_matches_fail_before_running_a_harness() {
+    let (it, repo) = fixture("count = 7", "echo ran >said");
+    it.write("rattle/c/snek.toml", "");
+    assert!(
+        compare(&repo, &[], None)
+            .unwrap_err()
+            .to_string()
+            .contains("matched no crates")
+    );
+    assert!(
+        record(&repo, &[])
+            .unwrap_err()
+            .to_string()
+            .contains("matched no crates")
+    );
+    assert_eq!(it.read("said"), None);
+}
+
+#[test]
+fn recording_checks_the_checkout_and_host_before_writing() {
+    let (it, _) = fixture("answers = 'moq.txt'", "echo ran >said");
+    it.write(
+        "snek.toml",
+        &format!(
+            "crates-dir = 'proofs/rt'\n{}",
+            it.read("snek.toml").unwrap()
+        ),
+    );
+    it.write(
+        "proofs/rt/c/snek.toml",
+        &format!("{HARNESS}answers = 'moq.txt'"),
+    );
+    let repo = Repo::at(it.root()).unwrap();
+    let error = record(&repo, &[]).unwrap_err().to_string();
+    assert!(
+        error.contains("record/choose.py") && error.contains("proofs/rt/CRATE/mir/cases.txt"),
+        "{error}"
+    );
+    as_snek(&it);
+    it.write("record/choose.py", "");
+    for (arch, os) in [("aarch64", "linux"), ("x86_64", "macos")] {
+        let error = record_on(&repo, &[], arch, os).unwrap_err().to_string();
+        assert!(error.contains("x86-64 Linux"), "{error}");
+    }
+    assert_eq!(it.read("said"), None);
+    it.write(
+        "proofs/rt/c/snek.toml",
+        "[rs]\nexports = ['c::f']\ninterpreted = ['c::f']",
+    );
+    it.write(
+        "record/choose.py",
+        "import sys\nassert sys.argv[1:] == ['proofs/rt', 'c', 'c', '', 'f']\n",
+    );
+    record_on(&repo, &[], "x86_64", "linux").unwrap();
 }

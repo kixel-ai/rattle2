@@ -251,7 +251,7 @@ pub fn resolve(
     if manifest.is_resolved() {
         return Ok((manifest, all));
     }
-    // The runner bootstrap also has our root manifest, but none of the crates that use klaw.
+    // The runner bootstrap shares the root manifest but needs only the pins its crates use.
     let mut wanted = Vec::new();
     for (_, entry) in manifest.entries() {
         for dep in entry.deps.iter().chain(&entry.program_deps) {

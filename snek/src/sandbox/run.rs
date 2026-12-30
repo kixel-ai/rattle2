@@ -165,7 +165,7 @@ pub(super) fn tests(
     report_text.push_str(&format!("{passed} passed, {failed} failed\n"));
     text.push_str(&report_text);
     fs::write(work.path(destination(report)?), report_text)?;
-    Ok(u8::from(failed > 0))
+    Ok(u8::from(failed > 0 || passed == 0))
 }
 
 #[cfg(unix)]

@@ -102,8 +102,8 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C bindings, and the same on each other native target | 123,107 | 478 | 29 |
-| `wasm32` including web wrappers | 79,618 | 193 | 80 |
+| `linux-x64` including C bindings, and the same on each other native target | 123,131 | 478 | 29 |
+| `wasm32` including web wrappers | 79,627 | 193 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
@@ -121,7 +121,7 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 - **More exports have no LLVM on wasm32**, as they wait for or wake a thread, have an `Atomic<u64>`, or use an instruction that it lacks. Both exports of `loudness` need `mul_add`, so that crate has nothing validated there.
 - An **unreached** item is never called or named on a path MIR allows, usually because a generic argument rules out a branch. There is no verdict about its body.
 
-`just tv --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. `just tv --check-coverage --all-targets` is the other CI task, which also runs the validator's own tests: 545 configurations with 262,928 goals, of which 529 are different and go to the solvers.
+`just tv --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. `just tv --check-coverage --all-targets` is the other CI task, which also runs the validator's own tests: 556 configurations with 300,619 goals, of which 781 are different and go to the solvers.
 
 - **Native targets.** The reader checks each exact triple and data layout, then uses that target's scalar extensions and C ABI. The quick set has `spike`, `boundary`, `wire_simd`, `h264_transform` and `moq_wire` on Linux ARM64, and `spike` on the other eight native triples. The full one has every covered crate on all ten.
 - **C bindings.** Each wrapper runs symbolically, and passes on every byte that its MIR signature says, to and from C. That includes a **callback**, where the glue calls the C function at an address that it got: the call's types, extensions and arguments are held to the MIR declaration, and a tag that C writes through a reference is only read after the call and has to be one that there is. A register of C's may have undefined bytes only where a struct has padding, and a load with a `!range` has to be shown to be in it. It takes C's `_Bool` for 0 or 1. For `boundary_py`, `cpython_cases`, `cpython_models`, `slab_py`, `waits_py`, `kept_node` and `slab_node` this covers the exported functions and imports of `[c]`. The [module and method tables](../mir2llvm/src/python.rs) of CPython and the [entries](../mir2llvm/src/node.rs) of Node-API that `snek c --python` and `--node` add are **tested** alone.

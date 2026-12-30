@@ -24,7 +24,6 @@ use environment::inherited;
 use passes::Passes;
 use process::Processes;
 use scratch::Scratch;
-use snek::testing::targets::choose;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -37,8 +36,9 @@ impl GateReport {
         if !self.good {
             return format!("{}: FAILED\n{}", self.name, self.problems.join("\n"));
         }
+        let summary = &self.summary;
         if self.passed.is_empty() {
-            return format!("{}: all {} passed before", self.name, self.count);
+            return format!("{summary}. All {} passed before", self.count);
         }
         let did = if self.only_built {
             "built".to_owned()
@@ -47,8 +47,7 @@ impl GateReport {
         };
         let shown: Vec<_> = self.passed.iter().map(Part::to_string).collect();
         let mut text = format!(
-            "{}: {did} {}. {} others passed before",
-            self.name,
+            "{summary}. {did} {}. {} others passed before",
             shown.join(", "),
             self.cached
         );
@@ -80,7 +79,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     }
     let mut environment = inherited();
     let (host, rustc) = cli::host(&environment, words.wants_armv7())?;
-    let chosen = choose(&host, &words.targets)?;
+    let chosen = words.choose(&host, &environment)?;
     let repo = Repo::find()?;
     let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
     let scratch = Scratch::new(&repo.root, cpus)?;
@@ -133,11 +132,17 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
             let names: Vec<_> = packages.iter().map(String::as_str).collect();
             // Someone who names a target wants a test there.
             let is_asked = words.targets.iter().any(|word| word == it.name);
-            ensure!(!is_asked, "{} has no test of {}", it.name, names.join(", "));
+            ensure!(
+                !is_asked && !words.strict_targets,
+                "{} has no test of {}",
+                it.name,
+                names.join(", ")
+            );
         } else {
             jobs.push((it, parts));
         }
     }
+    ensure!(!jobs.is_empty(), "no tests or builds selected");
     for it in &packages {
         let is_tested = jobs.iter().any(|(_, parts)| {
             parts.contains(&Part::Crate(it.clone()))

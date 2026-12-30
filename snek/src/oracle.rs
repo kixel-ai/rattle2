@@ -29,6 +29,10 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
     let manifest = repo.manifest()?;
     let mut failed = Vec::new();
     let chosen = chosen(&manifest, &words.crates)?;
+    ensure!(
+        !chosen.is_empty(),
+        "snek parity matched no crates with an [oracle] harness"
+    );
     if words.count.is_some()
         && !words.crates.is_empty()
         && let Some((folder, ..)) = chosen.iter().find(|it| it.1.test.is_some())
@@ -62,21 +66,50 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
 /// Records the inputs of these crates, or of all that have any, with what their originals answer. Each file is written whole, or
 /// stays as it was.
 pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
+    record_on(repo, names, std::env::consts::ARCH, std::env::consts::OS)
+}
+
+fn record_on(repo: &Repo, names: &[String], arch: &str, os: &str) -> Result<()> {
     let manifest = repo.manifest()?;
-    let folders: Vec<&str> = if names.is_empty() {
-        let all = manifest.crates();
-        all.filter(|it| recorded(&manifest, it).is_some()).collect()
+    let selected: Vec<_> = if names.is_empty() {
+        manifest
+            .crates()
+            .filter_map(|folder| Some((folder, recorded(&manifest, folder)?)))
+            .collect()
     } else {
-        let found = names.iter().map(|name| Ok(manifest.folder(name)?));
-        found.collect::<Result<_>>()?
+        names
+            .iter()
+            .map(|name| {
+                let folder = manifest.folder(name)?;
+                let recorded = recorded(&manifest, folder).with_context(|| {
+                    format!(
+                        "{} has no function that the interpreter runs, and records no `answers`",
+                        repo.path(folder)
+                    )
+                })?;
+                Ok((folder, recorded))
+            })
+            .collect::<Result<_>>()?
     };
-    for folder in folders {
-        let recorded = recorded(&manifest, folder).with_context(|| {
-            format!(
-                "{} has no function that the interpreter runs, and records no `answers`",
-                repo.path(folder)
-            )
-        })?;
+    ensure!(
+        !selected.is_empty(),
+        "snek record matched no crates with interpreter cases or oracle answers"
+    );
+    let chooser = repo.root.join("record/choose.py");
+    let manual = format!(
+        "add `FUNCTION HEX miri` lines to {}/CRATE/{} and run `snek prove --write CRATE`",
+        repo.crates_dir,
+        cases::PATH
+    );
+    ensure!(
+        manifest.root().repository.as_deref() == Some("kixel-ai/snek") && chooser.is_file(),
+        "snek record requires a kixel-ai/snek checkout with record/choose.py. Outside it, {manual}"
+    );
+    ensure!(
+        (arch, os) == ("x86_64", "linux"),
+        "snek record requires x86-64 Linux, unsupported host {arch}-{os}. Instead, {manual}"
+    );
+    for (folder, recorded) in selected {
         let mut said = None;
         if let Some((oracle, harness, answers)) = recorded.original {
             upstream::prepare(&repo.root, &manifest, harness)?;
@@ -104,14 +137,18 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
         }
         if let Some((package, wanted)) = recorded.program {
             let mut choose = Command::new("python3");
-            choose.arg("-I").arg(repo.root.join("record/choose.py"));
+            choose.arg("-I").arg(&chooser).arg(&repo.crates_dir);
             choose.args([folder, package]).arg(said.unwrap_or_default());
             choose
                 .args(cases::functions(&wanted))
                 .current_dir(&repo.root);
             let status = choose.status();
             let status = status.with_context(|| format!("can't start {choose:?}"))?;
-            ensure!(status.success(), "no cases were chosen for rattle/{folder}");
+            ensure!(
+                status.success(),
+                "no cases were chosen for {}",
+                repo.path(folder)
+            );
         }
     }
     Ok(())

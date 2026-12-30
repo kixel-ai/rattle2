@@ -2,7 +2,8 @@ deps = []
 
 # `snek ffi` reads the exports here. No package has the Rust, so nothing tests it.
 [rs]
-targets = []
+no-interp-reason = "These borrowing APIs are FFI fixtures with no Rust test package or interpreter driver."
+targets = "external"
 exports = [
   "lent::cases::impl-Mark::new",
   "lent::cases::impl-Page::bytes",

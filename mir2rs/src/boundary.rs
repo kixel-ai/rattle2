@@ -416,6 +416,15 @@ impl Emitter<'_, '_> {
                 );
             }
         }
+        // Rust finds it for one that is `Copy`, which has no cell.
+        if !is_copy && self.unit.exports.named_type(id)?.is_ref_unwind_safe {
+            let _ = write!(
+                text,
+                "// Its cell is only so that `&` allows what MIR does. Nothing in its MIR changes through a `&`, so a panic between calls\n\
+                 // leaves it whole.\n\
+                 impl{generics} core::panic::RefUnwindSafe for {name}{generics} {{}}\n\n"
+            );
+        }
         if self.unit.exports.named_type(id)?.is_eq {
             text += &self.equal_text(name, &generics, id)?;
         }

@@ -18,11 +18,11 @@ fn checkout() -> (TempDir, Repo) {
         ("rattle/g/snek.toml", ""),
         (
             "rattle/f_c/snek.toml",
-            "generated = { from = \"f\", lang = \"c\" }\ndeps = [\"f\"]\n[c.exports]",
+            "generated = { from = \"f\", lang = \"c\" }\ndeps = [\"f\"]\n[c.exports]\n'f::f' = 'f'",
         ),
         (
             "rattle/l_py/snek.toml",
-            "generated = { from = \"some/l\", lang = \"python\" }\ndeps = [\"l_pyraw\"]\n[c.exports]",
+            "generated = { from = \"some/l\", lang = \"python\" }\ndeps = [\"l_pyraw\"]\n[c.exports]\n'f::f' = 'f'",
         ),
         (
             "rattle/l_pyraw/snek.toml",

@@ -10,6 +10,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["kept_node_raw::Value"]
 opaque = ["napi_raw::Env", "napi_raw::Js"]
 

@@ -191,7 +191,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](../rattle/boundary/src/main.rt) with or without a level.
-- **Vectors**: [`simd.rs`](../mir2rs-rt/src/simd.rs) has instructions for SSE2, SSSE3, SSE4.1, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](simd.md#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. For SHA-256 rounds and schedule expansion, the [runtime](../mir2rs-rt/src/rt.rs) checks for SHA-NI on x86-64 or SHA2 on little-endian ARM64 and uses scalar code if the instructions are unavailable. It refuses gathers, masked loads and stores, a lane at an index that varies, and swizzles within blocks.
+- **Vectors**: [`simd.rs`](../mir2rs-rt/src/simd.rs) has instructions for SSE2, SSSE3, SSE4.1, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](simd.md#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. Each of the six comparisons of `f32` and `f64` lanes is an instruction of its own, as none follows from another where a lane is NaN. For SHA-256 rounds and schedule expansion, the [runtime](../mir2rs-rt/src/rt.rs) checks for SHA-NI on x86-64 or SHA2 on little-endian ARM64 and uses scalar code if the instructions are unavailable. It refuses gathers, masked loads and stores, a lane at an index that varies, and swizzles within blocks.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Instances with the same representation and operations [can share code](#size).
 - **Platforms** include 32-bit and 64-bit Rust targets of either byte order, subject to the [layout checks](#target-layouts). ARM64 uses NEON only on little-endian targets.
 - **Rust**: 1.91 or newer, and a crate that has the Rust declares none of our `cfg`s. A [test](../mir2rs/tests/lints.rs) runs Clippy on such crates and denies all warnings.
@@ -395,6 +395,15 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
 | A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+| An opaque type is `RefUnwindSafe` only if nothing that it owns can change through a `&` | **Tested**: [a walk of its MIR](../rattle-ir/src/unwind.rs), and [rustc takes or refuses each kind](../mir2rs/tests/unwind.rs) |
+
+A panic of Rust's own between two calls can leave a value half changed only if a `&` can change it. So `mir2rs` gives a type with a destructor `RefUnwindSafe`, and `catch_unwind` takes a borrow of one, if no field has any of these, however deep:
+
+- An `UnsafeCell`, which `Cell`, `RefCell`, `Mutex`, `RwLock`, `OnceLock` and the atomics have, or an `Rc`, an `Arc` or a `dyn`.
+- A pointer, a function or a reference to one value. MIR has the same address for a `&u32` and a `&Cell<u32>`, so it refuses both. `&[T]` and `&str` are fine, and so are the library's `Box`, `Vec`, `String`, `VecDeque`, maps and sets, if their elements, allocators and hashers are.
+- A public type with an `Owns` of its own, or a type that holds itself.
+
+A private field can take it away, so `snek-semver` calls that `lost RefUnwindSafe`, which is breaking for `snek release`. `snek ffi` ignores it, as no other language can see it.
 
 A `Reader<'a>` that shares what it borrows can stand for one of a shorter borrow, as a `&'a [u8]` can:
 

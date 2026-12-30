@@ -345,11 +345,7 @@ fn a_crate_without_a_manifest_is_noticed() {
     );
 }
 
-/// An older commit has the same folders, and nobody can add the key to it.
-#[test]
-fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
-    let (_folder, repo) = program();
-    write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
+fn commit(repo: &Repo) {
     let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
     git(&["add", "-A"]).unwrap();
     let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
@@ -360,6 +356,37 @@ fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
         "core.hooksPath=/dev/null",
     ];
     git(&[&author[..], &plain, &["commit", "-q", "-m", "old"]].concat()).unwrap();
+}
+
+#[test]
+fn only_a_base_commit_can_use_an_empty_list_for_external_targets() {
+    let (_folder, repo) = program();
+    let file = repo.folder("p").join("snek.toml");
+    fs::write(&file, "[rs]\nexports = ['p::f']\ntargets = []").unwrap();
+    commit(&repo);
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert!(refused.contains("needs nonempty [rs] targets"), "{refused}");
+
+    let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
+    let base = tree.repo().unwrap();
+    let there = base.manifest().unwrap();
+    assert!(matches!(
+        there.rs("p").unwrap().targets,
+        Some(manifest::Targets::External)
+    ));
+    // The base's own build scripts still read the old syntax.
+    assert_eq!(
+        fs::read(base.folder("p").join("snek.toml")).unwrap(),
+        fs::read(file).unwrap()
+    );
+}
+
+/// An older commit has the same folders, and nobody can add the key to it.
+#[test]
+fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
+    let (_folder, repo) = program();
+    write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
+    commit(&repo);
     let skips = format!("skipped = [\"old\"]\n{ROOT}");
     fs::write(repo.root.join("snek.toml"), skips).unwrap();
     let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();

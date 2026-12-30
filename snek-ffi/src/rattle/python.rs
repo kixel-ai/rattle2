@@ -1466,7 +1466,7 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
         let below = deps_of(&deps);
         deps.extend(["cpython", "cpython_values", "ffi_free", &raw]);
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n",
             deps_of(&deps)
         );
         let imports = models::imports(&raw, has_tasks);

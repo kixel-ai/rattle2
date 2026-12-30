@@ -113,8 +113,7 @@ fn what_snek_ffi_writes_comes_after_what_it_is_written_from() {
     let (_folder, repo) = checkout();
     let own = repo.root.join("rattle/top_c");
     fs::create_dir_all(&own).unwrap();
-    let manifest =
-        "generated = { from = \"lib\", lang = \"c\" }\ndeps = [\"alone\"]\n[c.exports]\n";
+    let manifest = "generated = { from = \"lib\", lang = \"c\" }\ndeps = [\"alone\"]\n[c.exports]\n'top_c::f' = 'f'\n";
     fs::write(own.join("snek.toml"), manifest).unwrap();
     // `plain` has no MIR of its own, and `top` is no dependency.
     fs::create_dir_all(repo.root.join("lib")).unwrap();

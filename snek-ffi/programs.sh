@@ -138,6 +138,7 @@ go_agrees() {
 		export CGO_LDFLAGS="${linked[*]} -Wl,-rpath,$beside"
 		nix develop "$OLDPWD#go" --command bash -ec '
 			go test "$@" -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
+			if [ -d tasks ]; then go test "$@" -count=1 -timeout 60s ./tasks; fi
 			go tool cover -func=covered >functions
 		' _ "${sanitize[@]}"
 		# Every function that a caller sees, but for those that only make text. The runtime is the same in each package, so there

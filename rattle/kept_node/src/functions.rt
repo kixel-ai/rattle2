@@ -7,8 +7,40 @@ use napi_values::number::*;
 use napi_values::raw::{self, Env, Js, Raised};
 use ffi_runtime::retained;
 
+/// `doubled`.
+pub fn f7_doubled<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+    let a0 = take_u32(env, o0, "doubled() argument 'number'")?;
+    let given = kept::doubled(a0);
+    give_u32(env, given)
+}
+
+/// `either`.
+pub fn f8_either<'s>(env: &mut Env<'s>, o0: &'s Js, o1: &'s Js, o2: &'s Js) -> Result<&'s Js, Raised> {
+    let a2 = take_bool(env, o2, "either() argument 'first'")?;
+    let a0 = taken_kept_cases_Page(env, o0, "either() argument 'one'")?;
+    let a1 = match taken_kept_cases_Page(env, o1, "either() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a0 = a0.into_value();
+    let a1 = a1.into_value();
+    let given = kept::either(a0, a1, a2);
+    give_kept_cases_Page(env, given)
+}
+
+/// `ended`.
+pub fn f9_ended<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+    let a0 = taken_kept_cases_Page(env, o0, "ended() argument 'page'")?;
+    let a0 = a0.into_value();
+    let given = kept::ended(a0);
+    give_unit(env, given)
+}
+
 /// `label`.
-pub fn f7_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f10_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     let a0 = shared_Vec_u8(env, o0, "label() argument 'bytes'")?;
     let mut rest = None;
     let some = &mut rest;
@@ -28,8 +60,17 @@ pub fn f7_label<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     give_kept_cases_Label(env, made)
 }
 
+/// `routed`.
+pub fn f11_routed<'s>(env: &mut Env<'s>, o0: &'s Js, o1: &'s Js) -> Result<&'s Js, Raised> {
+    let a1 = take_bool(env, o1, "routed() argument 'success'")?;
+    let a0 = taken_kept_cases_Page(env, o0, "routed() argument 'page'")?;
+    let a0 = a0.into_value();
+    let given = kept::routed(a0, a1);
+    give_Result_kept_cases_Page_u64(env, given)
+}
+
 /// `sum`.
-pub fn f8_sum<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+pub fn f12_sum<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
     let a0 = taken_kept_cases_Reader(env, o0, "sum() argument 'reader'")?;
     let ka0 = join_kept_cases_Reader(a0.rest(), a0.items());
     let given = kept::sum(ka0);

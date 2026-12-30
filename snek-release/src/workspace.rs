@@ -430,6 +430,13 @@ impl Workspace {
         Ok(workspace)
     }
 
+    /// A folder for temporary files below the target directory, which a fresh checkout doesn't have yet.
+    pub fn scratch(&self) -> Result<tempfile::TempDir> {
+        std::fs::create_dir_all(&self.target_dir)
+            .with_context(|| format!("creating {}", self.target_dir.display()))?;
+        Ok(tempfile::tempdir_in(&self.target_dir)?)
+    }
+
     /// Wait until no other `what` uses this target directory, and keep others out until the file closes.
     pub fn lock(&self, what: &str) -> Result<std::fs::File> {
         let folder = self.target_dir.join("snek-release");
@@ -737,6 +744,14 @@ mod tests {
         assert_eq!(w.group_of("kongest"), Some("kuic"));
         assert_eq!(w.group_of("kio"), None);
         assert!(!w.get("internal").unwrap().publish);
+    }
+
+    #[test]
+    fn a_fresh_checkout_has_scratch_space() {
+        let root = tempfile::tempdir().unwrap();
+        let mut w = workspace(serde_json::json!({})).unwrap();
+        w.target_dir = root.path().join("no/target");
+        assert!(w.scratch().unwrap().path().starts_with(&w.target_dir));
     }
 
     #[test]

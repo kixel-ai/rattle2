@@ -98,3 +98,9 @@ unsafe fn store(_env: &Env<'_>, it: Box<kept_node_raw::Value>) -> Result<&'stati
     crate::types::end(it);
     unsafe { Err(model::raise()) }
 }
+
+#[unsafe(defines(kept_node_raw::queue))]
+fn queue(_env: &Env<'_>, _then: &Js, work: Box<kept_node_raw::Work>) -> Done {
+    crate::tasks::lose(crate::tasks::run(work));
+    unsafe { model::done() }
+}

@@ -1,0 +1,237 @@
+//! What a caller lends for one call, and what a result may borrow beside that. `mir2rs` gives MIR a value of its own in place of
+//! an `Option`, a `Vec` and a struct with one, and the caller's own address for all else.
+
+/// How long a seed is, by a name.
+pub const SEED: usize = 32;
+
+/// Rust lays it out in its own way.
+#[derive(Drop, Clone)]
+pub struct Material {
+    pub salt: [u8; 4],
+    pub key: Vec<u8>,
+    pub is_even: bool,
+}
+
+fn next(number: u64, more: u64) -> u64 {
+    number.wrapping_mul(31).wrapping_add(more)
+}
+
+fn bytes_number(start: u64, bytes: &[u8]) -> u64 {
+    let mut number = start;
+    for it in bytes.iter() {
+        number = next(number, *it as u64);
+    }
+    number
+}
+
+/// Reads an optional part without taking it.
+pub fn material_number(material: &Option<Material>) -> u64 {
+    match material {
+        Some(it) => next(bytes_number(bytes_number(it.is_even as u64, &it.salt), &it.key), it.key.len() as u64),
+        None => 7,
+    }
+}
+
+/// An `Option` that is `Copy`.
+pub fn limit_or(limit: &Option<u32>, other: u32) -> u32 {
+    match limit {
+        Some(it) => *it,
+        None => other,
+    }
+}
+
+/// It borrows from the message.
+#[derive(Clone, Copy)]
+pub enum Event<'a> {
+    Idle,
+    Data(&'a [u8]),
+}
+
+/// How many bytes are missing.
+#[derive(Clone, Copy)]
+pub struct Short(pub u8);
+
+/// It counts what it got.
+#[derive(Drop)]
+pub struct Session {
+    count: u64,
+}
+
+impl Session {
+    /// The caller has the whole seed.
+    pub fn seeded(seed: &[u8; SEED]) -> Session {
+        Session { count: bytes_number(1, seed) }
+    }
+
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Reads one message that starts with its length, writes the reply to `out`, and gives the part of `data` that it has.
+    pub fn receive<'a>(&mut self, data: &'a [u8], out: &mut Vec<u8>) -> Result<Event<'a>, Short> {
+        let Some((first, rest)) = data.split_first() else { return Ok(Event::Idle) };
+        let len = *first as usize;
+        if len > rest.len() {
+            return Err(Short((len - rest.len()) as u8));
+        }
+        let body = rest.split_at(len).0;
+        self.count = bytes_number(self.count, body);
+        out.push(*first);
+        out.extend_from_slice(body);
+        Ok(Event::Data(body))
+    }
+}
+
+/// One byte in both, from 0.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Intra,
+    Pcm,
+    Inter,
+    Skip,
+}
+
+/// Two bytes with a sign.
+#[derive(Clone, Copy)]
+pub enum Side {
+    Below = -1,
+    Same = 0,
+    Above = 300,
+}
+
+/// Rust has it just as MIR does, with its enums.
+#[derive(Clone, Copy)]
+pub struct CodingUnit {
+    pub x: u8,
+    pub mode: Mode,
+    pub modes: [u8; 4],
+    pub side: Side,
+    pub samples: u32,
+}
+
+fn mode_number(mode: Mode) -> u64 {
+    match mode {
+        Mode::Intra => 1,
+        Mode::Pcm => 2,
+        Mode::Inter => 3,
+        Mode::Skip => 4,
+    }
+}
+
+fn side_number(side: Side) -> u64 {
+    match side {
+        Side::Below => 1,
+        Side::Same => 2,
+        Side::Above => 3,
+    }
+}
+
+pub fn units_number(units: &[CodingUnit]) -> u64 {
+    let mut number: u64 = 5;
+    for it in units.iter() {
+        number = next(next(next(number, it.x as u64), mode_number(it.mode)), side_number(it.side));
+        number = next(bytes_number(number, &it.modes), it.samples as u64);
+    }
+    number
+}
+
+/// The ones that aren't skipped at the start.
+pub fn coded(units: &[CodingUnit]) -> &[CodingUnit] {
+    for i in 0..units.len() {
+        if !matches!(units[i].mode, Mode::Skip) {
+            return units.split_at(i).1;
+        }
+    }
+    &[]
+}
+
+/// Writes each enum where the caller has it.
+pub fn turn(units: &mut [CodingUnit]) {
+    for it in units.iter_mut() {
+        it.mode = match it.mode {
+            Mode::Intra => Mode::Pcm,
+            Mode::Pcm => Mode::Inter,
+            Mode::Inter => Mode::Skip,
+            Mode::Skip => Mode::Intra,
+        };
+        it.side = match it.side {
+            Side::Below => Side::Same,
+            Side::Same => Side::Above,
+            Side::Above => Side::Below,
+        };
+    }
+}
+
+/// A parsed header, whose lists MIR reads where Rust has them.
+#[derive(Drop, Clone)]
+pub struct Header {
+    pub mode: Mode,
+    pub limit: Option<u32>,
+    pub units: Vec<CodingUnit>,
+    pub entries: Vec<u32>,
+}
+
+pub fn header_number(header: &Header) -> u64 {
+    let mut number = next(mode_number(header.mode), limit_or(&header.limit, 9) as u64);
+    for it in header.entries.iter() {
+        number = next(number, *it as u64);
+    }
+    next(number, units_number(&header.units))
+}
+
+/// Does what the bytes say. `tests/lent.rs` does the same from safe Rust, and has to get the same.
+pub fn lent_cases(bytes: &[u8]) -> u64 {
+    let mut session = Session::seeded(&[3; SEED]);
+    let mut out = Vec::new();
+    let mut material: Option<Material> = None;
+    let mut header = Header { mode: Mode::Intra, limit: None, units: Vec::new(), entries: Vec::new() };
+    let mut result: u64 = 0;
+    let mut rest = bytes;
+    while let Some((first, more)) = rest.split_first() {
+        let byte = *first;
+        let found = match byte % 6 {
+            0 => match session.receive(more, &mut out) {
+                Ok(Event::Idle) => 1,
+                Ok(Event::Data(body)) => bytes_number(2, body),
+                Err(Short(missing)) => 1000 + missing as u64,
+            },
+            1 => {
+                material = match material {
+                    Some(it) => {
+                        let mut key = it.key;
+                        key.push(byte);
+                        Some(Material { salt: it.salt, key, is_even: !it.is_even })
+                    }
+                    None => Some(Material { salt: [byte, 1, 2, 3], key: Vec::new(), is_even: true }),
+                };
+                material_number(&material)
+            }
+            2 => {
+                let mode = match byte / 6 % 4 {
+                    0 => Mode::Intra,
+                    1 => Mode::Pcm,
+                    2 => Mode::Inter,
+                    _ => Mode::Skip,
+                };
+                header.units.push(CodingUnit { x: byte, mode, modes: [1, 2, 3, byte], side: Side::Below, samples: byte as u32 * 65537 });
+                units_number(&header.units)
+            }
+            3 => {
+                turn(&mut header.units);
+                units_number(coded(&header.units))
+            }
+            4 => {
+                header.limit = if byte > 100 { Some(byte as u32) } else { None };
+                header.entries.push(byte as u32 * 65537);
+                header_number(&header)
+            }
+            _ => {
+                material = None;
+                material_number(&material)
+            }
+        };
+        result = next(result, found);
+        rest = more;
+    }
+    next(next(result, session.count()), bytes_number(header_number(&header), &out))
+}

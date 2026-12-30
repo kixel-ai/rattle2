@@ -56,6 +56,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroUsize;
 
+pub use emit::{translate_text, typed_vertical_slice};
 #[doc(hidden)]
 pub use libcall::wide;
 pub use rattle_lower::binding::{AXIOMS, Binding, CheckedBinding};

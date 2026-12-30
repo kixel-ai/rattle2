@@ -11,13 +11,24 @@ deps = [
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["kept_node_raw::Value"]
+handles = [
+  "kept_node_raw::Value",
+  "kept_node_raw::Work",
+  "kept_node_raw::Answer",
+]
 opaque = ["napi_raw::Env", "napi_raw::Js"]
 
 [c.node]
 end = "kept_node::types::end"
 
+[c.node.tasks]
+run = "kept_node::tasks::run"
+skip = "kept_node::tasks::skip"
+deliver = "kept_node::tasks::deliver"
+lose = "kept_node::tasks::lose"
+
 [c.node.functions]
+"::cancel" = "kept_node::tasks::cancel"
 "::contract" = "kept_node::values::contract"
 "::free" = "kept_node::values::free"
 "::make_Bytes" = "kept_node::values::make_Bytes"
@@ -33,10 +44,14 @@ end = "kept_node::types::end"
 "Reader::over" = "kept_node::of_reader::f5_over"
 "Reader::rest" = "kept_node::of_reader::f6_rest"
 "doubled" = "kept_node::functions::f7_doubled"
+"doubled_async" = "kept_node::tasks::t0_doubled"
 "either" = "kept_node::functions::f8_either"
+"either_async" = "kept_node::tasks::t1_either"
 "ended" = "kept_node::functions::f9_ended"
+"ended_async" = "kept_node::tasks::t2_ended"
 "label" = "kept_node::functions::f10_label"
 "routed" = "kept_node::functions::f11_routed"
+"routed_async" = "kept_node::tasks::t3_routed"
 "sum" = "kept_node::functions::f12_sum"
 
 [c.exports]
@@ -53,6 +68,15 @@ end = "kept_node::types::end"
 "kept_node::of_reader::f4_next" = "kept_node_of_reader_f4_next"
 "kept_node::of_reader::f5_over" = "kept_node_of_reader_f5_over"
 "kept_node::of_reader::f6_rest" = "kept_node_of_reader_f6_rest"
+"kept_node::tasks::cancel" = "kept_node_tasks_cancel"
+"kept_node::tasks::deliver" = "kept_node_tasks_deliver"
+"kept_node::tasks::lose" = "kept_node_tasks_lose"
+"kept_node::tasks::run" = "kept_node_tasks_run"
+"kept_node::tasks::skip" = "kept_node_tasks_skip"
+"kept_node::tasks::t0_doubled" = "kept_node_tasks_t0_doubled"
+"kept_node::tasks::t1_either" = "kept_node_tasks_t1_either"
+"kept_node::tasks::t2_ended" = "kept_node_tasks_t2_ended"
+"kept_node::tasks::t3_routed" = "kept_node_tasks_t3_routed"
 "kept_node::types::end" = "kept_node_types_end"
 "kept_node::values::contract" = "kept_node_values_contract"
 "kept_node::values::free" = "kept_node_values_free"
@@ -81,3 +105,4 @@ end = "kept_node::types::end"
 "napi_raw::number" = "mir2llvm_node_number"
 "napi_raw::put" = "mir2llvm_node_put"
 "napi_raw::throw" = "mir2llvm_node_throw"
+"kept_node_raw::queue" = "mir2llvm_node_queue"

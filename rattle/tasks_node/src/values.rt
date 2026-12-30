@@ -1,0 +1,39 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::types::*;
+use ffi_runtime::call;
+use ffi_runtime::cross::Borrow;
+use napi_values::number::*;
+use napi_values::raw::{self, Env, Js, Raised};
+use ffi_runtime::gate::Status;
+use napi_values::error::{checked, refused, unexpected, unfit};
+use tasks_node_raw::Value;
+
+pub fn make_Vec_lent_Mark<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {
+    let it = open_Vec_lent_cases_Mark(env, js, "the value")?;
+    give_Vec_lent_cases_Mark(env, it)
+}
+
+pub fn split_Vec_lent_Mark<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {
+    let it = take_Vec_lent_cases_Mark(env, js, "the handle")?;
+    close_Vec_lent_cases_Mark(env, it)
+}
+
+/// The semantic ABI contract of this addon.
+pub fn contract<'s>(env: &mut Env<'s>) -> Result<&'s Js, Raised> {
+    raw::bigint(env, false, 4480531390667705543, 0)
+}
+
+/// Drops what a handle has now. It does nothing for one without a value.
+pub fn free<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {
+    let begun = match value(env, js) {
+        None => return Err(unexpected(env, "the handle", "a handle of tasks", js)),
+        Some(Value::Vec_lent_cases_Mark(it)) => ended(it),
+        Some(_) => Ok(()),
+    };
+    match begun {
+        Ok(()) | Err(Status::Moved) => give_unit(env, ()),
+        Err(why) => Err(refused(env, "the handle", why)),
+    }
+}
+

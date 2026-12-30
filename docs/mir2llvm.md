@@ -14,7 +14,7 @@
 
 **Contents:** [Hosted Rust shims](#a-program-that-calls-rust) · [SMT validation (`mir2llvm-tv`)](#each-function-against-its-mir) · [Build speed](#how-fast-it-builds) · [Runtime speed](#what-it-builds) · [Optimization facts](#what-llvm-is-told) · [Target platforms](#every-platform) · [Debug lines](#lines-for-a-debugger) · [WebAssembly (`snek js`)](#for-the-web) · [Limits](#what-it-lacks-for-a-binding)
 
-[`mir2llvm`](../mir2llvm) writes LLVM's IR, as text, from the same MIR as `mir2rs`, without `rustc`. **It builds what [`snek ffi`](snek-ffi.md#other-languages-without-rust2) writes for C, C++, Go, Swift, Python, Kotlin, and Node** with no Rust in between, plus wasm32 packages via [`snek js`](#for-the-web). `mir2rs` stays for callers in Rust, which can then move to Rattle crate by crate. [What it lacks](#what-it-lacks-for-a-binding) is below.
+[`mir2llvm`](../mir2llvm) writes LLVM's IR, as text, from the same MIR as `mir2rs`, without `rustc`. **It builds what [`snek ffi`](snek-ffi.md#language-bindings) writes for C, C++, Go, Swift, Python, Kotlin, and Node** with no Rust in between, plus wasm32 packages via [`snek js`](#for-the-web). `mir2rs` stays for callers in Rust, which can then move to Rattle crate by crate. [What it lacks](#what-it-lacks-for-a-binding) is below.
 
 **The goals are build time, correctness, and closing the measured runtime gap to Rattle's `-O3` compiler.** Under the hybrid LLVM-first short-term strategy (`kixel-ai/rattle#27`), `mir2llvm` is planned to carry new MIR hardware ops added in the fork and an explicit opt-in hosted x86-64 Linux execution path (not yet implemented in `snek`) while Rattle's verified `x86-model` backend stays intact for self-hosting (with the compiler binary itself trusted) and verified x86-64 defaults. Rattle's **proof** remains unchanged and covers 64-bit MIR. `mir2llvm-tv` **SMT-validates** the reached MIR-to-LLVM translation before `opt` for the crates and MIR files in [`coverage.toml`](../mir2llvm-tv/coverage.toml). The gate covers Linux x64, Linux ARM64, the other 64-bit C-library triples, and wasm32 feature paths. It also checks the covered C wrappers and split code-generation units, plus web wrappers and their wasm32 layouts. For floats it checks only that the operators and operands match. Operations outside that coverage, hosted programs, LLVM lowering (`opt`/`llc`), ThinLTO, linkers, runtimes, and language-engine behavior are **tested** only.
 
@@ -98,20 +98,20 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 | C, CPython and Node-API wrappers check raw boolean bytes, reference and `Box` addresses, slices and each element of a slice that needs it | **Validated** against the C ABI and MIR layouts for the covered signatures, with an induction over the elements. The walk assumes that C has valid storage where an address of its leads, and for indirect ABI parameters and results. JNI entries are only **tested** |
 | Its own terms and layouts are right | **Tested** on [random terms and concrete float-to-integer bounds](../mir2llvm-tv/tests/terms.rs). The bounds tests evaluate truncation and comparison on `f32` and `f64` values for signed and unsigned widths from 8 to 128 bits. The [layout tests](../mir2llvm-tv/tests/layouts.rs) compare random types at 64 and 32 bits with `rattle-ir`'s independent layouts |
 
-**47 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 13 crates are C, CPython and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**48 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 14 crates are C, CPython and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C bindings, and the same on each other native target | 123,131 | 478 | 29 |
+| `linux-x64` including C bindings, and the same on each other native target | 124,022 | 483 | 29 |
 | `wasm32` including web wrappers | 79,627 | 193 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 85 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 86 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 47 | A `[c]` runs as a C binding, and a `[js]` with its web wrappers |
+| Covered | 48 | A `[c]` runs as a C binding, and a `[js]` with its web wrappers |
 | `excluded` | 2 | The checker still stops for the reason in the file, on each target. `gates_kt` and `slab_kt` are JNI bindings, whose entries get addresses as `jlong` and call through the JVM's function table. No contract here describes those yet |
 | `shadow-exempt` | 36 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 

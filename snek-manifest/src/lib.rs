@@ -599,6 +599,35 @@ pub struct Addon {
     /// The MIR path of each function, by its name in JavaScript.
     #[serde(default)]
     pub functions: BTreeMap<String, String>,
+    /// What the work of its async functions goes through, if it has any.
+    pub tasks: Option<Tasks>,
+}
+
+/// The MIR paths of what an addon calls around the work that it queues.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tasks {
+    /// Makes an answer of the work, on any thread.
+    pub run: String,
+    /// Ends the work without making its call, on any thread.
+    pub skip: String,
+    /// Makes a value of JavaScript's of the answer.
+    pub deliver: String,
+    /// Drops an answer that JavaScript is no longer there for.
+    pub lose: String,
+}
+
+impl Tasks {
+    /// Each of them, as the addon has to export them all.
+    pub fn paths(&self) -> [&String; 4] {
+        let Self {
+            run,
+            skip,
+            deliver,
+            lose,
+        } = self;
+        [run, skip, deliver, lose]
+    }
 }
 
 /// The release configuration from the repository root `snek.toml`.

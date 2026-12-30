@@ -77,6 +77,6 @@ pub unsafe fn gates_Bytes_write(source: gates_Bytes_mut, bytes: &[u8], offset: u
 pub unsafe fn contract() -> u64
     requires { ⊤ }
 {
-    0xec5590606038a923
+    0x045b482b48f1f7fe
 }
 

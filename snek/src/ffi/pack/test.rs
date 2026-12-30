@@ -566,7 +566,7 @@ cp \"$root/class.jar\" \"$2\"
 
 #[cfg(unix)]
 #[test]
-fn kotlin_needs_coroutines_only_for_readers_and_leaves_no_jar() -> Tested {
+fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
     let dir = tempfile::tempdir()?;
     let root = &dir.path().join("packed");
     let bindings = &root.join("bindings");
@@ -604,9 +604,23 @@ fn kotlin_needs_coroutines_only_for_readers_and_leaves_no_jar() -> Tested {
     left.sort();
     assert_eq!(left, ["bindings", &*artifacts[0], &*artifacts[1]]);
 
-    write(&bindings.join("kotlin/Readers.kt"), "")?;
-    let error = kotlin_tools(&installed, bindings, None).err().unwrap();
-    assert!(error.to_string().contains("set COROUTINES"), "{error}");
+    // Readers have it, and so do async functions. Either is enough.
+    let suspends = |readers: bool| {
+        let path = bindings.join("kotlin/Readers.kt");
+        let own = if readers {
+            write(&path, "")?;
+            "package demo\n"
+        } else {
+            fs::remove_file(&path)?;
+            "package demo\n\nimport kotlinx.coroutines.CoroutineScope\n"
+        };
+        write(&bindings.join("kotlin/Bindings.kt"), own)
+    };
+    for readers in [true, false] {
+        suspends(readers)?;
+        let error = kotlin_tools(&installed, bindings, None).err().unwrap();
+        assert!(error.to_string().contains("set COROUTINES"), "{error}");
+    }
     let jar = dir.path().join("coroutines.jar");
     let version = "META-INF/kotlinx_coroutines_core.version";
     archive::zip(&jar, &Entries::from([(version.into(), b"1.8.0".to_vec())]))?;

@@ -1,9 +1,6 @@
-"""What calls from Python cost in `snek ffi`'s bindings, and in rust2's if RUST2 is the folder with those: `measure.py count`, with
-ffi/copies.c preloaded, or `measure.py time`. rust2 has all crates in one module, and a prefix for most. Each line starts from Python's own
-values and looks at what it gets, so that both do the same: rust2 converts in the call, and here each conversion is one."""
+"""What calls from Python cost in `snek ffi`'s bindings."""
 
 import ctypes
-import os
 import sys
 import time
 from types import SimpleNamespace
@@ -110,94 +107,8 @@ def snek(payload, wire, slab, auth, mux):
     }
 
 
-def converting(payload, wire, slab, auth, mux):
-    """The same calls, where each converts what it takes and gives."""
-    lite, Kind, Message = wire.Version.LITE07, wire.Kind, wire.Message
-
-    def group():
-        return Message.Group(wire.Group(3, 70_000, 0))
-
-    def datagram():
-        return Message.Datagram(wire.Datagram(3, None, 90_000, payload))
-
-    group_bytes, datagram_bytes = bytes(wire.write(lite, group())), bytes(wire.write(lite, datagram()))
-
-    def read_group():
-        it = wire.read(lite, Kind.GROUP, group_bytes).message._0
-        return it.subscribe, it.key, it.frame_start
-
-    def read_datagram():
-        it = wire.read(lite, Kind.DATAGRAM, datagram_bytes).message._0
-        return it.subscribe, it.sequence, it.timestamp, it.payload
-
-    cache = slab.Cache.new(65536, 64, 1 << 20)
-    state, push = pusher(cache, lambda group: cache.push(group, payload))
-    mp4, unit = fragment(payload), b"\0\0\0\1\x65" + payload[5:]
-    scale = mux.Timescale.new(90_000)
-    video = mux.Track.new(scale, True, mux.Defaults.new(0, 0, 0))
-    claims = auth.Claims(root="customer/room", publish=["camera"], subscribe=[""])
-
-    def frames():
-        frame = mux.fragment_frames(mp4, None, video)[0]
-        return frame.payload.start, frame.payload.end, frame.at, frame.duration, frame.is_keyframe
-
-    def units():
-        found = mux.annexb_units(unit, True)
-        return found.all[0].start, found.all[0].end, found.error
-
-    def authorize():
-        granted = claims.authorize("customer/room")
-        return granted.publish[0], granted.subscribe[0]
-
-    return {
-        "Read a `GROUP`": read_group,
-        "Write one": lambda: wire.write(lite, group()),
-        "Read one, and write it": lambda: wire.write(lite, wire.read(lite, Kind.GROUP, group_bytes).message),
-        "Read a datagram": read_datagram,
-        "Write a datagram": lambda: wire.write(lite, datagram()),
-        "Read one, and write it again": lambda: wire.write(lite, wire.read(lite, Kind.DATAGRAM, datagram_bytes).message),
-        "Put a frame in the cache": push,
-        "Get one": lambda: cache.chunk(state.newest, 0),
-        "Find the sample of a fragment": frames,
-        "Find an Annex B unit": units,
-        "Rescale a timestamp": lambda: mux.Timestamp.new(90_000, scale).ticks(scale),
-        "Authorize a path": authorize,
-    }
-
-
-class Prefixed:
-    """A crate's items in rust2's one package."""
-
-    def __init__(self, module, prefix):
-        self.module, self.prefix = module, prefix
-
-    def __getattr__(self, name):
-        prefix = self.prefix.title() if name[0].isupper() else self.prefix + "_"
-        return getattr(self.module, prefix + name)
-
-
-def rust2(folder):
-    """Its module, which has the name of our package."""
-    is_ours = lambda name: name.split(".")[0] == "snek_moq"
-    ours = {name: sys.modules.pop(name) for name in list(sys.modules) if is_ours(name)}
-    sys.path.insert(0, folder)
-    try:
-        import snek_moq as theirs
-    finally:
-        sys.path.remove(folder)
-        for name in filter(is_ours, list(sys.modules)):
-            del sys.modules[name]
-        sys.modules.update(ours)
-    return theirs
-
-
 def bindings(payload):
-    all = {"`snek ffi`": snek(payload, wire, slab, auth, mux)}
-    if folder := os.environ.get("RUST2"):
-        moq = rust2(folder)
-        all["rust2"] = converting(payload, moq, moq, Prefixed(moq, "auth"), Prefixed(moq, "mux"))
-    return all
-
+    return {"`snek ffi`": snek(payload, wire, slab, auth, mux)}
 
 def copies(run, size):
     library = ctypes.CDLL(None)

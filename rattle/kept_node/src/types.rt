@@ -38,6 +38,7 @@ pub fn end(it: Box<Value>) {
         Value::str(it) => it.end(),
         Value::Vec_u8(it) => ffi_free::free(it),
         Value::kept_cases_Label(it) => drop(it),
+        Value::task(it) => drop(it),
     }
 }
 

@@ -1,0 +1,15 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::types::*;
+use ffi_runtime::call;
+use ffi_runtime::cross::Borrow;
+use napi_values::number::*;
+use napi_values::raw::{self, Env, Js, Raised};
+
+/// `lent::Mark::new`.
+pub fn f0_new<'s>(env: &mut Env<'s>, o0: &'s Js) -> Result<&'s Js, Raised> {
+    let a0 = take_u32(env, o0, "lent::Mark::new() argument 'number'")?;
+    let given = lent::Mark::new(a0);
+    give_lent_cases_Mark(env, given)
+}
+

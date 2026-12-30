@@ -11,8 +11,11 @@
 use super::functions::{Around, ends};
 use super::retained::Retained;
 use super::*;
-use crate::native::{Entry, FREE, Is, Native, ident as name_of, is_boxed, ours, parameters};
-use mir2llvm::node::Addon;
+use crate::ir::AsyncFunction;
+use crate::native::{
+    CANCEL, Entry, FREE, Is, Native, ident as name_of, is_boxed, ours, parameters,
+};
+use mir2llvm::node::{Addon, Tasks};
 
 /// The name of the crate with the functions of an addon.
 pub fn crate_of(library: &str) -> String {
@@ -26,6 +29,8 @@ pub fn raw_of(library: &str) -> String {
 
 const MODELS: &str = include_str!("node/models.rt");
 const IMPORTS: &str = include_str!("node/imports.axioms");
+/// What only an addon with async functions has besides.
+const QUEUE: &str = include_str!("node/queue.axioms");
 /// The crate with what an external has, in the axioms.
 const RAW: &str = "ADDON_node_raw";
 
@@ -54,6 +59,28 @@ struct Glue<'a> {
     rest_names: Vec<String>,
     /// The path of each function, by its name in JavaScript.
     functions: BTreeMap<String, String>,
+    /// Of each async function: the variants of `Work` and `Answer`, and the arms that make the second of the first and give it.
+    work: String,
+    answers: String,
+    runs: String,
+    skips: String,
+    delivers: String,
+}
+
+/// The uses of a call's arguments.
+struct Begun {
+    lines: String,
+    passes: Vec<Pass>,
+    /// What gives back those that something after them refuses.
+    undo: Vec<String>,
+}
+
+/// What an argument is called, before and after its use begins, and in a message.
+fn place(function: &Function, arg: Arg) -> (String, String, &str) {
+    match arg {
+        Arg::Param(n) => (format!("a{n}"), format!("o{n}"), &*function.params[n].name),
+        _ => ("own".into(), "this".into(), "self"),
+    }
 }
 
 /// The crates of Rattle with the functions of an addon, for the folder of all crates.
@@ -73,6 +100,11 @@ pub fn files(abi: &Abi, native: &Native, sources: &Sources, names: &Names) -> Re
         rests: String::new(),
         rest_names: Vec::new(),
         functions: BTreeMap::new(),
+        work: String::new(),
+        answers: String::new(),
+        runs: String::new(),
+        skips: String::new(),
+        delivers: String::new(),
     };
     let mut refused = Vec::new();
     for it in &native.types {
@@ -91,6 +123,13 @@ pub fn files(abi: &Abi, native: &Native, sources: &Sources, names: &Names) -> Re
     for (n, ((owner, function), call)) in calls.enumerate() {
         if let Err(error) = glue.function(n, owner.as_ref(), function, &call.native) {
             refused.push(format!("no glue for {}: {error}", function.path.join("::")));
+        }
+    }
+    let tasks = native.api.async_functions.iter();
+    let calls = native.calls.iter().filter(|it| it.is_async);
+    for (n, (adapter, call)) in tasks.zip(calls).enumerate() {
+        if let Err(error) = glue.task(n, adapter, &call.native) {
+            refused.push(format!("no glue for {}: {error}", call.native));
         }
     }
     match refused.is_empty() {
@@ -976,20 +1015,14 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
         })
     }
 
-    /// The function of one of the crate's, by the place `n` that it has among all.
-    fn function(
+    /// Begins every use of an argument, or gives back those before one that is refused.
+    fn arguments(
         &mut self,
-        n: usize,
-        owner: Option<&Type>,
         function: &Function,
         called: &str,
-    ) -> Result<()> {
-        let args = parameters(self.native.api, owner, function);
-        let place = |arg: Arg| match arg {
-            Arg::Param(n) => (format!("a{n}"), format!("o{n}"), &*function.params[n].name),
-            _ => ("own".into(), "this".into(), "self"),
-        };
-        let at = |arg: Arg| format!("\"{called}() argument '{}'\"", place(arg).2);
+        args: &[(Arg, Type)],
+    ) -> Result<Begun> {
+        let at = |arg: Arg| format!("\"{called}() argument '{}'\"", place(function, arg).2);
         let mut lines = String::new();
         let mut passes: Vec<Option<Pass>> = args.iter().map(|_| None).collect();
         let slices: Vec<(Arg, &str)> = (args.iter())
@@ -1009,14 +1042,14 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
         // Read JavaScript arrays before borrowing bytes. Their getters may run
         // JavaScript, including detaching an argument's backing buffer.
         let mut begun = Vec::new();
-        for (pass, (arg, ty)) in passes.iter_mut().zip(&args) {
+        for (pass, (arg, ty)) in passes.iter_mut().zip(args) {
             let (it, word) = match ty {
                 Type::Ref(_, it) if it.is_plain() => (&**it, "&"),
                 Type::Object(_) if self.native.plainly(ty) != *ty => (ty, ""),
                 Type::Ref(..) | Type::Object(_) => continue,
                 it => (it, ""),
             };
-            let (name, o, _) = place(*arg);
+            let (name, o, _) = place(function, *arg);
             let call = format!("{}(env, {o}, {})", self.parser(it)?, at(*arg));
             lines += &Self::checked(&name, &call, &begun, "    ");
             let mut own = Pass::plain(format!("{word}{name}"));
@@ -1026,25 +1059,170 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
             }
             *pass = Some(own);
         }
-        for (pass, (arg, _)) in passes.iter_mut().zip(&args) {
+        for (pass, (arg, _)) in passes.iter_mut().zip(args) {
             if let Some((_, how)) = slices.iter().find(|it| it.0 == *arg) {
-                let (name, o, _) = place(*arg);
+                let (name, o, _) = place(function, *arg);
                 let call = format!("{how}(env, {o}, {})", at(*arg));
                 lines += &Self::checked(&name, &call, &begun, "    ");
                 *pass = Some(Pass::plain(name));
             }
         }
-        for (pass, (arg, ty)) in passes.iter_mut().zip(&args) {
+        for (pass, (arg, ty)) in passes.iter_mut().zip(args) {
             if pass.is_some() {
                 continue;
             }
-            let (name, o, _) = place(*arg);
+            let (name, o, _) = place(function, *arg);
             let (begin, own) = self.begin(function, *arg, &name, ty, [&o, &at(*arg)])?;
             lines += &Self::checked(&name, &begin, &begun, "    ");
             begun.extend(own.undo.clone());
             *pass = Some(own);
         }
-        let passes: Vec<Pass> = passes.into_iter().flatten().collect();
+        Ok(Begun {
+            lines,
+            passes: passes.into_iter().flatten().collect(),
+            undo: begun,
+        })
+    }
+
+    /// What all async functions share.
+    fn tasks(&mut self, raw: &str) -> Result<()> {
+        self.values += "    task(ffi_runtime::task::Task),\n";
+        self.drops += "        Value::task(it) => drop(it),\n";
+        self.add(
+            "tasks",
+            &ours(CANCEL),
+            CANCEL,
+            &format!(
+                "/// Asks a task to give nothing. One that is done stays so.\npub fn {CANCEL}<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> {{\n    \
+                 match value(env, js) {{\n        Some(Value::task(it)) => it.cancel(),\n        \
+                 _ => return Err(unexpected(env, \"the task\", \"a task\", js)),\n    }}\n    give_unit(env, ())\n}}\n"
+            ),
+        )?;
+        let text = format!(
+            r#"/// Has the work run on another thread, and `then` get its answer. If that fails, the work ends without its call.
+fn queue<'s>(env: &Env<'s>, then: &'s Js, work: Box<Work>) -> Result<(), Raised> {{
+    {raw}::queue(env, then, work).finish()
+}}
+
+/// Ends the work, on whichever thread this is.
+pub fn run(work: Box<Work>) -> Box<Answer> {{
+    let mut answer = Answer::Cancelled;
+    let given = &mut answer;
+    match *work {{
+{}    }}
+    Box::new(answer)
+}}
+
+/// Ends work that nobody has begun and nobody waits for. Its arguments are dropped.
+pub fn skip(work: Box<Work>) {{
+    match *work {{
+{}    }}
+}}
+
+/// `null` of a cancelled call, and otherwise an array of what it gave.
+pub fn deliver<'s>(env: &mut Env<'s>, answer: Box<Answer>) -> Result<&'s Js, Raised> {{
+    let it = match *answer {{
+        Answer::Cancelled => return raw::null(env),
+{}    }};
+    let array = raw::array(env, 1)?;
+    put(env, array, 0, it)?;
+    Ok(array)
+}}
+
+/// JavaScript is gone, and gets no answer any more.
+pub fn lose(answer: Box<Answer>) {{
+    drop(answer);
+}}
+"#,
+            self.runs, self.skips, self.delivers
+        );
+        self.writer.line("tasks", text);
+        Ok(())
+    }
+
+    /// The function that queues call `n` of the async ones, by the name that JavaScript has for it, and what its work does.
+    fn task(&mut self, n: usize, adapter: &AsyncFunction, called: &str) -> Result<()> {
+        let function = &adapter.function;
+        let args = parameters(self.native.api, None, function);
+        let Begun {
+            mut lines,
+            passes,
+            undo,
+        } = self.arguments(function, called, &args)?;
+        let undo: String = (undo.iter().rev())
+            .map(|it| format!("        {it}\n"))
+            .collect();
+        let _ = write!(
+            lines,
+            "    let Some((task, dispatch, completion)) = task::start() else {{\n{undo}        \
+             return Err(raw::throw(env, raw::TYPE_ERROR, b\"{called}() needs a runtime that isn't shut down\"));\n    }};\n"
+        );
+        for it in passes.iter().filter_map(|it| it.ready.as_ref()) {
+            let _ = writeln!(lines, "    {it}");
+        }
+        let packed: String = passes.iter().map(|it| format!(", {}", it.value)).collect();
+        let own = format!("t{n}_{}", snake(function.name()));
+        let params: String = args
+            .iter()
+            .map(|it| format!(", {}: &'s Js", place(function, it.0).1))
+            .collect();
+        let text = format!(
+            "/// `{called}`, whose answer `then` gets.\npub fn {own}<'s>(env: &mut Env<'s>{params}, then: &'s Js) -> Result<&'s Js, Raised> {{\n    \
+             if raw::kind(env, then) != raw::FUNCTION {{\n        return Err(unexpected(env, \"{called}() argument 'then'\", \"a function\", then));\n    }}\n{lines}    \
+             let queued = queue(env, then, Box::new(Work::Call{n}(completion{packed})));\n    dispatch.returned();\n    queued?;\n    \
+             made(env, Value::task(task))\n}}\n"
+        );
+        self.add("tasks", called, &own, &text)?;
+
+        let result = crate::native::result(function);
+        let answer = self.writer.own(&result)?;
+        let mut fields = String::new();
+        for param in &function.params {
+            fields += &format!(", {}", self.writer.own(&param.ty)?);
+        }
+        let _ = writeln!(
+            self.work,
+            "    Call{n}(ffi_runtime::task::Completion{fields}),"
+        );
+        let _ = writeln!(self.answers, "    Call{n}({answer}),");
+        let names: Vec<String> = (0..function.params.len())
+            .map(|n| format!("a{n}"))
+            .collect();
+        let call = self.writer.value(function, None, &names)?;
+        let names: String = names.iter().map(|it| format!(", {it}")).collect();
+        let _ = writeln!(
+            self.runs,
+            "        Work::Call{n}(completion{names}) => {{\n            \
+             let value = if completion.cancelled() {{ None }} else {{ Some({call}) }};\n            \
+             completion.finish(value, move |_cancelled, value| {{\n                \
+             if let Some(it) = value {{\n                    *given = Answer::Call{n}(it);\n                }}\n            }});\n        }}"
+        );
+        let unused = names.replace(", a", ", _a");
+        let _ = writeln!(
+            self.skips,
+            "        Work::Call{n}(completion{unused}) => completion.finish(None::<bool>, move |_cancelled, _value| ()),"
+        );
+        let given = self.key(&result)?.to_string();
+        let _ = writeln!(
+            self.delivers,
+            "        Answer::Call{n}(it) => give_{given}(env, it)?,"
+        );
+        Ok(())
+    }
+
+    /// The function of one of the crate's, by the place `n` that it has among all.
+    fn function(
+        &mut self,
+        n: usize,
+        owner: Option<&Type>,
+        function: &Function,
+        called: &str,
+    ) -> Result<()> {
+        let args = parameters(self.native.api, owner, function);
+        let at = |arg: Arg| format!("\"{called}() argument '{}'\"", place(function, arg).2);
+        let Begun {
+            mut lines, passes, ..
+        } = self.arguments(function, called, &args)?;
         for it in passes.iter().filter_map(|it| it.ready.as_ref()) {
             let _ = writeln!(lines, "    {it}");
         }
@@ -1112,7 +1290,7 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
         let own = format!("f{n}_{}", snake(function.name()));
         let params: String = args
             .iter()
-            .map(|it| format!(", {}: &'s Js", place(it.0).1))
+            .map(|it| format!(", {}: &'s Js", place(function, it.0).1))
             .collect();
         let clause = super::panics(self.native.api.may_panic.contains(&function.path));
         let text = format!(
@@ -1125,6 +1303,10 @@ types-impl-{key}-s-push-invariant_of-self known =\n  let old = known.args.self.o
     fn finish(mut self) -> Result<Files> {
         let library = self.writer.abi.prefix.clone();
         let (name, raw) = (crate_of(&library), raw_of(&library));
+        let has_tasks = !self.work.is_empty();
+        if has_tasks {
+            self.tasks(&raw)?;
+        }
         let contract = crate::header::native_contract_hash(self.writer.abi);
         self.add_own(
             "contract",
@@ -1162,14 +1344,26 @@ use ffi_runtime::call::Text;
 use ffi_runtime::cross::{{Borrow, Loan}};
 use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::handle::Handle;
-{kept}use napi_raw::{{Env, Js, Raised}};
+{kept}use napi_raw::{{{}Env, Js, Raised}};
 use napi_values::lent::Lent;
 
 {}pub enum Value {{
 {}}}
 
-{DECLARED}",
-            self.rests, self.values
+{}{DECLARED}{}}}
+",
+            if has_tasks { "Done, " } else { "" },
+            self.rests,
+            self.values,
+            match has_tasks {
+                true => format!(
+                    "/// What another thread does for an async function.\npub enum Work {{\n{}}}\n\n\
+                     /// What came of it.\n#[derive(Drop)]\npub enum Answer {{\n    Cancelled,\n{}}}\n\n",
+                    self.work, self.answers
+                ),
+                false => String::new(),
+            },
+            if has_tasks { DECLARED_QUEUE } else { "" }
         );
         let types = format!(
             "{HEAD}
@@ -1230,26 +1424,50 @@ pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {{
         let addon = Addon {
             end: Some(format!("{name}::types::end")),
             functions: self.functions,
+            tasks: has_tasks.then(|| Tasks {
+                run: format!("{name}::tasks::run"),
+                deliver: format!("{name}::tasks::deliver"),
+                skip: format!("{name}::tasks::skip"),
+                lose: format!("{name}::tasks::lose"),
+            }),
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\nhandles = [\"{raw}::Value\"]\nopaque = [\"napi_raw::Env\", \"napi_raw::Js\"]\n\n",
-            deps_of(&deps)
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\n{}opaque = [\"napi_raw::Env\", \"napi_raw::Js\"]\n\n",
+            deps_of(&deps),
+            list(
+                "handles",
+                ["Value", "Work", "Answer"]
+                    .iter()
+                    .take(if has_tasks { 3 } else { 1 })
+                    .map(|it| format!("{raw}::{it}"))
+            )
         );
         manifest += "[c.node]\n";
         if let Some(it) = &addon.end {
             let _ = writeln!(manifest, "end = \"{it}\"");
+        }
+        if let Some(it) = &addon.tasks {
+            let _ = writeln!(
+                manifest,
+                "\n[c.node.tasks]\nrun = \"{}\"\nskip = \"{}\"\ndeliver = \"{}\"\nlose = \"{}\"",
+                it.run, it.skip, it.deliver, it.lose
+            );
         }
         manifest += "\n[c.node.functions]\n";
         for (name, path) in &addon.functions {
             let _ = writeln!(manifest, "\"{name}\" = \"{path}\"");
         }
         manifest += "\n[c.exports]\n";
-        let paths: BTreeSet<&String> = addon.functions.values().chain(&addon.end).collect();
+        let tasks = addon.tasks.iter();
+        let tasks = tasks.flat_map(Tasks::paths);
+        let paths: BTreeSet<&String> = (addon.functions.values().chain(&addon.end))
+            .chain(tasks)
+            .collect();
         for path in paths {
             let _ = writeln!(manifest, "\"{path}\" = \"{}\"", path.replace("::", "_"));
         }
         manifest += "\n[c.imports]\n";
-        for (path, symbol) in imports(&raw) {
+        for (path, symbol) in imports(&raw, has_tasks) {
             let _ = writeln!(manifest, "\"{path}\" = \"{symbol}\"");
         }
         let mut main = format!(
@@ -1269,12 +1487,15 @@ pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {{
                         false => "",
                     }
                 ),
+                "tasks" => format!(
+                    "use ffi_runtime::task;\nuse napi_values::error::unexpected;\nuse napi_values::parts::put;\nuse std::boxed::Box;\nuse {raw}::{{Answer, Value, Work}};\n"
+                ),
                 _ => String::new(),
             };
             *text = format!("{HEAD}\n{USES}{retained}{more}\n{text}");
         }
         modules.insert("types".into(), types);
-        modules.insert("models".into(), models(&raw));
+        modules.insert("models".into(), models(&raw, has_tasks));
         for it in modules.keys() {
             let public = if it == "models" { "" } else { "pub " };
             let _ = writeln!(main, "{public}mod {it};");
@@ -1289,7 +1510,7 @@ pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {{
             (format!("{raw}/proofs/Lib.antt"), TACTIC.into()),
             (format!("{name}/snek.toml"), manifest),
             (format!("{name}/src/main.rt"), main),
-            (format!("{name}/imports.axioms"), axioms(&raw)),
+            (format!("{name}/imports.axioms"), axioms(&raw, has_tasks)),
             (format!("{name}/proofs/Lib.antt"), addon_proofs),
         ];
         // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
@@ -1312,7 +1533,11 @@ unsafe extern \"Rattle\" {
 
     #[never_panics]
     pub unsafe fn store(env: &Env<'_>, it: Box<Value>) -> Result<&'static Js, Raised>;
-}
+";
+
+const DECLARED_QUEUE: &str = "
+    #[never_panics]
+    pub safe fn queue(env: &Env<'_>, then: &Js, work: Box<Work>) -> Done;
 ";
 
 const REACH: &str = "\
@@ -1329,24 +1554,43 @@ fn store<'s>(env: &Env<'s>, it: Box<Value>) -> Result<&'s Js, Raised> {
 }
 ";
 
+/// The contracts of an addon, with those of its tasks if it has any.
+fn contracts(raw: &str, has_tasks: bool) -> String {
+    let more = if has_tasks { QUEUE } else { "" };
+    format!("{IMPORTS}{more}").replace(RAW, raw)
+}
+
 /// The path of each function that Node-API or `mir2llvm` has, and its name there.
-fn imports(raw: &str) -> Vec<(String, String)> {
-    let all = IMPORTS.lines().filter_map(|it| {
+fn imports(raw: &str, has_tasks: bool) -> Vec<(String, String)> {
+    let text = contracts(raw, has_tasks);
+    let all = text.lines().filter_map(|it| {
         let (path, symbol) = it.strip_prefix("axiom ")?.split_once(", of the symbol `")?;
-        Some((path.replace(RAW, raw), symbol.trim_end_matches('`').into()))
+        Some((path.into(), symbol.trim_end_matches('`').into()))
     });
     all.collect()
 }
 
-fn axioms(raw: &str) -> String {
-    let text = IMPORTS.replace(RAW, raw);
+fn axioms(raw: &str, has_tasks: bool) -> String {
+    let text = contracts(raw, has_tasks);
     let mut all: Vec<&str> = text.split("\n\naxiom ").map(str::trim_end).collect();
     // Rattle sorts them by their names, which start with a crate's.
     all[1..].sort_by_key(|it| it.split(',').next());
     all.join("\n\naxiom ") + "\n"
 }
 
-fn models(raw: &str) -> String {
+fn models(raw: &str, has_tasks: bool) -> String {
+    let queue = match has_tasks {
+        true => format!(
+            "
+#[unsafe(defines({raw}::queue))]
+fn queue(_env: &Env<'_>, _then: &Js, work: Box<{raw}::Work>) -> Done {{
+    crate::tasks::lose(crate::tasks::run(work));
+    unsafe {{ model::done() }}
+}}
+"
+        ),
+        false => String::new(),
+    };
     format!(
         "{HEAD}{MODELS}
 #[unsafe(defines({raw}::value))]
@@ -1359,6 +1603,6 @@ unsafe fn store(_env: &Env<'_>, it: Box<{raw}::Value>) -> Result<&'static Js, Ra
     crate::types::end(it);
     unsafe {{ Err(model::raise()) }}
 }}
-"
+{queue}"
     )
 }

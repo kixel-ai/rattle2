@@ -14,11 +14,6 @@ android) target=(--target android-x64) ;;
 	exit 1
 	;;
 esac
-# Keep the Rust2 baseline beside the direct-JNI run. `ffi/measure.sh` builds the
-# pinned Rust2 TypeScript and Python workload over the same ten operations and
-# prints its medians and copy counts. The default flake shell supplies rust2-ffi.
-nix develop .#default --command bash ffi/measure.sh >"$out/rust2.txt"
-cat "$out/rust2.txt"
 "${SNEK_BIN:-target/debug/snek}" ffi ffi --lang kotlin --out "$out" >/dev/null
 nix develop .#llvm --command "${SNEK_BIN:-target/debug/snek}" c snek_moq_kt "${target[@]}" --level 3 --out "$out/lib"
 kotlinc "$out/compileOnly/FastNative.kt" -d "$out/annotations.jar"

@@ -141,9 +141,7 @@ pub fn from_source(
             }
             (all.parts, panicking, tasks)
         };
-        if matches!(caller, Caller::C | Caller::Python) {
-            crate::collect::asynchronous(&mut api, &sources, &tasks)?;
-        }
+        crate::collect::asynchronous(&mut api, &sources, &tasks)?;
         sources.parts = parts;
         sources.poll = all.poll;
         api.of_rattle(matches!(caller, Caller::C | Caller::JavaScript));

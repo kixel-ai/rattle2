@@ -45,7 +45,7 @@ if pushed, let chunk = try cache.asRef().chunk(group, 0) {
 
 ## Asynchronous calls
 
-Each of a crate's [`async-functions`](../../docs/snek-ffi.md#other-languages-without-rust2) also has an `async throws` form, which runs on a Dispatch queue:
+Each of a crate's [`async-functions`](../../docs/snek-ffi.md#language-bindings) also has an `async throws` form, which runs on a Dispatch queue:
 
 ```swift
 let got = try await routed_async(page, true) // the Outcome of routed
@@ -82,13 +82,12 @@ one reader and one clonable borrower among four.
 ## Call costs
 
 One ARM64 Linux run of Swole 0.2.0 on a single CPU, in nanoseconds per call.
-Both sets of Swift 6.4.2 bindings were compiled with `-O` into the same shared
-library, with one C entry per measurement. The libraries used LLVM level 3 and
-release rust2 at `23b1338a7c8dbd3648b9ee6bea9a92f4d5d10273` on the same crates.
-Cache setup was outside the timed calls.
+The Swift 6.4.2 bindings were compiled with `-O` into a shared library, with one
+C entry per measurement. The library used LLVM level 3. Cache setup was outside
+the timed calls.
 
-| Operation | snek | rust2 |
-| --- | ---: | ---: |
-| `ledger_flow(0, 0)` | 11.87 | 14.36 |
-| `frame(id, 0)!.first()` | 81.60 | 148.7 |
-| Read byte zero of a 1,200-byte `chunk(id, 0)` via `withSpan` or rust2 Bytes | 146.8 | 178.9 |
+| Operation | snek |
+| --- | ---: |
+| `ledger_flow(0, 0)` | 11.87 |
+| `frame(id, 0)!.first()` | 81.60 |
+| Read byte zero of a 1,200-byte `chunk(id, 0)` via `withSpan` | 146.8 |

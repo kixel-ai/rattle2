@@ -80,9 +80,12 @@ impl Tools {
             Ok(path)
         };
         let stdlib = jar("KOTLIN_STDLIB", "kotlin-stdlib.jar")?;
-        let coroutines = bindings
-            .join("kotlin/Readers.kt")
-            .is_file()
+        // Only a reader pump and async functions suspend.
+        let source = bindings.join("kotlin/Bindings.kt");
+        let source = fs::read_to_string(&source).with_context(|| source.display().to_string())?;
+        let suspends = bindings.join("kotlin/Readers.kt").is_file()
+            || source.contains("\nimport kotlinx.coroutines.");
+        let coroutines = suspends
             .then(|| jar("COROUTINES", "kotlinx-coroutines-core-jvm.jar"))
             .transpose()?;
         Ok(Self {

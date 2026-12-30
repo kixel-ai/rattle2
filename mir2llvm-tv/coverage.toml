@@ -463,6 +463,16 @@ native = [
   "windows-arm64",
 ]
 
+["rattle/tasks_node"]
+c = true
+unreached = [
+  "f303.swap_bytes",
+  "f746.empty_mut",
+  "f747.to_mut_array",
+  "f793.to_mut_array",
+  "s61.LEDGER",
+]
+
 ["rattle/varint"]
 
 ["rattle/wire_simd"]
@@ -885,10 +895,10 @@ unreached = ["f1678.to_mut_array", "f1020.swap_bytes", "s13.LEDGER"]
 ["rattle/kept_node"]
 c = true
 unreached = [
-  "f1043.to_mut_array",
-  "f1201.to_mut_array",
-  "f537.swap_bytes",
-  "s61.LEDGER",
+  "f1152.to_mut_array",
+  "f1329.to_mut_array",
+  "f629.swap_bytes",
+  "s83.LEDGER",
 ]
 
 ["rattle/lent"]

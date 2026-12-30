@@ -1,7 +1,7 @@
 //! Direct JNI. Every argument is one JVM long, either integer bits or the address of
 //! a value in the caller's direct buffer. Return values use that same buffer.
 use crate::abi::{Abi, Own, Ty};
-use crate::ir::{Access, Arg, Field, Form, Function, Int, Type};
+use crate::ir::{Access, Arg, AsyncFunction, Field, Form, Function, Int, Type};
 use crate::package::{Files, Library};
 use crate::rattle::{self, names::Names};
 use std::collections::BTreeSet;
@@ -69,6 +69,27 @@ fn leaf(f: &Function, owner: Option<&Type>) -> bool {
         && matches!(f.ok, Type::Bool | Type::Int(_) | Type::Unit)
 }
 
+/// What the tasks of a library need of kotlinx.coroutines.
+const COROUTINES: &str = "\
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+";
+
+/// The parameters of a function on their way to its entry point.
+struct Inputs {
+    /// Each with its type, as Kotlin declares it.
+    fields: Vec<String>,
+    /// What checks and writes them.
+    setup: String,
+    /// What the entry point gets of each.
+    words: Vec<String>,
+    /// The end of what they take of the frame.
+    end: usize,
+}
+
 fn native(out: &mut String, name: &str, count: usize, fast: bool) {
     if fast {
         *out += "    @dalvik.annotation.optimization.FastNative\n";
@@ -84,7 +105,13 @@ pub fn files(library: &Library) -> Result<Files> {
         return Err(format!("invalid JNI package {}", library.name));
     }
     let kt = Kotlin(&abi);
-    let mut out = include_str!("kotlin/runtime.kt").replace("PREFIX", p);
+    let mut out = include_str!("kotlin/runtime.kt").to_owned();
+    if !abi.api.async_functions.is_empty() {
+        let last = "import java.util.concurrent.ConcurrentHashMap\n";
+        out = out.replace(last, &format!("{last}{COROUTINES}"));
+        out += include_str!("kotlin/tasks.kt");
+    }
+    let mut out = out.replace("PREFIX", p);
     let contract = crate::header::contract_hash(&abi).cast_signed();
     let mut declarations = format!(
         "\nprivate object Native {{\n    init {{ loadNative(\"{p}_kt\"); check(contract() == {contract}L) {{ \"native ABI contract mismatch\" }} }}\n    @JvmStatic external fun contract(): Long\n    @JvmStatic external fun address(buffer: ByteBuffer): Long\n"
@@ -124,6 +151,18 @@ pub fn files(library: &Library) -> Result<Files> {
         "Any",
     ] {
         claim(name.into())?;
+    }
+    // Any other library may have types of these names.
+    if !abi.api.async_functions.is_empty() {
+        for name in [
+            "TaskGiven",
+            "TaskStarted",
+            "TaskAnswer",
+            "Dispatchers",
+            "EmptyCoroutineContext",
+        ] {
+            claim(name.into())?;
+        }
     }
     for i in 0..abi.api.records.len() {
         let t = Type::Record(i);
@@ -183,6 +222,27 @@ pub fn files(library: &Library) -> Result<Files> {
                     .is_some_and(|(_, _, methods)| methods.contains(&method(f))),
             )
             .map_err(|e| format!("{}: {e}", sig.name))?,
+        );
+    }
+    if !abi.api.async_functions.is_empty() {
+        native(&mut declarations, &abi.rt("task_cancel"), 1, false);
+        native(&mut declarations, &abi.rt("task_free"), 1, false);
+    }
+    for adapter in &abi.api.async_functions {
+        let sig = abi.async_sig(adapter);
+        if let Type::Tuple(items) = &adapter.function.ok {
+            tuples.insert(items.len());
+        }
+        // Beside its arguments, a call gets room for the status, the work and the task.
+        if sig.params.len() + 3 >= 127 {
+            return Err(format!("{} exceeds JVM parameter limit", sig.name));
+        }
+        native(&mut declarations, &sig.name, sig.params.len() + 2, false);
+        native(&mut declarations, &format!("{}_run", sig.name), 3, false);
+        roots = roots.max(sig.params.len());
+        size = size.max(
+            kt.asynchronous(adapter, &mut out)
+                .map_err(|e| format!("{}: {e}", sig.name))?,
         );
     }
     out += "}\n";
@@ -418,29 +478,9 @@ impl Kotlin<'_> {
         Ok(())
     }
 
-    fn function(
-        self,
-        owner: Option<&Type>,
-        f: &Function,
-        out: &mut String,
-        internal: bool,
-    ) -> Result<usize> {
-        let sig = self.0.sig(f, owner);
-        let recv = f.receiver.zip(owner).map(|(r, t)| r.of(self.0.api, t));
-        let params: Vec<_> = recv.iter().chain(f.params.iter().map(|p| &p.ty)).collect();
-        let names: Vec<_> = recv
-            .iter()
-            .map(|_| "self".to_owned())
-            .chain(f.params.iter().map(|p| parameter(&p.name)))
-            .collect();
-        let mut args = vec!["base".to_string()];
-        let mut fields = vec![];
-        let mut setup = String::new();
-        let mut offset = 8;
-        let direct = f.err.is_none() && !f.is_group() && f.oks().len() == 1;
-        if direct {
-            offset = offset.max(self.layout(&f.oks()[0])?.size.next_multiple_of(8));
-        }
+    /// Puts each parameter in the frame from `offset` on.
+    fn inputs(self, params: &[&Type], names: &[String], mut offset: usize) -> Result<Inputs> {
+        let (mut fields, mut setup, mut words) = (vec![], String::new(), vec![]);
         for (&t, v) in params.iter().zip(names.iter().cloned()) {
             fields.push(format!("{v}: {}", self.ty(t)?));
             let at = offset;
@@ -463,8 +503,129 @@ impl Kotlin<'_> {
                 }
             };
             offset += self.layout(t)?.size.next_multiple_of(8);
-            args.push(word);
+            words.push(word);
         }
+        Ok(Inputs {
+            fields,
+            setup,
+            words,
+            end: offset,
+        })
+    }
+
+    /// The suspending form of a call. Its worker reads the answer from its own frame.
+    fn asynchronous(self, adapter: &AsyncFunction, out: &mut String) -> Result<usize> {
+        let f = &adapter.function;
+        let sig = self.0.async_sig(adapter);
+        let params: Vec<_> = f.params.iter().map(|p| &p.ty).collect();
+        let names: Vec<_> = f.params.iter().map(|p| parameter(&p.name)).collect();
+        let Inputs {
+            fields,
+            setup,
+            words,
+            end,
+        } = self.inputs(&params, &names, 8)?;
+        let mut started = vec!["base".to_string()];
+        started.extend(words);
+        started.push(format!("base + {end}"));
+        started.push(format!("base + {}", end + 8));
+
+        // The worker's: whether it was cancelled, the work, and the two parts of the answer.
+        let error_at = 16;
+        let [_, error, value] = &adapter.callback.params[..] else {
+            return Err("an async callback takes three values".into());
+        };
+        let value_at = error_at + self.layout(error)?.size.next_multiple_of(8);
+        let size = value_at + self.layout(value)?.size.next_multiple_of(8);
+        // Whether a part is there, what it is, and what ends it.
+        let part = |ty: &Type, slot: &Type, at: usize| -> Result<[String; 3]> {
+            Ok(match self.0.ty(slot) {
+                Ty::Bool => [
+                    format!("b.get({at}).toInt() != 0"),
+                    "Unit".into(),
+                    String::new(),
+                ],
+                Ty::Handle { object, .. } => [
+                    format!("b.getLong({at}) != 0L"),
+                    format!("{}.take(b.getLong({at}))", self.class(object)),
+                    ".close()".into(),
+                ],
+                _ => {
+                    let inner = at + self.layout(ty)?.align();
+                    [
+                        format!("b.get({at}).toInt() != 0"),
+                        self.get(ty, &inner.to_string())?,
+                        String::new(),
+                    ]
+                }
+            })
+        };
+        let [_, ok, end_ok] = part(&f.ok, value, value_at)?;
+        let ends = |it: &str, end: &str| match end.is_empty() {
+            true => "Unit".to_string(),
+            false => format!("{it}{end}"),
+        };
+        let mut result = self.ty(&f.ok)?;
+        let (answer, drop) = match &f.err {
+            None => (ok, ends("it", &end_ok)),
+            Some(ty) => {
+                let [is_error, err, end_err] = part(ty, error, error_at)?;
+                result = format!("Outcome<{result}, {}>", self.ty(ty)?);
+                (
+                    format!("if ({is_error}) Outcome.Err({err}) else Outcome.Ok({ok})"),
+                    format!(
+                        "when (it) {{ is Outcome.Ok -> {}; is Outcome.Err -> {} }}",
+                        ends("it.value", &end_ok),
+                        ends("it.value", &end_err)
+                    ),
+                )
+            }
+        };
+        let _ = writeln!(
+            out,
+            "    /**\n     * `{0}` on a thread of Dispatchers.Default. It moves its arguments, but not in a coroutine that is cancelled already.\n     \
+             * A cancellation resumes the coroutine at once, skips the call if that hasn't begun, and drops what it gives otherwise.\n     */\n    \
+             @JvmStatic suspend fun {0}_async({1}): {result} = asynchronous<{result}>({{ call {{\n{setup}        \
+             Native.{2}({3})\n        checkStatus(0)\n        TaskStarted(b.getLong({4}), b.getLong({end}))\n    }} }}, {{ work -> call {{\n        \
+             b.putLong(8, work)\n        Native.{2}_run(base, base + 8, base + {error_at}, base + {value_at})\n        \
+             if (b.get(0).toInt() != 0) null else TaskGiven({answer})\n    }} }}, {{ {drop} }})",
+            method(f),
+            fields.join(", "),
+            sig.name,
+            started.join(", "),
+            end + 8,
+        );
+        Ok(size.max(end + 16))
+    }
+
+    fn function(
+        self,
+        owner: Option<&Type>,
+        f: &Function,
+        out: &mut String,
+        internal: bool,
+    ) -> Result<usize> {
+        let sig = self.0.sig(f, owner);
+        let recv = f.receiver.zip(owner).map(|(r, t)| r.of(self.0.api, t));
+        let params: Vec<_> = recv.iter().chain(f.params.iter().map(|p| &p.ty)).collect();
+        let names: Vec<_> = recv
+            .iter()
+            .map(|_| "self".to_owned())
+            .chain(f.params.iter().map(|p| parameter(&p.name)))
+            .collect();
+        let direct = f.err.is_none() && !f.is_group() && f.oks().len() == 1;
+        let mut offset = 8;
+        if direct {
+            offset = offset.max(self.layout(&f.oks()[0])?.size.next_multiple_of(8));
+        }
+        let Inputs {
+            fields,
+            mut setup,
+            words,
+            end: mut offset,
+        } = self.inputs(&params, &names, offset)?;
+        let mut args = vec!["base".to_string()];
+        args.extend(words);
         if f.access == Access::Item {
             // Rattle's list accessor aborts for an invalid index. Keep that
             // native precondition from becoming a process-wide JVM abort.

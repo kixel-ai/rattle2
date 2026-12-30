@@ -1,4 +1,5 @@
-# The blocking operations from waits, without its unrelated retained-list tests, and what takes two borrows of the caller's own bytes.
+# The blocking operations from waits, without its unrelated retained-list tests, what takes two borrows of the caller's own bytes, and
+# async functions.
 name = "gates"
 
 [[crates]]
@@ -19,4 +20,12 @@ exports = [
 
 [[crates]]
 crate = "lent"
-exports = ["lent::cases::copied", "lent::cases::exchange", "lent::cases::same"]
+exports = [
+  "lent::cases::impl-Mark::new",
+  "lent::cases::copied",
+  "lent::cases::either",
+  "lent::cases::exchange",
+  "lent::cases::routed",
+  "lent::cases::same",
+  "lent::cases::taken",
+]

@@ -4,6 +4,7 @@ import { bind, check, decode, regions } from "./shared.mjs";
 
 export function bindNative(native, { contract, functions, types, bindings }) {
 	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
+	if (functions.some((fn) => fn.is_async)) expected.add("::cancel");
 	for (const { handle } of types) for (const name of [handle?.make, handle?.split, handle?.write]) if (name) expected.add(name);
 	const actual = Object.keys(native).sort();
 	const wanted = [...expected].sort();
@@ -210,11 +211,44 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 
 	function call(path, ...args) {
 		const fn = exports.get(path);
+		if (fn?.is_async) return start(fn, args);
 		if (!fn || args.length !== fn.parameters.length) throw new TypeError("unknown export or wrong arity");
 		const input = inputs();
 		const given = fn.parameters.map(({ of, access }, i) => access === "region" ? bytesOf(args[i]) : input.take(of, args[i], access));
 		const raw = native[fn.native](...given);
 		return wrap(fn.result, raw, input.commit());
+	}
+
+	// The work of an async function runs on another thread, and a signal cancels it. The promise is rejected as soon as the signal aborts:
+	// whatever the native code gives later has no owner, and is dropped here if it lost the race too late to be dropped there.
+	function start(fn, args) {
+		return new Promise((resolve, reject) => {
+			const { length } = fn.parameters;
+			if (args.length !== length && args.length !== length + 1) throw new TypeError("unknown export or wrong arity");
+			const signal = args[length];
+			if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError("expected an AbortSignal");
+			// Before anything moves.
+			signal?.throwIfAborted();
+			const input = inputs();
+			const given = fn.parameters.map(({ of, access }, i) => input.take(of, args[i], access));
+			let isAborted = false;
+			function abort() {
+				isAborted = true;
+				reject(signal.reason);
+				native["::cancel"](task);
+			}
+			// It gives `null` if it was cancelled, an array of one otherwise, and an error if there was no memory for that.
+			const task = native[fn.native](...given, (answer, ...error) => {
+				signal?.removeEventListener("abort", abort);
+				if (error.length) reject(error[0]);
+				if (!answer) return;
+				const it = wrap(fn.result, answer[0], null);
+				if (!isAborted) resolve(it);
+				else if (Handle.get(it)) it[Symbol.dispose]();
+			});
+			input.commit();
+			signal?.addEventListener("abort", abort, { once: true });
+		});
 	}
 
 	function make(of, tag, ...fields) {

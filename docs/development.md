@@ -130,7 +130,7 @@ just kodecs-syntax-streams      # compare rattle/kodecs_h264 against kodecs-h264
 ### Benchmarks
 
 ```bash
-just bench [CRATE] [--base REV] [--compare-rs] [--wall] [--notes] [--no-fallback]  # measure Rattle native x86-64 binaries
+just bench [CRATE] [--hosted] [--base REV] [--compare-rs] [--wall] [--notes] [--no-fallback]  # measure Rattle native x86-64 binaries, or mir2llvm's for hosted crates
 just rs-bench [CRATE] [--base REV] [--wall]              # compare generated Rust via LLVM against upstreams or base
 just rs-inspect CRATE [--bench NAME] [--base REV]        # attribute generated Rust instructions back to .rt lines
 just llvm-bench run|compile     # compare mir2llvm runtime or compile time against mir2rs and Rattle

@@ -39,6 +39,21 @@ fn another_run_finds_the_same_bytes() {
     assert!(store.file(Digest::of(b"another")).is_err());
 }
 
+/// The native runner looks up a step's own key alone.
+#[test]
+fn an_isolated_receipt_is_no_receipt_of_the_step() {
+    let root = TempDir::new().unwrap();
+    let store = open(root.path());
+    let outputs: Outputs = [("proofs/a".to_owned(), store.add_bytes(b"a").unwrap())].into();
+    let key = Digest::of(b"a step");
+    store
+        .keep(Store::isolated(key), "a.theorem", &outputs)
+        .unwrap();
+    assert_eq!(store.look(key, Trust::Bytes), Found::Nothing);
+    let own = store.look(Store::isolated(key), Trust::Bytes);
+    assert_eq!(own, Found::Whole(outputs));
+}
+
 #[test]
 fn no_changed_byte_is_taken() {
     let root = TempDir::new().unwrap();

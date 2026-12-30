@@ -40,3 +40,15 @@ explicit opt-ins and are rejected with `--asan`. Shared FFI libraries continue
 to use host `malloc`. Set `MIR2LLVM_TEST_ALLOCATOR` to a pinned allocator
 object when running the hosted C gate to exercise over-aligned, zeroed,
 reallocating and impossible-size allocations through that object.
+
+## `snek` opt-in
+
+On x86-64 Linux, `snek` keeps Rattle's native executable backend as the default.
+Use `snek prove --hosted --executable CRATE` to select the tested `mir2llvm`
+executable backend for one invocation. A crate can persist that choice for its
+standalone programs with `hosted = true` in its `snek.toml`. Rattle still proves
+the MIR of those executable builds. The lowering, LLVM output and this hosted
+runtime are tested only. `snek bench --hosted` instead generates an unproved
+benchmark driver and checks its output against recorded interpreter answers.
+`[foreign]` crates remain on the native path for their image and axiom verdicts
+and cannot set `hosted = true`.

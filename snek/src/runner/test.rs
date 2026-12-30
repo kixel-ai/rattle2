@@ -52,8 +52,14 @@ impl World {
             runner: std::env::var_os("SNEK_TEST_RUNNER").map(PathBuf::from),
             ..Default::default()
         };
-        let host = Host::with(Repo::find().unwrap(), Policy::Reuse, &selection, false)
-            .expect("the toolchain");
+        let host = Host::with(
+            Repo::find().unwrap(),
+            Policy::Reuse,
+            &selection,
+            false,
+            false,
+        )
+        .expect("the toolchain");
         assert!(host.runner.is_some(), "{NEEDS}");
         World { host, disk, _turn }
     }

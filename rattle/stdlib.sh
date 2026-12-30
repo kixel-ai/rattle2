@@ -2,10 +2,11 @@
 # stdlib.sh OUTPUT [COMPILER SHA256]
 #
 # Builds the bundle that `snek toolchain` downloads, from the pinned source: the compiler, the logic, and the standard
-# library with its proofs. OUTPUT is a .tar.zst file, which this replaces.
+# library with its proofs. It also has `antt` and Rattle's own `rattle_format`, for `snek fmt`, which no proof covers. OUTPUT is a
+# .tar.zst file, which this replaces.
 #
 # On ARM64 it also has the tools that x86-64 hosts compile themselves, and `helpers.sha256` with the hash of each one's sources.
-# Linux makes static executables in `nix develop .#bootstrap`. macOS makes native Mach-O executables in the LLVM shell, with what
+# Linux makes static executables in `nix develop .#bootstrap`, on x86-64 too. macOS makes native Mach-O executables in the LLVM shell, with what
 # `bootstrap-arm64.sh` made as COMPILER, and with SNEK_BOOTSTRAP naming the folder that `packages.sh` wrote from this revision.
 set -euo pipefail
 
@@ -56,10 +57,8 @@ if [ "$native" = 1 ]; then
 		sdk_path=$(xcrun --sdk macosx --show-sdk-path)
 	fi
 	[ -z "$sdk_path" ] || sdk_env=("SDKROOT=$sdk_path" "LIBRARY_PATH=$sdk_path/usr/lib")
-	# Nix supplies libiconv separately from its SDK. Pass just that directory to the AnTT build.
-	if [ -n "${SNEK_ICONV_LIB:-}" ]; then
-		sdk_env+=("RUSTFLAGS=-Lnative=$SNEK_ICONV_LIB")
-	fi
+	# Nix supplies libiconv separately from its SDK. Pass just that directory to the AnTT build, whose program uses nothing of it.
+	sdk_env+=("RUSTFLAGS=${SNEK_ICONV_LIB:+-Lnative=$SNEK_ICONV_LIB }-Clink-arg=-Wl,-dead_strip_dylibs")
 	native_exec() {
 		local folder=$1
 		shift
@@ -77,8 +76,7 @@ fi
 cp "$compiler" "$work/bundle/stdlib/rattle"
 sha256sum --check <<<"$RATTLE_SHA256  $work/bundle/stdlib/rattle"
 
-# Only antt can print listings.rt. On ARM the bootstrap's x86 musl toolchain can't run,
-# so build native antt inside the same isolated --build sandbox.
+# Only antt can print listings.rt, and `snek fmt` runs it to format proofs, so the bundle has it too.
 listings() {
 	cp -r "$RATTLE_CACHE/src" "$work/build"
 	# The source tree is shared read-only. The bootstrap mutates this private copy.
@@ -86,34 +84,46 @@ listings() {
 	rm -rf "$work/build/rattle/build"
 	mkdir "$work/build/rattle/build"
 	if [ "$native" = 1 ]; then
+		rattle/remapped-rustc.sh "$work/bin" "$work/build" "$(realpath "$cargo_home")"
 		native_exec "$work/build/antt" cargo fetch --locked
 	else
 		rattle/sandbox.sh --build "$work/build" /ours/fetch.sh
 	fi
 	if [ "$native" = 1 ]; then
 		native_exec "$work/build/rattle" bash -euo pipefail -c '
-			cargo build --manifest-path ../antt/Cargo.toml --release --offline --locked --package antt \
+			PATH=$1:$PATH cargo build --manifest-path ../antt/Cargo.toml --release --offline --locked --package antt \
 				--target-dir build/cargo \
 				--config profile.release.lto=false --config profile.release.codegen-units=16 >&2
 			cat compiler/backend/abi/tables/listings/line.rt
-			build/cargo/release/antt nf --whole --no-cache compiler/backend/abi/tables/assembly/src/Print.antt text | tr -d "\""' >"$work/listings.rt"
-	elif [ "$(uname -m)" = aarch64 ]; then
-		rattle/sandbox.sh --offline --build "$work/build" bash -euo pipefail -c '
-			env -C ../antt cargo build --release --offline --locked --package antt \
-				--target-dir /rattle/rattle/build/cargo \
-				--config profile.release.lto=false --config profile.release.codegen-units=16 >&2
-			cat compiler/backend/abi/tables/listings/line.rt
-			build/cargo/release/antt nf --whole --no-cache compiler/backend/abi/tables/assembly/src/Print.antt text | tr -d "\""' >"$work/listings.rt"
+			build/cargo/release/antt nf --whole --no-cache compiler/backend/abi/tables/assembly/src/Print.antt text | tr -d "\""' bash "$work/bin" >"$work/listings.rt"
+		cp "$work/build/rattle/build/cargo/release/antt" "$work/antt"
 	else
+		# Rattle's own steps build a static antt, but only name x86-64. The memory functions beside their allocator are in its
+		# assembly, so ARM64 has musl's.
+		if [ "$(uname -m)" = aarch64 ]; then
+			python3 -I rattle/antt-arm64.py "$work/build/rattle/bootstrap"
+		fi
 		rattle/sandbox.sh --offline --build "$work/build" bash -euo pipefail -c '
 			source bootstrap/steps.sh
 			build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
 			generate_sources'
 		rattle/sandbox.sh --offline --build "$work/build" cat build/compiler/backend/abi/tables/listings/src/lib.rt >"$work/listings.rt"
+		rattle/sandbox.sh --offline --build "$work/build" cat build/cargo/release/antt >"$work/antt"
 	fi
+	chmod +x "$work/antt"
 }
 listings &
 antt=$!
+# ARM64 has it among the tools below.
+formatter() {
+	[ "$(uname -m)" = x86_64 ] || return 0
+	mkdir -p "$work"/{compiler,tools}
+	cp "$work/bundle/stdlib/rattle" "$work/compiler"
+	rattle/sandbox.sh --offline --empty-home --ro-bind "$work/compiler" /stdlib --bind "$work/tools" /proofs \
+		python3 -I /ours/steps.py rattle_format
+}
+formatter &
+format=$!
 status=0
 if [ "$native" = 1 ]; then
 	native_exec "$RATTLE_CACHE/src/rattle" python3 -I "$repo/rattle/native-stdlib.py" stdlib || status=$?
@@ -122,7 +132,10 @@ else
 fi
 listing_status=0
 wait "$antt" || listing_status=$?
+format_status=0
+wait "$format" || format_status=$?
 [ "$status" = 0 ] || exit "$status"
+[ "$format_status" = 0 ] || exit "$format_status"
 [ "$listing_status" = 0 ] || exit "$listing_status"
 mv "$work/listings.rt" "$work/bundle/stdlib/"
 
@@ -160,11 +173,19 @@ if [ "$(uname -s):$(uname -m)" = Linux:aarch64 ] || [ "$(uname -s):$(uname -m)" 
 		exit 1
 	}
 	rattle/bootstrap-arm64-tools.sh "$bootstrap" "$work/bundle/stdlib"
-	# Of what `mir2llvm/examples/hosted.rs` and `bootstrap-arm64.sh` link into each.
-	if [ "$native" = 0 ]; then
-		mkdir "$work/bundle/stdlib/licenses/static"
-		cp "$RATTLE_CACHE"/src/rattle/bootstrap/LICENSE-{MUSL,LIBUNWIND} "$MIR2LLVM_MUSL/LICENSE-MIMALLOC" "$work/bundle/stdlib/licenses/static"
-	fi
+else
+	cp "$work/tools/rattle_format" "$work/bundle/stdlib/"
+	rattle/static.sh "$work/bundle/stdlib/rattle_format"
+fi
+llvm-strip "$work/antt"
+if [ "$native" = 1 ]; then rattle/darwin.sh "$work/antt" rattle-antt; else rattle/static.sh "$work/antt"; fi
+mv "$work/antt" "$work/bundle/stdlib/"
+# Of what is linked into the static ones: by Rust into `antt`, and by `mir2llvm/examples/hosted.rs` and `bootstrap-arm64.sh` into the
+# rest on ARM64, which alone have mimalloc.
+if [ "$native" = 0 ]; then
+	mkdir "$work/bundle/stdlib/licenses/static"
+	cp "$RATTLE_CACHE"/src/rattle/bootstrap/LICENSE-{MUSL,LIBUNWIND} "$work/bundle/stdlib/licenses/static"
+	if [ "$(uname -m)" = aarch64 ]; then cp "$MIR2LLVM_MUSL/LICENSE-MIMALLOC" "$work/bundle/stdlib/licenses/static"; fi
 fi
 
 # Every step starts without AnTT's cache, so nobody needs one. A file in both logics is stored once.

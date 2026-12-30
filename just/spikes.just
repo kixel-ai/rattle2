@@ -5,21 +5,21 @@
 bootstrap:
     quest gate --timeout 12h rattle/bootstrap.sh
 
-# Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
+# Build the bundle that `just toolchain` downloads from source with the pinned compiler, as .tmp/stdlib.tar.zst. On ARM64 the tools come from what `just packages` wrote to `folder` from the same commit. Takes about 5 minutes.
 # To publish a new pin to mir.moq.dev (create-only), PUT `.tmp/stdlib.tar.zst` to
 # `$SNEK_R2_ENDPOINT/$SNEK_R2_BUCKET/stdlib-$(sha256sum .tmp/stdlib.tar.zst | awk '{print $1}').tar.zst`
 # with `curl --aws-sigv4 aws:amz:auto:s3 --header 'If-None-Match: *'`.
 [group('spikes')]
-stdlib:
+stdlib folder=".tmp/packages": toolchain
     mkdir -p .tmp
-    quest gate rattle/stdlib.sh .tmp/stdlib.tar.zst
+    SNEK_BOOTSTRAP={{ folder }} nix develop .#{{ if os() == "macos" { "llvm" } else { "bootstrap" } }} --command quest gate --timeout 2h rattle/stdlib.sh .tmp/stdlib.tar.zst
 
 # On x86-64 Linux, write the MIR of the pinned compiler and our tools to `folder`, for `just stdlib-arm64` to compile from the same commit on an ARM64 host. Takes about 2 minutes.
 [group('spikes')]
 packages folder=".tmp/packages": toolchain
     quest gate rattle/packages.sh {{ folder }}
 
-# On ARM64 Linux or ARM64 macOS, compile what `just packages` wrote to .tmp/rattle-arm64, and build the bundle that `just toolchain` downloads there as .tmp/stdlib.tar.zst.
+# On ARM64 Linux or ARM64 macOS, compile a new compiler from what `just packages` wrote, to .tmp/rattle-arm64, and build the bundle that `just toolchain` downloads there as .tmp/stdlib.tar.zst.
 [group('spikes')]
 stdlib-arm64 folder=".tmp/packages": toolchain
     if [ "$(uname -s)" = Darwin ]; then nix develop .#llvm --command quest gate --timeout 2h bash -euc 'rattle/bootstrap-arm64.sh "$1" .tmp/rattle-arm64; sum=$(sha256sum <.tmp/rattle-arm64); SNEK_BOOTSTRAP=$1 rattle/stdlib.sh .tmp/stdlib.tar.zst .tmp/rattle-arm64 "${sum%% *}"' - {{ folder }}; else nix develop .#bootstrap --command quest gate --timeout 2h bash -euc 'rattle/bootstrap-arm64.sh "$1" .tmp/rattle-arm64; sum=$(sha256sum <.tmp/rattle-arm64); SNEK_BOOTSTRAP=$1 rattle/stdlib.sh .tmp/stdlib.tar.zst .tmp/rattle-arm64 "${sum%% *}"' - {{ folder }}; fi

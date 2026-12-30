@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # bootstrap-arm64-tools.sh PACKAGES OUTPUT
 #
-# Compiles the five unproved tools from the MIR that `packages.sh` wrote on ARM64, each as a native executable, and keeps that MIR
-# beside them. It runs in the same shell as bootstrap-arm64.sh.
+# Compiles the unproved tools from the MIR that `packages.sh` wrote on ARM64, each as a native executable, and keeps the MIR of ours
+# beside them. `rattle_format` is Rattle's own, whose source is as fixed as the compiler's, so nothing compiles that again. It runs in the same shell as bootstrap-arm64.sh.
 set -euo pipefail
 
 [ $# = 2 ] || {
@@ -37,9 +37,9 @@ esac
 cd "$(dirname "$0")/.."
 mkdir -p "$output"
 cargo build --release -p mir2llvm --example hosted
-for tool in join hosted_mir mirtext interpret lines; do
-	cp "$bootstrap/$tool.hosted.json" "$output/"
-	"${CARGO_TARGET_DIR:-target}/release/examples/hosted" "${link_args[@]}" "$output/$tool.hosted.json" "$tool::main" \
+for tool in join hosted_mir mirtext interpret lines rattle_format; do
+	[ "$tool" = rattle_format ] || cp "$bootstrap/$tool.hosted.json" "$output/"
+	"${CARGO_TARGET_DIR:-target}/release/examples/hosted" "${link_args[@]}" "$bootstrap/$tool.hosted.json" "$tool::main" \
 		64 "$output/$tool"
 	llvm-strip --strip-debug "$output/$tool"
 	if [ "$(uname -s)" = Linux ]; then

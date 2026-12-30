@@ -1,4 +1,4 @@
-"""steps.py stdlib | mirtext | interpret | corpus
+"""steps.py stdlib | mirtext | interpret | rattle_format | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl). `snek`
 proves our crates with what this makes.
@@ -6,6 +6,7 @@ proves our crates with what this makes.
   stdlib     checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   mirtext    compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
   interpret  does the same with /ours/interpret, into /proofs/interpret
+  rattle_format  compiles Rattle's own tools/format, with none of its proofs, into /proofs/rattle_format
   corpus     compiles /ours/corpus/join and Rattle's own tests/random, which no proof covers either, into /proofs/join and
              /proofs/random_program
 
@@ -255,10 +256,14 @@ def make_stdlib(pool):
         proved.result()
 
 
-def make_on_compiler(name, root):
-    """Compiles a program that uses the compiler's own crates."""
+def compiler_labels():
+    """What most of our tools use of the compiler."""
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
+    return [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
+
+
+def make_on_compiler(name, root, labels):
+    """Compiles a program that uses these of Rattle's own crates."""
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do
@@ -295,10 +300,12 @@ def run(pool):
             make_stdlib(pool)
         case ["mirtext" | "interpret" as name]:
             read = sorted(Path(f"/ours/{name}").glob("**/*.rt"))
-            once(name, key_of(read), lambda: make_on_compiler(name, f"/ours/{name}/src/main.rt"))
+            once(name, key_of(read), lambda: make_on_compiler(name, f"/ours/{name}/src/main.rt", compiler_labels()))
+        case ["rattle_format" as name]:
+            once(name, key_of([]), lambda: make_on_compiler(name, "tools/format/cli/src/main.rt", ["compiler/base", "tools/format"]))
         case ["corpus"]:
             root = Path("/ours/corpus/join/src/main.rt")
-            once("join", key_of([root]), lambda: make_on_compiler("join", root))
+            once("join", key_of([root]), lambda: make_on_compiler("join", root, compiler_labels()))
             once("random_program", key_of([]), make_random_program)
         case _:
             sys.exit(__doc__)

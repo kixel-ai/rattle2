@@ -28,6 +28,7 @@ mod external;
 mod ffi;
 #[cfg(feature = "ffi")]
 mod ffi_publish;
+mod fmt;
 mod glue;
 mod heavy;
 #[cfg(feature = "llvm")]
@@ -267,6 +268,11 @@ enum Task {
     ///
     /// Reads only that checkout, and proves nothing. Exits with 1 if it finds none.
     Lookup(lookup::Lookup),
+    /// Format `.rt` files with Rattle's own formatter and `.antt` files with AnTT's. This proves nothing
+    ///
+    /// Without a PATH, formats the files that this branch changed. Leaves alone what `snek ffi` writes. If a formatter refuses a file,
+    /// this names it, writes nothing and exits with 1.
+    Fmt(fmt::Fmt),
     /// Say what each crate is proven, tested or tried as, without running anything
     Status {
         #[command(flatten)]
@@ -2111,6 +2117,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             limits,
         ),
         Task::Lookup(it) => lookup::run(&it),
+        Task::Fmt(it) => fmt::run(&it),
         Task::Status { chosen, target } => cmd::status::run(chosen, target),
         #[cfg(feature = "release")]
         Task::Release(command) => command.run(snek_release::Checks::All),

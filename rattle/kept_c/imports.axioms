@@ -1,0 +1,21 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom kept_raw::calls::kept_dispatcher_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn kept_dispatcher_call(function: &kept_dispatcher, data: Option<&kept_dispatcher_data>, work: std::boxed::Box<Work>);
+
+axiom kept_raw::calls::kept_doubled_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn kept_doubled_async_callback_call(function: &kept_doubled_async_callback, data: Option<&kept_doubled_async_callback_data>, p0: bool, p1: bool, p2: kept_option_u32);
+
+axiom kept_raw::calls::kept_either_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn kept_either_async_callback_call(function: &kept_either_async_callback, data: Option<&kept_either_async_callback_data>, p0: bool, p1: bool, p2: Option<kept_Page>);
+
+axiom kept_raw::calls::kept_ended_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn kept_ended_async_callback_call(function: &kept_ended_async_callback, data: Option<&kept_ended_async_callback_data>, p0: bool, p1: bool, p2: bool);
+
+axiom kept_raw::calls::kept_routed_async_callback_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn kept_routed_async_callback_call(function: &kept_routed_async_callback, data: Option<&kept_routed_async_callback_data>, p0: bool, p1: kept_option_u64, p2: Option<kept_Page>);

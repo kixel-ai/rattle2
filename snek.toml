@@ -15,7 +15,8 @@ skipped = ["corpus"]
 commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
 
 # For each host, the compiler of that commit, and the bundle of it with its logic and standard library, checked and proven there.
-# `just stdlib` builds the x86-64 bundle, and `just packages` and then `just stdlib-arm64` the ARM64 one. The keys of
+# `just stdlib` builds the bundles of x86-64 Linux and macOS, and `just packages` and then `just stdlib-arm64` the ARM64 Linux one.
+# Each also has `antt` and `rattle_format`, for `snek fmt`: neither proves anything. The keys of
 # each host's steps have its own two, and `snek toolchain` checks them. `manifest` is the hash of all files in the bundle, with
 # which each run checks the unpacked one. `snek toolchain` says it for a new bundle that has none here yet. No `sources.sha256` has any, only the commit and what
 # `steps.py` makes the library of. So every host writes the same one, and a new bundle of the same library changes none.
@@ -23,19 +24,19 @@ commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
 # `just bootstrap` built this compiler, and others got the same file: https://github.com/anthropics/rattle/issues/13
 [rattle.hosts.x86_64-linux]
 compiler = "25a3940b57e9a25d235044d48c39a8138f59a3fd089693214806438998d8fd64"
-stdlib = "8cc90c5a440c35a05e797c2b179a55565a4cb7a6ce29f0799b7306fa1e7051b2"
-manifest = "dff53532de6edb49a44a90ef8aac3f29fd57f3e1ec0ed2f8d5d52346ed21aaad"
+stdlib = "b0abf296250e8d51b26a83bed2a1579f72015fb31f42a1f252c32ed912a17abc"
+manifest = "f0b39510737a87cce270da3f98dc909d34ee3ced5646bbf5fd6c9428c4f6858c"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]
 compiler = "3778dbb6ce548530f7918a315d531272d29c4626d535b08f36b1de11710a922b"
-stdlib = "4eda3941715722d83417de1eae98251339061d77e3d025f5347bd76e60b335c6"
-manifest = "dbf2dd7835306ba6faa352939d857e5c4b9d31cb910d3db259478e386e94a81a"
+stdlib = "a684e17f35ae984f9d41b81ab83e13d8c6b97d5045ecb4c51278e23e994095f0"
+manifest = "8e46998db5ebcbe6cfa47be4a2fd2c9cfcf3c16c23fb13a063f9e44f895aad6a"
 
 [rattle.hosts.aarch64-darwin]
 compiler = "33302ba6e5e811150b1213bc8830bfbdab4272d8a60b0a5e83bae7ee85c99d2e"
-stdlib = "cddd29a74f7b6f5e1638e7812b30bb97432ddeff2431e43fb6983032a7521f86"
-manifest = "371b41094462b1a14f0ba38d60949dea2c670aa1981e0e8fb9f84419f5c8252b"
+stdlib = "1989d047068f1e62ab00a518ee8b41035475b936305fdcb10c952fe4c756b739"
+manifest = "ab961e1b9256065eb30de0a4d2013d263d5627e0eb03e04d63cc84880455b0b6"
 
 # What the crates port, or are compared with, by the commit that each was ported from.
 [upstream.moq]

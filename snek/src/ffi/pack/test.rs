@@ -1,5 +1,5 @@
 use super::{LANGUAGES, check_release, is_incompatible, kinds, parsed};
-use snek_ffi::lock::Lock;
+use snek_ffi::lock::{self, Lock};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -90,6 +90,7 @@ fn a_break_is_of_the_last_release_and_not_of_the_last_commit() -> Tested {
             version,
             "slab",
             baseline.map(Into::into),
+            &[lock::Language::C],
             || Lock::read(&now).map_err(|it| anyhow::anyhow!(it)),
         )
     };
@@ -128,6 +129,54 @@ fn a_break_is_of_the_last_release_and_not_of_the_last_commit() -> Tested {
     git(root, &["tag", "slab-ffi-v0.11.0"])?;
     assert!(checked("0.11.1", None).is_err());
     checked("0.12.0", None)?;
+    Ok(())
+}
+
+/// The web package has a gate of its own, by what the lock says of JavaScript there.
+#[test]
+fn a_break_of_the_web_package_alone_needs_an_incompatible_version() -> Tested {
+    let slab = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rattle/slab");
+    let made = tempfile::tempdir()?;
+    let root = made.path();
+    let manifest = root.join("Cargo.toml");
+    let now = fs::read_to_string(slab.join("api.json"))?;
+    let mut old: serde_json::Value = serde_json::from_str(&now)?;
+    let declares = &mut old["callers"]["web"]["declares"];
+    declares["Api.slab.Cache.gone"] = "(): null".into();
+    fs::write(
+        &manifest,
+        "[package]\nname = \"slab\"\nversion = \"0.1.0\"\n",
+    )?;
+    fs::write(root.join("api.json"), old.to_string())?;
+    git(root, &["init", "-q"])?;
+    git(root, &["add", "-A"])?;
+    git(root, &["commit", "-qm", "released"])?;
+    git(root, &["tag", "slab-ffi-v0.1.0"])?;
+    let checked = |version: &str, language| {
+        check_release(
+            root,
+            root,
+            &manifest,
+            version,
+            "slab",
+            None,
+            &[language],
+            || Lock::read(&now).map_err(|it| anyhow::anyhow!(it)),
+        )
+    };
+    let refused = checked("0.1.1", lock::Language::Web).err();
+    let refused = refused.ok_or("it took a break")?.to_string();
+    assert!(
+        refused.contains("web: `Api.slab.Cache.gone` is gone"),
+        "{refused}"
+    );
+    checked("0.2.0", lock::Language::Web)?;
+    // No other language had it.
+    for language in lock::Language::ALL {
+        if language != lock::Language::Web {
+            checked("0.1.1", language)?;
+        }
+    }
     Ok(())
 }
 

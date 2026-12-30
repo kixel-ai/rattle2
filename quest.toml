@@ -658,6 +658,34 @@ after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2llvm-ir -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-manifest -p snek-release -p snek-semver -p snek-ts'
 
+# `snek fmt` with the formatters of the pinned bundle, on copies of three of our crates among others. Hosts without a bundle have none.
+[tests.fmt]
+tier = "gate"
+after = ["snek"]
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "nix/fmt.nix",
+  "parity/*/Cargo.toml",
+  "rattle/mir2llvm_wide/**",
+  "rattle/sha256/**",
+  "rattle/snek_key/**",
+  "snek.toml",
+  "snek/**",
+]
+# A pass on a host that has no bundle says nothing, so no other host may take it.
+cache = false
+run = """
+export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+if rattle/snek.sh toolchain --can-prove; then
+  rattle/snek.sh toolchain --unsafe-rust-runner
+  CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p snek --test fmt -- --ignored
+fi
+"""
+
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
 tier = "gate"
@@ -1210,6 +1238,7 @@ paths = [
   "rattle/boundary_raw/**",
   "rattle/kept/mir/**",
   "rattle/kept_c/**",
+  "rattle/kept_raw/**",
   "rattle/lent/mir/**",
   "rattle/lent_c/**",
   "rattle/lent_raw/**",

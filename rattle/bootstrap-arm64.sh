@@ -53,17 +53,9 @@ git init -q "$work/source"
 git -C "$work/source" fetch -q --depth 1 https://github.com/kixel-ai/rattle "$commit"
 git -C "$work/source" checkout -q FETCH_HEAD
 
-# Rust's messages have fixed names for these folders, so that a compiler made in another one has the same bytes. AnTT keeps a hash
-# of the flags that Cargo has, and the paths of this run would change it. So only rustc gets these.
-# Cargo names files by the folder that it is given, so that has to be the one below, without links.
 CARGO_HOME=$(realpath -m "${CARGO_HOME:-$HOME/.cargo}")
 export CARGO_HOME
-mkdir "$work/bin"
-printf '#!%s\nexec %q "$@" %q %q %q\n' "$BASH" "$(command -v rustc)" \
-	"--remap-path-prefix=$CARGO_HOME=/cargo" \
-	"--remap-path-prefix=$(rustc --print sysroot)=/rust" \
-	"--remap-path-prefix=$(realpath "$work/source")=/rattle" >"$work/bin/rustc"
-chmod +x "$work/bin/rustc"
+rattle/remapped-rustc.sh "$work/bin" "$work/source" "$CARGO_HOME"
 (cd "$work/source/rattle" && PATH=$work/bin:$PATH TARGET=$target bootstrap/build-static.sh "$bootstrap/antt.shims" "$work/libantt.a") >&2
 # The first of what may differ between two builds.
 sha256sum "$work/libantt.a" >&2

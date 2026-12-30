@@ -1,9 +1,9 @@
 # Measures. None of it is a proof.
 
-# Count what each function that the interpreter runs costs in Rattle's own x86-64 binary, beside a commit's (`--base main`) or LLVM's (`--compare-rs`), or take its CPU time (`--wall`).
+# Count what each function that the interpreter runs costs in Rattle's own x86-64 binary, or in mir2llvm's (`--hosted`), beside a commit's (`--base main`) or LLVM's (`--compare-rs`), or take its CPU time (`--wall`).
 [group('bench')]
 bench *args: toolchain
-    nix develop .#bench --command quest gate rattle/snek.sh bench {{ args }}
+    nix develop .#bench --command nix/with-llvm.sh quest gate rattle/snek.sh bench {{ args }}
 
 # Count the instructions of each port's Rust, through LLVM, beside those of what it was ported from, or of a commit's port (`--base COMMIT`). `--wall` takes the CPU time of all their threads instead, also of those that run many. It gets the originals from GitHub.
 [group('bench')]

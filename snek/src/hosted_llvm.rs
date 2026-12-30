@@ -1,4 +1,4 @@
-//! Builds and runs hosted Rattle packages with `mir2llvm` on non-x86-64 hosts.
+//! Builds and runs hosted Rattle packages with `mir2llvm` on explicitly selected hosts.
 //!
 //! Rattle's proof ends at MIR. The lowering, LLVM code generation and C hosted runtime are tested
 //! at their call sites and are deliberately kept out of the proof claims.
@@ -203,14 +203,18 @@ fn add_snek_runner_imports(
 pub(crate) fn host_target() -> Result<NativeTarget> {
     let target = NativeTarget::host().context("this host has no supported mir2llvm target")?;
     ensure!(
-        matches!(target, NativeTarget::LinuxArm64 | NativeTarget::MacArm64),
+        matches!(
+            target,
+            NativeTarget::LinuxX64 | NativeTarget::LinuxArm64 | NativeTarget::MacArm64
+        ),
         "unsupported hosted mir2llvm target {}",
         target.name()
     );
     Ok(target)
 }
 
-/// Whether this binary should use the hosted backend for executable-running paths.
+/// Whether this host uses the hosted backend without an explicit opt-in.
+/// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
 }

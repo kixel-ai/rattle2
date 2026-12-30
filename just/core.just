@@ -15,6 +15,14 @@ check *arguments: toolchain
 check-changed: toolchain
     @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate rattle/snek.sh check $crates; else echo "no crate changed"; fi
 
+# Format the .rt and .antt files that this branch changed, or these files, folders and crates. `--check` only prints what would change. `just ci` doesn't ask for it, and nobody should format a whole crate that they don't edit.
+[group('core')]
+[positional-arguments]
+fmt-rattle *arguments:
+    # Formatting must work while the runner's own proofs are open.
+    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
+    rattle/snek.sh fmt "$@"
+
 # Find lemmas, specs and contracts by word, or list public rulesets and their imports with --rulesets [WORD...].
 [group('core')]
 [positional-arguments]

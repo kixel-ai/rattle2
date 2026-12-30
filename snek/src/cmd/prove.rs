@@ -12,6 +12,7 @@ pub(crate) fn run(
     affected: bool,
     upload: bool,
     check: bool,
+    hosted: bool,
     executable: bool,
     o3: bool,
     notes: bool,
@@ -30,7 +31,13 @@ pub(crate) fn run(
     } else {
         Policy::Reuse
     };
-    let mut host = Host::with(Repo::find()?, policy, &chosen.selection, write || upload)?;
+    let mut host = Host::with(
+        Repo::find()?,
+        policy,
+        &chosen.selection,
+        write || upload,
+        hosted,
+    )?;
     if write {
         let files = host.repo.listed(&host.repo.crates_dir)?;
         ensure!(
@@ -51,11 +58,6 @@ pub(crate) fn run(
             "Git has no `-text` attribute for {}/**. Add `{}/** -text` to .gitattributes before `snek prove --write` so MIR hashes cannot change with Windows line endings",
             host.repo.crates_dir,
             host.repo.crates_dir
-        );
-    }
-    if (notes || no_fallback) && host.uses_hosted() {
-        bail!(
-            "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend, not hosted mir2llvm"
         );
     }
     let has_out = out.is_some();
@@ -88,7 +90,7 @@ pub(crate) fn run(
     let is_of_all = chosen.crates.is_empty()
         && answers == Answers::Check
         && mode == (Mode::Prove { executable: None });
-    let tree = (is_of_all && is_plain)
+    let tree = (is_of_all && is_plain && !hosted)
         .then(|| Tree::of(&host).ok())
         .flatten();
     let checked = host.store.cache_root().join(checked::FOLDER);

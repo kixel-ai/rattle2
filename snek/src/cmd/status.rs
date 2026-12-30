@@ -7,7 +7,13 @@ pub(crate) fn run(chosen: Chosen, target: Option<Target>) -> Result<ExitCode> {
         elsewhere::status(&chosen, target)?;
         return Ok(ExitCode::SUCCESS);
     }
-    let host = Host::with(Repo::find()?, Policy::OnlyLook, &chosen.selection, false)?;
+    let host = Host::with(
+        Repo::find()?,
+        Policy::OnlyLook,
+        &chosen.selection,
+        false,
+        false,
+    )?;
     let warning = chosen.selection.unverified(is_native());
     let (lines, folders) = host.standings(&chosen.crates, target)?;
     let text = if chosen.json {

@@ -1,0 +1,58 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::types::*;
+
+pub enum Work {
+    Call0(ffi_runtime::task::Completion, &'static kept_doubled_async_callback, Option<&'static kept_doubled_async_callback_data>, u32),
+    Call1(ffi_runtime::task::Completion, &'static kept_either_async_callback, Option<&'static kept_either_async_callback_data>, kept::Page, kept::Page, bool),
+    Call2(ffi_runtime::task::Completion, &'static kept_ended_async_callback, Option<&'static kept_ended_async_callback_data>, kept::Page),
+    Call3(ffi_runtime::task::Completion, &'static kept_routed_async_callback, Option<&'static kept_routed_async_callback_data>, kept::Page, bool),
+}
+
+pub struct kept_dispatcher {
+    _at: (),
+}
+
+pub struct kept_dispatcher_data {
+    _at: (),
+}
+
+pub struct kept_doubled_async_callback {
+    _at: (),
+}
+
+pub struct kept_doubled_async_callback_data {
+    _at: (),
+}
+
+pub struct kept_either_async_callback {
+    _at: (),
+}
+
+pub struct kept_either_async_callback_data {
+    _at: (),
+}
+
+pub struct kept_ended_async_callback {
+    _at: (),
+}
+
+pub struct kept_ended_async_callback_data {
+    _at: (),
+}
+
+pub struct kept_routed_async_callback {
+    _at: (),
+}
+
+pub struct kept_routed_async_callback_data {
+    _at: (),
+}
+
+unsafe extern "Rattle" {
+    pub safe fn kept_dispatcher_call(function: &kept_dispatcher, data: Option<&kept_dispatcher_data>, work: std::boxed::Box<Work>);
+    pub safe fn kept_doubled_async_callback_call(function: &kept_doubled_async_callback, data: Option<&kept_doubled_async_callback_data>, p0: bool, p1: bool, p2: kept_option_u32);
+    pub safe fn kept_either_async_callback_call(function: &kept_either_async_callback, data: Option<&kept_either_async_callback_data>, p0: bool, p1: bool, p2: Option<kept_Page>);
+    pub safe fn kept_ended_async_callback_call(function: &kept_ended_async_callback, data: Option<&kept_ended_async_callback_data>, p0: bool, p1: bool, p2: bool);
+    pub safe fn kept_routed_async_callback_call(function: &kept_routed_async_callback, data: Option<&kept_routed_async_callback_data>, p0: bool, p1: kept_option_u64, p2: Option<kept_Page>);
+}

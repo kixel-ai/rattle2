@@ -43,6 +43,12 @@ test-prove: toolchain
 test-runner: toolchain
     quest gate rattle/test_runner.sh rattle/test.sh rattle/test_external.sh
 
+# Test `snek fmt` with the formatters of the pinned bundle.
+[group('test')]
+test-fmt:
+    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
+    quest gate cargo test -p snek --test fmt -- --ignored
+
 # Test an executable of `snek` in a repository with none of our scripts, as others use it: this checkout's, or `nix build .#snek`'s.
 [group('test')]
 test-standalone snek="":

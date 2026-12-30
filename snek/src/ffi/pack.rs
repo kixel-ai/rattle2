@@ -18,7 +18,7 @@ use serde_json::json;
 use snek::Digest;
 use snek::manifest::{Manifest, name_of};
 use snek_ffi::Caller;
-use snek_ffi::lock::Lock;
+use snek_ffi::lock::{self, Lock};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -158,20 +158,18 @@ pub(super) fn run(request: Request) -> Result<()> {
         .copied()
         .filter(|it| !matches!(it, Language::Web))
         .collect();
+    let callers: Vec<_> = languages.iter().map(Language::locked).collect();
+    check_release(
+        &repo.root,
+        &folder,
+        &source,
+        package_version,
+        &package_name,
+        baseline,
+        &callers,
+        || Lock::of(&folder, &callers).map_err(|it| anyhow!(it)),
+    )?;
     if !native_languages.is_empty() {
-        check_release(
-            &repo.root,
-            &folder,
-            &source,
-            package_version,
-            &package_name,
-            baseline,
-            || {
-                Ok(snek_ffi::read(&folder, Caller::C)
-                    .map_err(|it| anyhow!(it))?
-                    .lock())
-            },
-        )?;
         super::run(Task {
             programs: vec![program.to_owned()],
             lang: native_languages,
@@ -263,8 +261,9 @@ pub(super) fn run(request: Request) -> Result<()> {
     Ok(())
 }
 
-/// Refuses what breaks a caller of the last release, unless this version is an incompatible one. That release is the highest
+/// Refuses what breaks a caller of the last release in one of these languages, unless this version is an incompatible one. That release is the highest
 /// `NAME-ffi-vVERSION` tag below this commit, or what `--baseline` says. Without either, there is nothing to break.
+#[allow(clippy::too_many_arguments)] // One caller, which has each by itself.
 fn check_release(
     root: &Path,
     folder: &Path,
@@ -272,6 +271,7 @@ fn check_release(
     version: &str,
     name: &str,
     baseline: Option<String>,
+    languages: &[lock::Language],
     now: impl FnOnce() -> Result<Lock>,
 ) -> Result<()> {
     let (commit, old_version) = match baseline {
@@ -305,13 +305,13 @@ fn check_release(
             }
         }
     };
-    let breaks = match shown(root, &commit, &folder.join(snek_ffi::lock::FILE))? {
+    let breaks = match shown(root, &commit, &folder.join(lock::FILE))? {
         Some(old) => {
             let old = Lock::read(&old).map_err(|it| anyhow!(it))?;
-            old.breaks(&now()?).map_err(|it| anyhow!(it))?
+            old.breaks(&now()?, languages).map_err(|it| anyhow!(it))?
         }
         // Nothing says what it exported.
-        None => vec![format!("{commit} has no {}", snek_ffi::lock::FILE)],
+        None => vec![format!("{commit} has no {}", lock::FILE)],
     };
     ensure!(
         breaks.is_empty() || is_incompatible(&old_version, &parsed(version)?),

@@ -1082,7 +1082,7 @@ fn write_aim(
         Claim::Conditional {
             axioms: Some(it), ..
         } => (3, Some(it)),
-        Claim::Tested { report } => (4, Some(report)),
+        Claim::Tested { report, .. } => (4, Some(report)),
         Claim::Trial { .. } => (5, None),
         Claim::Unproved => (6, None),
         Claim::Answered { printed, .. } => (7, Some(printed)),

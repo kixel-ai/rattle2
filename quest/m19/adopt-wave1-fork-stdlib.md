@@ -20,7 +20,7 @@ Non-goals: lowering or adopting uncalled ops (`carryless_mul`, bit ops), a 32-bi
 ## Related
 
 - [Let the native runner decide by default](https://github.com/kixel-ai/rattle2/pull/470) - checks the compiler with parallel SHA-256 readers in `snek_runner`
-- [Add explicit opt-in x86-64 snek hosted-LLVM runner](/quest/m21/snek-opt-in-x64-hosted-runner.md) - sibling quest adding explicit opt-in hosted `mir2llvm` execution on `x86_64`
+- [PR #672](https://github.com/kixel-ai/snek/pull/672) - sibling quest adding explicit opt-in hosted `mir2llvm` execution on `x86_64`
 - [Lower crypto SIMD (AES, SHA-512) and zeroize_bytes in mir2llvm and mir2rs](/quest/m21/lower-crypto-simd-and-zeroize.md) - companion `m21` hardware-crypto lowering quest
 
 ## Hosts

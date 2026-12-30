@@ -4,7 +4,10 @@
 //! early or hangs still says at which call.
 
 use mir2llvm::tools::{self, run_within, save};
-use mir2llvm::{Facts, Options, Request, Target, symbol, web};
+use mir2llvm::{
+    Facts, NativeOptions, NativeTarget, Options, Request, UnprovedProgram, Wasm32Options, symbol,
+    web,
+};
 use rattle_ir::syntax::Program;
 use std::fmt::Write;
 use std::fs::File;
@@ -122,12 +125,14 @@ impl Job<'_> {
             exports: self.exports,
             ..Request::default()
         };
-        let mut module = mir2llvm::translate(self.program, &request, options)?;
+        // The other backends check its answers.
+        let proven = UnprovedProgram::new(self.program).assume_proven_for_testing();
+        let mut module = mir2llvm::translate(proven, &request, options)?;
         if let Some(tamper) = self.tamper {
             module.text = tamper(backend, module.text);
         }
         let mut objects = vec![self.object("module", &module.text, level, options)?];
-        if module.needs_wide && options.target != Target::Wasm32 {
+        if module.needs_wide && matches!(options, Options::Native(_)) {
             let wide = mir2llvm::wide(options)?;
             objects.push(self.object("wide", &wide.text, level, options)?);
         }
@@ -148,17 +153,16 @@ impl Job<'_> {
     }
 
     fn native(&self, backend: Backend) -> Result<Ran> {
-        let target = Target::host().ok_or("mir2llvm has no target for this host")?;
+        let target = NativeTarget::host().ok_or("mir2llvm has no target for this host")?;
         let is_checked = backend == Backend::Checked;
-        let options = Options {
-            target,
+        let options = NativeOptions {
             facts: Facts::ALL,
             is_checked,
             is_sanitized: is_checked,
-            ..Options::default()
+            ..NativeOptions::new(target)
         };
         let level = if is_checked { 0 } else { 3 };
-        let objects = self.objects(backend, level, &options)?;
+        let objects = self.objects(backend, level, &options.into())?;
         let runtime = self.save("runtime.c", mir2llvm::RUNTIME)?;
         let own = self.folder.join("runtime.o");
         run_within(
@@ -294,12 +298,9 @@ impl Job<'_> {
         let Inputs::Numbers(inputs) = self.inputs else {
             return Err("only functions of numbers run on wasm32".into());
         };
-        let options = Options {
-            target: Target::Wasm32,
-            ..Options::default()
-        };
+        let options = Wasm32Options::default();
         let level = if backend == Backend::WasmPlain { 0 } else { 3 };
-        let objects = self.objects(backend, level, &options)?;
+        let objects = self.objects(backend, level, &options.into())?;
         let module = self.folder.join("module.wasm");
         let mut linker = web::linker(self.folder, web::Level::Speed, &objects)?;
         linker.args(

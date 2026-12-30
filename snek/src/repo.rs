@@ -1,13 +1,13 @@
 //! This checkout: its crates, its pins, and what a run leaves in it.
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use rattle_ir::modules::{may_declare_foreign, of_program};
 use snek::Digest;
 use snek::answers::Wanted;
 use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{self, Entry, Host, Manifest, Root};
-use snek::modules::{may_declare_foreign, of_program};
+use snek::manifest::{self, Entry, Host, Manifest, Root, Targets};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,7 +21,6 @@ use tempfile::NamedTempFile;
 
 use crate::bundle;
 use crate::seen::{Reading, Seen, Stamp};
-use crate::stdlib;
 use crate::store::{Store, hash};
 
 #[cfg(test)]
@@ -50,7 +49,8 @@ pub struct Pins {
     pub stdlib_hash: String,
     /// What the unpacked bundle has to be, by `toolchain::contents`.
     pub manifest: Option<Digest>,
-    pub mir_url: Option<String>,
+    /// The HTTPS base of its bundle.
+    pub stdlib_url: Option<String>,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
     /// All of them, as assignments for the scripts.
@@ -144,11 +144,30 @@ pub fn manifest_folder<'a>(manifest: &'a Manifest, inside: &'a Path) -> Option<&
 impl Repo {
     /// The repository that `cargo run` is from, or that this folder is in.
     pub fn find() -> Result<Self> {
-        let start = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Self::above(&Self::start()?)
+    }
+
+    /// The same, or nothing where no folder above has any `snek.toml`. One that is no root, or that can't be read, may still pin
+    /// something, so that is an error.
+    pub fn find_any() -> Result<Option<Self>> {
+        Self::any_above(&Self::start()?)
+    }
+
+    fn start() -> Result<PathBuf> {
+        Ok(match std::env::var_os("CARGO_MANIFEST_DIR") {
             Some(it) => PathBuf::from(it),
             None => std::env::current_dir()?,
-        };
-        Self::above(&start)
+        })
+    }
+
+    /// That for this folder.
+    pub fn any_above(start: &Path) -> Result<Option<Self>> {
+        let has = |it: &Path| fs::symlink_metadata(it.join("snek.toml")).is_ok();
+        if start.ancestors().any(has) {
+            Self::above(start).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// The closest folder above whose `snek.toml` is a repository's, and not a crate's. It names its `repository` or has a
@@ -305,7 +324,7 @@ impl Repo {
             compiler: own.compiler,
             stdlib_hash: own.stdlib.to_string(),
             manifest: own.manifest,
-            mir_url: root.mir_url.clone(),
+            stdlib_url: rattle.url.as_ref().or(root.mir_url.as_ref()).cloned(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),
             shell: shell
@@ -343,15 +362,16 @@ impl Repo {
             None => read_toml(&file)?,
         };
         if !own.contains_key("rattle") {
-            let mut ours: toml::Table = toml::from_str(bundle::text("snek.toml")?)?;
-            let rattle = ours.remove("rattle").context("ours has one")?;
-            own.insert("rattle".to_owned(), rattle);
+            own.insert("rattle".to_owned(), bundle::rattle()?.into());
         }
-        if let Some(url) = own.get("mir-url").and_then(toml::Value::as_str) {
-            crate::http::base(url).context("invalid mir-url in snek.toml")?;
+        let read: Result<Root, _> = own.try_into();
+        let root = read.map_err(|it| anyhow!("{}: {it}", file.display()))?;
+        for (key, url) in [("mir-url", &root.mir_url), ("rattle.url", &root.rattle.url)] {
+            if let Some(url) = url {
+                crate::http::base(url).with_context(|| format!("invalid {key} in snek.toml"))?;
+            }
         }
-        let read = own.try_into();
-        read.map_err(|it: toml::de::Error| anyhow!("{}: {it}", file.display()))
+        Ok(root)
     }
 
     /// The hashes of this checkout's files that an earlier look took.
@@ -534,7 +554,7 @@ impl Repo {
         }
         Ok(Sources {
             repo: self,
-            stdlib: stdlib::digest()?,
+            stdlib: stdlib_digest()?,
             files,
             brought,
             owned: None,
@@ -745,6 +765,10 @@ impl Sources<'_> {
     /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
     /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
+        self.of_with(manifest, folder)
+    }
+
+    fn of_with(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
         let declared = manifest.declared(folder).context("it has no snek.toml")?;
         // A crate of another repository can use one that is ours or that `snek` brings.
         let chain = Self::local_closure(manifest, folder)?;
@@ -911,7 +935,20 @@ fn is_below(file: &str, folder: &str) -> bool {
 /// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
 /// version of that nor `snek rs materialize` makes the MIR stale.
 pub fn is_of_cargo(part: &str) -> bool {
-    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock", "src/generated/snek.toml"].contains(&part)
+    part.ends_with(".rs")
+        || [
+            "Cargo.toml",
+            "Cargo.lock",
+            "src/generated/snek.toml",
+            "src/generated/manifest.sha256",
+        ]
+        .contains(&part)
+}
+
+/// What defines the standard library, by the `steps.py` that `snek` brings.
+fn stdlib_digest() -> Result<Digest> {
+    let digest = rattle_ir::stdlib::digest(bundle::text("rattle/steps.py")?);
+    Ok(digest.map_err(|it| anyhow!(it))?.parse()?)
 }
 
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.
@@ -927,6 +964,14 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str, stdlib: Digest)
             parts.push(manifest.library_declared(it).unwrap_or_default().join(" "));
         }
         parts.extend(manifest.outside(it).map(|it| it.from.place()));
+        // No crate can have either name. That of another repository is in the hash of its own `snek.toml`, which only a host that gets
+        // that repository can read.
+        if manifest.outside(it).is_none() && manifest.is_model_only(it) {
+            parts.push("model-only".to_owned());
+        }
+    }
+    for (of, module) in manifest.rs(folder).iter().flat_map(|it| &it.stand_ins) {
+        parts.push(format!("stand-in {of}={module}"));
     }
     if let Ok(it) = wanted(manifest, folder) {
         parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));
@@ -962,7 +1007,14 @@ fn find(
     let file = folder.join("snek.toml");
     let is_crate = file.is_file();
     if is_crate {
-        let entry: Entry = read_toml(&file)?;
+        let mut entry: Entry = read_toml(&file)?;
+        // Leave the archived file in the format its own build scripts read.
+        if repo.adapted.is_some()
+            && let Some(rs) = &mut entry.rs
+            && matches!(&rs.targets, Some(Targets::Workspace(it)) if it.is_empty())
+        {
+            rs.targets = Some(Targets::External);
+        }
         // Or nobody could tell which of the two was proven.
         let part = PARTS.iter().find(|it| folder.join(it).exists());
         if let (Some(_), Some(part)) = (&entry.generated, part) {

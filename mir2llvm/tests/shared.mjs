@@ -2,6 +2,8 @@
 // results have names, when to copy a Copy value, and how to spell a value in JSON.
 import { Values, bytesOf, hexOf, isHidden, isOption, replay } from "./replay.mjs";
 
+const bytesOfRegion = (region) => region.readBytes();
+
 export class Web extends Values {
 	constructor(api, description) {
 		super(api, description);
@@ -42,7 +44,7 @@ export class Web extends Values {
 
 	script(fn, bytes) {
 		const region = this.own.region(this.next, bytes.length);
-		region.bytes.set(bytes);
+		region.write(bytes);
 		return this.calls.get(fn.export)(region);
 	}
 
@@ -53,8 +55,8 @@ export class Web extends Values {
 		this.next = Math.ceil(this.next / stride) * stride;
 		const region = this.own.region(this.next, bytes.length);
 		this.next += bytes.length;
-		region.bytes.set(bytes);
-		return { given: [region], after: (wanted) => decodeLent(this.types, this.memories, of, region.bytes, wanted) };
+		region.write(bytes);
+		return { given: [region], after: (wanted) => decodeLent(this.types, this.memories, of, bytesOfRegion(region), wanted) };
 	}
 
 	call(path, ...args) {
@@ -79,6 +81,12 @@ export class Web extends Values {
 		}
 		if (t.integer) return [t.integer[0] > 32 ? BigInt(json) : json];
 		if (t === "boolean" || t === "unit") return [json];
+		// Each string has a `slice`, and such a type is no list.
+		if (typeof t === "string") return super.take(of, json);
+		if (t.array) {
+			const items = typeof json === "string" ? bytesOf(json) : json.map((it) => this.take(t.array.of, it)[0]);
+			return [kindOf(this.types[t.array.of]).from(items)];
+		}
 		const list = t.vec ?? t.slice ?? t.text ?? t.string;
 		if (list) {
 			const item = this.memories[list.memory].of;
@@ -95,15 +103,26 @@ export class Web extends Values {
 			this.objects.set(wanted.object, value);
 			return wanted;
 		}
+		// The handle that a call changed is of what the reference leads to.
+		if (t.reference !== undefined) return this.show(this.memories[t.reference].of, [value], wanted);
 		if (t.integer) return typeof value === "bigint" ? String(value) : value;
 		if (t === "boolean" || t === "unit") return value;
+		if (typeof t === "string") return super.show(of, [value], wanted);
+		if (t.array) {
+			const element = this.types[t.array.of];
+			assert(value.constructor === kindOf(element) && value.length === t.array.len, "another typed array");
+			if (element.integer?.[0] === 8 && !element.integer[1]) return hexOf(value);
+			return Array.from(value, (it, i) => this.show(t.array.of, [it], wanted?.[i]));
+		}
 		const list = t.vec ?? t.slice ?? t.text ?? t.string;
 		if (list) {
 			const items = this.own.copyOut(value);
 			if (t.text || t.string) return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(items);
 			const item = this.memories[list.memory].of;
-			if (this.types[item].integer?.[0] === 8) return hexOf(items);
-			return items.map((it, i) => this.show(item, [it], wanted?.[i]));
+			const { integer } = this.types[item];
+			if (integer?.[0] === 8 && !integer[1]) return hexOf(items);
+			// The `map` of a typed array would make numbers of what this shows.
+			return Array.from(items, (it, i) => this.show(item, [it], wanted?.[i]));
 		}
 		const { tag, fields } = this.own.split(value);
 		const index = t.enum?.findIndex((it) => it.name === tag);
@@ -114,6 +133,14 @@ export class Web extends Values {
 	member(member, [, members, fields], wanted) {
 		return this.show(member.of, [fields[members.indexOf(member)]], wanted);
 	}
+}
+
+/** The typed array for elements of this type. */
+function kindOf(t) {
+	const name = t.integer ? `${t.integer[0] === 64 ? "Big" : ""}${t.integer[1] ? "Int" : "Uint"}${t.integer[0]}Array` :
+		t.endsWith("single") ? "Float32Array" : "Float64Array";
+	assert(name in globalThis, name);
+	return globalThis[name];
 }
 
 function encodeLent(types, memories, of, json) {
@@ -138,6 +165,10 @@ function putElement(view, at, type, value, stride = type.integer?.[0] / 8) {
 		if (bits === 16) return signed ? view.setInt16(at, Number(value), true) : view.setUint16(at, Number(value), true);
 		if (bits === 32) return signed ? view.setInt32(at, Number(value), true) : view.setUint32(at, Number(value), true);
 		if (bits === 64 && stride === 4) return signed ? view.setInt32(at, Number(value), true) : view.setUint32(at, Number(value), true);
+		if (bits === 128) {
+			view.setBigUint64(at, BigInt.asUintN(64, BigInt(value)), true);
+			return view.setBigUint64(at + 8, BigInt.asUintN(64, BigInt(value) >> 64n), true);
+		}
 		return signed ? view.setBigInt64(at, BigInt(value), true) : view.setBigUint64(at, BigInt(value), true);
 	}
 	if (type === "single") return view.setFloat32(at, Number(value), true);
@@ -163,6 +194,10 @@ function getElement(view, at, type, stride = type.integer?.[0] / 8) {
 		if (bits === 16) return signed ? view.getInt16(at, true) : view.getUint16(at, true);
 		if (bits === 32) return signed ? view.getInt32(at, true) : view.getUint32(at, true);
 		if (bits === 64 && stride === 4) return String(signed ? view.getInt32(at, true) : view.getUint32(at, true));
+		if (bits === 128) {
+			const high = signed ? view.getBigInt64(at + 8, true) : view.getBigUint64(at + 8, true);
+			return String((high << 64n) + view.getBigUint64(at, true));
+		}
 		return String(signed ? view.getBigInt64(at, true) : view.getBigUint64(at, true));
 	}
 	if (type === "single") return view.getFloat32(at, true);
@@ -215,18 +250,29 @@ async function contractChecks(first, second, host) {
 		try {
 			await instantiate(wasm, text);
 		} catch (error) {
-			if (error instanceof Error && (error.message.includes("schema") || error.message.includes("ABI contract mismatch"))) return;
+			if (error instanceof Error && (error.message.includes("schema") || error.message.includes("metadata mismatch"))) return;
 			throw error;
 		}
 		throw new Error("accepted stale ABI metadata");
 	};
-	const changed = JSON.parse(json);
-	changed.contract = (changed.contract[0] === "0" ? "1" : "0") + changed.contract.slice(1);
-	await reject(JSON.stringify(changed));
+	for (const field of ["opaque", "private", "layouts", "bindings"]) {
+		const tampered = JSON.parse(json);
+		if (Array.isArray(tampered[field])) tampered[field] = [...tampered[field], 0];
+		else tampered[field] = { ...tampered[field], tampered: true };
+		await reject(JSON.stringify(tampered));
+	}
 	const schema = JSON.parse(json);
 	schema.schema = 2;
 	await reject(JSON.stringify(schema));
 	await reject(await host.text(second + "/index.json"));
+	let duplicateAccepted = false;
+	try {
+		await instantiate(customSection(wasm, "snek.index", json), json);
+		duplicateAccepted = true;
+	} catch (error) {
+		if (!(error instanceof Error) || !error.message.includes("metadata mismatch")) throw error;
+	}
+	if (duplicateAccepted) throw new Error("accepted duplicate snek.index sections");
 	return true;
 }
 
@@ -245,15 +291,15 @@ async function lentChecks(folder, crate, host) {
 	assert(replayed.wrong === 0 && replayed.calls === 1, "numeric lent slices differ from Rattle");
 	const fn = description.functions.find((it) => it.call === "scalar_read_varints");
 	const bytes = api.region(16384, 3);
-	bytes.bytes.set([1, 2, 3]);
+	bytes.write(Uint8Array.of(1, 2, 3));
 	const values = api.region(16400, 16);
-	values.bytes.fill(0xaa);
+	values.fill((bytes) => bytes.fill(0xaa));
 	const canary = api.region(16416, 8);
-	canary.bytes.fill(0xcc);
+	canary.fill((bytes) => bytes.fill(0xcc));
 	const result = api.call(fn.export, bytes, values);
-	assert(values.bytes.slice(0, 8).every((byte, at) => byte === (at === 0 ? 1 : 0)), "first element");
-	assert(values.bytes.slice(8, 16).every((byte, at) => byte === (at === 0 ? 2 : 0)), "second element");
-	assert(canary.bytes.every((byte) => byte === 0xcc), "lent slice overran its element count");
+	assert(bytesOfRegion(values).slice(0, 8).every((byte, at) => byte === (at === 0 ? 1 : 0)), "first element");
+	assert(bytesOfRegion(values).slice(8, 16).every((byte, at) => byte === (at === 0 ? 2 : 0)), "second element");
+	assert(bytesOfRegion(canary).every((byte) => byte === 0xcc), "lent slice overran its element count");
 	const unaligned = api.region(16386, 16);
 	refusesRange(() => api.call(fn.export, bytes, unaligned), "region offset");
 	const partial = api.region(16432, 6);
@@ -272,6 +318,16 @@ function wasmVector(items) {
 
 function wasmSection(id, payload) {
 	return [id, payload.length, ...payload];
+}
+
+function customSection(module, name, text) {
+	const bytes = new TextEncoder().encode(text);
+	const payload = [name.length, ...name.split("").map((it) => it.charCodeAt(0)), ...bytes];
+	const length = [];
+	let size = payload.length;
+	while (size > 0x7f) { length.push((size & 0x7f) | 0x80); size >>>= 7; }
+	length.push(size);
+	return new Uint8Array([...module, 0, ...length, ...payload]);
 }
 
 function signedLeb(value) {
@@ -351,8 +407,9 @@ function lentWidthChecks(folder, host) {
 		parameters: [{ of: 0, lent: 1, is_changed: false }, { of: 0, lent: 1, is_changed: true }],
 		result: 1,
 	});
-	const description = JSON.stringify({ schema: 1, contract: "0000000000000000", functions, types: [{ slice: { memory: 0 } }, { integer: [32, false] }, "unit"], memories, bindings: {}, opaque: [], copy: [], borrowed: [], writable: [] });
-	return instantiateAndCheckWidths(folder, syntheticLentWasm(), description, host);
+	const description = JSON.stringify({ schema: 1, functions, types: [{ slice: { memory: 0 } }, { integer: [32, false] }, "unit"], memories, bindings: {}, opaque: [], copy: [], borrowed: [], writable: [] });
+	const module = customSection(syntheticLentWasm(), "snek.index", description);
+	return instantiateAndCheckWidths(folder, module, description, host);
 }
 
 async function instantiateAndCheckWidths(folder, wasm, json, host) {
@@ -367,33 +424,32 @@ async function instantiateAndCheckWidths(folder, wasm, json, host) {
 	for (const [name, stride] of [["u16", 2], ["u32", 4], ["u64", 8], ["f64", 8]]) {
 		const surrounding = api.region(128 + stride * 8, stride * 5);
 		const target = api.region(128 + stride * 9, stride * 3);
-		surrounding.bytes.fill(0xcc);
-		const view = new DataView(target.bytes.buffer, target.bytes.byteOffset, target.bytes.byteLength);
-		values[name].forEach((value, index) => putElement(view, index * stride, name === "f64" ? "double" : { integer: [stride * 8, false] }, value, stride));
-		const before = surrounding.bytes.slice();
+		surrounding.fill((bytes) => bytes.fill(0xcc));
+		target.fill((bytes) => {
+			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+			values[name].forEach((value, index) => putElement(view, index * stride, name === "f64" ? "double" : { integer: [stride * 8, false] }, value, stride));
+		});
+		const before = surrounding.readBytes();
 		assert(api.call(name, target) === 3, `${name} element count and value`);
-		assertEqual(surrounding.bytes, before, `${name} immutable canaries`);
+		assertEqual(surrounding.readBytes(), before, `${name} immutable canaries`);
 	}
 	const firstSurrounding = api.region(512, 20);
 	const secondSurrounding = api.region(640, 20);
 	const first = api.region(516, 12);
 	const second = api.region(644, 12);
-	firstSurrounding.bytes.fill(0xcc);
-	secondSurrounding.bytes.fill(0xcc);
-	const firstView = new DataView(first.bytes.buffer, first.bytes.byteOffset, first.bytes.byteLength);
-	const secondView = new DataView(second.bytes.buffer, second.bytes.byteOffset, second.bytes.byteLength);
-	for (const [view, values] of [[firstView, [0x12345678, 2, 3]], [secondView, [4, 5, 6]]]) {
-		values.forEach((value, index) => view.setUint32(index * 4, value, true));
-	}
-	const firstBefore = firstSurrounding.bytes.slice();
-	const secondBefore = secondSurrounding.bytes.slice();
+	firstSurrounding.fill((bytes) => bytes.fill(0xcc));
+	secondSurrounding.fill((bytes) => bytes.fill(0xcc));
+	first.fill((bytes) => [0x12345678, 2, 3].forEach((value, index) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(index * 4, value, true)));
+	second.fill((bytes) => [4, 5, 6].forEach((value, index) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(index * 4, value, true)));
+	const firstBefore = firstSurrounding.readBytes();
+	const secondBefore = secondSurrounding.readBytes();
 	assert(api.call("pair", first, second) === 3, "mutable u32 element count and input");
-	assert(secondView.getUint32(0, true) === 0xdeadbeef, "mutable u32 write");
-	assert(firstSurrounding.bytes.slice(0, 4).every((value) => value === 0xcc), "mutable u32 input canary");
-	assert(secondSurrounding.bytes.slice(0, 4).every((value) => value === 0xcc), "mutable u32 output prefix canary");
-	assert(secondSurrounding.bytes.slice(16).every((value) => value === 0xcc), "mutable u32 output suffix canary");
-	assert(firstSurrounding.bytes.slice(4).every((value, index) => value === firstBefore[index + 4]), "mutable u32 input values");
-	assert(secondSurrounding.bytes.slice(8).every((value, index) => value === secondBefore[index + 8]), "mutable u32 output tail");
+	assert(new DataView(second.readBytes().buffer).getUint32(0, true) === 0xdeadbeef, "mutable u32 write");
+	assert(firstSurrounding.readBytes().slice(0, 4).every((value) => value === 0xcc), "mutable u32 input canary");
+	assert(secondSurrounding.readBytes().slice(0, 4).every((value) => value === 0xcc), "mutable u32 output prefix canary");
+	assert(secondSurrounding.readBytes().slice(16).every((value) => value === 0xcc), "mutable u32 output suffix canary");
+	assert(firstSurrounding.readBytes().slice(4).every((value, index) => value === firstBefore[index + 4]), "mutable u32 input values");
+	assert(secondSurrounding.readBytes().slice(8).every((value, index) => value === secondBefore[index + 8]), "mutable u32 output tail");
 	const unaligned = api.region(130, 8);
 	refusesRange(() => api.call("u32", unaligned), "region offset");
 	const partial = api.region(192, 6);
@@ -530,36 +586,35 @@ function byteCopies(api, description) {
 	assertEqual(api.copyOut(some(StreamSlab.get(store, piece))), [0, 0, 0, 0], "expired write");
 
 	const reserved = api.reserve(16);
-	reserved.bytes.fill(0x11);
+	reserved.fill((bytes) => bytes.fill(0x11));
 	const temporary = api.copy(Uint8Array.of(3, 4));
-	const base = reserved.at;
-	const atEnd = () => api.region(reserved.bytes.buffer.byteLength - base - 16, 16);
+	const atEnd = () => api.region((1 << 20) - 16, 16);
 	const string = description.bindings.types.String.make[1];
 	const invalid = atEnd();
-	const before = invalid.bytes;
+	const before = invalid.readBytes();
 	refuses(() => api.copyIn(string, [0xc0, 0x80]));
 	assert(before.byteLength === 16, "invalid UTF-8 grew memory");
 	for (const into of [false, true]) {
 		for (const grow of [true, false]) {
 			const region = grow ? atEnd() : invalid;
-			const source = region.bytes;
-			source.fill(0x22);
+			region.fill((bytes) => bytes.fill(0x22));
+			const source = region.readBytes();
 			const token = into ? some(StreamSlab.tail(StreamSlab.new(16, 1), 16)) : Vec_u8.make(source);
 			if (into) api.copyInto(token, source);
 			assert(source.byteLength === (grow ? 0 : 16), "unexpected input detachment");
-			assert(region.bytes.every((it) => it === 0x22), "source overwritten");
-			region.bytes.fill(0);
+			assert(region.readBytes().every((it) => it === 0x22), "source overwritten");
+			region.fill((bytes) => bytes.fill(0));
 			const out = api.copyOut(token);
-			assert(out.buffer !== region.bytes.buffer && out.length === 16 && out.every((it) => it === 0x22), "aliased byte copy");
-			assertEqual(temporary.bytes, [3, 4], "temporary region overwritten");
-			assert(reserved.bytes.every((it) => it === 0x11), "reserved region overwritten");
+			assert(out.buffer !== region.readBytes().buffer && out.length === 16 && out.every((it) => it === 0x22), "aliased byte copy");
+			assertEqual(temporary.readBytes(), [3, 4], "temporary region overwritten");
+			assert(reserved.readBytes().every((it) => it === 0x11), "reserved region overwritten");
 		}
 	}
 	const owned = text.make("λ");
-	const last = atEnd().bytes;
+	const last = atEnd().readBytes();
 	assert(text.split(owned) === "λ" && last.byteLength === 0, "decode across growth");
 	api.end();
-	refuses(() => temporary.bytes, "expired region");
+	refuses(() => temporary.readBytes(), "expired region");
 }
 
 // Bulk metadata on a non-byte list must not change its handle-based API.
@@ -614,29 +669,29 @@ function aliases(api) {
 	assert(journal("finish", first) === 8942n, "Journal::finish");
 	const copied = (to, from) => api.call("boundary::cases::copied", to, from);
 	const all = api.region(16384, 8);
-	all.bytes.set([1, 2, 3, 4, 5, 6, 7, 8]);
+	all.write([1, 2, 3, 4, 5, 6, 7, 8]);
 	const to = api.region(16384, 4);
 	// One byte is in both, from either end, and then all of them are.
 	refuses(() => copied(to, api.region(16384 + 3, 4)), "overlapping slice");
 	refuses(() => copied(api.region(16384 + 3, 4), to), "overlapping slice");
 	refuses(() => copied(to, to), "overlapping slice");
-	assert(hexOf(all.bytes) === "0102030405060708", "overlap wrote output");
+	assert(hexOf(all.readBytes()) === "0102030405060708", "overlap wrote output");
 	assert(copied(to, api.region(16384 + 4, 3)) === 3n, "adjacent loans");
-	assert(hexOf(all.bytes) === "0506070405060708", "adjacent loans wrote something else");
+	assert(hexOf(all.readBytes()) === "0506070405060708", "adjacent loans wrote something else");
 	return true;
 }
 
 function shared(api, description) {
 	assert(typeof api.moq_auth?.Claims?.validate === "function", "caller-facing namespace");
 	const reserved = api.reserve(4);
-	reserved.bytes.set([1, 2, 3, 4]);
+	reserved.write([1, 2, 3, 4]);
 	const copied = api.copy(new Uint8Array([5, 6]));
-	assert(hexOf(reserved.bytes) === "01020304" && hexOf(copied.bytes) === "0506", "reserved and copied regions");
+	assert(hexOf(reserved.readBytes()) === "01020304" && hexOf(copied.readBytes()) === "0506", "reserved and copied regions");
 	api.end();
-	assert(hexOf(reserved.bytes) === "01020304", "reserved region survives end");
+	assert(hexOf(reserved.readBytes()) === "01020304", "reserved region survives end");
 	const reused = api.copy(new Uint8Array([7, 8]));
 	assert(reused.at === copied.at, "temporary storage reused");
-	refuses(() => copied.bytes, "expired region");
+	refuses(() => copied.readBytes(), "expired region");
 	api.end();
 	const slab = (method, ...args) => api.call("slab::store::impl-StreamSlab::" + method, ...args);
 	const store = slab("new", 8, 2);
@@ -646,20 +701,21 @@ function shared(api, description) {
 	refuses(() => api.copyInto(tail, [9]), "expired borrow");
 	const data = api.split(slab("get", store, piece)).fields[0];
 	refuses(() => api.copyInto(data, [9]), "not a mutable");
+	refuses(() => api.withView(data, () => 0), "shared slice");
 	assert(hexOf(api.copyOut(data)) === "0708", "published bytes");
 	slab("release", store, piece);
 	refuses(() => slab("get", store, piece), "moved handle");
 
 	const pattern = description.functions.find((it) => it.call === "read_pattern");
 	const invalid = api.region(4096, 2);
-	invalid.bytes.set([0xc0, 0x80]);
+	invalid.write([0xc0, 0x80]);
 	refuses(() => api.call(pattern.export, invalid));
 	const vector = description.names.indexOf("Vec<String>");
 	const string = description.memories[description.types[vector].vec.memory].of;
-	refuses(() => api.copyIn(string, invalid.bytes));
+	refuses(() => api.copyIn(string, invalid.readBytes()));
 	const text = (s) => api.copyIn(string, new TextEncoder().encode(s));
 	const bytes = api.region(8192, 4);
-	bytes.bytes.set(new TextEncoder().encode("a/**"));
+	bytes.write(new TextEncoder().encode("a/**"));
 	const result = api.split(api.call(pattern.export, bytes));
 	assert(result.tag === "Ok", "pattern");
 	const before = api.copyIn(vector, result.fields);
@@ -690,26 +746,23 @@ function poolChecks(api, RegionPool) {
 	const first = pool.acquire();
 	const second = pool.acquire();
 	refusesRange(() => pool.acquire(), "exhausted");
-	const view = first.bytes;
-	view.set([1, 2, 3]);
-	second.bytes.set([4, 5, 6]);
+	first.write(Uint8Array.of(1, 2, 3));
+	second.write(Uint8Array.of(4, 5, 6));
 	pool.release(first);
 	refuses(() => pool.release(first), "not checked out");
-	assert(pool.acquire() === first && first.bytes === view, "pool did not reuse region and view");
-	const buffer = view.buffer;
-	Object.defineProperty(view, "buffer", { get() { throw new Error("read caller's buffer property"); } });
-	const other = api.reserve(buffer.byteLength + 1);
+	const replacement = pool.acquire();
+	refuses(() => first.readBytes(), "region from this instance");
+	const other = api.reserve(65537);
 	refuses(() => pool.release(other), "not checked out");
-	api.end();
-	assert(first.bytes.buffer !== buffer && first.bytes === first.bytes, "pool retained a stale view");
-	assert(hexOf(first.bytes) === "010203" && hexOf(second.bytes) === "040506", "growth changed pooled bytes");
+	assert(hexOf(replacement.readBytes()) === "010203" && hexOf(second.readBytes()) === "040506", "pool retained its bytes");
 	if (typeof EncodedVideoChunk === "function") {
-		const chunk = new EncodedVideoChunk({ type: "key", timestamp: 0, data: first.bytes });
-		chunk.copyTo(second.bytes);
-		assert(hexOf(second.bytes) === "010203", "WebCodecs region copy");
+		const chunk = new EncodedVideoChunk({ type: "key", timestamp: 0, data: replacement.readBytes() });
+		second.fill((bytes) => chunk.copyTo(bytes));
+		assert(hexOf(second.readBytes()) === "010203", "WebCodecs region copy");
 	}
 	pool.release(second);
-	pool.release(first);
+	pool.release(replacement);
+	pool[Symbol.dispose]();
 }
 
 function nanChecks(api, { functions, types }) {

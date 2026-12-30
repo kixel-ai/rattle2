@@ -143,6 +143,7 @@ impl EffectTable {
                 | FuncKind::ForeignImport { .. }
                 | FuncKind::RustShim(_)
                 | FuncKind::Declared
+                | FuncKind::ModelOnly(_)
                 | FuncKind::Refused(_) => seeds.own.flags = EffectFlags::ALL,
             }
             if seeds.direct_simd {

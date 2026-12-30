@@ -2,19 +2,18 @@
 //! `wasm-opt` are the pinned ones. Only tests check what each does.
 
 use super::{Description, RUNTIME, Source, translate, typescript};
+use crate::emit;
 use crate::tools::{self, run_within, save};
-use crate::{Options, Request, Target, wide};
+use crate::{Features, Module, Request, Target, Wasm32Feature, Wasm32Options, wide};
 use rattle_ir::types::Result;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// The version of `index.json`'s own shape.
-const SCHEMA: u32 = 1;
-/// The custom section of `index.wasm` that says which `index.json` it goes with.
-const CONTRACT: &str = "snek.contract";
+/// The version of the web ABI and `index.json`'s shape.
+const WEB_ABI_VERSION: u32 = 1;
+const INDEX: &str = "snek.index";
 /// As much as `rustc` gives a program for wasm32. It comes first in the memory, so a stack that is too deep traps at the address 0.
 const STACK: u32 = 1 << 20;
 /// The largest crate of ours takes `opt` half a minute on a host with other work.
@@ -54,28 +53,27 @@ struct Index<'d> {
     #[serde(flatten)]
     description: &'d Description,
     schema: u32,
-    contract: &'d str,
     bindings: snek_ts::Bindings,
 }
 
 impl Package {
     /// Translates and links a program. It works in this folder, and leaves there what each tool wrote.
-    pub fn new(source: &Source, features: &str, level: Level, work: &Path) -> Result<Package> {
-        let options = Options {
-            target: Target::Wasm32,
-            features: features.into(),
+    pub fn new(
+        source: &Source,
+        features: Features<Wasm32Feature>,
+        level: Level,
+        work: &Path,
+    ) -> Result<Package> {
+        let options = Wasm32Options {
+            features,
             is_small: level == Level::Size,
-            ..Options::default()
+            ..Wasm32Options::default()
         };
         let web = translate(source, &options)?;
         let (declarations, bindings) = typescript::generate(&web.description)?;
-        let json = serde_json::to_vec(&web.description).map_err(|it| it.to_string())?;
-        let digest = Sha256::digest(json);
-        let contract: String = digest[..8].iter().map(|it| format!("{it:02x}")).collect();
         let index = Index {
             description: &web.description,
-            schema: SCHEMA,
-            contract: &contract,
+            schema: WEB_ABI_VERSION,
             bindings,
         };
         let index = serde_json::to_string(&index).map_err(|it| it.to_string())?;
@@ -91,7 +89,7 @@ impl Package {
         let wasm = work.join("index.wasm");
         run_within(&mut optimizer(&linked, features, level, &wasm)?, LIMIT)?;
         let mut wasm = std::fs::read(&wasm).map_err(|it| format!("{}: {it}", wasm.display()))?;
-        add_section(&mut wasm, CONTRACT, contract.as_bytes());
+        add_section(&mut wasm, INDEX, index.as_bytes());
         Ok(Package {
             wasm,
             index,
@@ -139,7 +137,7 @@ fn compile(from: &Path, level: Level) -> Result<PathBuf> {
 }
 
 /// Optimize the driver and steps together so the plan need not go through memory.
-fn runtime(work: &Path, level: Level, options: &Options) -> Result<PathBuf> {
+fn runtime(work: &Path, level: Level, options: &Wasm32Options) -> Result<PathBuf> {
     let package = rattle_ir::pkg::Package::read(include_bytes!("../mir2llvm_wasm_rt.rpkg.json"))?;
     let exports = [
         "allocate", "pop", "release", "resize", "start", "end", "compare",
@@ -150,7 +148,7 @@ fn runtime(work: &Path, level: Level, options: &Options) -> Result<PathBuf> {
         interface: Some(&package.interface),
         ..Request::default()
     };
-    let steps = crate::translate(&package.program, &request, options)?;
+    let steps: Module = emit::helpers(&package.program, &request, options.into())?;
     let steps = save(work.join("steps.ll"), &steps.text)?;
     let source = save(work.join("wasm32.c"), RUNTIME)?;
     let driver = work.join("driver.bc");
@@ -185,14 +183,13 @@ fn runtime(work: &Path, level: Level, options: &Options) -> Result<PathBuf> {
 /// Link the driver and offer every wide helper. Even a checked u64 product
 /// can need __multi3 after legalization. Unreferenced sections cost nothing.
 pub fn linker(work: &Path, level: Level, objects: &[PathBuf]) -> Result<Command> {
-    let options = Options {
-        target: Target::Wasm32,
-        no_builtins: true,
+    let options = Wasm32Options {
         is_small: level == Level::Size,
-        ..Options::default()
+        keeps_inline_always: true,
+        ..Wasm32Options::default()
     };
     let runtime = runtime(work, level, &options)?;
-    let helpers = object(work, "wide", &wide(&options)?.text, level)?;
+    let helpers = object(work, "wide", &wide(options)?.text, level)?;
     let mut linker = Command::new("wasm-ld");
     linker
         .args(["--no-entry", "--gc-sections", "--stack-first"])
@@ -205,7 +202,12 @@ pub fn linker(work: &Path, level: Level, objects: &[PathBuf]) -> Result<Command>
     Ok(linker)
 }
 
-fn optimizer(from: &Path, features: &str, level: Level, to: &Path) -> Result<Command> {
+fn optimizer(
+    from: &Path,
+    features: Features<Wasm32Feature>,
+    level: Level,
+    to: &Path,
+) -> Result<Command> {
     let version = run_within(Command::new("wasm-opt").arg("--version"), LIMIT)?;
     if !wasm_opt_version_is_supported(&version) {
         return Err(format!(
@@ -215,9 +217,9 @@ fn optimizer(from: &Path, features: &str, level: Level, to: &Path) -> Result<Com
     }
     let mut optimizer = Command::new("wasm-opt");
     optimizer.args(FEATURES);
-    if features.split(',').any(|it| it == "+simd128") {
-        optimizer.arg("--enable-simd");
-    }
+    optimizer.args(features.iter().map(|it| match it {
+        Wasm32Feature::Simd128 => "--enable-simd",
+    }));
     optimizer.arg(match level {
         Level::Speed => "-O3",
         Level::Size => "-Oz",

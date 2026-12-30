@@ -1,11 +1,13 @@
-//! moq-mux's scripts on `snek_moq::mux`. What isn't exported there comes from the core.
+//! moq-mux's scripts on the generated crates. What isn't exported by the
+//! library comes from the core.
 
-use moq_mux_core::{BoxHeader, Edit, EditEntry, EditProblem, Lead};
-use serde_json::{Value, json};
-use snek_moq::mux::{
+use moq_mux_core as mux;
+use moq_mux_core::{
     self, Codec, Defaults, DurationError, FragmentError, NalError, ObuError, Offset, Range,
     ShiftError, TemporalUnit, Timescale, Timestamp,
 };
+use moq_mux_core::{BoxHeader, Edit, EditEntry, EditProblem, Lead};
+use serde_json::{Value, json};
 
 use super::calls::{Given, call, give, hex, int, maybe, result, variant};
 
@@ -144,14 +146,14 @@ pub fn from_length_prefixed(
     call(
         "mux.from_length_prefixed",
         args,
-        result(&answer, |it| hex(it), name),
+        result(&answer, |it: &Vec<u8>| hex(it), name),
     );
     answer.map_err(nal)
 }
 
 pub fn to_length_prefixed(data: &[u8]) -> Result<Vec<u8>, u8> {
     let answer = mux::to_length_prefixed(data);
-    let json = result(&answer, |it| hex(it), name);
+    let json = result(&answer, |it: &Vec<u8>| hex(it), name);
     call("mux.to_length_prefixed", [("data", hex(data))], json);
     answer.map_err(nal)
 }

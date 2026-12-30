@@ -41,11 +41,23 @@ pub struct Line {
     pub target: Option<Target>,
     #[serde(flatten)]
     pub standing: Standing,
+    /// What the Rust of this MIR is worth, where that is less than the MIR is. No Rust is proven, and tests check all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rust: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rejection: Option<String>,
 }
 
 impl Line {
+    /// Says so of a program that is proven, if Rust stands in for crates that its proof used.
+    pub fn with_rust(mut self, has_stand_ins: bool) -> Self {
+        let is_program = matches!(&self.standing, Standing::Proven(it) if it.mir().is_some());
+        if has_stand_ins && is_program {
+            self.rust = Some(rattle_lower::stand_ins::CONDITIONAL);
+        }
+        self
+    }
+
     /// Splits what the ledger says of a claim, whose steps may not be able to show it at all.
     pub fn new(
         folder: String,
@@ -60,6 +72,7 @@ impl Line {
             folder,
             target,
             standing,
+            rust: None,
             rejection,
         }
     }
@@ -67,7 +80,13 @@ impl Line {
     fn describe(&self, folders: &BTreeMap<String, String>) -> String {
         match &self.rejection {
             Some(why) => format!("REJECTED, as its plan is wrong: {why}"),
-            None => describe(&self.standing, self.target, folders),
+            None => {
+                let mut text = describe(&self.standing, self.target, folders);
+                if let Some(rust) = self.rust {
+                    let _ = write!(text, "; its Rust, which is only tested: {rust}");
+                }
+                text
+            }
         }
     }
 }

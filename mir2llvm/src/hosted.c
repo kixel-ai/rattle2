@@ -13,6 +13,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+// The prototypes that the program is compiled against. A definition below that isn't there, or is another there, is an error.
+#include "hosted.h"
+#pragma GCC diagnostic error "-Wmissing-prototypes"
+
 #ifdef __APPLE__
 #include <dirent.h>
 #include <stdio.h>
@@ -619,11 +623,6 @@ void *mir2llvm_remap_pages(void *start, size_t size, size_t new_size) {
   return memory == MAP_FAILED ? NULL : memory;
 #endif
 }
-
-// C entry points emitted by hosted.rs. A Rattle function pointer uses LLVM fastcc.
-extern int mir2llvm_main(void);
-extern void mir2llvm_run(void *entry, void *argument);
-extern void mir2llvm_destroy_locals(void);
 
 static pthread_key_t exit_key;
 

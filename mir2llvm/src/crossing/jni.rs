@@ -5,6 +5,14 @@
 use super::*;
 use rattle_lower::mono::MonoFuncId;
 
+/// The slot specified by the JNI NIO function table for `GetDirectBufferAddress`.
+const GET_DIRECT_BUFFER_ADDRESS_INDEX: i64 = 230;
+const JNI_HEADER_DIRECT_BUFFER_ADDRESS_INDEX: usize =
+    std::mem::offset_of!(jni_sys::JNINativeInterface__1_4, GetDirectBufferAddress)
+        / std::mem::size_of::<*const ()>();
+const _: () =
+    assert!(GET_DIRECT_BUFFER_ADDRESS_INDEX as usize == JNI_HEADER_DIRECT_BUFFER_ADDRESS_INDEX);
+
 impl<'t> Emitter<'t> {
     pub(super) fn jni_import(
         &self,
@@ -14,6 +22,9 @@ impl<'t> Emitter<'t> {
         parameters: &[Id],
         result: Id,
     ) -> Result<Code<'t>> {
+        if self.options.target().is_wasm() {
+            return Err("JNI is unsupported on wasm32".into());
+        }
         if path != "jni_raw::address"
             || symbol != "GetDirectBufferAddress"
             || parameters.len() != 2
@@ -26,7 +37,9 @@ impl<'t> Emitter<'t> {
         }
         // JNI specification, NIO Support, GetDirectBufferAddress, linkage index 230.
         let functions = code.value(format_args!("load ptr, ptr %a0, align 8"));
-        let slot = code.value(format_args!("getelementptr ptr, ptr {functions}, i64 230"));
+        let slot = code.value(format_args!(
+            "getelementptr ptr, ptr {functions}, i64 {GET_DIRECT_BUFFER_ADDRESS_INDEX}"
+        ));
         let address = code.value(format_args!("load ptr, ptr {slot}, align 8"));
         let answer = code.value(format_args!(
             "call ptr {address}(ptr %a0, ptr %a1) nounwind"
@@ -45,6 +58,16 @@ impl<'t> Emitter<'t> {
     ) -> Result<String> {
         if !symbol.starts_with("Java_") {
             return Err(format!("invalid JNI entry name {symbol}"));
+        }
+        if self.options.target().is_wasm() {
+            return Err("JNI is unsupported on wasm32".into());
+        }
+        let mut has_float = false;
+        for &ty in parameters.iter().chain([&result]) {
+            has_float |= self.has_jni_float(ty)?;
+        }
+        if has_float {
+            return Err("JNI has no float or MaybeNan encoding".into());
         }
         let name = self.function(id);
         let mut code = self.code(symbol, symbol, None);
@@ -93,6 +116,7 @@ impl<'t> Emitter<'t> {
             "ptr %class".into(),
             "i64 %out".into(),
         ];
+        self.check_entering_address(&mut code, result, &returned, false)?;
         if parameters.len() != source.parameters.len() || source.receiver.is_some() {
             return Err("JNI requires a free function matching its interface".into());
         }
@@ -113,14 +137,27 @@ impl<'t> Emitter<'t> {
             if self.slice_of(ty).is_some() {
                 let len = next();
                 let at = code.value(format_args!("inttoptr i64 {raw} to ptr"));
-                arguments.extend([format!("ptr {at}"), format!("i64 {len}")]);
+                let element = self.slice_of(ty).ok_or("slice has no element")?;
+                let missing = is_missing(&mut code, &at, &len);
+                aborts_if(&mut code, &missing);
+                self.check_entering_slice(&mut code, element, &at, &len)?;
+                let is_null = code.value(format_args!("icmp eq ptr {at}, null"));
+                let address = code.value(format_args!(
+                    "select i1 {is_null}, ptr inttoptr (i64 {} to ptr), ptr {at}",
+                    self.layout(element)?.align
+                ));
+                arguments.extend([format!("ptr {address}"), format!("i64 {len}")]);
                 continue;
             }
             if matches!(
                 self.types.get(ty),
                 Type::Int(_) | Type::Bool | Type::Usize | Type::Isize
             ) {
-                let width = self.options.target.width();
+                if *self.types.get(ty) == Type::Bool {
+                    let invalid = code.value(format_args!("icmp ugt i64 {raw}, 1"));
+                    aborts_if(&mut code, &invalid);
+                }
+                let width = self.options.target().width();
                 let scalar = Scalar::of(self.types, ty, width).ok_or("JNI needs an integer")?;
                 let text = scalar.text();
                 let it = match scalar.bytes(width) {
@@ -132,6 +169,38 @@ impl<'t> Emitter<'t> {
                 continue;
             }
             let at = code.value(format_args!("inttoptr i64 {raw} to ptr"));
+            if *self.types.get(ty) == Type::RawPointer {
+                arguments.push(format!("ptr {at}"));
+                continue;
+            }
+            let nullable = option_of(&arg.ty).is_some();
+            let output = is_output(option_of(&arg.ty).unwrap_or(&arg.ty));
+            // A borrow's address has to be checked before reading its four-word
+            // representation. This also covers a borrow passed by value, where
+            // `lent` is absent but the MIR parameter is still the borrow type.
+            let is_borrow = self.is_borrow(ty)? || lent == Some(Lent::Borrow);
+            if output {
+                // Unique references are caller-owned output storage. It may be
+                // uninitialized until the callee writes it, so check the slot's
+                // address without loading its old contents.
+                let reference = option_of(&arg.ty).unwrap_or(&arg.ty);
+                let target = self.output_target(reference)?;
+                self.check_entering_address(&mut code, target, &at, nullable)?;
+            } else if is_borrow {
+                self.check_entering_address(&mut code, ty, &at, false)?;
+                let missing = is_borrow_missing(&mut code, &at);
+                aborts_if(&mut code, &missing);
+            } else if let Some(target) = self.target_of(&arg.ty)? {
+                self.check_entering_pointer(&mut code, target, &at, nullable)?;
+            } else if lent.is_some() {
+                self.check_entering_address(&mut code, ty, &at, nullable)?;
+            } else {
+                // Non-scalar JNI values are passed as addresses in a jlong.
+                // Validate that storage before any load, including values
+                // whose contents need no recursive bit-pattern check.
+                self.check_entering_address(&mut code, ty, &at, false)?;
+                self.check_entering(&mut code, ty, &at)?;
+            }
             if self.is_room_for_borrow(&arg.ty) {
                 rooms.push(at.clone());
             }
@@ -143,7 +212,6 @@ impl<'t> Emitter<'t> {
                 arguments.push(format!("ptr {at}"));
             } else {
                 self.check_c(ty, false)?;
-                self.check_variants(&mut code, ty, &at)?;
                 let form = self.form(ty)?;
                 arguments.extend(value::passed(&mut code, &form, &at));
             }
@@ -177,5 +245,21 @@ impl<'t> Emitter<'t> {
             &format!("\ndefine void @{symbol}({}) #0", own.join(", ")),
             code,
         ))
+    }
+
+    fn has_jni_float(&mut self, ty: Id) -> Result<bool> {
+        match self.types.get(ty).clone() {
+            Type::Float(_) | Type::MaybeNan(_) => Ok(true),
+            Type::Array(it, _) | Type::MaybeUninit(it) => self.has_jni_float(it),
+            Type::Named(..) if self.is_whole(ty) => Ok(false),
+            Type::Named(..) => self
+                .types
+                .variants(ty)?
+                .concat()
+                .into_iter()
+                .map(|it| self.has_jni_float(it))
+                .try_fold(false, |found, next| Ok(found || next?)),
+            _ => Ok(false),
+        }
     }
 }

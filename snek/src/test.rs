@@ -142,16 +142,13 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
     Ok(())
 }
 
-/// The image that a verdict is about can't be made there, and whoever names the crate has to hear that as well.
+/// A host that can only look, for a repository with these files beside its `snek.toml`.
 #[cfg(feature = "llvm")]
-#[test]
-fn a_hosted_proof_of_named_foreign_code_says_what_it_leaves_unchecked() -> Result<()> {
-    let folder = tempfile::tempdir()?;
-    let (root, caches) = (folder.path().join("repo"), folder.path().join("caches"));
-    for (path, text) in [
-        (
-            "snek.toml",
-            r#"
+fn host_of(folder: &Path, more: &[(&str, &str)]) -> Result<Host> {
+    let (root, caches) = (folder.join("repo"), folder.join("caches"));
+    let own = (
+        "snek.toml",
+        r#"
 targets = ["host"]
 repository = "o/r"
 upstream = {}
@@ -159,24 +156,8 @@ upstream = {}
 commit = "0000000000000000000000000000000000000000"
 hosts = {}
 "#,
-        ),
-        ("rattle/plain/snek.toml", ""),
-        ("rattle/plain/src/main.rt", "fn main() {}"),
-        (
-            "rattle/calls/snek.toml",
-            r#"
-[foreign]
-image = "image.sh"
-sources = ["native.c"]
-axioms = "calls.axioms"
-stack = 4096
-"#,
-        ),
-        ("rattle/calls/src/main.rt", "fn main() {}"),
-        ("rattle/calls/calls.axioms", ""),
-        ("image.sh", ""),
-        ("native.c", ""),
-    ] {
+    );
+    for (path, text) in more.iter().copied().chain([own]) {
         let path = root.join(path);
         fs::create_dir_all(path.parent().context("it is in a folder")?)?;
         fs::write(path, text)?;
@@ -192,7 +173,7 @@ stack = 4096
         compiler: snek::Digest::of(b"compiler"),
         stdlib_hash: "0".repeat(64),
         manifest: Some(snek::Digest::of(b"")),
-        mir_url: None,
+        stdlib_url: None,
         stdlib: caches.join("stdlib"),
         checkout: caches.join("src"),
         shell: String::new(),
@@ -201,7 +182,7 @@ stack = 4096
     fs::create_dir_all(&pins.checkout)?;
     let store = Store::open(&caches.join("snek"), SystemTime::now())?;
     let sandbox = Sandbox::new(&caches, &pins, &store)?;
-    let host = Host {
+    Ok(Host {
         manifest: repo.manifest()?,
         externals: Externals::default(),
         mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
@@ -223,8 +204,37 @@ stack = 4096
         },
         budget: drive::BUDGET,
         sandbox,
+        library: Library::new(pins),
         hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
-    };
+    })
+}
+
+/// The image that a verdict is about can't be made there, and whoever names the crate has to hear that as well.
+#[cfg(feature = "llvm")]
+#[test]
+fn a_hosted_proof_of_named_foreign_code_says_what_it_leaves_unchecked() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let host = host_of(
+        folder.path(),
+        &[
+            ("rattle/plain/snek.toml", ""),
+            ("rattle/plain/src/main.rt", "fn main() {}"),
+            (
+                "rattle/calls/snek.toml",
+                r#"
+[foreign]
+image = "image.sh"
+sources = ["native.c"]
+axioms = "calls.axioms"
+stack = 4096
+"#,
+            ),
+            ("rattle/calls/src/main.rt", "fn main() {}"),
+            ("rattle/calls/calls.axioms", ""),
+            ("image.sh", ""),
+            ("native.c", ""),
+        ],
+    )?;
     let mode = Mode::Prove { executable: None };
     let run = |chains: &[Chain]| {
         // No step can run, as what a run says of its crates doesn't need one.
@@ -273,6 +283,79 @@ stack = 4096
         refused.contains("plain calls foreign code in rattle/plain/src/main.rt"),
         "{refused}"
     );
+    Ok(())
+}
+
+/// Plain `snek prove` compares what a translation takes as given with the package that it prints, as `--write` and `--check` do.
+#[cfg(feature = "llvm")]
+#[test]
+fn contracts_that_no_file_has_are_refused() -> Result<()> {
+    let c = "[c]\nexports = { \"c::f\" = \"f\" }\nimports = { \"raw::g\" = \"g\" }";
+    let rs =
+        "deps = [\"model\"]\n[rs]\nexports = [\"r::f\"]\nstand-ins = { model = \"ours::model\" }";
+    let folder = tempfile::tempdir()?;
+    let host = host_of(
+        folder.path(),
+        &[
+            ("rattle/model/snek.toml", "model-only = true"),
+            ("rattle/plain/snek.toml", "[rs]\nexports = [\"plain::f\"]"),
+            ("rattle/c/snek.toml", c),
+            ("rattle/r/snek.toml", rs),
+            (
+                "rattle/reaches/snek.toml",
+                "deps = [\"model\"]\n[rs]\nexports = [\"reaches::f\"]",
+            ),
+            (
+                "rattle/web/snek.toml",
+                "deps = [\"model\"]\n[js]\nexports = { \"web::f\" = \"f\" }",
+            ),
+        ],
+    )?;
+    assert!(!host.has_contracts("plain"));
+    let package = |name: &str, called: &str, more: &str| {
+        let interface = format!("public_fn {name}::f {{\nresult \"u32\"\n}}\n{more}");
+        let mir = format!(
+            "fn {name}::f() -> u32 {{ let _0: u32 _0 = call {called}() return _0 }}
+            fn {called}() -> u32 {{ return 0:u32 }}"
+        );
+        rattle_fixtures::package(name, &interface, &mir).map_err(|it| anyhow::anyhow!(it))
+    };
+    let refused = |name: &str, package: Package, why: &str| {
+        assert!(host.has_contracts(name), "{name}");
+        let error = host.check_contracts(name, package).expect_err(why);
+        assert!(error.to_string().contains(why), "{error}");
+        error.to_string()
+    };
+    let imports = "public_import raw::g {\nresult \"u32\"\nsource fn g() -> u32;\n}\n";
+    let own = || package("c", "\"raw::extern-g\"", imports);
+    let error = refused(
+        "c",
+        own()?,
+        "imports.axioms: the proof takes other contracts",
+    );
+    // With what belongs there and a reason, it passes.
+    let (_, text) = error.split_once("These are all:\n").context("the axioms")?;
+    let text = text.replace("`g`\n", "`g`\n    // Why: it is a test.\n");
+    let file = host.repo.folder("c").join("imports.axioms");
+    fs::write(&file, text)?;
+    host.check_contracts("c", own()?)?;
+    fs::write(&file, "")?;
+    refused(
+        "c",
+        own()?,
+        "imports.axioms: the proof takes other contracts",
+    );
+
+    let declared = "declared model::g {\nsource pub fn g() -> u32\n}\n";
+    let why = "stand-ins.axioms: the proof takes other contracts";
+    refused("r", package("r", "model::g", declared)?, why);
+    for name in ["reaches", "web"] {
+        refused(
+            name,
+            package(name, "model::g", declared)?,
+            "`model` is `model-only`",
+        );
+    }
     Ok(())
 }
 

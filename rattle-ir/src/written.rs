@@ -7,23 +7,26 @@ use crate::types::{Id, Result, Type, Types};
 
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
+const MAYBE_UNINIT: &str = "core::mem::maybe_uninit::MaybeUninit";
+const NON_NULL: &str = "core::ptr::NonNull";
 /// How the `impl` of an integer that a `NonZero` can have starts.
 const INTEGER_FOR: &str = "core::num::nonzero::impl-Integer-for-";
 
+const NUMBERS: [Int; 10] = [
+    Int::U8,
+    Int::U16,
+    Int::U32,
+    Int::U64,
+    Int::U128,
+    Int::I8,
+    Int::I16,
+    Int::I32,
+    Int::I64,
+    Int::I128,
+];
+
 /// The type that a signature names. MIR doesn't say which one a reference leads to.
 pub fn id_of(types: &mut Types, surface: &Surface) -> Result<Id> {
-    const NUMBERS: [Int; 10] = [
-        Int::U8,
-        Int::U16,
-        Int::U32,
-        Int::U64,
-        Int::U128,
-        Int::I8,
-        Int::I16,
-        Int::I32,
-        Int::I64,
-        Int::I128,
-    ];
     let named = |path: &str, arguments| Type::Named(path.into(), arguments);
     let refused = || format!("no rule for a reference to `{}`", surface.rust());
     let ty = match surface {
@@ -77,6 +80,58 @@ pub fn id_of(types: &mut Types, surface: &Surface) -> Result<Id> {
         _ => return Err(refused()),
     };
     Ok(types.intern(ty))
+}
+
+/// Has the type table name what a signature writes, and each part of it. MIR has just an address for a reference, and may never name
+/// what a function only passes on.
+pub fn intern(types: &mut Types, written: &interface::Type) -> Option<Id> {
+    resolve(written, &mut |ty| {
+        // MIR's instance has a witness too, for each bound, and the program lacks what it never uses.
+        let is_whole = match &ty {
+            Type::Named(path, all) if !all.is_empty() => (types.program.definitions.get(path))
+                .is_some_and(|it| it.generics.parameters == all.len()),
+            _ => true,
+        };
+        is_whole.then(|| types.intern(ty))
+    })
+}
+
+/// The type that a signature writes, from what `id` gives for it and for each part. There is none for what has no layout by itself, as a
+/// parameter or a `dyn`.
+pub fn resolve(written: &interface::Type, id: &mut dyn FnMut(Type) -> Option<Id>) -> Option<Id> {
+    use interface::Type as Of;
+    let ty = match written {
+        Of::Scalar(name) => match name.as_str() {
+            "bool" => Type::Bool,
+            "usize" => Type::Usize,
+            "isize" => Type::Isize,
+            name => Type::Int(NUMBERS.into_iter().find(|it| it.rust() == name)?),
+        },
+        Of::Float(format) => Type::Float(*format),
+        Of::MaybeNan(format) => Type::MaybeNan(*format),
+        Of::Unit => Type::Unit,
+        Of::Pointer { .. } => Type::RawPointer,
+        Of::Reference { .. } => Type::NonNull,
+        Of::MaybeUninit(inner) => Type::MaybeUninit(resolve(inner, id)?),
+        Of::Array(inner, len) => match **len {
+            Of::Number(len) => Type::Array(resolve(inner, id)?, len),
+            _ => return None,
+        },
+        Of::Named { path, .. } if path == NON_NULL => Type::NonNull,
+        Of::Named {
+            path, arguments, ..
+        } if path == MAYBE_UNINIT => Type::MaybeUninit(resolve(arguments.first()?, id)?),
+        Of::Named {
+            path, arguments, ..
+        } => {
+            // Each part gets its name, even where the program lacks the whole.
+            let all: Vec<_> = (arguments.iter()).map(|it| resolve(it, id)).collect();
+            let all: Vec<Id> = all.into_iter().collect::<Option<_>>()?;
+            Type::Named(path.clone(), all)
+        }
+        _ => return None,
+    };
+    id(ty)
 }
 
 /// The path of a tuple with this many fields, if the program has one: the one type that the compiler made and that just has its

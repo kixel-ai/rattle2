@@ -7,7 +7,8 @@ from Rattle.snek_ledger.types use
     command-AN_CODEGEN_OUTPUT as AN_CODEGEN_OUTPUT, command-AN_CONTRACTS as AN_CONTRACTS, command-AN_CRATE_NAME as AN_CRATE_NAME,
     command-AN_EXPORT_OUTPUT as AN_EXPORT_OUTPUT, command-AN_INTERFACE as AN_INTERFACE,
     command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_LOGIC as AN_LOGIC, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
-    command-AN_MIR as AN_MIR, command-AN_O3 as AN_O3, command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
+    command-AN_MIR as AN_MIR, command-AN_NOTES as AN_NOTES, command-AN_NO_FALLBACK as AN_NO_FALLBACK, command-AN_O3 as AN_O3,
+    command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
     command-AN_TESTS as AN_TESTS, command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
     command-BODIES as BODIES, command-CONTRACTS as CONTRACTS, command-INTERFACE as INTERFACE, command-RATTLE as RATTLE,
     command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT
@@ -255,12 +256,15 @@ typing one logics made checked =
 abbrev pub made_by : Text → Making → Text
 made_by name Mir = in_proofs name DOT_MIR
 made_by name Executable = in_proofs name []
-made_by name Fast = in_proofs name []
+made_by name (Fast _ _) = in_proofs name []
 
 abbrev pub says : Making → Draft → Draft
 says Mir it = say AN_MIR it
 says Executable it = it
-says Fast it = say AN_WHOLE_PROGRAM (say AN_O3 it)
+says (Fast notes no_fallback) it =
+    let a = say AN_WHOLE_PROGRAM (say AN_O3 it) in
+    let b = cond notes (say AN_NOTES a) a in
+    cond no_fallback (say AN_NO_FALLBACK b) b
 
 abbrev pub starts_verdict : Crate → Logic → Text → Draft
 starts_verdict one logics output =

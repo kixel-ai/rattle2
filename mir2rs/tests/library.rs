@@ -58,7 +58,15 @@ impl Repo {
         self.write(&format!("rattle/{name}/interface"), &interface);
         let mir = mir.to_string() + SHARED_MIR;
         self.write(&format!("rattle/{name}/program"), &mir);
-        self.write(&format!("rattle/{name}/mir/rpkg.sha256"), "");
+        self.write(&format!("rattle/{name}/mir/sources.sha256"), "");
+        self.write(
+            &format!("rattle/{name}/mir/rpkg.sha256"),
+            &format!(
+                "{}  rpkg.json\n{}  sources.sha256\n",
+                "0".repeat(64),
+                rattle_ir::proof::hash_of(b"")
+            ),
+        );
     }
 
     /// A crate that makes a `d::T` and takes one, and has a type `Own` that no other has.
@@ -319,8 +327,23 @@ fn crates_that_no_library_can_have() {
             &format!("fn b::f() -> u32 {{ return 0:u32 }}\n{mir}"),
         );
     };
-    add("[rs.stand-ins]\nd = \"real\"\n", "");
+    repo.proven(
+        "b",
+        "exports = [\"b::f\"]\n[rs.stand-ins]\nd = \"real\"\n",
+        "public_fn b::f {\nresult \"u32\"\n}\ndeclared d::g {\nsource pub fn g() -> u32\n}\n",
+        "fn b::f() -> u32 { let _0: u32 _0 = call d::g() return _0 } fn d::g() -> u32 { return 0:u32 }",
+    );
+    repo.write(
+        "rattle/b/stand-ins.axioms",
+        "the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom d::g, of `::real::g`
+    // Why: nothing runs it.
+    pub fn g() -> u32
+",
+    );
     repo.refuses(BOTH, "for one with a stand-in, as of d");
+    std::fs::remove_file(repo.0.path().join("rattle/b/stand-ins.axioms")).expect("the axioms");
     // Joining the two would lose this.
     add(
         "",
@@ -368,4 +391,94 @@ fn each_module_keeps_its_own_dispatch_mode() {
         assert!(copy.contains("a::leaf") && !copy.contains("a::parse"));
         assert_eq!(copy.contains("b::other"), mode);
     }
+}
+
+#[test]
+fn names_that_the_crates_give() {
+    let repo = Repo::new();
+    let with = |name: &str, types: &str| {
+        repo.uses(name);
+        let file = format!("rattle/{name}/snek.toml");
+        let own = std::fs::read_to_string(repo.0.path().join(&file)).expect("its manifest");
+        repo.write(&file, &format!("{own}[rs.types]\n{types}"));
+    };
+    let own = |name: &str, more: &str| with(name, &format!("\"{name}::Own\" = \"Mine\"\n{more}"));
+    let all = BOTH.to_string() + EDGE;
+    own("a", "\"d::Plain\" = \"Flat\"\n");
+    own("b", "");
+    // One is enough for a type that both use, whose module then has it.
+    let api = repo.api(&all).expect("a library");
+    assert_eq!(api, repo.api(&all).expect("the same"));
+    let [a, b, edge] = ["a", "b", "edge"].map(|it| module(&api, it));
+    for user in [a, b] {
+        assert!(user.contains("pub struct Mine {"), "{user}");
+        assert!(user.contains("pub fn own(it: Mine) -> u32 {"), "{user}");
+        assert!(user.contains("pub plain: super::edge::Flat,"), "{user}");
+        assert!(user.contains("super::edge::Flat__into_mir("), "{user}");
+    }
+    assert!(edge.contains("pub struct Flat {"), "{edge}");
+    assert!(!api.contains("Plain,"), "{api}");
+
+    // A part of a crate's exports needs no type that another part does.
+    let only = "[[crates]]\ncrate = \"a\"\nexports = [\"a::make\"]\n";
+    let api = repo.api(only).expect("a part");
+    assert!(!api.contains("Mine") && !api.contains("Flat"), "{api}");
+    own("a", "\"a::Owm\" = \"Other\"\n");
+    repo.refuses(
+        only,
+        "a: `[rs.types]` has a::Owm, which isn't a public type of the crate",
+    );
+
+    own("a", "\"d::Plain\" = \"Flat\"\n");
+    own("b", "\"d::Plain\" = \"Flat\"\n");
+    repo.api(&all).expect("the same name");
+    own("b", "\"d::Plain\" = \"Even\"\n");
+    repo.refuses(
+        &all,
+        "the `[rs.types]` of a calls d::Plain `Flat`, and that of b calls it `Even`",
+    );
+    own("a", "\"d::Plain\" = \"Flat\"\n\"d::T\" = \"Flat\"\n");
+    own("b", "");
+    repo.refuses(&all, "which have one name in Rust of the module `edge`");
+
+    // A listed crate without a proof has names too.
+    own("a", "");
+    let rs = "[rs]\nexports = []\n[rs.types]\n";
+    repo.write("rattle/d/snek.toml", &format!("{rs}\"d::T\" = \"Edge\""));
+    let api = repo.api(&all).expect("a library");
+    assert!(module(&api, "a").contains("pub fn make() -> super::edge::Edge {"));
+    repo.write("rattle/d/snek.toml", &format!("{rs}\"d::U\" = \"Edge\""));
+    repo.refuses(&all, "`[rs.types]` has d::U, which isn't a public type");
+}
+
+#[test]
+fn a_part_of_one_crate_keeps_the_names_of_the_rest() {
+    let repo = Repo::new();
+    repo.uses("a");
+    let file = "rattle/a/snek.toml";
+    let own = std::fs::read_to_string(repo.0.path().join(file)).expect("its manifest");
+    let lower = |types: &str, exports: Option<&[String]>| {
+        repo.write(file, &format!("{own}[rs.types]\n{types}"));
+        let folder = repo.0.path().join("rattle/a");
+        let read = |file: &str| rattle_ir::proof::read(&folder.join(file)).expect("a file");
+        let package = rattle_fixtures::package("a", &read("interface"), &read("program"))?;
+        let package = rattle_ir::pkg::UnverifiedPackage::for_testing(package);
+        let mut library = Library::for_testing(&folder, package, exports)?;
+        library.lower(&[])?;
+        // A binding that leaves out the only use of a type has a part too.
+        if exports.is_none() {
+            library.omit("a::own")?;
+            library.lower(&[])?;
+        }
+        Ok::<_, String>(())
+    };
+    let part = ["a::make".to_string()];
+    let names = "\"a::Own\" = \"Mine\"";
+    lower(names, None).expect("all of it, and all but one");
+    lower(names, Some(&part)).expect("a part");
+    let error = lower("\"a::Owm\" = \"Mine\"", Some(&part)).expect_err("no such type");
+    assert!(
+        error.contains("a::Owm, which isn't a public type"),
+        "{error}"
+    );
 }

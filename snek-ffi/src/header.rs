@@ -47,8 +47,8 @@ pub fn header(abi: &Abi) -> Header {
     let text = format!(
         r#"/* Written by `snek ffi`: the C ABI of {crates}. Do not edit.
  *
- * Rattle proved the MIR of {crates} and of the C functions here, if C keeps to what this header asks. What LLVM makes of that MIR, and
- * that this header says the same, are only tested. */
+ * Rattle proved the 64-bit MIR of {crates} and its C entry points assuming the declared foreign contracts and the caller's
+ * obligations in this header. Drivers, the translation and this header are only tested. */
 
 #ifndef {upper}_H
 #define {upper}_H

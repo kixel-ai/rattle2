@@ -17,7 +17,7 @@ fn bundled(folder: &Path, compiler: &str) -> (PathBuf, Pins) {
         compiler: Digest::of(compiler.as_bytes()),
         stdlib_hash: Digest::of(&packed).to_string(),
         manifest: Some(contents(&made, None).unwrap()),
-        mir_url: None,
+        stdlib_url: None,
         stdlib: folder.join("cache/stdlib-0"),
         checkout: folder.join("cache/src"),
         shell: String::new(),
@@ -75,6 +75,47 @@ fn a_bundle_that_is_here_needs_the_pinned_compiler() {
     assert!(refused.contains("not the pinned"), "{refused}");
 }
 
+#[cfg(unix)]
+#[test]
+fn setup_names_every_program_that_is_missing() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let (_, pins) = bundled(folder.path(), "compiler");
+    let bin = folder.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let refused = |is_proving| {
+        check_programs(&pins, is_proving, bin.as_os_str())
+            .err()
+            .map(|it| it.to_string())
+            .unwrap_or_default()
+    };
+    let named = |said: &str| ["`curl`,", "`git`,", "`cc`,"].map(|it| said.contains(it));
+    assert_eq!(named(&refused(true)), [true, true, true]);
+    assert!(refused(true).contains("build-essential"));
+    // Only the native runner needs a C compiler.
+    assert_eq!(named(&refused(false)), [true, true, false]);
+
+    for name in ["curl", "git", "cc"] {
+        fs::write(bin.join(name), "").unwrap();
+    }
+    // What can't run is no program.
+    assert_eq!(named(&refused(true)), [true, true, true]);
+    let allow = |name: &str| {
+        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    allow("curl");
+    allow("git");
+    assert_eq!(named(&refused(true)), [false, false, true]);
+    assert_eq!(refused(false), "");
+    allow("cc");
+    assert_eq!(refused(true), "");
+
+    // What is here is neither downloaded nor cloned again.
+    fs::create_dir_all(&pins.stdlib).unwrap();
+    fs::create_dir_all(&pins.checkout).unwrap();
+    check_programs(&pins, false, OsStr::new("")).unwrap();
+}
+
 #[test]
 fn a_changed_library_is_refused() {
     let folder = tempfile::tempdir().unwrap();
@@ -119,6 +160,33 @@ fn a_changed_library_is_refused() {
     pins.manifest = None;
     let refused = format!("{:#}", verify_files(&pins, &root, None).unwrap_err());
     assert!(refused.contains("no `manifest` beside"), "{refused}");
+}
+
+/// What a disk loses changes no stamp. Only the bytes show it, and a run reads those once.
+#[cfg(unix)]
+#[test]
+fn a_look_goes_by_stamps_and_a_confirmation_by_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, mut pins) = bundled(folder.path(), "compiler");
+    pins.stdlib = folder.path().join("made/stdlib");
+    let path = pins.stdlib.join("A.antt");
+    fs::write(&path, "a").unwrap();
+    pins.manifest = Some(contents(&pins.stdlib, None).unwrap());
+    let whole = file(&path, None).unwrap();
+
+    let seen = Seen::new(folder.path().join("seen"));
+    let library = Library::new(pins);
+    fs::write(&path, "b").unwrap();
+    assert!(library.look(&seen).is_err());
+    let name = Digest::of_parts([b"pieces".as_slice(), path.as_os_str().as_encoded_bytes()]);
+    seen.note(name, Stamp::of(&fs::metadata(&path).unwrap()), whole);
+    library.look(&seen).unwrap();
+    for _ in 0..2 {
+        let refused = library.confirm().unwrap_err().to_string();
+        assert!(refused.contains("differs from the pinned"), "{refused}");
+    }
+    fs::write(&path, "a").unwrap();
+    library.confirm().unwrap();
 }
 
 /// The hash as its definition has it, which is what the Rattle in `library.rt` computes too.

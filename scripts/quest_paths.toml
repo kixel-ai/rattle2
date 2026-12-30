@@ -8,6 +8,7 @@
 # names: files that name crates
 # except: crates that those name, and that it doesn't read
 # crates: crates that nothing names
+# libraries: folders with a `library.toml` that nothing names by its whole path
 # unlisted: why quest.toml has no list, or has it by hand, though this runs Cargo or `snek`
 
 # Crates whose names are words too. They count as a path, as a whole string, in a list of a script, and as an argument of `snek`.
@@ -41,10 +42,13 @@ files = [
 ]
 
 [prove]
-# The foreign code of `rattle/native_ffi`, and the libraries whose glue `snek ffi` writes, as Git only has its hashes.
+# The foreign code of `rattle/native_ffi`, the libraries whose glue `snek ffi` writes, as Git only has its hashes, and the pages whose
+# claims `docs/catalog.py` compares with the proofs.
 files = [
+  "docs/*.md",
   "ffi/library.toml",
   "generated/moq_relay/tests/handoff.txt",
+  "mir2llvm-tv/coverage.toml",
   "native/**",
   "rattle/**",
   "snek-ffi/replay/sessions/library.toml",
@@ -67,6 +71,55 @@ files = [
   "nix/rattle-root.nix",
 ]
 
+[snek-ffi-fuzz]
+# `stage.sh` stages some of these, and hashes the others for an ARM64 bundle. `src/run.rs` enters the two shells.
+files = [
+  "nix/rattle-root.nix",
+  "nix/shells/go.nix",
+  "nix/shells/kotlin.nix",
+  "rattle/corpus/helpers.py",
+  "rattle/corpus/join/**",
+  "rattle/corpus/stage.sh",
+  "rattle/helpers.sh",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/mirtext/**",
+  "rattle/sandbox.sh",
+  "rattle/steps.py",
+  "snek-ffi/**",
+]
+# What the generated crates and their glue use.
+crates = [
+  "cpython",
+  "cpython_glue",
+  "cpython_raw",
+  "cpython_values",
+  "ffi_free",
+  "ffi_parked",
+  "ffi_runtime",
+  "history",
+  "jni_raw",
+  "mir2llvm_wasm_rt",
+  "mir2llvm_wide",
+  "napi_raw",
+  "napi_values",
+  "record",
+]
+
+[prove-end-to-end]
+# Its crates are its own, but for the runtime of the glue that it writes for them.
+files = [
+  "nix/rattle-root.nix",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/sandbox.sh",
+  "snek.toml",
+  "snek/src/mir/curl.sh",
+]
+glue = []
+
 [tools]
 files = [
   # The manifest of this checkout has to be one that `snek` takes.
@@ -84,10 +137,12 @@ files = [
   "rattle/c_abi_models/mir/**",
   "rattle/kodecs_h264/**",
   "rattle/kuic_connection/mir/**",
+  "rattle/lock_free/mir/**",
   "rattle/loudness/mir/**",
   "rattle/moq_auth/**",
   "rattle/moq_jitter/mir/**",
   "rattle/moq_json/mir/**",
+  "rattle/moq_model/mir/**",
   "rattle/moq_mux_core/mir/**",
   "rattle/moq_wire/mir/**",
   # The artifact transfer test copies programs and checks their source hashes.
@@ -149,15 +204,9 @@ names = ["mir2llvm-tv/coverage.toml"]
 except = ["kuic_connection", "moq_model", "moq_route"]
 
 [mir2llvm-tv-heavy]
-crates = [
-  "c_abi_models",
-  "kuic_connection",
-  "moq_auth",
-  "moq_model",
-  "moq_route",
-  "moq_wire",
-  "slab_c",
-]
+# `--check-coverage` looks for each crate with a binding, also one that `coverage.toml` lacks.
+files = ["rattle/**/snek.toml"]
+names = ["mir2llvm-tv/coverage.toml"]
 
 [snek-tv]
 names = ["snek/tests/tv.rs"]
@@ -168,6 +217,7 @@ files = [
   "ffi/api.json",
   "ffi/library.toml",
   "rattle/**/api.json",
+  "rattle/**/imports.axioms",
   "rattle/**/snek.toml",
   "rattle/**/mir/**",
   "rattle/**/src/**",
@@ -212,6 +262,7 @@ glue = ["kt"]
 
 [snek-ffi-javascript]
 files = ["mir2llvm/tests/*.mjs", "snek-ffi/**", "stand-ins/**"]
+libraries = ["snek-ffi/javascript/tasks"]
 glue = ["node"]
 
 [ffi-release-reproduce]

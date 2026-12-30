@@ -10,15 +10,26 @@ It reads only files that Git tracks, and runs neither Rattle nor `snek`, so ever
     <!-- /proven -->
 
 The first mark names the crates that the rows are about, beside that of the page's own folder. A row is about those of them that it
-names, as in `CRATE`, and about the folder's if it names none. A verdict starts with one of VERDICTS. **This can't tell whether a claim is true.** It refuses:
+names, as in `CRATE`, and about the folder's if it names none. A verdict starts with one of VERDICTS. **This can't tell whether the prose of a claim is
+true.** It refuses:
 
 - a translated crate, or one with axioms, that no `**Proven**` row is about
 - a `**Proven**` row about a crate that takes axioms and doesn't link them, or one that links those of another crate
 - a `**Proven**` row about no crate, such as in a page about a translator, which is only tested
+- a `**Proven**` row about a crate that the root `snek.toml` has as `skipped`, or a `model-only` one if the row doesn't say `model-only`
+- a `**Proven**` row about a crate with a `stand-ins.axioms` that it doesn't link, one of those files that isn't about the crate's `[rs.stand-ins]`, and a crate with those and no file
+- a `**Validated**` row of any table that names a crate or links a `.mir` which mir2llvm-tv/coverage.toml doesn't have
+- a count of COUNTS that isn't that of the files it is about
 - a link in any page of ours, or from the website in site/, to a file or a heading that isn't there
 - a root README.md that this would write differently
+
+`--status FILE` also reads what `snek status --json` wrote there, on a host that proves. It then refuses a `**Proven**` row about a crate that isn't `proven`
+or `conditional` now, and one that doesn't link exactly the axioms that a `conditional` crate rests on.
 """
 
+import argparse
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -35,6 +46,28 @@ FOREIGN = re.compile(r"\.claude/|\.agents/skills/quest-|.*/third_party/")
 # Where the website, which isn't beside these files, links to one.
 SITE_LINK = re.compile(
     r"https://(?:github\.com/kixel-ai/snek/(?:blob|tree)/main|raw\.githubusercontent\.com/kixel-ai/snek/main)/([^\s\"#)]+)(?:#([\w-]+))?"
+)
+COVERAGE = "mir2llvm-tv/coverage.toml"
+# What a crate's Rust takes of the modules in place of its `[rs.stand-ins]`. Rattle proves the MIR with the real crates, so no proof rests on these.
+STAND_INS = "stand-ins.axioms"
+NUMBERS = """zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
+twenty""".split()
+# The counts that a page has to state, each as a pattern with a group per number, and the method of Repo that counts them.
+COUNTS = (
+    (
+        "docs/mir2llvm.md",
+        r"\*\*(\S+) crates and (\S+) \[MIR files\]\([^)]*\) pass on every native target, and (\S+) of those crates and the files on wasm32\.\*\*"
+        r".* The other (\S+) crates are C, CPython and Node-API bindings\b",
+        "covered",
+    ),
+    ("docs/mir2llvm.md", r"\*\*`just ci` validates (\S+) crates and (\S+) files for wasm32\*\*", "covered_wasm32"),
+    ("docs/mir2llvm.md", r"\bin exactly one place\. Of (\S+) crates:$", "placed"),
+    ("docs/mir2llvm.md", r"^\| Covered \| (\S+) \|", "covered_crates"),
+    ("docs/mir2llvm.md", r"^\| `excluded` \| (\S+) \|", "excluded_crates"),
+    ("docs/mir2llvm.md", r"^\| `shadow-exempt` \| (\S+) \|", "shadow_crates"),
+    ("docs/development.md", r"\bacross (\S+) crates and (\S+) MIR fixtures, and [\d,]+ on wasm32 across (\S+) of those crates\b", "validated"),
+    ("docs/mir2llvm.md", r"^\| `linux-x64` including C bindings\b[^|]* \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "native_exceptions"),
+    ("docs/mir2llvm.md", r"^\| `wasm32` including web wrappers \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "wasm32_exceptions"),
 )
 LINK = re.compile(r"(?<!!)\]\(([^()\s]+(?:\([^()\s]*\))?[^()\s]*)\)")
 
@@ -80,6 +113,31 @@ def target(page, link):
     return normpath(path[1:] if path.startswith("/") else join(dirname(page), path)), anchor
 
 
+def cells_of(line):
+    return re.split(r"(?<!\\)\|", line)
+
+
+def asserted(verdict, mark):
+    """The part of a verdict before what it says is only tested, where `mark` starts the claim."""
+    if not (tested := re.search(r"\*\*tested\b", verdict, flags=re.IGNORECASE)):
+        return verdict
+    prefix = verdict[:tested.start()]
+    start = prefix.find(mark)
+    after = prefix[start:]
+    if sentences := list(re.finditer(r"[.!?](?=\**\s)", after)):
+        return prefix[:start + sentences[-1].start() + 1]
+    if clause := re.search(r",|;|\b(?:and|but|while)\b", after, flags=re.IGNORECASE):
+        return prefix[:start + clause.start()]
+    return prefix
+
+
+def number(word):
+    """What a number in prose is, as in `16`, `1,600` or `Sixteen`, or None."""
+    if re.fullmatch(r"\d+|\d{1,3}(,\d{3})+", word):
+        return int(word.replace(",", ""))
+    return NUMBERS.index(word.lower()) if word.lower() in NUMBERS else None
+
+
 class Repo:
     def __init__(self, root):
         self.root = Path(root)
@@ -87,6 +145,11 @@ class Repo:
         listed = subprocess.run(names, check=True, capture_output=True, text=True).stdout.split("\0")
         self.files = {it for it in listed if it and (self.root / it).is_file()}
         self.folders = {str(up) for it in self.files for up in Path(it).parents}
+        self.sources = [it for it in self.files if it.endswith(".rt")]
+        self.axiom_files_in = {}
+        for file in self.files:
+            if file.endswith(".axioms"):
+                self.axiom_files_in.setdefault(dirname(file), set()).add(file)
         self.errors = []
         # Each crate by its basename. Dependency entries may instead use the
         # path below rattle/ (nested crates do), so resolution is explicit.
@@ -98,6 +161,13 @@ class Repo:
         self.manifests = {}
         root_manifest = tomllib.loads(self.text("snek.toml")) if "snek.toml" in self.files else {}
         self.root_externals = set(root_manifest.get("external", {}))
+        self.skipped = root_manifest.get("skipped", [])
+        # The crates and files of MIR that mir2llvm-tv covers. The other two lists have the crates that it doesn't validate.
+        self.coverage = tomllib.loads(self.text(COVERAGE)) if COVERAGE in self.files else {}
+        self.excluded = self.coverage.pop("excluded", {})
+        self.shadow = self.coverage.pop("shadow-exempt", [])
+        # What each `**Proven**` row says: where, about which crates, and with which axioms.
+        self.claims = []
         for file in sorted(self.files):
             if re.fullmatch(r"rattle/.+/snek\.toml", file):
                 folder = dirname(file)
@@ -118,6 +188,19 @@ class Repo:
     def text(self, file):
         return (self.root / file).read_text()
 
+    def own_axioms(self, folder):
+        """The files in a folder with what its proof takes as given."""
+        return {it for it in self.axiom_files_in.get(folder, ()) if not it.endswith("/" + STAND_INS)}
+
+    def axiom_crates(self, file):
+        """The crates of which a file has axioms."""
+        return {name.partition("::")[0] for name in self.axiom_names(file)}
+
+    def axiom_names(self, file):
+        """The names in a list of axioms, each of the symbol or of the function that it goes on to say."""
+        lines = [it.removeprefix("axiom ") for it in self.text(file).split("\n") if it.startswith("axiom ")]
+        return [it.partition(", of the ")[0] for it in lines]
+
     def axioms(self, crate):
         """The direct and transitive axiom files used by a crate's proof."""
         path = self.resolve(crate)
@@ -125,7 +208,7 @@ class Repo:
             return set()
         name = self.crate_names[path]
         folder = self.crates[name]
-        found = {it for it in self.files if dirname(it) == folder and it.endswith(".axioms")}
+        found = self.own_axioms(folder)
         manifest = self.manifests[path]
         # FFI crates are proved by a sibling `<crate>_models` program. Its
         # imports.axioms are the proof assumptions for the library crate.
@@ -134,7 +217,7 @@ class Repo:
                            self.manifests[model_path].get("deps", [])[:1] in ([path], [self.crate_names[path]])), None)
         if not found and model_path is not None:
             model_folder = self.crates[self.crate_names[model_path]]
-            found |= {it for it in self.files if dirname(it) == model_folder and it.endswith(".axioms")}
+            found |= self.own_axioms(model_folder)
         c = manifest.get("c", {})
         taking = [section for section, present in (
             ("[foreign]", "foreign" in manifest),
@@ -157,7 +240,7 @@ class Repo:
         seen.add(path)
         name = self.crate_names[path]
         folder = self.crates[name]
-        found = {it for it in self.files if dirname(it) == folder and it.endswith(".axioms")}
+        found = self.own_axioms(folder)
         manifest = self.manifests[path]
         for dependency in manifest.get("deps", []):
             found |= self.axiom_files(dependency, seen)
@@ -209,13 +292,13 @@ class Repo:
         nested = [self.crates[self.crate_names[nested]] for nested in self.crate_paths
                   if nested != path and nested.startswith(path + "/")]
         def own(file):
-            return (file.startswith(folder + "/") and file.endswith(".rt") and
+            return (file.startswith(folder + "/") and
                     not any(file.startswith(child + "/") for child in nested))
         def extern_block(text):
             text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.DOTALL)
             return re.search(r"\b(?:unsafe\s+)?extern\s+\"[^\"]+\"\s*\{", text) is not None
         direct = any(extern_block(self.text(file))
-                     for file in self.files if own(file))
+                     for file in self.sources if own(file))
         return direct or any(self.declares_extern(dependency, seen) for dependency in self.dependencies(path))
 
     def rows(self, page):
@@ -246,7 +329,7 @@ class Repo:
                 if line != HEADER[number - start - 1]:
                     self.errors.append(f"{where}: not the table's header, {HEADER[number - start - 1]}")
             else:
-                cells = re.split(r"(?<!\\)\|", line)
+                cells = cells_of(line)
                 if len(cells) != 4 or cells[0] or cells[3] or not cells[2].strip().startswith(VERDICTS):
                     self.errors.append(f"{where}: not `| claim | verdict |` with a verdict of {', '.join(VERDICTS)}")
                     continue
@@ -259,6 +342,7 @@ class Repo:
         """The rows of all pages, once each is checked against what the crates have."""
         out, proven = [], set()
         axioms = {crate: self.axioms(crate) for crate in self.crates}
+        stand_ins = self.stand_ins()
         for page in self.pages:
             crates, rows, own = self.rows(page)
             if page.startswith("rattle/") and not rows:
@@ -266,21 +350,8 @@ class Repo:
             pinned = OTHERS.get(dirname(page))
             for where, line, is_proven in rows:
                 linked = {it[0] for link in links(line) if (it := target(page, link)) and it[0].endswith(".axioms")}
-                cells = re.split(r"(?<!\\)\|", line)
-                verdict = cells[2]
-                if tested := re.search(r"\*\*tested\b", verdict, flags=re.IGNORECASE):
-                    prefix = verdict[:tested.start()]
-                    proven_start = prefix.find("**Proven")
-                    after = prefix[proven_start:]
-                    sentences = list(re.finditer(r"[.!?](?=\**\s)", after))
-                    if sentences:
-                        boundary = proven_start + sentences[-1].start() + 1
-                    elif clause := re.search(r",|;|\b(?:and|but|while)\b", after, flags=re.IGNORECASE):
-                        boundary = proven_start + clause.start()
-                    else:
-                        boundary = -1
-                    verdict = prefix[:boundary] if boundary >= proven_start else prefix
-                claim = cells[1] + " " + verdict
+                cells = cells_of(line)
+                claim = cells[1] + " " + asserted(cells[2], "**Proven")
                 about = [it for it in crates if f"`{it}`" in claim] or ([own] if own else [])
                 taken = set().union(*(axioms[it] for it in about))
                 conditional = {crate for crate in about
@@ -291,14 +362,23 @@ class Repo:
                                             for crate in about)
                                      for axiom in axioms[program]}
                 effective = taken | (linked & conditional_files)
-                if linked - effective:
+                given = set().union(*(stand_ins[it] for it in about))
+                if linked - effective - given:
                     self.errors.append(f"{where}: links axioms that no crate of this row takes")
                 if is_proven and effective - linked:
                     self.errors.append(f"{where}: only holds with {', '.join(sorted(effective - linked))}, and doesn't link that")
+                if is_proven and given - linked:
+                    self.errors.append(f"{where}: its Rust only holds with {', '.join(sorted(given - linked))}, and doesn't link that")
                 if is_proven and not about and f"{dirname(page)}/{pinned}" not in self.files:
                     self.errors.append(f"{where}: is `**Proven**` of no crate, and what isn't one is only tested")
                 if is_proven:
+                    self.claims.append((where, about, linked - given))
                     for crate in about:
+                        path = str(Path(self.crates[crate]).relative_to("rattle"))
+                        if any(path == it or path.startswith(it + "/") for it in self.skipped):
+                            self.errors.append(f"{where}: `**Proven**` of `{crate}`, which the root snek.toml has as `skipped`")
+                        if self.manifests[path].get("model-only") and "model-only" not in line:
+                            self.errors.append(f"{where}: `**Proven**` of `{crate}`, and doesn't say that it is `model-only`")
                         if self.declares_extern(crate) and not axioms[crate] and crate not in conditional:
                             self.errors.append(f"{where}: `**Proven**` of `{crate}` declares `extern` but links no direct or transitive `.axioms`")
                     proven.update(about)
@@ -307,6 +387,141 @@ class Repo:
             if (axioms[crate] or f"{folder}/mir/rpkg.sha256" in self.files) and crate not in proven:
                 self.errors.append(f"{folder}: no `**Proven**` row is about it. One has to name `{crate}`, below a `<!-- proven: {crate} -->`")
         return HEADER + out
+
+    def stand_ins(self):
+        """The `stand-ins.axioms` of each crate, once it is about what the crate's `[rs.stand-ins]` replaces."""
+        found = {}
+        for crate, folder in self.crates.items():
+            file = f"{folder}/{STAND_INS}"
+            found[crate] = {file} if file in self.files else set()
+            replaced = set(self.manifests[str(Path(folder).relative_to("rattle"))].get("rs", {}).get("stand-ins", {}))
+            if not found[crate]:
+                if replaced:
+                    self.errors.append(f"{folder}: has `[rs.stand-ins]` and no {STAND_INS}. `snek prove --write` writes it")
+                continue
+            listed = self.axiom_crates(file)
+            if not replaced or listed != replaced:
+                self.errors.append(f"{file}: is stale. It has axioms of {sorted(listed)}, and `[rs.stand-ins]` replaces {sorted(replaced)}")
+        return found
+
+    def check_coverage(self):
+        """Each `**Validated**` row, in any table of a page, is about what mir2llvm-tv covers."""
+        own = {folder: name for name, folder in self.crates.items()}
+        for page in self.pages:
+            for at, line in prose(self.text(page)):
+                if not line.startswith("|"):
+                    continue
+                cells = cells_of(line)
+                verdict = next((it for it in cells if re.match(r"\s*\*\*(SMT-)?validated\b", it, flags=re.IGNORECASE)), None)
+                if verdict is None:
+                    continue
+                claim = " ".join(asserted(it, "**") if it is verdict else it for it in cells)
+                named = {folder for crate, folder in self.crates.items() if f"`{crate}`" in claim}
+                named |= {it[0] for link in links(claim) if (it := target(page, link)) and it[0].endswith(".mir")}
+                if not named and dirname(page) in own:
+                    named = {dirname(page)}
+                for it in sorted(named - self.coverage.keys()):
+                    self.errors.append(f"{page}:{at}: `**Validated**` of {it}, which {COVERAGE} doesn't have")
+
+    def covered(self):
+        """How many crates and files of MIR mir2llvm-tv covers, how many of those crates on wasm32, and how many are C bindings."""
+        crates = {it: entry for it, entry in self.coverage.items() if not it.endswith(".mir")}
+        bindings = {it for it, entry in crates.items() if entry.get("c")}
+        wasm32 = [it for it, entry in crates.items() if it not in bindings and not self.untranslated_on_wasm32(it, entry)]
+        return len(crates), len(self.coverage) - len(crates), len(wasm32), len(bindings)
+
+    def untranslated_on_wasm32(self, folder, entry):
+        """Whether no export of a crate has LLVM there, so that nothing of it is validated."""
+        manifest = self.manifests.get(str(Path(folder).relative_to("rattle")), {})
+        exports = {export for it in ("rs", "js") for export in manifest.get(it, {}).get("exports", [])}
+        return bool(exports) and exports <= set(entry.get("wasm32", {}).get("untranslated", []))
+
+    def covered_wasm32(self):
+        _, files, wasm32, _ = self.covered()
+        return wasm32, files
+
+    def validated(self):
+        return self.covered()[:3]
+
+    def covered_crates(self):
+        return self.covered()[:1]
+
+    def excluded_crates(self):
+        return (len(self.excluded),)
+
+    def shadow_crates(self):
+        return (len(self.shadow),)
+
+    def placed(self):
+        """How many crates the coverage file has, in whichever place."""
+        return (self.covered()[0] + len(self.excluded) + len(self.shadow),)
+
+    def native_exceptions(self):
+        """How many items it has as unreached, and how many exports as untranslated."""
+        return tuple(sum(len(it.get(key, [])) for it in self.coverage.values()) for key in ("unreached", "untranslated"))
+
+    def wasm32_exceptions(self):
+        return tuple(sum(len(it.get("wasm32", {}).get(key, [])) for it in self.coverage.values()) for key in ("unreached", "untranslated"))
+
+    def check_counts(self):
+        for page, pattern, count in COUNTS:
+            if page not in self.files:
+                continue
+            stated = [(at, it.groups()) for at, line in prose(self.text(page)) if (it := re.search(pattern, line))]
+            wanted = getattr(self, count)()
+            if not stated:
+                self.errors.append(f"{page}: doesn't state its {count} counts, {wanted}, as COUNTS of docs/catalog.py has it")
+            for at, words in stated:
+                if tuple(map(number, words)) != wanted:
+                    self.errors.append(f"{page}:{at}: says {', '.join(words)}, and the {count} counts are {', '.join(map(str, wanted))}")
+
+    def list_digest(self, file):
+        """The hash that `snek status` gives a list of axioms. A verdict's own has no reasons, which `axioms` of snek/src/sandbox/run.rs leaves out."""
+        text = (self.root / file).read_bytes()
+        if file.endswith(".verdict.axioms"):
+            text = b"".join(it for it in text.splitlines(keepends=True) if not it.startswith(b"    // Why: "))
+        return hashlib.sha256(text).hexdigest()
+
+    def check_status(self, file):
+        """Each `**Proven**` row against what `snek status --json` says of the MIR of its crates."""
+        standings = {}
+        try:
+            data = json.loads(Path(file).read_text())
+            if isinstance(data, dict) and set(data) == {"runner_warning", "crates"}:
+                warning = data["runner_warning"]
+                if isinstance(warning, str) and warning.strip() and isinstance(data["crates"], list):
+                    self.errors.append(f"{file}: status is from an unverified runner ({warning}); refusing to verify `**Proven**` rows")
+                    return
+            if not isinstance(data, list):
+                raise ValueError("top-level status JSON value isn't a list")
+            for it in data:
+                if it["target"] == "mir":
+                    if it["crate"] in standings:
+                        raise ValueError(f"{it['crate']} is there twice")
+                    standings[it["crate"]] = (it["status"], it)
+        except (ValueError, KeyError, TypeError) as error:
+            self.errors.append(f"{file}: isn't what `snek status --json` writes: {error!r}")
+            return
+        for where, about, linked in self.claims:
+            for crate in about:
+                folder = self.crates[crate]
+                status, it = standings.get(folder, ("missing", {}))
+                own = self.own_axioms(folder)
+                if status == "proven":
+                    if own:
+                        self.errors.append(f"{where}: `{crate}` is `proven`, but has {', '.join(sorted(own))}")
+                elif status != "conditional":
+                    self.errors.append(f"{where}: `**Proven**` of `{crate}`, which is `{status}`")
+                elif "list" in it:
+                    # A program has the hash of its list, and the names in it.
+                    if not any(self.list_digest(file) == it["list"] and set(self.axiom_names(file)) == set(it.get("axioms", []))
+                               for file in own & linked):
+                        self.errors.append(f"{where}: `{crate}` is `conditional` on {len(it.get('axioms', []))} axioms, and no linked file of its own has exactly those")
+                else:
+                    # A library, or a program that this host can't link, only has the crates that declare foreign functions.
+                    listed = set().union(*map(self.axiom_crates, linked))
+                    if not it.get("foreign") or (missing := set(it["foreign"]) - listed):
+                        self.errors.append(f"{where}: `{crate}` is `conditional` on {', '.join(sorted(missing)) if it.get('foreign') else 'nothing named'}, of which no linked file has axioms")
 
     def from_root(self, page, link):
         if (found := target(page, link)) is None:
@@ -380,11 +595,15 @@ class Repo:
                     self.errors.append(f"{page}:{number}: {link}: no such heading")
 
 
-def main(root, check):
+def main(root, check, status=None):
     repo = Repo(root)
     readme = repo.readme()
     catalog = repo.catalog()
     repo.check_links(readme, catalog)
+    repo.check_coverage()
+    repo.check_counts()
+    if status is not None:
+        repo.check_status(status)
     is_new = readme != repo.text("README.md") or catalog != (repo.text("docs/catalog.md") if "docs/catalog.md" in repo.files else "")
     if check and is_new:
         repo.errors.append("generated docs are stale. `just docs` writes README.md and docs/catalog.md")
@@ -399,6 +618,8 @@ def main(root, check):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--check"]):
-        sys.exit("usage: docs/catalog.py [--check]")
-    sys.exit(main(Path(__file__).resolve().parent.parent, bool(sys.argv[1:])))
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="refuse generated docs that are stale, and write nothing")
+    parser.add_argument("--status", metavar="FILE", help="also check the claims against what `snek status --json` wrote")
+    words = parser.parse_args()
+    sys.exit(main(Path(__file__).resolve().parent.parent, words.check, words.status))

@@ -1,0 +1,152 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What makes a value of JavaScript's, and one of Rattle's of that.
+
+use ffi_runtime::call::{self, Taken, Text};
+use ffi_runtime::cross::{Borrow, Loan, Nearby};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use ffi_runtime::handle::Handle;
+use napi_values::error::{checked, unexpected, unfit};
+use napi_values::lent::Lent;
+use napi_values::number::*;
+use napi_values::parts::{check, count, put, room, tag};
+use napi_values::raw::{self, Env, Js, Raised};
+use tasks_node_raw::Value;
+ghost { from Rattle.core.specs.Unsafe.Slot use AreFull };
+ghost { from native.List use take };
+
+/// What this library's external has, or none for any other value.
+#[inline]
+pub fn value<'s>(env: &Env<'s>, js: &'s Js) -> Option<&'s Value> {
+    unsafe { tasks_node_raw::value(env, js) }
+}
+
+/// A new external, which has the value. If there is no memory for one, `end` drops it.
+#[inline]
+fn store<'s>(env: &Env<'s>, it: Box<Value>) -> Result<&'s Js, Raised> {
+    unsafe { tasks_node_raw::store(env, it) }
+}
+
+/// Node-API calls it once JavaScript has lost an external, or if there is none.
+pub fn end(it: Box<Value>) {
+    match *it {
+        Value::lent_cases_Mark(_) => {}
+        Value::Vec_lent_cases_Mark(it) => ffi_free::free(it),
+        Value::task(it) => drop(it),
+    }
+}
+
+/// A new external.
+pub fn made<'s>(env: &Env<'s>, it: Value) -> Result<&'s Js, Raised> {
+    store(env, Box::new(it))
+}
+
+/// Drops the value of a handle, which stays without one.
+pub fn ended<T: Drop>(handle: &Handle<T>) -> Result<(), Status> {
+    match call::take(handle) {
+        Ok(it) => {
+            let _ = it.into_value();
+            Ok(())
+        }
+        Err(why) => Err(why),
+    }
+}
+
+pub fn take_lent_cases_Mark<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<lent::Mark, Raised> {
+    match value(env, js) {
+        Some(Value::lent_cases_Mark(it)) => Ok(it.clone()),
+        _ => Err(unexpected(env, at, "a lent::cases::Mark", js)),
+    }
+}
+
+pub fn give_lent_cases_Mark<'s>(env: &Env<'s>, value: lent::Mark) -> Result<&'s Js, Raised> {
+    made(env, Value::lent_cases_Mark(value))
+}
+
+pub fn shared_Vec_lent_cases_Mark<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<Nearby<std::vec::Vec<lent::Mark>>, Raised> {
+    checked(env, at, call::share(own_Vec_lent_cases_Mark(env, js, at)?))
+}
+
+pub fn own_Vec_lent_cases_Mark<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<&'s Handle<std::vec::Vec<lent::Mark>>, Raised> {
+    match value(env, js) {
+        Some(Value::Vec_lent_cases_Mark(it)) => Ok(it),
+        _ => Err(unexpected(env, at, "a Vec<lent::cases::Mark>", js)),
+    }
+}
+
+pub fn taken_Vec_lent_cases_Mark<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<Taken<'s, std::vec::Vec<lent::Mark>>, Raised> {
+    checked(env, at, call::take(own_Vec_lent_cases_Mark(env, js, at)?))
+}
+
+pub fn take_Vec_lent_cases_Mark<'s>(env: &Env<'s>, js: &'s Js, at: &str) -> Result<std::vec::Vec<lent::Mark>, Raised> {
+    Ok(taken_Vec_lent_cases_Mark(env, js, at)?.into_value())
+}
+
+pub fn give_Vec_lent_cases_Mark<'s>(env: &Env<'s>, value: std::vec::Vec<lent::Mark>) -> Result<&'s Js, Raised> {
+    made(env, Value::Vec_lent_cases_Mark(call::handle(value)))
+}
+
+pub fn open_Vec_lent_cases_Mark<'s>(env: &mut Env<'s>, js: &'s Js, at: &str) -> Result<std::vec::Vec<lent::Mark>, Raised> {
+    let count = count(env, js, at)?;
+    let mut all = Vec::new();
+    'items: for n in 0..count {
+        let it = raw::item(env, js, n)?;
+        all.push(take_lent_cases_Mark(env, it, at)?);
+    }
+    Ok(all)
+}
+
+pub fn close_Vec_lent_cases_Mark<'s>(env: &mut Env<'s>, value: std::vec::Vec<lent::Mark>) -> Result<&'s Js, Raised> {
+    let count = room(env, value.len())?;
+    let array = raw::array(env, count)?;
+    let mut n = 0;
+    'items: for it in value {
+        let it = give_lent_cases_Mark(env, it)?;
+        put(env, array, n, it)?;
+        n = n.saturating_add(1);
+    }
+    Ok(array)
+}
+
+pub fn take_Result_Vec_lent_cases_Mark_Vec_lent_cases_Mark<'s>(env: &mut Env<'s>, js: &'s Js, at: &str) -> Result<Result<std::vec::Vec<lent::Mark>, std::vec::Vec<lent::Mark>>, Raised> {
+    match tag(env, js, at)? {
+        0 => {
+            check(env, js, 2, at)?;
+            let j0 = raw::item(env, js, 1)?;
+            let f0 = taken_Vec_lent_cases_Mark(env, j0, at)?;
+            let f0 = f0.into_value();
+            Ok(Ok(f0))
+        }
+        1 => {
+            check(env, js, 2, at)?;
+            let j0 = raw::item(env, js, 1)?;
+            let f0 = taken_Vec_lent_cases_Mark(env, j0, at)?;
+            let f0 = f0.into_value();
+            Ok(Err(f0))
+        }
+        _ => Err(unfit(env, at, "Result<Vec<lent::cases::Mark>, Vec<lent::cases::Mark>>")),
+    }
+}
+
+pub fn give_Result_Vec_lent_cases_Mark_Vec_lent_cases_Mark<'s>(env: &mut Env<'s>, value: Result<std::vec::Vec<lent::Mark>, std::vec::Vec<lent::Mark>>) -> Result<&'s Js, Raised> {
+    match value {
+        Ok(f0) => {
+            let array = raw::array(env, 2)?;
+            let it = give_u32(env, 0)?;
+            put(env, array, 0, it)?;
+            let it = give_Vec_lent_cases_Mark(env, f0)?;
+            put(env, array, 1, it)?;
+            Ok(array)
+        }
+        Err(f0) => {
+            let array = raw::array(env, 2)?;
+            let it = give_u32(env, 1)?;
+            put(env, array, 0, it)?;
+            let it = give_Vec_lent_cases_Mark(env, f0)?;
+            put(env, array, 1, it)?;
+            Ok(array)
+        }
+    }
+}
+

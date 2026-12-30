@@ -3,7 +3,7 @@
 use crate::{Repo, jobs, mir_of, programs};
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
-use mir2llvm::Target;
+use mir2llvm::{NativeTarget, Target};
 use mir2llvm_tv::coverage::{self, Run};
 use rattle_ir::pkg::Package;
 use std::collections::BTreeSet;
@@ -37,7 +37,10 @@ pub struct Task {
 
 fn target(name: &str) -> Result<Target, String> {
     match Target::named(name) {
-        Ok(it @ (Target::LinuxX64 | Target::LinuxArm64 | Target::Wasm32)) => Ok(it),
+        Ok(
+            it @ (Target::Native(NativeTarget::LinuxX64 | NativeTarget::LinuxArm64)
+            | Target::Wasm32),
+        ) => Ok(it),
         _ => Err(format!(
             "cannot validate target `{name}`, expected linux-x64, linux-arm64 or wasm32"
         )),

@@ -18,6 +18,7 @@ use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
 pub fn f0_number(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let own = take_Ticket(python, this, "Ticket.number() argument 'self'")?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Ticket::number(own);
@@ -27,6 +28,7 @@ pub fn f0_number(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn incomparable_Ticket(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     incomparable(python, this, is_Ticket(other), operation)
 }
 

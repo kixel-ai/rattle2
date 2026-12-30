@@ -2,7 +2,7 @@
 # release.sh PLATFORM VERSION OUT
 #
 # Builds `snek` on this host for x86_64-linux, aarch64-linux, aarch64-darwin or x86_64-windows, and writes the archive
-# OUT/snek-PLATFORM.tar.gz with the executable and its license texts in it. Those for Linux need no library of the host.
+# OUT/snek-PLATFORM.tar.gz, or .zip for Windows, with the executable and its license texts in it. Those for Linux need no library of the host.
 set -euo pipefail
 
 platform=$1 version=$2
@@ -20,5 +20,16 @@ x86_64-windows) target=x86_64-pc-windows-msvc program=snek.exe ;;
 esac
 
 SNEK_VERSION=$version cargo build --release --locked -p snek --target "$target"
-tar -czf "$out/snek-$platform.tar.gz" -C "${CARGO_TARGET_DIR:-target}/$target/release" "$program" -C "$PWD" COPYRIGHT LICENSE-APACHE LICENSE-MIT
-echo "wrote $out/snek-$platform.tar.gz"
+built=${CARGO_TARGET_DIR:-target}/$target/release
+case $platform in
+# Explorer, Expand-Archive and winget take no .tar.gz. Git for Windows has no `zip`.
+x86_64-windows)
+	archive=$out/snek-$platform.zip
+	python3 -m zipfile -c "$archive" "$built/$program" COPYRIGHT LICENSE-APACHE LICENSE-MIT
+	;;
+*)
+	archive=$out/snek-$platform.tar.gz
+	tar -czf "$archive" -C "$built" "$program" -C "$PWD" COPYRIGHT LICENSE-APACHE LICENSE-MIT
+	;;
+esac
+echo "wrote $archive"

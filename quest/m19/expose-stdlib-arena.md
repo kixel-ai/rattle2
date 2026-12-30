@@ -27,7 +27,7 @@ Implementation steps (all stdlib sites verified on `main`):
    - Extend `copy_licenses()` ([`rattle/steps.py`](/rattle/steps.py#L216-L224)) to copy `library/third_party/rust/{COPYRIGHT,LICENSE-APACHE,LICENSE-MIT}` into `STDLIB / "licenses/rust"` (or equivalent subdirectory).
 
 2. **Wire `arena` through `snek` Rust planner, manifest, and sandbox:**
-   - [`snek/src/manifest.rs`](/snek/src/manifest.rs#L20-L28): add `("arena", &["core"])` to `LIBRARY` (now 8 entries); `check_name` ([`L705-L715`](/snek/src/manifest.rs#L705-L715)) automatically rejects any user crate named `"arena"`.
+   - [`rattle-ir/src/stdlib.rs`](/rattle-ir/src/stdlib.rs): add `("arena", &["core"])` to `LIBRARY` (now 8 entries); `check_name` ([`L705-L715`](/snek/src/manifest.rs#L705-L715)) automatically rejects any user crate named `"arena"`.
    - [`snek/src/plan.rs`](/snek/src/plan.rs):
      - Fix `library()` ([`L560`](/snek/src/plan.rs#L560)): it currently walks **only** transitive dependencies of `"std"` (`visit("std", &mut found)`), which would silently omit `"arena"`! Visit every entry in `LIBRARY` (in deterministic topological order matching `snek_plan` exactly).
      - Update `source_words()` ([`L2222`](/snek/src/plan.rs#L2222)) and `Plan::build()` ([`L2153`](/snek/src/plan.rs#L2153)) from `["core", "std"]` to `["core", "std", "arena"]` so user crates resolve `arena::*` without extra manifest boilerplate.
@@ -52,7 +52,7 @@ Implementation steps (all stdlib sites verified on `main`):
 
 5. **Rebuild per-arch `stdlib` bundles and refresh hashes:**
    - Rebuild and upload `stdlib-<sha>.tar.zst` for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin`.
-   - Update `[rattle.hosts]` `stdlib` hashes in [`snek.toml`](/snek.toml) and refresh committed `mir/sources.sha256` across affected crates (via the digest of what makes the standard library, in [`snek/src/stdlib.rs`](/snek/src/stdlib.rs)).
+   - Update `[rattle.hosts]` `stdlib` hashes in [`snek.toml`](/snek.toml) and refresh committed `mir/sources.sha256` across affected crates (via the digest of what makes the standard library, in [`rattle-ir/src/stdlib.rs`](/rattle-ir/src/stdlib.rs)).
    - Coordinate stdlib bundle rebuilds if [`/quest/m19/wire-antt-solver-in-stdlib.md`](/quest/m19/wire-antt-solver-in-stdlib.md) is landing in parallel.
 
 6. **Verification (proven vs tested):**

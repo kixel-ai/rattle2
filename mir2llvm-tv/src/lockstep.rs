@@ -21,6 +21,9 @@ use rattle_ir::types::{Environment, Id, Type};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+/// When a part of a local is set, and to what.
+type Sets = Vec<(usize, Rope)>;
+
 /// What an `exit` can leave or go round.
 pub struct Scope {
     is_loop: bool,
@@ -305,6 +308,9 @@ impl<'m, 'p> Walk<'m, 'p> {
             self.notes.types.insert(key, ty);
             *self.notes.counts.entry(key).or_default() += 1;
             let sets = self.notes.sets.entry(key).or_default();
+            if sets.is_empty() {
+                self.notes.firsts.push(key);
+            }
             match sets.last_mut() {
                 Some(last) if last.0 == self.interval => last.1 = bytes,
                 _ => sets.push((self.interval, bytes)),
@@ -851,18 +857,33 @@ impl<'m, 'p> Walk<'m, 'p> {
         }
         let mut taken: HashSet<usize> = self.notes.pairs.values().flatten().copied().collect();
         let mut guesses = HashMap::new();
-        let mut keys: Vec<Key> = self.notes.sets.keys().copied().collect();
-        // In the order in which they are first set, as LLVM's are.
-        keys.sort_by_key(|it| (self.notes.sets[it][0].0, *it));
+        // In the order in which they are first set, as LLVM's are. Where two have the same values at the same times, only that says whose
+        // each `alloca` is.
+        let keys = std::mem::take(&mut self.notes.firsts);
         // First those whose values are the same, and then whatever is written at the same times. A local that is set once mostly has no
         // memory, so those that have several values choose before it.
         for (is_sure, is_often) in [(true, true), (true, false), (false, true), (false, false)] {
+            // By when they are first set, the values of the locals before this one whose `alloca`s aren't sure.
+            let mut open: HashMap<usize, Vec<Sets>> = HashMap::new();
             for key in &keys {
                 let is_done = self.notes.pairs.contains_key(key) || guesses.contains_key(key);
                 if is_done || (self.notes.counts[key] > 1) != is_often {
                     continue;
                 }
-                let pair = self.finds_pair(*key, &by_times, &taken, is_sure)?;
+                let parts = self.sets_of(*key)?;
+                // One of those has the same values, and its `alloca` comes first. So this one waits until that is sure, or guesses after it.
+                let is_open = |it: &Sets| open.get(&it[0].0).is_some_and(|all| all.contains(it));
+                let waits = is_sure && is_often && parts.iter().any(|it| is_open(&it.1));
+                let pair = match waits {
+                    true => None,
+                    false => self.finds_pair(&parts, &by_times, &taken, is_sure),
+                };
+                if pair.is_none() && is_sure && is_often {
+                    for (_, own) in parts {
+                        open.entry(own[0].0).or_default().push(own);
+                    }
+                    continue;
+                }
                 if let Some(pair) = pair {
                     taken.extend(pair.iter().copied());
                     let into = if is_sure {
@@ -906,26 +927,32 @@ impl<'m, 'p> Walk<'m, 'p> {
         }
     }
 
-    fn finds_pair(
-        &mut self,
-        key: Key,
-        by_times: &HashMap<(u64, usize), Vec<usize>>,
-        taken: &HashSet<usize>,
-        is_sure: bool,
-    ) -> Step<Option<Vec<usize>>> {
-        let parts = self.parts_of(self.notes.types[&key])?;
+    /// The size of each part of a local, with when it is set and to what.
+    fn sets_of(&mut self, key: Key) -> Step<Vec<(u64, Sets)>> {
         let sets = self.notes.sets[&key].clone();
-        let mut pair = Vec::new();
-        for part in &parts {
+        let mut all = Vec::new();
+        for part in &self.parts_of(self.notes.types[&key])? {
             let mut own = Vec::new();
             for (time, bytes) in &sets {
                 own.push((*time, self.part_of(part, bytes)?));
             }
+            all.push((part.bytes(), own));
+        }
+        Ok(all)
+    }
+
+    fn finds_pair(
+        &self,
+        parts: &[(u64, Sets)],
+        by_times: &HashMap<(u64, usize), Vec<usize>>,
+        taken: &HashSet<usize>,
+        is_sure: bool,
+    ) -> Option<Vec<usize>> {
+        let mut pair = Vec::new();
+        for (size, own) in parts {
             // LLVM may leave out a write of nothing.
-            let Some(sure) = own.iter().find(|it| !it.1.is_hole()) else {
-                return Ok(None);
-            };
-            let candidates = by_times.get(&(part.bytes(), sure.0));
+            let sure = own.iter().find(|it| !it.1.is_hole())?;
+            let candidates = by_times.get(&(*size, sure.0));
             let mut best: Option<(usize, usize)> = None;
             for &index in candidates.into_iter().flatten() {
                 if taken.contains(&index) || pair.contains(&index) {
@@ -944,12 +971,9 @@ impl<'m, 'p> Walk<'m, 'p> {
                     best = Some((score, index));
                 }
             }
-            let Some((_, index)) = best else {
-                return Ok(None);
-            };
-            pair.push(index);
+            pair.push(best?.1);
         }
-        Ok((!pair.is_empty()).then_some(pair))
+        (!pair.is_empty()).then_some(pair)
     }
 
     // ---- Switches

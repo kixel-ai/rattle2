@@ -19,12 +19,12 @@ export function exercise(api: Api, names: string[]) {
 	const at: U53 = reserved.at;
 	if (length !== 3 || !Number.isSafeInteger(at)) throw new Error("invalid reserved range");
 	const encoder = new TextEncoder();
-	reserved.bytes.set(encoder.encode("b/c"));
+	reserved.write(encoder.encode("b/c"));
 	const copied = api.copy(encoder.encode("a"));
 	const joined = api.types.Result_String_kixel_net_path_Error.split(api.moq_wire.join_paths(copied, reserved));
 	api.end();
 	if (joined.tag !== "Ok" || text.split(joined.fields._0) !== "a/b/c") throw new Error("lent paths");
-	if (reserved.bytes[0] !== 98) throw new Error("reserved bytes");
+	if (reserved.readBytes()[0] !== 98) throw new Error("reserved bytes");
 	pool.release(reserved);
 	const strings = Vec.split(Vec.make([text.make("démo")]));
 	const first: string = text.split(strings[0]);
@@ -42,11 +42,6 @@ export function exercise(api: Api, names: string[]) {
 	if (rate.tag !== "Ok") throw new Error("check_rate");
 	const { Defaults } = api.moq_mux_core;
 	Defaults.new(1, 2, 3)[Symbol.dispose]();
-
-	const low = api.make(names.indexOf("Option<u64>"), "Some", 2n);
-	if (api.split(low).fields[0] !== 2n) throw new Error("low-level scalar field");
-	const raw = api.copyIn(names.indexOf("Vec<String>"), [text.make("ok")]);
-	if (api.copyOut(raw).length !== 1) throw new Error("low-level list");
 
 	const claims = api.moq_auth.Claims.make({ root: text.make("demo"), publish: Vec.make([]), subscribe: Vec.make([]) });
 	claims[Symbol.dispose]();
@@ -73,6 +68,4 @@ function invalid(api: Api) {
 	api.moq_mux_core.Defaults.make({});
 	// @ts-expect-error Defaults has private fields
 	api.moq_mux_core.Defaults.split(api.moq_mux_core.Defaults.new(1, 2, 3));
-	// @ts-expect-error a low-level scalar field may have no disposal method
-	api.split(api.make(0, "")).fields[0][Symbol.dispose]();
 }

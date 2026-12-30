@@ -2,6 +2,7 @@ deps = ["rangemap", "kio", "moq_coding", "moq_data", "moq_record", "moq_pace"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as hashed_cases for interpreter replay."
 # What safe Rust can call.
 exports = [
   "moq_model::bound",

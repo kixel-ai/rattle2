@@ -388,7 +388,11 @@ fn a_crate_elsewhere_can_use_what_snek_brings() {
     let world = World::new();
     let files = [
         ("snek.toml", ""),
-        ("rattle/rbsp/snek.toml", "deps = [\"record\"]"),
+        // A host that gets nothing of that repository can't know that it is `model-only`.
+        (
+            "rattle/rbsp/snek.toml",
+            "deps = [\"record\"]\nmodel-only = true",
+        ),
         ("rattle/rbsp/src/lib.rt", "// rbsp"),
     ];
     let codecs = world.commit("codecs", &files);

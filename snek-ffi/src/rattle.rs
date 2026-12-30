@@ -64,6 +64,9 @@ pub fn jni(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result
     writer
         .exports
         .insert("jni::contract".into(), "contract".into());
+    if !abi.api.async_functions.is_empty() {
+        writer.jni_tasks()?;
+    }
     operations(writer, true)
 }
 
@@ -355,7 +358,7 @@ impl Writer<'_> {
             list(key, all.iter().map(|it| format!("{types_in}::types::{it}")))
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\n",
             deps_of(&deps)
         );
         if !jni {
@@ -857,8 +860,8 @@ fn variant_of<'a>(all: &'a [Variant], name: &Option<String>) -> Option<&'a Varia
 }
 
 /// A list of strings as `just fix` leaves it: in one line if that has room.
-fn list(key: &str, all: impl Iterator<Item = String>) -> String {
-    let all: Vec<String> = all.map(|it| format!("\"{it}\"")).collect();
+pub(crate) fn list(key: &str, all: impl Iterator<Item = String>) -> String {
+    let all: Vec<String> = all.map(|it| toml::Value::String(it).to_string()).collect();
     let line = format!("{key} = [{}]\n", all.join(", "));
     match line.trim_end().len() <= 80 {
         true => line,

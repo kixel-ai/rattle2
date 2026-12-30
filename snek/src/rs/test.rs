@@ -103,11 +103,13 @@ fn library_cache_key_includes_missing_mir_and_goal() {
         name: "one".into(),
         manifest: b"[rs]\n".to_vec(),
         mir: None,
+        trusted: String::new(),
     };
     let two = super::LibraryCrate {
         name: "two".into(),
         manifest: b"[rs]\n".to_vec(),
         mir: None,
+        trusted: String::new(),
     };
     let first = super::library_key(b"name = \"lib\"", &[one], mir2rs::Goal::Speed);
     let second = super::library_key(b"name = \"lib\"", &[two], mir2rs::Goal::Speed);
@@ -117,11 +119,20 @@ fn library_cache_key_includes_missing_mir_and_goal() {
             name: "one".into(),
             manifest: b"[rs]\n".to_vec(),
             mir: None,
+            trusted: String::new(),
         }],
         mir2rs::Goal::Size,
     );
     assert_ne!(first, second);
     assert_ne!(first, size);
+    let trusting = super::LibraryCrate {
+        name: "one".into(),
+        manifest: b"[rs]\n".to_vec(),
+        mir: None,
+        trusted: "none tls".into(),
+    };
+    let key = super::library_key(b"name = \"lib\"", &[trusting], mir2rs::Goal::Speed);
+    assert_ne!(first, key);
 }
 
 #[test]
@@ -158,6 +169,7 @@ fn library_and_package_only_commands_refuse_their_misuse() {
             out: None,
             export: vec!["anything".into()],
             size: false,
+            allow_stale_mir: false,
             entries: Vec::new(),
         }),
         limits,
@@ -177,4 +189,21 @@ fn library_and_package_only_commands_refuse_their_misuse() {
         let error = super::run(task, limits).unwrap_err().to_string();
         assert!(error.contains("library.toml folder"), "{error}");
     }
+}
+
+/// The Rust of a program is worth less than its MIR if other Rust runs in the place of what the proof used.
+#[test]
+fn a_package_says_that_its_stand_ins_are_trusted() {
+    let made = |rs: &str| super::Made {
+        files: vec![("lib.rs".to_owned(), "mod api;\n".to_owned())],
+        mir: snek::Digest::of(b"mir"),
+        manifest: format!("[rs]\nexports = []\n{rs}"),
+    };
+    let root = |rs: &str| {
+        let files = super::package::packaged(made(rs), "0").expect("a package");
+        files[0].1.clone()
+    };
+    let word = rattle_lower::stand_ins::CONDITIONAL;
+    assert!(root("stand-ins = { tls = \"ours::tls\" }").contains(word));
+    assert!(!root("").contains("conditional"));
 }

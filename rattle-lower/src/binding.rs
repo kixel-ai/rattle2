@@ -69,6 +69,21 @@ impl std::ops::Deref for CheckedBinding {
     }
 }
 
+impl CheckedBinding {
+    /// Both in one library. Each was checked against its own crate, so only what they share is left.
+    pub(crate) fn join(mut self, more: Self) -> Result<Self> {
+        let more = more.binding;
+        for (path, symbol) in more.imports {
+            if self.imports.values().any(|it| *it == symbol) || self.imports.contains_key(&path) {
+                return Err(format!("two drivers for {path} or {symbol}"));
+            }
+            self.binding.imports.insert(path, symbol);
+        }
+        self.binding.opaque.extend(more.opaque);
+        Ok(self)
+    }
+}
+
 /// In the place of a name: the function that an import's first argument leads to, as C passes a callback. Its type is on the list of
 /// what only C knows.
 pub const CALLED: &str = "*";
@@ -117,6 +132,17 @@ pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> 
 }
 
 impl Binding {
+    /// Every declaration of a driver facade must be audited, even if the same edit
+    /// removed both the import mapping and its entry in imports.axioms.
+    pub fn check_facade(&self, interface: &Interface) -> Result<()> {
+        for path in interface.imports.keys() {
+            if !self.imports.contains_key(path) {
+                return Err(format!("{path} is missing from [c.imports] and {AXIOMS}"));
+            }
+        }
+        Ok(())
+    }
+
     /// Validate every invariant needed by a backend and seal this binding.
     pub fn verify(
         self,
@@ -224,35 +250,46 @@ impl Binding {
                 ),
                 false => write!(text, "\naxiom {path}, of the symbol `{name}`\n"),
             };
-            if import.is_total {
-                text += "    // Each call of it ends.\n";
-            }
-            for line in &import.source {
-                let _ = writeln!(text, "    {line}");
-            }
+            add_contract(&mut text, import.is_total, &import.source);
         }
         Ok(text)
     }
 
     /// Compares that file of the crate with the contracts of the MIR, and looks for a reason for each.
     pub fn check_axioms(&self, interface: &Interface, committed: &str) -> Result<()> {
-        let expected = self.axioms(interface)?;
-        let own: Vec<&str> = committed
-            .lines()
-            .filter(|it| !it.starts_with(WHY))
-            .collect();
-        if own != expected.lines().collect::<Vec<_>>() {
-            return Err(format!(
-                "the proof takes other contracts as given than the file has. Read each that is new, say in a line `{}` why C keeps it, and test it. These are all:\n{expected}",
-                WHY.trim()
-            ));
-        }
-        let mut lines = committed.lines();
-        while let Some(line) = lines.next() {
-            if line.starts_with("axiom ") && !lines.next().is_some_and(|it| it.starts_with(WHY)) {
-                return Err(format!("no line `{}` comes after `{line}`", WHY.trim()));
-            }
-        }
-        Ok(())
+        check_contract_axioms(&self.axioms(interface)?, committed, "C")
     }
+}
+
+/// The lines of one axiom after its first: whether each call ends, and the declaration with its clauses.
+pub(crate) fn add_contract(text: &mut String, is_total: bool, source: &[String]) {
+    if is_total {
+        *text += "    // Each call of it ends.\n";
+    }
+    for line in source {
+        let _ = writeln!(text, "    {line}");
+    }
+}
+
+/// Compares a crate's file of axioms with all that its translation takes as given, and looks for a reason for each. Both the
+/// imports of C and the crates that Rust [stands in](crate::stand_ins) for are checked by this. `keeper` keeps the contracts.
+pub(crate) fn check_contract_axioms(expected: &str, committed: &str, keeper: &str) -> Result<()> {
+    let own: Vec<&str> = committed
+        .lines()
+        .filter(|it| !it.starts_with(WHY))
+        .collect();
+    if own != expected.lines().collect::<Vec<_>>() {
+        return Err(format!(
+            "the proof takes other contracts as given than the file has. Read each that is new, say in a line `{}` why {keeper} keeps it, and test it. These are all:\n{expected}",
+            WHY.trim()
+        ));
+    }
+    let mut lines = committed.lines();
+    while let Some(line) = lines.next() {
+        let why = |it: &str| it.strip_prefix(WHY).is_some_and(|it| !it.trim().is_empty());
+        if line.starts_with("axiom ") && !lines.next().is_some_and(why) {
+            return Err(format!("no line `{}` comes after `{line}`", WHY.trim()));
+        }
+    }
+    Ok(())
 }

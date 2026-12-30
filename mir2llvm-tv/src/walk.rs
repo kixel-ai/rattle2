@@ -239,6 +239,8 @@ pub struct Notes {
     /// By local, when it is set and to what.
     pub sets: HashMap<Key, Vec<(usize, Rope)>>,
     pub types: HashMap<Key, Id>,
+    /// The locals in the order in which they are first set.
+    pub firsts: Vec<Key>,
     /// How often each is set.
     pub counts: HashMap<Key, usize>,
     /// By object, when LLVM writes there, and what is there then.

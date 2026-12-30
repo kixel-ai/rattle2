@@ -1,6 +1,6 @@
 //! Runs `clang` and the pinned LLVM's own programs.
 
-use crate::{Options, Target};
+use crate::{NativeTarget, Options, Target};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -34,13 +34,23 @@ pub fn run_within(command: &mut Command, limit: Duration) -> Result<String> {
         true => Ok(stdout),
         false => Err(format!(
             "{command:?}: {status}\n{}{stderr}",
-            // Cargo's own messages say nothing to people.
+            // Of Cargo's own messages, only what rustc says in one is for people.
             stdout
                 .lines()
-                .filter(|it| !it.starts_with('{'))
-                .fold(String::new(), |all, it| all + it + "\n"),
+                .map(|it| match it.starts_with('{') {
+                    true => rendered(it),
+                    false => format!("{it}\n"),
+                })
+                .collect::<String>(),
         )),
     }
+}
+
+/// What a line of Cargo's JSON has for people to read, if anything.
+fn rendered(message: &str) -> String {
+    let message: serde_json::Value = serde_json::from_str(message).unwrap_or_default();
+    let text = message["message"]["rendered"].as_str();
+    text.unwrap_or_default().to_owned()
 }
 
 /// All that a pipe gives, until each process that has its other end is gone.
@@ -54,16 +64,16 @@ fn read(pipe: Option<impl Read>) -> String {
 
 /// `clang` for a target. The host's own knows its C library, which our runtime doesn't include, and any other is without Nix's
 /// options for the host, and its SDK.
-pub fn clang(target: Target) -> Command {
-    if Target::host() == Some(target) {
+pub fn clang(target: NativeTarget) -> Command {
+    if NativeTarget::host() == Some(target) {
         return Command::new("clang");
     }
     plain_clang(target)
 }
 
 /// `clang` for a target, with only the headers that come with it.
-pub fn plain_clang(target: Target) -> Command {
-    let mut clang = bare_clang(target);
+pub fn plain_clang(target: impl Into<Target>) -> Command {
+    let mut clang = bare_clang(target.into());
     clang.arg("-ffreestanding");
     clang
 }
@@ -74,12 +84,22 @@ fn bare_clang(target: Target) -> Command {
     let mut clang = Command::new(plain);
     // Some systems' protector of the stack takes more names of them, which no library here may.
     clang.args(["-target", target.triple(), "-fno-stack-protector"]);
-    if target.is_arm() && !target.is_apple() && !target.is_windows() {
+    if target
+        .native()
+        .is_some_and(|it| it.is_arm() && !it.is_apple() && !it.is_windows())
+    {
         // Or it calls a library of its own for each atomic.
         clang.arg("-mno-outline-atomics");
     }
     clang.env_remove("SDKROOT");
     clang
+}
+
+/// Identifies the compiler that produced a cached runtime artifact.
+pub(crate) fn clang_identity(target: Target, limit: Duration) -> Result<String> {
+    let mut clang = bare_clang(target);
+    clang.arg("--version");
+    run_within(&mut clang, limit)
 }
 
 /// `opt` with these passes, from one file to another.
@@ -89,6 +109,14 @@ pub fn passes(names: &str, from: &Path, to: &Path) -> Command {
         .arg(from)
         .arg("-o")
         .arg(to);
+    opt
+}
+
+/// Converts already-verified textual IR into bitcode without running an
+/// optimization pipeline. The caller chooses any later `opt` pipeline.
+pub fn bitcode(from: &Path, to: &Path) -> Command {
+    let mut opt = Command::new("opt");
+    opt.arg(from).arg("-o").arg(to);
     opt
 }
 
@@ -110,23 +138,43 @@ pub fn thinlto_passes(names: &str, from: &Path, to: &Path) -> Command {
     command
 }
 
+/// Refuses a level that LLVM doesn't have, which it would only say in the middle of a build.
+pub(crate) fn check_level(level: u32) -> Result<()> {
+    match level <= 3 {
+        true => Ok(()),
+        false => Err(format!(
+            "LLVM optimizes at a level from 0 to 3, and not {level}"
+        )),
+    }
+}
+
 /// What runs over each module of ours: LLVM's own passes at this level, and AddressSanitizer's if the options want it.
-pub fn pipeline(level: u32, options: &Options) -> String {
+pub fn pipeline(level: u32, options: impl Into<Options>) -> String {
     let mut passes = Vec::new();
     if level > 0 {
         passes.push(format!("default<O{level}>"));
     }
-    if options.is_sanitized {
+    if options.into().is_sanitized() {
         passes.push("asan".into());
     }
     passes.join(",")
 }
 
 /// What an object becomes a part of.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Image {
     Library,
     Executable,
+}
+
+impl Image {
+    /// Only a program with an entry is an executable.
+    pub fn of(main: Option<&str>) -> Self {
+        match main {
+            Some(_) => Image::Executable,
+            None => Image::Library,
+        }
+    }
 }
 
 /// `llc`, which makes a position-independent object of a module: for a library, unless the module says that it is for an executable.
@@ -140,7 +188,7 @@ pub fn llc(module: &Path, level: u32, object: &Path) -> Command {
 
 /// `clang` for the C that is part of a library, to an object, or to bitcode with `-emit-llvm`. Sanitized C stops where
 /// UndefinedBehaviorSanitizer or AddressSanitizer finds something.
-pub fn compile(source: &Path, target: Target, is_sanitized: bool, output: &Path) -> Command {
+pub fn compile(source: &Path, target: NativeTarget, is_sanitized: bool, output: &Path) -> Command {
     let mut clang = plain_clang(target);
     clang.arg("-c");
     with_flags(clang, source, target, is_sanitized, output)
@@ -150,13 +198,13 @@ pub fn compile(source: &Path, target: Target, is_sanitized: bool, output: &Path)
 /// `-ffreestanding` would have it forget their names, wherever it stands.
 pub(crate) fn compile_runtime(
     source: &Path,
-    target: Target,
+    target: NativeTarget,
     is_sanitized: bool,
     image: Image,
     opaque: &[&str],
     output: &Path,
 ) -> Command {
-    let mut clang = bare_clang(target);
+    let mut clang = bare_clang(target.into());
     // Nothing of this host's headers may be in it.
     clang.args(["-nostdlibinc", "-S", "-emit-llvm"]);
     clang.args(opaque.iter().map(|it| format!("-fno-builtin-{it}")));
@@ -171,7 +219,7 @@ pub(crate) fn compile_runtime(
 fn with_flags(
     mut clang: Command,
     source: &Path,
-    target: Target,
+    target: NativeTarget,
     is_sanitized: bool,
     output: &Path,
 ) -> Command {
@@ -188,9 +236,9 @@ fn with_flags(
 
 /// AddressSanitizer's own library, which has to be there before any other.
 pub fn address_sanitizer() -> Result<String> {
-    let name = match Target::host() {
-        Some(Target::LinuxX64) => "libclang_rt.asan-x86_64.so",
-        Some(Target::LinuxArm64) => "libclang_rt.asan-aarch64.so",
+    let name = match NativeTarget::host() {
+        Some(NativeTarget::LinuxX64) => "libclang_rt.asan-x86_64.so",
+        Some(NativeTarget::LinuxArm64) => "libclang_rt.asan-aarch64.so",
         _ => "libclang_rt.asan_osx_dynamic.dylib",
     };
     let path = run_within(

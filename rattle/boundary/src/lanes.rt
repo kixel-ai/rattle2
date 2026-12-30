@@ -155,6 +155,42 @@ macro_rules! floats {
 }
 floats! { f32x4s f32 4 i32  f32x8s f32 8 i32  f64x2s f64 2 i64  f64x4s f64 4 i64 }
 
+/// Comparisons of the numbers that have an order of their own: NaNs that are quiet and signaling, both zeros, infinities, and
+/// the ends of the subnormal ones. A vector has several, so a mask has both answers.
+macro_rules! orders {
+    ($($name:ident $T:ident $Bits:ident $N:literal: $($edge:literal)*;)*) => {$(
+        #[inline(never)]
+        fn $name(hash: &mut Hash, source: &mut Source) {
+            let edges: [$Bits; 16] = [$($edge),*];
+            for _ in 0..8 {
+                let (mut a, mut b) = ([0 as $T; $N], [0 as $T; $N]);
+                for lanes in [&mut a, &mut b] {
+                    for it in lanes.iter_mut() {
+                        *it = <$T>::from_bits(edges[(source.next() >> 17) as usize % 16]);
+                    }
+                }
+                let a = Simd::<$T, $N>::from_array(a);
+                let b = Simd::<$T, $N>::from_array(b);
+                for it in [a.simd_eq(b), a.simd_ne(b), a.simd_lt(b), a.simd_le(b), a.simd_gt(b), a.simd_ge(b)] {
+                    hash.add(it.to_bitmask());
+                }
+            }
+        }
+    )*};
+}
+orders! {
+    f32x4_orders f32 u32 4: 0x7fc00000 0xffc00000 0x7f800001 0xff800001 0x7f800000 0xff800000 0 0x80000000
+        1 0x80000001 0x007fffff 0x00800000 0x3f800000 0x3f800001 0xbf800000 0x7f7fffff;
+    f32x8_orders f32 u32 8: 0x7fc00000 0xffc00000 0x7f800001 0xff800001 0x7f800000 0xff800000 0 0x80000000
+        1 0x80000001 0x007fffff 0x00800000 0x3f800000 0x3f800001 0xbf800000 0x7f7fffff;
+    f64x2_orders f64 u64 2: 0x7ff8000000000000 0xfff8000000000000 0x7ff0000000000001 0xfff0000000000001 0x7ff0000000000000
+        0xfff0000000000000 0 0x8000000000000000 1 0x8000000000000001 0x000fffffffffffff 0x0010000000000000
+        0x3ff0000000000000 0x3ff0000000000001 0xbff0000000000000 0x7fefffffffffffff;
+    f64x4_orders f64 u64 4: 0x7ff8000000000000 0xfff8000000000000 0x7ff0000000000001 0xfff0000000000001 0x7ff0000000000000
+        0xfff0000000000000 0 0x8000000000000000 1 0x8000000000000001 0x000fffffffffffff 0x0010000000000000
+        0x3ff0000000000000 0x3ff0000000000001 0xbff0000000000000 0x7fefffffffffffff;
+}
+
 /// Moves of lanes that no method makes, whose indices a program writes down.
 fn moves(hash: &mut Hash, source: &mut Source) {
     let (mut a, mut b) = ([0i16; 8], [0i16; 8]);
@@ -233,6 +269,10 @@ pub fn lanes(bytes: &[u8]) -> u64 {
     f32x8s(&mut hash, &mut source);
     f64x2s(&mut hash, &mut source);
     f64x4s(&mut hash, &mut source);
+    f32x4_orders(&mut hash, &mut source);
+    f32x8_orders(&mut hash, &mut source);
+    f64x2_orders(&mut hash, &mut source);
+    f64x4_orders(&mut hash, &mut source);
     moves(&mut hash, &mut source);
     look_ups!(hash source: 8 16 32);
     hash.finish()

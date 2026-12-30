@@ -39,6 +39,19 @@ pub(super) struct Pass {
 }
 
 impl Pass {
+    /// Whether a byte of the value is in what this passes. No register has a struct's padding.
+    pub fn carries(&self, at: u64, target: Target) -> Step<bool> {
+        let Some(parts) = &self.parts else {
+            return Ok(true);
+        };
+        for part in parts {
+            if (part.at..part.at + llvm::stored_bytes(&part.ty, target)?).contains(&at) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn registers(&self) -> Vec<Part> {
         self.parts.clone().unwrap_or_else(|| {
             vec![Part {
@@ -68,9 +81,11 @@ pub(super) enum Mode {
     Borrow,
     LentBorrow,
     LentPointer(bool),
-    Reference(Id),
-    /// The address of C's room for a borrow, which the call writes unless it is null.
-    Room,
+    Reference(Id, bool),
+    /// The address of an opaque type of C's, of which nothing but null is known. Only an `Option` may be null.
+    Opaque(bool),
+    /// The address of C's room for a borrow, which the call writes unless it is null. Only an `Option` may be null.
+    Room(bool),
 }
 
 pub(super) struct Arg {
@@ -151,27 +166,34 @@ impl Module<'_> {
         path: &str,
         generics: &[Id],
         signature: &interface::Signature,
+        // The leading parameters that aren't C's.
+        skipped: usize,
+        // Whether both sides are LLVM of ours, where a `bool` stays one bit.
+        is_own: bool,
     ) -> Step<Contract> {
         let (params, result) = self.types_of(path, generics)?;
-        let mut written = signature
+        let written = signature
             .receiver
             .iter()
             .chain(signature.parameters.iter().map(|p| &p.ty));
         if written.clone().count() != params.len() {
             return failed("C interface parameter count differs from MIR");
         }
+        let mut written = written.skip(skipped);
         let mut free = [6usize, 8];
-        let result = self.c_arg(result, &signature.result, true, &mut free)?;
+        let result = self.c_arg(result, &signature.result, true, is_own, &mut free)?;
         if result.outer.parts.is_none() {
             free[0] -= 1;
         }
         let params = params
             .into_iter()
+            .skip(skipped)
             .map(|id| {
                 self.c_arg(
                     id,
                     written.next().ok_or("missing C parameter")?,
                     false,
+                    is_own,
                     &mut free,
                 )
             })
@@ -179,7 +201,7 @@ impl Module<'_> {
         Ok(Contract { params, result })
     }
 
-    fn transparent(&mut self, mut id: Id) -> Step<Id> {
+    pub(super) fn transparent(&mut self, mut id: Id) -> Step<Id> {
         let (_, interface) = self.binding.ok_or("no Binding")?;
         while let Type::Named(path, args) = self.types.get(id).clone() {
             if !interface
@@ -200,11 +222,59 @@ impl Module<'_> {
         Ok(id)
     }
 
+    fn reference_target(&mut self, ty: &Written) -> Step<Id> {
+        use rattle_ir::syntax::Int;
+        let target = match ty {
+            Written::Named {
+                path, arguments, ..
+            } if matches!(
+                path.as_str(),
+                "core::mem::maybe_uninit::MaybeUninit" | "core::slot::Slot"
+            ) && arguments.len() == 1 =>
+            {
+                Type::MaybeUninit(self.reference_target(&arguments[0])?)
+            }
+            Written::Named {
+                path, arguments, ..
+            } if path == interface::OPTION && arguments.len() == 1 => {
+                Type::Named(path.clone(), vec![self.reference_target(&arguments[0])?])
+            }
+            Written::Named {
+                path, arguments, ..
+            } if arguments.is_empty() && self.types.program.definitions.contains_key(path) => {
+                Type::Named(path.clone(), vec![])
+            }
+            Written::MaybeUninit(inner) => Type::MaybeUninit(self.reference_target(inner)?),
+            Written::Pointer { .. } => Type::RawPointer,
+            Written::Scalar(name) if name == "bool" => Type::Bool,
+            Written::Scalar(name) if name == "usize" => Type::Usize,
+            Written::Scalar(name) if name == "isize" => Type::Isize,
+            Written::Scalar(name) => Type::Int(
+                [
+                    Int::U8,
+                    Int::U16,
+                    Int::U32,
+                    Int::U64,
+                    Int::I8,
+                    Int::I16,
+                    Int::I32,
+                    Int::I64,
+                ]
+                .into_iter()
+                .find(|it| it.rust() == name)
+                .ok_or("unsupported C scalar reference")?,
+            ),
+            _ => return Err(format!("unsupported C reference target {ty:?}").into()),
+        };
+        Ok(self.types.intern(target))
+    }
+
     fn c_arg(
         &mut self,
         id: Id,
         written: &Written,
         result: bool,
+        is_own: bool,
         free: &mut [usize; 2],
     ) -> Step<Arg> {
         let (binding, _) = self.binding.ok_or("no Binding")?;
@@ -221,19 +291,21 @@ impl Module<'_> {
             _ => (false, written),
         };
         if !result
+            && !is_room
             && let Written::Reference { target, access, .. } = written
-            && let Written::Named {
-                path, arguments, ..
-            } = target.as_ref()
-            && arguments.is_empty()
         {
-            if binding.borrows.contains(path) && !maybe {
-                mode = Mode::LentBorrow;
-            } else if binding.pointers.contains(path) && *access == interface::Access::Shared {
-                mode = Mode::LentPointer(maybe);
-            } else if !maybe && self.types.program.definitions.contains_key(path) {
-                mode = Mode::Reference(self.types.intern(Type::Named(path.clone(), vec![])));
-            }
+            mode = match &**target {
+                Written::Named { path, .. } if binding.borrows.contains(path) && !maybe => {
+                    Mode::LentBorrow
+                }
+                Written::Named { path, .. }
+                    if binding.pointers.contains(path) && *access == interface::Access::Shared =>
+                {
+                    Mode::LentPointer(maybe)
+                }
+                Written::Named { path, .. } if binding.opaque.contains(path) => Mode::Opaque(maybe),
+                ty => Mode::Reference(self.reference_target(ty)?, maybe),
+            };
         }
         if matches!(self.types.get(id),Type::Named(path,_) if binding.borrows.contains(path))
             || matches!(self.types.get(base),Type::Named(path,_) if binding.borrows.contains(path))
@@ -241,7 +313,7 @@ impl Module<'_> {
             mode = Mode::Borrow;
         }
         if is_room {
-            mode = Mode::Room;
+            mode = Mode::Room(maybe);
         }
         if let Type::Named(path, args) = self.types.get(id).clone()
             && matches!(path.as_str(), interface::SLICE | interface::MUT_SLICE)
@@ -257,7 +329,7 @@ impl Module<'_> {
         }
         let size = outer.size;
         let mut fields = Vec::new();
-        let parts = if size == 0 {
+        let mut parts = if size == 0 {
             Some(vec![])
         } else if matches!(mode, Mode::Slice(_)) {
             Some(vec![Part::new(0, Ty::Pointer), Part::new(8, Ty::Int(64))])
@@ -293,6 +365,16 @@ impl Module<'_> {
         } else {
             return Err(format!("no C convention for {}", self.types.name(id)).into());
         };
+        // Raw C bools occupy a byte. The fastcc MIR side keeps its one-bit
+        // register, so the boundary contract must describe the widened outer
+        // part independently of the inner pass.
+        if !is_own
+            && self.types.get(base) == &Type::Bool
+            && let Some([part]) = parts.as_deref_mut()
+            && part.ty == Ty::Int(1)
+        {
+            part.ty = Ty::Int(8);
+        }
         outer.parts = parts;
         if outer.parts.is_none() {
             if result {

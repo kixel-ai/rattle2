@@ -196,7 +196,14 @@ fn is_program(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned
     }
     left == 4
         || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, Making::Executable))
-        || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, Making::Fast))
+        || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, fast(false, false)))
+        || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, fast(true, false)))
+        || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, fast(false, true)))
+        || is(it, needs, needs[at + 4], &verdict(one, &of.logic, made, own, fast(true, true)))
+}
+
+fn fast(notes: bool, no_fallback: bool) -> Making {
+    Making::Fast { notes, no_fallback }
 }
 
 /// Whether the claim needs this step, which runs, reads and writes just what this one does.

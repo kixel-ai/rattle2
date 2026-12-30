@@ -189,7 +189,10 @@ verdict_only one logics making = go making
     go : (making : Making) → Only one true (opens_verdict one logics making).inputs
     go Mir = linked Mir
     go Executable = linked Executable
-    go Fast = linked Fast
+    go (Fast false false) = linked (Fast false false)
+    go (Fast false true) = linked (Fast false true)
+    go (Fast true false) = linked (Fast true false)
+    go (Fast true true) = linked (Fast true true)
 
 -- Whatever of ours such a step reads is a file of its crate, as it is there and with the hash that it has there.
 pub reads_only_its_own : {logics : Logic} {made : List Planned} {one : Crate} {as_program : Bool} {wanted : Draft}

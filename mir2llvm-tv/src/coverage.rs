@@ -2,21 +2,29 @@
 
 use crate::subject::{Build, Subject};
 use crate::verdict::{self, Kind, Verdict};
-use mir2llvm::Target;
+use mir2llvm::{NativeTarget, Target};
 use rattle_ir::pkg::Package;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
+
+pub mod complete;
 
 type Result<T> = std::result::Result<T, String>;
 
-pub const TARGETS: [Target; 4] = [
-    Target::LinuxX64,
-    Target::LinuxArm64,
-    Target::WindowsX64,
-    Target::Wasm32,
-];
+const LINUX_X64: Target = Target::Native(NativeTarget::LinuxX64);
+const LINUX_ARM64: Target = Target::Native(NativeTarget::LinuxArm64);
+const WINDOWS_X64: Target = Target::Native(NativeTarget::WindowsX64);
+
+pub const TARGETS: [Target; 4] = [LINUX_X64, LINUX_ARM64, WINDOWS_X64, Target::Wasm32];
+
+fn all_targets() -> impl Iterator<Item = Target> + Clone {
+    let native = NativeTarget::ALL.into_iter().map(Target::Native);
+    native.chain([Target::Wasm32])
+}
 pub const SECONDS: u64 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,11 +129,16 @@ fn entries(file: &Path, targets: &[Target]) -> Result<Vec<Entry>> {
 }
 
 fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
-    let all: toml::Table = text.parse().map_err(|it| format!("{it}"))?;
+    let mut all: toml::Table = text.parse().map_err(|it| format!("{it}"))?;
     let mut entries = Vec::new();
     let gate = targets == TARGETS.as_slice();
     let sweep = targets.is_empty();
     let repository = gate || sweep;
+    for key in complete::KEYS {
+        if all.remove(key).is_some() && !repository {
+            return Err(format!("only snek's own gate reads {key}"));
+        }
+    }
     for (path, own) in all {
         let toml::Value::Table(mut own) = own else {
             return Err(format!("{path} is no table"));
@@ -166,7 +179,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
         if let Some(value) = own.remove("native") {
             for name in value.as_array().ok_or("native must list targets")? {
                 let target = Target::named(name.as_str().ok_or("expected a target name")?)?;
-                if matches!(target, Target::Wasm32 | Target::LinuxX64) || extra.contains(&target) {
+                if matches!(target, Target::Wasm32 | LINUX_X64) || extra.contains(&target) {
                     return Err(format!("{path}: invalid extra native target {target:?}"));
                 }
                 extra.push(target);
@@ -186,7 +199,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                     .ok_or_else(|| format!("{path}: expected a positive unit count"))
             })
             .transpose()?;
-        let native = Entry::read(&path, Target::LinuxX64, &own)?;
+        let native = Entry::read(&path, LINUX_X64, &own)?;
         if native.mode == Mode::Web {
             return Err(format!("{path}: web belongs in the wasm32 table"));
         }
@@ -196,12 +209,12 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                 "{path}: SIMD and unit checks require plain exports"
             ));
         }
-        for target in Target::ALL.into_iter().chain([Target::Wasm32]) {
+        for target in all_targets() {
             let selected = if gate {
-                target == Target::LinuxX64
+                target == LINUX_X64
                     || target == Target::Wasm32
                     || extra.contains(&target)
-                    || is_c && matches!(target, Target::LinuxArm64 | Target::WindowsX64)
+                    || is_c && matches!(target, LINUX_ARM64 | WINDOWS_X64)
             } else {
                 sweep || targets.contains(&target)
             };
@@ -210,14 +223,14 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
             }
             let entry = match target {
                 Target::Wasm32 => Entry::read(&path, target, &wasm)?,
-                Target::LinuxArm64 if !is_c && !repository => Entry::read(&path, target, &arm)?,
+                LINUX_ARM64 if !is_c && !repository => Entry::read(&path, target, &arm)?,
                 _ => Entry {
                     target,
                     ..native.clone()
                 },
             };
             if repository {
-                if simd && matches!(target, Target::LinuxX64 | Target::Wasm32) {
+                if simd && matches!(target, LINUX_X64 | Target::Wasm32) {
                     entries.push(Entry {
                         build: if target == Target::Wasm32 {
                             Build::Simd128
@@ -228,7 +241,7 @@ fn parse(text: &str, targets: &[Target]) -> Result<Vec<Entry>> {
                     });
                 }
                 if let Some(count) = units
-                    && matches!(target, Target::LinuxX64 | Target::LinuxArm64)
+                    && matches!(target, LINUX_X64 | LINUX_ARM64)
                 {
                     entries.push(Entry {
                         build: Build::Units(count),
@@ -411,19 +424,35 @@ impl Run<'_> {
             };
             subject.walk(entry.build)
         };
-        let mut reports = Vec::new();
-        for chunk in entries.chunks(self.walk_jobs.max(1)) {
-            std::thread::scope(|scope| {
-                let threads: Vec<_> = chunk.iter().map(|it| scope.spawn(|| walk(it))).collect();
-                for (entry, thread) in chunk.iter().zip(threads) {
-                    let result = thread
-                        .join()
-                        .unwrap_or_else(|_| Err("a check panicked".into()));
-                    reports.push(result.map_err(|why| format!("{}: {why}", entry.name()))?);
-                }
-                Ok::<_, String>(())
-            })?;
-        }
+        // Each thread takes the next one, so that a large crate only keeps its own thread.
+        let next = AtomicUsize::new(0);
+        let has_failed = AtomicBool::new(false);
+        let walks = || {
+            let mut own = Vec::new();
+            while !has_failed.load(Ordering::Relaxed) {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(entry) = entries.get(index) else {
+                    break;
+                };
+                let result = catch_unwind(AssertUnwindSafe(|| walk(entry)))
+                    .unwrap_or_else(|_| Err("the check panicked".into()))
+                    .map_err(|why| format!("{}: {why}", entry.name()));
+                has_failed.fetch_or(result.is_err(), Ordering::Relaxed);
+                own.push((index, result));
+            }
+            own
+        };
+        let mut walked = std::thread::scope(|scope| {
+            let jobs = self.walk_jobs.clamp(1, entries.len());
+            let threads: Vec<_> = (0..jobs).map(|_| scope.spawn(walks)).collect();
+            let mut all = Vec::new();
+            for it in threads {
+                all.extend(it.join().map_err(|_| "a check panicked".to_owned())?);
+            }
+            Ok::<_, String>(all)
+        })?;
+        walked.sort_by_key(|it| it.0);
+        let reports: Vec<_> = walked.into_iter().map(|it| it.1).collect::<Result<_>>()?;
         let walked = start.elapsed();
         let (verdicts, work) = verdict::settle(&reports, self.seconds, self.solver_jobs)?;
         let solved = start.elapsed() - walked;

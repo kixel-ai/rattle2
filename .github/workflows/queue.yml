@@ -1,0 +1,22 @@
+name: Queue
+
+# Kixel Quest's queue tests picked PRs on top of `main` at `quest-queue/main/candidate`, and lands exactly the tree tested.
+# It stays dormant until kixel-ai/dotfiles#2005 enrolls this repository. `Queue build / Build` is then a check that `main` requires.
+on:
+  push:
+    branches: [quest-queue/main/candidate]
+
+permissions:
+  contents: read
+
+# No concurrency group: all candidates share one ref, so a rerun of an old run would cancel the current candidate's.
+# Kixel Quest cancels the runs that it gave up on by their commit instead.
+
+jobs:
+  build:
+    name: Queue build
+    # `main`'s copy, not the candidate's, as the `public` runner group admits only that. So a PR's edit to it runs only once landed.
+    uses: kixel-ai/snek/.github/workflows/queue-build.yml@main # zizmor: ignore[unpinned-uses]
+    permissions:
+      contents: read
+      id-token: write # quest publishes the candidate's passes to the remote task cache

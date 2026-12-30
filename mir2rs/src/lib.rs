@@ -18,6 +18,7 @@ mod map;
 mod modules;
 mod ops;
 mod surface;
+mod view;
 
 pub use config::files;
 pub use config::{MAP, build, generate, write};
@@ -76,6 +77,7 @@ pub fn translate_for_testing(program: &Program, entries: &[String]) -> Result<St
             entries: &roots,
             hooks: &[rattle_lower::mono::RuntimeHook::HasKept],
             extern_policy: rattle_lower::mono::ExternPolicy::AllowModelsForTesting,
+            model_only: &[],
         },
     );
     let unit = unit.finalize()?;

@@ -93,8 +93,11 @@ in
     postInstall = ''
       tools="$out/libexec/snek-tools"
       mkdir -p "$tools"
-      ln -s ${llvmPackages_23.clang}/bin/clang ${lib.getBin llvmPackages_23.llvm}/bin/{opt,llc,llvm-link,llvm-ar,llvm-nm,llvm-readobj,llvm-dlltool} "$tools"
+      ln -s ${llvmPackages_23.clang}/bin/clang ${lib.getBin llvmPackages_23.llvm}/bin/{dsymutil,opt,llc,llvm-ar,llvm-dlltool,llvm-link,llvm-lto2,llvm-nm,llvm-objcopy,llvm-readobj,llvm-strip} "$tools"
       ln -s ${lib.getBin llvmPackages_23.lld}/bin/{ld.lld,ld64.lld,lld-link,wasm-ld} ${lib.getBin binaryen}/bin/wasm-opt "$tools"
+      for tool in "$tools"/*; do
+        [ -x "$tool" ] || { echo "error: no $(readlink "$tool")" >&2 && exit 1; }
+      done
       wrapProgram "$out/bin/snek" \
         --set MIR2LLVM_CLANG ${lib.getBin llvmPackages_23.clang-unwrapped}/bin/clang \
         --prefix PATH : "$tools" \

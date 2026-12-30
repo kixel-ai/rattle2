@@ -13,6 +13,7 @@ use crate::python::{Python, member, parameter};
 use mir2llvm::python::Extension;
 
 mod models;
+mod tasks;
 
 /// The name of the crate with the functions of an extension.
 pub fn crate_of(library: &str) -> String {
@@ -68,6 +69,9 @@ const EXPORTER: &str = "Exporter_";
 /// The arguments of a function that CPython calls with them by position and by name.
 const FAST: &str = "python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>";
 
+/// The arguments of a call, and the use of each.
+type Uses = (Vec<(Arg, Type)>, Vec<Pass>);
+
 /// Writes the Rattle under an extension.
 pub(crate) struct Glue<'a> {
     writer: Writer<'a>,
@@ -87,6 +91,7 @@ pub(crate) struct Glue<'a> {
     makes: String,
     /// The path of each function, and the name of its symbol.
     exports: Vec<String>,
+    tasks: tasks::Tasks,
 }
 
 impl<'a> Glue<'a> {
@@ -109,6 +114,7 @@ impl<'a> Glue<'a> {
             cells: String::new(),
             makes: String::new(),
             exports: Vec::new(),
+            tasks: tasks::Tasks::default(),
         }
     }
 
@@ -118,6 +124,18 @@ impl<'a> Glue<'a> {
 
     fn class(&self, ty: &Type) -> String {
         self.python.class(ty)
+    }
+
+    /// What each function that Python calls begins with.
+    fn check(&self) -> &'static str {
+        match self.has_tasks() {
+            true => tasks::CHECK,
+            false => "",
+        }
+    }
+
+    fn has_tasks(&self) -> bool {
+        !self.api().async_functions.is_empty()
     }
 
     fn cell(&mut self, name: &str) {
@@ -482,7 +500,11 @@ impl<'a> Glue<'a> {
     /// The functions of the tuples and arrays, each of which may need another.
     fn write_tuples(&mut self) -> Result<()> {
         let mut n = 0;
-        while let Some(ty) = self.tuples.borrow().get(n).cloned() {
+        loop {
+            // In the head of a `while let`, the borrow would last for the whole body, which notes the tuples in this one.
+            let Some(ty) = self.tuples.borrow().get(n).cloned() else {
+                break;
+            };
             let own = self.writer.own(&ty)?;
             let (parts, open, close): (Vec<&Type>, _, _) = match &ty {
                 Type::Tuple(all) => (all.iter().collect(), "(", ",)"),
@@ -651,28 +673,35 @@ impl<'a> Glue<'a> {
         Ok((begin, pass))
     }
 
-    /// The function of one of the crate's, by the place `n` that it has among all. It gives the path of it. `error` is the exception
-    /// of what it fails with.
-    pub fn function(
-        &mut self,
-        n: usize,
-        owner: Option<&Type>,
-        function: &Function,
-        called: &str,
-        error: Option<String>,
-    ) -> Result<String> {
-        let what = format!("{called:?}");
+    /// The names of an argument: its use, its object, and what a message calls it.
+    fn place(function: &Function, called: &str, arg: Arg) -> (String, String, String) {
         let at = |arg: &str| format!("\"{called}() argument '{arg}'\"");
+        match arg {
+            Arg::Param(n) => (
+                format!("a{n}"),
+                format!("o{n}"),
+                at(&parameter(&function.params[n].name)),
+            ),
+            _ => ("own".into(), "this".into(), at("self")),
+        }
+    }
+
+    /// Adds the lines that make Rattle's values of the arguments and begin the use of each.
+    fn uses(
+        &self,
+        function: &Function,
+        owner: Option<&Type>,
+        called: &str,
+        lines: &mut String,
+    ) -> Result<Uses> {
+        let what = format!("{called:?}");
         let mut args: Vec<(Arg, Type)> = Vec::new();
         if let (Some(receiver), Some(owner)) = (function.receiver, owner) {
             args.push((Arg::Receiver, receiver.of(self.api(), owner)));
         }
         let params = function.params.iter().enumerate();
         args.extend(params.map(|(n, it)| (Arg::Param(n), it.ty.clone())));
-        let is_protocol =
-            owner.is_some() && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
         let has_params = !function.params.is_empty() && function.access != Access::Eq;
-        let mut lines = String::new();
         if has_params {
             let all = function.params.iter().enumerate();
             let (objects, names): (Vec<String>, Vec<String>) = all
@@ -685,14 +714,7 @@ impl<'a> Glue<'a> {
                 names.join(", ")
             );
         }
-        let place = |arg: Arg| match arg {
-            Arg::Param(n) => (
-                format!("a{n}"),
-                format!("o{n}"),
-                at(&parameter(&function.params[n].name)),
-            ),
-            _ => ("own".into(), "this".into(), at("self")),
-        };
+        let place = |arg: Arg| Self::place(function, called, arg);
         // What runs code of Python's comes first, while nothing is in use.
         let mut passes: Vec<Option<Pass>> = Vec::new();
         for (arg, ty) in &args {
@@ -745,7 +767,27 @@ impl<'a> Glue<'a> {
             };
             passes[at_arg] = Some(pass);
         }
-        let mut passes: Vec<Pass> = passes.into_iter().flatten().collect();
+        Ok((args, passes.into_iter().flatten().collect()))
+    }
+
+    /// The function of one of the crate's, by the place `n` that it has among all. It gives the path of it. `error` is the exception
+    /// of what it fails with.
+    pub fn function(
+        &mut self,
+        n: usize,
+        owner: Option<&Type>,
+        function: &Function,
+        called: &str,
+        error: Option<String>,
+    ) -> Result<String> {
+        let what = format!("{called:?}");
+        let place = |arg: Arg| Self::place(function, called, arg);
+        let check = self.check();
+        let mut lines = String::new();
+        let (args, mut passes) = self.uses(function, owner, called, &mut lines)?;
+        let is_protocol =
+            owner.is_some() && matches!(function.access, Access::Eq | Access::Hash | Access::Debug);
+        let has_params = !function.params.is_empty() && function.access != Access::Eq;
         // Finish each consuming use in the call, but decref its exporter only after the thread reattaches.
         let mut releases = Vec::new();
         for ((arg, ty), pass) in args.iter().zip(&mut passes) {
@@ -789,17 +831,17 @@ impl<'a> Glue<'a> {
         let own = format!("f{n}_{}", snake(function.name()));
         let text = match (&function.access, owner) {
             (Access::Eq, Some(owner)) => format!(
-                "pub fn {own}(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>{clause}{{\n    \
+                "pub fn {own}(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised>{clause}{{\n{check}    \
                  if !compares(is_{}(o0), operation) {{\n        return Ok(known(python, Known::NotImplemented));\n    }}\n{lines}    \
                  give_bool(python, holds(given, operation))\n}}\n",
                 self.class(owner)
             ),
             (Access::Hash, Some(_)) => format!(
-                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>{clause}{{\n    let keys = cpython_glue::module::hash_keys(python)?;\n{lines}    Ok(given)\n}}\n\n\
+                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised>{clause}{{\n{check}    let keys = cpython_glue::module::hash_keys(python)?;\n{lines}    Ok(given)\n}}\n\n\
                  pub fn {own}(python: Python<'_>, this: &Object) -> isize{clause}{{\n    hashed({own}_of(python, this))\n}}\n"
             ),
             (Access::Debug, Some(_)) => format!(
-                "pub fn {own}(python: Python<'_>, this: &Object) -> Result<Owned, Raised>{clause}{{\n{lines}    str(python, &given)\n}}\n"
+                "pub fn {own}(python: Python<'_>, this: &Object) -> Result<Owned, Raised>{clause}{{\n{check}{lines}    str(python, &given)\n}}\n"
             ),
             _ => {
                 let params = match has_params {
@@ -811,7 +853,9 @@ impl<'a> Glue<'a> {
                     true => params.to_string(),
                     false => params.replace("this: ", "_this: "),
                 };
-                format!("pub fn {own}({params}) -> Result<Owned, Raised>{clause}{{\n{lines}}}\n")
+                format!(
+                    "pub fn {own}({params}) -> Result<Owned, Raised>{clause}{{\n{check}{lines}}}\n"
+                )
             }
         };
         Ok(self.add(&module, &own, &text))
@@ -1092,9 +1136,18 @@ impl<'a> Glue<'a> {
         let ty = Type::Object(i);
         let class = self.class(&ty);
         let at = |of: &str, arg: &str| format!("\"{class}.{of}() argument '{arg}'\"");
+        let check = self.check();
         let one = |name: &str, body: String| {
+            // Nothing is freed in a fork, and anything else raises there.
+            let check = match (name, check) {
+                (_, "") => "",
+                ("free", _) => {
+                    "    if crate::tasks::forked() {\n        return give_unit(python, ());\n    }\n"
+                }
+                _ => check,
+            };
             format!(
-                "pub fn {name}(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {{\n{body}}}\n"
+                "pub fn {name}(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {{\n{check}{body}}}\n"
             )
         };
         let read = |of: &str| {
@@ -1178,7 +1231,7 @@ impl<'a> Glue<'a> {
                     _ => return Err("it is no list".into()),
                 };
                 format!(
-                    "pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {{\n    let (lent, lender) = {view}?;\n    \
+                    "pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {{\n{check}    let (lent, lender) = {view}?;\n    \
                      give_{class}Ref(python, {wrap}, Some(lender))\n}}\n"
                 )
             }
@@ -1194,8 +1247,14 @@ impl<'a> Glue<'a> {
                     ),
                 };
                 let get = if how == "len" { "get" } else { "get_mut" };
+                let check = match check {
+                    "" => "",
+                    _ => {
+                        "    if let Err(raised) = crate::tasks::check(python) {\n        return raised.leave() as isize;\n    }\n"
+                    }
+                };
                 format!(
-                    "pub fn {how}(python: Python<'_>, this: &Object) -> isize {{\n    match {begin} {{\n        Err(raised) => raised.leave() as isize,\n        \
+                    "pub fn {how}(python: Python<'_>, this: &Object) -> isize {{\n{check}    match {begin} {{\n        Err(raised) => raised.leave() as isize,\n        \
                      Ok({word}own) => {{\n            let len = own.{get}().len();\n            own.end();\n            len.cast_signed()\n        }}\n    }}\n}}\n"
                 )
             }
@@ -1219,8 +1278,9 @@ impl<'a> Glue<'a> {
             _ => class.to_string(),
         };
         let text = format!(
-            "pub fn {name}(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {{\n    \
-             incomparable(python, this, is_{is}(other), operation)\n}}\n"
+            "pub fn {name}(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {{\n{}    \
+             incomparable(python, this, is_{is}(other), operation)\n}}\n",
+            self.check()
         );
         self.add(&module, &name, &text)
     }
@@ -1246,6 +1306,11 @@ impl<'a> Glue<'a> {
                 parts.iter().skip(1).step_by(2).copied().collect(),
             )
         };
+        let has_tasks = self.has_tasks();
+        let work = match has_tasks {
+            true => self.tasks.types(),
+            false => String::new(),
+        };
         let raw_text = format!(
             r#"{HEAD}
 //! What an instance of each class of {library} has, and the two functions that reach it. `mir2llvm` writes them, as only CPython knows
@@ -1263,7 +1328,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::handle::Handle;
 use std::slot::Slot;
 
-{}/// The variant says which class it is of.
+{}{work}/// The variant says which class it is of.
 pub enum Value {{
     {EXPORTER}(Exporter),
     Pinned_(cpython_glue::view::Pinned),
@@ -1272,10 +1337,11 @@ pub enum Value {{
 unsafe extern "Rattle" {{
 {VALUE}
 {STORE}
-}}
+{}}}
 "#,
             rests.concat(),
             values.concat(),
+            if has_tasks { PROCESS } else { "" },
         );
         let types = format!(
             r#"{HEAD}
@@ -1335,6 +1401,15 @@ pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {{
 {}"#,
             self.drops, self.keepers, self.types
         );
+        // A fork leaves an instance as it is, for its memory to go with the process.
+        let [ended, filled, released] = match has_tasks {
+            true => [
+                "    if crate::tasks::forked() {\n        return;\n    }\n",
+                "    if let Err(raised) = crate::tasks::check(python) {\n        return raised.leave();\n    }\n",
+                "    if crate::tasks::forked() {\n        return;\n    }\n",
+            ],
+            false => [""; 3],
+        };
         let module = format!(
             r#"{HEAD}
 //! What CPython calls as it loads the module, and as an instance goes.
@@ -1353,18 +1428,18 @@ use std::slot::Slot;
 pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
     requires {{ slot.IsFull it.old }}
 {{
-    end(python, it.take());
+{ended}    end(python, it.take());
 }}
 
 pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {{
-    match value(this) {{
+{filled}    match value(this) {{
         Some(Value::{EXPORTER}(it)) => it.fill(python, this, out, flags),
         _ => unexpected(python, "self", "an exporter", this).leave(),
     }}
 }}
 
 pub fn release(python: Python<'_>, this: &Object) {{
-    if let Some(Value::{EXPORTER}(it)) = value(this) {{
+{released}    if let Some(Value::{EXPORTER}(it)) = value(this) {{
         it.release(python);
     }}
 }}
@@ -1395,10 +1470,10 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
         let below = deps_of(&deps);
         deps.extend(["cpython", "cpython_values", "ffi_free", &raw]);
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nno-interp-reason = \"These generated ABI entry points require a foreign caller.\"\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n",
             deps_of(&deps)
         );
-        let imports = models::imports(&raw);
+        let imports = models::imports(&raw, has_tasks);
         manifest += "# What only CPython has.\nhost = [\n";
         for (_, symbol) in imports.iter().filter(|it| !it.1.starts_with("mir2llvm_")) {
             let _ = writeln!(manifest, "  \"{symbol}\",");
@@ -1425,7 +1500,7 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
         modules.insert("classes".into(), classes);
         modules.insert("types".into(), types);
         modules.insert("module".into(), module);
-        modules.insert("models".into(), models::rattle(&raw));
+        modules.insert("models".into(), models::rattle(&raw, has_tasks));
         for it in modules.keys() {
             let public = if it == "models" { "" } else { "pub " };
             let _ = writeln!(main, "{public}mod {it};");
@@ -1440,7 +1515,10 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
             (format!("{raw}/proofs/Lib.antt"), TACTIC.into()),
             (format!("{name}/snek.toml"), manifest),
             (format!("{name}/src/main.rt"), main),
-            (format!("{name}/imports.axioms"), models::axioms(&raw)),
+            (
+                format!("{name}/imports.axioms"),
+                models::axioms(&raw, has_tasks),
+            ),
             (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
         ];
         // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
@@ -1463,6 +1541,12 @@ const STORE: &str = "    /// A new instance of a class of ours. It takes the val
     #[never_panics]
     pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>) -> Result<Owned, Raised>
         ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };";
+
+const PROCESS: &str = "
+    /// The number of this process. A fork has another.
+    #[never_panics]
+    pub safe fn process() -> u32;
+";
 
 /// The `[c.python]` of an extension.
 fn tables(it: &Extension) -> String {

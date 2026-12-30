@@ -17,6 +17,7 @@ deps = [
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+no-interp-reason = "The typed API needs a byte-input driver such as cache_cases for interpreter replay."
 # What safe Rust can call: an endpoint, its connections, and what shares its socket. `mir2rs` takes the crate of the first for its own.
 exports = [
   "kuic_endpoint::endpoint::impl-Endpoint::accept",

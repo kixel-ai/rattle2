@@ -4,7 +4,7 @@
 //! twice with the same values, and C overwrites its own copies of them, as it may.
 //! `clang` says how it calls both on each target, and this host runs them.
 
-use mir2llvm::{Binding, Target};
+use mir2llvm::{Binding, NativeTarget};
 use rattle_ir::interface::Interface;
 use rattle_ir::layout::Width;
 use rattle_ir::parse;
@@ -601,7 +601,12 @@ impl Cases {
                     ]);
                     let count = random.below(4);
                     let (whole, len) = (format!("s{index}_{at}"), format!("{count}u"));
-                    let _ = writeln!(text, "static {} {whole}[4];", element.2);
+                    let initializer = if element.0 == "NonNull<u8>" {
+                        " = {(void *)8, (void *)8, (void *)8, (void *)8}"
+                    } else {
+                        ""
+                    };
+                    let _ = writeln!(text, "static {} {whole}[4]{initializer};", element.2);
                     match count {
                         // Ours gets an address all the same, that leads to nothing.
                         0 => {
@@ -854,10 +859,10 @@ fn registers(text: &str) -> Vec<String> {
 
 /// Whether two signatures say the same. Of eight bytes that end in padding, `clang` names fewer or more for the System V ABI, and it
 /// tells an address from a number in other places. The register is the same, and running them checks what is in it.
-pub fn are_same(target: Target, left: &[String], right: &[String]) -> bool {
+pub fn are_same(target: NativeTarget, left: &[String], right: &[String]) -> bool {
     let is_system_v = matches!(
         target,
-        Target::LinuxX64 | Target::MacX64 | Target::AndroidX64
+        NativeTarget::LinuxX64 | NativeTarget::MacX64 | NativeTarget::AndroidX64
     );
     let is_word = |it: &str| {
         let bits = it.strip_prefix('i').and_then(|it| it.parse::<u32>().ok());
@@ -865,9 +870,10 @@ pub fn are_same(target: Target, left: &[String], right: &[String]) -> bool {
     };
     let is_floats = |it: &str| ["float", "<2 x float>"].contains(&it);
     let one = |left: &str, right: &str| {
+        let is_bool = [left, right].contains(&"i1") && [left, right].contains(&"i8");
         let is_one_register =
             is_word(left) && is_word(right) || is_floats(left) && is_floats(right);
-        left == right || is_system_v && is_one_register
+        left == right || is_bool || is_system_v && is_one_register
     };
     left.len() == right.len()
         && left.iter().zip(right).all(|(left, right)| {

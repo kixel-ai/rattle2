@@ -55,7 +55,7 @@ fn manifest(folder: &Path) -> Result<Ffi> {
 /// The exports that this crate's `snek.toml` says the caller doesn't get.
 pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
     if folder.join(rattle_lower::library::MANIFEST).is_file() {
-        return refused_for_library(&rattle_lower::library::Library::read(folder)?, caller);
+        return refused_for_library(&rattle_lower::library::Library::read_ffi(folder)?, caller);
     }
     let mut all = manifest(folder)?;
     if caller == Caller::Python {
@@ -64,7 +64,8 @@ pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
     Ok(all.refused)
 }
 
-fn refused_for_library(
+/// The exports of this library that the `snek.toml` of a crate that it has says the caller doesn't get.
+pub fn refused_for_library(
     source: &rattle_lower::library::Library,
     caller: Caller,
 ) -> Result<Vec<String>> {
@@ -94,7 +95,7 @@ fn refused_for_library(
 pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Result<Library> {
     from_source(
         folder,
-        rattle_lower::library::Library::read(folder)?,
+        rattle_lower::library::Library::read_ffi(folder)?,
         caller,
         put_back,
     )
@@ -134,11 +135,14 @@ pub fn from_source(
             } else {
                 BTreeSet::new()
             };
-            (all.parts, panicking, all.async_functions)
+            let mut tasks = all.async_functions;
+            if caller == Caller::Python {
+                tasks.retain(|it| !all.refused_by_python.contains(it));
+            }
+            (all.parts, panicking, tasks)
         };
-        if caller == Caller::C {
-            crate::collect::asynchronous(&mut api, &sources, &tasks)?;
-        }
+        sources.drivers = crate::glue::Drivers::read(&source)?;
+        crate::collect::asynchronous(&mut api, &sources, &tasks)?;
         sources.parts = parts;
         sources.poll = all.poll;
         api.of_rattle(matches!(caller, Caller::C | Caller::JavaScript));

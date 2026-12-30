@@ -1,30 +1,34 @@
 //! Test the actual generated headers, scalar extensions and byte shuffle lowerings.
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{
+    Facts, Features, Machine, NativeOptions, NativeTarget, Options, Request, Target,
+    UnprovedProgram, Wasm32Options,
+};
 use mir2llvm_tv::{
     llvm, subject,
     verdict::{Kind, settle},
 };
 use rattle_ir::parse::parse;
 
-fn emit(mir: &str, target: Target, cpu: &str, features: &str) -> String {
-    let options = Options {
-        target,
-        cpu: cpu.into(),
-        features: features.into(),
-        facts: if target.is_wasm() {
-            Facts::default()
-        } else {
-            Facts::ALL
-        },
-        ..Options::default()
+fn emit(mir: &str, target: impl Into<Target>, cpu: &str, features: &str) -> String {
+    let options: Options = match target.into() {
+        Target::Native(it) => NativeOptions {
+            facts: Facts::ALL,
+            ..NativeOptions::new(Machine::parse(it, cpu, features).unwrap())
+        }
+        .into(),
+        Target::Wasm32 => Wasm32Options {
+            features: Features::default().parse(features).unwrap(),
+            ..Wasm32Options::default()
+        }
+        .into(),
     };
     mir2llvm::translate(
-        &parse(mir).unwrap(),
+        UnprovedProgram::new(&parse(mir).unwrap()).assume_proven_for_testing(),
         &Request {
             exports: &["t::f".into()],
             ..Request::default()
         },
-        &options,
+        options,
     )
     .unwrap()
     .text
@@ -42,16 +46,16 @@ fn check(mir: &str, text: &str, expected: Kind) {
 #[test]
 fn narrow_arguments_and_results_follow_the_target() {
     let mir = "fn t::f(_0: i16, _1: u8, _2: bool) -> i16 { return _0 }";
-    for target in Target::ALL {
+    for target in NativeTarget::ALL {
         let text = emit(mir, target, "", "");
         check(mir, &text, Kind::Validated);
         let changed = text.replace(target.data_layout(), "e-p:32:32");
         assert!(llvm::parse(&changed).is_err());
         let (from, to) = match target {
-            Target::LinuxArm64 | Target::AndroidArm64 | Target::WindowsArm64 => {
+            NativeTarget::LinuxArm64 | NativeTarget::AndroidArm64 | NativeTarget::WindowsArm64 => {
                 ("define i16 ", "define signext i16 ")
             }
-            Target::WindowsX64 => ("i1 zeroext ", "i1 "),
+            NativeTarget::WindowsX64 => ("i1 zeroext ", "i1 "),
             _ => ("define signext i16 ", "define zeroext i16 "),
         };
         assert!(text.contains(from), "{text}");
@@ -63,21 +67,33 @@ fn narrow_arguments_and_results_follow_the_target() {
 fn swizzles_check_every_index_including_out_of_range_bytes() {
     for (target, cpu, features, count, intrinsic) in [
         (
-            Target::LinuxX64,
+            NativeTarget::LinuxX64.into(),
             "x86-64-v3",
             "",
             16,
             "llvm.x86.ssse3.pshuf.b.128",
         ),
         (
-            Target::LinuxX64,
+            NativeTarget::LinuxX64.into(),
             "",
             "+ssse3",
             16,
             "llvm.x86.ssse3.pshuf.b.128",
         ),
-        (Target::LinuxArm64, "", "", 8, "llvm.aarch64.neon.tbl1.v8i8"),
-        (Target::MacArm64, "", "", 16, "llvm.aarch64.neon.tbl1.v16i8"),
+        (
+            NativeTarget::LinuxArm64.into(),
+            "",
+            "",
+            8,
+            "llvm.aarch64.neon.tbl1.v8i8",
+        ),
+        (
+            NativeTarget::MacArm64.into(),
+            "",
+            "",
+            16,
+            "llvm.aarch64.neon.tbl1.v16i8",
+        ),
         (Target::Wasm32, "", "+simd128", 16, "llvm.wasm.swizzle"),
     ] {
         let mir = format!(

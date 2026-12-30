@@ -3,8 +3,8 @@
 //! Rattle compiles them with no proof, which checks no index and no overflow. So each is written such that every operator is defined
 //! whatever its operands are: `x / (y | 1)`, `(x >> 1) + (y >> 1)`, `items[(x % 8) as usize]`.
 
-use crate::rng::{Rng, mix, mix_name};
-use crate::tree::{self, Case, Items, Node, Wasm};
+use crate::rng::{Rng, mix};
+use crate::tree::{self, Case, Items, Node, Wasm, mix_name};
 use std::fmt::Write;
 
 /// The path of the function that calls the others.

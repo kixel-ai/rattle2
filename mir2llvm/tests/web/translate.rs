@@ -2,15 +2,12 @@
 
 use super::kit;
 use mir2llvm::web::{self, Source};
-use mir2llvm::{Binding, Facts, Options, Request, Target, hosted};
+use mir2llvm::{Binding, NativeOptions, NativeTarget, Options, Request, Wasm32Options};
 use rattle_ir::parse::parse;
-use std::num::NonZeroUsize;
+use std::collections::BTreeMap;
 
-fn options() -> Options {
-    Options {
-        target: Target::named("wasm32").expect("a target"),
-        ..Options::default()
-    }
+fn options() -> Wasm32Options {
+    Wasm32Options::default()
 }
 
 /// A function with a few locals, for wasm32.
@@ -19,10 +16,15 @@ fn translate(statement: &str) -> Result<String, String> {
         "fn t::f(_0: usize, _1: non_null) -> usize {{ let _2: u32 let _3: bool let _4: f32 let _5: f64 let _6: u64 let _7: isize
          let _8: u128 let _9: i32 let _10: unit {statement} return _0 }}"
     );
-    of(&mir, &options())
+    of(&mir, options())
 }
 
-fn of(mir: &str, options: &Options) -> Result<String, String> {
+/// What has 64 bits, to compare with.
+fn native() -> Options {
+    NativeOptions::new(NativeTarget::LinuxX64).into()
+}
+
+fn of(mir: &str, options: impl Into<Options>) -> Result<String, String> {
     let request = Request {
         exports: &["t::f".to_string()],
         ..Request::default()
@@ -46,7 +48,7 @@ fn a_word_and_a_pointer_have_32_bits() {
     let mir =
         "fn t::f(_0: usize) -> usize { term t0 = A::P let _1: usize _1 = size_of t0 return _1 }
                type A::P { variant(u8, non_null, usize, u64) }";
-    let text = of(mir, &options()).expect("a struct");
+    let text = of(mir, options()).expect("a struct");
     assert!(text.contains("24"), "{text}");
 }
 
@@ -112,11 +114,11 @@ fn each_strict_operator_is_checked() {
 /// The helpers are linked as an object of their own, from which a module takes only what it calls.
 #[test]
 fn a_wide_helper_stays_only_where_it_is_called() {
-    let options = Options {
+    let options = Wasm32Options {
         is_small: true,
         ..options()
     };
-    let module = mir2llvm::wide(&options).expect("the helpers");
+    let module = mir2llvm::wide(options).expect("the helpers");
     assert!(!module.needs_wide);
     let text = module.text;
     let shown: Vec<_> = text
@@ -145,10 +147,10 @@ fn the_smallest_module_may_refuse_to_inline() {
     let mir = "fn t::f(_0: u32) -> u32 { let _1: u32 _1 = call t::g(_0) return _1 }
                fn t::g(_0: u32) -> u32 { hint inline_always return _0 }";
     let mut options = options();
-    let fast = of(mir, &options).expect("the fastest");
+    let fast = of(mir, options).expect("the fastest");
     assert!(fast.contains(" alwaysinline"), "{fast}");
     options.is_small = true;
-    let small = of(mir, &options).expect("the smallest");
+    let small = of(mir, options).expect("the smallest");
     assert!(
         small.contains(" inlinehint") && !small.contains(" alwaysinline"),
         "{small}"
@@ -200,7 +202,7 @@ fn a_constant_has_to_fit() {
             "fn t::f() -> non_null {{ let _0: non_null _0 = static_pointer t::S return _0 }}
              static t::S: usize {{ initial {number}:usize }}"
         );
-        of(&mir, &options())
+        of(&mir, options())
     };
     of_static("4294967295").expect("it fits");
     let error = of_static("4294967296").expect_err("a static that doesn't fit");
@@ -213,7 +215,7 @@ fn a_constant_has_to_fit() {
 /// Rattle counts such an offset by the layouts of 64 bits. Here 16 would be the third slice, and not the second one.
 #[test]
 fn an_offset_into_a_static_is_refused() {
-    let into = |offset: u64, options: &Options| {
+    let into = |offset: u64, options: Options| {
         let mir = format!(
             "fn t::f() -> non_null {{ let _0: non_null _0 = static_pointer t::KEPT return _0 }}
              static t::KEPT: non_null {{ initial static t::NAMES {offset} }}
@@ -224,9 +226,9 @@ fn an_offset_into_a_static_is_refused() {
         );
         of(&mir, options)
     };
-    into(0, &options()).expect("its start");
-    into(16, &Options::default()).expect("64 bits have it");
-    let error = into(16, &options()).expect_err("an offset");
+    into(0, options().into()).expect("its start");
+    into(16, native()).expect("64 bits have it");
+    let error = into(16, options().into()).expect_err("an offset");
     assert!(
         error.contains("no translation on wasm32 for an address 16 bytes into the static t::NAMES"),
         "{error}"
@@ -240,7 +242,7 @@ fn what_a_switch_looks_for_has_to_fit() {
         let mir = format!(
             "fn t::f(_0: {ty}) -> u32 {{ switch _0 {{ 1, {key} => {{ return 1:u32 }} otherwise => {{ return 2:u32 }} }} }}"
         );
-        of(&mir, &options())
+        of(&mir, options())
     };
     let error = switch("usize", "4294967296").expect_err("33 bits");
     assert!(
@@ -272,7 +274,7 @@ fn what_needs_64_bits_is_refused() {
         ("compare_exchange.acquire_release", "_0, _1, _1"),
         ("fetch.add.wrapping.acquire_release", "_0, _1"),
     ] {
-        let of_type = |ty: &str, options: &Options| {
+        let of_type = |ty: &str, options: Options| {
             let mir = format!(
                 "fn t::f(_0: non_null, _1: {ty}) -> {ty} {{ term t0 = {ty} let _2: {ty} _2 = call t::g<t0>(_0, _1) return _2 }}
                  fn t::g<t0>(_0: non_null, _1: t0) -> t0 {{ let _2: t0 _2 = intrinsic {name}<t0>({given}) return _2 }}"
@@ -280,17 +282,17 @@ fn what_needs_64_bits_is_refused() {
             of(&mir, options)
         };
         for ty in ["u64", "i64"] {
-            let error = of_type(ty, &options()).expect_err(name);
+            let error = of_type(ty, options().into()).expect_err(name);
             assert!(
                 error.contains(&format!(
                     "no translation on wasm32 for an atomic {ty}, which has 64 bits"
                 )),
                 "{name}: {error}"
             );
-            of_type(ty, &Options::default()).expect("64 bits have it");
+            of_type(ty, native()).expect("64 bits have it");
         }
         for ty in ["u32", "usize"] {
-            of_type(ty, &options()).expect(name);
+            of_type(ty, options().into()).expect(name);
         }
     }
     for name in ["to_le_bytes", "from_be_bytes", "to_ne_bytes"] {
@@ -300,12 +302,12 @@ fn what_needs_64_bits_is_refused() {
                 "fn t::f(_0: u32) -> u32 {{ let _1: u32 _1 = call \"{path}\"(_0) return _1 }}
                  fn \"{path}\"(_0: u32) -> u32 {{ return _0 }}"
             );
-            let error = of(&mir, &options()).expect_err(&path);
+            let error = of(&mir, options()).expect_err(&path);
             assert!(
                 error.contains(&format!("`{owner}::{name}`, which has 8 bytes")),
                 "{error}"
             );
-            of(&mir, &Options::default()).expect("64 bits have it");
+            of(&mir, native()).expect("64 bits have it");
         }
     }
     let path = "std::fmt::pointers::show_address";
@@ -313,7 +315,7 @@ fn what_needs_64_bits_is_refused() {
         "fn t::f(_0: u32) -> u32 {{ let _1: u32 _1 = call \"{path}\"(_0) return _1 }}
          fn \"{path}\"(_0: u32) -> u32 {{ return _0 }}"
     );
-    let error = of(&mir, &options()).expect_err(path);
+    let error = of(&mir, options()).expect_err(path);
     assert!(error.contains("`usize::BITS`"), "{error}");
 }
 
@@ -330,7 +332,7 @@ fn recorded_layout_requirements_block_wasm32() {
     ] {
         let mut package = rattle_fixtures::package("t", "", "").expect("a package");
         package.interface.needs_64bit.push(what.to_owned());
-        let error = Source::new(package, vec![]).expect_err(what);
+        let error = Source::new(package, vec![], vec![], Default::default()).expect_err(what);
         assert!(error.contains("wasm32") && error.contains(what), "{error}");
     }
 }
@@ -362,23 +364,8 @@ fn what_the_web_lacks_is_refused_by_name() {
 }
 
 #[test]
-fn what_is_for_64_bits_alone_is_refused() {
+fn a_binding_of_c_is_refused() {
     let mir = "fn t::f(_0: u32) -> u32 { return _0 }";
-    let refused = |options: &Options, message: &str| {
-        let error = of(mir, options).expect_err(message);
-        assert!(error.contains(message), "{error}");
-    };
-    let with = |change: fn(&mut Options)| {
-        let mut it = options();
-        change(&mut it);
-        it
-    };
-    refused(&with(|it| it.facts = Facts::ALL), "wasm32 takes no a fact");
-    refused(&with(|it| it.is_checked = true), "`is_checked`");
-    refused(&with(|it| it.is_sanitized = true), "AddressSanitizer");
-    refused(&with(|it| it.has_debug = true), "debug information");
-    refused(&with(|it| it.features = "+atomics".into()), "threads");
-
     let program = parse(mir).expect("MIR");
     let exports = &["t::f".to_string()];
     let binding = kit::checked(
@@ -392,20 +379,8 @@ fn what_is_for_64_bits_alone_is_refused() {
         binding: Some(&binding),
         ..Request::default()
     };
-    let error = mir2llvm::translate(&program, &request, &options()).expect_err("a binding");
+    let error = mir2llvm::translate(&program, &request, options()).expect_err("a binding");
     assert!(error.contains("a binding of C's"), "{error}");
-    let request = Request {
-        exports,
-        ..Request::default()
-    };
-    let count = NonZeroUsize::new(2).expect("two");
-    let error =
-        mir2llvm::translate_units(&program, &request, &options(), count).expect_err("units");
-    assert!(error.contains("wasm32 takes no units"), "{error}");
-    let main = parse("fn t::main() -> u8 { return 0:u8 }").expect("MIR");
-    let error = hosted::translate(&main, "t::main", &options()).expect_err("a process");
-    assert!(error.contains("wasm32"), "{error}");
-    assert!(Target::ALL.iter().all(|it| it.name() != "wasm32"));
 }
 
 /// Nothing says of these what a caller has to know, so they have no binding.
@@ -414,7 +389,8 @@ fn what_javascript_could_break_is_refused() {
     let refused = |signature: &str, mir: &str, message: &str| {
         let interface = format!("public_fn t::f {{\n{signature}\n}}\n");
         let package = rattle_fixtures::package("t", &interface, mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())
+            .expect("a source");
         let error = web::translate(&source, &options()).expect_err(message);
         assert!(error.contains(message), "{error}");
     };
@@ -437,6 +413,57 @@ fn what_javascript_could_break_is_refused() {
     }
 }
 
+/// Without an alias JavaScript has the path in MIR, and two items can't get one name.
+#[test]
+fn aliases_name_the_exports() {
+    let names = |aliases: &[(&str, &str)]| {
+        let interface =
+            ["t::f", "d::m::f"].map(|it| format!("public_fn {it} {{\nresult \"u32\"\n}}\n"));
+        let mir = "fn t::f() -> u32 { return 0:u32 } fn d::m::f() -> u32 { return 1:u32 }";
+        let package = rattle_fixtures::package("t", &interface.concat(), mir).expect("a package");
+        let aliases = aliases.iter().map(|&(a, b)| (a.to_owned(), b.to_owned()));
+        let aliases = aliases.collect::<BTreeMap<_, _>>().try_into()?;
+        let exports = ["t::f", "d::m::f"].map(str::to_owned).into();
+        let web = web::translate(&Source::new(package, exports, vec![], aliases)?, &options())?;
+        let functions = web.description.functions.into_iter();
+        Ok::<Vec<_>, String>(functions.map(|it| it.export).collect())
+    };
+    assert_eq!(names(&[]).expect("no alias"), ["t::f", "d::m::f"]);
+    assert_eq!(
+        names(&[("d::m", "t::m")]).expect("an alias"),
+        ["t::f", "t::m::f"]
+    );
+    let error = names(&[("d::m", "t")]).expect_err("one name for two");
+    assert!(error.contains("both t::f and d::m::f `t::f`"), "{error}");
+}
+
+/// The interface says nothing of `t::Secret`, so nobody else can have one. A handle whose private field reaches it still can cross.
+#[test]
+fn a_type_that_no_interface_has() {
+    let named = |ty: &str| {
+        let interface = format!(
+            "public_type t::Handle {{\nderive \"Drop\"\nfield \"state\" \"t::State\" private\n}}
+public_type t::State {{\nenum\nderive \"Copy\"\nvariant \"A\" tuple\nfield \"0\" \"t::Secret\" public\n}}
+public_type t::Open {{\nderive \"Copy\"\nfield \"secret\" \"Option<t::Secret>\" public\n}}
+public_fn t::f {{\nparameter x \"&{ty}\" \"t::{ty}\"\nresult \"()\"\n}}\n"
+        );
+        let mir = "fn t::f(_0: non_null) -> unit { return 0:unit }
+             type t::Secret { variant(u32) }
+             type t::State { term t0 = t::Secret variant(t0) }
+             type t::Handle { term t0 = t::State variant(t0) }
+             type t::Open { term t0 = t::Secret term t1 = core::option::Option<t0> variant(t1) }
+             type core::option::Option<t0> { variant() variant(t0) }";
+        let package = rattle_fixtures::package("t", &interface, mir)?;
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())?;
+        web::translate(&source, &options()).map(|_| ())
+    };
+    named("Handle").expect("an opaque handle");
+    for ty in ["State", "Open"] {
+        let error = named(ty).expect_err(ty);
+        assert!(error.contains("Secret"), "{ty}: {error}");
+    }
+}
+
 #[test]
 fn usize_slices_are_lent_in_wasm32_memory() {
     for (path, written) in [("RefSlice", "&[usize]"), ("MutSlice", "&mut [isize]")] {
@@ -449,7 +476,8 @@ fn usize_slices_are_lent_in_wasm32_memory() {
         let interface =
             format!("public_fn t::f {{\nparameter x \"{written}\"\nresult \"()\"\n}}\n");
         let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())
+            .expect("a source");
         web::translate(&source, &options()).expect("a wasm32 lent word slice");
     }
 }
@@ -467,7 +495,6 @@ fn each_refusal_names_its_function() {
         ("crossing::halve", "no web binding for `&mut [Acked]`"),
         ("owned::joined", "no web binding for `Option<&Journal>`"),
         ("owned::longer", "no web binding for a returned reference"),
-        ("values::coded", "no web binding for `[u8; 4]`"),
         (
             "cases::deposit",
             "in os::lock::word::give: no translation on wasm32 for `intrinsic wake`",
@@ -482,8 +509,89 @@ fn each_refusal_names_its_function() {
         ),
     ] {
         let exports = vec![format!("boundary::{export}")];
-        let source = Source::new(own.package.clone(), exports).expect("a source");
+        let source = Source::new(own.package.clone(), exports, vec![], Default::default())
+            .expect("a source");
         let error = web::translate(&source, &options()).expect_err(export);
         assert!(error.contains(message), "{export}: {error}");
     }
+}
+
+/// Those of numbers with a fixed width alone are typed arrays. JavaScript has no array of the others, and sees no change to its own.
+#[test]
+fn arrays_that_no_typed_array_has_are_refused() {
+    let within = |interface: &str, mir: &str| {
+        let package = rattle_fixtures::package("t", interface, mir).expect("a package");
+        let source = Source::new(package, vec!["t::f".into()], vec![], Default::default())
+            .expect("a source");
+        web::translate(&source, &options())
+    };
+    let types = "type t::Own { term t0 = u8 variant(t0) } type t::Held { term t0 = ELEMENT term t1 = [t0; 4] variant(t1) }";
+    let own = "public_type t::Own {\nderive \"Copy\"\nfield \"it\" \"u8\" public\n}\n";
+    for (written, element) in [
+        ("bool", "bool"),
+        ("usize", "usize"),
+        ("isize", "isize"),
+        ("u128", "u128"),
+        ("i128", "i128"),
+        ("[u8; 2]", "[u8; 2]"),
+        ("Own", "t::Own"),
+    ] {
+        let path = if written == "Own" { " \"t::Own\"" } else { "" };
+        let array = format!("[{written}; 4]");
+        let refused = |ty: &str, path: &str, held: &str, mir: &str| {
+            let interface = format!(
+                "{own}{held}public_fn t::f {{\nparameter it \"{ty}\"{path}\nresult \"()\"\n}}\n"
+            );
+            let mir = format!("{mir}\n{}", types.replace("ELEMENT", element));
+            let error = within(&interface, &mir).expect_err(ty);
+            assert!(
+                error.contains(&format!("no web binding for `{array}`")),
+                "{ty}: {error}"
+            );
+        };
+        let mir = format!(
+            "fn t::f(_0: t1) -> unit {{ term t0 = {element} term t1 = [t0; 4] return 0:unit }}"
+        );
+        refused(&array, path, "", &mir);
+        let mir = "fn t::f(_0: t0) -> unit { term t0 = t::Held return 0:unit }";
+        let held = |access: &str| {
+            format!(
+                "public_type t::Held {{\nderive \"Copy\"\nfield \"all\" \"{array}\" {access}\n}}\n"
+            )
+        };
+        refused("Held", " \"t::Held\"", &held("public"), mir);
+        // The same field is nobody else's once it is private.
+        let interface = format!(
+            "{own}{}public_fn t::f {{\nparameter it \"Held\" \"t::Held\"\nresult \"()\"\n}}\n",
+            held("private")
+        );
+        let mir = format!("{mir}\n{}", types.replace("ELEMENT", element));
+        let web = within(&interface, &mir).expect(&array);
+        assert!(
+            matches!(web.description.types[..], [web::Is::Hidden, web::Is::Unit]),
+            "{:?}",
+            web.description
+        );
+        assert_eq!(web.description.private, [0]);
+    }
+    let refused = |signature: &str, mir: &str, message: &str| {
+        let interface = format!("public_fn t::f {{\n{signature}\n}}\n");
+        let error = within(&interface, mir).expect_err(message);
+        assert!(error.contains(message), "{error}");
+    };
+    let mir = "fn t::f(_0: non_null) -> unit { return 0:unit }";
+    for written in ["&[u8; 4]", "&mut [u8; 4]"] {
+        let signature = format!("parameter it \"{written}\"\nresult \"()\"");
+        refused(
+            &signature,
+            mir,
+            &format!("only Rust has a rule for `{written}`"),
+        );
+    }
+    let mir = "fn t::f(_0: t1) -> unit { term t0 = char term t1 = [t0; 4] return 0:unit }";
+    refused(
+        "parameter it \"[char; 4]\"\nresult \"()\"",
+        mir,
+        "no rule for its `char`",
+    );
 }

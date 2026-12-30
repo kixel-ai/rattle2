@@ -7,7 +7,8 @@ use crate::plan::{Crate, Plan};
 use crate::run::{World, even, started};
 use crate::session::Policy;
 use crate::simulate::{Random, toolchain};
-use snek::{Digest, modules};
+use rattle_ir::modules;
+use snek::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The files of a crate with their texts, by their paths in its folder.

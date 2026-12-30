@@ -1,0 +1,21 @@
+deps = ["courier_raw"]
+program-deps = ["record"]
+
+[ffi]
+exports = [
+  "courier::queue::impl-Queue::new",
+  "courier::queue::impl-Queue::send",
+  "courier::queue::impl-Queue::view",
+  "courier::queue::impl-Queue::take",
+]
+
+[c]
+drivers = ["rattle/courier/Cargo.toml"]
+opaque = ["courier_raw::Worker"]
+exports = {}
+calls = "courier::recorded"
+
+[c.imports]
+"courier_raw::close" = "courier_driver_close"
+"courier_raw::exchange" = "courier_driver_exchange"
+"courier_raw::open" = "courier_driver_open"

@@ -1,7 +1,7 @@
 //! Lists of the numbers that an address has, which Python reads in place too, and a value that keeps a borrow of one while its calls
 //! wait. The names are those that a binding could take for its own: a word of Rattle's, and `Exporter`.
 
-use crate::gate::Gate;
+use crate::gate::{Count, Gate, Phase};
 
 /// It reads on from a list.
 #[derive(Drop)]
@@ -48,4 +48,32 @@ pub fn below(count: usize) -> Vec<isize> {
         number = number.wrapping_sub(1);
     }
     all
+}
+
+/// One of the two lists, and it drops the other. A caller that wants the first and has none gets why.
+#[total]
+pub fn chosen(one: Option<Vec<usize>>, other: Vec<usize>, first: bool) -> Result<Vec<usize>, Phase> {
+    if !first {
+        return Ok(other);
+    }
+    match one {
+        Some(it) => Ok(it),
+        None => Err(Phase::Closed),
+    }
+}
+
+/// Takes as long as it takes to count so far, for a call that others race with.
+#[total]
+pub fn spun(rounds: u64) -> u64 {
+    let mut count = 0u64;
+    for _ in 0..rounds {
+        count = std::hint::black_box(count).wrapping_add(1);
+    }
+    count
+}
+
+/// Drops a count.
+#[total]
+pub fn dropped(count: Count) {
+    let _ = count;
 }

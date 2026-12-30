@@ -38,6 +38,8 @@ pub struct Emitter<'t, 'p> {
     pub modules: Modules<'t>,
     /// The types of which MIR gets a value while Rust still has its own, behind a `&`.
     pub shared: Vec<Id>,
+    /// The types of which Rust gets a view while MIR still has the value.
+    pub views: BTreeSet<Id>,
     /// The functions that keep their names, for unsafe Rust to call.
     entries: &'t [String],
     /// The names of all public items and exports, one of which may be what a conversion would be called.
@@ -89,7 +91,12 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
     let interface = request.interface;
     let exports = request.modules.iter().flat_map(|it| &it.exports);
     let paths = interface.functions.keys().chain(interface.types.keys());
-    let public = paths.chain(exports).map(|it| short(it)).collect();
+    let named = unit.exports.named.iter().map(|it| it.name.clone());
+    let public = paths
+        .chain(exports)
+        .map(|it| short(it))
+        .chain(named)
+        .collect();
     // A path selected as a boundary must stay distinct from identical functions elsewhere.
     let mut distinct = request.entries.to_vec();
     for module in request.modules.iter() {
@@ -101,8 +108,9 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         sharing: Sharing::new(unit, &distinct),
         interface,
         stand_ins: request.stand_ins,
-        modules: Modules::new(request.modules),
+        modules: Modules::new(request.modules, &unit.exports.named),
         shared: Vec::new(),
+        views: BTreeSet::new(),
         entries: request.entries,
         public,
         named: HashMap::new(),
@@ -437,6 +445,13 @@ impl Emitter<'_, '_> {
             name.push('_');
         }
         name
+    }
+
+    /// The same for the type of this value, from the module that the emitter writes in.
+    pub fn converter_of(&self, id: Id, how: &str) -> Result<String> {
+        let path = self.path_of(id)?;
+        let name = self.converter(self.modules.name(&path)?, how);
+        Ok(self.modules.beside(&name, &path))
     }
 
     pub fn function(&mut self, path: &str, arguments: &[Id]) -> Result<String> {

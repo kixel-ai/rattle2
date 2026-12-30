@@ -9,6 +9,7 @@ deps = [
 ]
 
 [c]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 opaque = [
   "boundary_raw::calls::boundary_asked_ask",

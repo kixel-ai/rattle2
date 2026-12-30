@@ -229,7 +229,7 @@ impl<'o> Code<'o> {
     }
 
     pub fn width(&self) -> Width {
-        self.options.target.width()
+        self.options.target().width()
     }
 
     /// The type of a `usize`.
@@ -260,7 +260,7 @@ impl<'o> Code<'o> {
     }
 
     pub fn facts(&self) -> Facts {
-        self.options.facts
+        self.options.facts()
     }
 
     pub fn number(&mut self) -> usize {
@@ -306,11 +306,11 @@ impl<'o> Code<'o> {
 
     /// Whether to tell LLVM a fact of a kind that is on. With `is_checked` the program tests it instead.
     pub fn trusts(&self, is_on: bool) -> bool {
-        is_on && !self.options.is_checked
+        is_on && !self.options.is_checked()
     }
 
     fn tests(&self, is_on: bool) -> bool {
-        is_on && self.options.is_checked || self.options.is_guarded()
+        is_on && self.options.is_checked() || self.options.is_guarded()
     }
 
     /// Stops the program if the condition doesn't hold in a lane.
@@ -338,7 +338,7 @@ impl<'o> Code<'o> {
 
     /// With `is_checked`, stops the program if the condition doesn't hold.
     pub fn checks(&mut self, condition: Arguments) {
-        if self.options.is_checked {
+        if self.options.is_checked() {
             let condition = self.value(condition);
             self.test(&condition, None);
         }
@@ -362,7 +362,7 @@ impl<'o> Code<'o> {
     pub fn never(&mut self) {
         if !self.facts().values {
             self.line(format_args!("call void @llvm.trap()"));
-        } else if self.options.is_checked {
+        } else if self.options.is_checked() {
             self.line(format_args!("call void @mir2llvm_holds(i1 zeroext false)"));
         }
         self.line(format_args!("unreachable"));
@@ -428,7 +428,14 @@ impl<'o> Code<'o> {
     }
 
     /// The low bits of the result, and whether that isn't all of it.
-    pub fn overflowing(&mut self, name: &str, scalar: Scalar, a: &str, b: &str) -> [String; 2] {
+    pub fn overflowing(
+        &mut self,
+        name: &str,
+        scalar: Scalar,
+        a: &str,
+        b: &str,
+    ) -> Result<[String; 2]> {
+        self.check_product(name, scalar)?;
         let sign = if scalar.is_signed() { "s" } else { "u" };
         let ty = scalar.text();
         let flag = scalar.with(Kind::Bool).text();
@@ -437,7 +444,31 @@ impl<'o> Code<'o> {
             "call {pair} @llvm.{sign}{name}.with.overflow.{}({ty} {a}, {ty} {b})",
             scalar.suffix()
         ));
-        [0, 1].map(|it| self.value(format_args!("extractvalue {pair} {both}, {it}")))
+        Ok([0, 1].map(|it| self.value(format_args!("extractvalue {pair} {both}, {it}"))))
+    }
+
+    /// Refuses a product of two `i128` that has to say whether it fits. LLVM may call `__muloti4` for that, which only wasm32's
+    /// helpers have. It would come from the host's `libgcc` or `compiler-rt`, of which nothing is proven.
+    fn check_product(&self, name: &str, scalar: Scalar) -> Result<()> {
+        let is_called = name == "mul" && scalar.is_signed() && scalar.bits() == 128;
+        match is_called && !self.options.target().is_wasm() {
+            true => Err(format!(
+                "no translation for a product of `i128` that is checked for overflow on {}, whose helpers have no `__muloti4`",
+                self.options.target().name()
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// Refuses a cast that no target has an instruction or a helper for.
+    fn check_float_cast(&self, to: Scalar) -> Result<()> {
+        match to.bits() == 128 {
+            true => Err(format!(
+                "no translation for a cast from a float to 128 bits on {}, whose helpers have no `__fixdfti` or its like",
+                self.options.target().name()
+            )),
+            false => Ok(()),
+        }
     }
 
     /// `add`, `sub` or `mul` that stays in range.
@@ -445,9 +476,9 @@ impl<'o> Code<'o> {
     /// `nuw` and `nsw` make the result poison if the exact one doesn't fit the type, unsigned or signed. `Operators.antt` has
     /// `fitted` for each strict operator, which is undefined just then. So a proven program never gives that poison, whatever
     /// uses the result. Only the flag for the type's own sign follows.
-    fn strict(&mut self, name: &str, scalar: Scalar, a: &str, b: &str) -> String {
+    fn strict(&mut self, name: &str, scalar: Scalar, a: &str, b: &str) -> Result<String> {
         if self.tests(self.facts().wraps) {
-            let [result, overflows] = self.overflowing(name, scalar, a, b);
+            let [result, overflows] = self.overflowing(name, scalar, a, b)?;
             let flags = scalar.with(Kind::Bool);
             let ty = flags.text();
             let fits = self.value(format_args!(
@@ -455,26 +486,33 @@ impl<'o> Code<'o> {
                 flags.number("true")
             ));
             self.test(&fits, scalar.lanes);
-            return result;
+            return Ok(result);
         }
         let flag = match (self.trusts(self.facts().wraps), scalar.is_signed()) {
             (false, _) => "",
             (true, false) => "nuw ",
             (true, true) => "nsw ",
         };
-        self.value(format_args!("{name} {flag}{} {a}, {b}", scalar.text()))
+        Ok(self.value(format_args!("{name} {flag}{} {a}, {b}", scalar.text())))
     }
 
-    fn arithmetic(&mut self, name: &str, mode: Mode, scalar: Scalar, a: &str, b: &str) -> String {
+    fn arithmetic(
+        &mut self,
+        name: &str,
+        mode: Mode,
+        scalar: Scalar,
+        a: &str,
+        b: &str,
+    ) -> Result<String> {
         let sign = if scalar.is_signed() { 's' } else { 'u' };
-        match mode {
-            Mode::Strict => self.strict(name, scalar, a, b),
+        Ok(match mode {
+            Mode::Strict => self.strict(name, scalar, a, b)?,
             // LLVM 23's `llc -O0` aborts on `ssub.sat.i128` and `sadd.sat.i128` in a block that a branch on `x <= x` leaves out.
             Mode::Saturating if name != "mul" && !(scalar.is_signed() && scalar.bits() == 128) => {
                 self.intrinsic(&format!("{sign}{name}.sat"), scalar, &[a, b])
             }
             Mode::Saturating => {
-                let [low, overflows] = self.overflowing(name, scalar, a, b);
+                let [low, overflows] = self.overflowing(name, scalar, a, b)?;
                 let (first, last) = scalar.ends();
                 let (ty, flag) = (scalar.text(), scalar.with(Kind::Bool).text());
                 let last = scalar.number(last);
@@ -501,7 +539,7 @@ impl<'o> Code<'o> {
             Mode::Wrapping | Mode::AnyNan => {
                 self.value(format_args!("{name} {} {a}, {b}", scalar.text()))
             }
-        }
+        })
     }
 
     /// `div` or `rem`, by what isn't zero in any mode.
@@ -640,12 +678,12 @@ impl<'o> Code<'o> {
                 self.value(format_args!("xor {ty} {a}, {}", scalar.number(-1)))
             }
             (Kind::Int { is_signed, .. }, Unary::Neg) if is_signed => {
-                self.strict("sub", scalar, &scalar.zero(), a)
+                self.strict("sub", scalar, &scalar.zero(), a)?
             }
             (Kind::Int { is_signed, .. }, Unary::Abs(mode)) if is_signed => match mode {
                 Mode::Saturating => {
                     let negated =
-                        self.arithmetic("sub", Mode::Saturating, scalar, &scalar.zero(), a);
+                        self.arithmetic("sub", Mode::Saturating, scalar, &scalar.zero(), a)?;
                     self.intrinsic("smax", scalar, &[a, &negated])
                 }
                 // The least number stays itself.
@@ -688,7 +726,7 @@ impl<'o> Code<'o> {
             (Kind::Float(_), Unary::Sqrt) => self.intrinsic("sqrt", scalar, &[a]),
             // WebAssembly has an instruction for each but this one, and there LLVM would call C.
             (Kind::Float(_), Unary::ToWhole(Rounding::TiesAway))
-                if self.options.target.is_wasm() =>
+                if self.options.target().is_wasm() =>
             {
                 self.rounded_away(scalar, a)
             }
@@ -701,7 +739,7 @@ impl<'o> Code<'o> {
                     Rounding::TiesEven => "roundeven",
                 };
                 // ARM64 has an instruction for each. For x86-64 LLVM may call C, and not each system has a `roundeven`.
-                self.needs_wide |= way == Rounding::TiesEven && self.options.target.is_x86();
+                self.needs_wide |= way == Rounding::TiesEven && self.options.target().is_x86();
                 self.intrinsic(name, scalar, &[a])
             }
             _ => return no_rule("the operator", op, scalar),
@@ -843,8 +881,8 @@ impl<'o> Code<'o> {
     }
 
     /// Refuses what LLVM has only as a call of C's own library, which a module of WebAssembly doesn't have.
-    fn check_calls(&self, is_call: bool, what: &str) -> Result<()> {
-        match is_call && self.options.target.is_wasm() {
+    fn check_calls(&self, what: &str) -> Result<()> {
+        match self.options.target().is_wasm() {
             true => Err(format!(
                 "no translation for {what} on wasm32, which has no instruction for it"
             )),
@@ -861,9 +899,9 @@ impl<'o> Code<'o> {
             | Binary::Mul(Mode::AnyNan)
             | Binary::Div(Mode::AnyNan)
             | Binary::Rem(Mode::AnyNan) => return no_rule("the operator", op, it),
-            Binary::Add(mode) => self.arithmetic("add", mode, it, a, b),
-            Binary::Sub(mode) => self.arithmetic("sub", mode, it, a, b),
-            Binary::Mul(mode) => self.arithmetic("mul", mode, it, a, b),
+            Binary::Add(mode) => self.arithmetic("add", mode, it, a, b)?,
+            Binary::Sub(mode) => self.arithmetic("sub", mode, it, a, b)?,
+            Binary::Mul(mode) => self.arithmetic("mul", mode, it, a, b)?,
             Binary::Div(mode) => self.division(false, mode, it, a, b),
             Binary::Rem(mode) => self.division(true, mode, it, a, b),
             Binary::Min => self.intrinsic(&format!("{sign}min"), it, &[a, b]),
@@ -903,7 +941,7 @@ impl<'o> Code<'o> {
             Binary::Mul(mode) if has_rule(mode) => self.value(format_args!("fmul {ty} {a}, {b}")),
             Binary::Div(mode) if has_rule(mode) => self.value(format_args!("fdiv {ty} {a}, {b}")),
             Binary::Rem(mode) if has_rule(mode) => {
-                self.check_calls(true, "the remainder of floats")?;
+                self.check_calls("the remainder of floats")?;
                 self.value(format_args!("frem {ty} {a}, {b}"))
             }
             // A tie gives the first, and a NaN gives way to a number.
@@ -934,14 +972,14 @@ impl<'o> Code<'o> {
     pub fn mul_add(&mut self, scalar: Scalar, [a, b, c]: [&str; 3]) -> Result<String> {
         match scalar.kind {
             Kind::Float(_) => {
-                self.check_calls(true, "`mul_add`")?;
+                self.check_calls("`mul_add`")?;
                 Ok(self.intrinsic("fma", scalar, &[a, b, c]))
             }
             _ => Err("no translation for `mul_add` on an integer".into()),
         }
     }
 
-    /// Notes that LLVM has no instruction for a division, or a cast from or to a float, of this type if it has 128 bits.
+    /// Notes that LLVM has no instruction for a division, or a cast to a float, of this type if it has 128 bits.
     fn calls_wide(&mut self, scalar: Scalar) {
         self.needs_wide |= matches!(scalar.kind, Kind::Int { bits: 128, .. });
     }
@@ -966,8 +1004,8 @@ impl<'o> Code<'o> {
             (Cast::Truncating, Kind::Int { .. }, Kind::Int { .. }) => self.resize(from, to, a),
             // What is left without the fraction has to fit, and LLVM's give poison just where it doesn't.
             (Cast::Exact | Cast::Truncating, Kind::Float(_), Kind::Int { is_signed, .. }) => {
-                self.calls_wide(to);
-                self.fits(from, to, a)?;
+                self.check_float_cast(to)?;
+                self.fits(from, to, a);
                 let name = if is_signed { "fptosi" } else { "fptoui" };
                 self.value(format_args!("{name} {own} {a} to {ty}"))
             }
@@ -976,8 +1014,7 @@ impl<'o> Code<'o> {
             }
             // LLVM's stop at the ends of the range too, and give 0 for a NaN.
             (Cast::Saturating, Kind::Float(_), Kind::Int { is_signed, .. }) => {
-                self.check_calls(to.bits() == 128, "a cast from a float to 128 bits")?;
-                self.calls_wide(to);
+                self.check_float_cast(to)?;
                 let name = if is_signed { "fptosi" } else { "fptoui" };
                 self.value(format_args!(
                     "call {ty} @llvm.{name}.sat.{}.{}({own} {a})",
@@ -1013,11 +1050,10 @@ impl<'o> Code<'o> {
     }
 
     /// On a target that checks, stops the program if a float without its fraction isn't in the range of an integer.
-    fn fits(&mut self, from: Scalar, to: Scalar, a: &str) -> Result<()> {
+    fn fits(&mut self, from: Scalar, to: Scalar, a: &str) {
         if !self.options.is_guarded() {
-            return Ok(());
+            return;
         }
-        self.check_calls(to.bits() == 128, "a cast from a float to 128 bits")?;
         // Each end is a power of two, or 0, so both formats have it just as it is. LLVM writes an `f32` as the `f64` of its value.
         let power = |exponent: u32| (1023 + u64::from(exponent)) << 52;
         let (first, end) = match to.is_signed() {
@@ -1033,7 +1069,6 @@ impl<'o> Code<'o> {
         self.test(&first, from.lanes);
         let end = self.value(format_args!("fcmp olt {ty} {whole}, {end}"));
         self.test(&end, from.lanes);
-        Ok(())
     }
 
     /// A cast that never changes the number.

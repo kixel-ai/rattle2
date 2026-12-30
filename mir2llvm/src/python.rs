@@ -9,8 +9,9 @@
 use crate::abi::{self, Value, Way};
 use crate::code::{Kind, POINTER, U64};
 use crate::crossing::result_text;
-use crate::{Binding, Module, Target};
+use crate::{Binding, Module, NativeTarget};
 use rattle_ir::interface::{Access, Interface, OPTION, RESULT, Type, is_elided};
+use rattle_ir::layout::Width;
 use rattle_ir::pkg::Package;
 use rattle_ir::types::{Type as MirType, Types};
 use std::collections::BTreeSet;
@@ -212,9 +213,14 @@ impl Writer<'_> {
             // The attached token takes no bytes.
             let flags = match it.passes {
                 Passes::Alone => {
+                    let this = if it.is_static && in_class {
+                        "@_Py_NoneStruct"
+                    } else {
+                        "%this"
+                    };
                     let _ = writeln!(
                         self.out,
-                        "define internal ptr {call}(ptr %this, ptr %none) {{\n  %r = call ptr @{own}(ptr %this)\n  ret ptr %r\n}}"
+                        "define internal ptr {call}(ptr %this, ptr %none) {{\n  %r = call ptr @{own}(ptr {this})\n  ret ptr %r\n}}"
                     );
                     4
                 }
@@ -228,6 +234,11 @@ impl Writer<'_> {
                 // The values of the names, a tuple, follow those that come by position.
                 Passes::Fast => {
                     self.host.insert("PyTuple_Size".into());
+                    let this = if it.is_static && in_class {
+                        "@_Py_NoneStruct"
+                    } else {
+                        "%this"
+                    };
                     let _ = writeln!(
                         self.out,
                         "define internal ptr {call}(ptr %this, ptr %given, i64 %count, ptr %names) {{
@@ -239,7 +250,7 @@ more:
   br label %go
 go:
   %all = phi i64 [ %count, %0 ], [ %sum, %more ]
-  %r = call ptr @{own}(ptr %this, ptr %given, i64 %all, ptr %names)
+  %r = call ptr @{own}(ptr {this}, ptr %given, i64 %all, ptr %names)
   ret ptr %r
 }}"
                     );
@@ -352,7 +363,7 @@ pub struct Entry {
 pub fn add(
     extension: &Extension,
     module: &mut Module,
-    target: Target,
+    target: NativeTarget,
     binding: &Binding,
     package: &Package,
     host: &BTreeSet<String>,
@@ -482,6 +493,12 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
             false => FLAGS,
         };
     }
+    if own.imports("mir2llvm_py_process") {
+        own.out += match target.is_windows() {
+            true => PROCESS_WINDOWS,
+            false => PROCESS,
+        };
+    }
     let slice = Slice::new(target)?;
     if own.imports("mir2llvm_py_text") {
         own.out += &slice.fill(TEXT);
@@ -520,7 +537,7 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
             types.hide(opaque);
         }
         let value = types.intern(MirType::Named(path.to_owned(), vec![]));
-        let layout = types.layout(value, target.width())?;
+        let layout = types.layout(value, Width::Bits64)?;
         let room = instance_size(layout.size, layout.align)?;
         let data = match abi {
             Abi::Abi3 => DATA,
@@ -943,6 +960,20 @@ define i64 @mir2llvm_py_type_flags(ptr %class) alwaysinline {
 }
 ";
 
+/// The number of this process, which a fork changes. It is the C library's, as Python has it only as a method of `os`.
+const PROCESS: &str = "\
+define i32 @mir2llvm_py_process() {
+  %pid = call i32 @getpid()
+  ret i32 %pid
+}
+";
+/// No process forks there.
+const PROCESS_WINDOWS: &str = "\
+define i32 @mir2llvm_py_process() alwaysinline {
+  ret i32 1
+}
+";
+
 /// How a function here gives an address, `%start`, and a length, `%n`: as C gives a struct of both, which is how `crossing.rs` calls it.
 struct Slice {
     result: String,
@@ -952,7 +983,7 @@ struct Slice {
 }
 
 impl Slice {
-    fn new(target: Target) -> Result<Self> {
+    fn new(target: NativeTarget) -> Result<Self> {
         let value = Value {
             size: 16,
             align: 8,
@@ -1010,7 +1041,9 @@ define RESULT @mir2llvm_py_text(OUTptr %it) {
   %len = alloca i64, align 8
   store i64 0, ptr %len, align 8
   %start = call ptr @PyUnicode_AsUTF8AndSize(ptr %it, ptr %len)
-  %n = load i64, ptr %len, align 8
+  %raw.n = load i64, ptr %len, align 8
+  %missing = icmp eq ptr %start, null
+  %n = select i1 %missing, i64 0, i64 %raw.n
   END
 }
 ";
@@ -1085,6 +1118,8 @@ const HOST: &[(&str, &str, &str)] = &[
     ("PyUnicode_AsUTF8AndSize", "ptr", "ptr, ptr"),
     ("Py_DecRef", "void", "ptr"),
     ("Py_TYPE", "ptr", "ptr"),
+    // Of the C library, which each process with a CPython has.
+    ("getpid", "i32", ""),
 ];
 
 /// Adds the text to the module, which may have declared what that defines, or what it only calls. The functions of CPython's in it go to
@@ -1092,7 +1127,7 @@ const HOST: &[(&str, &str, &str)] = &[
 fn join(
     module: &mut String,
     own: &str,
-    target: Target,
+    target: NativeTarget,
     host: &mut BTreeSet<String>,
 ) -> BTreeSet<String> {
     let (long, variable) = match target.is_windows() {

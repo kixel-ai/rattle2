@@ -33,7 +33,7 @@ from posixpath import dirname, join, normpath
 EXTRA = "scripts/quest_paths.toml"
 SNEK = "rattle/snek.sh"
 MODES = {"build": "build", "check": "build", "run": "build", "clippy": "clippy", "test": "test", "nextest": "test"}
-EXTRA_KEYS = {"crates", "except", "files", "glue", "names", "packages", "unlisted"}
+EXTRA_KEYS = {"crates", "except", "files", "glue", "libraries", "names", "packages", "unlisted"}
 
 
 class Refused(Exception):
@@ -545,6 +545,10 @@ def derived(checkout, name, run, extra, given):
         found |= checkout.of_cargo(roots, given["packages"])
     crates = checkout.crates_in(text, given["words"], bound(text)) if "glue" in extra else set()
     libraries = checkout.libraries_in(text) if "glue" in extra else set()
+    for it in extra.get("libraries", []):
+        if it not in checkout.libraries:
+            raise Refused(f"[{name}] in {EXTRA} has {it}, which has no library.toml")
+        libraries.add(it)
     for command, its in operands(text) if "glue" not in extra else ():
         if command in ("ffi", "c", "js"):
             raise Refused(f"[{name}] runs `snek {command}`, so it needs `glue` in {EXTRA}")

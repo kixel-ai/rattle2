@@ -1,0 +1,5 @@
+{"call":"Queue::new","args":[],"result":{"object":"queue"}}
+{"call":"Queue::send","args":[{"object":"queue"},"00ff11"],"result":true}
+{"call":"Queue::view","args":[{"object":"queue"}],"result":"00ff11"}
+{"call":"Queue::take","args":[{"object":"queue"}],"result":"00ff11"}
+{"call":"Queue::view","args":[{"object":"queue"}],"result":""}

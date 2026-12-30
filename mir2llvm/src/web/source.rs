@@ -3,6 +3,7 @@
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_ir::types::{Result, Types};
+use snek_manifest::Aliases;
 use std::path::{Path, PathBuf};
 
 /// The file with the hash of each source of a proof, by its path from the root of the repository.
@@ -14,6 +15,10 @@ pub struct Source {
     pub(super) package: Package,
     /// The paths of the functions that JavaScript calls.
     pub(super) exports: Vec<String>,
+    /// The crates whose bodies are only for proofs, any use of which is refused.
+    pub(super) model_only: Vec<String>,
+    /// What JavaScript calls the modules, from the crates' manifests.
+    pub(super) aliases: Aliases,
 }
 
 impl Source {
@@ -34,17 +39,30 @@ impl Source {
                 return Err(format!("{path} isn't what the proof of its MIR read"));
             }
         }
-        Source::new(proof::package(&folder)?, exports)
+        let model_only = rattle_lower::library::config::model_only(&folder)?;
+        let aliases = rattle_lower::library::config::aliases(&folder)?;
+        Source::new(proof::package(&folder)?, exports, model_only, aliases)
     }
 
     /// The compiler records width-sensitive constructs before constant folding erases them.
-    pub fn new(package: Package, exports: Vec<String>) -> Result<Source> {
+    /// `model_only` has the crates whose `snek.toml` says that.
+    pub fn new(
+        package: Package,
+        exports: Vec<String>,
+        model_only: Vec<String>,
+        aliases: Aliases,
+    ) -> Result<Source> {
         if let Some(flag) = package.interface.needs_64bit.first() {
             return Err(format!(
                 "no translation on wasm32 for 64-bit layout-sensitive code `{flag}`"
             ));
         }
-        Ok(Source { package, exports })
+        Ok(Source {
+            package,
+            exports,
+            model_only,
+            aliases,
+        })
     }
 
     /// One of several, whose types and functions are then the same ones.
@@ -60,9 +78,11 @@ impl Source {
         let mut all = all.into_iter();
         let mut first = all.next().ok_or("no crate for a web package")?;
         for it in all {
+            first.aliases = first.aliases.join(it.aliases)?;
             first.package.program.join(it.package.program)?;
             first.package.interface.join(it.package.interface)?;
             first.exports.extend(it.exports);
+            first.model_only.extend(it.model_only);
         }
         first.exports.sort();
         first.exports.dedup();

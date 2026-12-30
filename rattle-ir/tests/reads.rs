@@ -67,6 +67,9 @@ fn another_package_than_the_proofs() {
     std::fs::create_dir(folder.join("mir")).expect("a folder");
     let commit = |hash: &str| {
         let text = format!("{hash}  {}\n", proof::PACKAGE);
+        std::fs::write(folder.join("mir/sources.sha256"), b"").expect("sources");
+        let source = proof::hash_of(b"");
+        let text = format!("{text}{source}  sources.sha256\n");
         std::fs::write(folder.join(HASH), text).expect("a file");
     };
     let keep = |hash: &str, bytes: &[u8]| {
@@ -99,6 +102,38 @@ fn another_package_than_the_proofs() {
         commit(none);
         refused("has no hash of rpkg.json");
     }
+}
+
+#[test]
+fn a_merge_skewed_mir_folder_is_refused() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mir = folder.path().join("mir");
+    std::fs::create_dir(&mir).expect("a folder");
+    let sources = b"source";
+    std::fs::write(mir.join("sources.sha256"), sources).expect("sources");
+    let calls = b"calls";
+    std::fs::write(mir.join("calls.txt"), calls).expect("calls");
+    let hashes = format!(
+        "{}  rpkg.json\n{}  calls.txt\n{}  sources.sha256\n",
+        "0".repeat(64),
+        proof::hash_of(calls),
+        proof::hash_of(sources)
+    );
+    std::fs::write(folder.path().join(HASH), hashes).expect("hashes");
+    std::fs::write(mir.join("calls.txt"), b"changed").expect("tamper");
+    let error = proof::committed(folder.path()).expect_err("tampered sibling");
+    assert!(error.contains("calls.txt"), "{error}");
+}
+
+#[test]
+fn a_mir_folder_without_sources_hash_is_refused() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mir = folder.path().join("mir");
+    std::fs::create_dir(&mir).expect("a folder");
+    let hashes = format!("{}  rpkg.json\n", "0".repeat(64));
+    std::fs::write(folder.path().join(HASH), hashes).expect("hashes");
+    let error = proof::committed(folder.path()).expect_err("missing sources");
+    assert!(error.contains("sources.sha256"), "{error}");
 }
 
 /// `c_abi_raw` declares functions of C's, and types that C has too.

@@ -4,7 +4,7 @@
 //! same from whichever host it is made on, has nothing of that host in it, and calls nothing that isn't on a list.
 
 use crate::tools::{llc, run_within, save};
-use crate::{Options, Target};
+use crate::{NativeOptions, NativeTarget};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,41 +39,40 @@ const MATH: &[&str] = &[
     "truncf",
 ];
 
-impl Target {
+impl NativeTarget {
     /// The system's libraries, and what ours may take of them.
     pub fn system(self) -> &'static [Part] {
         match self {
-            Target::LinuxArm64 => &[
+            NativeTarget::LinuxArm64 => &[
                 ("libc.so.6", UNIX),
                 ("libc.so.6", &["bcmp", "syscall"]),
                 ("libm.so.6", MATH),
             ],
-            Target::LinuxX64 => &[
+            NativeTarget::LinuxX64 => &[
                 ("libc.so.6", UNIX),
                 ("libc.so.6", &["bcmp", "syscall"]),
                 ("libm.so.6", MATH),
                 // For a thread-local, which needs no function on ARM64.
                 ("ld-linux-x86-64.so.2", &["__tls_get_addr"]),
             ],
-            Target::AndroidX64 | Target::AndroidArm64 => &[
+            NativeTarget::AndroidX64 | NativeTarget::AndroidArm64 => &[
                 ("libc.so", UNIX),
                 ("libc.so", &["syscall"]),
                 ("libm.so", MATH),
             ],
-            Target::MacX64 => &[
+            NativeTarget::MacX64 => &[
                 (APPLE, UNIX),
                 (APPLE, MATH),
                 (APPLE, APPLE_ONLY),
                 (APPLE, &["__bzero"]),
             ],
-            Target::MacArm64 | Target::IosArm64 | Target::IosSimulatorArm64 => {
+            NativeTarget::MacArm64 | NativeTarget::IosArm64 | NativeTarget::IosSimulatorArm64 => {
                 &[(APPLE, UNIX), (APPLE, MATH), (APPLE, APPLE_ONLY)]
             }
             // There is none, and `wasm32.c` has all that a module needs.
-            Target::Wasm32 => &[],
             // The C library that Windows itself has. Visual Studio's own programs take `memcpy` and its like from another one, which has
             // to be installed.
-            Target::WindowsX64 | Target::WindowsArm64 => &[
+            NativeTarget::WindowsX64 | NativeTarget::WindowsArm64 => &[
                 (
                     "ucrtbase.dll",
                     &[
@@ -124,8 +123,8 @@ const APPLE_ONLY: &[&str] = &[
 ];
 
 /// The linker for a target.
-pub fn linker(options: &Options) -> Command {
-    let target = options.target;
+pub fn linker(options: &NativeOptions) -> Command {
+    let target = options.target();
     match target {
         _ if target.is_apple() => {
             let mut linker = Command::new("ld64.lld");
@@ -159,7 +158,7 @@ pub fn linker(options: &Options) -> Command {
 /// Writes what stands in for a DLL to this folder, and gives the file for the linker. Each line of `names` is one that it has, with
 /// ` DATA` after a variable's.
 pub fn import_library(
-    target: Target,
+    target: NativeTarget,
     file: &str,
     names: &str,
     work: &Path,
@@ -181,7 +180,7 @@ pub fn import_library(
 
 /// Writes what stands in for the libraries of a system to this folder, and gives the files for its linker.
 pub fn stand_ins(
-    target: Target,
+    target: NativeTarget,
     parts: &[Part],
     work: &Path,
     limit: Duration,

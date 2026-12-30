@@ -17,7 +17,8 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f6_after(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f5_after(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let [o0] = arguments(python, "Count.after", &["gate"], given, names)?;
     let own = taken_Count(python, this, "Count.after", "Count.after() argument 'self'")?;
     let a0 = match read_Gate(python, o0, "Count.after", "Count.after() argument 'gate'") {
@@ -37,7 +38,8 @@ pub fn f6_after(python: Python<'_>, this: &Object, given: &[&Object], names: Opt
     give_u64(python, given)
 }
 
-pub fn f7_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f6_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::Count::new();
         given
@@ -46,6 +48,9 @@ pub fn f7_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    if crate::tasks::forked() {
+        return give_unit(python, ());
+    }
     match call::take(own_Count(python, this, "Count.free() argument 'self'")?) {
         Ok(it) => cpython::detached(python, move || { let _ = it.into_value().into_inner(); }),
         Err(Status::Moved) => {}
@@ -55,6 +60,7 @@ pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 }
 
 pub fn incomparable_CountRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    crate::tasks::check(python)?;
     incomparable(python, this, is_Count(other), operation)
 }
 

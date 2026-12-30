@@ -353,6 +353,39 @@ fn hosted_executable_depends_on_the_mir_package() {
     assert_eq!(build.outputs, ["proofs/b"]);
 }
 
+/// A record finds a step of the last run by its name, so two of one name would be taken for each other.
+#[test]
+fn no_two_steps_of_a_plan_have_one_name() {
+    let modes = [
+        Mode::Prove { executable: None },
+        Mode::Prove {
+            executable: Some(Level::Default),
+        },
+        Mode::Tests,
+        Mode::Unproved,
+    ];
+    for hosted in [false, true] {
+        for mode in &modes {
+            let mut plan = Plan::new();
+            plan.hosted = hosted;
+            let last = match mode {
+                Mode::Tests => library("b"),
+                _ => program("b"),
+            };
+            let crates = stacked(&[library("a"), last]);
+            plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
+            let mut names = BTreeSet::new();
+            for (_, step) in plan.steps() {
+                assert!(
+                    names.insert(step.name()),
+                    "{hosted} {mode:?} {}",
+                    step.name()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn hosted_unproved_uses_the_unproved_output_name() {
     let mut plan = Plan::new();
@@ -493,7 +526,8 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
     let mut printing = printing();
     let more = "b::m::g_cases".to_owned();
     printing.wanted.interpreted.push(more.clone());
-    printing.cases.insert(more, file("more"));
+    let cases = printing.cases.as_mut().unwrap();
+    cases.insert(more, file("more"));
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
@@ -518,6 +552,14 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         assert_eq!(step.inputs["proofs/cases.txt"], From::File(file(cases)));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
+    // A run that only wants the package takes it from the very same step, and has the interpreter run nothing.
+    let printed = plan.step(print).cloned().unwrap();
+    printing.cases = None;
+    let mut plan = Plan::new();
+    plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
+        .unwrap();
+    assert!(plan.steps().any(|it| *it.1 == printed));
+    assert!(plan.steps().all(|it| it.1.kind != Kind::Answers));
 }
 
 #[test]

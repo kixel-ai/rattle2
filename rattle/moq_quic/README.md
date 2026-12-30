@@ -5,7 +5,7 @@
 |---|---|
 | [`moq_quic`](#moq-over-quic) never panics or overflows whatever a peer sends, each step ends, and it knows of at most 256 streams | **Proven** by Rattle, about its MIR |
 | [`moq_quic`](#moq-over-quic) moves a `moq-lite` session's bytes over QUIC streams and agrees on a version as `moq-net` does | **Tested** by the scripts and native stock-client test, [in detail](#what-the-scripts-do) |
-| `moq_quic_checks`, the scripts that connect two of these, never panics or overflows | **Proven** by Rattle, about its MIR |
+| `moq_quic_checks`, the scripts that connect two of these, never panics or overflows | **Proven** by Rattle, about its MIR. Its Rust is only tested, and `conditional` on [its stand-ins](../moq_quic_checks/stand-ins.axioms) |
 | Groups and datagrams arrive as they were written over a network that loses, repeats and damages packets, and no client's streams can break the server | **Tested** by those scripts, in Rattle's interpreter and through `mir2rs`, [in detail](#what-the-scripts-do) |
 <!-- /proven -->
 

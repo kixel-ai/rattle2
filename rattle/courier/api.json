@@ -1,0 +1,11 @@
+{"library":"courier","rules":4,"api":{
+"may_panic":[],
+"crates":[
+  "courier"],
+"records":[],
+"enums":[],
+"objects":[
+  {"path":["courier","Queue"],"form":"Hidden","sync":true,"lifetimes":0,"methods":[{"path":["courier","Queue","new"],"receiver":null,"params":[],"ok":{"Object":0},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"},{"path":["courier","Queue","send"],"receiver":"Mut","params":[{"name":"bytes","ty":{"Ref":["Not",{"Slice":1}]}}],"ok":"Bool","err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"},{"path":["courier","Queue","view"],"receiver":"Ref","params":[],"ok":{"Ref":["Not",{"Slice":1}]},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":["Receiver"],"access":"Call"},{"path":["courier","Queue","take"],"receiver":"Mut","params":[],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"}]},
+  {"path":["courier","Bytes"],"form":{"List":{"Int":"U8"}},"sync":true,"lifetimes":0,"methods":[{"path":["courier","Bytes","zeroed"],"receiver":null,"params":[{"name":"len","ty":{"Int":"Usize"}}],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Zeroed"},{"path":["courier","Bytes","clone"],"receiver":"Ref","params":[],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Clone"},{"path":["courier","Bytes","eq"],"receiver":"Ref","params":[{"name":"other","ty":{"Ref":["Not",{"Slice":1}]}}],"ok":"Bool","err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Eq"},{"path":["courier","Bytes","hash"],"receiver":"Ref","params":[],"ok":{"Int":"U64"},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Hash"}]}],
+"functions":[]
+}}

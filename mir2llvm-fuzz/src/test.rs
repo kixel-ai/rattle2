@@ -3,7 +3,7 @@ use crate::check::{Failure, Setup, Wrong};
 use crate::shrink::shrink;
 use crate::tree::{self, Case, Node};
 use crate::{check_mir, mir, rt};
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{Facts, NativeOptions, NativeTarget, Request, UnprovedProgram};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -70,12 +70,15 @@ fn every_reduction_translates() {
                 exports: &exports,
                 ..Request::default()
             };
-            let options = Options {
-                target: Target::LinuxX64,
+            let options = NativeOptions {
                 facts: Facts::ALL,
-                ..Options::default()
+                ..NativeOptions::new(NativeTarget::LinuxX64)
             };
-            let done = mir2llvm::translate(&program, &request, &options);
+            let done = mir2llvm::translate(
+                UnprovedProgram::new(&program).assume_proven_for_testing(),
+                &request,
+                options,
+            );
             done.unwrap_or_else(|it| panic!("{it}\n{text}"));
             let done = mir2rs::translate_for_testing(&program, &exports);
             done.unwrap_or_else(|it| panic!("{it}\n{text}"));

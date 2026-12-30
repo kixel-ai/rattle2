@@ -3,7 +3,7 @@
 <!-- proven -->
 | Claim | How we know |
 |---|---|
-| [A QUIC endpoint](#an-endpoint-for-rust) gives a datagram to at most one connection, and none that ended, and strangers can't fill its tables | **Proven** by Rattle, about its MIR, [in detail](#an-endpoint-for-rust). That it does what moq's own `kuic` and `kuic-sock` do is **tested** |
+| [A QUIC endpoint](#an-endpoint-for-rust) gives a datagram to at most one connection, and none that ended, and strangers can't fill its tables | **Proven** by Rattle, about its MIR, [in detail](#an-endpoint-for-rust). Its Rust is only tested, and `conditional` on [its stand-ins](stand-ins.axioms). That it does what moq's own `kuic` and `kuic-sock` do is **tested** |
 <!-- /proven -->
 
 [`kuic_endpoint`](.) says which connection each datagram belongs to, and starts and ends connections. It is a port of `kuic`'s [`endpoint`](https://github.com/moq-dev/moq/blob/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic/src/endpoint.rs) with its settings and the token cache, and of `kuic-sock`'s [`demux` and `admission`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic-sock/src). It does no IO, and the caller keeps each [`Connection`](../kuic_connection/README.md#a-connection-for-rust) by its number:

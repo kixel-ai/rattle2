@@ -24,7 +24,6 @@ use environment::inherited;
 use passes::Passes;
 use process::Processes;
 use scratch::Scratch;
-use snek::testing::targets::choose;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -37,8 +36,9 @@ impl GateReport {
         if !self.good {
             return format!("{}: FAILED\n{}", self.name, self.problems.join("\n"));
         }
+        let summary = &self.summary;
         if self.passed.is_empty() {
-            return format!("{}: all {} passed before", self.name, self.count);
+            return format!("{summary}. All {} passed before", self.count);
         }
         let did = if self.only_built {
             "built".to_owned()
@@ -47,8 +47,7 @@ impl GateReport {
         };
         let shown: Vec<_> = self.passed.iter().map(Part::to_string).collect();
         let mut text = format!(
-            "{}: {did} {}. {} others passed before",
-            self.name,
+            "{summary}. {did} {}. {} others passed before",
             shown.join(", "),
             self.cached
         );
@@ -80,17 +79,26 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     }
     let mut environment = inherited();
     let (host, rustc) = cli::host(&environment, words.wants_armv7())?;
-    let chosen = choose(&host, &words.targets)?;
+    let chosen = words.choose(&host, &environment)?;
     let repo = Repo::find()?;
     let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
     let scratch = Scratch::new(&repo.root, cpus)?;
     scratch.join(&mut environment);
     let folder: PathBuf = scratch.folder.clone();
     let processes = Processes::new(environment, move || scratch::remove(&folder))?;
-    let checkout = Checkout::open(repo, &processes)?;
+    let debug = words
+        .allow_stale_mir
+        .then(|| scratch.folder.join("workspace"));
+    let checkout = Checkout::open(&repo, &processes, debug)?;
+    let packages = deciding::packages(&checkout, &words.crates)?;
+    let programs = checkout.programs(&packages)?;
+    if !words.allow_stale_mir {
+        crate::glue::stage_for_names(&repo, &checkout.manifest, &programs)?;
+        crate::ensure_named_fresh(&repo, &checkout.manifest, &programs)?;
+    }
     let passes = Passes::new(
         caches.join("snek/tests"),
-        words.no_cache,
+        words.no_cache || words.allow_stale_mir,
         &checkout,
         &processes,
         &rustc,
@@ -117,7 +125,6 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
             skipped.collect::<String>()
         );
     }
-    let packages = deciding::packages(&checkout, &words.crates)?;
     let mut jobs = Vec::new();
     for it in &chosen.targets {
         let parts = deciding::parts(&checkout, it, &packages)?;
@@ -125,11 +132,17 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
             let names: Vec<_> = packages.iter().map(String::as_str).collect();
             // Someone who names a target wants a test there.
             let is_asked = words.targets.iter().any(|word| word == it.name);
-            ensure!(!is_asked, "{} has no test of {}", it.name, names.join(", "));
+            ensure!(
+                !is_asked && !words.strict_targets,
+                "{} has no test of {}",
+                it.name,
+                names.join(", ")
+            );
         } else {
             jobs.push((it, parts));
         }
     }
+    ensure!(!jobs.is_empty(), "no tests or builds selected");
     for it in &packages {
         let is_tested = jobs.iter().any(|(_, parts)| {
             parts.contains(&Part::Crate(it.clone()))
@@ -148,7 +161,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
         if jobs.iter().any(|it| it.0.is_for_size() == is_for_size) {
             written.insert(
                 is_for_size,
-                checkout.translate(is_for_size, translators, &packages, limits)?,
+                checkout.translate(is_for_size, translators, &programs, limits)?,
             );
         }
     }

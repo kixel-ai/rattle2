@@ -75,3 +75,21 @@ fn small::saturated(_0: non_null, _1: non_null, _2: u16) -> u32 {
     }
     return 0:u32
 }
+type small::Floats { variant(f32, f64) }
+fn small::whole() -> t0 {
+    term t0 = small::Floats
+    let _0: t0
+    _0 = construct t0.0(1262485504:f32, 4843621399236968448:f64)
+    return _0
+}
+fn small::constants(_0: non_null) -> f32 {
+    term t0 = small::Floats
+    let _1: t0
+    let _2: f64
+    let _3: f32
+    _1 = call small::whole()
+    _2 = extract _1.0.1
+    store *(_0: f64) = _2
+    _3 = extract _1.0.0
+    return _3
+}

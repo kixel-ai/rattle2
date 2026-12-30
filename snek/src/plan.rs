@@ -6,7 +6,7 @@
 use crate::Digest;
 use crate::answers::{self, Wanted};
 use crate::bench::Programs;
-use crate::manifest::{self, LIBRARY};
+use crate::manifest;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use rattle_ir::stdlib::LIBRARY;
 
 #[cfg(test)]
 mod test;
@@ -283,6 +284,9 @@ pub struct Step {
 impl Step {
     /// What people call it, such as `moq_wire.theorem`.
     pub fn name(&self) -> String {
+        // A hosted executable takes several builds of one crate, so a package goes by what is written.
+        let prefix = format!("proofs/{}.", self.crate_name);
+        let package = self.outputs.iter().find_map(|it| it.strip_prefix(&prefix));
         let kind = match self.kind {
             Kind::Interface => "interface",
             Kind::Bodies => "bodies",
@@ -292,7 +296,7 @@ impl Step {
             Kind::Verdict if self.command.iter().any(|it| it == "--mir") => "mir",
             Kind::Verdict => "executable",
             Kind::Trial => "trial",
-            Kind::Build => "build",
+            Kind::Build => package.unwrap_or("build"),
             Kind::TestList => "test-list",
             Kind::Test => "test",
             Kind::Expand => "expand",
@@ -455,8 +459,9 @@ pub struct Tools {
 pub struct Printing {
     /// Which functions.
     pub wanted: Wanted,
-    /// The inputs of each function that has some, by its path.
-    pub cases: BTreeMap<String, Digest>,
+    /// The inputs of each function that has some, by its path. Without this only the package is printed, by the same step, and the
+    /// interpreter runs nothing.
+    pub cases: Option<BTreeMap<String, Digest>>,
 }
 
 /// The steps, each after those that it needs, and what they show.
@@ -1760,10 +1765,12 @@ impl Plan {
         // It sees nothing else of the program, so an edit that a function doesn't reach leaves its answers as they were.
         let interpret = self.tool("interpret", tools);
         let mut ran = Vec::new();
-        for (function, name, slice) in slices {
+        let cases = printing.cases.as_ref();
+        let runs = (slices.into_iter()).filter_map(|it| Some((cases?, it)));
+        for (cases, (function, name, slice)) in runs {
             let output = own.file(&name);
             // One that makes its own calls has none.
-            let own_cases = printing.cases.get(function);
+            let own_cases = cases.get(function);
             let mut draft = Draft {
                 kind: Kind::Answers,
                 crate_name: format!("{}.{}", own.stem, answers::short(function)),
@@ -1899,7 +1906,7 @@ impl Plan {
         command.extend(library().into_iter().map(|it| in_library(it, "rtb")));
         let mut draft = Draft {
             kind: Kind::Build,
-            crate_name: own.name.clone(),
+            crate_name: own.stem.clone(),
             command,
             inputs: BTreeMap::new(),
         };

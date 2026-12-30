@@ -4,11 +4,13 @@ import type { Api, Region } from "./index.mjs";
 /** Checks one text, and frees all that it took at once. */
 export function request(api: Api, bytes: Uint8Array): string {
 	const input: Region = api.reserve(bytes.length);
-	input.bytes.set(bytes);
+	input.write(bytes);
 	const shown: string = api.arena(() => {
-		const text = api.types.String.make(new TextDecoder().decode(input.bytes));
-		const view: Uint8Array = api.view(text);
-		return new TextDecoder().decode(view.slice());
+		const text = api.types.String.make(new TextDecoder().decode(input.readBytes()));
+		const shown = api.copyText(text);
+		const bytes = api.types.Vec_u8.make(new TextEncoder().encode(shown));
+		if (api.withView(bytes, (view) => view.length) !== new TextEncoder().encode(shown).length) throw new Error("view length");
+		return shown;
 	});
 	api.release(input);
 	return shown;
@@ -16,7 +18,7 @@ export function request(api: Api, bytes: Uint8Array): string {
 
 function invalid(api: Api) {
 	// @ts-expect-error a region is no handle
-	api.view(api.reserve(1));
+	api.withView(api.reserve(1), () => 0);
 	// @ts-expect-error a handle is no region
 	api.release(api.types.String.make(""));
 	// @ts-expect-error it gives what the function gives

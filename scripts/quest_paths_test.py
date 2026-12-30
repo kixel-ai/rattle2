@@ -150,7 +150,10 @@ class Lists(unittest.TestCase):
         self.assertIn("stand-ins/src/**", more["ffi-tools"])
         # Its setup step has it for these.
         self.assertNotIn("snek-ffi-c", more)
-        self.assertEqual(gone, {"clippy": {"stand-ins/src/**"}} if "clippy" in gone else {})
+        # A list only loses what a wider pattern has now, in it or in that setup step.
+        for task, its in gone.items():
+            for it in its:
+                self.assertTrue(any(covers(new, it) for new in more["ffi-tools"] | more.get(task, set())), f"{task} {it}")
 
     def test_a_dependency_of_rattle(self):
         more, gone = self.changed(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["varint", '))
@@ -166,6 +169,16 @@ class Lists(unittest.TestCase):
         for task in ["snek-ffi-libraries", "snek-ffi-python", "ffi"]:
             self.assertIn("rattle/varint/**", more[task], task)
         self.assertEqual(gone, {})
+
+    def test_a_library_that_only_the_toml_names(self):
+        """`snek-ffi/javascript/test.sh` puts its path together."""
+        path = "snek-ffi/javascript/tasks/library.toml"
+        own = ROOT.joinpath(path).read_text() + '\n[[crates]]\ncrate = "varint"\nexports = []\n'
+        more, gone = self.changed({path: own})
+        self.assertIn("rattle/varint/**", more["snek-ffi-javascript"])
+        self.assertEqual(gone, {})
+        new = edit(quest_paths.EXTRA, '"snek-ffi/javascript/tasks"', '"snek-ffi/javascript"')
+        self.refuses(new, "[snek-ffi-javascript] in scripts/quest_paths.toml has snek-ffi/javascript, which has no library.toml")
 
     def test_a_crate_that_a_script_binds(self):
         """What `[setup.ffi-paths]` refused only once the script ran."""

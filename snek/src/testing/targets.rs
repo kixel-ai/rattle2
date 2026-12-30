@@ -242,7 +242,7 @@ impl Target {
         crates: &BTreeSet<String>,
         run: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, Error> {
-        if run.is_empty() {
+        if !matches!(self.name, "armv7" | "wasm32") {
             return Ok(BTreeSet::new());
         }
         if let Some(it) = run.iter().find(|it| !crates.contains(*it)) {
@@ -255,6 +255,35 @@ impl Target {
 
 /// All targets, as this host builds and runs them.
 pub fn all(host: &Host) -> Vec<Target> {
+    let mut targets = catalogue(&host.triple, host.os);
+    // Only the integration tests that compare both copies need access to the runtime override.
+    if host.arch == "x86_64" {
+        for target in &mut targets {
+            if matches!(
+                target.name,
+                "debug" | "release" | "asan" | "avx2" | "no-avx2" | "no-fma"
+            ) {
+                let flags = target.environment.entry("RUSTFLAGS".into()).or_default();
+                if !flags.is_empty() {
+                    flags.push(' ');
+                }
+                flags.push_str("--cfg mir2rs_test_sets");
+            }
+        }
+    }
+    targets
+}
+
+/// Package metadata names individual targets on any host, never groups.
+pub(super) fn names() -> BTreeSet<&'static str> {
+    catalogue("", "")
+        .into_iter()
+        .map(|it| it.name)
+        .chain([INTERPRETER])
+        .collect()
+}
+
+fn catalogue(triple: &str, os: &str) -> Vec<Target> {
     // Stable Rust has the sanitizers, but not the flags for them. With no optimizations, rustc takes functions such as `ptr::read`
     // from `core`'s own build, which checks nothing.
     let sanitized = |it: Target, name: &str| {
@@ -262,11 +291,11 @@ pub fn all(host: &Host) -> Vec<Target> {
             .set("RUSTC_BOOTSTRAP", "1")
             .set("RUSTFLAGS", &format!("-Zsanitizer={name}"))
             .optimized("2")
-            .built_for(&host.triple);
-        if name == "address" && host.os == "macos" {
+            .built_for(triple);
+        if name == "address" && os == "macos" {
             let linker = format!(
                 "CARGO_TARGET_{}_LINKER",
-                host.triple.to_uppercase().replace('-', "_")
+                triple.to_uppercase().replace('-', "_")
             );
             it.set(&linker, "clang").set("CC", "clang")
         } else {
@@ -303,7 +332,7 @@ pub fn all(host: &Host) -> Vec<Target> {
         .set("MIRIFLAGS", "-Zmiri-strict-provenance")
         .built_for(INTERPRETED)
     };
-    let mut targets = vec![
+    vec![
         Target {
             has_docs: true,
             // Rust has to be able to build them.
@@ -385,13 +414,19 @@ pub fn all(host: &Host) -> Vec<Target> {
         // Compare the other scalar alignment and byte order with the same recorded answers.
         Target {
             runtime: Some(""),
-            only: Some(&["mir2rs_portability", "moq_wire", "slab"]),
+            only: Some(&["mir2rs_portability", "moq_wire", "slab", "views"]),
             refuses: &[WIDE, "boundary"],
             ..miri("miri-i686").built_for("i686-unknown-linux-gnu")
         },
         Target {
             runtime: Some(""),
-            only: Some(&["mir2rs_portability", "moq_wire", "slab", "boundary"]),
+            only: Some(&[
+                "mir2rs_portability",
+                "moq_wire",
+                "slab",
+                "boundary",
+                "views",
+            ]),
             refuses: &[WIDE],
             ..miri("miri-s390x").built_for("s390x-unknown-linux-gnu")
         },
@@ -400,23 +435,7 @@ pub fn all(host: &Host) -> Vec<Target> {
             refuses: &["mir2rs_portability"],
             ..miri("miri-i586").built_for("i586-unknown-linux-gnu")
         },
-    ];
-    // Only the integration tests that compare both copies need access to the runtime override.
-    if host.arch == "x86_64" {
-        for target in &mut targets {
-            if matches!(
-                target.name,
-                "debug" | "release" | "asan" | "avx2" | "no-avx2" | "no-fma"
-            ) {
-                let flags = target.environment.entry("RUSTFLAGS".into()).or_default();
-                if !flags.is_empty() {
-                    flags.push(' ');
-                }
-                flags.push_str("--cfg mir2rs_test_sets");
-            }
-        }
-    }
-    targets
+    ]
 }
 
 /// Why this host can't run a target, if it can't.

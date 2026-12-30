@@ -6,9 +6,12 @@
 pub mod functions;
 pub mod jni;
 pub mod of_bytes;
+pub mod of_lent_mark;
+pub mod of_vec_lent_mark;
 pub mod of_waits_count;
 pub mod of_waits_gate;
 pub mod of_waits_guest;
+pub mod tasks;
 pub mod types;
 
 fn main() {}

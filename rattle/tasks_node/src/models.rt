@@ -1,0 +1,106 @@
+// Written by `snek ffi`. Do not edit.
+//! A body for each function that `napi_raw` declares, so that the program has no part that is missing. None of them does what Node-API
+//! does: no contract says that, and no call here is recorded. `mir2llvm` puts Node-API's own in the place of each.
+
+use core::num::MaybeNan;
+use napi_raw::{Done, Env, Js, Raised, Words, model};
+
+#[unsafe(defines(napi_raw::model::only_in_models))]
+fn only_in_models() {}
+
+#[unsafe(defines(napi_raw::array))]
+unsafe fn array(_env: &Env<'_>, _len: u32) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::bigint))]
+unsafe fn bigint(_env: &Env<'_>, _is_negative: bool, _low: u64, _high: u64) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::boolean))]
+unsafe fn boolean(_env: &Env<'_>, _value: bool) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::bytes))]
+unsafe fn bytes(_env: &Env<'_>, _js: &Js) -> Option<&'static [u8]> {
+    None
+}
+
+#[unsafe(defines(napi_raw::copied))]
+unsafe fn copied(_env: &Env<'_>, _bytes: &[u8]) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::get_bigint))]
+fn get_bigint(_env: &Env<'_>, _js: &Js) -> Words {
+    unsafe { model::words() }
+}
+
+#[unsafe(defines(napi_raw::get_boolean))]
+fn get_boolean(_env: &Env<'_>, _js: &Js) -> bool {
+    false
+}
+
+#[unsafe(defines(napi_raw::get_integer))]
+fn get_integer(_env: &Env<'_>, _js: &Js) -> i64 {
+    0
+}
+
+#[unsafe(defines(napi_raw::get_number))]
+fn get_number(_env: &Env<'_>, _js: &Js) -> MaybeNan<f64> {
+    MaybeNan::<f64>::new(0.0)
+}
+
+#[unsafe(defines(napi_raw::item))]
+unsafe fn item(_env: &mut Env<'_>, _array: &Js, _at: u32) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::kind))]
+fn kind(_env: &Env<'_>, _js: &Js) -> i32 {
+    0
+}
+
+#[unsafe(defines(napi_raw::length))]
+fn length(_env: &Env<'_>, _js: &Js) -> i64 {
+    -1
+}
+
+#[unsafe(defines(napi_raw::null))]
+unsafe fn null(_env: &Env<'_>) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::number))]
+unsafe fn number(_env: &Env<'_>, _value: MaybeNan<f64>) -> Result<&'static Js, Raised> {
+    unsafe { Ok(model::js()) }
+}
+
+#[unsafe(defines(napi_raw::put))]
+fn put(_env: &mut Env<'_>, _array: &Js, _at: u32, _item: &Js) -> Done {
+    unsafe { model::done() }
+}
+
+#[unsafe(defines(napi_raw::throw))]
+fn throw(_env: &Env<'_>, _class: i32, _message: &[u8]) -> Raised {
+    unsafe { model::raise() }
+}
+
+#[unsafe(defines(tasks_node_raw::value))]
+unsafe fn value(_env: &Env<'_>, _js: &Js) -> Option<&'static tasks_node_raw::Value> {
+    None
+}
+
+#[unsafe(defines(tasks_node_raw::store))]
+unsafe fn store(_env: &Env<'_>, it: Box<tasks_node_raw::Value>) -> Result<&'static Js, Raised> {
+    crate::types::end(it);
+    unsafe { Err(model::raise()) }
+}
+
+#[unsafe(defines(tasks_node_raw::queue))]
+fn queue(_env: &Env<'_>, _then: &Js, work: Box<tasks_node_raw::Work>) -> Done {
+    crate::tasks::lose(crate::tasks::run(work));
+    unsafe { model::done() }
+}

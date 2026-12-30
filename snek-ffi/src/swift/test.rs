@@ -68,9 +68,12 @@ fn asynchronous_calls() {
     ] {
         assert!(source.contains(start), "{source}");
     }
-    let mut other = library.api.functions[0].clone();
-    *other.path.last_mut().unwrap() = "AsyncCall".into();
-    library.api.functions.push(other);
-    let error = files(&library).unwrap_err();
-    assert_eq!(error, "two declarations of `AsyncCall` in Swift");
+    for name in ["AsyncCall", "dispatching", "start_routed_async"] {
+        let mut other = library.api.functions[0].clone();
+        *other.path.last_mut().unwrap() = name.into();
+        library.api.functions.push(other);
+        let error = files(&library).unwrap_err();
+        assert_eq!(error, format!("two declarations of `{name}` in Swift"));
+        library.api.functions.pop();
+    }
 }

@@ -65,7 +65,7 @@ Implementation steps:
 
 ## Related
 
-- [Async Go and Swift bindings with cancellation in snek ffi](https://github.com/kixel-ai/snek/pull/762) - added `AsyncCall<Value: ~Copyable>` and an async `MoveFailure` throw site; its macOS tests typechecked for 15.0 because of this failure
+- [Async Go and Swift bindings with cancellation in snek ffi](https://github.com/kixel-ai/snek/pull/762) - added `AsyncCall<Value: ~Copyable>` and an async `MoveFailure` throw site; its macOS tests ran with a local override that typechecked for 15.0, as the committed `snek-ffi/swift/run.sh` stops at its macOS 12.3 typecheck until this quest lands
 
 ## Hosts
 

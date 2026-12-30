@@ -346,12 +346,19 @@ impl Names<'_> {
                 "AsyncCall",
                 "CancellationError",
                 "DispatchQueue",
+                "dispatching",
+                "CheckedContinuation",
+                "Unmanaged",
+                "withCheckedContinuation",
+                "withTaskCancellationHandler",
             ] {
                 claim(name.into())?;
             }
         }
         for it in &api.async_functions {
-            claim(format!("{}_async", it.function.name()))?;
+            let name = it.function.name();
+            claim(format!("{name}_async"))?;
+            claim(format!("start_{name}_async"))?;
             self.async_function(it, out)
                 .map_err(|e| format!("{}: {e}", it.function.path.join("::")))?;
         }

@@ -64,7 +64,7 @@ pub fn files_without(library: &crate::Library, left_out: &[&str]) -> Result<crat
         .collect();
     let has_tasks = !abi.api.async_functions.is_empty();
     let imports = if has_tasks { "\t\"context\"\n" } else { "" };
-    // What the C of a call calls back, which `tasks.go` has.
+    // What the C of a call calls back, which `snek_tasks.go` has.
     let complete = match has_tasks {
         true => format!("extern void snek_go_{library}_complete(uintptr_t call, void *result);\n"),
         false => String::new(),
@@ -178,7 +178,8 @@ func lift_i128_(c C.snek_u128) I128 {{
         let text = include_str!("go/tasks.go")
             .replace("PACKAGE", &package)
             .replace("LIBRARY", library);
-        (format!("go/{package}/tasks.go"), text)
+        // A package has no `_`, so its own file can't have this name.
+        (format!("go/{package}/snek_tasks.go"), text)
     });
     let mut files = vec![
         (format!("go/{package}/{package}.go"), code),

@@ -130,8 +130,8 @@ fn calls_with_a_context() {
         let files = files(&library).unwrap();
         files.into_iter().map(|it| it.0).collect::<Vec<_>>()
     };
-    assert!(paths("kept").contains(&"go/kept/tasks.go".to_string()));
-    assert!(!paths("slab").iter().any(|it| it.ends_with("tasks.go")));
+    assert!(paths("kept").contains(&"go/kept/snek_tasks.go".to_string()));
+    assert!(!paths("slab").iter().any(|it| it.ends_with("snek_tasks.go")));
 
     let error = text(|api| {
         without_callbacks(api);

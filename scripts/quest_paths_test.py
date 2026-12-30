@@ -229,6 +229,12 @@ class Lists(unittest.TestCase):
         self.assertIn(line, text)
         conflict = f"<<<<<<< ours\n{line}=======\n  \"other/**\",\n>>>>>>> theirs\n"
         self.assertEqual(Edited({"quest.toml": text.replace(line, conflict, 1)}).lists()[0], text)
+        # Or one with both whole lists.
+        whole = quest_paths.ARRAY.search(text, text.index("[tests.emit]"))[0]
+        conflict = f"<<<<<<< ours\n{whole}=======\npaths = [\"other/**\"]\n>>>>>>> theirs\n"
+        self.assertEqual(Edited({"quest.toml": text.replace(whole, conflict, 1)}).lists()[0], text)
+        other = text.replace("[tests.lint]", "<<<<<<< ours\n[tests.lint]\n=======\n[tests.lints]\n>>>>>>> theirs", 1)
+        self.refuses({"quest.toml": other}, "a conflict in more than its lists, before `[tests.lint]`")
 
     def test_the_command(self):
         """It fails without a line, says which, and then writes it."""

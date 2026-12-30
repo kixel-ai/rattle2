@@ -496,6 +496,12 @@ def split(text):
     return re.split(r"(?m)^(?=\[)", text)
 
 
+def settled(text):
+    """quest.toml of a merge that stopped, with ours of each conflict that is only between whole lists."""
+    ours = lambda it: it[1] if ARRAY.sub("", it[1]) == ARRAY.sub("", it[2]) else it[0]
+    return re.sub(r"(?ms)^<{7}[^\n]*\n(.*?)(?:^\|{7}[^\n]*\n.*?)?^={7}\n(.*?)^>{7}[^\n]*\n", ours, text)
+
+
 def written(key, patterns):
     """An array as `just fix` leaves it."""
     if not patterns:
@@ -507,8 +513,12 @@ def written(key, patterns):
 
 def generate(checkout, text, extra, whole=None):
     """quest.toml with the lists that it should have, or all that one task reads."""
-    # The lists may be of a merge that stopped, as they are written anew.
-    tasks = tomllib.loads("".join(ARRAY.sub("", it) for it in split(text)))
+    # The lists may have conflicts of a merge, as they are written anew.
+    text = settled(text)
+    without = "".join(ARRAY.sub("", it) for it in split(text))
+    if left := re.search(r"(?m)^<{7}.*\n(.*)", without):
+        raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
+    tasks = tomllib.loads(without)
     given = {"words": set(extra.pop("words", [])), "packages": extra.pop("packages", {})}
     for name, owns in given["packages"].items():
         if name not in checkout.packages:

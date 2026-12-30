@@ -24,8 +24,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256, Sha512};
 use snek_ffi::Caller;
-use snek_ffi::lock::Lock;
+use snek_ffi::lock::{self, Lock};
 use snek_manifest::{Ceiling, LibraryRelease, Release};
+use snek_semver::{Arguments, Exported};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -1032,7 +1033,7 @@ fn check_baseline(
     languages: &[Language],
 ) -> Result<Level> {
     let mut level = Level::None;
-    let lock = folder.join(snek_ffi::lock::FILE);
+    let lock = folder.join(lock::FILE);
     let old_lock = git(
         &repo.root,
         &[
@@ -1055,22 +1056,10 @@ fn check_baseline(
         }
         Err(_) => None,
     };
-    let generated = (c_required || lock.is_file())
-        .then(|| {
-            snek_ffi::read(folder, snek_ffi::Caller::C)
-                .map_err(anyhow::Error::msg)
-                .map(|library| library.lock())
-        })
-        .transpose()?;
     if lock.is_file() {
-        let saved = Lock::read(&fs::read_to_string(&lock)?).map_err(anyhow::Error::msg)?;
+        let now = Lock::of(folder, &lock::Language::ALL).and_then(|it| it.text());
         ensure!(
-            saved.text().map_err(anyhow::Error::msg)?
-                == generated
-                    .as_ref()
-                    .context("generated API lock is missing")?
-                    .text()
-                    .map_err(anyhow::Error::msg)?,
+            fs::read_to_string(&lock)? == now.map_err(anyhow::Error::msg)?,
             "{} is not the current generated API lock. Run `snek ffi {} --lang c --lock`",
             lock.display(),
             folder.display()
@@ -1082,9 +1071,11 @@ fn check_baseline(
         folder.display()
     );
     if let Some(old) = &old_lock {
-        let old = Lock::read(old).map_err(anyhow::Error::msg)?;
-        if let Some(generated) = generated.as_ref() {
-            let changes = old.changes(generated).map_err(anyhow::Error::msg)?;
+        if lock.is_file() {
+            let old = Lock::read(old).map_err(anyhow::Error::msg)?;
+            let now = Lock::read(&fs::read_to_string(&lock)?).map_err(anyhow::Error::msg)?;
+            let callers: Vec<_> = languages.iter().map(Language::locked).collect();
+            let changes = old.changes(&now, &callers).map_err(anyhow::Error::msg)?;
             if !changes.breaks.is_empty() {
                 level = Level::Breaking;
             } else if !changes.additions.is_empty() {
@@ -1159,9 +1150,30 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
     let (old_exports, new_exports) = (exports(&old)?, exports(&new)?);
     let (old, new) = (old.into_package(), new.into_package());
     let (mut level, mut lines) = (Level::None, BTreeSet::new());
-    for (old_exports, new_exports) in old_exports.iter().zip(&new_exports) {
-        let report =
-            snek_semver::diff_with_export_lists(&old, &new, old_exports, new_exports, &[], &[]);
+    for (caller, (old_exports, new_exports)) in
+        callers.iter().zip(old_exports.iter().zip(&new_exports))
+    {
+        let names = languages.iter().any(|it| {
+            // A call in one of these can say the name of a parameter.
+            let named = matches!(it, Language::Python | Language::Kotlin | Language::Swift);
+            named && it.caller() == *caller
+        });
+        let report = snek_semver::diff_releases(
+            Exported {
+                package: &old,
+                exports: old_exports,
+                refused: &[],
+            },
+            Exported {
+                package: &new,
+                exports: new_exports,
+                refused: &[],
+            },
+            match names {
+                true => Arguments::Named,
+                false => Arguments::Positional,
+            },
+        );
         level = level.max(if !report.breaks.is_empty() {
             Level::Breaking
         } else if !report.additions.is_empty() {
@@ -1221,17 +1233,9 @@ fn baseline_version(
 }
 
 fn callers(languages: &[Language]) -> Vec<Caller> {
-    let mut result = Vec::new();
-    for caller in languages.iter().map(|language| match language {
-        Language::C | Language::Cpp | Language::Go | Language::Swift => Caller::C,
-        Language::Python => Caller::Python,
-        Language::Kotlin => Caller::Kotlin,
-        Language::Node | Language::Web => Caller::JavaScript,
-    }) {
-        if !result.contains(&caller) {
-            result.push(caller);
-        }
-    }
+    let mut result: Vec<Caller> = languages.iter().map(Language::caller).collect();
+    result.sort();
+    result.dedup();
     result
 }
 
@@ -3039,13 +3043,16 @@ mod test {
             .functions
             .remove(&exported)
             .expect("remove exported function");
-        let report = snek_semver::diff_with_export_lists(
-            &package,
-            &interface_break,
-            std::slice::from_ref(&exported),
-            &[],
-            &[],
-            &[],
+        let of = |package, exports| Exported {
+            package,
+            exports,
+            refused: &[],
+        };
+        let only = std::slice::from_ref(&exported);
+        let report = snek_semver::diff_releases(
+            of(&package, only),
+            of(&interface_break, &[]),
+            Arguments::Positional,
         );
         assert!(
             !report.breaks.is_empty(),
@@ -3067,13 +3074,10 @@ mod test {
             .get_mut(&hidden)
             .expect("internal signature");
         signature.is_total = !signature.is_total;
-        let report = snek_semver::diff_with_export_lists(
-            &package,
-            &internal_change,
-            std::slice::from_ref(&exported),
-            std::slice::from_ref(&exported),
-            &[],
-            &[],
+        let report = snek_semver::diff_releases(
+            of(&package, only),
+            of(&internal_change, only),
+            Arguments::Positional,
         );
         assert!(
             report.breaks.is_empty(),
@@ -3092,7 +3096,12 @@ mod test {
         let old = Lock::read(&old_text).expect("old API lock");
         let new = Lock::read(&serde_json::to_string(&changed).expect("changed API lock"))
             .expect("new API lock");
-        assert!(!old.changes(&new).expect("API diff").breaks.is_empty());
+        assert!(
+            !old.changes(&new, &[lock::Language::C])
+                .expect("API diff")
+                .breaks
+                .is_empty()
+        );
         assert!(!Level::Breaking.is_within(ceiling));
     }
 

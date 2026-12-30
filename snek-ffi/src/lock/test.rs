@@ -58,7 +58,9 @@ fn breaks(change: impl FnOnce(&mut Api)) -> String {
     let text = Lock::new(&api(), "c").text().unwrap();
     let mut now = api();
     change(&mut now);
-    let breaks = Lock::read(&text).unwrap().breaks(&Lock::new(&now, "c"));
+    let breaks = Lock::read(&text)
+        .unwrap()
+        .breaks(&Lock::new(&now, "c"), &[Language::C]);
     breaks.unwrap().join("\n")
 }
 
@@ -127,7 +129,7 @@ fn a_handle_that_one_call_at_a_time_uses() {
 fn other_rules() {
     let mut old = Lock::new(&api(), "c");
     old.rules = 0;
-    let breaks = old.breaks(&Lock::new(&api(), "c")).unwrap();
+    let breaks = old.breaks(&Lock::new(&api(), "c"), &[Language::C]).unwrap();
     assert_eq!(
         breaks,
         ["the C ABI of everything: its rules were 0 and are 4"]
@@ -154,7 +156,9 @@ fn a_changed_discriminant_before_another_enum() {
     }
     let mut now = old.clone();
     now.enums[0].variants[0].discriminant = 1;
-    let changes = Lock::new(&old, "c").breaks(&Lock::new(&now, "c")).unwrap();
+    let changes = Lock::new(&old, "c")
+        .breaks(&Lock::new(&now, "c"), &[Language::C])
+        .unwrap();
     assert_eq!(changes.len(), 1);
     assert!(changes[0].starts_with("`c_First` was"), "{changes:?}");
 }
@@ -180,7 +184,10 @@ fn a_task_of_a_call() {
     with_task(&mut old);
     let text = Lock::new(&old, "c").text().unwrap();
     let old = Lock::read(&text).unwrap();
-    let gone = old.breaks(&Lock::new(&api(), "c")).unwrap().join("\n");
+    let gone = old
+        .breaks(&Lock::new(&api(), "c"), &[Language::C])
+        .unwrap()
+        .join("\n");
     for name in [
         "c_sum_async",
         "c_sum_async_callback",
@@ -201,8 +208,115 @@ fn additions_are_reported_separately_from_breaks() {
     let mut now = api();
     now.functions.push(function(&["c", "new"], &[], Type::Unit));
     let changes = Lock::new(&api(), "c")
-        .changes(&Lock::new(&now, "c"))
+        .changes(&Lock::new(&now, "c"), &[Language::C])
         .unwrap();
     assert!(changes.breaks.is_empty());
     assert!(changes.additions.iter().any(|it| it.contains("c_new")));
+}
+
+/// A lock with what these languages get, as [`native`] writes it of an API of their own.
+fn locked(own: &[(Language, Surface)]) -> Lock {
+    let mut lock = Lock::new(&api(), "c");
+    lock.callers = own.iter().cloned().collect();
+    Lock::read(&lock.text().unwrap()).unwrap()
+}
+
+/// What a language gets of this API.
+fn surface(own: &Api, poll: Option<&[String; 2]>) -> Surface {
+    let base = items(&Lock::new(&api(), "c").api, None).unwrap();
+    as_c(&base, &items(&own.without_docs(), poll).unwrap())
+}
+
+/// What the change breaks for those who call an extension in this language, of a lock that went through its text.
+fn breaks_of(language: Language, change: impl FnOnce(&mut Api)) -> String {
+    let mut now = api();
+    change(&mut now);
+    let [old, new] = [&api(), &now].map(|it| locked(&[(language, surface(it, None))]));
+    old.breaks(&new, &[language]).unwrap().join("\n")
+}
+
+#[test]
+fn names_and_facts_are_part_of_what_python_and_kotlin_get() {
+    for language in [Language::Python, Language::Kotlin] {
+        let of = |change: fn(&mut Api)| breaks_of(language, change);
+        assert_eq!(of(|_| {}), "");
+        assert_eq!(of(|it| it.functions[0].docs = "Others.".into()), "");
+        let renamed = of(|it| it.functions[0].params[0].name = "other".into());
+        assert!(renamed.contains("`c::sum()` was"), "{renamed}");
+        assert!(renamed.starts_with(language.name()), "{renamed}");
+        let waits = of(|it| it.functions[0].no_block = false);
+        assert!(waits.ends_with("`c::sum()` may now wait"), "{waits}");
+        let calls = of(|it| it.functions[0].no_foreign_callback = false);
+        assert!(calls.ends_with("may now call foreign code"), "{calls}");
+        let panics = of(|it| _ = it.may_panic.insert(it.functions[0].path.clone()));
+        assert!(panics.ends_with("`c::sum()` may now panic"), "{panics}");
+        let shared = of(|it| it.objects[0].sync = false);
+        assert!(
+            shared.ends_with("`c::Page` isn't `Sync` anymore"),
+            "{shared}"
+        );
+        assert!(of(|it| it.functions.clear()).ends_with("`c::sum()` is gone"));
+        // More is no break, and what one didn't have yet neither.
+        let more = |it: &mut Api| it.functions.push(function(&["c", "more"], &[], Type::Unit));
+        assert_eq!(breaks_of(language, more), "");
+    }
+    // A fact that a caller gains.
+    let mut old = api();
+    old.functions[0].no_block = false;
+    let [old, new] = [&old, &api()].map(|it| locked(&[(Language::Python, surface(it, None))]));
+    assert_eq!(old.breaks(&new, &[Language::Python]).unwrap(), [""; 0]);
+}
+
+#[test]
+fn another_poll_breaks_kotlin() {
+    let of = |poll: Option<[&str; 2]>| {
+        let poll = poll.map(|it| it.map(String::from));
+        locked(&[(Language::Kotlin, surface(&api(), poll.as_ref()))])
+    };
+    let old = of(Some(["c::poll", "c::wakes"]));
+    let breaks = |new: &Lock| old.breaks(new, &[Language::Kotlin]).unwrap();
+    assert_eq!(breaks(&old), [""; 0]);
+    assert!(breaks(&of(Some(["c::poll", "c::other"])))[0].contains("c::other"));
+    assert!(breaks(&of(None))[0].ends_with("is gone"));
+    assert_eq!(of(None).breaks(&old, &[Language::Kotlin]).unwrap(), [""; 0]);
+}
+
+#[test]
+fn a_language_is_compared_alone_and_only_with_what_the_lock_says_of_it() {
+    let web = |text: &str| {
+        let all = [("Api.c.sum".to_owned(), text.to_owned())];
+        (Language::Web, Surface::Declares(all.into()))
+    };
+    let refused = |language| (language, Surface::Refused("no \"reason\"".into()));
+    let old = locked(&[web("(arg0: number): U53"), refused(Language::Node)]);
+    let new = locked(&[web("(arg0: bigint): U53"), refused(Language::Node)]);
+    let breaks = |old: &Lock, new: &Lock, language| old.breaks(new, &[language]).unwrap();
+    assert_eq!(breaks(&old, &new, Language::C), [""; 0]);
+    assert_eq!(breaks(&old, &new, Language::Node), [""; 0]);
+    let [changed] = &breaks(&old, &new, Language::Web)[..] else {
+        panic!("one break");
+    };
+    assert!(changed.contains("(arg0: number)") && changed.contains("(arg0: bigint)"));
+
+    // It said nothing.
+    let nothing = Lock::new(&api(), "c");
+    assert!(breaks(&nothing, &new, Language::Web)[0].contains("didn't say"));
+    assert!(new.breaks(&nothing, &[Language::Web]).is_err());
+    // It has none anymore, or its first.
+    let gone = locked(&[refused(Language::Web)]);
+    assert!(breaks(&old, &gone, Language::Web)[0].contains("no \"reason\""));
+    let changes = gone.changes(&old, &[Language::Web]).unwrap();
+    assert_eq!((changes.breaks.len(), changes.additions.len()), (0, 1));
+    // C itself may be the one without.
+    let no_c = locked(&[refused(Language::C)]);
+    assert_eq!(breaks(&no_c, &no_c, Language::C), [""; 0]);
+    assert_eq!(breaks(&old, &no_c, Language::C).len(), 1);
+}
+
+/// The hash that a binding compares with its glue's is of this, and a change of it makes the MIR of all glue stale.
+#[test]
+fn the_contract_of_c_says_nothing_of_the_others() {
+    let text = serde_json::to_string(&Lock::new(&api(), "c")).unwrap();
+    assert!(text.starts_with(r#"{"library":"c","rules":4,"api":{"#));
+    assert!(!text.contains("callers"));
 }

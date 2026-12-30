@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
 use snek::manifest::{Generated, Glue, Manifest, name_of};
 use snek_ffi::glue;
-use snek_ffi::lock::Lock;
+use snek_ffi::lock::{self, Lock};
 use snek_ffi::rattle::names::Names;
 use snek_ffi::{Caller, Files, Library};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,13 +39,24 @@ pub(crate) enum Language {
 }
 
 impl Language {
-    fn caller(&self) -> Caller {
+    pub(crate) fn caller(&self) -> Caller {
         match self {
             Language::C | Language::Cpp | Language::Go | Language::Swift => Caller::C,
             Language::Python => Caller::Python,
             Language::Kotlin => Caller::Kotlin,
             Language::Node => Caller::JavaScript,
             Language::Web => Caller::JavaScript,
+        }
+    }
+
+    /// Whose interface in an `api.json` it has.
+    pub(crate) fn locked(&self) -> lock::Language {
+        match self {
+            Language::C | Language::Cpp | Language::Go | Language::Swift => lock::Language::C,
+            Language::Python => lock::Language::Python,
+            Language::Kotlin => lock::Language::Kotlin,
+            Language::Node => lock::Language::Node,
+            Language::Web => lock::Language::Web,
         }
     }
 }
@@ -196,25 +207,29 @@ pub fn run(task: Task) -> Result<()> {
     }
     let out = task.out.clone();
     let out = out.unwrap_or_else(|| repo.root.join(".tmp/ffi").join(program));
-    let lock = folder.join(snek_ffi::lock::FILE);
-    // A crate for Python or JavaScript alone need not be representable by value in C. A lock always describes C.
-    let locked = (task.lock || lock.exists()).then_some(Caller::C);
+    let lock = folder.join(lock::FILE);
+    let written = task.lock.then_some(&lock::Language::ALL[..]);
+    let own: Vec<_> = task.lang.iter().map(Language::locked).collect();
+    // What it writes has to say what every language gets. A run that writes none only sees to those that it is for.
+    let locked = match task.lock || lock.exists() {
+        true => Some(Lock::of(&folder, written.unwrap_or(&own)).map_err(|it| anyhow!(it))?),
+        false => None,
+    };
     let callers = task
         .lang
         .iter()
         .filter(|it| !matches!(it, Language::Web))
-        .map(|it| it.caller())
-        .chain(locked);
+        .map(|it| it.caller());
     let mut libraries = BTreeMap::new();
     for caller in callers.collect::<BTreeSet<_>>() {
         let library = bindings(&folder, caller)?;
         libraries.insert(caller, library);
     }
     let read = |caller| libraries.get(&caller).context("a library that wasn't read");
-    if let Some(library) = libraries.get(&Caller::C)
+    if let Some(now) = &locked
         && !task.breaking
     {
-        check(&lock, library)?;
+        check(&lock, now, written.unwrap_or(&own))?;
     }
     let mut differ = BTreeSet::new();
     for lang in task.lang {
@@ -280,8 +295,8 @@ pub fn run(task: Task) -> Result<()> {
         Vec::from_iter(differ).join("\n")
     );
     // Last, so that a run that fails leaves it as it was.
-    if task.lock {
-        let text = read(Caller::C)?.lock().text().map_err(|it| anyhow!(it))?;
+    if let Some(locked) = locked.filter(|_| task.lock) {
+        let text = locked.text().map_err(|it| anyhow!(it))?;
         fs::write(&lock, text).with_context(|| lock.display().to_string())?;
         println!("wrote {}", lock.display());
     }
@@ -470,14 +485,14 @@ fn write(out: &Path, files: Result<Files, String>) -> Result<()> {
     Ok(())
 }
 
-/// Compares the library with the lock that Git has of it, if any.
-fn check(path: &Path, library: &Library) -> Result<()> {
+/// Compares what these languages get now with the lock that Git has, if any.
+fn check(path: &Path, now: &Lock, languages: &[lock::Language]) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
     let old = fs::read_to_string(path).with_context(|| path.display().to_string())?;
     let old = Lock::read(&old).map_err(|it| anyhow!(it))?;
-    let breaks = old.breaks(&library.lock()).map_err(|it| anyhow!(it))?;
+    let breaks = old.breaks(now, languages).map_err(|it| anyhow!(it))?;
     ensure!(
         breaks.is_empty(),
         "this breaks callers of what {} has. Run it with --lock --breaking if it has to:\n{}",

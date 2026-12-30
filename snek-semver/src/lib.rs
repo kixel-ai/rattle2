@@ -130,8 +130,27 @@ const UNCHECKED: [&str; 7] = [
     "re-exports",
     "non-From/TryFrom trait impls",
     "AnTT contract expression bodies",
-    "bounds of generic From/TryFrom impls",
+    "which traits bound a generic From/TryFrom impl that has as many bounds as before",
 ];
+
+/// How callers name the arguments of a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arguments {
+    /// By their places only, as Rust does.
+    Positional,
+    /// Also by the names of the parameters, as Python does, so that another name is a break.
+    Named,
+}
+
+/// What callers get of one release.
+#[derive(Clone, Copy)]
+pub struct Exported<'a> {
+    pub package: &'a Package,
+    /// The functions that they can call.
+    pub exports: &'a [String],
+    /// Those of them that some binding doesn't have.
+    pub refused: &'a [String],
+}
 
 /// Compare two snapshots without an export filter.
 pub fn diff(old: &Package, new: &Package) -> Report {
@@ -203,25 +222,72 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
 
 /// Compare two snapshots, optionally restricting gates to reachable export roots.
 pub fn compare(old: &Package, new: &Package, filter: Option<&ExportFilter>) -> Report {
+    compare_for(old, new, filter, Arguments::Positional)
+}
+
+fn compare_for(
+    old: &Package,
+    new: &Package,
+    filter: Option<&ExportFilter>,
+    arguments: Arguments,
+) -> Report {
     let mut c = Comparator {
         old,
         new,
         filter,
+        arguments,
+        reached: filter.map(|it| [old, new].map(|package| reached(package, &it.exports))),
         report: Report::default(),
     };
     c.run();
     c.report.finish()
 }
-/// Alias useful to callers that have a list from `[rs].exports` directly.
-pub fn diff_with_exports(old: &Package, new: &Package, exports: Option<&[String]>) -> Report {
-    let filter = exports.map(|it| ExportFilter::new(it.iter().cloned()));
-    compare(old, new, filter.as_ref())
+
+/// The exports, and all types that callers get to by them: from their signatures and the types that their methods are of, by public
+/// fields, and by the conversions of each, which Rust gets with it.
+fn reached(package: &Package, exports: &[String]) -> BTreeSet<String> {
+    let interface = &package.interface;
+    let mut seen = BTreeSet::new();
+    let mut queue: VecDeque<String> = exports.iter().cloned().collect();
+    let conversions: Vec<(Vec<String>, Vec<String>)> = interface
+        .impls
+        .iter()
+        .filter(|it| is_conversion(it))
+        .map(|it| {
+            let sides = it.arguments.iter().chain([&it.ty]);
+            let sides: Vec<_> = sides.flat_map(type_paths).collect();
+            let error = it.error.iter().flat_map(type_paths);
+            (sides.clone(), sides.into_iter().chain(error).collect())
+        })
+        .collect();
+    while let Some(path) = queue.pop_front() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        if let Some(sig) = interface.functions.get(&path) {
+            queue.extend(signature_types(sig));
+        }
+        if let Some(shape) = interface.types.get(&path) {
+            let public = shape.fields.iter().filter(|field| field.is_public);
+            let of_variants = shape.variants.iter().flatten().flat_map(|it| &it.fields);
+            for field in public.chain(of_variants) {
+                queue.extend(type_paths(&field.ty));
+            }
+            for (_, all) in conversions.iter().filter(|(on, _)| on.contains(&path)) {
+                queue.extend(all.iter().cloned());
+            }
+        }
+    }
+    seen
 }
 
 struct Comparator<'a> {
     old: &'a Package,
     new: &'a Package,
     filter: Option<&'a ExportFilter>,
+    arguments: Arguments,
+    /// What callers get to in the old package and in the new one, with a filter.
+    reached: Option<[BTreeSet<String>; 2]>,
     report: Report,
 }
 impl<'a> Comparator<'a> {
@@ -233,62 +299,14 @@ impl<'a> Comparator<'a> {
         self.targets();
     }
     fn selected(&self, path: &str, old: bool) -> bool {
-        let Some(filter) = self.filter else {
+        let (Some(filter), Some([was, is])) = (self.filter, &self.reached) else {
             return true;
         };
-        if filter
-            .exports
-            .iter()
-            .any(|root| root == path || path.starts_with(&(root.to_owned() + "::")))
-        {
-            return true;
-        }
-        let pkg = if old { self.old } else { self.new };
-        let mut seen = BTreeSet::new();
-        let mut queue: VecDeque<String> = filter.exports.iter().cloned().collect();
-        while let Some(root) = queue.pop_front() {
-            if !seen.insert(root.clone()) {
-                continue;
-            }
-            if root == path {
-                return true;
-            }
-            if let Some(sig) = pkg.interface.functions.get(&root) {
-                for ty in signature_types(sig) {
-                    if ty == path || ty.starts_with(&(path.to_owned() + "::")) {
-                        return true;
-                    }
-                    if pkg.interface.types.contains_key(&ty) {
-                        queue.push_back(ty);
-                    }
-                }
-            }
-            if let Some(shape) = pkg.interface.types.get(&root) {
-                for field in shape.fields.iter().filter(|field| field.is_public) {
-                    for ty in type_paths(&field.ty) {
-                        if ty == path {
-                            return true;
-                        }
-                        if pkg.interface.types.contains_key(&ty) {
-                            queue.push_back(ty);
-                        }
-                    }
-                }
-                for variant in shape.variants.iter().flatten() {
-                    for field in &variant.fields {
-                        for ty in type_paths(&field.ty) {
-                            if ty == path {
-                                return true;
-                            }
-                            if pkg.interface.types.contains_key(&ty) {
-                                queue.push_back(ty);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        false
+        let below = |root: &String| {
+            path.strip_prefix(root.as_str())
+                .is_some_and(|it| it.is_empty() || it.starts_with("::"))
+        };
+        filter.exports.iter().any(below) || if old { was } else { is }.contains(path)
     }
     fn gate(&mut self, path: &str, old: bool, f: Finding, breaking: bool) {
         if self.filter.is_none() || self.selected(path, old) {
@@ -349,6 +367,13 @@ impl<'a> Comparator<'a> {
                 Finding::new(&p, "parameter types or count changed"),
                 true,
             );
+        } else if self.arguments == Arguments::Named {
+            for (was, is) in old.parameters.iter().zip(&new.parameters) {
+                if was.name != is.name {
+                    let reason = format!("parameter {} renamed to {}", was.name, is.name);
+                    self.gate(path, true, Finding::new(&p, reason), true);
+                }
+            }
         }
         if old.result != new.result {
             self.gate(path, true, Finding::new(&p, "return type changed"), true);
@@ -804,6 +829,12 @@ impl<'a> Comparator<'a> {
                     "From/TryFrom implementation removed or tightened",
                 );
             }
+            if let Some(new_item) = new.get(key)
+                && old_item.is_bounded
+                && new_item.is_bounded
+            {
+                self.bounds(key, old_item, new_item);
+            }
             // A v1 baseline has none.
             if let Some(new_item) = new.get(key)
                 && let (Some(was), Some(is)) = (&old_item.error, &new_item.error)
@@ -811,6 +842,27 @@ impl<'a> Comparator<'a> {
             {
                 self.impl_finding(key, new_item, true, "TryFrom error type changed");
             }
+        }
+    }
+    /// Compare a conversion that had bounds and has some. Its method has a parameter for each type and each bound, and the package
+    /// says no more of them.
+    fn bounds(&mut self, key: &str, old: &Impl, new: &Impl) {
+        let count = |package: &Package, it: &Impl| {
+            let function = package.program.functions.get(&it.method_path)?;
+            Some(function.generics.parameters)
+        };
+        match (count(self.old, old), count(self.new, new)) {
+            (Some(was), Some(is)) if was < is => {
+                self.impl_finding(key, new, true, "From/TryFrom implementation has more bounds");
+            }
+            (Some(was), Some(is)) if was > is => {
+                let reason = "From/TryFrom implementation with fewer bounds added";
+                self.impl_finding(key, new, false, reason);
+            }
+            (Some(_), Some(_)) => {}
+            _ => self.report.notes.push(format!(
+                "impl {key}: its bounds aren't compared, as the MIR of its method isn't in both packages"
+            )),
         }
     }
     fn impl_finding(&mut self, key: &str, item: &Impl, old: bool, reason: &str) {
@@ -940,19 +992,12 @@ pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, Str
     report.finish()
 }
 
-/// Compare snapshots while also comparing the old and new manifest export lists.
-pub fn diff_with_export_lists(
-    old: &Package,
-    new: &Package,
-    old_exports: &[String],
-    new_exports: &[String],
-    old_refused: &[String],
-    new_refused: &[String],
-) -> Report {
-    let filter = ExportFilter::new(old_exports.iter().cloned());
-    let mut report = compare(old, new, Some(&filter));
-    let old_set: BTreeSet<_> = old_exports.iter().collect();
-    let new_set: BTreeSet<_> = new_exports.iter().collect();
+/// Compare what callers get of two releases, also by the exports that their manifests have.
+pub fn diff_releases(old: Exported<'_>, new: Exported<'_>, arguments: Arguments) -> Report {
+    let filter = ExportFilter::new(old.exports.iter().cloned());
+    let mut report = compare_for(old.package, new.package, Some(&filter), arguments);
+    let old_set: BTreeSet<_> = old.exports.iter().collect();
+    let new_set: BTreeSet<_> = new.exports.iter().collect();
     for path in old_set.difference(&new_set) {
         report
             .breaks
@@ -963,8 +1008,8 @@ pub fn diff_with_export_lists(
             .additions
             .push(Finding::new(format!("export {path}"), "export added"));
     }
-    for path in new_refused.iter().filter(|path| {
-        !old_refused.contains(path) && old_set.contains(path) && new_set.contains(path)
+    for path in new.refused.iter().filter(|path| {
+        !old.refused.contains(path) && old_set.contains(path) && new_set.contains(path)
     }) {
         report.breaks.push(Finding::new(
             format!("ffi export {path}"),
@@ -994,6 +1039,9 @@ fn fields_equal(a: &[rattle_ir::interface::Field], b: &[rattle_ir::interface::Fi
 fn signature_types(sig: &Signature) -> Vec<String> {
     let mut out = Vec::new();
     let mut add = |t: &Type| out.extend(type_paths(t));
+    if let Some(owner) = &sig.owner {
+        add(&owner.ty)
+    }
     if let Some(t) = &sig.receiver {
         add(t)
     }
@@ -1078,801 +1126,4 @@ fn clauses(path: &str, old: &[String], new: &[String], mut emit: impl FnMut(Find
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rattle_ir::interface::{self, Field, Form, Impl, Shape, Signature, Variant};
-    use rattle_ir::syntax::{Definition, Program, Repr};
-
-    fn package() -> Package {
-        Package {
-            program: Program::default(),
-            interface: interface::Interface {
-                name: "demo".into(),
-                ..Default::default()
-            },
-        }
-    }
-    fn function(total: bool) -> Signature {
-        Signature {
-            clauses: vec![],
-            docs: vec!["docs".into()],
-            generics: vec![],
-            is_total: total,
-            is_unsafe: false,
-            lifetimes: vec![],
-            owner: None,
-            parameters: vec![],
-            receiver: None,
-            result: Type::Unit,
-            source: vec![],
-        }
-    }
-    fn shape() -> Shape {
-        Shape {
-            derives: vec![],
-            docs: vec![],
-            drop: None,
-            is_derived_drop: false,
-            c_order: vec![],
-            exposed: vec![],
-            fields: vec![],
-            generics: vec![],
-            ghosts: vec![],
-            has_owns: false,
-            implements: vec![],
-            is_send: true,
-            is_sync: true,
-            lifetimes: vec![],
-            reprs: vec![],
-            variances: vec![],
-            variants: None,
-        }
-    }
-    #[test]
-    fn committed_package_self_diff_smoke() {
-        let mut root = std::env::current_dir().expect("current directory");
-        while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
-            let Some(parent) = root.parent() else { return };
-            root = parent.to_owned();
-        }
-        let package =
-            rattle_ir::proof::package(&root.join("rattle/boundary")).expect("committed package");
-        let report = diff(&package, &package);
-        assert_eq!(report.level, Level::None);
-        assert!(report.breaks.is_empty() && report.additions.is_empty());
-        let exports: Vec<_> = package
-            .interface
-            .functions
-            .keys()
-            .take(2)
-            .cloned()
-            .collect();
-        let scoped = diff_with_export_lists(&package, &package, &exports, &exports, &[], &[]);
-        assert_eq!(scoped.level, Level::None);
-        assert!(scoped.breaks.is_empty() && scoped.additions.is_empty());
-    }
-
-    #[test]
-    fn v1_baseline_adapter_compares_with_v2() {
-        let mut root = std::env::current_dir().expect("current directory");
-        while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
-            let Some(parent) = root.parent() else { return };
-            root = parent.to_owned();
-        }
-        let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
-        let current = Package::read(&bytes).expect("v2 package");
-        let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
-        old["schema_version"] = Value::from(1);
-        let interface = old["interface"].as_object_mut().expect("interface");
-        interface.remove("declared");
-        interface.remove("drop_trait");
-        interface.remove("fn_trait");
-        interface.remove("fn_mut_trait");
-        interface.remove("needs_64bit");
-        for shape in interface["types"]
-            .as_object_mut()
-            .expect("types")
-            .values_mut()
-            .filter_map(Value::as_object_mut)
-        {
-            shape.remove("is_derived_drop");
-            shape.remove("c_order");
-            shape.remove("variances");
-        }
-        for item in interface["impls"].as_array_mut().expect("impls") {
-            let item = item.as_object_mut().expect("impl");
-            item.remove("method_path");
-            item.remove("error");
-        }
-        for item in old["program"].as_array_mut().expect("program") {
-            let Some(definition) = item.get_mut("type").and_then(Value::as_object_mut) else {
-                continue;
-            };
-            let Some(discriminants) = definition.get("discriminants").and_then(Value::as_array)
-            else {
-                continue;
-            };
-            let implicit: Vec<_> = (0..discriminants.len()).map(Value::from).collect();
-            if *discriminants == implicit {
-                definition.insert("discriminants".into(), Value::Array(Vec::new()));
-            }
-        }
-        let old = read_v1(&serde_json::to_vec(&old).expect("v1 JSON")).expect("v1 baseline");
-        let same = diff(&old, &current);
-        assert!(same.breaks.is_empty(), "{same:?}");
-        // What v1 took for invariant.
-        let mut additions = same.additions.iter();
-        assert!(additions.any(|it| it.path == "type boundary::owned::Reader"));
-        assert!(additions.all(|it| it.reason.contains("was invariant and is ")));
-
-        let mut changed = current.clone();
-        let removed = changed
-            .interface
-            .functions
-            .keys()
-            .next()
-            .cloned()
-            .expect("a function");
-        changed.interface.functions.remove(&removed);
-        let report = diff(&old, &changed);
-        assert!(
-            report
-                .breaks
-                .iter()
-                .any(|finding| finding.path == format!("function {removed}")),
-            "{report:?}"
-        );
-    }
-
-    #[test]
-    fn v1_baseline_keeps_explicit_discriminants_and_deep_bodies() {
-        let depth = 500;
-        let body = format!(
-            r#"{}{{"return":0}}{}"#,
-            r#"{"block":["#.repeat(depth),
-            "]}".repeat(depth)
-        );
-        let json = format!(
-            r#"{{"schema_version":1,"targets":{{}},"interface":{{"functions":{{}},"impls":[],"imports":{{}},"name":"demo","types":{{"demo::S":{{"derives":["Drop"],"docs":[],"drop":"demo::S::impl-Drop::drop","exposed":[],"fields":[],"generics":[],"ghosts":[],"has_owns":false,"implements":[],"is_send":true,"is_sync":true,"lifetimes":[],"reprs":[],"variants":null}}}}}},
-            "program":[{{"function":{{"body":[{body}],"entry":null,"generics":{{"parameters":0,"terms":[]}},"hint":[],"name":"demo::f","parameters":["u32"],"result":"u32","variables":[]}}}},
-            {{"type":{{"align":1,"discriminants":[4,9],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::E","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}},
-            {{"type":{{"align":1,"discriminants":[],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::I","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}}]}}"#
-        );
-        let old = read_v1(json.as_bytes()).expect("v1 baseline");
-        let numbers = |name: &str| &old.program.definitions[name].repr.discriminants;
-        assert_eq!(numbers("demo::E"), &[4, 9]);
-        assert_eq!(numbers("demo::I"), &[0, 1]);
-        assert!(old.program.functions["demo::f"].body.is_ok());
-        assert!(old.interface.types["demo::S"].is_derived_drop);
-        read_v1(
-            json.replace(r#""schema_version":1"#, r#""schema_version":2"#)
-                .as_bytes(),
-        )
-        .expect_err("only v1");
-    }
-
-    #[test]
-    fn v2_type_metadata_has_breaking_changes() {
-        let report = |old: Shape, new: Shape| {
-            let (mut a, mut b) = (package(), package());
-            a.interface.types.insert("T".into(), old);
-            b.interface.types.insert("T".into(), new);
-            diff(&a, &b)
-        };
-        let breaks = |report: &Report, reason: &str| {
-            report.breaks.iter().any(|it| it.reason.contains(reason))
-        };
-
-        let derived = Shape {
-            derives: vec!["PartialEq".into()],
-            implements: vec!["PartialEq".into()],
-            ..shape()
-        };
-        let manual = Shape {
-            derives: vec![],
-            ..derived.clone()
-        };
-        assert!(breaks(
-            &report(derived.clone(), manual.clone()),
-            "derived PartialEq became manual"
-        ));
-        assert!(report(manual, derived).breaks.is_empty());
-
-        let derived = Shape {
-            drop: Some("T::impl-Drop::drop".into()),
-            is_derived_drop: true,
-            ..shape()
-        };
-        // The path of a written impl can be the same.
-        let custom = Shape {
-            is_derived_drop: false,
-            ..derived.clone()
-        };
-        assert!(breaks(
-            &report(derived.clone(), custom.clone()),
-            "derived Drop became custom"
-        ));
-        assert!(report(custom, derived).breaks.is_empty());
-
-        let private = |name: &str, ty: Type| Field {
-            docs: vec![],
-            is_public: false,
-            name: name.into(),
-            ty,
-        };
-        let c = |fields: Vec<Field>, order: [&str; 2]| Shape {
-            reprs: vec!["C".into()],
-            c_order: order.map(String::from).to_vec(),
-            fields,
-            ..shape()
-        };
-        let number = || Type::Scalar("u32".into());
-        let old = c(
-            vec![private("a", number()), private("b", number())],
-            ["a", "b"],
-        );
-        let layout = "repr(C) field layout changed";
-        let moved = c(
-            vec![private("b", number()), private("a", number())],
-            ["b", "a"],
-        );
-        assert!(breaks(&report(old.clone(), moved), layout));
-        let retyped = c(
-            vec![private("a", number()), private("b", Type::Unit)],
-            ["a", "b"],
-        );
-        assert!(breaks(&report(old.clone(), retyped), layout));
-        // MIR has the public fields first, so only the source order shows that one moved past a private one.
-        let mut mixed = old.clone();
-        mixed.fields[0].is_public = true;
-        let past = Shape {
-            c_order: vec!["b".into(), "a".into()],
-            ..mixed.clone()
-        };
-        assert!(breaks(&report(mixed.clone(), past.clone()), layout));
-        // A v1 baseline has no source order.
-        let v1 = Shape {
-            c_order: vec![],
-            ..mixed
-        };
-        assert!(report(v1, past).breaks.is_empty());
-    }
-
-    #[test]
-    fn a_lifetime_that_varies_less_is_breaking() {
-        use Variance::{Contravariant, Covariant, Invariant};
-        let level = |old, new| {
-            let (mut a, mut b) = (package(), package());
-            for (package, variance) in [(&mut a, old), (&mut b, new)] {
-                let shape = Shape {
-                    lifetimes: vec!["'a".into(), "'b".into()],
-                    variances: vec![Covariant, variance],
-                    ..shape()
-                };
-                package.interface.types.insert("T".into(), shape);
-            }
-            let report = diff(&a, &b);
-            let all: Vec<_> = report.breaks.iter().chain(&report.additions).collect();
-            assert!(all.iter().all(|it| it.reason.contains("lifetime 'b was")));
-            (report.breaks.len(), report.additions.len())
-        };
-        for it in [Covariant, Contravariant] {
-            assert_eq!(level(Invariant, it), (0, 1));
-            assert_eq!(level(it, Invariant), (1, 0));
-            assert_eq!(level(it, it), (0, 0));
-        }
-        assert_eq!(level(Covariant, Contravariant), (1, 0));
-        assert_eq!(level(Contravariant, Covariant), (1, 0));
-    }
-
-    #[test]
-    fn self_diff_is_none() {
-        let p = package();
-        let r = diff(&p, &p);
-        assert_eq!(r.level, Level::None);
-        assert!(r.breaks.is_empty());
-        assert_eq!(r.unchecked.len(), 7);
-    }
-    #[test]
-    fn function_rules() {
-        let mut a = package();
-        let mut b = package();
-        a.interface
-            .functions
-            .insert("demo::f".into(), function(true));
-        b.interface
-            .functions
-            .insert("demo::f".into(), function(false));
-        let r = diff(&a, &b);
-        assert_eq!(r.level, Level::Breaking);
-        assert!(r.breaks.iter().any(|x| x.reason.contains("totality")));
-    }
-    #[test]
-    fn clauses_are_directional_and_star_is_breaking() {
-        let mut a = package();
-        let mut b = package();
-        let mut x = function(true);
-        let mut y = function(true);
-        x.clauses = vec!["requires".into(), "ensures".into()];
-        y.clauses = vec!["requires*".into(), "ensures".into(), "where".into()];
-        a.interface.functions.insert("f".into(), x);
-        b.interface.functions.insert("f".into(), y);
-        let r = diff(&a, &b);
-        assert!(r.breaks.iter().any(|x| x.reason.contains("starred")));
-        assert!(r.breaks.iter().any(|x| x.reason.contains("where")));
-    }
-    #[test]
-    fn type_fields_and_traits() {
-        let mut a = package();
-        let mut b = package();
-        let mut old = shape();
-        let mut new = shape();
-        old.fields = vec![Field {
-            docs: vec![],
-            is_public: true,
-            name: "x".into(),
-            ty: Type::Unit,
-        }];
-        new.fields = vec![];
-        old.implements = vec!["Clone".into()];
-        a.interface.types.insert("T".into(), old);
-        b.interface.types.insert("T".into(), new);
-        let r = diff(&a, &b);
-        assert!(r.breaks.iter().any(|x| x.reason.contains("field")));
-        assert!(r.breaks.iter().any(|x| x.reason.contains("Clone")));
-    }
-    #[test]
-    fn enum_discriminants_are_from_program() {
-        let mut a = package();
-        let mut b = package();
-        a.interface.types.insert(
-            "E".into(),
-            Shape {
-                variants: Some(vec![]),
-                ..shape()
-            },
-        );
-        b.interface.types.insert(
-            "E".into(),
-            Shape {
-                variants: Some(vec![]),
-                ..shape()
-            },
-        );
-        let d = Definition {
-            generics: Default::default(),
-            variants: vec![],
-            repr: Repr {
-                discriminants: vec![1],
-                ..Default::default()
-            },
-        };
-        a.program.definitions.insert("E".into(), d.clone());
-        let mut d2 = d;
-        d2.repr.discriminants = vec![2];
-        b.program.definitions.insert("E".into(), d2);
-        let r = diff(&a, &b);
-        assert!(r.breaks.iter().any(|x| x.reason.contains("discriminant")));
-    }
-    #[test]
-    fn scope_puts_internal_changes_in_notes() {
-        let mut a = package();
-        let mut b = package();
-        a.interface
-            .functions
-            .insert("internal".into(), function(true));
-        b.interface
-            .functions
-            .insert("internal".into(), function(false));
-        let filter = ExportFilter::new(["public"]);
-        let r = compare(&a, &b, Some(&filter));
-        assert!(r.breaks.is_empty());
-        assert!(!r.notes.is_empty());
-    }
-    #[test]
-    fn export_list_changes_are_reported() {
-        let p = package();
-        let r = diff_with_export_lists(
-            &p,
-            &p,
-            &["old".into(), "refused".into()],
-            &["new".into(), "refused".into()],
-            &[],
-            &["refused".into()],
-        );
-        assert!(r.breaks.iter().any(|x| x.reason.contains("removed")));
-        assert!(r.breaks.iter().any(|x| x.reason.contains("refused")));
-        assert!(r.additions.iter().any(|x| x.reason.contains("added")));
-    }
-
-    #[test]
-    fn focused_interface_rules_have_expected_levels() {
-        let level = |old: Package, new: Package| diff(&old, &new).level;
-
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_shape = shape();
-        old_shape.fields = vec![Field {
-            docs: vec!["old docs".into()],
-            is_public: false,
-            name: "private".into(),
-            ty: Type::Unit,
-        }];
-        let mut new_shape = old_shape.clone();
-        new_shape.docs = vec!["new docs".into()];
-        new_shape.fields.push(Field {
-            docs: vec![],
-            is_public: false,
-            name: "also_private".into(),
-            ty: Type::Unit,
-        });
-        old.interface.types.insert("T".into(), old_shape);
-        new.interface.types.insert("T".into(), new_shape);
-        assert_eq!(level(old, new), Level::None);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_shape = shape();
-        old_shape.fields = vec![Field {
-            docs: vec![],
-            is_public: true,
-            name: "x".into(),
-            ty: Type::Unit,
-        }];
-        let mut new_shape = old_shape.clone();
-        new_shape.fields.push(Field {
-            docs: vec![],
-            is_public: false,
-            name: "private".into(),
-            ty: Type::Unit,
-        });
-        old.interface.types.insert("T".into(), old_shape);
-        new.interface.types.insert("T".into(), new_shape);
-        assert_eq!(level(old, new), Level::Breaking);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_shape = shape();
-        old_shape.fields = vec![Field {
-            docs: vec![],
-            is_public: false,
-            name: "x".into(),
-            ty: Type::Unit,
-        }];
-        let mut new_shape = old_shape.clone();
-        new_shape.fields[0].is_public = true;
-        old.interface.types.insert("T".into(), old_shape);
-        new.interface.types.insert("T".into(), new_shape);
-        assert_eq!(level(old, new), Level::Additive);
-
-        let mut old = package();
-        let mut new = old.clone();
-        old.interface
-            .targets
-            .insert("linux".into(), vec!["x86".into()]);
-        new.interface.targets.insert("linux".into(), vec![]);
-        assert_eq!(level(old, new), Level::Additive);
-        let mut old = package();
-        let mut new = old.clone();
-        old.interface.targets.insert("linux".into(), vec![]);
-        new.interface
-            .targets
-            .insert("linux".into(), vec!["x86".into()]);
-        assert_eq!(level(old, new), Level::Breaking);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let variant_a = |name: &str| Variant {
-            docs: vec![],
-            fields: vec![],
-            form: Form::Unit,
-            ghosts: vec![],
-            name: name.into(),
-        };
-        old.interface.types.insert(
-            "E".into(),
-            Shape {
-                variants: Some(vec![variant_a("A"), variant_a("B")]),
-                ..shape()
-            },
-        );
-        new.interface.types.insert(
-            "E".into(),
-            Shape {
-                variants: Some(vec![variant_a("B"), variant_a("A")]),
-                ..shape()
-            },
-        );
-        let definition = Definition {
-            generics: Default::default(),
-            variants: vec![],
-            repr: Repr {
-                discriminants: vec![1, 2],
-                ..Default::default()
-            },
-        };
-        old.program
-            .definitions
-            .insert("E".into(), definition.clone());
-        new.program.definitions.insert("E".into(), definition);
-        assert_eq!(level(old, new), Level::Breaking);
-
-        let mut old = package();
-        let mut new = old.clone();
-        old.interface.types.insert("T".into(), shape());
-        new.interface.types.insert(
-            "T".into(),
-            Shape {
-                is_send: false,
-                is_sync: false,
-                has_owns: true,
-                ..shape()
-            },
-        );
-        assert_eq!(level(old, new), Level::Breaking);
-        let mut old = package();
-        let mut new = old.clone();
-        old.interface.types.insert(
-            "T".into(),
-            Shape {
-                is_send: false,
-                is_sync: false,
-                has_owns: true,
-                ..shape()
-            },
-        );
-        new.interface.types.insert("T".into(), shape());
-        assert_eq!(level(old, new), Level::Additive);
-
-        let mut old = package();
-        let mut new = old.clone();
-        old.interface.imports.insert("ffi".into(), function(true));
-        assert_eq!(level(old, new.clone()), Level::Additive);
-        new.interface.imports.insert("ffi".into(), function(false));
-        assert_eq!(level(package(), new), Level::Breaking);
-
-        let mut old = package();
-        let new = old.clone();
-        old.interface.impls.push(Impl {
-            method_path: "from".into(),
-            error: None,
-            arguments: vec![Type::Unit],
-            is_bounded: false,
-            module: "m".into(),
-            trait_name: "From".into(),
-            ty: Type::Unit,
-        });
-        assert_eq!(level(old, new), Level::Breaking);
-        let old = package();
-        let mut new = package();
-        new.interface.impls.push(Impl {
-            method_path: "try_from".into(),
-            error: Some(Type::Unit),
-            arguments: vec![Type::Unit],
-            is_bounded: false,
-            module: "m".into(),
-            trait_name: "TryFrom".into(),
-            ty: Type::Unit,
-        });
-        assert_eq!(level(old, new), Level::Additive);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let c_field = |name: &str| Field {
-            docs: vec![],
-            is_public: true,
-            name: name.into(),
-            ty: Type::Unit,
-        };
-        old.interface.types.insert(
-            "C".into(),
-            Shape {
-                fields: vec![c_field("a"), c_field("b")],
-                reprs: vec!["C".into()],
-                ..shape()
-            },
-        );
-        new.interface.types.insert(
-            "C".into(),
-            Shape {
-                fields: vec![c_field("b"), c_field("a")],
-                reprs: vec!["C".into()],
-                ..shape()
-            },
-        );
-        assert_eq!(level(old, new), Level::Breaking);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_function = function(true);
-        old_function.clauses = vec!["ensures".into(), "ensures".into()];
-        let mut new_function = function(true);
-        new_function.clauses = vec!["ensures".into()];
-        old.interface.functions.insert("f".into(), old_function);
-        new.interface.functions.insert("f".into(), new_function);
-        assert_eq!(level(old, new), Level::Breaking);
-
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_function = function(true);
-        old_function.clauses = vec![];
-        let mut new_function = function(true);
-        new_function.clauses = vec!["ensures".into()];
-        old.interface.functions.insert("f".into(), old_function);
-        new.interface.functions.insert("f".into(), new_function);
-        assert_eq!(level(old, new), Level::Additive);
-    }
-
-    #[test]
-    fn each_change_of_a_stand_in_is_breaking() {
-        let map = |all: &[(&str, &str)]| {
-            all.iter()
-                .map(|it| (it.0.to_owned(), it.1.to_owned()))
-                .collect::<BTreeMap<_, _>>()
-        };
-        let old = map(&[("clock", "ours::clock"), ("tls", "ours::tls")]);
-        assert_eq!(diff_stand_ins(&old, &old).level, Level::None);
-        for (new, why) in [
-            (map(&[("clock", "ours::clock")]), "no longer stands in"),
-            (
-                map(&[("clock", "ours::clock"), ("tls", "other::tls")]),
-                "instead of `ours::tls`",
-            ),
-            (
-                map(&[
-                    ("clock", "ours::clock"),
-                    ("tls", "ours::tls"),
-                    ("aead", "ours::aead"),
-                ]),
-                "only conditional",
-            ),
-        ] {
-            let report = diff_stand_ins(&old, &new);
-            assert_eq!(report.level, Level::Breaking);
-            assert_eq!(report.breaks.len(), 1);
-            assert!(report.breaks[0].reason.contains(why), "{report:?}");
-        }
-    }
-
-    #[test]
-    fn scope_reaches_public_field_types_and_leaves_private_changes_unchecked() {
-        let mut old = package();
-        let mut new = old.clone();
-        let mut old_t = shape();
-        old_t.fields = vec![Field {
-            docs: vec![],
-            is_public: true,
-            name: "value".into(),
-            ty: Type::Unit,
-        }];
-        let mut new_t = old_t.clone();
-        new_t.fields[0].ty = Type::Never;
-        old.interface.types.insert("T".into(), old_t);
-        new.interface.types.insert("T".into(), new_t);
-        old.interface.functions.insert(
-            "f".into(),
-            Signature {
-                result: Type::Named {
-                    arguments: vec![],
-                    lifetimes: vec![],
-                    path: "T".into(),
-                },
-                ..function(true)
-            },
-        );
-        new.interface.functions = old.interface.functions.clone();
-        let report = compare(&old, &new, Some(&ExportFilter::new(["f"])));
-        assert!(report.breaks.iter().any(|f| f.path == "type T"));
-    }
-
-    #[test]
-    fn function_signature_and_clause_keywords_are_directional() {
-        let with_function = |sig: Signature| {
-            let mut package = package();
-            package.interface.functions.insert("f".into(), sig);
-            package
-        };
-        let mut old = package();
-        let mut new = package();
-        let mut old_sig = function(true);
-        old_sig.parameters.push(rattle_ir::interface::Parameter {
-            name: "x".into(),
-            ty: Type::Unit,
-        });
-        old.interface.functions.insert("f".into(), old_sig.clone());
-        let mut docs_only = old_sig.clone();
-        docs_only.docs.push("new docs".into());
-        docs_only.parameters[0].name = "renamed".into();
-        new.interface.functions.insert("f".into(), docs_only);
-        let report = diff(&old, &new);
-        assert_eq!(report.level, Level::None);
-
-        for (keyword, addition, removal) in [
-            ("ensures", Level::Additive, Level::Breaking),
-            ("total_if", Level::Additive, Level::Breaking),
-            ("panics_only_if", Level::Additive, Level::Breaking),
-            ("requires", Level::Breaking, Level::Additive),
-            ("where", Level::Breaking, Level::Additive),
-            ("unknown", Level::Breaking, Level::Additive),
-        ] {
-            let mut a = package();
-            let mut b = package();
-            let mut added = function(true);
-            added.clauses = vec![keyword.into()];
-            a.interface.functions.insert("f".into(), function(true));
-            b.interface.functions.insert("f".into(), added);
-            assert_eq!(diff(&a, &b).level, addition, "adding {keyword}");
-            assert_eq!(diff(&b, &a).level, removal, "removing {keyword}");
-
-            let mut starred = function(true);
-            starred.clauses = vec![format!("{keyword}*")];
-            let mut plain = function(true);
-            plain.clauses = vec![keyword.into()];
-            let a = with_function(plain);
-            let b = with_function(starred);
-            assert_eq!(diff(&a, &b).level, Level::Breaking, "starred {keyword}");
-            assert_eq!(diff(&b, &a).level, Level::Breaking, "unstarred {keyword}");
-        }
-
-        let a = with_function(old_sig);
-        let mut b = package();
-        b.interface.functions.insert("f".into(), function(true));
-        assert_eq!(diff(&a, &b).level, Level::Breaking);
-        let mut total = function(false);
-        let mut not_unsafe = function(true);
-        total.is_total = true;
-        not_unsafe.is_unsafe = true;
-        assert_eq!(
-            diff(&with_function(function(false)), &with_function(total)).level,
-            Level::Additive
-        );
-        assert_eq!(
-            diff(&with_function(not_unsafe), &with_function(function(true))).level,
-            Level::Additive
-        );
-    }
-
-    #[test]
-    fn another_error_of_a_conversion_is_breaking() {
-        let of = |error: Option<Type>| {
-            let mut package = package();
-            package.interface.impls.push(Impl {
-                method_path: "try_from".into(),
-                error,
-                arguments: vec![Type::Unit],
-                is_bounded: false,
-                module: "m".into(),
-                trait_name: "TryFrom".into(),
-                ty: Type::Unit,
-            });
-            package
-        };
-        let (unit, never) = (of(Some(Type::Unit)), of(Some(Type::Never)));
-        let report = diff(&unit, &never);
-        assert_eq!(report.breaks.len(), 1);
-        assert!(report.breaks[0].reason.contains("error type changed"));
-        assert!(diff(&unit, &unit).breaks.is_empty());
-        // A v1 baseline has none.
-        assert!(diff(&of(None), &unit).breaks.is_empty());
-    }
-
-    #[test]
-    fn conversion_bounds_are_breaking_when_tightened() {
-        let conversion = |bounded| Impl {
-            method_path: "from".into(),
-            error: None,
-            arguments: vec![Type::Unit],
-            is_bounded: bounded,
-            module: "m".into(),
-            trait_name: "From".into(),
-            ty: Type::Unit,
-        };
-        let mut old = package();
-        let mut new = package();
-        old.interface.impls.push(conversion(false));
-        new.interface.impls.push(conversion(true));
-        let report = diff(&old, &new);
-        assert_eq!(report.level, Level::Breaking);
-        assert!(report.breaks.iter().any(|f| f.reason.contains("tightened")));
-    }
-}
+mod test;

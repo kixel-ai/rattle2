@@ -8,7 +8,7 @@ mod refused;
 
 use snek_ffi::glue;
 use snek_ffi::go;
-use snek_ffi::lock::FILE;
+use snek_ffi::lock::{FILE, Language, Lock};
 use snek_ffi::native;
 use snek_ffi::python;
 use snek_ffi::rattle::names::Names;
@@ -39,10 +39,10 @@ fn locks() {
     assert!(Path::new("../ffi").join(FILE).exists());
     folders.push("../ffi".into());
     for folder in folders {
-        let library = snek_ffi::read(&folder, Caller::C).unwrap_or_else(|error| panic!("{error}"));
+        let lock = Lock::of(&folder, &Language::ALL).unwrap_or_else(|error| panic!("{error}"));
         let committed = fs::read_to_string(folder.join(FILE)).expect("the lock");
         assert!(
-            committed == library.lock().text().expect("a text"),
+            committed == lock.text().expect("a text"),
             "{} isn't of this MIR: run `snek ffi {} --lang c --lock`",
             folder.join(FILE).display(),
             folder.file_name().unwrap_or_default().display()

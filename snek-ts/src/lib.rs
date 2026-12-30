@@ -99,7 +99,13 @@ enum Entry {
 /// A method stores the operation and its function or type number. Its signatures
 /// are used only when printing the declarations, including enum overloads.
 #[derive(Default, Serialize)]
-pub struct Bindings(BTreeMap<String, Entry>);
+#[serde(transparent)]
+pub struct Bindings {
+    entries: BTreeMap<String, Entry>,
+    /// The interface that a value of each type has, by its name.
+    #[serde(skip)]
+    types: BTreeMap<String, String>,
+}
 
 impl Bindings {
     fn add(
@@ -113,7 +119,7 @@ impl Bindings {
             return Err("empty TypeScript path".into());
         };
         let collision = || format!("duplicate TypeScript path {}", path.join("."));
-        let mut entries = &mut self.0;
+        let mut entries = &mut self.entries;
         for &part in parents {
             let entry = entries
                 .entry(part.into())
@@ -135,6 +141,28 @@ impl Bindings {
         }
         entries.insert((*method).into(), Entry::Method(op, index, signatures));
         Ok(())
+    }
+
+    /// Each declaration that is of this package alone, by its name: a type, or a method of the `Api` with the names above it.
+    pub fn declared(&self) -> BTreeMap<String, String> {
+        fn walk(
+            all: &mut BTreeMap<String, String>,
+            above: &str,
+            entries: &BTreeMap<String, Entry>,
+        ) {
+            for (name, entry) in entries {
+                let name = format!("{above}.{name}");
+                match entry {
+                    Entry::Namespace(children) => walk(all, &name, children),
+                    Entry::Method(_, _, signatures) => {
+                        all.insert(name, signatures.join("; "));
+                    }
+                }
+            }
+        }
+        let mut all = self.types.clone();
+        walk(&mut all, "Api", &self.entries);
+        all
     }
 }
 
@@ -334,8 +362,6 @@ pub fn generate<'a>(
         }
         all.names.push(name);
     }
-    let mut declared: Vec<String> = Vec::new();
-    let mut declared_names = BTreeSet::new();
     for (i, (ty, full)) in types.iter().zip(names).enumerate() {
         if !is_branded(ty) {
             continue;
@@ -351,11 +377,12 @@ pub fn generate<'a>(
         if full.contains("::") && !full.contains(['<', '(', '[']) {
             method_owners.insert(full.clone(), owner.to_owned());
         }
-        if declared_names.insert(name.clone()) {
-            declared.push(format!(
+        bindings.types.insert(
+            name.clone(),
+            format!(
                 "export interface {name} extends Owned {{ readonly __brand: unique symbol }}\n"
-            ));
-        }
+            ),
+        );
         let make = [namespace.as_str(), owner, "make"];
         let split = [namespace.as_str(), owner, "split"];
         match ty {
@@ -492,10 +519,11 @@ pub fn generate<'a>(
         let path: Vec<_> = path.iter().map(String::as_str).collect();
         bindings.add(&path, "call", i, vec![signature])?;
     }
-    declared.sort();
-    out.extend(declared);
+    // By the text and not by the name, which sorts `A_B` before `A`.
+    let declared: BTreeSet<&String> = bindings.types.values().collect();
+    out.extend(declared.into_iter().map(String::as_str));
     out.push_str(API);
-    declare(&mut out, &bindings.0, "  ");
+    declare(&mut out, &bindings.entries, "  ");
     out.push_str("}\n");
     Ok((out, bindings))
 }

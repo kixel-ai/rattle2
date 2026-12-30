@@ -3,7 +3,6 @@
 use crate::abi::Abi;
 use crate::collect::{Sources, collect};
 use crate::ir::{Api, Form};
-use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{header, rattle};
 use std::collections::{BTreeMap, BTreeSet};
@@ -290,11 +289,6 @@ fn merge_parts(
 }
 
 impl Library {
-    /// What its `api.json` has to be.
-    pub fn lock(&self) -> Lock {
-        Lock::new(&self.api, &self.name)
-    }
-
     /// What its C header declares, for a review to read.
     pub fn outline(&self) -> Result<String> {
         Ok(header::outline(&Abi::new(&self.api, &self.name)?))

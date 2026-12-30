@@ -144,13 +144,21 @@ pub fn check(
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
             let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>();
-            let diff = snek_semver::diff_with_export_lists(
-                &baseline,
-                &current,
-                &list(&old.exports),
-                &list(&new.exports),
-                &list(&old.refused),
-                &list(&new.refused),
+            let (was, is) = ([&old.exports, &old.refused], [&new.exports, &new.refused]);
+            let (was, is) = (was.map(list), is.map(list));
+            // Those who call the crate are Rust's.
+            let diff = snek_semver::diff_releases(
+                snek_semver::Exported {
+                    package: &baseline,
+                    exports: &was[0],
+                    refused: &was[1],
+                },
+                snek_semver::Exported {
+                    package: &current,
+                    exports: &is[0],
+                    refused: &is[1],
+                },
+                snek_semver::Arguments::Positional,
             );
             report.checked = true;
             report

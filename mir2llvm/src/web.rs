@@ -30,7 +30,7 @@ use rattle_lower::export::{
 };
 use rattle_lower::mono::{self, Item, MonoSignature, RuntimeHook};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub use package::{Level, Package as Built, linker};
 pub use source::Source;
@@ -309,6 +309,16 @@ fn check_export(exports: &ExportSchema, id: ExportId) -> Result<()> {
 /// Translates the exports of a program, and all that they call, for JavaScript.
 pub fn translate(source: &Source, options: &Options) -> Result<Web> {
     emit(source, options, &[])
+}
+
+/// What JavaScript gets of the exports of a program, by the names in its declarations. It needs none of LLVM's tools.
+pub fn declared(source: &Source) -> Result<BTreeMap<String, String>> {
+    let options = Options {
+        target: Target::Wasm32,
+        ..Options::default()
+    };
+    let (_, bindings) = typescript::generate(&translate(source, &options)?.description)?;
+    Ok(bindings.declared())
 }
 
 /// Include ordinary export shells in the same unit for translation validation.

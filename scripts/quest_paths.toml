@@ -1,0 +1,234 @@
+# What the tasks of quest.toml read that nothing else says. quest_paths.py makes the lists of quest.toml of this and of what each task
+# runs, so an edit here needs `just quest-paths`.
+#
+# files: patterns of files that its tests or scripts read
+# packages: packages of Cargo that what it runs tests, where no command names them. `crates` is each that isn't one of our tools
+# glue: that its commands name crates, which it gives to `snek`, and the endings of the glue crates that it uses
+# names: files that name crates
+# except: crates that those name, and that it doesn't read
+# crates: crates that nothing names
+# unlisted: why quest.toml has no list, or has it by hand, though this runs Cargo or `snek`
+
+# Crates whose names are words too, which count only where `rattle/` is before them, or in `crates`.
+words = ["collections", "paths", "record", "wait", "worker"]
+
+# Tests whose text has includes of other code, that no path can be read from.
+quoted = ["snek-release/src/detect/test.rs"]
+
+# Scripts that give Cargo the package that their caller names. Such a caller needs it in its `packages`, or a command of its own with it.
+forwards = ["ffi/library.sh"]
+
+# What the tests of a package read of its own folder, if that isn't all.
+[packages]
+mir2llvm = ["mir2llvm/examples/**", "mir2llvm/src/**", "mir2llvm/tests/**"]
+# Those of crates. The other folders have workspaces of their own.
+parity = ["parity/*", "parity/src/**", "parity/tests/**"]
+rattle-native = ["native/build.rs", "native/src/**", "native/tests/**"]
+
+[quest-paths]
+unlisted = "It reads nearly every file, and runs none of the commands that quest_paths.py and its tests name."
+
+[mir]
+unlisted = "Each test after it has the MIR that it reads. With all manifests here, an edit of any would run every test again."
+
+[uploaded]
+files = [
+  "rattle/**/lines.sha256",
+  "rattle/**/mir/**",
+  "rattle/**/snek.toml",
+  "snek.toml",
+]
+
+[prove]
+# The foreign code of `rattle/native_ffi`, and the libraries whose glue `snek ffi` writes, as Git only has its hashes.
+files = [
+  "ffi/library.toml",
+  "generated/moq_relay/tests/handoff.txt",
+  "native/**",
+  "rattle/**",
+  "snek-ffi/replay/sessions/library.toml",
+]
+
+[standalone]
+files = ["snek/tests/**"]
+glue = []
+
+[clippy]
+files = ["**/*clippy.toml"]
+
+[mir2llvm-fuzz-rt]
+# `stage.sh` hashes some of these to see whether an ARM64 bundle has the same tools.
+files = [
+  "rattle/corpus/helpers.py",
+  "rattle/corpus/stage.sh",
+  "rattle/helpers.sh",
+  "rattle/sandbox.sh",
+  "nix/rattle-root.nix",
+]
+
+[tools]
+files = [
+  # The manifest of this checkout has to be one that `snek` takes.
+  "ffi/library.toml",
+  "mir2llvm/tests/shims/example.json",
+  # A test of `snek` checks that a test in `quest.toml` runs each of these.
+  "parity/*",
+  "parity/*/Cargo.toml",
+  "parity/*/run.sh",
+  "parity/tests/*",
+  "parity/tests/*/main.rs",
+  "quest.toml",
+  "rattle/**/snek.toml",
+  "rattle/boundary/mir/**",
+  "rattle/c_abi_models/mir/**",
+  "rattle/kodecs_h264/**",
+  "rattle/kuic_connection/mir/**",
+  "rattle/loudness/mir/**",
+  "rattle/moq_auth/**",
+  "rattle/moq_jitter/mir/**",
+  "rattle/moq_json/mir/**",
+  "rattle/moq_mux_core/mir/**",
+  "rattle/moq_wire/mir/**",
+  # The artifact transfer test copies programs and checks their source hashes.
+  "rattle/print.sh",
+  "rattle/slab/**",
+  "rattle/slab_store/**",
+  "rattle/spike/**",
+  "rattle/wire_simd/mir/**",
+]
+
+[plans-standing]
+# It hashes the files of all crates. Of those that `snek fetch` has `snek ffi` write to .tmp/ffi-glue, Git has the hashes.
+files = [
+  "rattle/**/lemmas/**",
+  "rattle/**/proofs/**",
+  "rattle/**/snek.toml",
+  "rattle/**/specs/**",
+  "rattle/**/src/**",
+  "rattle/native_ffi/native_ffi.verdict.axioms",
+  "rattle/*_c/mir/sources.sha256",
+  "rattle/*_kt/mir/sources.sha256",
+  "rattle/*_node/mir/sources.sha256",
+  "rattle/*_py/mir/sources.sha256",
+]
+
+[mir2llvm]
+# Its replays are packages of their own, which run these tests on what LLVM made.
+files = [
+  "generated/boundary/tests/**",
+  "generated/h264_transform/tests/**",
+  "generated/mir2llvm_wasm_rt/tests/**",
+  "generated/mir2llvm_wide/tests/**",
+  "generated/moq_track/tests/**",
+  "generated/moq_wire/tests/**",
+  "generated/spike/tests/**",
+  "generated/varint/tests/**",
+  "generated/wire_simd/tests/**",
+  "rattle/hosted/example/src/**",
+  "stand-ins/**",
+]
+packages = ["record"]
+names = [
+  "mir2llvm/tests/check.rs",
+  "mir2llvm/tests/hosted/check.rs",
+  "mir2llvm/tests/kit/lines.rs",
+  "mir2llvm/tests/kit/platforms.rs",
+  "mir2llvm/tests/kit/replay.rs",
+  "mir2llvm/tests/units.rs",
+]
+crates = ["cpython_bytes", "lent_c", "slab"]
+
+[mir2llvm-web]
+files = ["mir2llvm/bench/**"]
+names = ["mir2llvm/tests/web.rs"]
+crates = ["collections"]
+
+[mir2llvm-tv]
+names = ["mir2llvm-tv/coverage.toml"]
+# Those of `mir2llvm-tv-heavy`.
+except = ["kuic_connection", "moq_model", "moq_route"]
+
+[mir2llvm-tv-heavy]
+crates = [
+  "c_abi_models",
+  "kuic_connection",
+  "moq_auth",
+  "moq_model",
+  "moq_route",
+  "moq_wire",
+  "slab_c",
+]
+
+[snek-tv]
+names = ["snek/tests/tv.rs"]
+
+[snek-ffi]
+# The committed glue test walks the modules of every library.
+files = [
+  "ffi/api.json",
+  "ffi/library.toml",
+  "rattle/**/api.json",
+  "rattle/**/snek.toml",
+  "rattle/**/mir/**",
+  "rattle/**/src/**",
+  "rattle/*_c/**",
+  "rattle/*_kt/**",
+  "rattle/*_node/**",
+  "rattle/*_py/**",
+  "rattle/*_pyraw/**",
+  "rattle/*_raw/**",
+  "stand-ins/**",
+]
+
+[snek-ffi-c]
+files = ["snek-ffi/**"]
+glue = ["c"]
+
+[snek-ffi-libraries]
+files = ["ffi/test.c", "ffi/test.cpp", "snek-ffi/**"]
+glue = ["c"]
+
+[emit]
+files = ["rattle/**/mir/**", "rattle/**/snek.toml"]
+
+[crates]
+files = [
+  ".config/nextest.toml",
+  "native/**",
+  "rattle/**/calls.rt",
+  "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
+  "rattle/*/*.s16le",
+  "rattle/*/*.txt",
+]
+packages = ["crates"]
+
+[snek-ffi-python]
+files = ["nix/pythons.nix", "snek-ffi/**", "stand-ins/**"]
+glue = ["py"]
+
+[snek-ffi-kotlin]
+files = ["snek-ffi/**", "stand-ins/**"]
+glue = ["kt"]
+
+[snek-ffi-javascript]
+files = ["mir2llvm/tests/*.mjs", "snek-ffi/**", "stand-ins/**"]
+glue = ["node"]
+
+[ffi-release-reproduce]
+files = ["ffi/release/**", "nix/pythons.nix", "snek-ffi/**", "stand-ins/**"]
+glue = ["c", "kt", "node", "py"]
+
+[ffi-release-consume]
+files = [
+  "ffi/release/**",
+  "mir2llvm/tests/*.mjs",
+  "nix/pythons.nix",
+  "snek-ffi/**",
+  "stand-ins/**",
+]
+glue = ["c", "kt", "node", "py"]
+
+[ffi]
+files = ["ffi/**", "snek-ffi/**"]
+glue = ["py"]

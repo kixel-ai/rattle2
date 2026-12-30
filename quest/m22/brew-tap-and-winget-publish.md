@@ -28,10 +28,6 @@ Non-goals: hosting APT/RPM Workers inside `kixel-ai/homebrew-tap` (keep the tap 
 
 - Maintainer (action): create public GitHub repository `kixel-ai/homebrew-tap` (default branch `main`), grant a GitHub App (`APP_CLIENT_ID` + `APP_PRIVATE_KEY` in `kixel-ai/snek`'s `publish` environment) `contents: write` on `kixel-ai/homebrew-tap`, and add `WINGET_TOKEN` (classic PAT with `public_repo` + `workflow` scopes for `kixelated/winget-pkgs`) to `kixel-ai/snek`'s `publish` environment — verify with `gh repo view kixel-ai/homebrew-tap` and checking secrets in `kixel-ai/snek`'s `publish` environment.
 
-## Required
-
-- [Native `.deb`, `.rpm`, Windows `.zip`, Homebrew formula template, and Nix default package](/quest/m22/packaging-deb-rpm-zip-and-brew-formula.md) - provides `.github/homebrew/Formula/snek.rb.tmpl`, formula renderer, and `snek-x86_64-windows.zip`
-
 ## Related
 
 - [Live install-check CI across all distribution channels](/quest/m22/live-install-check-ci.md) - verifies live `brew install kixel-ai/tap/snek` on `macos-15`

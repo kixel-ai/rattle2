@@ -26,6 +26,7 @@ shell = [
   "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
   "nix/shells/nightly.nix",
+  "nix/shells/packaging.nix",
   "nix/shells/platforms.nix",
   "nix/shells/third-party.nix",
   "nix/shells/tv.nix",
@@ -107,6 +108,20 @@ tier = "gate"
 phase = "fast"
 paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
 run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
+
+# The .deb, the .rpm and the Homebrew formula of a release, with a script for `snek`.
+[tests.packaging]
+tier = "gate"
+phase = "fast"
+paths = [
+  ".github/homebrew/**",
+  "packaging/**",
+  "COPYRIGHT",
+  "LICENSE-*",
+  "flake.nix",
+  "nix/shells/packaging.nix",
+]
+run = "nix develop .#packaging --command packaging/test.sh"
 
 # What `curl https://snek.kixel.me/install.sh | sh` does, with releases and a network that the test makes up.
 # `install.test.ps1` beside it is the same for Windows. Our dev shell has no PowerShell, so that one runs by hand.

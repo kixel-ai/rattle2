@@ -2,6 +2,8 @@
 
 #![total]
 
+pub mod lent;
+
 use std::simd::{ToBytes, u8x8, u32x2};
 
 /// The bool gives Option<Sample> a niche.
@@ -161,5 +163,5 @@ pub fn exercise(input: &[u8]) -> u64 {
 }
 
 fn main() -> u8 {
-    if exercise(&[1]) == 0 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
+    if exercise(&[1]) ^ lent::lent_cases(&[1]) == 0 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
 }

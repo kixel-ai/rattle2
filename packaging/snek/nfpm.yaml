@@ -1,0 +1,53 @@
+# The .deb and the .rpm of `snek`, from the VERSION, ARCH and BINARY_PATH that packaging/package.sh sets.
+#
+# The executable is static, so it needs no library of the distribution. What it depends on are programs that it runs.
+name: snek
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: devel
+priority: optional
+maintainer: kixel-ai <kixel-ai@users.noreply.github.com>
+vendor: kixel-ai
+homepage: https://github.com/kixel-ai/snek
+license: MIT OR Apache-2.0
+description: |
+  Proves crates of Rattle and translates them to other languages.
+  Commands that compile, such as snek c and snek js, also need LLVM 23
+  and Binaryen 133, which are not in this package.
+
+# `snek toolchain`, `snek fetch` and [external] pins run them.
+depends:
+  - ca-certificates
+  - curl
+  - git
+# Proofs link their runner with `cc`. All else works without.
+recommends:
+  - gcc
+
+contents:
+  - src: ${BINARY_PATH}
+    dst: /usr/bin/snek
+    expand: true
+    file_info:
+      mode: 0755
+  - dst: /usr/share/doc/snek
+    type: dir
+    file_info:
+      mode: 0755
+  - src: COPYRIGHT
+    dst: /usr/share/doc/snek/COPYRIGHT
+    file_info:
+      mode: 0644
+  - src: LICENSE-APACHE
+    dst: /usr/share/doc/snek/LICENSE-APACHE
+    file_info:
+      mode: 0644
+  - src: LICENSE-MIT
+    dst: /usr/share/doc/snek/LICENSE-MIT
+    file_info:
+      mode: 0644
+
+rpm:
+  group: Development/Tools
+  summary: Proves crates of Rattle and translates them to other languages

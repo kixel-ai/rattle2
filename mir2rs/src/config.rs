@@ -215,7 +215,7 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
         for part in ["src", "specs", "lemmas", "proofs"] {
             let dir = crate_folder.join(part);
             if dir.try_exists().map_err(|error| error.to_string())? {
-                check_new_sources(&dir, &paths, &of_program)?;
+                check_new_sources(&dir, part, &paths, &of_program)?;
                 paths.push(dir);
             }
         }
@@ -274,18 +274,27 @@ fn read_sources(dir: &Path, name: &str, found: &mut BTreeMap<String, Vec<u8>>) -
     Ok(())
 }
 
-fn check_new_sources(dir: &Path, listed: &[PathBuf], of_program: &BTreeSet<PathBuf>) -> Result<()> {
+/// Refuses a source below this folder, `name` in its crate, that the ledger lacks though a proof of its MIR would read it.
+fn check_new_sources(
+    dir: &Path,
+    name: &str,
+    listed: &[PathBuf],
+    of_program: &BTreeSet<PathBuf>,
+) -> Result<()> {
     let failed = |error| format!("can't read {}: {error}", dir.display());
     for entry in fs::read_dir(dir).map_err(failed)? {
         let entry = entry.map_err(failed)?;
         let path = entry.path();
+        let own = entry.file_name();
+        let name = format!("{name}/{}", own.to_string_lossy());
         if entry.file_type().map_err(failed)?.is_dir() {
-            check_new_sources(&path, listed, of_program)?;
+            check_new_sources(&path, &name, listed, of_program)?;
         } else if matches!(
             path.extension().and_then(|it| it.to_str()),
             Some("rt" | "antt")
         ) && !listed.contains(&path)
             && !of_program.contains(&path)
+            && !modules::is_for_tests(&name)
         {
             return Err(format!(
                 "{} changed since its MIR was proved (unlisted source)",

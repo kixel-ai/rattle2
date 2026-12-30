@@ -39,12 +39,15 @@
           inherit (pkgs) lib;
           # Rattle and its sandbox run only on Linux.
           inherit (pkgs.stdenv.hostPlatform) isLinux;
+          snek = pkgs.callPackage ./snek/package.nix {
+            version = self.shortRev or self.dirtyShortRev or "unknown";
+          };
         in
         {
           packages = {
-            snek = pkgs.callPackage ./snek/package.nix {
-              version = self.shortRev or self.dirtyShortRev or "unknown";
-            };
+            inherit snek;
+            # So that `nix profile add github:kixel-ai/snek` needs no `#snek`.
+            default = snek;
             pythons = import ./nix/pythons.nix { inherit pkgs; };
             # Which no shell has, as only `just snek-ffi-javascript` runs it.
             inherit (pkgs) deno;

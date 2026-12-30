@@ -21,8 +21,8 @@ Verified baseline on `main`:
 
 Implementation steps:
 
-1. **Add `[rs.types]` to strict manifest parsing and propagate through `Library` ([`snek/src/manifest.rs`](/snek/src/manifest.rs#L338-L371), [`rattle-lower/src/library.rs`](/rattle-lower/src/library.rs#L392-L410)):**
-   - Add `#[serde(default)] pub types: BTreeMap<String, String>` under `[rs]` (updating `snek-manifest` instead if [`/quest/m9/shared-strict-manifest-and-typestate-ir.md`](/quest/m9/shared-strict-manifest-and-typestate-ir.md) has already unified manifest parsing). Using `BTreeMap` keeps iteration and error reporting deterministic.
+1. **Add `[rs.types]` to strict manifest parsing and propagate through `Library` ([`snek-manifest/src/lib.rs`](/snek-manifest/src/lib.rs), [`rattle-lower/src/library.rs`](/rattle-lower/src/library.rs#L392-L410)):**
+   - Add `#[serde(default)] pub types: BTreeMap<String, String>` under `[rs]` in the shared [`snek-manifest`](/snek-manifest/src/lib.rs) schema. Using `BTreeMap` keeps iteration and error reporting deterministic.
    - Propagate `[rs.types]` onto `rattle_lower::library::Module` / `Library` so single-crate `Library::of_crate` and multi-crate `library.toml` (`Library::of_several`) both carry each crate's aliases, failing closed if two listed crates in a `library.toml` assign conflicting aliases to the same MIR path.
    - Validate each `[rs.types]` entry upfront: the key must be a qualified MIR path (`crate::...`) and the value must be a valid ASCII Rust/FFI type identifier (rejecting empty strings, non-ASCII/punctuation, Rust keywords, and `TAKEN` names).
 
@@ -51,7 +51,6 @@ Implementation steps:
 
 ## Related
 
-- [Unify strict snek.toml parsing and seal rattle-ir, rattle-lower, and mir2rs typestates](/quest/m9/shared-strict-manifest-and-typestate-ir.md) - unifies strict `snek-manifest` parsing for `[rs]`
 - [Layout-match mir2rs enums and emit TRef<'a> views for Value structs](/quest/m9/mir2rs-borrowed-value-views.md) - introduces `{Name}Ref` borrowed views that must participate in alias collision checks
 - [`moq-dev/moq#14933`](https://github.com/moq-dev/moq/pull/14933) - downstream `lite08_cases` `node::Op` / `tap::Op` consumer
 - [`#648`](https://github.com/kixel-ai/snek/issues/648) - multi-crate `library.toml` `snek rs emit` where cross-module clashes arise more often

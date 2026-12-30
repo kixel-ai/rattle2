@@ -74,3 +74,13 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
         assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");
     }
 }
+
+/// `snek toolchain` reads this checkout before it proves the runner in it.
+#[test]
+fn the_bootstrap_is_a_whole_checkout() {
+    let folder = tempfile::tempdir().unwrap();
+    bootstrap(folder.path()).unwrap();
+    let root = std::fs::canonicalize(folder.path()).unwrap();
+    let manifest = Repo::at(root).unwrap().manifest().unwrap();
+    assert!(manifest.crates().any(|it| it == "snek_runner"));
+}

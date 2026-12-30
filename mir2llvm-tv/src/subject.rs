@@ -31,7 +31,7 @@ pub struct Subject {
     options: Options,
     /// Where each statement is written, for messages. Most crates have none.
     lines: Option<Lines>,
-    binding: Option<Binding>,
+    binding: Option<mir2llvm::CheckedBinding>,
     web: Option<WebSource>,
     plain: Vec<String>,
 }
@@ -73,15 +73,17 @@ impl Subject {
     ) -> Result<Subject, String> {
         let path = folder.join("snek.toml");
         let text = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
-        let manifest: toml::Table = text.parse().map_err(|it| format!("{path:?}: {it}"))?;
-        let c = manifest.get("c").and_then(|it| it.as_table());
-        let rs = manifest.get("rs").and_then(|it| it.as_table());
-        let js = manifest.get("js").and_then(|it| it.as_table());
-        let binding = c.map(parse_binding).transpose()?;
-        let mut exports: Vec<String> = match (&binding, rs, js) {
+        let manifest: snek_manifest::Entry =
+            toml::from_str(&text).map_err(|it| format!("{path:?}: {it}"))?;
+        let binding = manifest
+            .c
+            .as_ref()
+            .map(|c| Binding::from(c).verify(folder, &package.program, &package.interface))
+            .transpose()?;
+        let mut exports: Vec<String> = match (&binding, &manifest.rs, &manifest.js) {
             (Some(binding), _, _) => binding.exports.keys().cloned().collect(),
-            (None, Some(rs), _) => list(rs, "exports")?,
-            (None, None, Some(js)) => map(js, "exports")?.into_keys().collect(),
+            (None, Some(rs), _) => rs.exports.clone(),
+            (None, None, Some(js)) => js.exports.keys().cloned().collect(),
             _ => return Err("the crate has no [rs], [c] or [js]".into()),
         };
         let web_paths = selected.map(|paths| {
@@ -91,9 +93,11 @@ impl Subject {
                 paths.to_vec()
             }
         });
-        let stand_ins = rs
-            .and_then(|it| it.get("stand-ins"))
-            .and_then(|it| it.as_table());
+        let stand_ins = manifest
+            .rs
+            .into_iter()
+            .flat_map(|rs| rs.stand_ins.into_keys())
+            .collect();
         if exports.is_empty() {
             return Err("the crate exports nothing".into());
         }
@@ -117,11 +121,7 @@ impl Subject {
         let own = Subject {
             program,
             interface: Some(interface),
-            stand_ins: stand_ins
-                .into_iter()
-                .flatten()
-                .map(|it| it.0.clone())
-                .collect(),
+            stand_ins,
             exports,
             options: Self::options(target),
             // Nothing that is checked depends on them.
@@ -248,80 +248,6 @@ impl Subject {
         }
         Ok(reports)
     }
-}
-
-fn list(table: &toml::Table, key: &str) -> Result<Vec<String>, String> {
-    table
-        .get(key)
-        .and_then(toml::Value::as_array)
-        .ok_or_else(|| format!("{key} isn't a list of paths"))?
-        .iter()
-        .map(|it| {
-            it.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| format!("{key} has a non-string path"))
-        })
-        .collect()
-}
-
-fn set(table: &toml::Table, key: &str) -> Result<std::collections::BTreeSet<String>, String> {
-    Ok(list(table, key)?.into_iter().collect())
-}
-
-fn map(
-    table: &toml::Table,
-    key: &str,
-) -> Result<std::collections::BTreeMap<String, String>, String> {
-    table
-        .get(key)
-        .and_then(toml::Value::as_table)
-        .ok_or_else(|| format!("{key} isn't a map of paths"))?
-        .iter()
-        .map(|(path, name)| {
-            Ok((
-                path.clone(),
-                name.as_str()
-                    .ok_or_else(|| format!("{key}.{path} isn't a string"))?
-                    .to_owned(),
-            ))
-        })
-        .collect()
-}
-
-fn optional_set(
-    table: &toml::Table,
-    key: &str,
-) -> Result<std::collections::BTreeSet<String>, String> {
-    match table.get(key) {
-        None => Ok(Default::default()),
-        Some(_) => set(table, key),
-    }
-}
-
-fn optional_map(
-    table: &toml::Table,
-    key: &str,
-) -> Result<std::collections::BTreeMap<String, String>, String> {
-    match table.get(key) {
-        None => Ok(Default::default()),
-        Some(_) => map(table, key),
-    }
-}
-
-fn parse_binding(table: &toml::Table) -> Result<Binding, String> {
-    Ok(Binding {
-        jni: table
-            .get("jni")
-            .and_then(toml::Value::as_bool)
-            .unwrap_or(false),
-        exports: map(table, "exports")?,
-        imports: optional_map(table, "imports")?,
-        opaque: optional_set(table, "opaque")?,
-        handles: optional_set(table, "handles")?,
-        pointers: optional_set(table, "pointers")?,
-        borrows: optional_set(table, "borrows")?,
-        values: optional_map(table, "values")?,
-    })
 }
 
 /// Goes through all of a module and the MIR that it should be. What it reports is only true once [`settle`](crate::verdict::settle)

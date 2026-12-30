@@ -89,7 +89,6 @@ pub fn text<'t>(
     if is_numbered {
         body.numbers = marks::numbers(statements);
     }
-    own.check_terms()?;
     let count = function.locals.len();
     let once = once::find(statements, 0..count, function.parameters);
     body.add_locals(&own.locals, once)?;
@@ -843,7 +842,7 @@ impl<'e, 't> Body<'e, 't> {
                 (self.emitter.dispatch(id), Some(pointer))
             }
             // Its type is what the call says, as in Rattle.
-            (CallTarget::Indirect, Callee::Indirect(it)) => (self.scalar_operand(it)?.0, None),
+            (CallTarget::Indirect, Callee::Indirect(it, _)) => (self.scalar_operand(it)?.0, None),
             _ => return Err("a call has another target".into()),
         })
     }

@@ -239,7 +239,10 @@ impl Job<'_> {
     }
 
     fn rust(&self, backend: Backend) -> Result<Ran> {
-        self.save("mir.rs", &mir2rs::translate(self.program, self.exports)?)?;
+        self.save(
+            "mir.rs",
+            &mir2rs::translate_for_testing(self.program, self.exports)?,
+        )?;
         for (name, text) in mir2rs::runtime() {
             self.save(name, &text)?;
         }

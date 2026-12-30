@@ -105,7 +105,7 @@ fn passes_on(function: &Function, method: &str) -> bool {
         [
             Statement::Assign(_, Rvalue::StaticPointer(_)),
             Statement::Assign(_, Rvalue::AddressOf(_)),
-            Statement::Call(given, Callee::Function(path, _), arguments),
+            Statement::Call(given, Callee::Function(path, _, _), arguments),
             Statement::Return(result),
         ],
     ) = function.body.as_deref()
@@ -256,6 +256,11 @@ impl<'p> Types<'p> {
     /// any other.
     pub fn hide(&mut self, path: &str) {
         self.hidden.insert(path.into());
+    }
+
+    /// Whether this type is opaque to a foreign binding.
+    pub fn is_hidden(&self, id: Id) -> bool {
+        matches!(self.get(id), Type::Named(path, _) if self.hidden.contains(path))
     }
 
     pub fn intern(&mut self, ty: Type) -> Id {

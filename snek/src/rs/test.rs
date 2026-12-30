@@ -54,7 +54,7 @@ fn the_digest_is_of_the_translator_alone() {
         fs::write(path, text).unwrap();
     };
     translator::digest(folder.path()).expect_err("there is no translator");
-    for name in ["mir2rs", "rattle-ir", "rattle-lower"] {
+    for name in ["mir2rs", "rattle-ir", "rattle-lower", "snek-manifest"] {
         write(&format!("{name}/Cargo.toml"), "");
         write(&format!("{name}/src/lib.rs"), "mod deep;");
         write(&format!("{name}/src/deep/mod.rs"), "");
@@ -73,6 +73,7 @@ fn the_digest_is_of_the_translator_alone() {
         "rattle-ir/src/deep/mod.rs",
         "rattle-lower/src/lib.rs",
         "rattle-lower/Cargo.toml",
+        "snek-manifest/src/lib.rs",
         "mir2rs-rt/src/lib.rs",
     ] {
         write(path, "newer");

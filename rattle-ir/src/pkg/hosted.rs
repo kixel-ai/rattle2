@@ -104,7 +104,7 @@ impl Import {
             return Err("it has a shim, and does more than call it".into());
         };
         let passed = (0..own.parameters).map(Operand::Copy);
-        let is_adapter = matches!(callee, Callee::Function(path, more) if *path == self.adapter && more.is_empty());
+        let is_adapter = matches!(callee, Callee::Function(path, more, _) if *path == self.adapter && more.is_empty());
         if !is_adapter
             || own.generics.parameters != 0
             || !arguments.iter().copied().eq(passed)

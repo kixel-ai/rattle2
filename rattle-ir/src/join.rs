@@ -2,6 +2,7 @@
 
 use crate::interface::Interface;
 use crate::syntax::Program;
+use crate::types::Types;
 use std::collections::BTreeMap;
 
 /// The allocator of a program calls that of its own crate, so these name it.
@@ -29,9 +30,11 @@ fn add<T>(
 impl Program {
     /// All items of both. One that both have has to be the same, or nothing would say which of them a value or a call means.
     ///
-    /// Only the functions that take Rust's allocator to [the heap](crate::types::HEAP) can differ, of which this keeps its own. The caller has to
-    /// know that those of both only pass on what they get, as `Types::has_own_heap` finds.
+    /// Only forwarders to [the heap](crate::types::HEAP) may differ. Each may name a different static.
     pub fn join(&mut self, more: Program) -> Result<(), String> {
+        if !Types::new(self).has_own_heap() || !Types::new(&more).has_own_heap() {
+            return Err("can't join programs with a custom `#[global_allocator]`".into());
+        }
         add(&mut self.functions, more.functions, |name, a, b| {
             // One without a translation only says where in the text that is, and whatever reaches it is refused.
             a == b || name.starts_with(OWN) || a.body.is_err() && b.body.is_err()

@@ -8,7 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # shellcheck source=snek/tests/without-nix.sh
 source snek/tests/without-nix.sh
-mkdir -p "$work/repo/rattle"
+mkdir -p "$work/repo/rattle/corpus"
 cp snek.toml "$work/repo"
 cp -r rattle/{spike,record,sha256,snek_builds,snek_key,snek_ledger,snek_plan,snek_runner,snek_schedule,snek_standing} "$work/repo/rattle"
 cd "$work/repo"

@@ -10,7 +10,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("a fixture root");
-        fs::write(root.path().join("snek.toml"), "crates_dir = \"rattle\"\n")
+        fs::write(root.path().join("snek.toml"), "crates-dir = \"rattle\"\n")
             .expect("a root manifest");
         Self { root }
     }
@@ -76,7 +76,12 @@ fn a_foreign_parameter_needs_a_name() {
         "fn c::f(_0: u32) -> u32 { return _0 }",
     )
     .unwrap();
-    let source = rattle_lower::library::Library::of_crate(folder.path(), package, None).unwrap();
+    let source = rattle_lower::library::Library::for_testing(
+        folder.path(),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        None,
+    )
+    .unwrap();
     let error = snek_ffi::from_source(folder.path(), source, Caller::C, None)
         .err()
         .expect("no name for the binding");
@@ -90,9 +95,9 @@ fn listed_crates_merge_parts_for_c_and_python() {
     fixture.crate_from("slab", "slab", "");
     let folder = fixture.library(CRATES);
     let resolved = rattle_lower::library::Library::read(&folder).expect("resolved crate folders");
-    assert_eq!(resolved.crate_folders.len(), 2);
-    assert!(resolved.crate_folders.contains_key("kept"));
-    assert!(resolved.crate_folders.contains_key("slab"));
+    assert_eq!(resolved.crate_folders().len(), 2);
+    assert!(resolved.crate_folders().contains_key("kept"));
+    assert!(resolved.crate_folders().contains_key("slab"));
     for caller in [
         Caller::C,
         Caller::Python,
@@ -196,4 +201,57 @@ fn single_crate_unknown_parts_still_refuses() {
         panic!("unknown parts were accepted")
     };
     assert!(error.contains("kept::cases::Missing"), "{error}");
+}
+
+/// A library that lists several crates leaves out what each of them refuses.
+#[test]
+fn listed_refusals_apply_to_the_library() {
+    let fixture = Fixture::new();
+    fixture.crate_from(
+        "kept",
+        "kept",
+        "refused-by-python = [\"kept::cases::sum\"]\n",
+    );
+    fixture.crate_from(
+        "slab",
+        "slab",
+        "\n[ffi]\nrefused = [\"slab::cache::impl-Cache::new\", \"slab::cache::impl-Cache::used\"]\n",
+    );
+    let folder = fixture.library(&CRATES.replace(
+        "\"slab::cache::impl-Cache::new\"",
+        "\"slab::cache::impl-Cache::new\", \"slab::cache::impl-Cache::touch\"",
+    ));
+    for (caller, refused) in [
+        (Caller::C, vec!["slab::cache::impl-Cache::new"]),
+        (
+            Caller::Python,
+            vec!["kept::cases::sum", "slab::cache::impl-Cache::new"],
+        ),
+    ] {
+        assert_eq!(snek_ffi::refused(&folder, caller).unwrap(), refused);
+        let library = read(&folder, caller).expect("a library");
+        let has = |path: &str| library.sources.functions.values().any(|it| it == path);
+        assert!(!has("slab::cache::impl-Cache::new"));
+        assert_eq!(has("kept::cases::sum"), caller == Caller::C);
+    }
+    let slab = fixture.root.path().join("rattle/slab/snek.toml");
+    let text = fs::read_to_string(&slab).unwrap();
+    let text = text.replace("\"slab::cache::impl-Cache::used\"]", "\"slab::missing\"]");
+    fs::write(&slab, text).unwrap();
+    let error = read(&folder, Caller::C).err().expect("a refusal");
+    assert!(error.contains("doesn't export slab::missing"), "{error}");
+}
+
+#[test]
+fn a_key_of_another_name_is_refused() {
+    for key in ["avx2_roots = []", "stand_ins = {}"] {
+        let fixture = Fixture::new();
+        fixture.crate_from("kept", "kept", "");
+        let folder = fixture.root.path().join("rattle/kept");
+        let file = folder.join("snek.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("[rs]\n", &format!("[rs]\n{key}\n"))).unwrap();
+        let error = read(&folder, Caller::C).err().expect("a refusal");
+        assert!(error.contains("unknown field"), "{error}");
+    }
 }

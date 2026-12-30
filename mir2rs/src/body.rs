@@ -106,7 +106,6 @@ pub fn text<'t, 'p>(
 ) -> Result<(String, Vec<Option<usize>>)> {
     let function = own.source;
     let statements = function.body.as_ref().map_err(Clone::clone)?;
-    own.scope.check_terms()?;
     let result = own.signature.as_ref().map_err(Clone::clone)?.result;
     let mut body = Body {
         emitter,
@@ -1118,7 +1117,7 @@ impl Body<'_, '_, '_> {
                 format!("{name}({})", values.join(", "))
             }
             CallTarget::Indirect => {
-                let Callee::Indirect(operand) = callee else {
+                let Callee::Indirect(operand, _) = callee else {
                     return Err("an indirect call has no address".into());
                 };
                 let (pointer, _) = self.operand(operand)?;
@@ -1336,7 +1335,6 @@ impl Body<'_, '_, '_> {
             }
             Rvalue::IsSame(left, right) => {
                 let (left, right) = (self.table_of(left)?, self.table_of(right)?);
-                self.emitter.unit.program.compares.clone()?;
                 (
                     format!("rt::table({left}).id == rt::table({right}).id"),
                     bool,
@@ -1406,7 +1404,7 @@ impl Body<'_, '_, '_> {
                 let pointer = self.dispatch_table(witness)?;
                 Ok(format!("{}({pointer})", self.emitter.dispatch(id)))
             }
-            (CallTarget::Indirect, Callee::Indirect(it)) => Ok(self.operand(it)?.0),
+            (CallTarget::Indirect, Callee::Indirect(it, _)) => Ok(self.operand(it)?.0),
             _ => Err("a function pointer has no address".into()),
         }
     }

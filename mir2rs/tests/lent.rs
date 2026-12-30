@@ -130,7 +130,15 @@ fn runs(exports: &str, interface: &str, mir: &str, main: &str) {
     let manifest = format!("[rs]\nexports = {exports}\n");
     std::fs::write(folder.path().join("snek.toml"), manifest).expect("a file");
     let package = rattle_fixtures::package("c", interface, mir).expect("a package");
-    let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None);
+    let files = mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )
+        .expect("valid test library"),
+        mir2rs::Goal::Speed,
+    );
     for (name, text) in files.expect("a translation") {
         let main = if name == "lib.rs" { main } else { "" };
         if name == "api.rs" {

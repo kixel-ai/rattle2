@@ -22,7 +22,6 @@ extern crate std;
 pub mod answers;
 pub mod bench;
 pub mod cases;
-mod digest;
 pub mod explain;
 pub mod frame;
 pub mod goals;
@@ -36,4 +35,4 @@ pub mod session;
 mod simulate;
 pub mod testing;
 
-pub use digest::Digest;
+pub use snek_manifest::Digest;

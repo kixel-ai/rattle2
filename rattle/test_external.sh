@@ -17,7 +17,7 @@ fail() {
 }
 says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
 
-mkdir -p "$work/cache/snek" "$work/ours/rattle" "$work/store"
+mkdir -p "$work/cache/snek" "$work/ours/rattle/corpus" "$work/store"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
 # Elsewhere the Rust decides, and the toolchain has no runner.
 if [ "$(uname -m)" != x86_64 ]; then export SNEK_RUNNER="${SNEK_RUNNER:-rust}"; fi

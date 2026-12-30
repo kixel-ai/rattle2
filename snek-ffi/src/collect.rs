@@ -19,7 +19,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 type Result<T> = std::result::Result<T, String>;
 
 /// What safe Rust can call of a proven crate, or of a library of several.
-pub fn collect(name: &str, unit: &LoweredUnit, caller: crate::Caller) -> Result<(Api, Sources)> {
+pub fn collect(
+    name: &str,
+    unit: &rattle_lower::mono::ValidatedUnit,
+    caller: crate::Caller,
+) -> Result<(Api, Sources)> {
     let functions = unit.exports.functions().map(|(_, it)| {
         let effects = it
             .function

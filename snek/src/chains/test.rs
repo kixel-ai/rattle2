@@ -261,7 +261,7 @@ fn crates_in_another_folder_bring_what_they_use_too() {
     let root = &it.repo.root;
     fs::write(
         root.join("snek.toml"),
-        format!("crates_dir = \"proofs/rt\"\n{ROOT}"),
+        format!("crates-dir = \"proofs/rt\"\n{ROOT}"),
     )
     .unwrap();
     fs::create_dir(root.join("proofs")).unwrap();

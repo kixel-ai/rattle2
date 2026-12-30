@@ -22,7 +22,7 @@ pub enum Baseline {
 ///
 /// The reference is read with `git show`, so this helper never checks out or edits a
 /// worktree. `cache` is normally `~/.cache/snek`; a missing object is fetched from
-/// `mir_url` and installed atomically.
+/// `mir-url` and installed atomically.
 pub fn load(
     reference: &str,
     crate_path: &Path,
@@ -103,7 +103,7 @@ fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Ba
     let path = folder.join(format!("{hash}.rpkg.zst"));
     if !path.is_file() {
         let base = mir_url
-            .context("baseline package is absent and mir_url is not configured")?
+            .context("baseline package is absent and mir-url is not configured")?
             .trim_end_matches('/');
         let url = format!("{base}/{hash}.rpkg.zst");
         let temporary = NamedTempFile::new_in(&folder)?;

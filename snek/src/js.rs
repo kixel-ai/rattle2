@@ -4,7 +4,6 @@ use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use mir2llvm::web::{Built, Level, Source};
-use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_lower::library::{Library, MANIFEST};
 use snek::manifest::Manifest;
@@ -35,7 +34,9 @@ pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
     let library = library(&repo.root, &task)?;
-    let crates = library.as_ref().map_or(&task.crates, |it| &it.crates);
+    let crates = library
+        .as_ref()
+        .map_or(task.crates.as_slice(), |it| it.crates());
     let folders: Vec<_> = crates
         .iter()
         .map(|name| manifest.folder(name).map(str::to_owned))
@@ -60,11 +61,7 @@ pub fn run(task: Task) -> Result<()> {
             verify_sources(&repo, &externals, &place(&folder))?;
         }
         let exports = library_exports(&library);
-        let package = Package {
-            program: library.program,
-            interface: library.interface,
-        };
-        Source::new(package, exports)
+        Source::new(library.into_package(), exports)
     } else {
         let mut sources = Vec::new();
         for folder in folders {
@@ -102,7 +99,7 @@ fn library(root: &Path, task: &Task) -> Result<Option<Library>> {
 /// What the library's `library.toml` picks of each crate. JavaScript has each below its crate's name, not its module's, as in Node's
 /// package.
 fn library_exports(library: &Library) -> Vec<String> {
-    let modules = library.modules.iter();
+    let modules = library.modules().iter();
     modules.flat_map(|it| it.exports.iter().cloned()).collect()
 }
 

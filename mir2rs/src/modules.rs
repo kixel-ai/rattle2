@@ -7,11 +7,11 @@ use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
 
-pub use rattle_lower::library::Module;
+pub use rattle_lower::library::LibraryModules;
 use rattle_lower::library::crate_of;
 
 pub struct Modules<'t> {
-    pub all: &'t [Module],
+    pub all: &'t LibraryModules,
     /// The one that the emitter writes in.
     pub at: usize,
     pub texts: Vec<String>,
@@ -21,7 +21,7 @@ pub struct Modules<'t> {
 }
 
 impl<'t> Modules<'t> {
-    pub fn new(all: &'t [Module]) -> Self {
+    pub fn new(all: &'t LibraryModules) -> Self {
         Modules {
             all,
             at: 0,
@@ -39,20 +39,20 @@ impl<'t> Modules<'t> {
     /// The visibility of what only other modules of the library need.
     pub fn inside(&self) -> &'static str {
         match self.all {
-            [Module { name: None, .. }] => "",
+            LibraryModules::Root(_) => "",
             _ => "pub(crate) ",
         }
     }
 
     /// What says in an error which module it is about.
     pub fn of(&self, module: usize) -> String {
-        let name = self.all.get(module).and_then(|it| it.name.as_ref());
+        let name = self.all.name(module);
         name.map_or(String::new(), |it| format!(" of the module `{it}`"))
     }
 
     /// The Rust path of a module.
     pub fn path(&self, module: usize) -> String {
-        let name = self.all.get(module).and_then(|it| it.name.as_ref());
+        let name = self.all.name(module);
         name.map_or("crate::api".into(), |it| format!("crate::api::{it}"))
     }
 
@@ -61,16 +61,15 @@ impl<'t> Modules<'t> {
         self.all.iter().position(|it| it.of == crate_of(path))
     }
 
-    fn name_of(&self, module: usize) -> &str {
-        let name = self.all.get(module).and_then(|it| it.name.as_deref());
-        name.unwrap_or("the crate")
-    }
-
-    /// What the module that the emitter writes in calls a type.
+    /// Only a named library can refer to a sibling module.
     pub fn named(&self, name: &str, path: &str) -> String {
-        match self.home(path).filter(|it| *it != self.at) {
-            Some(home) => format!("super::{}::{name}", self.name_of(home)),
-            None => name.to_string(),
+        if let LibraryModules::Named(modules) = self.all
+            && let Some(at) = self.home(path)
+            && at != self.at
+        {
+            format!("super::{}::{name}", modules[at].name)
+        } else {
+            name.to_owned()
         }
     }
 
@@ -84,9 +83,8 @@ impl<'t> Modules<'t> {
     }
 
     pub fn index(&self, module: &Option<String>) -> Result<usize> {
-        self.all
-            .iter()
-            .position(|it| it.name == *module)
+        (0..self.all.len())
+            .find(|&at| self.all.name(at) == module.as_deref())
             .ok_or_else(|| format!("unknown module {module:?}"))
     }
 
@@ -108,8 +106,8 @@ impl Emitter<'_, '_> {
             texts[self.modules.externals[*index].0] += text;
         }
         let mut library = String::new();
-        for (module, text) in self.modules.all.iter().zip(texts) {
-            let Some(name) = &module.name else {
+        for (at, (module, text)) in self.modules.all.iter().zip(texts).enumerate() {
+            let Some(name) = self.modules.all.name(at) else {
                 library += &text;
                 continue;
             };

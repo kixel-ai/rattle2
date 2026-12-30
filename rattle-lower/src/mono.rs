@@ -3,8 +3,8 @@
 //! [`lower`] starts from some entries and follows all that they reach. The whole program is known, so a call through a `dyn` is
 //! one of the functions that its tables lead to, and [`LoweredUnit`] lists them all. A backend writes each item once.
 //!
-//! Lowering refuses nothing itself. What it can't follow is an error at the call, constant or type that has it, so a backend
-//! refuses it only if it gets there, and [`effects`] takes it for the worst.
+//! Lowering records errors alongside partial results so effects can stay conservative. Only
+//! [finalized](LoweredUnit::finalize) units can be handed to a code generator.
 //!
 //! Only tests check this. Rattle's proof ends at the MIR.
 
@@ -18,7 +18,9 @@ use crate::export::ExportSchema;
 use effects::EffectTable;
 use rattle_ir::arms::Instance;
 use rattle_ir::interface::declared;
-use rattle_ir::syntax::{Callee, Function, Opened, Program, Shim, Statement};
+use rattle_ir::syntax::{
+    Callee, CalleeId, Function, Opened, OpenedId, Program, Shim, Statement, StmtId,
+};
 use rattle_ir::types::{Environment, HEAP, Id, Result};
 use std::collections::HashMap;
 use std::ops::Index;
@@ -61,10 +63,19 @@ pub struct Request<'t> {
     pub entries: &'t [Instance],
     /// The functions that the backend writes itself.
     pub hooks: &'t [RuntimeHook],
-    /// Whether a function that a crate only declares runs the program's own definition, which may be a model.
-    pub runs_models: bool,
-    /// Additional functions that the backend links from C, by their source path and C symbol.
-    pub foreign: &'t [(&'t str, &'t str)],
+    /// How to resolve declarations that might otherwise run a model.
+    pub extern_policy: ExternPolicy<'t>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum ExternPolicy<'t> {
+    /// No declared function has a definition.
+    #[default]
+    Refuse,
+    /// The imports of a binding whose axioms the crate's folder accounts for.
+    Checked(&'t crate::binding::CheckedBinding),
+    /// Declared functions run the program's own models.
+    AllowModelsForTesting,
 }
 
 /// A program and all that is known of it.
@@ -74,6 +85,102 @@ pub struct LoweredUnit<'p> {
     pub layouts: LayoutTable,
     pub effects: EffectTable,
     pub exports: ExportSchema<'p>,
+    dependencies: Result<()>,
+}
+
+/// Every reachable lowering dependency was resolved. Backend-specific checks (such as
+/// whether a source type can cross a language boundary) still belong to each backend.
+#[derive(Debug)]
+pub struct ValidatedUnit<'p>(LoweredUnit<'p>);
+
+impl<'p> std::ops::Deref for ValidatedUnit<'p> {
+    type Target = LoweredUnit<'p>;
+
+    fn deref(&self) -> &LoweredUnit<'p> {
+        &self.0
+    }
+}
+
+impl<'p> LoweredUnit<'p> {
+    /// Refuse the entire unit before any backend starts emitting it. A layout is required
+    /// for values, not for arbitrary generic terms, witnesses or opaque foreign pointees.
+    pub fn finalize(self) -> Result<ValidatedUnit<'p>> {
+        self.dependencies.as_ref()?;
+        self.program.compares.as_ref()?;
+        for function in &self.program.functions {
+            self.validate_function(function)
+                .map_err(|error| format!("{}: {error}", function.path))?;
+        }
+        for dispatch in &self.program.dispatches {
+            dispatch.arms.as_ref()?;
+        }
+        for item in self
+            .program
+            .statics
+            .iter()
+            .chain(&self.program.thread_locals)
+        {
+            for term in &item.environment {
+                term.as_ref()?;
+            }
+            self.layouts.all(*item.ty.as_ref()?)?;
+        }
+        for table in &self.program.tables {
+            self.layouts.all(table.ty)?;
+        }
+        Ok(ValidatedUnit(self))
+    }
+
+    fn validate_function(&self, function: &MonoFunc) -> Result<()> {
+        match &function.kind {
+            FuncKind::Refused(error) => return Err(error.clone()),
+            FuncKind::Declared => return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into()),
+            FuncKind::Body => {
+                function.source.body.as_ref()?;
+                self.validate_scope(&function.scope)?;
+            }
+            _ => {}
+        }
+        let signature = function.signature.as_ref()?;
+        for &id in signature.parameters.iter().chain([&signature.result]) {
+            self.check_layout(id)?;
+        }
+        Ok(())
+    }
+
+    fn check_layout(&self, id: Id) -> Result<()> {
+        // Opaque foreign values deliberately have no layout. Their backend boundary
+        // checks the address-only representation when it emits the signature.
+        if matches!(
+            self.exports.exposure(&self.program.types.name(id)),
+            crate::export::Exposure::Opaque
+        ) {
+            return Ok(());
+        }
+        self.layouts.all(id).map(|_| ())
+    }
+
+    fn validate_scope(&self, scope: &Scope) -> Result<()> {
+        scope.check_terms()?;
+        for (index, local) in scope.locals.iter().enumerate() {
+            let id = local
+                .as_ref()
+                .map_err(|error| format!("local _{index}: {error}"))?;
+            self.check_layout(*id)?;
+        }
+        for result in scope.calls.values() {
+            result.as_ref()?;
+        }
+        for result in scope.constants.values() {
+            result.as_ref()?;
+        }
+        for arms in scope.opened.values() {
+            for arm in arms.as_ref()? {
+                self.validate_scope(&arm.scope)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The functions, tables and statics that the entries reach. Each number is that of the first request for the item.
@@ -192,16 +299,15 @@ pub struct MonoFunc<'p> {
 
 /// What the generic parts of a body are, where these terms and locals are known.
 ///
-/// Its keys are the addresses of parts of the MIR, as those of [`rattle_ir::marks`] are, so only the parts of the program itself have
-/// anything here, and a copy of one has nothing.
+/// Site numbers are local to the source function and survive AST cloning.
 #[derive(Clone, Debug, Default)]
 pub struct Scope {
     pub environment: Environment,
     /// The type of each local, with those of the scopes around this one first.
     pub locals: Vec<Result<Id>>,
-    pub(crate) calls: HashMap<*const Callee, Result<CallTarget>>,
-    pub(crate) constants: HashMap<*const Statement, Result<ConstantTarget>>,
-    pub(crate) opened: HashMap<*const Opened, Result<Vec<Arm>>>,
+    pub(crate) calls: HashMap<CalleeId, Result<CallTarget>>,
+    pub(crate) constants: HashMap<StmtId, Result<ConstantTarget>>,
+    pub(crate) opened: HashMap<OpenedId, Result<Vec<Arm>>>,
 }
 
 /// A table that a `with_witness` can open, and its body for that.
@@ -384,25 +490,18 @@ fn kind_of(path: &str, program: &Program, request: &Request, exports: &ExportSch
     if let Some(it) = request.hooks.iter().find(|it| it.path() == path) {
         return FuncKind::Hook(*it);
     }
-    let mut imports = exports.binding.iter().flat_map(|it| &it.imports);
-    let import = imports.find(|(own, _)| declared(own) == path);
-    if let Some((path, symbol)) = import {
+    let binding = match request.extern_policy {
+        ExternPolicy::Checked(it) => Some(it),
+        ExternPolicy::Refuse | ExternPolicy::AllowModelsForTesting => None,
+    };
+    let mut imports = binding.into_iter().flat_map(|it| &it.imports);
+    if let Some((path, symbol)) = imports.find(|(own, _)| declared(own) == path) {
         return FuncKind::ForeignImport {
             path: path.clone(),
             symbol: symbol.clone(),
         };
     }
-    if let Some((own, symbol)) = request
-        .foreign
-        .iter()
-        .find(|(own, _)| declared(own) == path)
-    {
-        return FuncKind::ForeignImport {
-            path: (*own).to_owned(),
-            symbol: (*symbol).to_owned(),
-        };
-    }
-    if is_declared(path) && !request.runs_models {
+    if is_declared(path) && !matches!(request.extern_policy, ExternPolicy::AllowModelsForTesting) {
         return FuncKind::Declared;
     }
     let of = path.split("::").next().unwrap_or_default();
@@ -415,23 +514,26 @@ fn kind_of(path: &str, program: &Program, request: &Request, exports: &ExportSch
 impl Scope {
     /// What a call or a function pointer in this body leads to.
     pub fn call(&self, callee: &Callee) -> Result<CallTarget> {
-        let own = self.calls.get(&std::ptr::from_ref(callee)).cloned();
+        let own = self.calls.get(&callee.id()).cloned();
         own.unwrap_or_else(|| Err("a call that nothing gets to".into()))
     }
 
     fn has_call(&self, callee: &Callee) -> bool {
-        self.calls.contains_key(&std::ptr::from_ref(callee))
+        self.calls.contains_key(&callee.id())
     }
 
     /// Where the constant is that a [`Statement::ReadConstant`] loads.
     pub fn constant(&self, statement: &Statement) -> Result<ConstantTarget> {
-        let own = self.constants.get(&std::ptr::from_ref(statement)).cloned();
+        let Statement::ReadConstant(.., id) = statement else {
+            return Err("expected a read_constant".into());
+        };
+        let own = self.constants.get(id).cloned();
         own.unwrap_or_else(|| Err("a constant that nothing gets to".into()))
     }
 
     /// The tables that a `with_witness` can open.
     pub fn arms(&self, opened: &Opened) -> Result<&[Arm]> {
-        match self.opened.get(&std::ptr::from_ref(opened)) {
+        match self.opened.get(&opened.id) {
             Some(Ok(it)) => Ok(it),
             Some(Err(error)) => Err(error.clone()),
             None => Err("a `with_witness` that nothing gets to".into()),

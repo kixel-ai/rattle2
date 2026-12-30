@@ -43,10 +43,6 @@ Implementation steps:
    - **Proven:** Rattle's 64-bit MIR proofs are unchanged.
    - **Validated / Tested only:** Add unit/integration tests in `mir2llvm/tests/` covering: (a) rejecting unknown/cross-arch CPU/feature strings and `cpu = "prescott"` never emitting `pshuf.b`, (b) `Library::build` / `units::objects` failing closed when `ModuleMeta.is_sanitized` or `target` disagrees with build `Options` or `level > 3`, (c) `code.rs` refusing 64-bit float->128-bit and `i128` overflowing/saturating mul, plus a link check ensuring zero unresolved `compiler-rt`/`libgcc` symbols, (d) cross-namespace export collision refused, (e) `whole::thinlto` handling duplicate weak definitions and space/comma paths, and (f) `hosted.h` matching `hosted.rs::CALLS` and compiling cleanly with `-Werror`. Run `just ci`.
 
-## Required
-
-- [Unify strict snek.toml parsing and seal rattle-ir, rattle-lower, and mir2rs typestates](/quest/m9/shared-strict-manifest-and-typestate-ir.md) - introduces `VerifiedPackage`, which `ProvenProgram` wraps to gate `Facts::ALL`
-
 ## Related
 
 - [Harden mir2llvm C and JNI boundary validation under Facts::ALL](/quest/m13/harden-c-and-jni-boundary-validation.md) - sibling `mir2llvm` crossing/JNI soundness quest

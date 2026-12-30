@@ -356,12 +356,18 @@ fn only_the_root_snek_toml_configures_releases() {
         "{err}"
     );
 
-    // The publisher will read its own table, and nothing else goes unread.
+    // The FFI packer reads its own tables, one for each library, and nothing else goes unread.
+    let fixture = Fixture::new(
+        "[release]\n[release.ffi.alpha]\nmaven_group = \"dev.moq\"\n",
+        &[("alpha", "0.1.0", "")],
+    );
+    fixture.run().unwrap();
     let fixture = Fixture::new(
         "[release]\n[release.ffi]\nnpm = true\n",
         &[("alpha", "0.1.0", "")],
     );
-    fixture.run().unwrap();
+    let err = refused(&fixture);
+    assert!(err.contains("expected struct LibraryRelease"), "{err}");
 }
 
 /// Else it could read, and cache for good, an API that the other wrote.

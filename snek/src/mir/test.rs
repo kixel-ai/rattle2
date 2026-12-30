@@ -65,7 +65,7 @@ fn missing_mir_url_is_refused() {
         releases.check(&wanted, Kind::Mir).unwrap_err(),
         releases.upload(&wanted, &mirs).unwrap_err(),
     ] {
-        assert!(err.to_string().contains("mir_url"), "{err:#}");
+        assert!(err.to_string().contains("mir-url"), "{err:#}");
     }
 }
 

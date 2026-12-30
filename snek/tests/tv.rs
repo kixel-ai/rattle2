@@ -43,7 +43,7 @@ fn checkout() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     fs::write(
         root.path().join("snek.toml"),
-        "repository = \"a/b\"\ncrates_dir = \"cores\"\n",
+        "repository = \"a/b\"\ncrates-dir = \"cores\"\n",
     )
     .unwrap();
     let folder = root.path().join("cores/codecs/spike");

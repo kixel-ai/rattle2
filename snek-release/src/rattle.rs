@@ -42,15 +42,9 @@ pub fn check(
     published: &BTreeMap<String, Version>,
 ) -> Result<BTreeMap<String, Report>> {
     let root = git::toplevel(&workspace.root)?;
-    let mir_url = root_manifest(&root)?
-        .get("mir_url")
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned);
-    let crates_dir = root_manifest(&root)?
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle")
-        .to_owned();
+    let settings = root_manifest(&root)?;
+    let mir_url = settings.mir_url;
+    let crates_dir = settings.crates_dir;
     let cache = cache_dir()?;
     let mut reports = BTreeMap::new();
     for krate in crates {
@@ -165,10 +159,7 @@ impl Drop for Materialized {
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
-    let crates_dir = root_table
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle");
+    let crates_dir = &root_table.crates_dir;
     let mut guard = Materialized {
         created: Vec::new(),
     };
@@ -211,10 +202,7 @@ pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materia
 pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String>> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
-    let crates_dir = root_table
-        .get("crates_dir")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("rattle");
+    let crates_dir = &root_table.crates_dir;
     let base = root.join(crates_dir);
     let mut programs = Vec::new();
     for krate in selected {
@@ -283,12 +271,19 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
     let mut found = Vec::new();
     for source in manifests {
         let text = fs::read_to_string(source.join("snek.toml"))?;
-        let table: toml::Table = text.parse().with_context(|| source.display().to_string())?;
-        if table.get("rs").is_none() || !source.join("mir/rpkg.sha256").is_file() {
+        if snek_manifest::repository(&text)
+            .with_context(|| source.display().to_string())?
+            .is_some()
+        {
+            continue;
+        }
+        let entry: snek_manifest::Entry = toml::from_str(&text)?;
+        let Some(rs) = entry.rs else { continue };
+        if !source.join("mir/rpkg.sha256").is_file() {
             continue;
         }
         enclosing_package(&source)?;
-        let exports = exports(&table);
+        let exports = rs.exports;
         found.push(RattleCrate { source, exports });
     }
     Ok(found)
@@ -316,14 +311,16 @@ fn exports(table: &toml::Table) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn root_manifest(root: &Path) -> Result<toml::Table> {
+fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {
     let path = root.join("snek.toml");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(toml::Table::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(toml::from_str("")?);
+        }
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    Ok(text.parse()?)
+    Ok(toml::from_str(&text)?)
 }
 
 fn cache_dir() -> Result<PathBuf> {
@@ -515,7 +512,7 @@ fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, b
         return Ok((fs::read(&path)?, false));
     }
     let base = mir_url
-        .context("the MIR package is absent and mir_url is not configured")?
+        .context("the MIR package is absent and mir-url is not configured")?
         .trim_end_matches('/');
     let url = format!("{base}/{hash}.rpkg.zst");
     let output = Command::new("curl")

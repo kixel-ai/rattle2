@@ -9,7 +9,7 @@ use super::{
 };
 use crate::export::ExportSchema;
 use rattle_ir::arms::{self, Instance};
-use rattle_ir::layout::Width;
+use rattle_ir::layout::Abi;
 use rattle_ir::syntax::{
     Callee, Constant, Function, Generic, Opened, Operand, Rvalue, Statement, Term, Vector,
 };
@@ -23,6 +23,7 @@ pub fn lower<'p>(
     mut exports: ExportSchema<'p>,
     request: &Request,
 ) -> LoweredUnit<'p> {
+    exports.derive_heap(&types);
     let mut lowerer = Lowerer {
         types,
         request,
@@ -41,10 +42,11 @@ pub fn lower<'p>(
         compares_tables: false,
         fits: HashSet::new(),
         queue: VecDeque::new(),
+        dependencies: Ok(()),
     };
     for (path, arguments) in exports.instances().iter().chain(request.entries) {
-        // Whoever asks for it gets the error.
-        let _ = lowerer.function(path, arguments);
+        let result = lowerer.function(path, arguments);
+        lowerer.record(result);
     }
     let items = lowerer.run();
     let compares = match lowerer.compares_tables {
@@ -67,6 +69,7 @@ pub fn lower<'p>(
         items,
         compares,
     };
+    let dependencies = lowerer.dependencies;
     let effects = EffectTable::new(&program);
     exports.settle(&program, &effects);
     LoweredUnit {
@@ -74,6 +77,7 @@ pub fn lower<'p>(
         layouts,
         effects,
         exports,
+        dependencies,
     }
 }
 
@@ -98,9 +102,27 @@ struct Lowerer<'r, 'p> {
     /// The functions that `arms::fits` found to use each witness as one of its own trait.
     fits: HashSet<Instance>,
     queue: VecDeque<Item>,
+    dependencies: Result<()>,
 }
 
 impl<'p> Lowerer<'_, 'p> {
+    // Dependencies with no dedicated slot (entries, pointers, initializers, storage).
+    fn record<T>(&mut self, result: Result<T>) {
+        if self.dependencies.is_ok() {
+            self.dependencies = result.map(|_| ());
+        }
+    }
+
+    fn value(&mut self, ty: rattle_ir::syntax::Ty, environment: &Environment) -> Result<Id> {
+        let id = self.types.resolve(ty, environment)?;
+        if !self.types.is_hidden(id) {
+            for abi in Abi::ALL {
+                self.types.layout(id, abi)?;
+            }
+        }
+        Ok(id)
+    }
+
     /// Reads each item that is asked for, and again each that listed the tables before there were all.
     fn run(&mut self) -> Vec<Item> {
         let mut read: Vec<(Item, Option<usize>)> = Vec::new();
@@ -141,7 +163,8 @@ impl<'p> Lowerer<'_, 'p> {
             Item::Static(id) => {
                 let own = &self.statics[id.0];
                 let (path, environment) = (own.path, own.environment.clone());
-                self.initial(&self.types.program.statics[path].initial, &environment);
+                let result = self.initial(&self.types.program.statics[path].initial, &environment);
+                self.record(result.map_err(|error| format!("{path}: {error}")));
             }
             Item::ThreadLocal(_) => {}
         }
@@ -233,19 +256,20 @@ impl<'p> Lowerer<'_, 'p> {
         Ok(id)
     }
 
-    fn thread_local(&mut self, path: &str) {
+    fn thread_local(&mut self, path: &str) -> Result<()> {
         let program = self.types.program;
         let Some((path, own)) = program.thread_locals.get_key_value(path) else {
-            return;
+            return Err(format!("the thread local {path} isn't in the input"));
         };
         if self.thread_local_ids.contains_key(path.as_str()) {
-            return;
+            return Ok(());
         }
         let id = ThreadLocalId(self.thread_locals.len());
         let made = self.memory(path, &own.terms, own.ty);
         self.thread_locals.push(made);
         self.thread_local_ids.insert(path, id);
         self.queue.push_back(Item::ThreadLocal(id));
+        Ok(())
     }
 
     fn memory(
@@ -264,39 +288,40 @@ impl<'p> Lowerer<'_, 'p> {
     }
 
     /// Asks for all that a constant leads to.
-    fn initial(&mut self, constant: &Constant, environment: &Environment) {
-        match constant {
-            Constant::Scalar(_, ty) | Constant::Bytes(ty, ..) => {
-                let _ = self.types.resolve(*ty, environment);
-            }
+    fn initial(&mut self, constant: &Constant, environment: &Environment) -> Result<Id> {
+        Ok(match constant {
+            Constant::Scalar(_, ty) | Constant::Bytes(ty, ..) => self.value(*ty, environment)?,
             Constant::Aggregate(ty, _, fields) => {
-                let _ = self.types.resolve(*ty, environment);
                 for it in fields {
-                    self.initial(it, environment);
+                    self.initial(it, environment)?;
                 }
+                self.value(*ty, environment)?
             }
-            Constant::Repeat(ty, _, element) => {
-                let own = self.types.resolve(*ty, environment);
-                // One without bytes has nowhere to put an address.
-                let size = own.and_then(|it| self.types.layout(it, Width::Bits64));
-                if size.is_ok_and(|it| it.size > 0) {
-                    self.initial(element, environment);
+            Constant::Repeat(ty, count, element) => {
+                let array = self.value(*ty, environment)?;
+                let &Type::Array(own, len) = self.types.get(array) else {
+                    return Err("a repeated constant isn't an array".into());
+                };
+                // Rust still emits the element expression when the array occupies zero bytes.
+                let found = self.initial(element, environment)?;
+                if len != *count || !self.are_same(&[own], &[found]) {
+                    return Err("a repeated constant has another length or element type".into());
                 }
+                array
             }
             Constant::Function(path, arguments) => {
-                if let Ok(arguments) = pick(environment, arguments) {
-                    let _ = self.function(path, &arguments);
-                }
+                self.function(path, &pick(environment, arguments)?)?;
+                self.types.intern(Type::RawPointer)
             }
             Constant::Table(term) => {
-                if let Ok(witness) = lookup(environment, *term) {
-                    let _ = self.table(witness);
-                }
+                self.table(lookup(environment, *term)?)?;
+                self.types.intern(Type::RawPointer)
             }
             Constant::Static(path, _) => {
-                let _ = self.static_id(path);
+                self.static_id(path)?;
+                self.types.intern(Type::RawPointer)
             }
-        }
+        })
     }
 
     // ---- Tables
@@ -461,18 +486,20 @@ impl Walk<'_, '_, '_> {
         match statement {
             Statement::Assign(_, rvalue)
             | Statement::Vector(_, Vector::EachLane(rvalue) | Vector::AllOnesIf(rvalue)) => {
-                self.rvalue(rvalue);
+                let result = self.rvalue(rvalue);
+                self.lowerer.record(result);
             }
             Statement::Call(local, callee, operands) => {
                 let found = self.call(callee, operands, *local);
-                self.scope.calls.insert(callee, found);
+                self.scope.calls.insert(callee.id(), found);
             }
-            Statement::ReadConstant(local, witness, trait_name, index) => {
+            Statement::ReadConstant(local, witness, trait_name, index, id) => {
                 let found = self.constant(*local, witness, trait_name, *index);
-                self.scope.constants.insert(statement, found);
+                self.scope.constants.insert(*id, found);
             }
             Statement::Storage(_, ty, body) => {
-                let _ = self.lowerer.types.resolve(*ty, &self.scope.environment);
+                let result = self.lowerer.value(*ty, &self.scope.environment);
+                self.lowerer.record(result);
                 self.statements(body);
             }
             Statement::WithWitness(opened) => self.with_witness(opened),
@@ -515,33 +542,37 @@ impl Walk<'_, '_, '_> {
         self.is_live = is_live;
     }
 
-    fn rvalue(&mut self, rvalue: &Rvalue) {
+    fn rvalue(&mut self, rvalue: &Rvalue) -> Result<()> {
         match rvalue {
             Rvalue::FunctionPointer(callee) => {
                 let found = self.pointer(callee);
-                self.scope.calls.insert(callee, found);
+                self.scope.calls.insert(callee.id(), found);
             }
             Rvalue::TablePointer(term) => {
-                if let Ok(witness) = lookup(&self.scope.environment, *term) {
-                    let _ = self.lowerer.table(witness);
-                }
+                self.lowerer
+                    .table(lookup(&self.scope.environment, *term)?)?;
             }
-            Rvalue::StaticPointer(path) => {
-                let _ = self.lowerer.static_id(path);
+            // `#7d1` is the hosted process input pointer. The hosted backend emits it
+            // directly, while other backends refuse it when they try to materialize it.
+            Rvalue::StaticPointer(path) if path != "#7d1" => {
+                self.lowerer.static_id(path)?;
             }
-            Rvalue::ThreadLocalPointer(path) => self.lowerer.thread_local(path),
+            Rvalue::ThreadLocalPointer(path) => self.lowerer.thread_local(path)?,
             Rvalue::IsSame(left, right) => {
                 self.lowerer.compares_tables = true;
                 for it in [left, right] {
-                    if let Generic::Known(term) = it
-                        && let Ok(witness) = lookup(&self.scope.environment, *term)
-                    {
-                        let _ = self.lowerer.table(witness);
+                    if let Generic::Known(term) = it {
+                        self.lowerer
+                            .table(lookup(&self.scope.environment, *term)?)?;
                     }
                 }
             }
+            Rvalue::SizeOf(ty) | Rvalue::AlignOf(ty) => {
+                self.lowerer.value(*ty, &self.scope.environment)?;
+            }
             _ => {}
         }
+        Ok(())
     }
 
     // ---- What code a call runs
@@ -570,10 +601,10 @@ impl Walk<'_, '_, '_> {
     /// The function that a callee is, or what to do with the table that has it.
     fn callee(&mut self, callee: &Callee) -> Result<Found> {
         Ok(match callee {
-            Callee::Function(path, arguments) => {
+            Callee::Function(path, arguments, _) => {
                 Found::Function((path.clone(), self.known(arguments)?))
             }
-            Callee::Method(witness, trait_name, index, more) => {
+            Callee::Method(witness, trait_name, index, more, _) => {
                 let more = self.known(more)?;
                 let part = match witness {
                     Generic::Known(term) => {
@@ -588,7 +619,7 @@ impl Walk<'_, '_, '_> {
                 Found::Table(trait_name.clone(), part, *index, more)
             }
             // Its type is what the call says, as in Rattle.
-            Callee::Indirect(_) => Found::Indirect,
+            Callee::Indirect(..) => Found::Indirect,
         })
     }
 
@@ -679,7 +710,7 @@ impl Walk<'_, '_, '_> {
     fn with_witness(&mut self, opened: &Opened) {
         let mut is_live = false;
         let found = self.arms(opened, &mut is_live);
-        self.scope.opened.insert(opened, found);
+        self.scope.opened.insert(opened.id, found);
         self.is_live = is_live;
     }
 

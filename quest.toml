@@ -85,6 +85,7 @@ inputs = [
   "snek-ffi/include/snek/std.hpp",
   "snek-ffi/replay/by_language.rs",
   "snek-ffi/src/**",
+  "snek-manifest/src/**",
   "snek-ts/src/**",
   "snek.toml",
   "snek/build.rs",
@@ -424,6 +425,7 @@ paths = [
   "slab/**/*.rs",
   "slab/src/**",
   "snek-ffi/**/*.rs",
+  "snek-manifest/**/*.rs",
   "snek-release/**/*.rs",
   "snek-release/src/**",
   "snek-semver/**/*.rs",
@@ -468,6 +470,7 @@ paths = [
   "rattle-lower/src/**",
   "record/marks/Cargo.toml",
   "rust-toolchain.toml",
+  "snek-manifest/src/**",
   "snek-ts/src/**",
 ]
 run = '''
@@ -550,6 +553,7 @@ paths = [
   "rattle/spike/**",
   "rattle/wire_simd/**",
   "record/**",
+  "snek-manifest/**",
   "snek-release/**",
   "snek-semver/**",
   "snek-ts/**",
@@ -557,7 +561,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-release -p snek-semver -p snek-ts'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-manifest -p snek-release -p snek-semver -p snek-ts'
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]

@@ -54,14 +54,16 @@ pub struct Library<'t> {
 /// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
 pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Module> {
-    let package = proof::package(folder)?;
-    check_axioms(folder, binding, &package.interface)?;
+    let package = proof::load(folder)?;
+    let binding = binding
+        .clone()
+        .verify(package.folder(), &package.program, &package.interface)?;
     // A report does without them, and most crates have none.
     let has_lines = options.has_simd_report && folder.join(LINES).exists();
     let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
     let lines = lines.transpose()?;
     let request = Request {
-        binding: Some(binding),
+        binding: Some(&binding),
         interface: Some(&package.interface),
         lines: lines.as_ref(),
         ..Request::default()
@@ -84,7 +86,7 @@ pub struct Built {
 }
 
 impl Library<'_> {
-    /// Has it be the extension of CPython's whose tables [`Extension::add`](crate::python::Extension::add) wrote to one of its modules.
+    /// Has it be the extension of CPython's whose tables [`python::add`](crate::python::add) wrote to one of its modules.
     pub fn extend(&mut self, entry: Entry) {
         self.exports.insert(entry.export);
         match entry.dll {

@@ -122,7 +122,10 @@ fn main() -> Result<(), String> {
     };
     std::fs::create_dir_all(out.join("rust")).map_err(|it| it.to_string())?;
     write("lib.rs", LIB)?;
-    write("mir.rs", &mir2rs::translate(&program, &entries)?)?;
+    write(
+        "mir.rs",
+        &mir2rs::translate_for_testing(&program, &entries)?,
+    )?;
     for (name, text) in mir2rs::runtime() {
         write(name, &text)?;
     }

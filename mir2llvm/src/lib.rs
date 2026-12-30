@@ -58,7 +58,7 @@ use std::num::NonZeroUsize;
 
 #[doc(hidden)]
 pub use libcall::wide;
-pub use rattle_lower::binding::{AXIOMS, Binding};
+pub use rattle_lower::binding::{AXIOMS, Binding, CheckedBinding};
 pub use target::Target;
 
 /// How optimized code-generation units are combined.
@@ -171,8 +171,8 @@ impl fmt::Display for Scalarized {
 /// What to translate.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Request<'t> {
-    /// The functions that cross to C and from it.
-    pub binding: Option<&'t Binding>,
+    /// The functions that cross to C and from it, checked against this program and the axioms of its imports.
+    pub binding: Option<&'t CheckedBinding>,
     /// More functions that become C's, by path, with the names that [`symbol`] gives. None may have a generic parameter.
     pub exports: &'t [String],
     /// The public items of the exports' crate, if it is at hand. MIR doesn't say that a parameter is a callback, or that C knows how
@@ -182,8 +182,6 @@ pub struct Request<'t> {
     pub stand_ins: &'t [String],
     /// Where the functions are written, for `has_debug` and `has_simd_report`. Without it, a debugger sees only their names.
     pub lines: Option<&'t Lines>,
-    /// Additional functions that the program links from C, by their source path and C symbol.
-    pub foreign: &'t [(&'t str, &'t str)],
 }
 
 /// The name that C has for an export: `wire_simd::impl-Read::count` is `wire_simd_Read_count`.
@@ -225,14 +223,8 @@ pub fn translate_units(
 
 fn check(request: &Request, options: &Options) -> Result<Options, String> {
     options.check()?;
-    if options.target.is_wasm() {
-        let imports = [
-            (request.binding.is_some(), "a binding of C's"),
-            (!request.foreign.is_empty(), "a function of C's"),
-        ];
-        if let Some((_, what)) = imports.iter().find(|it| it.0) {
-            return Err(format!("wasm32 takes no {what}"));
-        }
+    if options.target.is_wasm() && request.binding.is_some() {
+        return Err("wasm32 cannot take a binding of C's".into());
     }
     let mut symbols = BTreeSet::new();
     for path in request.exports {

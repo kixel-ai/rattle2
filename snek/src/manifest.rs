@@ -9,9 +9,11 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
-use rattle_lower::library::Avx2;
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+pub use snek_manifest::{
+    Avx2, Bench, Binaries, C, Entry, External, Ffi, Foreign, Generated, Glue, Host, Js, Oracle,
+    Rattle, Rs, Runner, Upstream, crates_dir,
+};
+pub type Root = snek_manifest::Root<Rattle>;
 
 #[cfg(test)]
 mod test;
@@ -27,72 +29,12 @@ pub const LIBRARY: [(&str, &[&str]); 7] = [
     ("std", &["core", "access", "alloc", "global", "heap", "os"]),
 ];
 
-/// Where the Rust of a crate is tested.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Runner {
-    /// This host, in debug and in release.
-    Host,
-    /// AddressSanitizer.
-    Asan,
-    /// ThreadSanitizer.
-    Tsan,
-    /// 32 bits, in wasmtime.
-    Wasm32,
-    /// 32 bits, on an AArch32-capable Linux host.
-    Armv7,
-    /// Each set of vector registers.
-    Simd,
-    /// Emulated CPUs that lack what `avx2` picks, for each crate that has that.
-    #[serde(skip)]
-    Avx2,
+pub trait CheckExternal {
+    fn check(&self, name: &str) -> Result<(), Error>;
 }
-
-/// The `snek.toml` at the root.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Root {
-    /// The folder with the crates.
-    #[serde(default = "crates_dir")]
-    pub crates_dir: String,
-    /// The folders in that with proofs that `snek` leaves to something else.
-    #[serde(default)]
-    pub skipped: BTreeSet<String>,
-    /// Where a crate's Rust is tested, unless its own file says.
-    #[serde(default = "host_only")]
-    pub targets: Vec<Runner>,
-    /// The repository on GitHub that owns these crates. One with only crates of Cargo to release needs none.
-    pub repository: Option<String>,
-    /// How `snek release` plans and bumps the crates of Cargo, which reads it itself.
-    pub release: Option<toml::Value>,
-    /// Public HTTPS base for MIR, line maps and the pinned standard library.
-    pub mir_url: Option<String>,
-    /// What proves all crates.
-    pub rattle: Rattle,
-    /// What the ports are from, by name.
-    #[serde(default)]
-    pub upstream: BTreeMap<String, Upstream>,
-    /// The crates of other repositories that ours use, by name.
-    #[serde(default)]
-    pub external: BTreeMap<String, External>,
-}
-
-/// A crate of another repository, at one commit.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct External {
-    /// Where Git gets that, over HTTPS.
-    pub git: String,
-    /// The commit, which no branch, tag or shorter hash can stand for.
-    pub rev: String,
-    /// The crate's folder there.
-    pub path: String,
-}
-
-impl External {
+impl CheckExternal for External {
     /// Checks that a crate of this name can be there.
-    pub fn check(&self, name: &str) -> Result<(), Error> {
+    fn check(&self, name: &str) -> Result<(), Error> {
         check_name(name)?;
         let bad = |why: &str| Err(Error::BadExternal(name.to_owned(), why.to_owned()));
         let is_plain = |it: char| {
@@ -118,11 +60,6 @@ impl External {
         }
         Ok(())
     }
-
-    /// The name that Git has for a file or folder in the crate's.
-    pub fn place(&self) -> String {
-        format!("{}:{}", self.rev, self.path)
-    }
 }
 
 /// What its commit has of a crate of another repository.
@@ -141,174 +78,6 @@ pub fn outside_folder(name: &str) -> String {
     format!("external/{name}")
 }
 
-/// The folder with the crates of a repository that says no other.
-pub fn crates_dir() -> String {
-    "rattle".to_owned()
-}
-
-fn host_only() -> Vec<Runner> {
-    [Runner::Host].into()
-}
-
-/// The pinned Rattle.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Rattle {
-    /// The commit of its source.
-    pub commit: String,
-    /// What each host that proves runs of it, in the order of their names. The keys of a host's steps have its own, and no `sources.sha256`
-    /// has any, so that it is the same whichever of them wrote it.
-    pub hosts: BTreeMap<Host, Binaries>,
-}
-
-/// A host that Rattle can prove on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[non_exhaustive]
-pub enum Host {
-    /// ARM64 macOS, whose compiler `mir2llvm` makes.
-    #[serde(rename = "aarch64-darwin")]
-    Arm64Darwin,
-    /// ARM64 Linux, whose compiler `mir2llvm` makes.
-    #[serde(rename = "aarch64-linux")]
-    Arm64Linux,
-    /// x86-64 Linux, whose compiler Rattle makes itself.
-    #[serde(rename = "x86_64-linux")]
-    X64Linux,
-}
-
-impl Host {
-    /// The name that `snek.toml` has for it.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Host::Arm64Darwin => "aarch64-darwin",
-            Host::Arm64Linux => "aarch64-linux",
-            Host::X64Linux => "x86_64-linux",
-        }
-    }
-
-    /// The one with this architecture and system, by Rust's names for them.
-    pub fn of(arch: &str, os: &str) -> Option<Self> {
-        match (arch, os) {
-            ("aarch64", "macos") => Some(Host::Arm64Darwin),
-            ("aarch64", "linux") => Some(Host::Arm64Linux),
-            ("x86_64", "linux") => Some(Host::X64Linux),
-            _ => None,
-        }
-    }
-}
-
-/// The pinned files for one host.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Binaries {
-    /// The hash of its compiler.
-    pub compiler: Digest,
-    /// The hash of the bundle with that compiler, the logic and the proven standard library.
-    pub stdlib: Digest,
-}
-
-/// A repository that crates are ported from.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Upstream {
-    /// Where Git gets it.
-    pub url: String,
-    /// Its commits, each by the name of what is ported from there or compared with it.
-    pub pins: BTreeMap<String, String>,
-}
-
-/// The `snek.toml` of a crate.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Entry {
-    /// The crates that it uses, by their folders in rattle/, or by their names in the root's `[external]`. It can also use all
-    /// that those use.
-    #[serde(default)]
-    pub deps: Vec<String>,
-    /// Crates used only when this crate is the root program. They are not part of its library.
-    #[serde(default, rename = "program-deps")]
-    pub program_deps: Vec<String>,
-    /// What Rust is made of its MIR, if any is.
-    pub rs: Option<Rs>,
-    /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
-    pub c: Option<C>,
-    /// Exports and replay data for a WebAssembly GC test crate.
-    pub js: Option<Js>,
-    /// What `snek ffi` leaves out of its bindings, if they lack any export.
-    pub ffi: Option<Ffi>,
-    /// The foreign code of a program, if it calls any.
-    pub foreign: Option<Foreign>,
-    /// What it is a port of, if it is one.
-    pub oracle: Option<Oracle>,
-    /// What `snek ffi` writes all that Rattle sees of it from, if Git doesn't have that.
-    pub generated: Option<Generated>,
-    /// Whether the repository has no such crate, and `snek` brings it.
-    #[serde(skip)]
-    pub is_brought: bool,
-}
-
-/// What writes a crate of which Git has only the `snek.toml`, the `imports.axioms`, and in `mir/` the hashes of what was proven.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Generated {
-    /// The crate that it is the glue of, or the folder in the checkout of a library of several.
-    pub from: String,
-    /// What calls it.
-    pub lang: Glue,
-}
-
-/// A language that calls Rattle through a crate of its own, by its name for `snek ffi --lang`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Glue {
-    /// C, and all that goes through it.
-    C,
-    /// CPython.
-    Python,
-    /// Node-API.
-    Node,
-    /// The JVM.
-    Kotlin,
-}
-
-impl Glue {
-    /// That name.
-    pub fn word(self) -> &'static str {
-        match self {
-            Glue::C => "c",
-            Glue::Python => "python",
-            Glue::Node => "node",
-            Glue::Kotlin => "kotlin",
-        }
-    }
-}
-
-/// What a crate is a port of, and what compares the two.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Oracle {
-    /// The files that it ports: for each pin, such as `moq.wire`, their paths there, and the hash that Git has for each.
-    #[serde(default)]
-    pub files: BTreeMap<String, BTreeMap<String, String>>,
-    /// The folder in parity/ that runs both. Either `run.sh` there gets `compare CRATE COUNT` or `record CRATE`, or its
-    /// package does.
-    pub harness: Option<String>,
-    /// The pin whose commit that builds, all of it.
-    pub checkout: Option<String>,
-    /// The pins of the files that it builds instead, which are those that our crates port.
-    #[serde(default)]
-    pub ported: Vec<String>,
-    /// The file in the crate's folder with inputs, and what the original answers to them.
-    pub answers: Option<String>,
-    /// How many random inputs of each kind to compare, if nobody says.
-    pub count: Option<u64>,
-    /// The profile that the package is built with, if that isn't `fuzz`.
-    pub profile: Option<String>,
-    /// The test of the package that compares them, if its program doesn't.
-    pub test: Option<String>,
-}
-
 /// What a folder in parity/ has to have before it builds, which goes to .tmp/ under its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -317,174 +86,6 @@ pub enum Sources<'a> {
     Checkout(&'a str),
     /// The files that our crates port from the commits of these pins, each with its pin and Git's hash.
     Ported(BTreeMap<&'a str, (&'a str, &'a str)>),
-}
-
-/// The foreign code that a program is joined to, and what its proof takes as given of that. `snek` links the image from what
-/// Rattle writes, so a changed source is no matter of trust.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Foreign {
-    /// The script that links it, by its path in the checkout. It gets the file to write the image to, and finds what Rattle
-    /// wrote for that link in .tmp/proofs/NAME.foreign.
-    pub image: String,
-    /// All files and folders in the checkout that the image comes from, besides that script and what Rattle wrote.
-    pub sources: Vec<String>,
-    /// The file in the crate's folder with the axioms that the verdict may take, each with a line on why it holds.
-    pub axioms: String,
-    /// How many bytes of stack the foreign code can count on.
-    pub stack: u32,
-}
-
-/// The Rust of a program. The `mir2rs` library reads the exports and the stand-ins too.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct Rs {
-    /// The name of its package in generated/, if that isn't its folder's.
-    pub package: Option<String>,
-    /// The functions that safe Rust can call.
-    pub exports: Vec<String>,
-    /// The functions that Rattle's interpreter runs, for the tests to compare.
-    #[serde(default)]
-    pub interpreted: Vec<String>,
-    /// The function that calls each export and prints a line for each call.
-    pub calls: Option<String>,
-    /// The functions whose MIR is there only to read.
-    #[serde(default)]
-    pub shown: Vec<String>,
-    /// The Rust module that takes the place of a crate that only the proof needs.
-    #[serde(default)]
-    pub stand_ins: BTreeMap<String, String>,
-    /// Where Rust chooses the AVX2 and FMA copy at run time.
-    #[serde(default)]
-    pub avx2: Avx2,
-    /// Additional entry points for leaf dispatch, by MIR path.
-    #[serde(default, rename = "avx2_roots")]
-    pub avx2_roots: Vec<String>,
-    /// Where it is tested, if not in the places that the root's file has.
-    pub targets: Option<Vec<Runner>>,
-    /// Whether this crate's tests also run on 32-bit targets.
-    #[serde(default)]
-    pub test_32bit: bool,
-    /// The packages by hand around it, and where each is tested.
-    #[serde(default)]
-    pub wrappers: BTreeMap<String, Vec<Runner>>,
-    /// Where it is measured beside what it was ported from.
-    #[serde(default)]
-    pub benches: Vec<Bench>,
-}
-
-/// The library of a program, which C calls. `mir2llvm` makes it, and the program itself is only there to prove it.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct C {
-    /// Emit JNI entry points calling the MIR directly, using a per-thread result buffer.
-    #[serde(default)]
-    pub jni: bool,
-    /// The functions that C can call, each with its name there.
-    pub exports: BTreeMap<String, String>,
-    /// The functions that a crate below only declares, each with the C function that is one. The program has a model of each, in
-    /// whose place that goes. The file `imports.axioms` beside this says why it can.
-    #[serde(default)]
-    pub imports: BTreeMap<String, String>,
-    /// The types that only C knows what is in. What the crate has there is for those models.
-    #[serde(default)]
-    pub opaque: BTreeSet<String>,
-    /// The types of ours that C only has the address of.
-    #[serde(default)]
-    pub handles: BTreeSet<String>,
-    /// The types of ours that are one address, which C has as that.
-    #[serde(default)]
-    pub pointers: BTreeSet<String>,
-    /// The types of ours that C keeps as the struct of a borrow.
-    #[serde(default)]
-    pub borrows: BTreeSet<String>,
-    /// The types of ours that C copies as numbers, and never looks into, each with an array of such numbers.
-    #[serde(default)]
-    pub values: BTreeMap<String, String>,
-    /// The C files in the crate's folder that are part of the library, such as those with the imports.
-    #[serde(default)]
-    pub sources: Vec<String>,
-    /// The names of the imports that only the process has which loads the library, as an extension of Python does. A library that
-    /// lacks any other name is refused.
-    #[serde(default)]
-    pub host: BTreeSet<String>,
-    /// The tables of an extension of CPython's, whose functions are among the exports. `snek c --python ABI` makes it, and finds by
-    /// itself what is CPython's.
-    #[cfg(feature = "llvm")]
-    pub python: Option<mir2llvm::python::Extension>,
-    /// Keep accepting the same manifest when the LLVM backend is not built.
-    #[cfg(not(feature = "llvm"))]
-    pub python: Option<toml::Value>,
-    /// The functions of a Node-API addon, which are among the exports. `snek c --node` makes it.
-    #[cfg(feature = "llvm")]
-    pub node: Option<mir2llvm::node::Addon>,
-    #[cfg(not(feature = "llvm"))]
-    pub node: Option<toml::Value>,
-    /// The functions that Rattle's interpreter runs, for the tests to compare.
-    #[serde(default)]
-    pub interpreted: Vec<String>,
-    /// The function that calls each export and prints a line for each call.
-    pub calls: Option<String>,
-    /// The functions whose MIR is there only to read.
-    #[serde(default)]
-    pub shown: Vec<String>,
-}
-
-/// Benchmarks of a port and of its original, written for `swole`.
-///
-/// A pair names those of the port and then of the original. A `*` in both stands for the same text. Without any, they are
-/// those that `parity/cases.rs` makes of the recorded inputs.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Bench {
-    /// The folder of the package that has them.
-    pub package: String,
-    /// The name of their `[[bench]]`, or `cases`.
-    #[serde(default = "cases")]
-    pub name: String,
-    /// The folder in parity/ whose sources it builds, if not its own.
-    pub harness: Option<String>,
-    /// The pin whose commit it builds, if no crate's `[oracle]` says so for that folder.
-    pub checkout: Option<String>,
-    /// Which to compare.
-    #[serde(default, deserialize_with = "pairs")]
-    pub pairs: Vec<[String; 2]>,
-    /// The same for those that run threads, which only a clock can measure.
-    #[serde(default, deserialize_with = "pairs")]
-    pub threads: Vec<[String; 2]>,
-}
-
-/// Lists of two names. As `[String; 2]`, one of three would be read without its third.
-fn pairs<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<[String; 2]>, D::Error> {
-    let lists = Vec::<Vec<String>>::deserialize(from)?;
-    let two = |it: Vec<String>| {
-        it.try_into()
-            .map_err(|it: Vec<String>| D::Error::invalid_length(it.len(), &"two names"))
-    };
-    lists.into_iter().map(two).collect()
-}
-
-fn cases() -> String {
-    "cases".to_owned()
-}
-
-impl Bench {
-    /// The folder whose sources it builds.
-    pub fn sources(&self) -> &str {
-        self.harness.as_deref().unwrap_or(&self.package)
-    }
-
-    /// The pairs that count for a crate with this name, by a clock or without one.
-    pub fn compared(&self, name: &str, by_clock: bool) -> Vec<[String; 2]> {
-        let mut all = self.pairs.clone();
-        if by_clock {
-            all.extend(self.threads.iter().cloned());
-        }
-        if self.pairs.is_empty() && self.threads.is_empty() {
-            all.push(["port", "original"].map(|it| format!("recorded[{name}/*/{it}]")));
-        }
-        all
-    }
 }
 
 /// A file that a crate ports.
@@ -499,37 +100,6 @@ pub struct Ported<'a> {
     pub path: &'a str,
     /// The hash that Git had for it.
     pub blob: &'a str,
-}
-
-/// The bindings of a program, which have the exports of its `[rs]`. The `snek-ffi` library reads this too.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub struct Ffi {
-    /// Reader poll and wake queue, as paths from the crate root.
-    pub poll: Option<[String; 2]>,
-    /// The exports that `snek-ffi` has no binding for, in any language. Its tests say why.
-    #[serde(default)]
-    pub refused: Vec<String>,
-    /// Those that Python doesn't get either, as it has no value for one of their arguments.
-    #[serde(default)]
-    pub refused_by_python: Vec<String>,
-    /// The number `T` for each type that borrows a `&[T]` in a private field, and has a public `from_parts` and `into_parts` of that.
-    #[serde(default)]
-    pub parts: BTreeMap<String, String>,
-    /// Whether some export may panic. If not, the proof of the C functions shows that none does.
-    #[serde(default)]
-    pub may_panic: bool,
-}
-
-/// A program kept only for WebAssembly GC tests.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Js {
-    /// The functions that JavaScript can call, each with its name there.
-    #[serde(default)]
-    pub exports: BTreeMap<String, String>,
-    /// The function that calls each export and prints a line for each call.
-    pub calls: Option<String>,
 }
 
 /// All of them, checked.
@@ -576,6 +146,7 @@ pub enum Error {
     ForeignRs(String),
     /// This crate selects dispatch boundaries without leaf dispatch.
     BadAvx2(String, String),
+    BadFfi(String, String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
     /// A web test crate needs exports of its own and no other target.
@@ -643,6 +214,7 @@ impl fmt::Display for Error {
                     "{a} and {b} are both `{name}`, and Rattle tells crates apart only by name"
                 )
             }
+            Error::BadFfi(it, why) => write!(f, "the [ffi] of `{it}`: {why}"),
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
             Error::ForeignRs(it) => {
                 write!(
@@ -767,14 +339,20 @@ fn check_path(folder: &str, path: &str) -> Result<(), Error> {
     }
 }
 
-impl Foreign {
+trait CheckForeign {
+    fn check(&self, folder: &str) -> Result<(), Error>;
+}
+impl CheckForeign for Foreign {
     fn check(&self, folder: &str) -> Result<(), Error> {
         let mut paths = self.sources.iter().chain([&self.image, &self.axioms]);
         paths.try_for_each(|it| check_path(folder, it))
     }
 }
 
-impl Oracle {
+trait CheckOracle {
+    fn check(&self, folder: &str, root: &Root) -> Result<(), Error>;
+}
+impl CheckOracle for Oracle {
     fn check(&self, folder: &str, root: &Root) -> Result<(), Error> {
         let bad = |why: &str| Err(Error::BadOracle(folder.to_owned(), why.to_owned()));
         for (pin, files) in &self.files {
@@ -808,7 +386,11 @@ impl Oracle {
     }
 }
 
-impl Root {
+pub trait RootExt {
+    fn check(&self) -> Result<(), Error>;
+    fn pin(&self, name: &str) -> Result<&str, Error>;
+}
+impl RootExt for Root {
     fn check(&self) -> Result<(), Error> {
         self.repository.as_deref().map_or(Ok(()), check_word)?;
         check_path("the root", &self.crates_dir)?;
@@ -819,7 +401,7 @@ impl Root {
     }
 
     /// The commit of a pin such as `moq.wire`.
-    pub fn pin(&self, name: &str) -> Result<&str, Error> {
+    fn pin(&self, name: &str) -> Result<&str, Error> {
         let found = name
             .split_once('.')
             .and_then(|(upstream, pin)| self.upstream.get(upstream)?.pins.get(pin));
@@ -891,6 +473,9 @@ impl Manifest {
         };
         manifest.add(outside)?;
         for (folder, entry) in &manifest.crates {
+            entry
+                .check_ffi()
+                .map_err(|why| Error::BadFfi(folder.clone(), why))?;
             if let Some(rs) = &entry.rs {
                 rs.avx2
                     .check(&rs.avx2_roots)

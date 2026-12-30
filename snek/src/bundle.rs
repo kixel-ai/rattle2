@@ -82,6 +82,11 @@ pub fn bootstrap(to: &Path) -> Result<()> {
     for (file, bytes) in bootstrap_files() {
         put(&to.join(file), bytes)?;
     }
+    // The root's file names these, which have to be there and hold nothing for the bootstrap.
+    let root: snek_manifest::Root = toml::from_str(text("snek.toml")?)?;
+    for skipped in &root.skipped {
+        std::fs::create_dir_all(to.join(&root.crates_dir).join(skipped))?;
+    }
     Ok(())
 }
 

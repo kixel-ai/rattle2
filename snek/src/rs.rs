@@ -201,7 +201,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
 /// The Rust of these functions, whose MIR `mirtext program` printed.
 fn translate(json: &[u8], entries: &[String]) -> Result<String> {
     let program = rattle_ir::pkg::program(json).map_err(|it| anyhow!(it))?;
-    mir2rs::translate(&program, entries).map_err(|it| anyhow!(it))
+    mir2rs::translate_for_testing(&program, entries).map_err(|it| anyhow!(it))
 }
 
 /// The files of a program of Rust around this function, which the driver of `snek bench` adds to a crate.
@@ -426,8 +426,8 @@ fn rust(
         "this host lacks the MIR of {program}, which `snek fetch {program}` gets"
     );
     let failed = |error| anyhow!("{}: {error}", folder.display());
-    let package = mir2rs::package(folder).map_err(failed)?;
-    let files = mir2rs::generate(folder, package, goal, exports).map_err(failed)?;
+    let package = mir2rs::load(folder).map_err(failed)?;
+    let files = mir2rs::generate(package, goal, exports).map_err(failed)?;
     let files = files.map(|(name, text)| (name.to_owned(), text)).to_vec();
     // An edit meanwhile leaves it open which files these are of.
     ensure!(

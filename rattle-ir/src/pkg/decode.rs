@@ -85,7 +85,7 @@ fn types(all: &[&str]) -> Result<Vec<Ty>> {
     all.iter().copied().map(ty).collect()
 }
 
-fn each<T, U>(all: &[T], one: impl Fn(&T) -> Result<U>) -> Result<Vec<U>> {
+fn each<T, U>(all: &[T], one: impl FnMut(&T) -> Result<U>) -> Result<Vec<U>> {
     all.iter().map(one).collect()
 }
 
@@ -218,7 +218,7 @@ fn function(it: &wire::Function) -> Result<Function> {
         if it.entry.is_some() {
             return refused("a coroutine");
         }
-        body(&it.body)
+        Sites::default().body(&it.body)
     });
     Ok(Function {
         hint: hint(&it.hint)?,
@@ -254,160 +254,169 @@ fn hint(words: &[&str]) -> Result<Hint> {
     Ok(Hint { inline, is_cold })
 }
 
-fn body(all: &[wire::Statement]) -> Result<Vec<Statement>> {
-    each(all, statement)
-}
+impl Sites {
+    fn body(&mut self, all: &[wire::Statement]) -> Result<Vec<Statement>> {
+        each(all, |it| self.statement(it))
+    }
 
-fn statement(it: &wire::Statement) -> Result<Statement> {
-    Ok(match it {
-        wire::Statement::Assign(local, it) => Statement::Assign(*local, rvalue(it)?),
-        wire::Statement::Store(to, it) => Statement::Store(place(to)?, operand(it)?),
-        wire::Statement::Call(local, of, all) => {
-            Statement::Call(*local, callee(of)?, each(all, operand)?)
-        }
-        wire::Statement::WithStorage(local, of, it) => {
-            Statement::Storage(*local, ty(of)?, body(it)?)
-        }
-        wire::Statement::Cond(it, on_true, on_false) => {
-            Statement::Cond(operand(it)?, body(on_true)?, body(on_false)?)
-        }
-        wire::Statement::Switch(it, arms, otherwise) => {
-            let arms = each(arms, |(keys, it)| {
-                Ok((keys.iter().map(|it| it.0).collect(), body(it)?))
-            });
-            Statement::Switch(operand(it)?, arms?, body(otherwise)?)
-        }
-        wire::Statement::Block(it) => Statement::Block(body(it)?),
-        wire::Statement::Loop(it) => Statement::Loop(body(it)?),
-        wire::Statement::Exit(levels) => Statement::Exit(*levels),
-        wire::Statement::Return(it) => Statement::Return(operand(it)?),
-        wire::Statement::Bulk(local, op, all) => {
-            let Some(bulk) = words::bulk(op) else {
-                return refused(op);
-            };
-            Statement::Bulk(*local, bulk, each(all, operand)?)
-        }
-        wire::Statement::ReadConstant(local, witness, name, index) => {
-            Statement::ReadConstant(*local, generic(witness)?, (*name).to_owned(), *index)
-        }
-        wire::Statement::WithWitness(it) => Statement::WithWitness(Box::new(Opened {
-            table: operand(&it.table)?,
-            trait_name: it.trait_name.to_owned(),
-            witness: it.witness,
-            terms: each(&it.terms, term)?,
-            variables: (it.first, types(&it.variables)?),
-            body: body(&it.body)?,
-        })),
-        wire::Statement::Label(_) => return refused("a coroutine"),
-        wire::Statement::Abort(_) => Statement::Abort,
-        wire::Statement::Unreachable => Statement::Unreachable,
-        wire::Statement::Vector(local, it) => Statement::Vector(*local, vector(it)?),
-    })
-}
-
-fn vector(it: &wire::Vector) -> Result<Vector> {
-    Ok(match it {
-        wire::Vector::EachLane(it) => Vector::EachLane(rvalue(it)?),
-        wire::Vector::AllOnesIf(it) => Vector::AllOnesIf(rvalue(it)?),
-        wire::Vector::FromArray(it) => Vector::FromArray(operand(it)?),
-        wire::Vector::ToArray(it) => Vector::ToArray(operand(it)?),
-        wire::Vector::ToBitmask(it) => Vector::ToBitmask(operand(it)?),
-        wire::Vector::Select(kind, mask, left, right) => {
-            let kind = match *kind {
-                "top_bits" => Mask::TopBits,
-                "set_bits" => Mask::SetBits,
-                _ => return refused(format!("vector select {kind}")),
-            };
-            Vector::Select(kind, operand(mask)?, operand(left)?, operand(right)?)
-        }
-        wire::Vector::Fold(op, start, it) => match words::binary(op) {
-            Some(op) => Vector::Fold(op, operand(start)?, operand(it)?),
-            None => return refused(format!("vector fold {op}")),
-        },
-        wire::Vector::Shuffle(left, right, lanes) => {
-            Vector::Shuffle(operand(left)?, operand(right)?, lanes.clone())
-        }
-        wire::Vector::Swizzle(table, indices) => {
-            Vector::Swizzle(operand(table)?, operand(indices)?)
-        }
-        wire::Vector::Sha256Rounds(state, words) => {
-            Vector::Sha256Rounds(operand(state)?, operand(words)?)
-        }
-        wire::Vector::Sha256Schedule(words) => Vector::Sha256Schedule(operand(words)?),
-        wire::Vector::Other(name) => return refused(format!("vector {name}")),
-    })
-}
-
-fn callee(it: &wire::Callee) -> Result<Callee> {
-    Ok(match it {
-        wire::Callee::Function(name, own) => {
-            Callee::Function((*name).to_owned(), each(own, generic)?)
-        }
-        wire::Callee::Method(witness, name, index, own) => Callee::Method(
-            generic(witness)?,
-            (*name).to_owned(),
-            *index,
-            each(own, generic)?,
-        ),
-        wire::Callee::Indirect(it) => Callee::Indirect(operand(it)?),
-        wire::Callee::IndirectC(_) => return refused("indirect_c"),
-    })
-}
-
-fn rvalue(it: &wire::Rvalue) -> Result<Rvalue> {
-    Ok(match it {
-        wire::Rvalue::Operand(it) => Rvalue::Operand(operand(it)?),
-        wire::Rvalue::Unary(op, of, it) => match words::unary(op) {
-            Some(op) => Rvalue::Unary(op, ty(of)?, operand(it)?),
-            None => return refused(op),
-        },
-        wire::Rvalue::Binary(op, of, left, right) => match words::binary(op) {
-            Some(op) => Rvalue::Binary(op, ty(of)?, operand(left)?, operand(right)?),
-            None => return refused(op),
-        },
-        wire::Rvalue::Cast(kind, from, to, it) => match words::cast(kind) {
-            Some(kind) => Rvalue::Cast(kind, ty(from)?, ty(to)?, operand(it)?),
-            None => return refused(kind),
-        },
-        wire::Rvalue::Construct(of, variant, fields) => {
-            Rvalue::Construct(ty(of)?, *variant, each(fields, operand)?)
-        }
-        wire::Rvalue::Extract(it, variant, index) => {
-            Rvalue::Extract(operand(it)?, *variant, *index)
-        }
-        wire::Rvalue::VariantOf(it) => Rvalue::VariantOf(operand(it)?),
-        wire::Rvalue::Load(it) => Rvalue::Load(place(it)?),
-        wire::Rvalue::AddressOf(it) => Rvalue::AddressOf(place(it)?),
-        wire::Rvalue::VariantAt(it) => Rvalue::VariantAt(place(it)?),
-        wire::Rvalue::SizeOf(it) => Rvalue::SizeOf(ty(it)?),
-        wire::Rvalue::AlignOf(it) => Rvalue::AlignOf(ty(it)?),
-        wire::Rvalue::FunctionPointer(it) => Rvalue::FunctionPointer(callee(it)?),
-        wire::Rvalue::StaticPointer(name) => Rvalue::StaticPointer((*name).to_owned()),
-        wire::Rvalue::ThreadLocalPointer(name) => Rvalue::ThreadLocalPointer((*name).to_owned()),
-        wire::Rvalue::CFunctionPointer(_) => return refused("c_function_pointer"),
-        wire::Rvalue::TablePointer(witness) => Rvalue::TablePointer(*witness),
-        wire::Rvalue::ConstValue(term) => Rvalue::ConstValue(*term),
-        wire::Rvalue::SizeFrom(it) => Rvalue::SizeFrom(generic(it)?),
-        wire::Rvalue::AlignFrom(it) => Rvalue::AlignFrom(generic(it)?),
-        wire::Rvalue::IsSame(left, right) => Rvalue::IsSame(generic(left)?, generic(right)?),
-        wire::Rvalue::MulAdd("strict" | "any_nan", of, a, b, c) => {
-            Rvalue::MulAdd(ty(of)?, [operand(a)?, operand(b)?, operand(c)?])
-        }
-        wire::Rvalue::MulAdd(mode, ..) => return refused(format!("mul_add.{mode}")),
-        wire::Rvalue::ChooseBits(format, it) => match ty(format)? {
-            Ty::Float(format) => Rvalue::ChooseBits(format, operand(it)?),
-            _ => return Err(damaged(format!("`{format}` isn't a float"))),
-        },
-        wire::Rvalue::Intrinsic(name, of, all) => {
-            let parts: Vec<&str> = name.split('.').collect();
-            match words::intrinsic(&parts) {
-                Some(it) => Rvalue::Intrinsic(it, types(of)?, each(all, operand)?),
-                None => return refused(format!("intrinsic {name}")),
+    fn statement(&mut self, it: &wire::Statement) -> Result<Statement> {
+        Ok(match it {
+            wire::Statement::Assign(local, it) => Statement::Assign(*local, self.rvalue(it)?),
+            wire::Statement::Store(to, it) => Statement::Store(place(to)?, operand(it)?),
+            wire::Statement::Call(local, of, all) => {
+                Statement::Call(*local, self.callee(of)?, each(all, operand)?)
             }
-        }
-    })
-}
+            wire::Statement::WithStorage(local, of, it) => {
+                Statement::Storage(*local, ty(of)?, self.body(it)?)
+            }
+            wire::Statement::Cond(it, on_true, on_false) => {
+                Statement::Cond(operand(it)?, self.body(on_true)?, self.body(on_false)?)
+            }
+            wire::Statement::Switch(it, arms, otherwise) => {
+                let arms = each(arms, |(keys, it)| {
+                    Ok((keys.iter().map(|it| it.0).collect(), self.body(it)?))
+                });
+                Statement::Switch(operand(it)?, arms?, self.body(otherwise)?)
+            }
+            wire::Statement::Block(it) => Statement::Block(self.body(it)?),
+            wire::Statement::Loop(it) => Statement::Loop(self.body(it)?),
+            wire::Statement::Exit(levels) => Statement::Exit(*levels),
+            wire::Statement::Return(it) => Statement::Return(operand(it)?),
+            wire::Statement::Bulk(local, op, all) => {
+                let Some(bulk) = words::bulk(op) else {
+                    return refused(op);
+                };
+                Statement::Bulk(*local, bulk, each(all, operand)?)
+            }
+            wire::Statement::ReadConstant(local, witness, name, index) => Statement::ReadConstant(
+                *local,
+                generic(witness)?,
+                (*name).to_owned(),
+                *index,
+                self.constant(),
+            ),
+            wire::Statement::WithWitness(it) => Statement::WithWitness(Box::new(Opened {
+                id: self.open(),
+                table: operand(&it.table)?,
+                trait_name: it.trait_name.to_owned(),
+                witness: it.witness,
+                terms: each(&it.terms, term)?,
+                variables: (it.first, types(&it.variables)?),
+                body: self.body(&it.body)?,
+            })),
+            wire::Statement::Label(_) => return refused("a coroutine"),
+            wire::Statement::Abort(_) => Statement::Abort,
+            wire::Statement::Unreachable => Statement::Unreachable,
+            wire::Statement::Vector(local, it) => Statement::Vector(*local, self.vector(it)?),
+        })
+    }
 
+    fn vector(&mut self, it: &wire::Vector) -> Result<Vector> {
+        Ok(match it {
+            wire::Vector::EachLane(it) => Vector::EachLane(self.rvalue(it)?),
+            wire::Vector::AllOnesIf(it) => Vector::AllOnesIf(self.rvalue(it)?),
+            wire::Vector::FromArray(it) => Vector::FromArray(operand(it)?),
+            wire::Vector::ToArray(it) => Vector::ToArray(operand(it)?),
+            wire::Vector::ToBitmask(it) => Vector::ToBitmask(operand(it)?),
+            wire::Vector::Select(kind, mask, left, right) => {
+                let kind = match *kind {
+                    "top_bits" => Mask::TopBits,
+                    "set_bits" => Mask::SetBits,
+                    _ => return refused(format!("vector select {kind}")),
+                };
+                Vector::Select(kind, operand(mask)?, operand(left)?, operand(right)?)
+            }
+            wire::Vector::Fold(op, start, it) => match words::binary(op) {
+                Some(op) => Vector::Fold(op, operand(start)?, operand(it)?),
+                None => return refused(format!("vector fold {op}")),
+            },
+            wire::Vector::Shuffle(left, right, lanes) => {
+                Vector::Shuffle(operand(left)?, operand(right)?, lanes.clone())
+            }
+            wire::Vector::Swizzle(table, indices) => {
+                Vector::Swizzle(operand(table)?, operand(indices)?)
+            }
+            wire::Vector::Sha256Rounds(state, words) => {
+                Vector::Sha256Rounds(operand(state)?, operand(words)?)
+            }
+            wire::Vector::Sha256Schedule(words) => Vector::Sha256Schedule(operand(words)?),
+            wire::Vector::Other(name) => return refused(format!("vector {name}")),
+        })
+    }
+
+    fn callee(&mut self, it: &wire::Callee) -> Result<Callee> {
+        Ok(match it {
+            wire::Callee::Function(name, own) => {
+                Callee::Function((*name).to_owned(), each(own, generic)?, self.call())
+            }
+            wire::Callee::Method(witness, name, index, own) => Callee::Method(
+                generic(witness)?,
+                (*name).to_owned(),
+                *index,
+                each(own, generic)?,
+                self.call(),
+            ),
+            wire::Callee::Indirect(it) => Callee::Indirect(operand(it)?, self.call()),
+            wire::Callee::IndirectC(_) => return refused("indirect_c"),
+        })
+    }
+
+    fn rvalue(&mut self, it: &wire::Rvalue) -> Result<Rvalue> {
+        Ok(match it {
+            wire::Rvalue::Operand(it) => Rvalue::Operand(operand(it)?),
+            wire::Rvalue::Unary(op, of, it) => match words::unary(op) {
+                Some(op) => Rvalue::Unary(op, ty(of)?, operand(it)?),
+                None => return refused(op),
+            },
+            wire::Rvalue::Binary(op, of, left, right) => match words::binary(op) {
+                Some(op) => Rvalue::Binary(op, ty(of)?, operand(left)?, operand(right)?),
+                None => return refused(op),
+            },
+            wire::Rvalue::Cast(kind, from, to, it) => match words::cast(kind) {
+                Some(kind) => Rvalue::Cast(kind, ty(from)?, ty(to)?, operand(it)?),
+                None => return refused(kind),
+            },
+            wire::Rvalue::Construct(of, variant, fields) => {
+                Rvalue::Construct(ty(of)?, *variant, each(fields, operand)?)
+            }
+            wire::Rvalue::Extract(it, variant, index) => {
+                Rvalue::Extract(operand(it)?, *variant, *index)
+            }
+            wire::Rvalue::VariantOf(it) => Rvalue::VariantOf(operand(it)?),
+            wire::Rvalue::Load(it) => Rvalue::Load(place(it)?),
+            wire::Rvalue::AddressOf(it) => Rvalue::AddressOf(place(it)?),
+            wire::Rvalue::VariantAt(it) => Rvalue::VariantAt(place(it)?),
+            wire::Rvalue::SizeOf(it) => Rvalue::SizeOf(ty(it)?),
+            wire::Rvalue::AlignOf(it) => Rvalue::AlignOf(ty(it)?),
+            wire::Rvalue::FunctionPointer(it) => Rvalue::FunctionPointer(self.callee(it)?),
+            wire::Rvalue::StaticPointer(name) => Rvalue::StaticPointer((*name).to_owned()),
+            wire::Rvalue::ThreadLocalPointer(name) => {
+                Rvalue::ThreadLocalPointer((*name).to_owned())
+            }
+            wire::Rvalue::CFunctionPointer(_) => return refused("c_function_pointer"),
+            wire::Rvalue::TablePointer(witness) => Rvalue::TablePointer(*witness),
+            wire::Rvalue::ConstValue(term) => Rvalue::ConstValue(*term),
+            wire::Rvalue::SizeFrom(it) => Rvalue::SizeFrom(generic(it)?),
+            wire::Rvalue::AlignFrom(it) => Rvalue::AlignFrom(generic(it)?),
+            wire::Rvalue::IsSame(left, right) => Rvalue::IsSame(generic(left)?, generic(right)?),
+            wire::Rvalue::MulAdd("strict" | "any_nan", of, a, b, c) => {
+                Rvalue::MulAdd(ty(of)?, [operand(a)?, operand(b)?, operand(c)?])
+            }
+            wire::Rvalue::MulAdd(mode, ..) => return refused(format!("mul_add.{mode}")),
+            wire::Rvalue::ChooseBits(format, it) => match ty(format)? {
+                Ty::Float(format) => Rvalue::ChooseBits(format, operand(it)?),
+                _ => return Err(damaged(format!("`{format}` isn't a float"))),
+            },
+            wire::Rvalue::Intrinsic(name, of, all) => {
+                let parts: Vec<&str> = name.split('.').collect();
+                match words::intrinsic(&parts) {
+                    Some(it) => Rvalue::Intrinsic(it, types(of)?, each(all, operand)?),
+                    None => return refused(format!("intrinsic {name}")),
+                }
+            }
+        })
+    }
+}
 fn operand(it: &wire::Operand) -> Result<Operand> {
     Ok(match it {
         wire::Operand::Copy(local) => Operand::Copy(*local),

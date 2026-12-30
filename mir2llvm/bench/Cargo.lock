@@ -218,6 +218,7 @@ version = "0.0.0"
 dependencies = [
  "rattle-ir",
  "serde",
+ "snek-manifest",
  "toml",
 ]
 
@@ -295,6 +296,15 @@ name = "slab"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+]
+
+[[package]]
+name = "snek-manifest"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "sha2",
+ "toml",
 ]
 
 [[package]]

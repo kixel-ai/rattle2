@@ -46,6 +46,65 @@ pub struct Package {
     pub interface: Interface,
 }
 
+/// A package whose bytes matched the repository's committed `rpkg.sha256`.
+/// The fields stay private so callers cannot claim provenance for synthetic
+/// MIR by constructing this value directly.
+#[derive(Clone, Debug)]
+pub struct VerifiedPackage {
+    package: Package,
+    digest: String,
+    folder: std::path::PathBuf,
+}
+
+impl VerifiedPackage {
+    pub(crate) fn new(package: Package, digest: String, folder: std::path::PathBuf) -> Self {
+        Self {
+            package,
+            digest,
+            folder,
+        }
+    }
+
+    pub fn package(&self) -> &Package {
+        &self.package
+    }
+
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    pub fn folder(&self) -> &std::path::Path {
+        &self.folder
+    }
+
+    pub fn into_package(self) -> Package {
+        self.package
+    }
+}
+
+impl std::ops::Deref for VerifiedPackage {
+    type Target = Package;
+
+    fn deref(&self) -> &Package {
+        &self.package
+    }
+}
+
+/// Explicit escape hatch for synthetic unit-test programs. Production loaders
+/// should use [`crate::proof::load`], which returns [`VerifiedPackage`].
+#[derive(Clone, Debug)]
+pub struct UnverifiedPackage(Package);
+
+impl UnverifiedPackage {
+    pub fn for_testing(package: Package) -> Self {
+        Self(package)
+    }
+
+    pub fn into_package(self) -> Package {
+        self.0
+    }
+}
+
 impl Package {
     /// Reads what `mirtext package` wrote.
     pub fn read(json: &[u8]) -> Result<Package> {

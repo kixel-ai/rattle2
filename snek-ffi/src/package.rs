@@ -6,7 +6,6 @@ use crate::ir::{Api, Form};
 use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{header, rattle};
-use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -34,27 +33,7 @@ pub enum Caller {
     Kotlin,
 }
 
-/// What a crate's `snek.toml` says of its bindings. `snek` has the rest of it, and refuses a key that it doesn't know.
-#[derive(Default, Deserialize)]
-struct Manifest {
-    #[serde(default)]
-    ffi: Ffi,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-struct Ffi {
-    /// Reader poll and wake queue, as paths from the crate root.
-    pub poll: Option<[String; 2]>,
-    #[serde(default)]
-    refused: Vec<String>,
-    #[serde(default)]
-    refused_by_python: Vec<String>,
-    #[serde(default)]
-    parts: BTreeMap<String, String>,
-    #[serde(default)]
-    may_panic: bool,
-}
+use snek_manifest::{Entry, Ffi};
 
 /// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists. A crate of examples has
 /// exports that no such caller gets, which its `snek.toml` lists.
@@ -70,17 +49,47 @@ fn manifest(folder: &Path) -> Result<Ffi> {
     }
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let text = std::fs::read_to_string(&path).map_err(|error| failed(&error))?;
-    let manifest: Manifest = toml::from_str(&text).map_err(|error| failed(&error))?;
-    Ok(manifest.ffi)
+    let manifest: Entry = toml::from_str(&text).map_err(|error| failed(&error))?;
+    manifest.check_ffi().map_err(|error| failed(&error))?;
+    Ok(manifest.ffi.unwrap_or_default())
 }
 
 /// The exports that this crate's `snek.toml` says the caller doesn't get.
 pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
+    if folder.join(rattle_lower::library::MANIFEST).is_file() {
+        return refused_for_library(&rattle_lower::library::Library::read(folder)?, caller);
+    }
     let mut all = manifest(folder)?;
     if caller == Caller::Python {
         all.refused.extend(all.refused_by_python);
     }
     Ok(all.refused)
+}
+
+fn refused_for_library(
+    source: &rattle_lower::library::Library,
+    caller: Caller,
+) -> Result<Vec<String>> {
+    let listed: BTreeSet<&str> = source
+        .modules()
+        .iter()
+        .map(|module| module.of.as_str())
+        .collect();
+    let mut all = Vec::new();
+    for (name, folder) in source.crate_folders() {
+        if listed.contains(name.as_str()) {
+            all.extend(refused(folder, caller)?);
+        }
+    }
+    all.retain(|path| {
+        source
+            .modules()
+            .iter()
+            .any(|module| module.exports.contains(path))
+    });
+    all.sort();
+    all.dedup();
+    Ok(all)
 }
 
 /// As [`read`], but with this one of what the caller doesn't get, for a test of why.
@@ -99,21 +108,20 @@ pub fn from_source(
     caller: Caller,
     put_back: Option<&str>,
 ) -> Result<Library> {
-    let left_out = refused(folder, caller)?;
+    let left_out = if folder.join(rattle_lower::library::MANIFEST).exists() {
+        refused_for_library(&source, caller)?
+    } else {
+        refused(folder, caller)?
+    };
     let left_out = left_out.iter().filter(|it| Some(it.as_str()) != put_back);
     let own = || {
         for path in left_out {
-            let mut modules = source.modules.iter_mut();
-            let found = modules.find_map(|it| {
-                let at = it.exports.iter().position(|own| own == path)?;
-                Some(it.exports.remove(at))
-            });
-            found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
+            source.omit(path)?;
         }
         // The bindings call native Rattle. Its heap can run code that Rust's constant HasKept hook skips.
-        let unit = source.lower(&[])?;
-        let (mut api, mut sources) = collect(&source.name, &unit, caller)?;
-        api.crates.clone_from(&source.crates);
+        let unit = source.lower(&[])?.finalize()?;
+        let (mut api, mut sources) = collect(source.name(), &unit, caller)?;
+        api.crates = source.crates().to_vec();
         let (parts, poll, may_panic) = if folder.join(rattle_lower::library::MANIFEST).exists() {
             let (parts, may_panic) = library_ffi(&source, &api, &sources)?;
             (parts, manifest(folder)?.poll, may_panic)
@@ -143,7 +151,7 @@ pub fn from_source(
             }
         }
         Ok(Library {
-            name: source.name.clone(),
+            name: source.name().to_owned(),
             api,
             sources,
             may_panic,
@@ -162,8 +170,8 @@ fn library_ffi(
     let mut all = BTreeMap::new();
     let mut owners: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
     let mut may_panic = false;
-    let listed: BTreeSet<&str> = source.modules.iter().map(|it| it.of.as_str()).collect();
-    for (crate_name, crate_folder) in &source.crate_folders {
+    let listed: BTreeSet<&str> = source.modules().iter().map(|it| it.of.as_str()).collect();
+    for (crate_name, crate_folder) in source.crate_folders() {
         if !listed.contains(crate_name.as_str()) {
             continue;
         }
@@ -190,7 +198,7 @@ fn library_ffi(
         }
     }
     for (crate_name, type_path) in unlisted {
-        let Some(crate_folder) = source.crate_folders.get(&crate_name) else {
+        let Some(crate_folder) = source.crate_folders().get(&crate_name) else {
             return Err(format!(
                 "borrowed private-field type `{type_path}` belongs to unlisted crate `{crate_name}`; its `{crate_name}/snek.toml` metadata source is not unambiguous"
             ));

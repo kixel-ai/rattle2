@@ -121,7 +121,7 @@ fn build(
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
         let folder = repo.folder(folder);
-        let binding = crate::binding::of(c);
+        let binding = mir2llvm::Binding::from(c);
         let module = library::module(&folder, &binding, &options);
         let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if task.simd_report {
@@ -136,7 +136,15 @@ fn build(
             let tables = c.python.as_ref();
             let tables = tables.with_context(|| format!("{program} has no [c.python]"))?;
             let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
-            let entry = tables.add(&mut module, target, &binding, &package, &c.host, abi);
+            let entry = mir2llvm::python::add(
+                tables,
+                &mut module,
+                target,
+                &binding,
+                &package,
+                &c.host,
+                abi,
+            );
             library.extend(entry.map_err(|it| anyhow!("{program}: {it}"))?);
             library.modules.push(module);
             continue;
@@ -152,7 +160,14 @@ fn build(
             let addon = c.node.as_ref();
             let addon = addon.with_context(|| format!("{program} has no [c.node]"))?;
             let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
-            let calls = addon.add(&mut module, target, &binding, &package.interface, host);
+            let calls = mir2llvm::node::add(
+                addon,
+                &mut module,
+                target,
+                &binding,
+                &package.interface,
+                host,
+            );
             library
                 .may_take
                 .extend(calls.map_err(|it| anyhow!("{program}: {it}"))?);

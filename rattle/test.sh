@@ -26,7 +26,7 @@ fail() {
 }
 
 # Rattle's own cache stays the same, and `snek` gets a new one.
-mkdir -p "$work/cache/snek" "$work/one/rattle"
+mkdir -p "$work/cache/snek" "$work/one/rattle/corpus"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
 # Elsewhere the Rust decides, and the toolchain has no runner.
 if [ "$(uname -m)" != x86_64 ]; then export SNEK_RUNNER="${SNEK_RUNNER:-rust}"; fi

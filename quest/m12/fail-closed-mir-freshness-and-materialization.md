@@ -40,7 +40,7 @@ Implementation steps:
      - Derive the Rattle crate name from `snek.toml` / `CARGO_PKG_NAME` instead of `here.file_name()`.
      - Verify every file's SHA-256 against `src/generated/manifest.sha256` (catching hand-edits or `rustfmt` corruption in `mir.rs`/`api.rs`/`rt.rs`/`simd.rs`).
      - In non-packaged Git checkouts (`!here.join("Cargo.toml.orig").exists()`), fail closed if `src/generated/` exists unless `SNEK_ALLOW_MATERIALIZED=1` is set (which `snek rs verify-package` and `snek release` set explicitly), and fail if `snek` is missing from `PATH` when `SNEK_ALLOW_MATERIALIZED=1` is set in a checkout.
-   - Check `git check-attr text` on `crates_dir` during `snek prove --write` and fail closed with a clear fix (`rattle/** -text` in `.gitattributes`) when `-text` is missing, eliminating the Windows CRLF hash-mismatch trap.
+   - Check `git check-attr text` on `crates-dir` during `snek prove --write` and fail closed with a clear fix (`rattle/** -text` in `.gitattributes`) when `-text` is missing, eliminating the Windows CRLF hash-mismatch trap.
    - Update [`snek/src/rs/cache.rs`](/snek/src/rs/cache.rs) to seal `sums` with a self-digest so truncated cache entries miss cleanly, and update [`snek/src/sandbox.rs`](/snek/src/sandbox.rs) `image_tools` to hash `LIBURING_INCLUDE`/`LIBURING_LIB`, `ld --version`, and `cargo --version`.
 
 4. **Verification (proven vs tested):**

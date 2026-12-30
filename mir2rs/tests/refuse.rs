@@ -1,7 +1,7 @@
 //! That each construct with no translation is refused, by name.
 
 fn translated(mir: &str, entry: &str) -> Result<String, String> {
-    mir2rs::translate(&rattle_ir::parse::parse(mir)?, &[entry.to_string()])
+    mir2rs::translate_for_testing(&rattle_ir::parse::parse(mir)?, &[entry.to_string()])
 }
 
 /// Puts a statement in a function with a few locals, and translates it.
@@ -207,7 +207,14 @@ fn export_all(
     };
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
     let package = rattle_fixtures::package("c", interface, mir)?;
-    mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None)
+    mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )?,
+        mir2rs::Goal::Speed,
+    )
 }
 
 /// Each thread of Rattle's walks this list as it ends, and so does a whole program. Rust's threads don't know of it.
@@ -226,9 +233,8 @@ fn a_thread_local_that_is_dropped() {
     }
     let error = export(&interface, &dropped, "").expect_err("it is never dropped");
     assert!(error.contains("a thread local with a drop"), "{error}");
-    if let Err(error) = translated(&dropped, "c::f") {
-        panic!("{error}");
-    }
+    let error = translated(&dropped, "c::f").expect_err("nor in a module for tests");
+    assert!(error.contains("a thread local with a drop"), "{error}");
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";
@@ -1031,7 +1037,15 @@ fn real_types_that_safe_rust_cannot_have() {
         let function = one.functions.into_values().next().expect("a function");
         let export = "boundary::f".to_string();
         package.interface.functions.insert(export.clone(), function);
-        let error = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&[export]));
+        let error = mir2rs::files(
+            &rattle_lower::library::Library::for_testing(
+                folder,
+                rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+                Some(&[export]),
+            )
+            .expect("valid test library"),
+            mir2rs::Goal::Speed,
+        );
         let error = error.expect_err(message);
         assert!(error.contains(message), "{error}");
     };
@@ -1879,7 +1893,9 @@ fn recorded_layout_requirements_block_32_bits() {
     let guard = |flags: &[&str]| {
         let mut package = rattle_fixtures::package("c", &interface, IDENTITY).expect("a package");
         package.interface.needs_64bit = flags.iter().map(|it| it.to_string()).collect();
-        let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None);
+        let package = rattle_ir::pkg::UnverifiedPackage::for_testing(package);
+        let library = rattle_lower::library::Library::for_testing(folder.path(), package, None);
+        let files = mir2rs::files(&library.expect("a library"), mir2rs::Goal::Speed);
         let files = files.expect("Rust for 64 bits");
         files.map(|(_, text)| text).join("\n")
     };
@@ -1964,4 +1980,23 @@ fn targets_of_crates_reached_without_a_call() {
         "switch _0 { 18446744073709551616 => {} otherwise => {} }",
         "doesn't fit in `usize`",
     );
+}
+
+/// What a package's build script reads refuses a key that nothing knows, as `snek` does.
+#[test]
+fn a_manifest_with_a_key_of_another_name() {
+    let source = std::path::Path::new("../rattle/slab");
+    let text = std::fs::read_to_string(source.join("snek.toml")).expect("a manifest");
+    for key in ["avx2_roots = []", "stand_ins = {}"] {
+        let folder = tempfile::tempdir().expect("a folder");
+        std::fs::create_dir(folder.path().join("mir")).expect("a folder");
+        let hash = "mir/rpkg.sha256";
+        std::fs::copy(source.join(hash), folder.path().join(hash)).expect("a hash");
+        let text = text.replace("[rs]\n", &format!("[rs]\n{key}\n"));
+        std::fs::write(folder.path().join("snek.toml"), text).expect("a manifest");
+        let out = folder.path().join("out");
+        let error = mir2rs::write(folder.path(), &out, mir2rs::Goal::Speed, None);
+        let error = error.expect_err(key);
+        assert!(error.contains("unknown field"), "{error}");
+    }
 }

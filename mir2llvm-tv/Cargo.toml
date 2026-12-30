@@ -10,6 +10,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+snek-manifest = { workspace = true }
 mir2llvm = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }

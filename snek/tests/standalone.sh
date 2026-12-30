@@ -34,7 +34,7 @@ for crate in slab slab_store; do
 done
 git init -q
 echo .tmp/ >.gitignore
-printf 'repository = "kixel-ai/snek"\nmir_url = "https://mir.moq.dev"\n' >snek.toml
+printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\n' >snek.toml
 
 # Its sources are those that our MIR is of only if this `snek` prints as ours does.
 run fetch spike
@@ -73,7 +73,7 @@ else
 	# A clean external repository with the bundled Rattle pin. Only Git and the requested target's
 	# tools are on PATH. Even the Python wheels must be built without running Python.
 	(
-		mkdir -p "$work/pack/rattle" "$work/tools"
+		mkdir -p "$work/pack/rattle/corpus" "$work/tools"
 		cp -r rattle/{slab,slab_store,slab_c,slab_py,slab_pyraw} "$work/pack/rattle"
 		cp snek.toml .gitignore "$work/pack"
 		cd "$work/pack"
@@ -182,14 +182,14 @@ for file in proofs/rt/c_abi*/snek.toml; do
 	rm "$file.old"
 done
 git init -q
-printf 'repository = "kixel-ai/snek"\nmir_url = "https://mir.moq.dev"\ncrates_dir = "proofs/rt"\n' >snek.toml
+printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\ncrates-dir = "proofs/rt"\n' >snek.toml
 run prove --write c_abi_models
 says 'proofs/rt/c_abi_models: conditional'
 says 'c_abi_raw::is_odd'
 run status c_abi_models --target mir
 says 'proofs/rt/c_abi_models mir: conditional'
 says 'c_abi_raw::is_odd'
-# A whole check sees this crates_dir. A link outside a proof only rules out taking a pass.
+# A whole check sees this crates-dir. A link outside a proof only rules out taking a pass.
 unset SNEK_NO_CACHE
 run prove --check
 run prove --check

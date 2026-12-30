@@ -381,7 +381,12 @@ fn what_is_for_64_bits_alone_is_refused() {
 
     let program = parse(mir).expect("MIR");
     let exports = &["t::f".to_string()];
-    let binding = Binding::default();
+    let binding = kit::checked(
+        &Binding::default(),
+        &program,
+        &rattle_ir::interface::Interface::default(),
+    );
+    let binding = binding.expect("a binding");
     let request = Request {
         exports,
         binding: Some(&binding),

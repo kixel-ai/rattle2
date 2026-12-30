@@ -593,7 +593,7 @@ fn both_dispatch_modes_run_on_cpus_missing_a_feature() {
     let manifest = of(&[
         (
             "parser",
-            "[rs]\nexports = []\navx2 = \"leaves\"\navx2_roots = [\"parser::scan\"]",
+            "[rs]\nexports = []\navx2 = \"leaves\"\navx2-roots = [\"parser::scan\"]",
         ),
         ("kernel", "[rs]\nexports = []\navx2 = true"),
         ("other", "[rs]\nexports = []\navx2 = false"),
@@ -601,10 +601,10 @@ fn both_dispatch_modes_run_on_cpus_missing_a_feature() {
     .unwrap();
     assert_eq!(manifest.tested_on(Runner::Avx2), ["kernel", "parser"]);
     assert!(
-        of(&[("other", "[rs]\nexports = []\navx2_roots = [\"other::f\"]")])
+        of(&[("other", "[rs]\nexports = []\navx2-roots = [\"other::f\"]")])
             .unwrap_err()
             .to_string()
-            .contains("avx2_roots")
+            .contains("avx2-roots")
     );
     assert!(toml::from_str::<Rs>("exports = []\navx2 = \"leaf\"").is_err());
 }

@@ -3,7 +3,7 @@
 
 use crate::export::{ExportSchema, ExportedFunction};
 use crate::library::{Library, crate_of};
-use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, LoweredUnit};
+use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, ValidatedUnit};
 use rattle_ir::arms::Instance;
 use rattle_ir::interface::{self, Form, Impl, Interface, NON_ZERO, RANGE, Shape, Variant};
 use rattle_ir::layout::{Abi, Layout};
@@ -146,7 +146,7 @@ impl ExportSchema<'_> {
     }
 }
 
-impl LoweredUnit<'_> {
+impl ValidatedUnit<'_> {
     /// Where an external table can be used. Follow calls and method pointers from
     /// exports borrowing a callback. Indirect calls can reach any addressed body.
     pub fn callback_dispatches(&self) -> Result<BTreeSet<DispatchId>> {
@@ -242,14 +242,14 @@ pub(crate) fn prepare<'p>(
     exports.for_rust = true;
     let mut builder = Builder {
         source,
-        interface: &source.interface,
+        interface: source.interface(),
         types,
         kinds: HashMap::new(),
         pending: Vec::new(),
         entries: Vec::new(),
         converted: BTreeSet::new(),
     };
-    for (at, module) in source.modules.iter().enumerate() {
+    for (at, module) in source.modules().iter().enumerate() {
         for path in &module.exports {
             let failed = |error| format!("can't export {path}: {error}");
             let signature = exports
@@ -261,7 +261,7 @@ pub(crate) fn prepare<'p>(
                 check_name(index, &parameter.name).map_err(failed)?;
             }
             let id = exports
-                .add_in(builder.types, path, &[], Some(module))
+                .add_in(builder.types, path, &[], Some(at))
                 .map_err(failed)?;
             builder.function(exports.function(id), at).map_err(failed)?;
         }
@@ -314,12 +314,11 @@ impl<'p> Builder<'_, 'p> {
     fn include(&mut self, surface: &Surface, at: usize) -> Result<()> {
         if let Surface::Named { name, path, .. } = surface {
             let ty = self.target(surface)?;
-            let modules = &self.source.modules;
+            let modules = self.source.modules();
             let home = modules.iter().position(|it| it.of == crate_of(path));
             match self.pending.iter().find(|it| it.0 == ty) {
                 Some(&(_, _, first)) if home.is_none() && first != at => {
-                    let names =
-                        [first, at].map(|i| modules[i].name.as_deref().unwrap_or("the crate"));
+                    let names = [first, at].map(|i| modules.name(i).unwrap_or("the crate"));
                     return Err(crate::library::twice(path, names));
                 }
                 None => self.pending.push((ty, name.clone(), home.unwrap_or(at))),
@@ -393,7 +392,7 @@ impl<'p> Builder<'_, 'p> {
             ty: id,
             path,
             name: name.into(),
-            module: self.source.modules[at].name.clone(),
+            module: self.source.modules().name(at).map(str::to_owned),
             shape,
             kind,
             numbers,
@@ -421,7 +420,7 @@ impl<'p> Builder<'_, 'p> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
         let name = path.split("::").next().unwrap_or_default();
-        if self.source.stand_ins.contains_key(name) {
+        if self.source.stand_ins().contains_key(name) {
             return Err(format!(
                 "{path} is of a crate that a Rust module stands in for"
             ));
@@ -659,7 +658,7 @@ impl<'p> Builder<'_, 'p> {
         let start = format!("{of}::");
         !ty.path()
             .is_some_and(|it| self.interface.types.contains_key(it))
-            && !self.source.modules.iter().any(|it| it.of == of)
+            && !self.source.modules().iter().any(|it| it.of == of)
             && !LIBRARY.contains(&of)
             && self
                 .types
@@ -1219,7 +1218,7 @@ impl Inspect for Builder<'_, '_> {
     }
 }
 
-impl Inspect for &LoweredUnit<'_> {
+impl Inspect for &ValidatedUnit<'_> {
     fn get(&self, id: Id) -> &Type {
         self.program.types.get(id)
     }

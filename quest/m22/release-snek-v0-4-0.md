@@ -24,7 +24,7 @@ Non-goals: replacing or delaying [`/quest/m19/release-snek-v0-3-0.md`](/quest/m1
 ## Required
 
 - [Standalone `snek toolchain` and `snek init` project scaffolding](/quest/m22/standalone-toolchain-and-init.md) - ships `snek init` and standalone `snek toolchain` in `v0.4.0`
-- [Publish LLVM/Binaryen tool bundles and cut over `mir_url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - ships pinned `[tools.hosts]` bundles and `snek.kixel.me/mir` default in `v0.4.0`
+- [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - ships pinned `[tools.hosts]` bundles and `snek.kixel.me/mir` default in `v0.4.0`
 - [Live install-check CI across all distribution channels](/quest/m22/live-install-check-ci.md) - verifies all channels live on `v0.4.0`
 
 ## Related

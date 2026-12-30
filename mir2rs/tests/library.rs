@@ -95,7 +95,7 @@ impl Repo {
 
     fn library(&self, crates: &str) -> Result<Library> {
         self.write("lib/library.toml", &format!("name = \"lib\"\n{crates}"));
-        Library::of_several(&self.0.path().join("lib"), &|folder| {
+        Library::several_for_testing(&self.0.path().join("lib"), &|folder| {
             let name = folder.file_name().and_then(|it| it.to_str());
             let read = |file: &str| rattle_ir::proof::read(&folder.join(file));
             rattle_fixtures::package(
@@ -103,6 +103,7 @@ impl Repo {
                 &read("interface")?,
                 &read("program")?,
             )
+            .map(rattle_ir::pkg::UnverifiedPackage::for_testing)
         })
     }
 
@@ -325,7 +326,10 @@ fn crates_that_no_library_can_have() {
         "",
         "fn \"global::extern-allocate\"(_0: usize) -> usize { return _0 }",
     );
-    repo.refuses(BOTH, "for one with a `#[global_allocator]`");
+    repo.refuses(
+        BOTH,
+        "can't join programs with a custom `#[global_allocator]`",
+    );
     // An item of the same path that isn't the same.
     repo.write(
         "rattle/b/program",

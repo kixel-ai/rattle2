@@ -5,9 +5,15 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 /// The crates that write the Rust, and the runtime that they put beside it. The last may not be there.
-const TRANSLATOR_CRATES: [&str; 4] = ["mir2rs", "rattle-ir", "rattle-lower", "mir2rs-rt"];
+const TRANSLATOR_CRATES: [&str; 5] = [
+    "mir2rs",
+    "rattle-ir",
+    "rattle-lower",
+    "snek-manifest",
+    "mir2rs-rt",
+];
 #[allow(dead_code)]
-const HOSTED_CRATES: [&str; 3] = ["mir2llvm", "rattle-ir", "rattle-lower"];
+const HOSTED_CRATES: [&str; 4] = ["mir2llvm", "rattle-ir", "rattle-lower", "snek-manifest"];
 
 /// The hash of the manifest and the sources of each, and every file and folder that this read.
 pub fn digest(root: &Path) -> io::Result<(String, Vec<PathBuf>)> {
@@ -20,7 +26,11 @@ pub fn hosted_digest(root: &Path) -> io::Result<(String, Vec<PathBuf>)> {
     let (digest, mut read) = digest_crates(root, &HOSTED_CRATES)?;
     let mut hasher = Sha256::new();
     hasher.update(digest.as_bytes());
-    for name in ["snek/src/hosted_llvm.rs", "rattle/snek_runner/process.c"] {
+    for name in [
+        "snek/src/hosted_llvm.rs",
+        "snek/src/hosted_llvm/imports.axioms",
+        "rattle/snek_runner/process.c",
+    ] {
         let path = root.join(name);
         let bytes = fs::read(&path)?;
         hasher.update((name.len() as u64).to_le_bytes());

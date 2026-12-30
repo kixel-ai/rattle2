@@ -77,7 +77,7 @@ fn every_reduction_translates() {
             };
             let done = mir2llvm::translate(&program, &request, &options);
             done.unwrap_or_else(|it| panic!("{it}\n{text}"));
-            let done = mir2rs::translate(&program, &exports);
+            let done = mir2rs::translate_for_testing(&program, &exports);
             done.unwrap_or_else(|it| panic!("{it}\n{text}"));
             count += 1;
         }

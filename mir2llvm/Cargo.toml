@@ -12,6 +12,7 @@ autotests = false
 doctest = false
 
 [dependencies]
+snek-manifest = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 serde = { workspace = true }

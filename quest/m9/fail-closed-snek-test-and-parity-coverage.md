@@ -44,10 +44,6 @@ Implementation steps:
 
 - [snek record: pick cases for crates outside this repository, or say that it can't](https://github.com/kixel-ai/snek/issues/654) - honors `crates_dir` and fails closed on unsupported hosts or external checkouts without `record/choose.py`
 
-## Related
-
-- [Unify strict snek.toml parsing and seal rattle-ir, rattle-lower, and mir2rs typestates](/quest/m9/shared-strict-manifest-and-typestate-ir.md) - sibling manifest validation
-
 ## Hosts
 
 - linux - runs `snek` unit/integration tests, `snek test`, and `just ci`

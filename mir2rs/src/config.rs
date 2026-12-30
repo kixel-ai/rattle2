@@ -1,11 +1,11 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
 use crate::emit::Goal;
-use crate::modules::Module;
 use crate::{DOC_LINTS, LINTS, runtime};
-use rattle_ir::pkg::Package;
+use rattle_ir::pkg::VerifiedPackage;
 use rattle_ir::proof::{self, HASH, read};
 use rattle_lower::library::Library;
+use rattle_lower::library::LibraryModules;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -50,7 +50,7 @@ pub fn build() -> ExitCode {
         let folder = find(&here, package)?;
         // It may name the folder.
         println!("cargo::rerun-if-changed={}", here.join(CARGO).display());
-        // Its `crates_dir` says where that is.
+        // Its `crates-dir` says where that is.
         let config = root(&here)?.join("snek.toml");
         println!("cargo::rerun-if-changed={}", config.display());
         // Cargo itself runs a build script again when the translator changes.
@@ -130,7 +130,7 @@ fn write_crate(
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<[&'static str; 6]> {
-    let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
+    let files = proof::load(folder).and_then(|it| generate(it, goal, exports));
     let files = files.map_err(|error| format!("{}: {error}", folder.display()))?;
     let names = files.each_ref().map(|(name, _)| *name);
     for (name, text) in files {
@@ -141,26 +141,25 @@ fn write_crate(
     Ok(names)
 }
 
-/// The names and the text of the files that the Rust of this folder's crate has, if this is its package. Safe Rust can call these
-/// exports, or those of its `snek.toml`.
+/// Generate from the same folder whose committed hash authenticated this package.
 pub fn generate(
-    folder: &Path,
-    package: Package,
+    package: VerifiedPackage,
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<[(&'static str, String); 6]> {
-    files(&Library::of_crate(folder, package, exports)?, goal)
+    files(&Library::of_crate(package, exports)?, goal)
 }
-
 /// The names and the text of the files of a library's Rust.
 pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
-    let unit = own.lower(&[rattle_lower::mono::RuntimeHook::HasKept])?;
+    let unit = own
+        .lower(&[rattle_lower::mono::RuntimeHook::HasKept])?
+        .finalize()?;
     let output = crate::emit::emit(
         &unit,
         &crate::emit::Request {
-            interface: &own.interface,
-            stand_ins: &own.stand_ins,
-            modules: &own.modules,
+            interface: own.interface(),
+            stand_ins: own.stand_ins(),
+            modules: own.modules(),
             entries: &[],
             goal,
         },
@@ -174,8 +173,8 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
          mod simd;\n\npub use api::*;\n"
         .to_owned();
     // Each module has its own.
-    let uses = match own.modules[..] {
-        [Module { name: None, .. }] => "use crate::mir::{self, *};\nuse crate::rt;\n\n",
+    let uses = match own.modules() {
+        LibraryModules::Root(_) => "use crate::mir::{self, *};\nuse crate::rt;\n\n",
         _ => "",
     };
     let api = format!(

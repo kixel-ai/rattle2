@@ -36,6 +36,39 @@ pub struct Binding {
     pub values: BTreeMap<String, String>,
 }
 
+impl From<&snek_manifest::C> for Binding {
+    fn from(c: &snek_manifest::C) -> Self {
+        Self {
+            jni: c.jni,
+            exports: c.exports.clone(),
+            imports: c.imports.clone(),
+            opaque: c.opaque.clone(),
+            handles: c.handles.clone(),
+            pointers: c.pointers.clone(),
+            borrows: c.borrows.clone(),
+            values: c.values.clone(),
+        }
+    }
+}
+
+/// A binding after all name, type and axiom checks have passed.
+///
+/// Backends should accept this wrapper when they rely on the binding's
+/// invariants. The original [`Binding`] remains available to schema readers
+/// and test fixtures that are constructing deliberately invalid inputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedBinding {
+    binding: Binding,
+}
+
+impl std::ops::Deref for CheckedBinding {
+    type Target = Binding;
+
+    fn deref(&self) -> &Binding {
+        &self.binding
+    }
+}
+
 /// In the place of a name: the function that an import's first argument leads to, as C passes a callback. Its type is on the list of
 /// what only C knows.
 pub const CALLED: &str = "*";
@@ -84,6 +117,34 @@ pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> 
 }
 
 impl Binding {
+    /// Validate every invariant needed by a backend and seal this binding.
+    pub fn verify(
+        self,
+        folder: &Path,
+        program: &Program,
+        interface: &Interface,
+    ) -> Result<CheckedBinding> {
+        check_axioms(folder, &self, interface)?;
+        self.seal(program, interface)
+    }
+
+    /// The same for imports whose axioms are in no crate's folder, as those of a host. This is the text of that file.
+    pub fn verify_text(
+        self,
+        axioms: &str,
+        program: &Program,
+        interface: &Interface,
+    ) -> Result<CheckedBinding> {
+        self.check_axioms(interface, axioms)?;
+        self.seal(program, interface)
+    }
+
+    fn seal(self, program: &Program, interface: &Interface) -> Result<CheckedBinding> {
+        self.check(Some(interface))?;
+        self.check_types(program, Some(interface))?;
+        Ok(CheckedBinding { binding: self })
+    }
+
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
     pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
         let mut names = BTreeSet::new();

@@ -21,7 +21,14 @@ fn crate_of_goal(
         &format!("[rs]\nexports = [\"c::f\"]\navx2 = {avx2}\n"),
     );
     let package = rattle_fixtures::package("c", interface, mir)?;
-    mir2rs::generate(folder.path(), package, goal, None)
+    mir2rs::files(
+        &rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        )?,
+        goal,
+    )
 }
 
 fn file<'a>(files: &'a [(&'static str, String); 6], name: &str) -> &'a str {
@@ -76,7 +83,7 @@ fn explicit_roots_can_move_the_check_out_of_a_loop() {
             mir,
             format!(
                 r#""leaves"
-avx2_roots = ["{root}"]"#
+avx2-roots = ["{root}"]"#
             ),
             mir2rs::Goal::Speed,
         )
@@ -145,13 +152,8 @@ fn only_the_start_code_scanner_and_its_dependencies_are_copied() {
         ),
     ] {
         let path = std::path::Path::new("../rattle").join(name);
-        let files = mir2rs::generate(
-            &path,
-            mir2rs::package(&path).unwrap(),
-            mir2rs::Goal::Speed,
-            None,
-        )
-        .unwrap();
+        let files =
+            mir2rs::generate(mir2rs::load(&path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
         let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
         assert!(!copy.contains("pick!"));
         for path in callers {

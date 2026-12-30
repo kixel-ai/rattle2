@@ -5,7 +5,7 @@ targets = ["host", "asan", "wasm32", "armv7"]
 
 # The repository and public HTTPS object store holding the standard library and MIR. Public reads need no login.
 repository = "kixel-ai/snek"
-mir_url = "https://mir.moq.dev"
+mir-url = "https://mir.moq.dev"
 
 # The folders in rattle/ with crates that are proved another way: with programs that others wrote.
 skipped = ["corpus"]

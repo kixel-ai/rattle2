@@ -201,6 +201,8 @@ fn what_only_a_safe_surface_refuses() {
         let error = schema.check_safe(id).expect_err(message);
         assert!(error.contains(message), "{error}");
 
+        let program = parse(mir).expect("MIR");
+        let binding = kit::checked(&binding, &program, &interface).expect(message);
         let request = Request {
             binding: Some(&binding),
             interface: Some(&interface),
@@ -231,6 +233,7 @@ fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String
             true => &mut binding.opaque,
             false => &mut binding.handles,
         }) = object.clone();
+        let binding = kit::checked(&binding, &parse(&mir)?, &interface)?;
         let mut texts = Vec::new();
         for target in Target::ALL {
             let request = Request {
@@ -553,16 +556,14 @@ fn pointer(function: &str, types: &str, shapes: &str, written: &str) -> Result<S
         pointers: ["t::Handle".to_string()].into(),
         ..Binding::default()
     };
+    let mir = format!("{function} {types}");
+    let binding = kit::checked(&binding, &parse(&mir)?, &interface)?;
     let request = Request {
         binding: Some(&binding),
         interface: Some(&interface),
         ..Request::default()
     };
-    kit::translate(
-        &format!("{function} {types}"),
-        &request,
-        &Options::default(),
-    )
+    kit::translate(&mir, &request, &Options::default())
 }
 
 /// C has the address in a handle. It gives that back, and lends it.
@@ -726,6 +727,7 @@ fn nothing_looks_into_an_opaque_type() {
         let mir = format!(
             "fn t::f(_0: non_null) -> non_null {{ term t0 = t::Object let _1: u64 let _2: non_null {statement} return _0 }} {OPAQUE}"
         );
+        let binding = kit::checked(&binding, &parse(&mir)?, &interface)?;
         let request = Request {
             exports: &["t::f".to_string()],
             binding: Some(&binding),
@@ -799,10 +801,11 @@ fn a_model_of_an_object_is_refused() {
     let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     let exports = ["object", "bytes", "free"].map(|it| format!("cpython_raw::model::{it}"));
     for is_opaque in [false, true] {
+        let checked = kit::checked(&binding, &program, &interface).expect("a binding");
         for it in exports.each_ref() {
             let request = Request {
                 exports: std::slice::from_ref(it),
-                binding: Some(&binding),
+                binding: Some(&checked),
                 interface: Some(&interface),
                 ..Request::default()
             };
@@ -822,11 +825,12 @@ fn a_model_of_an_object_is_refused() {
 fn only_the_models_can_call_the_token_helpers() {
     let folder = folder("cpython_models");
     let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    let none = kit::checked(&Binding::default(), &program, &interface).expect("a binding");
     for helper in ["python", "clear", "length", "save", "restore"] {
         let path = format!("cpython_raw::model::{helper}");
         let request = Request {
             exports: std::slice::from_ref(&path),
-            binding: Some(&Binding::default()),
+            binding: Some(&none),
             interface: Some(&interface),
             ..Request::default()
         };
@@ -855,6 +859,7 @@ fn crosses(
         exports: BTreeMap::from([("t::f".into(), "f".into())]),
         ..binding
     };
+    let binding = kit::checked(&binding, &parse(&mir)?, &interface)?;
     let request = Request {
         binding: Some(&binding),
         interface: Some(&interface),
@@ -992,16 +997,19 @@ fn an_import_that_no_host_has_is_refused() {
         let path = "cpython_raw::PyErr_Clear".to_string();
         foreign.binding.imports.insert(path, symbol.into());
         let exports: Vec<String> = foreign.binding.exports.keys().cloned().collect();
+        let checked = kit::checked(&foreign.binding, &package.program, &package.interface)
+            .expect("a binding");
         let request = Request {
             exports: &exports,
-            binding: Some(&foreign.binding),
+            binding: Some(&checked),
             interface: Some(&package.interface),
             ..Request::default()
         };
         let mut module =
             mir2llvm::translate(&package.program, &request, &Options::default()).expect("a module");
         let binding = &foreign.binding;
-        let added = tables.add(
+        let added = mir2llvm::python::add(
+            &tables,
             &mut module,
             Options::default().target,
             binding,
@@ -1029,15 +1037,17 @@ fn addon(
         mut interface,
     } = proof::package(&folder).expect("`just fetch` gets it");
     let exports: Vec<String> = foreign.binding.exports.keys().cloned().collect();
+    let checked = kit::checked(&foreign.binding, &program, &interface)?;
     let request = Request {
         exports: &exports,
-        binding: Some(&foreign.binding),
+        binding: Some(&checked),
         interface: Some(&interface),
         ..Request::default()
     };
     let mut module = mir2llvm::translate(&program, &request, &Options::default())?;
     change(&mut addon, &mut foreign.binding, &mut interface);
-    let calls = addon.add(
+    let calls = mir2llvm::node::add(
+        &addon,
         &mut module,
         Options::default().target,
         &foreign.binding,
@@ -1152,6 +1162,7 @@ fn an_import_may_give_a_slice() {
         public_fn t::f {\nparameter it \"&'static u8\"\nresult \"u32\"\n}\n";
     let mut interface = rattle_fixtures::interface("t", shape).expect("an interface");
     let make = |interface: &Interface, binding: Binding| {
+        let binding = kit::checked(&binding, &parse(&mir)?, interface)?;
         let request = Request {
             binding: Some(&binding),
             interface: Some(interface),
@@ -1387,8 +1398,9 @@ fn a_callback_is_an_opaque_type() {
     let binding = kit::foreign(&folder).expect("its [c]").binding;
     let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     let translate = |binding: &Binding| {
+        let binding = kit::checked(binding, &program, &interface)?;
         let request = Request {
-            binding: Some(binding),
+            binding: Some(&binding),
             interface: Some(&interface),
             ..Request::default()
         };
@@ -1423,6 +1435,7 @@ fn a_binding_names_what_there_is() {
     let translate = |change: &dyn Fn(&mut Binding)| {
         let mut binding = binding.clone();
         change(&mut binding);
+        let binding = kit::checked(&binding, &program, &interface)?;
         let request = Request {
             binding: Some(&binding),
             interface: Some(&interface),
@@ -1482,6 +1495,7 @@ fn direct_slab_exports_stop_at_hidden_constructor() {
     let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     let translate = |path: &str, mut binding: Binding| {
         binding.exports.insert(path.into(), mir2llvm::symbol(path));
+        let binding = kit::checked(&binding, &program, &interface)?;
         let exports = [path.to_string()];
         let request = Request {
             exports: &exports,
@@ -1538,6 +1552,7 @@ fn c_gets_a_copy_of_a_large_struct() {
     let folder = folder("c_abi_models");
     let binding = kit::foreign(&folder).expect("its [c]").binding;
     let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    let binding = kit::checked(&binding, &program, &interface).expect("a binding");
     for target in Target::ALL {
         let request = Request {
             binding: Some(&binding),
@@ -2050,7 +2065,7 @@ fn malformed_bit_operations_are_refused_by_both_translators() {
             exports,
             ..Request::default()
         };
-        let rust = mir2rs::translate(&program, exports).expect_err("Rust");
+        let rust = mir2rs::translate_for_testing(&program, exports).expect_err("Rust");
         let llvm = mir2llvm::translate(&program, &request, &Options::default()).expect_err("LLVM");
         assert!(rust.contains(name), "{rust}");
         assert!(llvm.contains(name), "{llvm}");

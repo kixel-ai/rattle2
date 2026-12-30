@@ -360,7 +360,8 @@ pub fn emit(source: &Source, options: &Options, plain: &[String]) -> Result<Web>
             hooks: &[RuntimeHook::HasKept],
             ..mono::Request::default()
         },
-    );
+    )
+    .finalize()?;
 
     let unit = &lowered;
     let mut emitter = Emitter::new(unit, &request, &options, false);

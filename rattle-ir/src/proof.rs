@@ -1,6 +1,6 @@
 //! The package that came of a crate's proof: Git has its hash, and `snek` keeps the package itself.
 
-use crate::pkg::Package;
+use crate::pkg::{Package, VerifiedPackage};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -58,7 +58,11 @@ pub fn json(folder: &Path) -> Result<Vec<u8>> {
 /// The same from another store.
 pub fn json_from(store: &Path, folder: &Path) -> Result<Vec<u8>> {
     let hash = committed(folder)?;
-    let path = store.join(file_name(&hash));
+    json_from_digest(store, &hash)
+}
+
+fn json_from_digest(store: &Path, hash: &str) -> Result<Vec<u8>> {
+    let path = store.join(file_name(hash));
     let help = "`snek fetch` gets it, or on x86-64 Linux, ARM64 Linux or ARM64 macOS `snek prove --write` proves it";
     let packed =
         std::fs::read(&path).map_err(|_| format!("this host lacks the package {hash}; {help}"))?;
@@ -76,7 +80,20 @@ fn unpacked(packed: &[u8]) -> Option<Vec<u8>> {
 
 /// The package of the crate in this folder.
 pub fn package(folder: &Path) -> Result<Package> {
-    Package::read(&json(folder)?)
+    Ok(load(folder)?.into_package())
+}
+
+/// Load a package and retain the digest that was proven against the folder's
+/// committed hash record. This is the only production constructor for the
+/// verified-package typestate.
+pub fn load(folder: &Path) -> Result<VerifiedPackage> {
+    let folder = folder
+        .canonicalize()
+        .map_err(|error| format!("can't canonicalize {}: {error}", folder.display()))?;
+    let digest = committed(&folder)?;
+    let bytes = json_from_digest(&store()?, &digest)?;
+    let package = Package::read(&bytes)?;
+    Ok(VerifiedPackage::new(package, digest, folder))
 }
 
 /// The text of a file, or why there is none.

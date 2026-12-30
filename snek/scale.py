@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 def make(root, count):
     """A checkout with this many crates, each on a few of those before it, with as many files as ours have."""
     numbers = random.Random(1)
-    (root / "rattle").mkdir(parents=True)
+    (root / "rattle/corpus").mkdir(parents=True)
     shutil.copy(REPO / "snek.toml", root / "snek.toml")
     for at in range(count):
         crate = root / f"rattle/scale_{at}"

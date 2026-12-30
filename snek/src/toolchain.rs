@@ -120,7 +120,7 @@ fn download(pins: &Pins, work: &Path) -> Result<PathBuf> {
     let base = pins
         .mir_url
         .as_deref()
-        .context("mir_url must be set in snek.toml")?;
+        .context("mir-url must be set in snek.toml")?;
     let url = format!("{}/{}", base.trim_end_matches('/'), key(pins));
     let path = work.join("stdlib.tar.zst");
     http::get(&url, &path)?;

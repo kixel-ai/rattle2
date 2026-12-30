@@ -772,7 +772,8 @@ fn library(
     let options = &variant.options;
     let (mut module, package, foreign) = bound(own, options, changes)?;
     let tables = foreign.python.as_ref().map(|tables| {
-        tables.add(
+        mir2llvm::python::add(
+            tables,
             &mut module,
             options.target,
             &foreign.binding,
@@ -817,8 +818,9 @@ fn bound(
     let Package { program, interface } = proof::package(own)?;
     library::check_axioms(own, &foreign.binding, &interface)?;
     changes(&mut foreign);
+    let binding = kit::checked(&foreign.binding, &program, &interface)?;
     let request = Request {
-        binding: Some(&foreign.binding),
+        binding: Some(&binding),
         interface: Some(&interface),
         ..Request::default()
     };
@@ -938,9 +940,17 @@ fn tables(root: &Path, options: &Options, abi: Abi) -> Result<(String, Module, E
     let own = root.join("rattle/boundary_py");
     let (mut module, package, foreign) = bound(&own, options, |_| ())?;
     let before = module.text.clone();
-    let tables = foreign.python.ok_or("no tables")?;
+    let tables = foreign.python.as_ref().ok_or("no tables")?;
     let (target, binding) = (options.target, &foreign.binding);
-    let entry = tables.add(&mut module, target, binding, &package, &foreign.host, abi)?;
+    let entry = mir2llvm::python::add(
+        tables,
+        &mut module,
+        target,
+        binding,
+        &package,
+        &foreign.host,
+        abi,
+    )?;
     Ok((before, module, entry))
 }
 
@@ -1076,22 +1086,24 @@ fn extension(root: &Path, folder: &Path, target: Target, abi: Abi) -> Result<Str
 fn node_abi(root: &Path, folder: &Path, target: Target) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let own = root.join("rattle/slab_node");
-    let mut foreign = kit::foreign(&own)?;
-    let addon = foreign.node.take().ok_or("slab_node has no [c.node]")?;
+    let foreign = kit::foreign(&own)?;
+    let addon = foreign.node.as_ref().ok_or("slab_node has no [c.node]")?;
     let Package { program, interface } = proof::package(&own)?;
     let options = Options {
         target,
         facts: Facts::ALL,
         ..Options::default()
     };
+    let binding = kit::checked(&foreign.binding, &program, &interface)?;
     let request = Request {
-        binding: Some(&foreign.binding),
+        binding: Some(&binding),
         interface: Some(&interface),
         ..Request::default()
     };
     let mut module = mir2llvm::translate(&program, &request, &options)?;
     let before = module.text.clone();
-    addon.add(
+    mir2llvm::node::add(
+        addon,
         &mut module,
         target,
         &foreign.binding,
@@ -1293,6 +1305,7 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
     let (mir, interface, binding) = (cases.mir(), cases.interface(), cases.binding());
     let source = folder.join("cases.c");
     std::fs::write(&source, cases.c()).map_err(|it| it.to_string())?;
+    let binding = kit::checked(&binding, &rattle_ir::parse::parse(&mir)?, &interface)?;
     let translate = |options: &Options| {
         let request = Request {
             binding: Some(&binding),
@@ -1453,6 +1466,8 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
         borrows: ["stops::Lent".to_string()].into(),
         ..Binding::default()
     };
+    let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
+    let binding = kit::checked(&binding, &program, &interface)?;
     let request = Request {
         binding: Some(&binding),
         interface: Some(&interface),

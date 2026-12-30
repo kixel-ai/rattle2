@@ -67,7 +67,8 @@ impl Consumer {
             name,
         };
         let root = it.root();
-        fs::create_dir_all(root.join("rattle")).unwrap();
+        // The root's `skipped` names this one, which has to be there.
+        fs::create_dir_all(root.join("rattle/corpus")).unwrap();
         fs::copy(ours.join("snek.toml"), root.join("snek.toml")).unwrap();
         fs::write(root.join(".gitignore"), "target/\n**/src/generated/\n").unwrap();
         for used in uses {

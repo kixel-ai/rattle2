@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 34] = [
+const FILES: [&str; 35] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -54,6 +54,7 @@ const FILES: [&str; 34] = [
     "mir2rs/src/lib.rs",
     "rattle-ir/src/proof.rs",
     "rattle-lower/src/library.rs",
+    "snek-manifest/src/lib.rs",
     "rattle/deep/low/answers.txt",
     "rattle/deep/low/mir/calls.txt",
     "rattle/deep/low/mir/rpkg.sha256",
@@ -132,6 +133,7 @@ fn a_key_has_each_file_that_a_test_reads() {
         "mir2rs/src/config.rs",
         "rattle-ir/src/proof.rs",
         "rattle-lower/src/library.rs",
+        "snek-manifest/src/lib.rs",
         "rattle/deep/low/answers.txt",
         "rattle/deep/low/mir/calls.txt",
         "rattle/deep/low/src/cases.rt",

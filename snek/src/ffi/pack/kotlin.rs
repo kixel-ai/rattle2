@@ -12,25 +12,12 @@ use zip::ZipArchive;
 
 pub(super) fn group<'a>(
     cli: Option<&'a str>,
-    release: Option<&'a toml::Value>,
+    release: Option<&'a snek_manifest::Release>,
     name: &str,
 ) -> Result<&'a str> {
     let configured = release
-        .and_then(|it| it.get("ffi"))
-        .map(|it| it.as_table().context("release.ffi must be a table"))
-        .transpose()?
-        .and_then(|it| it.get(name))
-        .map(|it| {
-            it.as_table()
-                .with_context(|| format!("release.ffi.{name} must be a table"))
-        })
-        .transpose()?
-        .and_then(|it| it.get("maven_group"))
-        .map(|it| {
-            it.as_str()
-                .with_context(|| format!("release.ffi.{name}.maven_group must be a string"))
-        })
-        .transpose()?;
+        .and_then(|it| it.ffi.get(name))
+        .and_then(|it| it.maven_group.as_deref());
     let group = cli.or(configured).unwrap_or("ai.kixel");
     ensure!(
         group.split('.').all(|part| !part.is_empty()

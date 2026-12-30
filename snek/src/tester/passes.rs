@@ -16,7 +16,10 @@ use std::time::{Duration, SystemTime};
 /// The text of all that builds, runs, judges and makes these keys, as it is in this program. So an edit there makes every host test
 /// all crates again, and no pass outlives a key that lacked something. The targets aren't here, whose settings are in the keys.
 pub const DECIDING: [(&str, &str); 11] = [
-    ("digest.rs", include_str!("../digest.rs")),
+    (
+        "../../snek-manifest/src/digest.rs",
+        include_str!("../../../snek-manifest/src/digest.rs"),
+    ),
     ("testing.rs", include_str!("../testing.rs")),
     ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
     ("testing/verdict.rs", include_str!("../testing/verdict.rs")),

@@ -76,7 +76,7 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     environment.update(PATH=work + os.pathsep + os.environ["PATH"], REAL_CURL=shutil.which("curl"),
                        LOOPBACK=f"http://127.0.0.1:{server.server_port}", XDG_CACHE_HOME=work)
     config = root / "snek.toml"
-    base = ('repository = "o/r"\nmir_url = "https://store.test/public/"\n'
+    base = ('repository = "o/r"\nmir-url = "https://store.test/public/"\n'
             '[upstream.moq]\nurl = "https://github.com/moq-dev/moq"\n'
             '[upstream.moq.pins]\nnet = "1331ffec0200ceedb86f5d3b18cac7afc527f69e"\n')
     config.write_text(base)
@@ -142,7 +142,7 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     assert not (root / "snek/rattle" / commit / ("stdlib-" + sha(bundle))).exists()
     config.write_text(pins)
     run("toolchain")
-    # Missing mir_url is refused instead of falling back to GitHub Releases.
-    config.write_text(base.replace('mir_url = "https://store.test/public/"\n', ""))
-    run("upload", "--check", error="mir_url")
+    # Missing mir-url is refused instead of falling back to GitHub Releases.
+    config.write_text(base.replace('mir-url = "https://store.test/public/"\n', ""))
+    run("upload", "--check", error="mir-url")
     server.shutdown()

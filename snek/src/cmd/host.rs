@@ -1,6 +1,7 @@
 //! The `snek host` command.
 
 use super::super::*;
+use snek::manifest::RootExt as _;
 
 pub(crate) fn list(program: Option<String>) -> Result<ExitCode> {
     let manifest = Repo::find()?.manifest()?;

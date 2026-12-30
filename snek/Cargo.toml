@@ -28,6 +28,7 @@ ffi = [
 release = ["dep:snek-release"]
 
 [dependencies]
+snek-manifest = { workspace = true }
 anyhow = "1"
 clap = { version = "4", default-features = false, features = [
   "std",

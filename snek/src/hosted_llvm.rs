@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use mir2llvm::hosted::Allocator;
-use mir2llvm::{Lto, Options, Target, hosted, tools};
+use mir2llvm::{Binding, CheckedBinding, Lto, Options, Target, hosted, tools};
 use rattle_ir::interface::{Interface, Parameter, Signature, Type, declared};
 use rattle_ir::pkg;
 use rattle_ir::syntax::{Callee, Operand, Program, Statement};
@@ -39,7 +39,7 @@ fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<(
         .with_context(|| format!("missing runner import {path}"))?;
     let Ok(
         [
-            Statement::Call(dst, Callee::Function(callee, generics), args),
+            Statement::Call(dst, Callee::Function(callee, generics, _), args),
             Statement::Return(Operand::Copy(result)),
         ],
     ) = wrapper.body.as_deref_mut()
@@ -64,13 +64,16 @@ fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<(
     Ok(())
 }
 
+/// Why `process.c` keeps each contract that the hosted runner takes as given of it.
+const IMPORTS: &str = include_str!("hosted_llvm/imports.axioms");
+
 /// Adds the C ABI declarations that `mirtext` intentionally leaves out of a package's
 /// `extern "Rattle"` imports. `mir2llvm` still needs their source signatures to lower
-/// calls, while `Request::foreign` supplies the symbols that the linker resolves.
+/// calls, while the binding that this gives supplies the symbols that the linker resolves.
 fn add_snek_runner_imports(
     program: &mut Program,
     interface: &mut Interface,
-) -> Result<Vec<(&'static str, &'static str)>> {
+) -> Result<CheckedBinding> {
     // process.c takes byte slices (pointer and length), then i32s, and returns i32.
     // Check the pinned compiler's item IDs and MIR types before binding each symbol.
     let descriptors: &[&str] = &["output", "errors", "cores"];
@@ -119,7 +122,7 @@ fn add_snek_runner_imports(
             &[],
         ),
     ];
-    let mut foreign = Vec::new();
+    let mut binding = Binding::default();
     for (path, item, symbol, slices, ints) in imports {
         name_runner_import(program, path, item)?;
         let import = declared(path);
@@ -186,9 +189,11 @@ fn add_snek_runner_imports(
         } else {
             interface.imports.insert(path.to_owned(), expected);
         }
-        foreign.push((path, symbol));
+        binding.imports.insert(path.into(), symbol.into());
     }
-    Ok(foreign)
+    binding
+        .verify_text(IMPORTS, program, interface)
+        .map_err(|it| anyhow::anyhow!("hosted_llvm/imports.axioms: {it}"))
 }
 
 /// The target for which this process can execute a hosted Rattle program.
@@ -383,19 +388,19 @@ impl Builder {
                 None,
             ),
         };
-        let foreign = if entry.starts_with("snek_runner::") {
-            add_snek_runner_imports(
+        let binding = if entry.starts_with("snek_runner::") {
+            Some(add_snek_runner_imports(
                 &mut program,
                 interface
                     .as_mut()
                     .context("snek_runner hosted package has no interface")?,
-            )?
+            )?)
         } else {
-            Vec::new()
+            None
         };
         let request = mir2llvm::Request {
             interface: interface.as_ref(),
-            foreign: &foreign,
+            binding: binding.as_ref(),
             ..mir2llvm::Request::default()
         };
         let options = Options {

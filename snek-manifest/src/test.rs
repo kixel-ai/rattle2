@@ -1,0 +1,61 @@
+use super::*;
+
+const ENTRY: &str = "[rs]\nexports = [\"c::f\", \"c::g\"]\n";
+
+#[test]
+fn a_key_of_another_name_is_refused_at_every_level() {
+    for root in [
+        "crates_dir = \"rattle\"",
+        "mir_url = \"https://a\"",
+        "[release]\npost_bump = []",
+        "[release.ffi]\ndemo = true",
+        "[release.ffi.demo]\nmaven-group = \"dev.moq\"",
+    ] {
+        assert!(toml::from_str::<Root>(root).is_err(), "{root}");
+        assert!(repository(root).is_err(), "{root}");
+    }
+    for more in [
+        "avx2_roots = []",
+        "stand_ins = {}",
+        "test_32bit = true",
+        "unknown = 1",
+        "[ffi]\nmay_panic = true",
+        "[ffi]\nrefused_by_python = []",
+        "[c]\nexports = {}\nimport = {}",
+    ] {
+        let text = format!("{ENTRY}{more}");
+        assert!(toml::from_str::<Entry>(&text).is_err(), "{text}");
+        assert!(repository(&text).is_err(), "{text}");
+    }
+    let text = format!(
+        "{ENTRY}avx2 = \"leaves\"\navx2-roots = [\"c::f\"]\ntest-32bit = true\n[rs.stand-ins]\na = \"b\""
+    );
+    let rs = toml::from_str::<Entry>(&text).unwrap().rs.unwrap();
+    assert_eq!((rs.avx2, rs.avx2_roots.len()), (Avx2::Leaves, 1));
+    assert!(rs.test_32bit && rs.stand_ins.contains_key("a"));
+}
+
+#[test]
+fn ffi_names_only_what_it_can() {
+    let check = |ffi: &str| {
+        let text = format!("{ENTRY}[ffi]\n{ffi}");
+        toml::from_str::<Entry>(&text).unwrap().check_ffi()
+    };
+    assert_eq!(
+        check("refused = [\"c::f\"]\nrefused-by-python = [\"c::g\"]"),
+        Ok(())
+    );
+    for (ffi, why) in [
+        ("refused = [\"c::h\"]", "doesn't export c::h"),
+        ("refused-by-python = [\"c::h\"]", "doesn't export c::h"),
+        (
+            "refused = [\"c::f\"]\nrefused-by-python = [\"c::f\"]",
+            "duplicate",
+        ),
+        ("poll = [\"a\", \"a\"]", "two distinct paths"),
+        ("parts = { \"c::T\" = \"usize\" }", "invalid parts"),
+    ] {
+        let error = check(ffi).expect_err(ffi);
+        assert!(error.contains(why), "{error}");
+    }
+}

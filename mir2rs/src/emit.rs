@@ -8,7 +8,7 @@ use crate::fold::{self, Written};
 use crate::interface::Interface;
 use crate::layout::{Abi, Layout, Width};
 use crate::map::Map;
-use crate::modules::{Module, Modules};
+use crate::modules::{LibraryModules, Modules};
 use crate::ops::{self, Scalar};
 use crate::syntax::{Binary, Constant, Inline, Mode, Rvalue, Statement, Ty, Vector};
 use crate::types::{Environment, Id, Result, Type, pick};
@@ -16,8 +16,8 @@ use rattle_lower::library::Avx2;
 use rattle_lower::mono::effects::EffectFlags;
 use rattle_lower::mono::share::Sharing;
 use rattle_lower::mono::{
-    ConstantTarget, DispatchArm, DispatchId, FuncKind, Item, LoweredUnit, MonoFuncId, Purpose,
-    RuntimeHook, TypeTable,
+    ConstantTarget, DispatchArm, DispatchId, FuncKind, Item, MonoFuncId, Purpose, RuntimeHook,
+    TypeTable, ValidatedUnit,
 };
 use rattle_lower::safe::Inspect;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -29,7 +29,7 @@ use std::rc::Rc;
 const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
 
 pub struct Emitter<'t, 'p> {
-    pub unit: &'t LoweredUnit<'p>,
+    pub unit: &'t ValidatedUnit<'p>,
     pub types: &'t TypeTable,
     sharing: Sharing,
     pub interface: &'t Interface,
@@ -71,7 +71,7 @@ pub struct Request<'t> {
     pub interface: &'t Interface,
     pub stand_ins: &'t BTreeMap<String, String>,
     /// What safe Rust can call.
-    pub modules: &'t [Module],
+    pub modules: &'t LibraryModules,
     /// What only unsafe Rust can.
     pub entries: &'t [String],
     pub goal: Goal,
@@ -85,14 +85,14 @@ pub struct Output {
     pub map: Map,
 }
 
-pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
+pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
     let interface = request.interface;
     let exports = request.modules.iter().flat_map(|it| &it.exports);
     let paths = interface.functions.keys().chain(interface.types.keys());
     let public = paths.chain(exports).map(|it| short(it)).collect();
     // A path selected as a boundary must stay distinct from identical functions elsewhere.
     let mut distinct = request.entries.to_vec();
-    for module in request.modules {
+    for module in request.modules.iter() {
         distinct.extend_from_slice(&module.avx2_roots);
     }
     let mut emitter = Emitter {
@@ -154,7 +154,7 @@ pub fn emit(unit: &LoweredUnit, request: &Request) -> Result<Output> {
         let it = emitter.addressed_text(id)?;
         emitter.definitions.push(it);
     }
-    if !request.modules.is_empty() && unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok() {
+    if unit.program.thread_local_id(DROPPED_AT_EXIT).is_ok() {
         return Err(
             "no translation for a thread local with a drop, which a thread of Rust's wouldn't run"
                 .into(),
@@ -342,7 +342,7 @@ impl Emitter<'_, '_> {
                         .any(direct)
                     {
                         return Err(format!(
-                            "avx2_roots: `{path}` must be reachable from an export and reach a vector or mul_add"
+                            "avx2-roots: `{path}` must be reachable from an export and reach a vector or mul_add"
                         ));
                     }
                     explicit.extend(named);

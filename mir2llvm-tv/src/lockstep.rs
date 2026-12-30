@@ -375,7 +375,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                 let it = self.call(&mut state, callee, &values, result)?;
                 self.set(&mut state, *local, it)?;
             }
-            Statement::ReadConstant(local, witness, trait_name, index) => {
+            Statement::ReadConstant(local, witness, trait_name, index, _) => {
                 let ty = self.types[*local];
                 let it = match self.generic(&state, witness)? {
                     Witness::Known(it) => self.read_constant(&mut state, it, trait_name, *index)?,
@@ -1337,12 +1337,12 @@ impl<'m, 'p> Walk<'m, 'p> {
         purpose: impl FnOnce(usize, Vec<Id>) -> Purpose,
     ) -> Step<(Result<T, Symbol>, Option<T>)> {
         Ok(match callee {
-            Callee::Indirect(it) => (Ok(self.word(state, it)?), None),
-            Callee::Function(path, arguments) => {
+            Callee::Indirect(it, _) => (Ok(self.word(state, it)?), None),
+            Callee::Function(path, arguments, _) => {
                 let arguments = self.known(arguments)?;
                 (Err(Symbol::Function(path.clone(), arguments)), None)
             }
-            Callee::Method(witness, trait_name, index, more) => {
+            Callee::Method(witness, trait_name, index, more, _) => {
                 let more = self.known(more)?;
                 match self.generic(state, witness)? {
                     Witness::Known(it) => {

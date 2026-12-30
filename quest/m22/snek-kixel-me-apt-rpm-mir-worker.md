@@ -4,7 +4,7 @@
 
 Serve signed Debian/Ubuntu APT packages at `https://snek.kixel.me/apt`, signed Fedora/RHEL/openSUSE RPM packages at `https://snek.kixel.me/rpm`, and content-addressed Rattle/LLVM/MIR artifacts at `https://snek.kixel.me/mir` from Cloudflare R2 buckets routed through the existing `snek-kixel-me` Cloudflare Worker, with automated GPG-signed publishing workflows triggered by `release.yml`.
 
-Non-goals: using 2nd-level subdomains (`apt.snek.kixel.me`, `rpm.snek.kixel.me`, `mir.snek.kixel.me`) that require Cloudflare ACM or SaaS Custom Hostnames, deleting or altering `https://mir.moq.dev` (kept intact for `moq-dev/moq` and `moq-dev/kodecs`), or cutting over root `snek.toml`'s `mir_url` before seeding `snek-mir` (handled in [`publish-tools-bundles-and-mir-cutover.md`](/quest/m22/publish-tools-bundles-and-mir-cutover.md)).
+Non-goals: using 2nd-level subdomains (`apt.snek.kixel.me`, `rpm.snek.kixel.me`, `mir.snek.kixel.me`) that require Cloudflare ACM or SaaS Custom Hostnames, deleting or altering `https://mir.moq.dev` (kept intact for `moq-dev/moq` and `moq-dev/kodecs`), or cutting over root `snek.toml`'s `mir-url` before seeding `snek-mir` (handled in [`publish-tools-bundles-and-mir-cutover.md`](/quest/m22/publish-tools-bundles-and-mir-cutover.md)).
 
 ## Plan
 
@@ -35,5 +35,5 @@ Non-goals: using 2nd-level subdomains (`apt.snek.kixel.me`, `rpm.snek.kixel.me`,
 
 ## Related
 
-- [Publish LLVM/Binaryen tool bundles and cut over `mir_url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - populates `snek-mir` and switches root `snek.toml`
+- [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - populates `snek-mir` and switches root `snek.toml`
 - [Live install-check CI across all distribution channels](/quest/m22/live-install-check-ci.md) - tests real `apt` and `dnf` installs from `https://snek.kixel.me/apt` and `https://snek.kixel.me/rpm`

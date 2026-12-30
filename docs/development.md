@@ -32,7 +32,7 @@ just prune --dry-run            # inspect or prune old entries in ~/.cache/snek
 just migrate FROM TO            # mechanically migrate Rust crate FROM to native Rattle TO (`--rust` for Rust dialect)
 just mir [CRATE]                # prove translated programs, update mir/ hashes and answers (`--upload` also uploads)
 just lines c_abi_models         # generate source line maps for `just c --debug` (x86-64/ARM64 Linux and ARM64 macOS)
-just upload [CRATE]             # upload proved MIR and line maps to mir_url (`SNEK_R2_*`)
+just upload [CRATE]             # upload proved MIR and line maps to mir-url (`SNEK_R2_*`)
 just fetch [CRATE]              # download missing MIR for hosts without Rattle (proves nothing)
 just on azure-x64 bootstrap     # run any recipe on a synced copy on another host
 ```

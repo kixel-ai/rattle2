@@ -24,6 +24,7 @@ on:
       - mir2rs-rt/**
       - rattle-ir/**
       - rattle-lower/**
+      - snek-manifest/**
       - snek/**
       - generated/**
       - Cargo.*

@@ -233,6 +233,15 @@ class Lists(unittest.TestCase):
         more, _ = self.changed({"snek-ts/src/lib.rs": own.replace("rattle/varint/README.md", path)})
         self.assertIn(path, more["ffi-tools"])
 
+    def test_the_modules_of_a_file(self):
+        """Each of those in a row, but for one whose path is given, which the includes have."""
+        file, kit = "mir2llvm/tests/kit/mod.rs", "mir2llvm/tests/kit"
+        declared = set(re.findall(r"(?m)^(?:pub )?mod (\w+);", text_of(file)))
+        self.assertGreater(len(declared), 5)
+        self.assertEqual(Edited({}).modules(file), {f"{kit}/{it}.rs" for it in declared})
+        own = 'mod cases;\n#[path = "x.rs"]\n#[cfg(test)]\nmod lines;\n#[cfg(test)]\npub(crate) mod shims;\nmod tools;\n'
+        self.assertEqual(Edited({file: own}).modules(file), {f"{kit}/{it}.rs" for it in ["cases", "shims", "tools"]})
+
     def test_a_package_that_a_command_names(self):
         more, _ = self.changed(edit("quest.toml", "cargo test -p snek-ts -p snek-ffi", "cargo test -p snek-ts -p snek-ffi -p rattle-wait"))
         self.assertIn("wait/**", more["snek-ffi"])

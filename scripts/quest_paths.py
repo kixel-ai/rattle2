@@ -257,7 +257,8 @@ class Checkout:
 
     def modules(self, file):
         """The files of the modules of one that another includes, whose folder is no source of a package."""
-        names = re.findall(r"(?m)^(?!\s*#\[path).*\n\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", "\n" + self.read(file))
+        names = re.findall(r"(?m)(?:^\s*(#\[path)[^\n]*\n(?:\s*#\[[^\n]*\n)*)?^\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", self.read(file))
+        names = [name for by_path, name in names if not by_path]
         near = {f"{dirname(file)}/{name}{end}" for name in names for end in (".rs", "/mod.rs")}
         return near & self.files
 

@@ -32,7 +32,7 @@ Implementation steps:
      - Remove the `if baseline_hash == hash { continue; }` skip when `old_exports != new_exports` or `old_refused != new_refused`.
      - Resolve the baseline crate's previous path via `.cargo_vcs_info.json`'s `path_in_vcs` (matching `detect.rs:435`) so moved Rattle crates never skip `snek_semver`.
      - Replace `.ok().and_then(...).unwrap_or_default()` on baseline `snek.toml` parsing (`rattle.rs:103-115`) with fail-closed error handling.
-     - Pass `[ffi].refused` and `[ffi].refused-by-python` to `snek_semver::diff_with_export_lists`, and print/surface `diff.unchecked` notes instead of dropping them.
+     - Pass `[ffi].refused` and `[ffi].refused-by-python` to `snek_semver::diff_with_lists`, and print/surface `diff.unchecked` notes instead of dropping them.
      - Delegate `rattle.rs:342-395` freshness checking to `snek`'s canonical checker (failing closed when `mir/sources.sha256` is missing, and checking `snek.toml` and `COMMIT:*` external pins).
    - In `scope.rs:88-171`, parse `snek.toml` `deps` (and `[external]`) so `--changed REV` includes downstream Cargo packages whenever a pure-Rattle dependency crate (like `rattle/rbsp` or `rattle/slab_store`) changes.
 

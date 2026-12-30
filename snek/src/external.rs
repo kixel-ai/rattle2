@@ -42,6 +42,8 @@ struct Root {
 struct Entry {
     #[serde(default)]
     deps: Vec<String>,
+    #[serde(default, rename = "model-only")]
+    model_only: bool,
 }
 
 /// A commit of another repository.
@@ -383,6 +385,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
     let it = Outside {
         from: from.clone(),
         deps: names,
+        is_model_only: entry.model_only,
         files,
     };
     Ok((it, deps))

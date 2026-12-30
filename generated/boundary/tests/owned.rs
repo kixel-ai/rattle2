@@ -120,6 +120,35 @@ fn borrows_of_owned_types() {
     assert!(Address::none().is_none());
 }
 
+/// The two have one type, so the longer lifetime of the first has to become the second's.
+fn left<'a>(readers: [&Reader<'a>; 2]) -> [&'a [u8]; 2] {
+    readers.map(Reader::rest)
+}
+
+/// Under Miri, this also shows that neither the shorter borrow nor the destructor is undefined behavior.
+#[test]
+fn a_reader_can_stand_for_one_of_a_shorter_borrow() {
+    let mut long = Journal::new();
+    long.push(1);
+    long.push(2);
+    let mut reader = long.reader();
+    {
+        let mut short = Journal::new();
+        short.push(3);
+        assert_eq!(left([&reader, &short.reader()]), [&[1, 2][..], &[3]]);
+        // Rust drops both here, each by its destructor, and `short` after them.
+        let mut both = [long.reader(), short.reader()];
+        both.swap(0, 1);
+        let firsts: Vec<_> = both.iter_mut().map(Reader::next).collect();
+        assert_eq!(firsts, [Some(3), Some(1)]);
+    }
+    // It still has its own lifetime.
+    assert_eq!(reader.next(), Some(1));
+    let rest = reader.rest();
+    drop(reader);
+    assert_eq!(rest, [2]);
+}
+
 #[test]
 fn a_shared_borrow_can_change_a_value() {
     let counter = Counter::new();

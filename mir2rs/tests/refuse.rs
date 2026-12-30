@@ -196,6 +196,15 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// What `real::d` keeps of [`DECLARED`].
+const AXIOMS: &str = "the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom d::g, of `::real::d::g`
+    // Why: nothing runs it.
+    pub fn g()
+";
+const DECLARED: &str = "declared d::g {\nsource pub fn g()\n}\n";
+
 fn export_all(
     interface: &str,
     mir: &str,
@@ -206,6 +215,9 @@ fn export_all(
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
+    if extra.contains("stand-ins") {
+        write("stand-ins.axioms", AXIOMS);
+    }
     let package = rattle_fixtures::package("c", interface, mir)?;
     mir2rs::files(
         &rattle_lower::library::Library::for_testing(
@@ -1391,7 +1403,26 @@ fn other_crates() {
         fn d::g(_0: u32) -> u32 { return _0 }";
     let plain = function("parameter x \"u32\"\nresult \"u32\"");
     cannot_export(&plain, mir, "the crate d, which has no interface here");
-    assert!(export(&plain, mir, "[rs.stand-ins]\nd = \"real::d\"").is_ok());
+    let declared = format!("{plain}{DECLARED}");
+    let stands = "[rs.stand-ins]\nd = \"real::d\"";
+    let api = export(&declared, mir, stands).expect("a stand-in");
+    assert!(api.contains(
+        "// conditional (stand-ins.axioms): `::real::d` runs in the place of the crate `d`"
+    ));
+    assert!(api.contains("whatever the arguments. This Rust is conditional (stand-ins.axioms)."));
+    // Another contract than the one that someone read.
+    let changed = declared.replace("fn g()", "fn g()\nsource     ensures { result ≡ 1 }");
+    let error = export(&changed, mir, stands).expect_err("another contract");
+    assert!(error.contains("other contracts as given"), "{error}");
+    for (entry, why) in [
+        ("core = \"real::d\"", "nothing can stand in for `core`"),
+        ("c = \"real::d\"", "nothing can stand in for `c`"),
+        ("d = \"real::d(); x\"", "isn't the path of a module"),
+        ("d = \"real::d\"\ne = \"real::e\"", "calls `e`"),
+    ] {
+        let error = export(&declared, mir, &format!("[rs.stand-ins]\n{entry}")).expect_err(why);
+        assert!(error.contains(why), "{error}");
+    }
     // One that was proven with it says so, and for which targets.
     assert!(export(&format!("{plain}crate d\n"), mir, "").is_ok());
 
@@ -1412,7 +1443,7 @@ fn other_crates() {
              type core::result::Result<t0, t1> {{ variant(t0) variant(t1) }}
              type d::Error {{ variant() variant(u8) }} type c::T {{ variant(u32) }} {VEC}"
         );
-        let interface = format!("{plain}public_type c::T {{\nderive \"Copy\"\n}}\n");
+        let interface = format!("{declared}public_type c::T {{\nderive \"Copy\"\n}}\n");
         export_all(&interface, &mir, "[rs.stand-ins]\nd = \"real::d\"")
     };
     let files = with("t5", "t11").expect("a buffer and a status");

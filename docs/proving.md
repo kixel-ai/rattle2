@@ -165,6 +165,8 @@ List the crates a library uses in `deps`. A crate with `src/main.rt` can also se
 
 **`[ffi]` and `generated`** configure [`snek ffi`](snek-ffi.md#other-languages-without-rust2): `[ffi]` records refused exports (`refused`, `refused-by-python`), `parts` for types borrowing slices in private fields, `poll` pairs, `may-panic`, and opt-in C/C++ async exports (`async-functions`); `generated = { from = "CRATE", lang = "c"|"python"|"node"|"kotlin" }` marks large glue crates whose `.rt` sources `snek` regenerates on demand into `.tmp/ffi-glue/`.
 
+**`[rs.stand-ins]` names the Rust that runs [in the place of another crate](mir2rs.md#stand-ins)**, and `model-only = true` says that nothing may be made of a crate's own bodies. Each needs its contracts in a file, `stand-ins.axioms` for the first and `imports.axioms` for `[c.imports]`. Every `snek prove` compares these with what it proved, also without `--write` or `--check`, and fails if one is missing, differs or has no reason. What Rust does in the place of a crate is only tested, so `snek status` has the MIR as `proven` and its Rust as `conditional (stand-ins.axioms)`.
+
 **`[js]` is for a crate that is only a test of [`mir2llvm`](mir2llvm.md#for-the-web)**, and [`collections`](../rattle/collections/snek.toml) is the one there is. It has no `[rs]`, `[c]` or `[foreign]` beside it. Its `exports` have a function each, with its name in JavaScript, and `calls` names the function that prints a line for each call in `mir/calls.txt`. The exports of any other crate are those of its `[rs]`.
 
 **`[foreign]` is for a program that calls [foreign code](../rattle/native_ffi/README.md#foreign-calls)**, [such as `native_ffi`](../rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` stages the declared inputs in a private temporary directory and runs the linker offline there, then proves the program with the image and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. The trusted link scripts also need the host toolchain on `PATH`. `snek_runner` uses a C compiler. A script that runs Cargo, such as `native_ffi`'s, has to name its `Cargo.toml` by its path, as after `--manifest-path`. The step first fetches what that workspace's lockfile has over the network, into a private Cargo home, and then runs the script offline. Without that path it fetches nothing. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
@@ -247,11 +249,11 @@ cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_di
 
 ## What makes MIR stale
 
-`mir/sources.sha256` has the hashes of all that a program's MIR and answers come from, the same on every host. `just ci` and `snek fetch` refuse MIR whose sources changed. Besides the files of the program and of what it uses, that is:
+`mir/sources.sha256` has the hashes of all that a program's MIR and answers come from, the same on every host. `just ci` and `snek fetch` refuse MIR whose sources changed. Besides the files of the program and of what it uses, `stand-ins.axioms` and `imports.axioms` included, that is:
 
 | Line | What changes it |
 |---|---|
-| `snek.toml` | `commit` in `[rattle]`, the standard library below, and what the crates' own `snek.toml` say of `deps` and of what is translated |
+| `snek.toml` | `commit` in `[rattle]`, the standard library below, and what the crates' own `snek.toml` say of `deps`, `model-only` and of what is translated, with each stand-in |
 | `SNEK_PRINT_DIGEST`, `rattle/mirtext/` | what prints the MIR |
 | `SNEK_INTERPRET_DIGEST`, `rattle/interpret/` | what runs the interpreter, only for a program with `interpreted`, `calls` or `shown` |
 

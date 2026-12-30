@@ -2,7 +2,7 @@
 
 ## Goal
 
-Publish attested `snek-v0.3.0` archives from `main` via [`.github/workflows/release.yml`](/.github/workflows/release.yml) for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`, and `x86_64-windows` as **one batched breaking release** right after the two remaining breaking `m12` PRs ([`fail-closed-mir-freshness-and-materialization.md`](/quest/m12/fail-closed-mir-freshness-and-materialization.md) `#691` and [`stand-ins-axioms-and-model-only-guards.md`](/quest/m12/stand-ins-axioms-and-model-only-guards.md) `#752`) land — shipping native Apple Silicon macOS proving, automatic `mir2llvm` hosted executable execution on non-x86-64 hosts, and all six coordinated breaking format/manifest/schema changes (`#717` `sources.sha256`, `#705` `rpkg` v2, `#702` kebab-case `snek.toml`, `#706` `[rattle.hosts].manifest`, `#691` fail-closed freshness/materialization, `#752` `stand-ins.axioms`) in a single downstream upgrade per repo.
+Publish attested `snek-v0.3.0` archives from `main` via [`.github/workflows/release.yml`](/.github/workflows/release.yml) for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`, and `x86_64-windows` as **one batched breaking release** right after the two remaining breaking `m12` PRs ([`fail-closed-mir-freshness-and-materialization.md`](/quest/m12/fail-closed-mir-freshness-and-materialization.md) `#691` and [`stand-ins.axioms`](/docs/mir2rs.md#stand-ins) `#752`) land — shipping native Apple Silicon macOS proving, automatic `mir2llvm` hosted executable execution on non-x86-64 hosts, and all six coordinated breaking format/manifest/schema changes (`#717` `sources.sha256`, `#705` `rpkg` v2, `#702` kebab-case `snek.toml`, `#706` `[rattle.hosts].manifest`, `#691` fail-closed freshness/materialization, `#752` `stand-ins.axioms`) in a single downstream upgrade per repo.
 
 Non-goals: editing `.github/workflows/release.yml` (already completed), Windows proving, `x86_64-darwin` or `aarch64-windows` archives, standalone non-`snek` releases on `kixel-ai/rattle` (tracked in [`kixel-ai/rattle#8`](https://github.com/kixel-ai/rattle/issues/8)), or migrating downstream repos to C FFI (none have `snek ffi` C callers on `main`; bogus `#707` issues `moq#15016`, `kodecs#893`, and `metrics#67` were closed as not applicable).
 
@@ -21,7 +21,6 @@ Steps after `#691` and `#752` land on `main`:
 ## Required
 
 - [Enforce fail-closed MIR freshness, sibling hashes, and materialized-source integrity](/quest/m12/fail-closed-mir-freshness-and-materialization.md) - penultimate breaking change (`#691`) batched into `snek-v0.3.0`
-- [Require stand-ins.axioms, conditional standing, and model-only guards for rs.stand-ins](/quest/m12/stand-ins-axioms-and-model-only-guards.md) - final breaking change (`#752`) batched into `snek-v0.3.0`
 
 ## Waiting
 

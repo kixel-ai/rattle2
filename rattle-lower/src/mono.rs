@@ -65,6 +65,8 @@ pub struct Request<'t> {
     pub hooks: &'t [RuntimeHook],
     /// How to resolve declarations that might otherwise run a model.
     pub extern_policy: ExternPolicy<'t>,
+    /// The crates whose `snek.toml` says `model-only`. Nothing runs their bodies but Rattle's interpreter and tests.
+    pub model_only: &'t [String],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,6 +104,16 @@ impl<'p> std::ops::Deref for ValidatedUnit<'p> {
 }
 
 impl<'p> LoweredUnit<'p> {
+    /// Refuses a program that would run the body of a `model-only` crate, even if something else keeps it from a translation.
+    pub fn refuse_models(&self) -> Result<()> {
+        for it in &self.program.functions {
+            if let FuncKind::ModelOnly(of) = &it.kind {
+                return Err(format!("{}: {}", it.path, model_only(of)));
+            }
+        }
+        Ok(())
+    }
+
     /// Refuse the entire unit before any backend starts emitting it. A layout is required
     /// for values, not for arbitrary generic terms, witnesses or opaque foreign pointees.
     pub fn finalize(self) -> Result<ValidatedUnit<'p>> {
@@ -133,6 +145,7 @@ impl<'p> LoweredUnit<'p> {
 
     fn validate_function(&self, function: &MonoFunc) -> Result<()> {
         match &function.kind {
+            FuncKind::ModelOnly(of) => return Err(model_only(of)),
             FuncKind::Refused(error) => return Err(error.clone()),
             FuncKind::Declared => return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into()),
             FuncKind::Body => {
@@ -227,6 +240,8 @@ pub enum FuncKind {
     RustShim(Shim),
     /// From nowhere: a crate only declares it, and nothing gives it a name in C.
     Declared,
+    /// From nowhere: this crate is `model-only`, so the body is only for proofs, and nothing stands in for it.
+    ModelOnly(String),
     /// From nowhere, for this reason.
     Refused(String),
 }
@@ -505,10 +520,20 @@ fn kind_of(path: &str, program: &Program, request: &Request, exports: &ExportSch
         return FuncKind::Declared;
     }
     let of = path.split("::").next().unwrap_or_default();
-    match exports.stand_ins.contains(&of) {
-        true => FuncKind::StandIn(of.into()),
+    if exports.stand_ins.contains(&of) {
+        return FuncKind::StandIn(of.into());
+    }
+    match request.model_only.iter().any(|it| it == of) {
+        true => FuncKind::ModelOnly(of.into()),
         false => FuncKind::Body,
     }
+}
+
+/// Why no backend translates a function of this crate.
+pub fn model_only(of: &str) -> String {
+    format!(
+        "the crate `{of}` is `model-only`: its bodies are for proofs, and nothing stands in for them. A module of Rust can, in [rs.stand-ins]"
+    )
 }
 
 impl Scope {

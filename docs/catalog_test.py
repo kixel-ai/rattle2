@@ -329,8 +329,8 @@ class Catalog(unittest.TestCase):
         toml = {"rattle/a/snek.toml": '[rs.stand-ins]\nlow = "stand_ins::low"\n'}
         listed = {"rattle/a/stand-ins.axioms": "axiom low::now, of the symbol `now`\n    // Why: it is.\n"}
         linked = self.page("| `a` and `low` end | **Proven**, and its Rust if [these](stand-ins.axioms) hold |")
-        # Without the file, which `snek` will ask for, this can't say what the Rust rests on.
-        self.assertEqual(self.run_on(toml)[0], "")
+        # Without the file, this can't say what the Rust rests on.
+        self.refuses(toml, "rattle/a: has `[rs.stand-ins]` and no stand-ins.axioms")
         self.assertEqual(self.run_on(toml | listed | linked)[0], "")
         self.refuses(toml | listed, "rattle/a/README.md:6", "its Rust only holds with rattle/a/stand-ins.axioms")
         self.refuses(listed | linked, "rattle/a/stand-ins.axioms: is stale")

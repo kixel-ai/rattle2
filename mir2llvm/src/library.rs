@@ -62,9 +62,11 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Mod
     let has_lines = options.has_simd_report && folder.join(LINES).exists();
     let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
     let lines = lines.transpose()?;
+    let model_only = rattle_lower::library::config::model_only(package.folder())?;
     let request = Request {
         binding: Some(&binding),
         interface: Some(&package.interface),
+        model_only: &model_only,
         lines: lines.as_ref(),
         ..Request::default()
     };

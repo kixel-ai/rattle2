@@ -198,6 +198,7 @@ fn program() -> (TempDir, Repo) {
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
         ),
         ("rattle/p/src/main.rt", "fn main() {}"),
+        ("rattle/p/stand-ins.axioms", ""),
         ("rattle/p/mir/cases.txt", "00"),
         // The package of its Rust.
         ("rattle/p/Cargo.toml", ""),
@@ -247,6 +248,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
         "rattle/a/proofs/lib/f.antt",
         "rattle/a/src/lib.rt",
         "rattle/p/src/main.rt",
+        "rattle/p/stand-ins.axioms",
     ]);
     expected.sort_unstable();
     expected.insert(0, "snek.toml");
@@ -281,6 +283,14 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\ntargets = [\"host\", \"asan\"]",
             true,
         ),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\nstand-ins = { a = \"ours::a\" }",
+            false,
+        ),
+        ("rattle/p/stand-ins.axioms", "axiom a::f", false),
+        ("rattle/a/snek.toml", "model-only = true", false),
+        ("rattle/a/snek.toml", "model-only = false", true),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
         ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),

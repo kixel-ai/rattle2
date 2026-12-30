@@ -27,6 +27,7 @@ pub struct Subject {
     program: Program,
     interface: Option<Interface>,
     stand_ins: Vec<String>,
+    model_only: Vec<String>,
     exports: Vec<String>,
     options: Options,
     /// Where each statement is written, for messages. Most crates have none.
@@ -122,6 +123,7 @@ impl Subject {
             program,
             interface: Some(interface),
             stand_ins,
+            model_only: rattle_lower::library::config::model_only(folder)?,
             exports,
             options: Self::options(target),
             // Nothing that is checked depends on them.
@@ -147,6 +149,7 @@ impl Subject {
             program: rattle_ir::parse::parse(&mir)?,
             interface: None,
             stand_ins: Vec::new(),
+            model_only: Vec::new(),
             exports,
             options: Self::options(target),
             lines: None,
@@ -174,6 +177,7 @@ impl Subject {
             binding: self.binding.as_ref(),
             interface: self.interface.as_ref(),
             stand_ins: &self.stand_ins,
+            model_only: &self.model_only,
             ..Request::default()
         }
     }

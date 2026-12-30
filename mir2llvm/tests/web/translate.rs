@@ -330,7 +330,7 @@ fn recorded_layout_requirements_block_wasm32() {
     ] {
         let mut package = rattle_fixtures::package("t", "", "").expect("a package");
         package.interface.needs_64bit.push(what.to_owned());
-        let error = Source::new(package, vec![]).expect_err(what);
+        let error = Source::new(package, vec![], vec![]).expect_err(what);
         assert!(error.contains("wasm32") && error.contains(what), "{error}");
     }
 }
@@ -414,7 +414,7 @@ fn what_javascript_could_break_is_refused() {
     let refused = |signature: &str, mir: &str, message: &str| {
         let interface = format!("public_fn t::f {{\n{signature}\n}}\n");
         let package = rattle_fixtures::package("t", &interface, mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![]).expect("a source");
         let error = web::translate(&source, &options()).expect_err(message);
         assert!(error.contains(message), "{error}");
     };
@@ -449,7 +449,7 @@ fn usize_slices_are_lent_in_wasm32_memory() {
         let interface =
             format!("public_fn t::f {{\nparameter x \"{written}\"\nresult \"()\"\n}}\n");
         let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
-        let source = Source::new(package, vec!["t::f".into()]).expect("a source");
+        let source = Source::new(package, vec!["t::f".into()], vec![]).expect("a source");
         web::translate(&source, &options()).expect("a wasm32 lent word slice");
     }
 }
@@ -482,7 +482,7 @@ fn each_refusal_names_its_function() {
         ),
     ] {
         let exports = vec![format!("boundary::{export}")];
-        let source = Source::new(own.package.clone(), exports).expect("a source");
+        let source = Source::new(own.package.clone(), exports, vec![]).expect("a source");
         let error = web::translate(&source, &options()).expect_err(export);
         assert!(error.contains(message), "{export}: {error}");
     }

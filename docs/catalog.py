@@ -17,7 +17,7 @@ true.** It refuses:
 - a `**Proven**` row about a crate that takes axioms and doesn't link them, or one that links those of another crate
 - a `**Proven**` row about no crate, such as in a page about a translator, which is only tested
 - a `**Proven**` row about a crate that the root `snek.toml` has as `skipped`, or a `model-only` one if the row doesn't say `model-only`
-- a `**Proven**` row about a crate with a `stand-ins.axioms` that it doesn't link, and one of those files that isn't about the crate's `[rs.stand-ins]`
+- a `**Proven**` row about a crate with a `stand-ins.axioms` that it doesn't link, one of those files that isn't about the crate's `[rs.stand-ins]`, and a crate with those and no file
 - a `**Validated**` row of any table that names a crate or links a `.mir` which mir2llvm-tv/coverage.toml doesn't have
 - a count of COUNTS that isn't that of the files it is about
 - a link in any page of ours, or from the website in site/, to a file or a heading that isn't there
@@ -394,9 +394,11 @@ class Repo:
         for crate, folder in self.crates.items():
             file = f"{folder}/{STAND_INS}"
             found[crate] = {file} if file in self.files else set()
-            if not found[crate]:
-                continue
             replaced = set(self.manifests[str(Path(folder).relative_to("rattle"))].get("rs", {}).get("stand-ins", {}))
+            if not found[crate]:
+                if replaced:
+                    self.errors.append(f"{folder}: has `[rs.stand-ins]` and no {STAND_INS}. `snek prove --write` writes it")
+                continue
             listed = self.axiom_crates(file)
             if not replaced or listed != replaced:
                 self.errors.append(f"{file}: is stale. It has axioms of {sorted(listed)}, and `[rs.stand-ins]` replaces {sorted(replaced)}")

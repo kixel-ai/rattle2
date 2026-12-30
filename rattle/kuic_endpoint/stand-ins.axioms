@@ -1,0 +1,142 @@
+the translation to Rust holds only if the module in the place of each crate keeps these contracts and none of these functions unwinds, and nothing here is proven of Rust
+
+axiom kuic_provider::confirmed, of `::stand_ins::provider::confirmed`
+    // Why: nothing is asked of it. It locks one session and calls it once, whose code has to return; a panic there aborts.
+    // Each call of it ends.
+    pub fn confirmed(tls: u64)
+
+axiom kuic_provider::early_data_accepted, of `::stand_ins::provider::early_data_accepted`
+    // Why: nothing is asked of the answer. A session's code has to return; a panic there aborts, and one that is gone gives `None`.
+    // Each call of it ends.
+    pub fn early_data_accepted(tls: u64) -> Option<bool>
+
+axiom kuic_provider::end, of `::stand_ins::provider::end`
+    // Why: it takes the entry out of its table and drops it with no lock held. The entry's destructor has to return; a panic there aborts.
+    // Each call of it ends.
+    pub fn end(it: u64)
+
+axiom kuic_provider::initial_keys, of `::stand_ins::provider::initial_keys`
+    // Why: nothing is asked of the numbers. A session's code has to return; a panic there aborts, and one that is gone gives zeros.
+    // Each call of it ends.
+    pub fn initial_keys(tls: u64, dst_cid: &[u8], is_server: bool) -> Level
+
+axiom kuic_provider::is_fresh, of `::stand_ins::provider::is_fresh`
+    // Why: nothing is asked of the answer. A keeper's code has to return; a panic there aborts, and one that is gone gives `false`.
+    // Each call of it ends.
+    pub fn is_fresh(keeper: u64, nonce: u128, issued: u64, lifetime: u64) -> bool
+
+axiom kuic_provider::is_handshaking, of `::stand_ins::provider::is_handshaking`
+    // Why: nothing is asked of the answer. A session's code has to return; a panic there aborts, and one that is gone gives `true`.
+    // Each call of it ends.
+    pub fn is_handshaking(tls: u64) -> bool
+
+axiom kuic_provider::is_retry, of `::stand_ins::provider::is_retry`
+    // Why: the check is a plain `fn` of these bytes that is fixed when the session is added, which has to be pure; to ask a session that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool
+        ensures { result ≡ specs.is_right tls dst_cid.now packet.now }
+
+axiom kuic_provider::is_same, of `::stand_ins::provider::is_same`
+    // Why: nothing is asked of the answer. It goes over 16 bytes and can't panic; `stand-ins/tests/provider.rs` changes each byte.
+    // Each call of it ends.
+    pub fn is_same(a: [u8; 16], b: [u8; 16]) -> bool
+
+axiom kuic_provider::mask, of `::stand_ins::provider::mask`
+    // Why: a key gets the packet as `&mut [u8]`, whose length no Rust can change; its code has to return, and a panic there aborts.
+    // Each call of it ends.
+    pub fn mask(key: u64, number_at: usize, packet: &mut [u8], hides: bool)
+        ensures { length packet.new ≡ length packet.old }
+
+axiom kuic_provider::multipath, of `::stand_ins::provider::multipath`
+    // Why: nothing is asked of the answer. A session's code has to return; a panic there aborts, and one that is gone gives `false`.
+    // Each call of it ends.
+    pub fn multipath(tls: u64) -> bool
+
+axiom kuic_provider::next_keys, of `::stand_ins::provider::next_keys`
+    // Why: nothing is asked of the numbers. A session's code has to return; a panic there aborts, and one that is gone gives zeros.
+    // Each call of it ends.
+    pub fn next_keys(tls: u64) -> [u64; 4]
+
+axiom kuic_provider::open, of `::stand_ins::provider::open`
+    // Why: no Rust can change the length of a `&mut [u8]`, and it checks that the header and the plaintext fit. `PacketKey::open` has to answer the same for the same packet; to ask a key that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn open(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>
+        ensures { length packet.new ≡ length packet.old }
+        ensures inside { elim result [ Some it ↦ header_len + it ≤ length packet.old | None ↦ ⊤ ] }
+        ensures opens { result ≡ specs.opens key path number header_len packet.old }
+
+axiom kuic_provider::open_token, of `::stand_ins::provider::open_token`
+    // Why: `Keeper` has to undo just what it sealed, under keys that never change; to ask a keeper that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn open_token(keeper: u64, nonce: &[u8], it: Vec<u8>) -> Option<Vec<u8>>
+        ensures own { (plain : List ℕ) → result ≡ Some plain → it ≡ specs.sealed keeper nonce.now plain }
+        ensures opens { (plain : List ℕ) → it ≡ specs.sealed keeper nonce.now plain → result ≡ Some plain }
+
+axiom kuic_provider::params, of `::stand_ins::provider::params`
+    // Why: nothing is asked of the bytes. A session's code has to return; a panic there aborts, and one that is gone gives `None`.
+    // Each call of it ends.
+    pub fn params(tls: u64) -> Option<Vec<u8>>
+
+axiom kuic_provider::random, of `::stand_ins::provider::random`
+    // Why: it takes the smaller of what the source gives and `high`; to ask a source that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn random(source: u64, high: u64) -> u64
+        ensures { result ≤ high }
+
+axiom kuic_provider::read, of `::stand_ins::provider::read`
+    // Why: nothing is asked of the answer. A session's code has to return; a panic there aborts, and one that is gone gives an error.
+    // Each call of it ends.
+    pub fn read(tls: u64, level: u8, bytes: &[u8]) -> Result<bool, (u64, String)>
+
+axiom kuic_provider::retry_tag, of `::stand_ins::provider::retry_tag`
+    // Why: nothing is asked of the tag. A keeper's code has to return; a panic there aborts, and one that is gone gives zeros.
+    // Each call of it ends.
+    pub fn retry_tag(keeper: u64, dst_cid: &[u8], packet: &[u8]) -> [u8; 16]
+
+axiom kuic_provider::sample_len, of `::stand_ins::provider::sample_len`
+    // Why: nothing is asked of the number. A key's code has to return; a panic there aborts, and one that is gone gives 0.
+    // Each call of it ends.
+    pub fn sample_len(key: u64) -> u8
+
+axiom kuic_provider::seal, of `::stand_ins::provider::seal`
+    // Why: a key gets the packet as `&mut [u8]`, whose length no Rust can change, and without a key it writes zeros; `stand-ins/tests/provider.rs` checks those.
+    // Each call of it ends.
+    pub fn seal(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize)
+        ensures { length packet.new ≡ length packet.old }
+
+axiom kuic_provider::seal_token, of `::stand_ins::provider::seal_token`
+    // Why: `Keeper` has to seal with keys that never change and a nonce that decides the rest; to ask a keeper that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn seal_token(keeper: u64, nonce: &[u8], it: Vec<u8>) -> Vec<u8>
+        ensures { result ≡ specs.sealed keeper nonce.now it }
+
+axiom kuic_provider::server_keys, of `::stand_ins::provider::server_keys`
+    // Why: nothing is asked of the numbers. A keeper's code has to return; a panic there aborts, and one that is gone gives `None`.
+    // Each call of it ends.
+    pub fn server_keys(keeper: u64, dst_cid: &[u8]) -> Option<Level>
+
+axiom kuic_provider::sign, of `::stand_ins::provider::sign`
+    // Why: `Keeper` has to sign with a key that never changes, as HMAC does; to ask a keeper that is gone aborts. `stand-ins/tests/provider.rs` calls it.
+    // Each call of it ends.
+    pub fn sign(keeper: u64, data: &[u8]) -> [u8; 32]
+        ensures { result ≡ specs.signature keeper data.now }
+
+axiom kuic_provider::tag_len, of `::stand_ins::provider::tag_len`
+    // Why: nothing is asked of the number. A key's code has to return; a panic there aborts, and one that is gone gives 0.
+    // Each call of it ends.
+    pub fn tag_len(key: u64) -> u8
+
+axiom kuic_provider::token, of `::stand_ins::provider::token`
+    // Why: nothing is asked of the bytes. The closure's code has to return; a panic there aborts, and a source that is gone gives `None`.
+    // Each call of it ends.
+    pub fn token(source: u64, ip: &[u8], port: u16) -> Option<Vec<u8>>
+
+axiom kuic_provider::write, of `::stand_ins::provider::write`
+    // Why: nothing is asked of the bytes. A session's code has to return; a panic there aborts, and one that is gone gives none.
+    // Each call of it ends.
+    pub fn write(tls: u64) -> (Vec<u8>, Option<Level>)
+
+axiom kuic_provider::zero_rtt_keys, of `::stand_ins::provider::zero_rtt_keys`
+    // Why: nothing is asked of the numbers. A session's code has to return; a panic there aborts, and one that is gone gives `None`.
+    // Each call of it ends.
+    pub fn zero_rtt_keys(tls: u64) -> Option<Level>

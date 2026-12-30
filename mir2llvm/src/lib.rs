@@ -180,6 +180,9 @@ pub struct Request<'t> {
     pub interface: Option<&'t Interface>,
     /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
     pub stand_ins: &'t [String],
+    /// The crates whose bodies are only for proofs, as [`model_only`](rattle_lower::library::config::model_only) finds them. What
+    /// reaches one is refused.
+    pub model_only: &'t [String],
     /// Where the functions are written, for `has_debug` and `has_simd_report`. Without it, a debugger sees only their names.
     pub lines: Option<&'t Lines>,
 }

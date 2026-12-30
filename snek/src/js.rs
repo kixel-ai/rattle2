@@ -61,7 +61,7 @@ pub fn run(task: Task) -> Result<()> {
             verify_sources(&repo, &externals, &place(&folder))?;
         }
         let exports = library_exports(&library);
-        Source::new(library.into_package(), exports)
+        Source::new(library.into_package(), exports, manifest.model_only())
     } else {
         let mut sources = Vec::new();
         for folder in folders {
@@ -69,7 +69,8 @@ pub fn run(task: Task) -> Result<()> {
             let exports = exports(&manifest, &folder, task.include_tests)?;
             verify_sources(&repo, &externals, &path)?;
             let package = proof::package(&path).map_err(|it| anyhow!(it))?;
-            sources.push(Source::new(package, exports).map_err(|it| anyhow!(it))?);
+            let source = Source::new(package, exports, manifest.model_only());
+            sources.push(source.map_err(|it| anyhow!(it))?);
         }
         Source::join(sources)
     };

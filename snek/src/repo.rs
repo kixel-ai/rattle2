@@ -927,6 +927,14 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str, stdlib: Digest)
             parts.push(manifest.library_declared(it).unwrap_or_default().join(" "));
         }
         parts.extend(manifest.outside(it).map(|it| it.from.place()));
+        // No crate can have either name. That of another repository is in the hash of its own `snek.toml`, which only a host that gets
+        // that repository can read.
+        if manifest.outside(it).is_none() && manifest.is_model_only(it) {
+            parts.push("model-only".to_owned());
+        }
+    }
+    for (of, module) in manifest.rs(folder).iter().flat_map(|it| &it.stand_ins) {
+        parts.push(format!("stand-in {of}={module}"));
     }
     if let Ok(it) = wanted(manifest, folder) {
         parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));

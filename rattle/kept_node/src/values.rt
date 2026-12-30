@@ -44,7 +44,7 @@ pub fn split_Label<'s>(env: &mut Env<'s>, js: &'s Js) -> Result<&'s Js, Raised> 
 
 /// The semantic ABI contract of this addon.
 pub fn contract<'s>(env: &mut Env<'s>) -> Result<&'s Js, Raised> {
-    raw::bigint(env, false, 15268277777355137388, 0)
+    raw::bigint(env, false, 11471517669330017383, 0)
 }
 
 /// Drops what a handle has now. It does nothing for one without a value.

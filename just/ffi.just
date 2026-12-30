@@ -5,7 +5,7 @@
 snek-ffi-c *names:
     quest gate snek-ffi/test.sh {{ names }}
 
-# Race the tasks of `snek ffi` with their cancellation and shutdown from C and C++, under ThreadSanitizer.
+# Race the tasks of `snek ffi` with their cancellation and shutdown from C, C++ and Go, under ThreadSanitizer.
 [group('ffi')]
 snek-ffi-async:
     quest gate snek-ffi/async.sh

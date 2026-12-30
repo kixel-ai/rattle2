@@ -121,6 +121,28 @@ fn a_kept_consume_enters_its_lender() {
     );
 }
 
+/// Only a library with such functions has what they share, and that takes two names.
+#[test]
+fn calls_with_a_context() {
+    let paths = |name: &str| {
+        let folder = format!("../rattle/{name}");
+        let library = crate::read(std::path::Path::new(&folder), crate::Caller::C).unwrap();
+        let files = files(&library).unwrap();
+        files.into_iter().map(|it| it.0).collect::<Vec<_>>()
+    };
+    assert!(paths("kept").contains(&"go/kept/tasks.go".to_string()));
+    assert!(!paths("slab").iter().any(|it| it.ends_with("tasks.go")));
+
+    let error = text(|api| {
+        without_callbacks(api);
+        let mut close = api.functions[0].clone();
+        close.path = vec!["lent".into(), "close".into()];
+        api.functions.push(close);
+    });
+    let error = error.expect_err("two are one");
+    assert!(error.contains("would both be `Close` in Go"), "{error}");
+}
+
 /// A parameter hides nothing that a body uses, and a method no field.
 #[test]
 fn names() {

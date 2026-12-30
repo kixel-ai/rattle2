@@ -1,0 +1,40 @@
+// Written by `snek ffi`. Do not edit.
+
+use kept_raw::calls::*;
+use kept_raw::types::*;
+use ffi_runtime::call;
+
+#[unsafe(defines(kept_raw::calls::kept_dispatcher_call))]
+fn kept_dispatcher_call(_function: &kept_dispatcher, data: Option<&kept_dispatcher_data>, work: std::boxed::Box<Work>) {
+    let _ = data;
+    crate::tasks::run(*work);
+}
+
+#[unsafe(defines(kept_raw::calls::kept_doubled_async_callback_call))]
+fn kept_doubled_async_callback_call(_function: &kept_doubled_async_callback, _data: Option<&kept_doubled_async_callback_data>, p0: bool, p1: bool, p2: kept_option_u32) {
+    let _ = p0;
+    let _ = p1;
+    let _ = p2;
+}
+
+#[unsafe(defines(kept_raw::calls::kept_either_async_callback_call))]
+fn kept_either_async_callback_call(_function: &kept_either_async_callback, _data: Option<&kept_either_async_callback_data>, p0: bool, p1: bool, p2: Option<kept_Page>) {
+    let _ = p0;
+    let _ = p1;
+    match p2 { None => {}, Some(it) => { let kept_Page { handle } = it; ffi_free::free(handle); } }
+}
+
+#[unsafe(defines(kept_raw::calls::kept_ended_async_callback_call))]
+fn kept_ended_async_callback_call(_function: &kept_ended_async_callback, _data: Option<&kept_ended_async_callback_data>, p0: bool, p1: bool, p2: bool) {
+    let _ = p0;
+    let _ = p1;
+    let _ = p2;
+}
+
+#[unsafe(defines(kept_raw::calls::kept_routed_async_callback_call))]
+fn kept_routed_async_callback_call(_function: &kept_routed_async_callback, _data: Option<&kept_routed_async_callback_data>, p0: bool, p1: kept_option_u64, p2: Option<kept_Page>) {
+    let _ = p0;
+    let _ = p1;
+    match p2 { None => {}, Some(it) => { let kept_Page { handle } = it; ffi_free::free(handle); } }
+}
+

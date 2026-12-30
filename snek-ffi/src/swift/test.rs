@@ -50,3 +50,27 @@ fn a_value_that_borrows_retains_its_lender() {
     // A `BytesRef` may be of Swift's own memory, which a call can't keep.
     assert!(body("over").starts_with("_ arg_bytes: borrowing Bytes"));
 }
+
+#[test]
+fn asynchronous_calls() {
+    let read = |name: &str| {
+        let folder = format!("../rattle/{name}");
+        crate::read(std::path::Path::new(&folder), crate::Caller::C).unwrap()
+    };
+    assert!(!files(&read("slab")).unwrap()[0].1.contains("AsyncCall"));
+    let mut library = read("kept");
+    let source = files(&library).unwrap().swap_remove(0).1;
+    // Only a call that takes a handle can be refused.
+    for start in [
+        "let call = start_doubled_async(arg_number)",
+        "let call = try start_routed_async(consume arg_page, arg_success)",
+        "let call = try start_either_async(arg_one, arg_other, arg_first)",
+    ] {
+        assert!(source.contains(start), "{source}");
+    }
+    let mut other = library.api.functions[0].clone();
+    *other.path.last_mut().unwrap() = "AsyncCall".into();
+    library.api.functions.push(other);
+    let error = files(&library).unwrap_err();
+    assert_eq!(error, "two declarations of `AsyncCall` in Swift");
+}

@@ -87,7 +87,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 - **AddressSanitizer in [Go](snek-ffi.md#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](snek-ffi.md#a-library-of-several-crates) isn't tested there.
 - **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](../mir2rs-rt/src/rt.rs).
-- **The tasks of `snek ffi` with ThreadSanitizer**: [`snek-ffi/async.sh`](../snek-ffi/async.sh) needs Linux. `snek-ffi/test.sh` runs the same programs with AddressSanitizer there.
+- **The tasks of `snek ffi` with ThreadSanitizer**: [`snek-ffi/async.sh`](../snek-ffi/async.sh) needs Linux. `snek-ffi/test.sh` runs the same programs with AddressSanitizer there, but for Go's, and [Swift's](../snek-ffi/swift/tasks.swift) with ThreadSanitizer too, which only Apple's can.
 - **Two loom AddressSanitizer model subprocesses**: `fanout/wakes` and `lock_free/swaps` switch stacks, and ARM64 macOS AddressSanitizer reports a stack-buffer-overflow before their expected deadlock checks. `snek test` names these skips. Their surrounding crate tests still run, and the models run on the other targets.
 
 ## Rattle's own tests

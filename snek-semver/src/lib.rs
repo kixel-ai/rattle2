@@ -130,8 +130,10 @@ impl ExportFilter {
 pub enum Callers {
     /// Rust, of what `mir2rs` writes.
     Rust,
-    /// Another language, by `snek ffi`. It can't see `RefUnwindSafe`.
+    /// Another language but JavaScript, by `snek ffi`, whose binding has a method for each conversion. It can't see `RefUnwindSafe`.
     Foreign(Arguments),
+    /// JavaScript, whose bindings have no conversions, and which names no arguments.
+    JavaScript,
 }
 
 const UNCHECKED: [&str; 7] = [
@@ -257,7 +259,7 @@ fn compare_for(
 }
 
 /// The exports, and all types that callers get to by them: from their signatures and the types that their methods are of, by public
-/// fields, and by the conversions of each, which only Rust gets with it.
+/// fields, and by the conversions of each, which all but JavaScript get with it.
 fn reached(callers: Callers, package: &Package, exports: &[String]) -> BTreeSet<String> {
     let interface = &package.interface;
     let mut seen = BTreeSet::new();
@@ -265,7 +267,7 @@ fn reached(callers: Callers, package: &Package, exports: &[String]) -> BTreeSet<
     let conversions: Vec<(Vec<String>, Vec<String>)> = interface
         .impls
         .iter()
-        .filter(|it| callers == Callers::Rust && is_conversion(it))
+        .filter(|it| callers != Callers::JavaScript && is_conversion(it))
         .map(|it| {
             let sides = it.arguments.iter().chain([&it.ty]);
             let sides: Vec<_> = sides.flat_map(type_paths).collect();
@@ -307,8 +309,7 @@ impl<'a> Comparator<'a> {
     fn run(&mut self) {
         self.functions();
         self.types();
-        // No other language has the conversions.
-        if self.callers == Callers::Rust {
+        if self.callers != Callers::JavaScript {
             self.impls();
         }
         self.imports();

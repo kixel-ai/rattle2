@@ -284,7 +284,7 @@ fn resolve_fallbacks(
 ) -> Result<()> {
     use std::fmt::Write as _;
 
-    let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
+    let scratch = workspace.scratch()?;
     let mut manifest = String::from(
         "[workspace]\nresolver = \"3\"\n\n[package]\nname = \"snek-release-fallbacks\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n[dependencies]\n",
     );

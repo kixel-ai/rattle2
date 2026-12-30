@@ -313,7 +313,7 @@ fn resume_indexed_tags(
     }
     let selected: Vec<_> = candidates.iter().map(|(krate, _, _)| *krate).collect();
     let _materialized = rattle::materialize(workspace, &selected)?;
-    let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
+    let scratch = workspace.scratch()?;
     for (krate, checksum, _) in candidates {
         let bytes = repackage(workspace, krate, scratch.path())?;
         let actual = Sha256::digest(&bytes);
@@ -368,8 +368,7 @@ fn verified_archive(
     path: &Path,
 ) -> Result<Vec<u8>> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    std::fs::create_dir_all(&workspace.target_dir)?;
-    let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
+    let scratch = workspace.scratch()?;
     let prefix = format!("{}-{}", krate.name, krate.version);
     let given = scratch.path().join("given");
     let files = archive::unpack(&bytes, &prefix, &given)

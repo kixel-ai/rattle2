@@ -346,6 +346,23 @@ fn javascript_is_told_which_crates_never_panic() {
         "{library:?}"
     );
 
+    // Only native glue reads a crate with a driver behind it.
+    let root = tempfile::tempdir().unwrap();
+    for name in ["rattle", "snek.toml"] {
+        let real = Path::new("..").join(name).canonicalize().unwrap();
+        std::os::unix::fs::symlink(real, root.path().join(name)).unwrap();
+    }
+    let folder = root.path().join("library");
+    std::fs::create_dir(&folder).unwrap();
+    let manifest =
+        "name = \"driven\"\n[[crates]]\ncrate = \"courier\"\nexports = [\"courier::queue::*\"]\n";
+    std::fs::write(folder.join("library.toml"), manifest).unwrap();
+    let driven = never_panics(&folder).unwrap();
+    assert!(
+        driven.contains_key("that courier never panics"),
+        "{driven:?}"
+    );
+
     let of = |all: BTreeMap<String, String>| locked(&[(Language::Node, Surface::Declares(all))]);
     let (calm, not) = (of(slab), of(BTreeMap::new()));
     let breaks = calm.breaks(&not, &[Language::Node]).unwrap();

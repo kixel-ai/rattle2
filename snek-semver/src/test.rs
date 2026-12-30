@@ -921,14 +921,18 @@ fn what_a_method_is_of_and_what_it_converts_to_are_part_of_its_export() {
     assert_eq!(report.level, Level::None);
     assert_eq!(report.notes.len(), 1);
 
-    // No binding has a conversion, so nothing of one breaks its callers.
+    // Each binding but JavaScript's has a method for a conversion, so only its callers miss nothing of one.
     let mut without = of("");
     without.interface.impls.clear();
     let raw = of("Raw");
-    for (new, level) in [
-        (&of("Counter"), Level::Breaking),
-        (&raw, Level::None),
-        (&without, Level::None),
+    let foreign = Callers::Foreign(Arguments::Positional);
+    for (callers, new, level) in [
+        (foreign, &of("Counter"), Level::Breaking),
+        (foreign, &raw, Level::Breaking),
+        (foreign, &without, Level::Breaking),
+        (Callers::JavaScript, &of("Counter"), Level::Breaking),
+        (Callers::JavaScript, &raw, Level::None),
+        (Callers::JavaScript, &without, Level::None),
     ] {
         let release = |package| Exported {
             package,
@@ -936,9 +940,8 @@ fn what_a_method_is_of_and_what_it_converts_to_are_part_of_its_export() {
             refused: &[],
             refused_by_python: &[],
         };
-        let callers = Callers::Foreign(Arguments::Positional);
         let report = diff_releases(callers, release(&old), release(new));
-        assert_eq!(report.level, level);
+        assert_eq!(report.level, level, "{callers:?}");
     }
 }
 

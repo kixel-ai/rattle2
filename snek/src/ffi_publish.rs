@@ -1166,12 +1166,13 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
             let named = matches!(it, Language::Python | Language::Kotlin);
             named && it.caller() == *caller
         });
-        let arguments = match names {
-            true => Arguments::Named,
-            false => Arguments::Positional,
+        let callers = match (caller, names) {
+            (Caller::JavaScript, _) => Callers::JavaScript,
+            (_, true) => Callers::Foreign(Arguments::Named),
+            (_, false) => Callers::Foreign(Arguments::Positional),
         };
         let report = snek_semver::diff_releases(
-            Callers::Foreign(arguments),
+            callers,
             Exported {
                 package: &old,
                 exports: old_exports,

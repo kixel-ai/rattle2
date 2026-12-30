@@ -395,7 +395,7 @@ fn never_panics(folder: &Path) -> Result<BTreeMap<String, String>, String> {
         add("it", folder)?;
         return Ok(all);
     }
-    let library = rattle_lower::library::Library::read(folder)?;
+    let library = rattle_lower::library::Library::read_ffi(folder)?;
     for module in library.modules().iter() {
         let own = library.crate_folders().get(&module.of);
         add(

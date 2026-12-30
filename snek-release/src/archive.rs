@@ -197,7 +197,11 @@ pub fn unpack(bytes: &[u8], prefix: &str, dest: &Path) -> Result<BTreeSet<String
                 let name = inner
                     .to_str()
                     .with_context(|| format!("entry {} is not UTF-8", path.display()))?;
-                files.insert(name.replace('\\', "/"));
+                ensure!(
+                    files.insert(name.replace('\\', "/")),
+                    "entry {} is there more than once",
+                    path.display()
+                );
             }
             other => bail!("entry {} is a {other:?}, not a file", path.display()),
         }

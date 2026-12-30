@@ -12,12 +12,15 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 
+use crate::archive;
+use crate::detect;
 use crate::git;
 use crate::index::{self, Index};
 use crate::order;
+use crate::plan::CheckedPlan;
 use crate::rattle;
 use crate::scope::Scope;
-use crate::workspace::{Ceiling, PathDependency, Workspace};
+use crate::workspace::{Ceiling, Crate, PathDependency, Workspace};
 
 const VISIBLE_TIMEOUT: Duration = Duration::from_secs(600);
 const POLL_MAX: Duration = Duration::from_secs(30);
@@ -61,10 +64,22 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         !options.no_check,
         options.max,
         options.dry_run,
-    )?;
-    plan.check(!options.no_check, options.max)?;
+    )?
+    .enforce(!options.no_check, options.max)?;
+    release(&options, &plan, &workspace, &root, &commit, &resume)
+}
 
-    let explicit = parse_batch(&workspace, options.batch)?;
+/// Publish what `plan` has of `workspace`, which is a checkout of `commit`, and what `resume` found half done.
+fn release(
+    options: &Options<'_>,
+    plan: &CheckedPlan,
+    workspace: &Workspace,
+    root: &Path,
+    commit: &str,
+    resume: &BTreeMap<String, (Version, bool)>,
+) -> Result<()> {
+    let manifest = workspace.root.join("Cargo.toml");
+    let explicit = parse_batch(workspace, options.batch)?;
     let mut wanted: BTreeMap<String, Version> = if explicit.is_empty() {
         plan.crates
             .iter()
@@ -78,7 +93,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
     } else {
         explicit
     };
-    for (name, (version, _)) in &resume {
+    for (name, (version, _)) in resume {
         wanted
             .entry(name.clone())
             .or_insert_with(|| version.clone());
@@ -124,7 +139,12 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         .iter()
         .filter(|krate| wanted.contains_key(&krate.name))
         .collect();
-    let _materialized = rattle::materialize(&workspace, &selected)?;
+    let _materialized = rattle::materialize(workspace, &selected)?;
+    // Before a dry run ends too, and before any token exists.
+    let archive = match (options.archive, &selected[..]) {
+        (Some(path), [krate]) => Some(verified_archive(workspace, root, krate, commit, path)?),
+        _ => None,
+    };
 
     let mut entries = BTreeMap::new();
     for krate in workspace.crates.iter().filter(|it| it.publish) {
@@ -137,7 +157,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         index::matching(&entries[&dep.package], &dep.req, &dep.features).is_some()
     };
     let mut steps = Vec::new();
-    for krate in order::order(&workspace, ships, published)? {
+    for krate in order::order(workspace, ships, published)? {
         if let Some(version) = wanted.get(&krate.name) {
             steps.push(Step {
                 name: krate.name.clone(),
@@ -145,7 +165,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
                 uploaded: entries[&krate.name].iter().any(|e| e.vers == *version),
                 first: entries[&krate.name].is_empty()
                     || resume.get(&krate.name).is_some_and(|(_, first)| *first),
-                tagged: local_tag(&root, &tag(&krate.name, version), &commit)?,
+                tagged: local_tag(root, &tag(&krate.name, version), commit)?,
                 release: false,
             });
         }
@@ -175,7 +195,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         None
     };
     for step in &mut steps {
-        step.release = github_release_exists(&root, &workspace, &tag(&step.name, &step.version))?;
+        step.release = github_release_exists(root, workspace, &tag(&step.name, &step.version))?;
     }
     let trust = steps
         .iter()
@@ -192,9 +212,17 @@ pub fn publish(options: Options<'_>) -> Result<()> {
     for step in &steps {
         let release_tag = tag(&step.name, &step.version);
         if !step.uploaded {
+            if archive.is_none() {
+                // What it depends on is in the registry by now.
+                let krate = selected.iter().find(|it| it.name == step.name);
+                let krate = krate.context("a step is of a selected crate")?;
+                for program in rattle::programs(workspace, &[krate])? {
+                    rattle::verify_package(&workspace.root, &program, None)?;
+                }
+            }
             let registry = registry.as_ref().context("registry setup was skipped")?;
             let (token, revoke) = registry.token(step.first)?;
-            let uploaded = if let Some(archive) = options.archive {
+            let uploaded = if let Some(archive) = &archive {
                 upload_archive(&registry.api, archive, &step.name, &step.version, &token)
             } else {
                 cargo_publish(
@@ -220,9 +248,9 @@ pub fn publish(options: Options<'_>) -> Result<()> {
                 .register(&step.name)?;
         }
         // Verify or push the tag even when it exists locally. GitHub must release this commit.
-        push_tag(&root, &release_tag, &commit)?;
+        push_tag(root, &release_tag, commit)?;
         if !step.release {
-            create_github_release(&root, &workspace, &release_tag, &step.version)?;
+            create_github_release(root, workspace, &release_tag, &step.version)?;
         }
     }
     Ok(())
@@ -283,33 +311,7 @@ fn resume_indexed_tags(
     let _materialized = rattle::materialize(workspace, &selected)?;
     let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
     for (krate, checksum, _) in candidates {
-        let mut cargo = crate::toolchain::cargo(&workspace.root)?;
-        let status = cargo
-            .args([
-                "package",
-                "--locked",
-                "--allow-dirty",
-                "--no-verify",
-                "--target-dir",
-            ])
-            .arg(scratch.path())
-            .args(["--manifest-path"])
-            .arg(workspace.root.join("Cargo.toml"))
-            .args(["-p", &krate.name])
-            .stdout(Stdio::from(std::io::stderr()))
-            .status()
-            .with_context(|| format!("rebuilding {} for publish resume", krate.name))?;
-        ensure!(
-            status.success(),
-            "cargo package {} failed while resuming",
-            krate.name
-        );
-        let archive = scratch
-            .path()
-            .join("package")
-            .join(format!("{}-{}.crate", krate.name, krate.version));
-        let bytes =
-            std::fs::read(&archive).with_context(|| format!("reading {}", archive.display()))?;
+        let bytes = repackage(workspace, krate, scratch.path())?;
         let actual = Sha256::digest(&bytes);
         let actual = actual
             .iter()
@@ -322,6 +324,94 @@ fn resume_indexed_tags(
         );
     }
     Ok(resume)
+}
+
+/// The `.crate` that Cargo makes of this checkout, whose generated Rust is there already.
+fn repackage(workspace: &Workspace, krate: &Crate, scratch: &Path) -> Result<Vec<u8>> {
+    let mut cargo = crate::toolchain::cargo(&workspace.root)?;
+    let status = cargo
+        .args([
+            "package",
+            "--locked",
+            "--allow-dirty",
+            "--no-verify",
+            "--target-dir",
+        ])
+        .arg(scratch)
+        .args(["--manifest-path"])
+        .arg(workspace.root.join("Cargo.toml"))
+        .args(["-p", &krate.name])
+        .stdout(Stdio::from(std::io::stderr()))
+        .status()
+        .with_context(|| format!("rebuilding {} from the release commit", krate.name))?;
+    ensure!(
+        status.success(),
+        "cargo package {} failed at the release commit",
+        krate.name
+    );
+    let archive = scratch
+        .join("package")
+        .join(format!("{}-{}.crate", krate.name, krate.version));
+    std::fs::read(&archive).with_context(|| format!("reading {}", archive.display()))
+}
+
+/// The bytes of the archive at `path`, once they are what `commit` makes: it says so itself, and each of its files, generated Rust
+/// and the hash of its MIR among them, is the one that Cargo packages of this checkout.
+fn verified_archive(
+    workspace: &Workspace,
+    root: &Path,
+    krate: &Crate,
+    commit: &str,
+    path: &Path,
+) -> Result<Vec<u8>> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    std::fs::create_dir_all(&workspace.target_dir)?;
+    let scratch = tempfile::tempdir_in(&workspace.target_dir)?;
+    let prefix = format!("{}-{}", krate.name, krate.version);
+    let given = scratch.path().join("given");
+    let files = archive::unpack(&bytes, &prefix, &given)
+        .with_context(|| format!("{} is no archive of {prefix}", path.display()))?;
+    let vcs = detect::vcs(&given)?
+        .with_context(|| format!("{} doesn't say which commit it is of", path.display()))?;
+    ensure!(
+        vcs.git.sha1 == commit,
+        "{} is of commit {}, not of the release commit {commit}",
+        path.display(),
+        vcs.git.sha1
+    );
+    let dir = detect::relative(root, &krate.dir)?;
+    ensure!(
+        vcs.path_in_vcs == dir,
+        "{} is of {:?} in the repository, but {} is in {dir:?}",
+        path.display(),
+        vcs.path_in_vcs,
+        krate.name
+    );
+    let made = scratch.path().join("made");
+    let wanted = archive::unpack(
+        &repackage(workspace, krate, scratch.path())?,
+        &prefix,
+        &made,
+    )?;
+    let mut differ: Vec<&str> = files
+        .symmetric_difference(&wanted)
+        .map(String::as_str)
+        .collect();
+    for file in files.intersection(&wanted) {
+        // It also says whether the tree had changes, and those show in the files.
+        if file != detect::VCS_INFO
+            && std::fs::read(given.join(file))? != std::fs::read(made.join(file))?
+        {
+            differ.push(file);
+        }
+    }
+    ensure!(
+        differ.is_empty(),
+        "{} isn't what {commit} packages: {} differ",
+        path.display(),
+        differ.join(", ")
+    );
+    Ok(bytes)
 }
 
 struct Step {
@@ -488,29 +578,12 @@ fn wait_visible(index: &Index, name: &str, version: &Version) -> Result<()> {
 
 fn upload_archive(
     api: &str,
-    archive: &Path,
+    bytes: &[u8],
     name: &str,
     version: &Version,
     token: &str,
 ) -> Result<()> {
-    let bytes = std::fs::read(archive).with_context(|| format!("reading {}", archive.display()))?;
-    let mut decoder = flate2::read::GzDecoder::new(&bytes[..]);
-    let mut tar = tar::Archive::new(&mut decoder);
-    let mut manifest = None;
-    for entry in tar.entries().context("reading crate archive")? {
-        let mut entry = entry?;
-        if entry
-            .path()?
-            .file_name()
-            .is_some_and(|it| it == "Cargo.toml")
-        {
-            let mut text = String::new();
-            entry.read_to_string(&mut text)?;
-            manifest = Some(text);
-            break;
-        }
-    }
-    let manifest = manifest.context("crate archive has no Cargo.toml")?;
+    let manifest = archive_file(bytes, "Cargo.toml").context("reading archived Cargo.toml")?;
     let table: toml::Table = manifest.parse().context("parsing archived Cargo.toml")?;
     let package = table
         .get("package")
@@ -574,7 +647,7 @@ fn upload_archive(
     }
     if let Some(readme) = package.get("readme").and_then(toml::Value::as_str) {
         metadata["readme"] = serde_json::Value::String(
-            archive_file(&bytes, readme)
+            archive_file(bytes, readme)
                 .with_context(|| format!("reading archived readme {readme}"))?,
         );
     }
@@ -586,7 +659,7 @@ fn upload_archive(
     body.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
     body.extend_from_slice(&metadata);
     body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-    body.extend_from_slice(&bytes);
+    body.extend_from_slice(bytes);
     let url = format!("{}/api/v1/crates/new", api.trim_end_matches('/'));
     let header = NamedTempFile::new().context("creating a private curl header file")?;
     std::fs::write(header.path(), format!("Authorization: Bearer {token}\n"))?;
@@ -613,8 +686,7 @@ fn upload_archive(
     let status = child.wait()?;
     ensure!(
         status.success(),
-        "uploading {} failed: {status}",
-        archive.display()
+        "uploading {name} {version} failed: {status}"
     );
     Ok(())
 }
@@ -716,7 +788,10 @@ fn archive_file(bytes: &[u8], wanted: &str) -> Result<String> {
     let mut tar = tar::Archive::new(&mut decoder);
     for entry in tar.entries()? {
         let mut entry = entry?;
-        if entry.path()?.to_string_lossy().ends_with(wanted) {
+        let path = entry.path()?;
+        // Below the archive's one folder, as a test fixture may have one of the same name.
+        if path.components().skip(1).eq(Path::new(wanted).components()) {
+            drop(path);
             let mut text = String::new();
             entry.read_to_string(&mut text)?;
             return Ok(text);

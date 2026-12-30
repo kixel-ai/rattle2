@@ -2512,6 +2512,18 @@ fn zeros_of_plain_data() {
     ] {
         assert!(api.contains(part), "{part}: {api}");
     }
+    // Of a `Copy` struct, a derived `Drop` does nothing.
+    let dropped = |path: &str| format!("derive \"Copy\"\ndrop \"{path}::impl-Drop::drop\"\n");
+    let own = nested
+        .replacen("derive \"Copy\"\n", &dropped("c::S"), 1)
+        .replacen(
+            "{\nderive \"Copy\"\n",
+            &format!("{{\n{}", dropped("c::Cell")),
+            1,
+        );
+    assert_eq!(own.matches("impl-Drop").count(), 2);
+    let api = zeroed(&own, mir).expect("a derived `Drop`");
+    assert!(api.contains("pub fn zeroed_box()"), "{api}");
     // Rust's own struct has them too, and nothing has them unasked.
     let open = "public_type c::S {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";
     let api = zeroed(open, "type c::S { variant(u32) }").expect("a plain struct");
@@ -2585,6 +2597,11 @@ fn zeros_that_are_no_value() {
             "field \"n\" \"u32\" private\ndrop \"c::impl-T::drop\"".into(),
             "variant(u32)",
             "is a `c::T`, which isn't `Copy`",
+        ),
+        (
+            format!("{plain}\ndrop \"c::other::impl-T::drop\""),
+            "variant(u32)",
+            "is a `c::T`, which has a destructor of its own",
         ),
         (
             format!("lifetime \"'a\"\n{plain}"),

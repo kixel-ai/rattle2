@@ -66,7 +66,7 @@ pub fn bytes(input: [u8; 8]) -> ([u8; 8], [u8; 8], [u8; 8], [u32; 2]) {
 }
 
 /// Numbers that a cursor goes around in.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Drop)]
 pub struct Ring<const N: usize> {
     words: [u64; N],
     cursor: usize,
@@ -88,14 +88,14 @@ impl<const N: usize> Ring<N> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Drop)]
 pub struct Cell {
     level: i16,
     is_set: bool,
 }
 
 /// More than a worker's whole stack, so safe Rust only makes one in place, of zeros.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Drop)]
 pub struct Bulk {
     ring: Ring<65536>,
     cells: [[Cell; 16]; 16],

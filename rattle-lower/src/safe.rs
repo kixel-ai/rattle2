@@ -627,10 +627,14 @@ impl<'p> Builder<'_, 'p> {
                 "is a `{path}`, whose invariant `{ghost}` zeros could break"
             ));
         }
-        if !self.is_copy(id)? || shape.drop.is_some() {
+        if !self.is_copy(id)? {
             return refused(&format!(
                 "is a `{path}`, which isn't `Copy`, so it may own something"
             ));
+        }
+        // `#[derive(Drop)]` only drops what the fields have, which is nothing in a `Copy` struct.
+        if shape.drop.is_some() && !shape.is_derived_drop {
+            return refused(&format!("is a `{path}`, which has a destructor of its own"));
         }
         if let Some(it) = shape.lifetimes.first() {
             return refused(&format!("is a `{path}`, which borrows for `{it}`"));

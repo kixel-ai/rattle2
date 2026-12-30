@@ -352,7 +352,7 @@ let paths = codec::Path::zeroed_vec(8);     // a `Vec<Path>`, by one allocation
 A `new()` gives its value by the stack, which a debug build copies more than once. That is too much for a state of hundreds of KiB on a worker's thread, and a template of it in a `static` makes a wasm32 binary as much larger. For each exported type in `zeroed`, `mir2rs` writes these two constructors instead. They ask the allocator for zeros, and abort or panic as `Vec` does if there is no room.
 
 - **Only a type that zeros are surely a value of can be there.** It is a `Copy` struct, and each field is an integer, a float, a `bool`, or an array, a tuple or such a struct of these. MIR says so of private fields too, with each generic argument filled in.
-- **Refused, by the path of the field:** a `NonZero`, any enum, `Option` among them, a pointer, a reference, a vector register, a cell, and a type with a destructor or a lifetime.
+- **Refused, by the path of the field:** a `NonZero`, any enum, `Option` among them, a pointer, a reference, a vector register, a cell, and a type with a lifetime or a destructor of its own. `#[derive(Drop)]` is fine, as it does nothing in a `Copy` struct.
 - **Nor can a type or any part of it have an invariant**, a `ghost` field or an `Owns` of its own, even one that zeros would keep, or a number that the compiler knows isn't zero. Nothing here proves that they do.
 - **A struct inside it has to be `pub`, in a `pub` module**, since a package has the invariants of public types only.
 - **A type isn't there unasked**, as its private fields may mean something that no invariant says. By naming it, the crate says that zeros are fine.

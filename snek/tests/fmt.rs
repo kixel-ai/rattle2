@@ -183,6 +183,8 @@ fn a_refused_file_is_named_and_nothing_is_written() {
         ("syntax", "pub fn a( {\n"),
         ("mark", "\u{feff}pub fn a() {}\n"),
         ("script", "#!/usr/bin/env rattle\npub fn a() {}\n"),
+        // Without the space this is a fraction, so it is no syntax error and yet refused.
+        ("fraction", "pub fn a() {\n    1 .0\n}\n"),
     ] {
         let path = format!("rattle/a/src/{path}.rt");
         it.write(&path, bad);
@@ -194,7 +196,13 @@ fn a_refused_file_is_named_and_nothing_is_written() {
                 said["changed"],
                 serde_json::json!(["rattle/a/src/rough.rt"])
             );
-            assert!(said["refused"][&path].is_string(), "{said}");
+            let why = said["refused"][&path].as_str().unwrap();
+            let is_syntax = why.contains("syntax error");
+            assert!(
+                is_syntax || why == "formatting would change the program",
+                "{why}"
+            );
+            assert_eq!(is_syntax, !path.contains("fraction"), "{why}");
             assert_eq!(it.read("rattle/a/src/rough.rt"), ROUGH);
             assert_eq!(it.read(&path), bad);
         }
@@ -208,15 +216,17 @@ fn a_refused_file_is_named_and_nothing_is_written() {
 #[ignore = "needs the toolchain"]
 fn what_is_generated_or_opted_out_stays() {
     let written = format!("// Written by `snek ffi`. Do not edit.\n{ROUGH}");
+    let proof = format!("-- Written by `snek ffi`.\n{ROUGH_PROOF}");
     let own = format!("#[rattlefmt::skip]\n{ROUGH}");
     let it = Checkout::new(&[
         ("rattle/a/src/functions.rt", &written),
+        ("rattle/a/proofs/Lib.antt", &proof),
         ("rattle/a/src/own.rt", &own),
         (
             "rattle/a_c/snek.toml",
             "generated = { from = \"a\", lang = \"c\" }\n",
         ),
-        ("rattle/a_c/src/lib.rt", ROUGH),
+        ("rattle/a_c/tests/lib.rt", ROUGH),
         // Only this repository has rustfmt take such a file.
         ("rattle/moq_auth/src/cases.rt", SMOOTH),
     ]);
@@ -226,12 +236,17 @@ fn what_is_generated_or_opted_out_stays() {
         let skipped: Vec<_> = said["skipped"].as_object().unwrap().keys().collect();
         assert_eq!(
             skipped,
-            ["rattle/a/src/functions.rt", "rattle/a_c/src/lib.rt"]
+            [
+                "rattle/a/proofs/Lib.antt",
+                "rattle/a/src/functions.rt",
+                "rattle/a_c/tests/lib.rt"
+            ]
         );
     }
     assert_eq!(it.read("rattle/a/src/functions.rt"), written);
+    assert_eq!(it.read("rattle/a/proofs/Lib.antt"), proof);
     assert_eq!(it.read("rattle/a/src/own.rt"), own);
-    assert_eq!(it.read("rattle/a_c/src/lib.rt"), ROUGH);
+    assert_eq!(it.read("rattle/a_c/tests/lib.rt"), ROUGH);
 }
 
 #[test]

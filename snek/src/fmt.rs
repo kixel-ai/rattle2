@@ -313,7 +313,11 @@ impl Tools {
         let mut project = Project::new(folder, &self.pins.stdlib.join("logic"), &self.logic)?;
         let library = self.pins.checkout.join("rattle/library");
         for (name, _) in rattle_ir::stdlib::LIBRARY {
-            project.add_folder(name, &library.join(name))?;
+            let mut files = Vec::new();
+            for (part, _) in PROOFS {
+                pinned(&library.join(name), part, &mut files)?;
+            }
+            project.add_files(name, files)?;
         }
         // Those that these files are in, and all that they use.
         let (mut wanted, mut staged) = (BTreeSet::new(), BTreeMap::new());
@@ -537,6 +541,21 @@ fn library(
         &folder.join("antt-project.json"),
         json(&project)?.as_bytes(),
     )
+}
+
+/// Reads the proofs of the pinned source below this path. Some are links to others there, unlike those that a repository may have.
+fn pinned(root: &Path, path: &str, to: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
+    let whole = root.join(path);
+    if whole.is_dir() {
+        for entry in fs::read_dir(whole)? {
+            let name = entry?.file_name();
+            let name = name.to_str().context("a name in Rattle isn't UTF-8")?;
+            pinned(root, &format!("{path}/{name}"), to)?;
+        }
+    } else if path.ends_with(".antt") {
+        to.push((path.to_owned(), fs::read(whole)?));
+    }
+    Ok(())
 }
 
 fn put(path: &Path, text: &[u8]) -> Result<()> {

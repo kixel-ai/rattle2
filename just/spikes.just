@@ -10,7 +10,7 @@ bootstrap:
 # `$SNEK_R2_ENDPOINT/$SNEK_R2_BUCKET/stdlib-$(sha256sum .tmp/stdlib.tar.zst | awk '{print $1}').tar.zst`
 # with `curl --aws-sigv4 aws:amz:auto:s3 --header 'If-None-Match: *'`.
 [group('spikes')]
-stdlib folder=".tmp/packages": toolchain
+stdlib folder=".tmp/packages":
     mkdir -p .tmp
     SNEK_BOOTSTRAP={{ folder }} nix develop .#{{ if os() == "macos" { "llvm" } else { "bootstrap" } }} --command quest gate --timeout 2h rattle/stdlib.sh .tmp/stdlib.tar.zst
 

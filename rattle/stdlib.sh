@@ -33,7 +33,10 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 if [ $# = 1 ]; then
-	compiler=$RATTLE_CACHE/src/rattle/build/rattle
+	# The pinned bundle has the pinned compiler. The source has it before there is a bundle, where `bootstrap.sh` built it, and may also
+	# have one of an older pin of the same commit.
+	compiler=$STDLIB/rattle
+	[ -e "$compiler" ] || compiler=$RATTLE_CACHE/src/rattle/build/rattle
 else
 	RATTLE_SHA256=$3
 fi

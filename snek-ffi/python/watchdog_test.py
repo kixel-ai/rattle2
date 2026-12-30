@@ -3,6 +3,7 @@
 import atexit
 import contextlib
 import os
+import re
 import shutil
 import signal
 import sys
@@ -39,7 +40,9 @@ else:
         output.seek(0)
         report = output.read()
     assert "in hang" in report and "exit -9" in report, report
-    assert report.count("/wchan") == 3 and "/status" in report and "/fd/" in report, report
+    # Of three processes. The thread that wrote the dump may still be there, so one can have two.
+    assert len(set(re.findall(r"/proc/(\d+)/task/\d+/wchan", report))) == 3, report
+    assert "/status" in report and "/fd/" in report, report
     # The native stack of the grandchild, which is first, and an attempt at each of the others.
     if shutil.which("gdb"):
         assert report.count("gdb pid") == 3 and " in pause ()" in report, report

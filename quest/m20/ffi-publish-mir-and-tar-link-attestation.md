@@ -48,7 +48,7 @@ Implementation steps:
 
 ## Related
 
-- [Fail closed on snek release bump policy ceilings, archive attestation, and Rattle/FFI semver coverage](/quest/m20/fail-closed-release-policy-and-semver-coverage.md) - open PR `#781` hardens `snek-release`, `snek-semver`, and `snek ffi pack`
+- [Fail closed on snek release bump policy ceilings, archive attestation, and Rattle/FFI semver coverage](https://github.com/kixel-ai/snek/pull/781) - hardens `snek-release`, `snek-semver`, and `snek ffi pack`
 
 ## Hosts
 

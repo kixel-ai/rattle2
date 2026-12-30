@@ -316,6 +316,13 @@ pub fn translate(source: &Source, options: &Wasm32Options) -> Result<Web> {
     emit(source, options, &[])
 }
 
+/// What JavaScript gets of the exports of a program, by the names in its declarations. It needs none of LLVM's tools.
+pub fn declared(source: &Source) -> Result<BTreeMap<String, String>> {
+    let web = translate(source, &Wasm32Options::default())?;
+    let (_, bindings) = typescript::generate(&web.description)?;
+    Ok(bindings.declared())
+}
+
 /// Include ordinary export shells in the same unit for translation validation.
 /// Only the requested JavaScript exports contribute to the description.
 pub fn emit(source: &Source, options: &Wasm32Options, plain: &[String]) -> Result<Web> {

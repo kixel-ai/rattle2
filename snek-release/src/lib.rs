@@ -149,8 +149,8 @@ impl Command {
                 };
                 let index = index::Index::new(&at.index)?;
                 let manifest = at.manifest_path.as_deref();
-                let plan = match &candidate {
-                    Some(rev) => match plan::candidate(
+                let planned = match &candidate {
+                    Some(rev) => plan::candidate(
                         manifest,
                         &index,
                         rev,
@@ -162,31 +162,21 @@ impl Command {
                             max,
                             allow_missing_tags: false,
                         },
-                    ) {
-                        Ok(plan) => plan,
-                        Err(error) => {
-                            if let Some(over) = error.downcast_ref::<plan::CeilingViolation>() {
-                                eprintln!("error: {over}");
-                                return Ok(ExitCode::FAILURE);
-                            }
-                            return Err(error);
-                        }
-                    },
-                    None => match plan::with_options(
+                    ),
+                    None => plan::with_options(
                         manifest, &index, &scope, checks, all_checks, !no_check, max, false,
-                    ) {
-                        Ok(plan) => plan,
-                        Err(error) => {
-                            if let Some(over) = error.downcast_ref::<plan::CeilingViolation>() {
-                                eprintln!("error: {over}");
-                                return Ok(ExitCode::FAILURE);
-                            }
-                            return Err(error);
-                        }
-                    },
+                    ),
                 };
-                at.print(&plan)?;
-                if let Err(over) = plan.check(!no_check, max) {
+                let raw = match planned {
+                    Ok(raw) => raw,
+                    Err(error) => {
+                        let over = error.downcast::<plan::CeilingViolation>()?;
+                        eprintln!("error: {over}");
+                        return Ok(ExitCode::FAILURE);
+                    }
+                };
+                at.print(raw.unchecked_for_plan_display())?;
+                if let Err(over) = raw.enforce(!no_check, max) {
                     eprintln!("error: {over:#}");
                     return Ok(ExitCode::FAILURE);
                 }
@@ -199,14 +189,15 @@ impl Command {
             } => {
                 let index = index::Index::new(&at.index)?;
                 let manifest = at.manifest_path.as_deref();
-                at.print(&bump::bump_with_options(
+                let plan = bump::bump_with_options(
                     manifest,
                     &index,
                     unit.as_deref(),
                     checks,
                     !no_check,
                     max,
-                )?)?;
+                )?;
+                at.print(&plan)?;
             }
             Command::Publish {
                 at,

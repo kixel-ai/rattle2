@@ -37,7 +37,7 @@ fn an_async_function_takes_a_signal() {
     let function = |is_async| Function {
         export: "demo::run",
         call: "run",
-        parameters: vec![Parameter::Value(0)],
+        parameters: vec![Parameter::Value(0, Access::Take)],
         result: 0,
         is_async,
     };
@@ -114,7 +114,7 @@ fn a_fixed_size_array_is_a_typed_array() {
     let functions = (0..TypedArray::ALL.len()).map(|of| Function {
         export: "t::same",
         call: TypedArray::ALL[of].name(),
-        parameters: vec![Parameter::Value(of)],
+        parameters: vec![Parameter::Value(of, Access::Take)],
         result: of,
         is_async: false,
     });
@@ -222,4 +222,113 @@ fn a_later_export_renames_nothing() {
     let (old, new) = (path(old), path(new));
     assert!(old.is_object());
     assert_eq!(old, new);
+}
+
+/// Both are a `number`, and the runtime refuses what the narrower one can't have.
+#[test]
+fn what_is_declared_has_the_width_of_each_number() {
+    let declared = |bits, name: &str| {
+        let types = [
+            Type::integer(bits, false, false).unwrap(),
+            Type::List {
+                element: 0,
+                text: false,
+                can_make: true,
+                can_split: true,
+            },
+            Type::Struct(
+                Variant {
+                    tag: "",
+                    fields: vec![(Some("size"), 0)],
+                },
+                true,
+            ),
+            Type::Undeclared,
+            Type::Unit,
+        ];
+        let names = [
+            name.to_owned(),
+            "demo::List".into(),
+            "demo::Item".into(),
+            format!("[{name}]"),
+            "()".into(),
+        ];
+        let function = Function {
+            export: "demo::run",
+            call: "run",
+            parameters: vec![
+                Parameter::Value(0, Access::Take),
+                Parameter::Region(3, Access::Read),
+            ],
+            result: 4,
+            is_async: false,
+        };
+        let (_, bindings) = generate(&names, &types, [function]).expect("bindings");
+        bindings.declared()
+    };
+    let (wide, narrow) = (declared(32, "u32"), declared(16, "u16"));
+    let changed: Vec<_> = wide.keys().filter(|it| wide[*it] != narrow[*it]).collect();
+    assert_eq!(
+        changed,
+        [
+            "Api.demo.Item.make",
+            "Api.demo.Item.split",
+            "Api.demo.List.make",
+            "Api.demo.List.split",
+            "Api.demo.run"
+        ]
+    );
+    assert_eq!(
+        narrow["Api.demo.run"],
+        "(arg0: number, arg1: Region): null // arg0: u16, arg1: [u16]"
+    );
+}
+
+/// Each is the same in TypeScript, and only the runtime tells them apart.
+#[test]
+fn what_is_declared_says_what_becomes_of_a_handle_and_how_long_an_array_is() {
+    let declared = |array: &str, handle, region| {
+        let names = [array, "demo::Cache", "[u8]", "()"].map(String::from);
+        let fields = vec![(Some("key"), 0)];
+        let types = [
+            Type::Array(TypedArray::Uint8),
+            Type::Struct(Variant { tag: "", fields }, true),
+            Type::Undeclared,
+            Type::Unit,
+        ];
+        let function = Function {
+            export: "demo::run",
+            call: "run",
+            parameters: vec![
+                Parameter::Value(0, Access::Take),
+                Parameter::Value(1, handle),
+                Parameter::Region(2, region),
+            ],
+            result: 0,
+            is_async: false,
+        };
+        let (_, bindings) = generate(&names, &types, [function]).expect("bindings");
+        bindings.declared()
+    };
+    let base = declared("[u8; 16]", Access::Read, Access::Read);
+    let run = "Api.demo.run";
+    assert!(
+        base[run].ends_with("// arg0: [u8; 16], arg1: &, arg2: [u8], result: [u8; 16]"),
+        "{}",
+        base[run]
+    );
+    let changed = |other: &BTreeMap<String, String>| -> Vec<String> {
+        let names = base.keys().filter(|it| base[*it] != other[*it]);
+        names.cloned().collect()
+    };
+    let longer = declared("[u8; 32]", Access::Read, Access::Read);
+    let all = ["Api.demo.Cache.make", "Api.demo.Cache.split", run];
+    assert_eq!(changed(&longer), all);
+    for (handle, region) in [
+        (Access::Take, Access::Read),
+        (Access::Change, Access::Read),
+        (Access::Read, Access::Change),
+    ] {
+        assert_eq!(changed(&declared("[u8; 16]", handle, region)), [run]);
+    }
 }

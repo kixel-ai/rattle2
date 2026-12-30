@@ -790,6 +790,20 @@ pub fn repository(text: &str) -> Result<Option<Root>, toml::de::Error> {
 }
 
 impl Entry {
+    /// The functions that `snek js` gives JavaScript: what Rust gets but for what only tests call, or else what `[js]` lists. None if
+    /// the crate has neither.
+    pub fn web_exports(&self, include_tests: bool) -> Option<Vec<String>> {
+        let Some(rs) = &self.rs else {
+            let js = self.js.as_ref().filter(|it| !it.exports.is_empty())?;
+            return Some(js.exports.keys().cloned().collect());
+        };
+        let is_test = |path: &String| {
+            rs.interpreted.contains(path) || self.js.is_none() && path.contains("::cases::")
+        };
+        let all = rs.exports.iter().filter(|it| include_tests || !is_test(it));
+        Some(all.cloned().collect())
+    }
+
     /// Refusals name exports of this member, even when a library selects only a subset.
     pub fn check_ffi(&self) -> Result<(), String> {
         let Some(ffi) = &self.ffi else { return Ok(()) };

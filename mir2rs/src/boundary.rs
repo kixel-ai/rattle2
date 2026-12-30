@@ -206,7 +206,7 @@ impl Emitter<'_, '_> {
             });
         }
         let result = export.result.written.clone()?;
-        if !before.is_empty() && self.unit.may_borrow(&result) {
+        if !before.is_empty() && self.unit.may_borrow(&result) && !self.is_apart(export, &result)? {
             return Err("its result could keep a value that MIR only has for the call".into());
         }
         let id = export
@@ -273,6 +273,38 @@ impl Emitter<'_, '_> {
             self.modules.rust(&given)?,
         );
         Ok(text)
+    }
+
+    /// Whether a result only borrows what outlives the call, though MIR has a value of its own for one of the arguments.
+    /// [`Self::lent`] takes no such argument by a lifetime with a name, so the lifetime of each is one that nothing else in the
+    /// signature has. Then a result with a name for each of its own can't lead to such a value, by the rules that Rattle
+    /// checked the body with. As nothing here should rest on more than the names, each has to be that of an argument which
+    /// MIR has as Rust does, and of no other.
+    fn is_apart(&mut self, export: &ExportedFunction, result: &Surface) -> Result<bool> {
+        let Some(given) = self.unit.named_lifetimes(result) else {
+            return Ok(false);
+        };
+        let (mut kept, mut gone) = (BTreeSet::new(), BTreeSet::new());
+        let is_method = export.signature.is_some_and(|it| it.receiver.is_some());
+        for (index, parameter) in export.parameters.iter().enumerate() {
+            let surface = parameter.written.clone()?;
+            let is_lent = match &surface {
+                Surface::Reference { target, .. } => {
+                    let own = self.unit.target(target)?;
+                    self.is_lent(target, own)?
+                }
+                _ => false,
+            };
+            if is_lent && is_method && index == 0 {
+                return Ok(false);
+            }
+            let names = match is_lent {
+                true => &mut gone,
+                false => &mut kept,
+            };
+            surface.lifetimes(names);
+        }
+        Ok(given.is_subset(&kept) && given.is_disjoint(&gone))
     }
 
     /// What a reference leads to, if Rust lays that out in its own way. MIR then gets a value of its own, and gives it back

@@ -1,15 +1,53 @@
 -- Which files of a crate a proof has.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_plan.types use
     crates-ANTT as ANTT, crates-Crate as Crate, crates-DASH_TESTS as DASH_TESTS, crates-File as File, crates-IMPLS as IMPLS, crates-IMPLS_ROOT as IMPLS_ROOT, crates-LEMMAS as LEMMAS,
     crates-PROOFS as PROOFS, crates-Part as Part, crates-SPECS as SPECS, crates-SRC as SRC, Impls, Lemmas, Proofs, Specs, Src
-from RattleGenerated.Prelude use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, cond, false, ltb, not, true, ◌&&◌, ◌||◌
+from native.Bool use eqb
 from native.List use length, take
+from native.List use drop
 from std.List use List, [], ◌++◌, ◌∷◌
 
 abbrev pub starts : Text → Text → Bool
 starts path folder = is_same folder (take (length folder) path)
+
+abbrev pub for_tests : Text
+for_tests = [ 70, 111, 114, 84, 101, 115, 116, 115 ]
+
+abbrev pub for_tests_antt : Text
+for_tests_antt = for_tests ++ [ 46, 97, 110, 116, 116 ]
+
+abbrev pub for_tests_slash : Text
+for_tests_slash = for_tests ++ [ 47 ]
+
+abbrev pub slash_for_tests_slash : Text
+slash_for_tests_slash = [ 47 ] ++ for_tests ++ [ 47 ]
+
+abbrev pub slash_for_tests : Text
+slash_for_tests = [ 47 ] ++ for_tests
+
+abbrev pub slash_for_tests_antt : Text
+slash_for_tests_antt = [ 47 ] ++ for_tests_antt
+
+abbrev pub contains : Text → Text → Bool
+contains [] [] = true
+contains [] (first ∷ rest) = false
+contains (first ∷ rest) [] = true
+contains (first ∷ rest) (word ∷ words) =
+    cond (ltb (length (first ∷ rest)) (length (word ∷ words))) false
+        (is_same (word ∷ words) (take (length (word ∷ words)) (first ∷ rest)) || contains rest (word ∷ words))
+
+abbrev pub ends : Text → Text → Bool
+ends text word = is_same word (drop (length text - length word) text)
+
+-- Rattle strips `.antt` from the final component only.
+abbrev pub is_for_tests : Text → Bool
+is_for_tests path =
+    is_same path for_tests || is_same path for_tests_antt ||
+    starts path for_tests_slash || contains path slash_for_tests_slash ||
+    ends path slash_for_tests || ends path slash_for_tests_antt
 
 abbrev pub is_in : Part → Text → Bool
 is_in Src path = starts path SRC
@@ -21,6 +59,9 @@ is_in Proofs path = starts path PROOFS
 -- A library lacks what only its program has.
 abbrev pub is_there : Bool → File → Bool
 is_there as_program file = as_program || not file.is_of_program
+
+abbrev pub is_visible : Bool → Bool → File → Bool
+is_visible is_tested as_program file = is_there as_program file && (is_tested || is_in Src file.path || not (is_for_tests file.path))
 
 abbrev pub is_one_of : List Text → Text → Bool
 is_one_of [] _ = false

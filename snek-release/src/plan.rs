@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{self, Checks, Finding, Source};
 use crate::archive;
-use crate::detect::{Changes, Commit, Repo};
+use crate::detect::{Changes, Commit, Repo, vcs};
 use crate::external::{self, Bump};
 use crate::git;
 use crate::grouping::{self, Flow};
@@ -32,6 +32,51 @@ pub struct Plan {
     pub bootstrap: Vec<String>,
     #[serde(skip)]
     pub entries: BTreeMap<String, Vec<index::Entry>>,
+}
+
+/// A plan that nothing held to its ceilings. It can be shown, and nothing can edit or publish by it.
+#[derive(Debug)]
+pub struct RawPlan(Plan);
+
+/// A plan within its ceilings, which only [`RawPlan::enforce`] makes. `bump` and `publish` take no other.
+#[derive(Debug)]
+pub struct CheckedPlan(Plan);
+
+impl std::ops::Deref for CheckedPlan {
+    type Target = Plan;
+
+    fn deref(&self) -> &Plan {
+        &self.0
+    }
+}
+
+impl RawPlan {
+    /// The plan, only to print.
+    pub fn unchecked_for_plan_display(&self) -> &Plan {
+        &self.0
+    }
+
+    /// Narrow the plan to its one unblocked release unit with this slug, whose crates alone then count.
+    pub fn unit(self, slug: &str) -> Result<RawPlan> {
+        let mut plan = self.0;
+        let Some(selected) = plan.units.iter().position(|unit| unit.slug == slug) else {
+            let ready: Vec<_> = plan.units.iter().map(|u| u.slug.as_str()).collect();
+            bail!("no unblocked release unit named {slug:?}; available units: {ready:?}");
+        };
+        let selected = plan.units.swap_remove(selected);
+        plan.crates.clone_from(&selected.crates);
+        plan.bootstrap
+            .retain(|name| selected.crates.iter().any(|c| &c.name == name));
+        plan.units = vec![selected];
+        plan.blocked.clear();
+        Ok(RawPlan(plan))
+    }
+
+    /// Hold every crate to its `[release.policy]` ceiling, when `policy` is set, and to `max`.
+    pub fn enforce(self, policy: bool, max: Option<Ceiling>) -> Result<CheckedPlan> {
+        self.0.check(policy, max)?;
+        Ok(CheckedPlan(self.0))
+    }
 }
 
 /// A batch that can release independently.
@@ -169,7 +214,7 @@ pub fn with_options(
     policy: bool,
     max: Option<Ceiling>,
     allow_missing_tags: bool,
-) -> Result<Plan> {
+) -> Result<RawPlan> {
     plan_workspace_options(
         &Workspace::load(manifest)?,
         index,
@@ -196,7 +241,7 @@ pub fn candidate(
     scope: &Scope,
     checks: Checks,
     options: PlanOptions,
-) -> Result<Plan> {
+) -> Result<RawPlan> {
     let here = Workspace::load(manifest)?;
     let root = git::toplevel(&here.root)?;
     let relative = crate::workspace::strip_prefix(&here.root, &root)
@@ -209,7 +254,7 @@ pub fn candidate(
     workspace.target_dir = here.target_dir.clone();
     let mut plan =
         plan_workspace_options(&workspace, index, Some(&merge), &scope, checks, options)?;
-    for krate in &mut plan.crates {
+    for krate in &mut plan.0.crates {
         // The branch being promoted into sets the ceilings, not the promotion's own policy.
         krate.policy = here.ceiling(&krate.name);
     }
@@ -224,7 +269,7 @@ pub(crate) fn plan_workspace_options(
     scope: &Scope,
     checks: Checks,
     options: PlanOptions,
-) -> Result<Plan> {
+) -> Result<RawPlan> {
     let toplevel = std::process::Command::new("git")
         .arg("-C")
         .arg(&workspace.root)
@@ -245,6 +290,14 @@ pub(crate) fn plan_workspace_options(
         .iter()
         .map(|c| selection.planned.contains(&c.name))
         .collect();
+    let planned_crates: Vec<&Crate> = crates
+        .iter()
+        .zip(&planned)
+        .filter_map(|(krate, planned)| (*planned).then_some(*krate))
+        .collect();
+    // Before anything is compared, as the generated Rust ships too: a crate changes with its translator. `snek` refuses stale MIR
+    // here. The guard deletes what it wrote, so a plan never dirties the caller's checkout.
+    let materialized = rattle::materialize(workspace, &planned_crates)?;
     let repo = Repo {
         root: &git_root,
         workspace: &workspace.root,
@@ -389,17 +442,27 @@ pub(crate) fn plan_workspace_options(
         message,
         items: Vec::new(),
     };
-    let published_versions: BTreeMap<String, Version> = published
-        .iter()
-        .map(|(name, entry)| (name.clone(), entry.vers.clone()))
-        .collect();
-    let planned_crates: Vec<&Crate> = crates
-        .iter()
-        .zip(&planned)
-        .filter_map(|(krate, planned)| (*planned).then_some(*krate))
-        .collect();
-    let rattle_reports = rattle::check(workspace, &planned_crates, &published_versions)
-        .context("checking Rattle interfaces")?;
+    let mut released = BTreeMap::new();
+    for (name, entry) in &published {
+        if let Some(baseline) = baselines.crates.get(name) {
+            let place = vcs(&baseline.dir)?.and_then(|it| it.path_in_vcs);
+            released.insert(
+                name.clone(),
+                rattle::Released {
+                    version: entry.vers.clone(),
+                    path_in_vcs: place,
+                },
+            );
+        }
+    }
+    let rattle_reports = rattle::check(
+        workspace,
+        &planned_crates,
+        &released,
+        options.allow_missing_tags,
+        &materialized,
+    )
+    .context("checking Rattle interfaces")?;
     let mut rattle_notes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut rattle_breaking = vec![false; inputs.len()];
     for (name, report) in rattle_reports {
@@ -453,10 +516,6 @@ pub(crate) fn plan_workspace_options(
             }
         }
     }
-    // Rust-side checks consume generated files. Keep materialization scoped to this operation so
-    // a plan never dirties the caller's checkout. The Rattle interface check above remains the
-    // first compatibility gate and can fail before invoking the translator.
-    let _materialized = rattle::materialize(workspace, &planned_crates)?;
     if let Some(command) = &workspace.config.check {
         for (package, finding) in external::run(command, &workspace.root, &workspace.target_dir)? {
             ensure!(
@@ -652,6 +711,8 @@ pub(crate) fn plan_workspace_options(
         }
     }
 
+    drop(materialized);
+
     let entries: Vec<_> = details
         .iter()
         .map(|(entries, _)| entries.as_slice())
@@ -777,7 +838,7 @@ pub(crate) fn plan_workspace_options(
         .collect();
     bootstrap.retain(|name| selection.planned.contains(name));
     plans.retain(|plan| selection.planned.contains(&plan.name));
-    Ok(Plan {
+    Ok(RawPlan(Plan {
         crates: plans,
         units,
         blocked: blocked
@@ -789,7 +850,7 @@ pub(crate) fn plan_workspace_options(
             .collect(),
         bootstrap,
         entries: published_entries,
-    })
+    }))
 }
 
 /// The crates outside the plan whose published version a planned crate's manifest rejects, itself or through another such
@@ -906,7 +967,7 @@ impl Plan {
 
     /// Fail naming every crate whose level exceeds its ceiling: its `policy` entry when `policy`
     /// is set, `max` when given, and the stricter of the two when both apply.
-    pub fn check(&self, policy: bool, max: Option<Ceiling>) -> Result<()> {
+    fn check(&self, policy: bool, max: Option<Ceiling>) -> Result<()> {
         let mut offenders = Vec::new();
         for c in &self.crates {
             let ceiling = [policy.then_some(c.policy).flatten(), max]

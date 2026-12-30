@@ -61,7 +61,6 @@ Implementation steps (sequence cleanly after open PRs `#766`, `#771`, and `#781`
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - subsequent `.rpkg` schema bump (`3 -> 4`)
 - [Support safe in-place zeroed heap construction of large exported states in mir2rs](/quest/m9/mir2rs-zero-init-large-states.md) - open PR `#766` edits `mir2rs/src/boundary.rs`
 - [Export Option refs, const-len array refs, disjoint mut-Vec borrows, and remaining borrowed struct/slice shapes in mir2rs](/quest/m9/mir2rs-export-borrowed-inputs-and-array-refs.md) - open PR `#771` edits `mir2rs/src/boundary.rs`
-- [Fail closed on snek release bump policy ceilings, archive attestation, and Rattle/FFI semver coverage](/quest/m20/fail-closed-release-policy-and-semver-coverage.md) - open PR `#781` edits `snek-semver/src/lib.rs` and `snek-release/src/rattle.rs`
 
 ## Hosts
 

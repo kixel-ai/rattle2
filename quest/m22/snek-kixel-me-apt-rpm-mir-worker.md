@@ -29,10 +29,6 @@ Non-goals: using 2nd-level subdomains (`apt.snek.kixel.me`, `rpm.snek.kixel.me`,
 
 - Maintainer (action): create Cloudflare R2 buckets `snek-apt`, `snek-rpm`, and `snek-mir` (or confirm reusing the existing MIR bucket name for the `MIR` binding), generate an ASCII-armored GPG package-signing key for `snek`, ensure the `site` environment's `CLOUDFLARE_API_TOKEN` can deploy `snek-kixel-me` with R2 bindings, and create a `publish` GitHub environment on `kixel-ai/snek` (restricted to `main` / release tags) holding `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SIGNING_KEY`, and `SIGNING_PASSWORD` — verify with `wrangler r2 bucket list` and `gh api repos/kixel-ai/snek/environments`.
 
-## Required
-
-- [Native `.deb`, `.rpm`, Windows `.zip`, Homebrew formula template, and Nix default package](/quest/m22/packaging-deb-rpm-zip-and-brew-formula.md) - produces the `.deb` and `.rpm` release assets that `apt-repo.yml` and `rpm-repo.yml` ingest
-
 ## Related
 
 - [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - populates `snek-mir` and switches root `snek.toml`

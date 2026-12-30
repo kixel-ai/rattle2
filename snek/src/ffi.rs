@@ -124,8 +124,7 @@ pub struct Task {
 }
 
 fn bindings(folder: &Path, caller: Caller) -> Result<Library> {
-    let source = rattle_lower::library::Library::read(folder).map_err(|it| anyhow!(it))?;
-    snek_ffi::from_source(folder, source, caller, None).map_err(|it| anyhow!(it))
+    snek_ffi::read(folder, caller).map_err(|it| anyhow!(it))
 }
 
 pub fn run(task: Task) -> Result<()> {

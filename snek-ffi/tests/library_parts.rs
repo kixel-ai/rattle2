@@ -384,6 +384,67 @@ fn a_key_of_another_name_is_refused() {
     }
 }
 
+/// The declarations of `snek js` for the same types, which `mir2llvm/tests/web/lists.mts` checks there, and the table that `native.mjs`
+/// tells a word of 64 bits from an `u64` by. A native library has no list of numbers of 128 bits.
+#[test]
+fn numeric_lists_are_typed_arrays_in_javascript() {
+    let all = [
+        ("i8", "Int8Array"),
+        ("u8", "Uint8Array"),
+        ("i16", "Int16Array"),
+        ("u16", "Uint16Array"),
+        ("i32", "Int32Array"),
+        ("u32", "Uint32Array"),
+        ("i64", "BigInt64Array"),
+        ("u64", "BigUint64Array"),
+        ("f32", "Float32Array"),
+        ("f64", "Float64Array"),
+        ("isize", "I64[]"),
+        ("usize", "U64[]"),
+        ("bool", "boolean[]"),
+    ];
+    let mut exports = Vec::new();
+    let mut interface = String::new();
+    let mut mir =
+        "type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+        type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+        type alloc::alloc::Global { variant() }\n"
+            .to_string();
+    for (name, _) in all {
+        exports.push(format!("\"c::same_{name}\""));
+        interface += &format!(
+            "public_fn c::same_{name} {{\nparameter it \"Vec<{name}>\"\nresult \"Vec<{name}>\"\n}}\n"
+        );
+        mir += &format!(
+            "fn c::same_{name}(_0: t3) -> t3 {{ term t0 = {name} term t1 = alloc::alloc::Global
+                term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2> return _0 }}\n"
+        );
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let manifest = format!("[rs]\nexports = [{}]\n", exports.join(", "));
+    fs::write(folder.path().join("snek.toml"), manifest).unwrap();
+    let source = rattle_lower::library::Library::for_testing(
+        folder.path(),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(
+            rattle_fixtures::package("c", &interface, &mir).unwrap(),
+        ),
+        None,
+    )
+    .unwrap();
+    let library = snek_ffi::from_source(folder.path(), source, Caller::JavaScript, None).unwrap();
+    let files = snek_ffi::native::node(&library).unwrap();
+    let file = |name: &str| &files.iter().find(|(path, _)| path == name).unwrap().1;
+    let declared = file("index.d.mts");
+    let table: serde_json::Value = serde_json::from_str(file("index.json")).unwrap();
+    for (name, gives) in all {
+        let line = format!("\"split\"(value: Vec_{name}): {gives};");
+        assert!(declared.contains(&line), "no {line} in {declared}");
+        let of = table["names"].as_array().unwrap().iter();
+        let of = of.into_iter().position(|it| it == name).expect(name);
+        assert_eq!(table["types"][of]["word"], name.ends_with("size"), "{name}");
+    }
+}
+
 /// The bindings have the names, and their glue still finds Rattle's own.
 #[test]
 fn bindings_have_the_names_of_the_types() {

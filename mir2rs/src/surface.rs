@@ -2,6 +2,7 @@
 
 use crate::emit::{Emitter, number};
 use crate::types::{Id, Type};
+use rattle_ir::interface::NON_ZERO;
 pub use rattle_ir::surface::{Callback, Surface};
 use rattle_lower::safe::{Inspect, Kind};
 
@@ -279,6 +280,20 @@ impl Emitter<'_, '_> {
                 format!("{ty} {{ f0: (&raw mut {place}).cast(), f1: {table} }}")
             }
         })
+    }
+
+    pub fn is_non_zero(&self, id: Id) -> bool {
+        matches!(self.types.get(id), Type::Named(path, _) if path == NON_ZERO)
+    }
+
+    /// This value, whose number at `field` becomes that of the `NonZero` type `id`. Rattle proves for 64 bits alone that it
+    /// isn't zero. Wrapping arithmetic can give zero on 32, and MIR may write the `NonZero` where Rust reads it without a
+    /// conversion, so 32 bits check it here.
+    pub fn checked_non_zero(&mut self, id: Id, value: &str, field: &str) -> Result<String> {
+        self.non_zero(id)?;
+        Ok(format!(
+            "{{ let it = {value}; rt::non_zero(it, it.{field} != 0) }}"
+        ))
     }
 
     /// The type within MIR's `NonZero`, which has just the number.

@@ -261,7 +261,7 @@ path = "main.rs"
         ("x86_64-unknown-linux-gnu", true),
         ("i686-unknown-linux-gnu", false),
     ] {
-        for export in ["one", "two"] {
+        for export in NONZERO {
             let mut run = Command::new("cargo");
             run.current_dir(zero.path()).args([
                 "miri",
@@ -644,6 +644,45 @@ fn only_what_does_the_same_is_there_once() {
     assert_eq!(items(&text), (5, 4));
     // 5 + 1, 5 - 1, and 16 bytes less 8.
     assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(5));"#), "60408\n");
+}
+
+/// Only one of these checks for zero on 32 bits, though they are laid out alike and do the same otherwise.
+#[test]
+fn what_makes_a_nonzero_is_not_shared_with_what_makes_another_type() {
+    let types = r#"
+        type core::num::nonzero::NonZero<t0, t1> { term t2 = part t1.1 variant(t2) }
+        type core::num::nonzero::InnerUsize { variant(usize) valid 1 18446744073709551615 }
+        type c::Outer { term t0 = c::Inner variant(t0) } type c::Inner { variant(usize) }
+        impl "core::num::nonzero::impl-Integer-for-usize" { trait core::num::nonzero::Integer
+            term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }"#;
+    let terms = r#"term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize""#;
+    for body in [
+        "_1 = construct t2.0(_0) _2 = construct t3.0(_1)",
+        "_2 = intrinsic transmute<t0, t3>(_0)",
+    ] {
+        let one = format!(
+            "fn a(_0: usize) -> t3 {{ {terms} term t2 = core::num::nonzero::InnerUsize
+                term t3 = core::num::nonzero::NonZero<t0, t1> let _1: t2 let _2: t3 {body} return _2 }}"
+        );
+        let other = format!(
+            "fn b(_0: usize) -> t3 {{ {terms} term t2 = c::Inner term t3 = c::Outer let _1: t2 let _2: t3 {body} return _2 }}"
+        );
+        for functions in [format!("{one}\n{other}"), format!("{other}\n{one}")] {
+            for calls in [
+                "_1 = call a(_0) _2 = call b(_0)",
+                "_2 = call b(_0) _1 = call a(_0)",
+            ] {
+                let mir = format!(
+                    "fn f(_0: usize) -> usize {{ {terms} term t2 = core::num::nonzero::NonZero<t0, t1> term t3 = c::Outer
+                        let _1: t2 let _2: t3 {calls} return _0 }}
+                     {functions} {types}"
+                );
+                let text = translate(&mir, &["f".to_string()]).expect("a translation");
+                assert_eq!(items(&text).0, 3, "{text}");
+                assert_eq!(text.matches("rt::non_zero(").count(), 1, "{text}");
+            }
+        }
+    }
 }
 
 /// `size` of a pointer and of a word do the same on each target, so what calls them does too. Only 32 bits share either.
@@ -1330,42 +1369,116 @@ fn narrow_unreachable_aborts_even_without_debug_checks() {
     );
 }
 
+/// Each way that a `NonZero` can get to Rust: by value, in a list or a struct that MIR writes in place, and from bits.
+const NONZERO: [&str; 9] = [
+    "one", "two", "array", "slice", "given", "vec", "held", "exact", "bits",
+];
+
 /// The square of 2^16 is 2^32, which is zero in 32 bits.
 fn nonzero_fixture() -> tempfile::TempDir {
-    let mir = r#"
-        fn c::one(_0: usize) -> t2 {
+    // What each function begins with. `t4` is a slice of them, and `t9` a `Vec`.
+    let terms = r#"
             term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
             term t2 = core::num::nonzero::NonZero<t0, t1> term t3 = core::num::nonzero::InnerUsize
+            term t4 = core::slice::MutSlice<t2> term t5 = [t2; 1] term t6 = c::Held
+            term t7 = alloc::alloc::Global term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
+            term t9 = alloc::vec::Vec<t2, t7, t8> term t10 = generated_pair<t2, t0>"#;
+    let mir = r#"
+        fn c::one(_0: usize) -> t2 { TERMS
             let _1: usize let _2: t3 let _3: t2
             _1 = mul.wrapping usize _0, _0
             _2 = construct t3.0(_1)
             _3 = construct t2.0(_2)
             return _3
         }
-        fn c::two(_0: usize) -> t3 {
-            term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
-            term t2 = core::num::nonzero::NonZero<t0, t1> term t3 = generated_pair<t2, t0>
-            let _1: t2 let _2: t3
+        fn c::two(_0: usize) -> t10 { TERMS
+            let _1: t2 let _2: t10
             _1 = call c::one(_0)
-            _2 = construct t3.0(_1, _0)
+            _2 = construct t10.0(_1, _0)
             return _2
         }
+        fn c::array(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: t2
+            _2 = call c::one(_0) store *(_1: t5)[0:usize] = _2 return 0:unit
+        }
+        fn c::slice(_0: usize, _1: t4) -> unit { TERMS
+            let _2: t2 let _3: non_null
+            _2 = call c::one(_0) _3 = extract _1.0.0 store *(_3: t2) = _2 return 0:unit
+        }
+        fn c::given(_0: usize, _1: t4) -> t4 { TERMS
+            let _2: unit _2 = call c::slice(_0, _1) return _1
+        }
+        fn c::vec(_0: usize, _1: t9) -> t9 { TERMS
+            term t11 = alloc::vec::Header<t2>
+            let _2: t2 let _3: t11 let _4: non_null
+            _2 = call c::one(_0) _3 = extract _1.0.0 _4 = extract _3.0.0 store *(_4: t2) = _2 return _1
+        }
+        fn c::held(_0: usize) -> t6 { TERMS
+            let _1: t2 let _2: t6 _1 = call c::one(_0) _2 = construct t6.0(_1) return _2
+        }
+        fn c::exact(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: t2 _2 = call c::one(_0) store *(_1: t6).0.0 = _2 return 0:unit
+        }
+        fn c::bits(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: usize let _3: t2
+            _2 = mul.wrapping usize _0, _0 _3 = intrinsic transmute<t0, t2>(_2)
+            store *(_1: t5)[0:usize] = _3 return 0:unit
+        }
         type generated_pair<t0, t1> { variant(t0, t1) }
+        type c::Held { term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
+            term t2 = core::num::nonzero::NonZero<t0, t1> variant(t2) }
+        type core::slice::MutSlice<t0> { variant(non_null, usize) }
+        type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+        type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+        type alloc::alloc::Global { variant() }
         type core::num::nonzero::NonZero<t0, t1> { term t2 = part t1.1 variant(t2) }
         type core::num::nonzero::InnerUsize { variant(usize) valid 1 18446744073709551615 }
         impl "core::num::nonzero::impl-Integer-for-usize" { trait core::num::nonzero::Integer
-            term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }"#;
+            term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }"#
+        .replace("TERMS", terms);
     let path = "\"core::num::nonzero::NonZero\"";
-    let interface = format!(
-        "public_fn c::one {{\nparameter side \"usize\"\nresult \"NonZero<usize>\" {path}\n}}\n\
-         public_fn c::two {{\nparameter side \"usize\"\nresult \"(NonZero<usize>, usize)\" {path}\n}}\n"
-    );
+    let list = format!("\"alloc::vec::Vec\" {path}");
+    let mut interface = "public_type c::Held {\nderive \"Copy\"\nfield \"it\" \"core::num::nonzero::NonZero<usize>\" public\nsend\nsync\n}\n"
+        .to_string();
+    for (name, more) in [
+        ("one", format!("result \"NonZero<usize>\" {path}")),
+        ("two", format!("result \"(NonZero<usize>, usize)\" {path}")),
+        (
+            "array",
+            format!("parameter to \"&mut [NonZero<usize>; 1]\" {path}"),
+        ),
+        (
+            "slice",
+            format!("parameter to \"&mut [NonZero<usize>]\" {path}"),
+        ),
+        (
+            "given",
+            format!(
+                "parameter to \"&mut [NonZero<usize>]\" {path}\nresult \"&mut [NonZero<usize>]\" {path}"
+            ),
+        ),
+        (
+            "vec",
+            format!(
+                "parameter to \"Vec<NonZero<usize>>\" {list}\nresult \"Vec<NonZero<usize>>\" {list}"
+            ),
+        ),
+        ("held", "result \"Held\" \"c::Held\"".into()),
+        ("exact", "parameter to \"&mut Held\" \"c::Held\"".into()),
+        (
+            "bits",
+            format!("parameter to \"&mut [NonZero<usize>; 1]\" {path}"),
+        ),
+    ] {
+        interface += &format!("public_fn c::{name} {{\nparameter side \"usize\"\n{more}\n}}\n");
+    }
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    write("snek.toml", "[rs]\nexports = [\"c::one\", \"c::two\"]\n");
-    let package = rattle_fixtures::package("c", &interface, mir).expect("a package");
+    let exports = NONZERO.map(|it| format!("c::{it}"));
+    write("snek.toml", &format!("[rs]\nexports = {exports:?}\n"));
+    let package = rattle_fixtures::package("c", &interface, &mir).expect("a package");
     let files = mir2rs::files(
         &rattle_lower::library::Library::for_testing(
             folder.path(),
@@ -1379,13 +1492,33 @@ fn nonzero_fixture() -> tempfile::TempDir {
         match name {
             "lib.rs" => {
                 let main = "
-fn main() {
-    assert_eq!((one(3).get(), two(3).0.get()), (9, 9));
-    println!(\"fits\");
-    match std::env::args().nth(1).as_deref() {
-        Some(\"one\") => println!(\"{}\", one(1 << 16)),
-        _ => println!(\"{}\", two(1 << 16).0),
+fn squared(how: &str, side: usize) -> core::num::NonZero<usize> {
+    let seven = core::num::NonZero::new(7).unwrap();
+    let mut list = [seven];
+    match how {
+        \"one\" => return one(side),
+        \"two\" => return two(side).0,
+        \"array\" => array(side, &mut list),
+        \"slice\" => slice(side, &mut list),
+        \"given\" => return given(side, &mut list)[0],
+        \"vec\" => return vec(side, vec![seven])[0],
+        \"held\" => return held(side).it,
+        \"exact\" => {
+            let mut it = Held { it: seven };
+            exact(side, &mut it);
+            return it.it;
+        }
+        \"bits\" => bits(side, &mut list),
+        _ => panic!(\"{how}\"),
     }
+    list[0]
+}
+
+fn main() {
+    let how = std::env::args().nth(1).unwrap();
+    assert_eq!(squared(&how, 3).get(), 9);
+    println!(\"fits\");
+    println!(\"{}\", squared(&how, 1 << 16));
 }
 ";
                 write("main.rs", &(text + main));
@@ -1431,7 +1564,7 @@ fn a_nonzero_that_wraps_to_zero_aborts_on_32_bits() {
     };
     rustc(&["-o", "main"]);
     rustc(&["--target=wasm32-wasip1"]);
-    for export in ["one", "two"] {
+    for export in NONZERO {
         gives_no_zero(Command::new(path.join("main")).arg(export), true);
         let mut narrow = Command::new("wasmtime");
         gives_no_zero(narrow.args(["main.wasm", export]).current_dir(path), false);

@@ -1,0 +1,17 @@
+//! The interpreter has a token here. Only the Rust driver may inspect the real worker.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub struct Worker {
+    pub token: u8,
+}
+
+unsafe extern "Rattle" {
+    pub safe fn open() -> Option<Box<Worker>>;
+
+    pub safe fn exchange(worker: &mut Worker, bytes: &[u8], reply: &mut [u8])
+        requires { length reply.old ≡ length bytes.now }
+        ensures { reply.new ≡ bytes.now };
+
+    pub safe fn close(worker: Box<Worker>);
+}

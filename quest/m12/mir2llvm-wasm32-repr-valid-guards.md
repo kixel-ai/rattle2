@@ -56,7 +56,7 @@ Implementation steps:
 
 ## Related
 
-- [Fix snek test optional Cargo workspace fields (#750) and 32-bit in-place NonZero UB (#719)](/quest/m9/fix-snek-test-workspace-and-32bit-nonzero-ub.md) - sibling 32-bit `mir2rs` `NonZero` validity guard quest (PR `#764`)
+- [Fix snek test optional Cargo workspace fields (#750) and 32-bit in-place NonZero UB (#719)](https://github.com/kixel-ai/snek/pull/764) - sibling 32-bit `mir2rs` `NonZero` validity guard
 - [Prove 32-bit core/alloc/std in kixel-ai/rattle](https://github.com/kixel-ai/rattle/issues/11) - upstream 32-bit stdlib proof effort
 
 ## Hosts

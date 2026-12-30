@@ -47,6 +47,16 @@ fn a_package_has_the_crate_of_its_name_or_the_one_it_names() {
     assert_eq!(found("outer", inner).unwrap(), "rattle/outer/inner");
 }
 
+/// As in another repository, whose crates have both files in one folder.
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn a_package_may_be_beside_its_crate() {
+    let root = repository();
+    let folder = root.path().join("rattle/plain");
+    write(&folder, "Cargo.toml", "[package]\nname = \"plain\"\n");
+    assert_eq!(find(&folder, "plain").unwrap(), folder);
+}
+
 #[test]
 #[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn a_crate_of_another_package_is_refused() {

@@ -356,6 +356,9 @@ pub struct Rs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct C {
+    /// Repository-relative Cargo manifests of the static libraries implementing imports.
+    #[serde(default)]
+    pub drivers: Vec<String>,
     /// Emit JNI entry points calling the MIR directly, using a per-thread result buffer.
     #[serde(default)]
     pub jni: bool,
@@ -518,6 +521,9 @@ impl Bench {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Ffi {
+    /// The public Rattle functions of a driver facade, instead of a Rust translation.
+    #[serde(default)]
+    pub exports: Vec<String>,
     /// Reader poll and wake queue, as paths from the crate root.
     #[serde(default, deserialize_with = "poll")]
     pub poll: Option<[String; 2]>,
@@ -801,12 +807,14 @@ impl Entry {
     /// Refusals name exports of this member, even when a library selects only a subset.
     pub fn check_ffi(&self) -> Result<(), String> {
         let Some(ffi) = &self.ffi else { return Ok(()) };
+        let rs = self.rs.iter().flat_map(|it| &it.exports);
+        let exports: BTreeSet<_> = rs.chain(&ffi.exports).collect();
         let mut seen = BTreeSet::new();
         for path in ffi.refused.iter().chain(&ffi.refused_by_python) {
             if !seen.insert(path) {
                 return Err(format!("duplicate refusal for {path}"));
             }
-            if !self.rs.as_ref().is_some_and(|rs| rs.exports.contains(path)) {
+            if !exports.contains(path) {
                 return Err(format!("it doesn't export {path}, which is to be left out"));
             }
         }
@@ -816,7 +824,7 @@ impl Entry {
                 return Err(format!("async-functions: duplicate `{path}`"));
             }
             // A library of several crates may leave one out, so it couldn't tell that from a mistake.
-            if !self.rs.as_ref().is_some_and(|rs| rs.exports.contains(path)) {
+            if !exports.contains(path) {
                 return Err(format!("async-functions: no export at `{path}`"));
             }
             if ffi.refused.contains(path) {

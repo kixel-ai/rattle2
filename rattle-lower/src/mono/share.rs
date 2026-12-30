@@ -4,6 +4,7 @@
 //! a static and an addressed entry are never identified by the layout of what they point to.
 
 use super::{CallTarget, ConstantTarget, FuncKind, LoweredUnit, MonoFuncId, Scope};
+use rattle_ir::interface::NON_ZERO;
 use rattle_ir::layout::Layout;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Id, Result, Type, lookup};
@@ -276,6 +277,8 @@ enum Op<'a> {
     Unaligned,
     NonNull,
     NonNullField(usize),
+    /// What this makes is a `NonZero`, which `mir2rs` checks on 32 bits.
+    NonZero,
     Query,
     Number(u64),
     Read(usize, ConstantTarget),
@@ -455,8 +458,11 @@ impl<'a> Key<'a> {
                 self.ty(scope, *ty)?;
                 let types = &self.unit.program.types;
                 let id = types.resolve(*ty, &scope.environment)?;
-                match *types.get(id) {
-                    Type::Named(..) => {
+                match types.get(id) {
+                    Type::Named(path, _) => {
+                        if path == NON_ZERO {
+                            self.ops.push(Op::NonZero);
+                        }
                         for (at, &field) in types
                             .variants(id)?
                             .get(*i)
@@ -470,7 +476,7 @@ impl<'a> Key<'a> {
                         }
                     }
                     Type::Array(field, _) | Type::Simd(field, _)
-                        if field == types.known.non_null =>
+                        if *field == types.known.non_null =>
                     {
                         self.ops.push(Op::NonNull)
                     }
@@ -522,6 +528,16 @@ impl<'a> Key<'a> {
             Rvalue::Intrinsic(it, types, _) => {
                 for &ty in types {
                     self.ty(scope, ty)?;
+                }
+                let made = match (it, &types[..]) {
+                    (Intrinsic::Transmute, &[_, to]) => {
+                        let types = &self.unit.program.types;
+                        Some(types.get(types.resolve(to, &scope.environment)?))
+                    }
+                    _ => None,
+                };
+                if matches!(made, Some(Type::Named(path, _)) if path == NON_ZERO) {
+                    self.ops.push(Op::NonZero);
                 }
                 Op::Intrinsic(it)
             }

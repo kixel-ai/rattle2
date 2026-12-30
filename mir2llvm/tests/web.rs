@@ -372,9 +372,8 @@ fn a_half_goes_away_from_zero() {
     passes("rounds", &interface, &mir);
 }
 
-/// JavaScript can write to each view, so a list has one only where no write breaks what Rattle proved.
-#[test]
-fn a_view_is_only_of_what_any_write_leaves_whole() {
+/// The interface and the MIR of a crate that takes and gives lists of each kind of number, and slices of them.
+fn lists() -> (String, String) {
     let mut interface = "public_fn t::lent {
         lifetime \"a\"
         parameter it \"&'a Vec<u8>\"
@@ -403,14 +402,15 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
     type alloc::alloc::Global {{ variant() }}"
     );
     let elements = [
-        ("u8", "u8", "u8"),
-        ("i64", "i64", "i64"),
-        ("usize", "usize", "usize"),
+        ("nan_f32", "MaybeNan<f32>", "maybe_nan_f32"),
+        ("nan_f64", "MaybeNan<f64>", "maybe_nan_f64"),
         ("f32", "f32", "f32"),
         ("f64", "f64", "f64"),
-        ("maybe_f32", "MaybeNan<f32>", "maybe_nan_f32"),
-        ("maybe_f64", "MaybeNan<f64>", "maybe_nan_f64"),
+        ("bool", "bool", "bool"),
     ];
+    let elements = elements
+        .into_iter()
+        .chain(TYPES.into_iter().map(|it| (it, it, it)));
     for (name, written, element) in elements {
         let vec = vec.replacen("u8", element, 1);
         write!(
@@ -423,7 +423,10 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
             "\nfn t::vec_{name}(_0: t3) -> t3 {{ {vec} return _0 }}"
         )
         .expect("room");
-        for (kind, prefix, path) in [("shared", "", "RefSlice"), ("unique", "mut ", "MutSlice")] {
+        // Nobody lends a `bool` of JavaScript's.
+        let is_lent = name != "bool";
+        let kinds = [("shared", "", "RefSlice"), ("unique", "mut ", "MutSlice")];
+        for (kind, prefix, path) in kinds.into_iter().filter(|_| is_lent) {
             let ty = format!("&'a {prefix}[{written}]");
             write!(
                 interface,
@@ -437,7 +440,53 @@ fn a_view_is_only_of_what_any_write_leaves_whole() {
             .expect("room");
         }
     }
+    (interface, mir)
+}
+
+/// JavaScript can write to each view, so a list has one only where no write breaks what Rattle proved.
+#[test]
+fn a_view_is_only_of_what_any_write_leaves_whole() {
+    let (interface, mir) = lists();
     passes("views", &interface, &mir);
+}
+
+/// JavaScript has a list of fixed-width numbers as the typed array for them, and any other as an array.
+#[test]
+fn numeric_lists() {
+    let (interface, mir) = lists();
+    let package = rattle_fixtures::package("t", &interface, &mir).expect("a package");
+    let exports = package.interface.functions.keys().cloned().collect();
+    let source = Source::new(package, exports, vec![], Default::default()).expect("a source");
+    let level = |level: Level| {
+        let source = &source;
+        move || {
+            let out = tempfile::tempdir().expect("a folder");
+            build(source, level, out.path());
+            let own = include_str!("web/lists.mts");
+            fs::write(out.path().join("lists.mts"), own).expect("a file");
+            engines::succeeds(
+                Command::new("tsc")
+                    .args(["--strict", "--module", "nodenext", "--noEmit"])
+                    .args(["--lib", "esnext,esnext.disposable,dom", "lists.mts"])
+                    .current_dir(out.path()),
+            );
+            let passes = |is_little: bool| {
+                let given = json!({ "run": "lists", "folder": out.path(), "isLittle": is_little });
+                for seen in everywhere(&Engine::ALL, &given) {
+                    assert_eq!(seen, json!(true), "{level:?}, {is_little}");
+                }
+            };
+            passes(true);
+            // What a host with another order of bytes does is right on this one too, only slower.
+            let index = out.path().join("index.mjs");
+            let text = fs::read_to_string(&index).expect("a module");
+            let own = "const isLittle = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;";
+            assert_eq!(text.matches(own).count(), 1);
+            fs::write(&index, text.replace(own, "const isLittle = false;")).expect("a file");
+            passes(false);
+        }
+    };
+    at_once(vec![level(Level::Speed), level(Level::Size)]);
 }
 
 /// A lent `&[usize]` or `&mut [isize]` has four bytes for each, in both directions.

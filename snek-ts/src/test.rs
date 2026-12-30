@@ -25,7 +25,7 @@ fn duplicate_qualified_names_fail_closed() {
         can_make: true,
         can_split: true,
     };
-    let types = [Type::Integer(8, false), list(), list(), list()];
+    let types = [Type::Number(TypedArray::Uint8), list(), list(), list()];
     assert!(
         matches!(generate(&names, &types, []), Err(error) if error.contains("duplicate TypeScript name Vec_u8"))
     );
@@ -83,8 +83,8 @@ fn qualified_names_survive_a_different_export_order() {
     for reversed in [false, true] {
         let mut names = ["u8", "u64", "Vec<u8>", "Vec<u64>"].map(String::from);
         let mut types = [
-            Type::Integer(8, false),
-            Type::Integer(64, false),
+            Type::Number(TypedArray::Uint8),
+            Type::Number(TypedArray::BigUint64),
             list(0),
             list(1),
         ];
@@ -95,7 +95,7 @@ fn qualified_names_survive_a_different_export_order() {
         let (out, _) = generate(&names, &types, []).unwrap();
         assert!(out.contains("\"make\"(values: Iterable<number>): Vec_u8;"));
         assert!(out.contains("\"make\"(values: Iterable<bigint>): Vec_u64;"));
-        assert!(out.contains("\"split\"(value: Vec_u64): U64[];"));
+        assert!(out.contains("\"split\"(value: Vec_u64): BigUint64Array;"));
         assert!(!out.contains("readonly Vec:"));
     }
 }
@@ -134,6 +134,66 @@ fn a_fixed_size_array_is_a_typed_array() {
     assert!(out.contains("interface t_Uint8Array extends Owned"));
 }
 
+/// Every kind of element with what a list of it takes and gives. Only bytes have `bytes` besides.
+#[test]
+fn a_list_of_fixed_width_numbers_is_a_typed_array() {
+    let integer = |bits, is_signed| Type::integer(bits, is_signed, false).unwrap();
+    let word = |is_signed| Type::integer(64, is_signed, true).unwrap();
+    let all = [
+        ("i8", integer(8, true), "number", "Int8Array"),
+        ("u8", integer(8, false), "number", "Uint8Array"),
+        ("i16", integer(16, true), "number", "Int16Array"),
+        ("u16", integer(16, false), "number", "Uint16Array"),
+        ("i32", integer(32, true), "number", "Int32Array"),
+        ("u32", integer(32, false), "number", "Uint32Array"),
+        ("i64", integer(64, true), "bigint", "BigInt64Array"),
+        ("u64", integer(64, false), "bigint", "BigUint64Array"),
+        (
+            "f32",
+            Type::Number(TypedArray::Float32),
+            "number",
+            "Float32Array",
+        ),
+        (
+            "f64",
+            Type::Number(TypedArray::Float64),
+            "number",
+            "Float64Array",
+        ),
+        ("isize", word(true), "bigint", "I64[]"),
+        ("usize", word(false), "bigint", "U64[]"),
+        ("i128", integer(128, true), "bigint", "I128[]"),
+        ("u128", integer(128, false), "bigint", "U128[]"),
+        ("bool", Type::Bool, "boolean", "boolean[]"),
+    ];
+    let (mut names, mut types, mut wanted) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, ty, takes, gives) in all {
+        names.extend([name.to_string(), format!("Vec<{name}>")]);
+        types.push(ty);
+        types.push(Type::List {
+            element: types.len() - 1,
+            text: false,
+            can_make: true,
+            can_split: true,
+        });
+        wanted.push((name, takes, gives));
+    }
+    let (out, _) = generate(&names, &types, []).unwrap();
+    for (name, takes, gives) in wanted {
+        let list = format!("Vec_{name}");
+        for line in [
+            format!("\"make\"(values: Iterable<{takes}>): {list};"),
+            format!("\"split\"(value: {list}): {gives};"),
+        ] {
+            assert!(out.contains(&line), "no {line} in {out}");
+        }
+        let bytes = format!("\"bytes\"(value: {list}): Uint8Array;");
+        assert_eq!(out.contains(&bytes), name == "u8", "{name}");
+    }
+    assert!(out.contains("copyOut(value: Owned): Field[] | NumericArray;"));
+    assert!(Type::integer(24, false, false).is_err());
+}
+
 #[test]
 fn a_later_export_renames_nothing() {
     let list = |element| Type::List {
@@ -144,9 +204,9 @@ fn a_later_export_renames_nothing() {
     };
     let names = ["u8", "Vec<u8>", "u64", "Vec<u64>"].map(String::from);
     let types = [
-        Type::Integer(8, false),
+        Type::Number(TypedArray::Uint8),
         list(0),
-        Type::Integer(64, false),
+        Type::Number(TypedArray::BigUint64),
         list(2),
     ];
     let (before, old) = generate(&names[..2], &types[..2], []).unwrap();
@@ -169,7 +229,7 @@ fn a_later_export_renames_nothing() {
 fn what_is_declared_has_the_width_of_each_number() {
     let declared = |bits, name: &str| {
         let types = [
-            Type::Integer(bits, false),
+            Type::integer(bits, false, false).unwrap(),
             Type::List {
                 element: 0,
                 text: false,

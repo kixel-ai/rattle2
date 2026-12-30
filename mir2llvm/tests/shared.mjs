@@ -114,8 +114,10 @@ export class Web extends Values {
 			const items = this.own.copyOut(value);
 			if (t.text || t.string) return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(items);
 			const item = this.memories[list.memory].of;
-			if (this.types[item].integer?.[0] === 8) return hexOf(items);
-			return items.map((it, i) => this.show(item, [it], wanted?.[i]));
+			const { integer } = this.types[item];
+			if (integer?.[0] === 8 && !integer[1]) return hexOf(items);
+			// The `map` of a typed array would make numbers of what this shows.
+			return Array.from(items, (it, i) => this.show(item, [it], wanted?.[i]));
 		}
 		const { tag, fields } = this.own.split(value);
 		const index = t.enum?.findIndex((it) => it.name === tag);

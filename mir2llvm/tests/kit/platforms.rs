@@ -636,6 +636,7 @@ pub fn shipped(
         root,
         modules,
         sources: foreign.sources,
+        drivers: Default::default(),
         exports: exports.clone(),
         host: foreign.host,
         may_take: BTreeSet::new(),

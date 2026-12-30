@@ -62,7 +62,8 @@ fn header(abi: &Abi) -> String {
     format!(
         r#"/* Written by `snek ffi`: C++ over the C ABI of {crates}. Do not edit. It needs C++23, and exceptions.
  *
- * Rattle proved the MIR of {crates} and of the C functions under this header. What LLVM makes of it, and the C++, are only tested.
+ * Rattle proved the 64-bit MIR of {crates} and its C entry points assuming the declared foreign contracts.
+ * Drivers, the translation and the C++ bindings are only tested.
  *
  * A class owns a value that stays the library's, and frees it once. `T_ref` is a borrow of one, `&T`: x.as_ref() makes it, and functions
  * lend others. Copy it freely, but one of x.as_ref() must not outlive x. A function that takes a `T &&` moves the value out, and

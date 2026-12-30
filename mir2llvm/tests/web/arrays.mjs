@@ -2,7 +2,7 @@
 import { assert, refuses, started } from "./binding.mjs";
 
 const top = 2n ** 63n;
-const KINDS = {
+export const KINDS = {
 	i8: Int8Array.of(-128, -1, 127),
 	u8: Uint8Array.of(0, 7, 255),
 	i16: Int16Array.of(-32768, -1, 32767),
@@ -17,7 +17,7 @@ const KINDS = {
 	nan_f64: Float64Array.of(NaN, -0, 0.1),
 };
 
-function same(seen, wanted, what) {
+export function same(seen, wanted, what) {
 	const isSame = seen.constructor === wanted.constructor && seen.length === wanted.length && wanted.every((it, i) => Object.is(it, seen[i]));
 	assert(isSame, `${what}: ${seen?.constructor?.name} ${seen}`);
 }

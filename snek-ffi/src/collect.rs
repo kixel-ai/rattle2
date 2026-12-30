@@ -140,6 +140,7 @@ pub(crate) fn check_opaque(api: &Api) -> Result<()> {
 /// name for aren't here, nor is what the glue adds.
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
+    pub(crate) drivers: crate::glue::Drivers,
     /// Reader poll method and the method returning queued wake tokens.
     pub poll: Option<[String; 2]>,
     pub types: HashMap<Vec<String>, String>,
@@ -178,6 +179,7 @@ fn sources(name: &str, unit: &LoweredUnit) -> Sources {
     });
     let functions = functions.collect();
     Sources {
+        drivers: Default::default(),
         poll: None,
         types,
         functions,

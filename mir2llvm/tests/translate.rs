@@ -2110,6 +2110,22 @@ fn what_hangs_is_stopped() {
     assert!(error.expect_err("it never ends").contains("it hangs"));
 }
 
+/// Cargo gives rustc's errors as JSON on standard output, which nobody else would show.
+#[test]
+fn a_failed_command_says_what_rustc_did() {
+    let mut failing = std::process::Command::new("sh");
+    let line = r#"{"reason":"compiler-message","message":{"rendered":"error[E0463]: no core"}}"#;
+    failing.args([
+        "-c",
+        "echo \"$0\"; echo '{\"reason\":\"other\"}'; exit 1",
+        line,
+    ]);
+    let limit = std::time::Duration::from_secs(60);
+    let error = kit::tools::run_within(&mut failing, limit).expect_err("it fails");
+    assert!(error.contains("error[E0463]: no core"), "{error}");
+    assert!(!error.ends_with("\"other\"}\n"), "{error}");
+}
+
 /// An address changes by a `usize`, and LLVM changes only numbers. Nothing else fits, as in Rattle.
 #[test]
 fn an_atomic_address_changes_by_bytes() {

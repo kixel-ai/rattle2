@@ -7,6 +7,7 @@ import { Values, replay } from "./replay.mjs";
 import { Web, main as checks } from "./shared.mjs";
 import { arrays } from "./web/arrays.mjs";
 import { binding, borrows, exhausted, kept, lends, rounds, started, trapped, views, words } from "./web/binding.mjs";
+import { lists } from "./web/lists.mjs";
 import { operators } from "./web/operators.mjs";
 import { runtime } from "./web/runtime.mjs";
 
@@ -183,5 +184,5 @@ function shared(given, host) {
 
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, recorded, arrays, operators, runtime, binding, borrows, lends, exhausted, kept, trapped, rounds, views, words, shared }[run](given, host);
+	return { replay: replays, recorded, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, trapped, rounds, views, words, shared }[run](given, host);
 }

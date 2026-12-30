@@ -102,6 +102,7 @@ fn library(modules: Vec<Module>, level: u32) -> library::Library<'static> {
         name: "t",
         modules,
         sources: Vec::new(),
+        drivers: Default::default(),
         exports: BTreeSet::new(),
         host: BTreeSet::new(),
         may_take: BTreeSet::new(),

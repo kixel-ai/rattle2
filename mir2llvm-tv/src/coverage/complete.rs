@@ -75,7 +75,9 @@ pub struct Counts {
 fn section(path: &str, text: &str) -> Result<Option<Section>> {
     let manifest: snek_manifest::Entry =
         toml::from_str(text).map_err(|it| format!("{path}: {it}"))?;
-    match (manifest.rs, manifest.c, manifest.js) {
+    // A driver facade has no C functions of its own. Those of its glue, which has a table, are over the same bodies.
+    let c = (manifest.c).filter(|it| it.drivers.is_empty() || !it.exports.is_empty());
+    match (manifest.rs, c, manifest.js) {
         (None, None, None) => Ok(None),
         (Some(_), None, None) => Ok(Some(Section::Rs)),
         (None, Some(_), None) => Ok(Some(Section::C)),

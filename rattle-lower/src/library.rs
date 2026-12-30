@@ -1,7 +1,8 @@
 //! What a library is made of: a proven crate with its `snek.toml`, or several, which a `library.toml` lists.
 
+use crate::binding::{Binding, CheckedBinding};
 use crate::export::{self, ExportSchema};
-use crate::mono::{self, LoweredUnit, RuntimeHook};
+use crate::mono::{self, ExternPolicy, LoweredUnit, RuntimeHook};
 use crate::safe::Boundary;
 use rattle_ir::interface::Interface;
 use rattle_ir::pkg::{Package, UnverifiedPackage, VerifiedPackage};
@@ -68,6 +69,8 @@ pub struct Library {
     is_whole: bool,
     /// What bindings call the modules of its crates.
     aliases: Aliases,
+    /// The audited C functions behind its driver facades, if it has any. Only the glue of a language can link those.
+    drivers: Option<CheckedBinding>,
 }
 
 /// A lone crate exports at the root. Every module of a multi-crate library has a name.
@@ -144,6 +147,9 @@ impl Library {
     pub fn crate_folders(&self) -> &BTreeMap<String, PathBuf> {
         &self.crate_folders
     }
+    pub fn drivers(&self) -> Option<&CheckedBinding> {
+        self.drivers.as_ref()
+    }
     pub fn into_package(self) -> Package {
         Package {
             program: self.program,
@@ -167,16 +173,32 @@ impl Library {
 
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
     pub fn read(folder: &Path) -> Result<Library> {
+        Self::load(folder, false)
+    }
+
+    /// Collect signatures for native glue. Only that glue can replace a model with a C ABI driver.
+    pub fn read_ffi(folder: &Path) -> Result<Library> {
+        Self::load(folder, true)
+    }
+
+    fn load(folder: &Path, ffi: bool) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::several(folder, &|folder, model_only| {
+            true => Library::several(folder, ffi, &|folder, model_only| {
                 Self::one(
                     folder,
                     proof::load(folder)?.into_package(),
                     None,
                     model_only,
+                    ffi,
                 )
             }),
-            false => Library::of_crate(proof::load(folder)?, None),
+            false => Self::one(
+                folder,
+                proof::load(folder)?.into_package(),
+                None,
+                config::model_only(folder)?,
+                ffi,
+            ),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
@@ -184,10 +206,12 @@ impl Library {
     /// The library that this folder of an older checkout was, whose packages this gives, to compare its exports with those of now.
     /// Nothing translates it, so no stand-in's contract is checked again.
     pub fn baseline(folder: &Path, package: &dyn Fn(&Path) -> Result<Package>) -> Result<Library> {
-        let one =
-            |folder: &Path, model_only| Self::declared(folder, package(folder)?, None, model_only);
+        // Only bindings have a baseline, and a facade has no other exports.
+        let one = |folder: &Path, model_only| {
+            Self::declared(folder, package(folder)?, None, model_only, true)
+        };
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::several(folder, &one),
+            true => Library::several(folder, true, &one),
             false => one(folder, config::model_only(folder)?),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
@@ -198,13 +222,13 @@ impl Library {
     pub fn of_crate(package: VerifiedPackage, exports: Option<&[String]>) -> Result<Self> {
         let folder = package.folder().to_owned();
         let model_only = config::model_only(&folder)?;
-        Self::one(&folder, package.into_package(), exports, model_only)
+        Self::one(&folder, package.into_package(), exports, model_only, false)
     }
 
     /// Checks what the translation of a crate that was just proven takes as given, before its folder has the hash of the package.
     /// `model_only` has the crates that are, of other repositories too, which nothing in this one's folders says.
     pub fn check(folder: &Path, package: Package, model_only: Vec<String>) -> Result<()> {
-        let library = Self::one(folder, package, None, model_only)?;
+        let library = Self::one(folder, package, None, model_only, false)?;
         library.lower(&[])?.refuse_models()
     }
 
@@ -218,6 +242,7 @@ impl Library {
             package.into_package(),
             exports,
             config::model_only(folder)?,
+            false,
         )
     }
 
@@ -226,8 +251,9 @@ impl Library {
         package: Package,
         exports: Option<&[String]>,
         model_only: Vec<String>,
+        ffi: bool,
     ) -> Result<Self> {
-        let mut library = Self::declared(folder, package, exports, model_only)?;
+        let mut library = Self::declared(folder, package, exports, model_only, ffi)?;
         // The file is of all that the crate exports, whichever of it this library has.
         library.check_stand_ins(folder)?;
         if let (Some(exports), LibraryModules::Root(root)) = (exports, &mut library.modules) {
@@ -242,8 +268,10 @@ impl Library {
         package: Package,
         exports: Option<&[String]>,
         model_only: Vec<String>,
+        ffi: bool,
     ) -> Result<Self> {
-        let own = config::of(folder)?.ok_or("its snek.toml has no [rs]")?;
+        let (own, facade) = config::read_for(folder, ffi)?;
+        let own = own.ok_or("its snek.toml has no [rs]")?;
         let first = exports
             .unwrap_or(&own.exports)
             .first()
@@ -258,7 +286,15 @@ impl Library {
                 interface.name
             ));
         }
-        if let Some(path) = interface.imports.keys().next() {
+        let drivers = facade
+            .map(|binding| {
+                binding.check_facade(&interface)?;
+                binding.verify(folder, &program, &interface)
+            })
+            .transpose()?;
+        if drivers.is_none()
+            && let Some(path) = interface.imports.keys().next()
+        {
             return Err(format!(
                 "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
             ));
@@ -284,6 +320,7 @@ impl Library {
             types: own.types,
             is_whole: exports.is_none(),
             aliases: config::aliases(folder)?,
+            drivers,
         })
     }
 
@@ -300,13 +337,14 @@ impl Library {
         folder: &Path,
         package: &dyn Fn(&Path) -> Result<UnverifiedPackage>,
     ) -> Result<Self> {
-        Self::several(folder, &|path, model_only| {
-            Self::one(path, package(path)?.into_package(), None, model_only)
+        Self::several(folder, false, &|path, model_only| {
+            Self::one(path, package(path)?.into_package(), None, model_only, false)
         })
     }
 
     fn several(
         folder: &Path,
+        ffi: bool,
         read_crate: &dyn Fn(&Path, Vec<String>) -> Result<Self>,
     ) -> Result<Self> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
@@ -323,7 +361,7 @@ impl Library {
         for it in &manifest.crates {
             let folder = config::named(&rattle, &it.of)?;
             crate_folders.insert(it.of.clone(), folder.clone());
-            let own = config::of(&folder)?;
+            let (own, _) = config::read_for(&folder, ffi)?;
             aliases = aliases.join(config::aliases(&folder)?)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
@@ -394,6 +432,10 @@ impl Library {
                 ));
             }
         }
+        self.drivers = match (self.drivers, more.drivers) {
+            (Some(own), Some(more)) => Some(own.join(more)?),
+            (own, more) => own.or(more),
+        };
         self.program.join(more.program)?;
         self.interface.join(more.interface)?;
         self.crates.extend(more.crates);
@@ -435,8 +477,9 @@ impl Library {
         let request = mono::Request {
             entries: &entries,
             hooks,
+            extern_policy: (self.drivers.as_ref())
+                .map_or(ExternPolicy::Refuse, ExternPolicy::Checked),
             model_only: &self.model_only,
-            ..mono::Request::default()
         };
         Ok(mono::lower(types, exports, &request))
     }
@@ -606,16 +649,25 @@ pub(crate) fn name_of(names: &BTreeMap<String, String>, path: &str) -> String {
 
 use config::Config;
 pub mod config {
-    use super::{Path, PathBuf, Result, read};
+    use super::{Binding, Path, PathBuf, Result, read};
     /// The canonical strict `[rs]` schema shared with the other manifest readers.
     pub type Config = snek_manifest::Rs;
 
     use snek_manifest::Root;
 
-    /// The root of the repository that has this folder, which isn't a proven crate's.
+    /// The root of the repository that has this folder, which may be a proven crate's.
     pub fn root(here: &Path) -> Result<&Path> {
-        let root = here.ancestors().find(|it| it.join("snek.toml").exists());
-        Ok(root.ok_or("no folder above it has a snek.toml")?)
+        for folder in here.ancestors() {
+            let config = folder.join("snek.toml");
+            if config.exists()
+                && snek_manifest::repository(&read(&config)?)
+                    .map_err(|error| format!("{}: {error}", config.display()))?
+                    .is_some()
+            {
+                return Ok(folder);
+            }
+        }
+        Err("no folder above it has the snek.toml of a repository".into())
     }
 
     /// The folder of the proven crates in the repository that has this one.
@@ -629,11 +681,29 @@ pub mod config {
 
     /// The `[rs]` of the crate in this folder.
     pub fn of(folder: &Path) -> Result<Option<Config>> {
-        let rs = parse_config(&folder.join("snek.toml"))?.rs;
+        Ok(read_for(folder, false)?.0)
+    }
+
+    /// The same for bindings if `ffi`, where a facade's exports are those of its `[ffi]`, with its drivers.
+    pub(super) fn read_for(folder: &Path, ffi: bool) -> Result<(Option<Config>, Option<Binding>)> {
+        let manifest = parse_config(&folder.join("snek.toml"))?;
+        if ffi
+            && let Some(facade) = manifest.ffi
+            && !facade.exports.is_empty()
+        {
+            let c = manifest.c.ok_or("[ffi] exports need [c] drivers")?;
+            let exports = facade.exports;
+            let config = Config {
+                exports,
+                ..Config::default()
+            };
+            return Ok((Some(config), Some(Binding::from(&c))));
+        }
+        let rs = manifest.rs;
         if let Some(it) = &rs {
             it.avx2.check(&it.avx2_roots)?;
         }
-        Ok(rs)
+        Ok((rs, None))
     }
 
     /// What the bindings of the crate in this folder call the modules of others.

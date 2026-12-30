@@ -39,21 +39,26 @@ fn variant(it: &Variant) -> ts::Variant<'_> {
     }
 }
 
-/// The array that has the numbers of one with these elements.
-fn typed(element: &Is) -> Result<TypedArray> {
-    Ok(match element {
-        Is::Integer(8, true) => TypedArray::Int8,
-        Is::Integer(8, false) => TypedArray::Uint8,
-        Is::Integer(16, true) => TypedArray::Int16,
-        Is::Integer(16, false) => TypedArray::Uint16,
-        Is::Integer(32, true) => TypedArray::Int32,
-        Is::Integer(32, false) => TypedArray::Uint32,
-        Is::Integer(64, true) => TypedArray::BigInt64,
-        Is::Integer(64, false) => TypedArray::BigUint64,
-        Is::Single | Is::MaybeSingle => TypedArray::Float32,
-        Is::Double | Is::MaybeDouble => TypedArray::Float64,
-        it => return Err(format!("no typed array has elements like {it:?}")),
-    })
+/// An integer's kind, as its layout says whether it is a word.
+fn integer(description: &Description, at: usize, bits: u32, is_signed: bool) -> Result<Type<'_>> {
+    Type::integer(bits, is_signed, description.layouts[at].word)
+}
+
+/// The array that has numbers of this type.
+fn typed(description: &Description, at: usize) -> Result<TypedArray> {
+    let number = match description.types[at] {
+        Is::Integer(bits, is_signed) => integer(description, at, bits, is_signed)?,
+        Is::Single | Is::MaybeSingle => Type::Number(TypedArray::Float32),
+        Is::Double | Is::MaybeDouble => Type::Number(TypedArray::Float64),
+        _ => Type::Undeclared,
+    };
+    match number {
+        Type::Number(it) => Ok(it),
+        _ => Err(format!(
+            "no typed array has elements like {:?}",
+            description.types[at]
+        )),
+    }
 }
 
 /// The types that a caller finds in values of these.
@@ -93,10 +98,12 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
             _ if !declared[at] => Type::Undeclared,
             Is::Unit => Type::Unit,
             Is::Boolean => Type::Bool,
-            Is::Single | Is::Double | Is::MaybeSingle | Is::MaybeDouble => Type::Number,
-            Is::Integer(bits, is_signed) => Type::Integer(*bits, *is_signed),
+            Is::Single | Is::Double | Is::MaybeSingle | Is::MaybeDouble => {
+                Type::Number(typed(description, at)?)
+            }
+            Is::Integer(bits, is_signed) => integer(description, at, *bits, *is_signed)?,
             Is::Reference(memory) => Type::Reference(description.memories[*memory].of),
-            Is::Array(it) => Type::Array(typed(&description.types[it.of])?),
+            Is::Array(it) => Type::Array(typed(description, it.of)?),
             Is::Hidden => Type::Hidden,
             _ if description.private.contains(&at) => Type::Hidden,
             Is::Struct(it) => Type::Struct(variant(it), can_make),

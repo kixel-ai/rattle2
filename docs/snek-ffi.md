@@ -17,7 +17,7 @@
 
 **Contents:** [Borrowed values](#values-that-borrow-another) · [Packing releases](#packing-a-release) · [Multi-crate libraries](#a-library-of-several-crates) · [Go](#go) · [Swift](../snek-ffi/swift/README.md) · [Python](#python) · [Kotlin/JVM & Android](#kotlinjvm-and-android) · [Node](#node) · [Leaf calls](#leaf-calls)
 
-`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc`. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). So no such library has Rust in it. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web). Node's binding [refuses two of `snek-moq`'s functions](#node).
+`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc`. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). A pure library contains no Rust. A [driver facade](#foreign-drivers) adds an explicitly declared Rust static library. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web). Node's binding [refuses two of `snek-moq`'s functions](#node).
 
 ```bash
 rattle/snek.sh ffi slab --lang c     # slab.h and snek/std.h in .tmp/ffi/slab, and the functions under them as Rattle in rattle/slab_c
@@ -225,6 +225,20 @@ Only what a program can do to a lender by hand differs:
 
 The runtime's part is **proven**: [who has the value and its lender](../rattle/ffi_runtime/README.md#who-may-use-a-handle), and that a value which a call uses isn't disposed of. What the engines, `native.mjs` and the compiled addon do is only **tested**, [in detail](#node).
 
+## Foreign drivers
+
+Use a [facade like courier](../rattle/courier/README.md) to keep an OS resource behind a linear Rattle handle. Its [manifest](../rattle/courier/snek.toml) supplies the public methods in `[ffi].exports`, repository-relative Cargo manifests in `[c].drivers`, opaque handle types in `[c].opaque` and Rust C ABI symbols in `[c.imports]`. Only the facade and generated glue MIR are proven, conditional on the declared foreign contracts. The driver, its thread and the linked code are tested only, by [consumers on Linux](../snek-ffi/drivers/test.sh). Nobody has linked a driver for Apple, Windows or Android yet, which [a quest](../quest/m18/ffi-foreign-drivers.md) tracks.
+
+Without drivers the same LLVM tools can link all targets on one host without an SDK. With drivers, install the Rust target and its SDK for each requested `--target`. Cargo builds each locked static library in release mode. Linux uses Clang with a target sysroot, Android the NDK's API 26 Clang, Apple the corresponding Xcode SDK through `xcrun`, and Windows `lld-link` with the MSVC and Windows SDK libraries on `LIB`. Linux, Android and Windows honor Cargo's `CARGO_TARGET_<TRIPLE>_LINKER`. Windows also needs rustc's bitcode to match the LLVM tools. Each archive hides the driver definitions, and the shared library's actual exports must match the generated list. Static consumers inherit the SDK libraries Cargo reports. For reproducible releases use identical Rust toolchains, SDKs and Cargo home paths, since dependencies can include paths in panic messages. Linux Python wheel tags account for the versions of glibc the resulting extension imports.
+
+### Native dependencies of a driver
+
+For private native code, have the driver's Cargo build script emit `cargo::rustc-link-search=native=DIR` and `cargo::rustc-link-lib=static=NAME`. Keep rustc's default `+bundle` behavior so the archive travels inside the driver's `staticlib`. A static client can then link from a different checkout without access to `DIR`.
+
+For external SDK libraries, including `dylib=NAME` or an explicitly unbundled archive, install the SDK for both the build and the consumer. Cargo's search paths apply on the build host. Static packages record the library and framework names in order. The consumer supplies its own SDK paths, for example `LIBRARY_PATH=/opt/sdk/lib` for GCC, `LIB` for MSVC or `CGO_LDFLAGS=-L/opt/sdk/lib` for Go. Shared dependencies must also be discoverable by the runtime loader. The package never ships absolute build-host search paths or redistributes installed SDKs.
+
+`snek ffi pack` builds every target itself and can't merge packages from several hosts. A driver release for all targets therefore needs one Mac with the Apple, Android, Windows and Linux SDKs. An AAR with a driver needs Android API 26, and one without needs API 24.
+
 ## Packing a release
 
 `snek ffi pack CRATE` writes the packages of the seven native languages from the MIR of one clean checkout and publishes nothing. The Rust executable packs them directly in any repository with a root `snek.toml`, committed MIR for the crate and its glue, and a package `Cargo.toml` beside the crate or under `generated/NAME`. An omitted `[rattle]` uses the pin bundled with `snek`. Even packing Python distributions requires no Python interpreter, Nix flake or repository scripts.
@@ -252,7 +266,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 | Node | The npm package `NAME` | Linux, macOS and Android. Windows needs a list of Node-API's exports, which `snek c` doesn't write |
 | The web, by `--lang web` | The npm package `NAME-web`, of what `snek js` writes | Any with WebAssembly |
 
-- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the commit of Rattle that proved it, the targets, and the hash of each file.
+- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the foreign contracts that its proof assumes, the commit of Rattle that proved it, the targets, and the hash of each file.
 - **What it refuses:** a checkout with changes, a crate without committed MIR, bindings of other MIR, and a library that isn't the one it built of this commit and MIR. For C, C++, Go and Swift, it also refuses a library that lacks a function of the header.
 - **A break needs an incompatible version.** It compares what each packed language gets, web included, with the `api.json` of the last release: the highest `NAME-ffi-vVERSION` tag below this commit, or `--baseline COMMIT`. Without either, there is nothing to break. If that release has no `api.json`, or one that doesn't say what a packed language had, it counts as a break.
 - **The license and the repository** in the metadata for npm, PyPI and Maven are those of the crate's `Cargo.toml`, or else of its workspace. Without them it packs nothing.
@@ -260,7 +274,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 - **Go 1.24** is the oldest that takes the module, as its cgo is the first with `noescape` and `nocallback`.
 - **The web's package of [several crates](#a-library-of-several-crates)** exports what `library.toml` picks of each, as `snek js FOLDER` does.
 - **A pack that fails** leaves the output folder as it was.
-- **Any host packs all of it**, also the XCFramework, as no step needs Xcode.
+- **Any host packs all of a library without [drivers](#foreign-drivers)**, also the XCFramework, as no step needs Xcode.
 
 | Claim | How we know |
 |---|---|
@@ -509,8 +523,10 @@ if (chunk.tag === "Some") send(api.types.Slice_u8.bytes(chunk.fields._0)); // co
 | A value that borrows keeps these rules: the lender's disposal before and after its borrower's, a second disposal, a use after one, exceptions, calls within calls, other threads, and collections in any order | **Tested** by [`snek-ffi/javascript/test.sh`](../snek-ffi/javascript/test.sh) in Node 24, Bun and Deno: [`kept.mjs`](../snek-ffi/javascript/kept.mjs) over [`kept`](../rattle/kept), with 40,000 random calls. AddressSanitizer checks the library in Node. The interpreter recorded none of these calls |
 | One program compiles against the packages for Node and the web, and answers the same | **Tested** there, by `tsc --strict` on [`consumer.ts`](../snek-ffi/javascript/consumer.ts) |
 | No number is rounded, and a handle that moved, was freed, or is of another type, library or thread is refused | **Tested** there too, by [`misuse.mjs`](../snek-ffi/javascript/misuse.mjs), with `u64`s up to 2^64 - 1, and forged handles below the API |
+| A list of each kind of number is the right array, and wrong numbers never get to native code | **Tested** there too, by [`handshake.mjs`](../snek-ffi/javascript/handshake.mjs), with JavaScript in place of the native functions of those lists, as no library there has one of other than bytes |
 
 - **Numbers:** 64 and 128 bits are `bigint`s, and at most 32 bits `number`s. A result of at most 32 unsigned bits has the type `U53`. No larger one has that type yet, also where a type says that it is at most 2^53 - 1. Any other argument throws, and none is converted.
+- **A list of fixed-width numbers is the matching typed array**, as in `snek js`: `Vec_u64.split` gives a `BigUint64Array`, and `make` takes one or whatever else gives numbers, each of which is checked. A list of `bool`, `usize` or `isize` stays an array, and a native library refuses one of `u128` or `i128`. Only bytes cross to native code as they are: `index.mjs` makes an array of any other list and back, so each number is still a call of Node-API. The `map` of a typed array gives another one, so use `Array.from(list, String)` for anything but numbers of its kind.
 - **Each conversion is a call.** `borrowBytes` lends JavaScript's bytes, `Vec_u8.make` and `String.make` copy to values of Rattle's, and `bytes` and `split` copy back.
 - **WebAssembly regions are checked views.** Use `region.write` for a checked copy, `region.readBytes` for a fresh copy, and synchronous `region.fill` for a zero-copy callback. `withView` gives a writable TypedArray only inside its callback, and only of an unborrowed `Vec<T>` or `&mut [T]` of fixed-width integers or `MaybeNan` floats. Any other list takes `copyOut`. Do not retain callback views, and do not re-enter the API or return a thenable from either callback.
 - **What a value keeps is never JavaScript's memory**, which a program may change, detach or transfer at any time. So a function whose result borrows its `&[u8]` or `&str` takes a `Vec_u8` or a `String`, and no region: `Reader.over(Vec_u8.make(bytes))`. `snek js` has a region there, and its wasm32 linear-memory handles are not garbage-collected.

@@ -33,6 +33,44 @@ export function check(t, value) {
 	throw new TypeError("invalid scalar");
 }
 
+export const isFloat = (t) => t === "single" || t === "double" || t === "maybe_single" || t === "maybe_double";
+
+// The typed array whose elements are of this type, if there is one. A word has none, which only its binding can tell from 64 bits.
+export function arrayOf(t) {
+	if (isFloat(t)) return t.endsWith("single") ? Float32Array : Float64Array;
+	const [bits, isSigned] = t.integer ?? [];
+	switch (bits) {
+		case 8: return isSigned ? Int8Array : Uint8Array;
+		case 16: return isSigned ? Int16Array : Uint16Array;
+		case 32: return isSigned ? Int32Array : Uint32Array;
+		case 64: return isSigned ? BigInt64Array : BigUint64Array;
+		default: return undefined;
+	}
+}
+
+// What a typed array is, which neither a subclass, a prototype nor a property of its own can change. The kind is `undefined` for others.
+const [kindOf, bufferOf, offsetOf, lengthOf] = [Symbol.toStringTag, "buffer", "byteOffset", "length"].map((name) => {
+	const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), name);
+	return (it) => get.call(it);
+});
+
+export const isKind = (Kind, it) => kindOf(it) === Kind.name;
+
+// Numbers of this type as the typed array for it, from one of that kind or from whatever has or gives them, each of which is checked.
+// It has the caller's own memory only if no other thread changes that and it isn't `memory`, whose growth would detach it.
+export function numbersOf(t, source, memory) {
+	const Kind = arrayOf(t);
+	if (!isKind(Kind, source)) {
+		if (source?.length > 0x7fff_ffff) throw new RangeError("array too long");
+		return Kind.from(source, (it) => check(t, it) && it);
+	}
+	let own = new Kind(bufferOf(source), offsetOf(source), lengthOf(source));
+	if (!(own.buffer instanceof ArrayBuffer) || own.buffer === memory) own = own.slice();
+	// Any bits are a number of the other types.
+	if (t === "single" || t === "double") for (let i = 0; i < own.length; i++) if (Number.isNaN(own[i])) check(t, own[i]);
+	return own;
+}
+
 export function decode(bytes) {
 	return utf8.decode(bytes);
 }

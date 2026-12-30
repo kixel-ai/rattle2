@@ -34,13 +34,23 @@ pub fn run_within(command: &mut Command, limit: Duration) -> Result<String> {
         true => Ok(stdout),
         false => Err(format!(
             "{command:?}: {status}\n{}{stderr}",
-            // Cargo's own messages say nothing to people.
+            // Of Cargo's own messages, only what rustc says in one is for people.
             stdout
                 .lines()
-                .filter(|it| !it.starts_with('{'))
-                .fold(String::new(), |all, it| all + it + "\n"),
+                .map(|it| match it.starts_with('{') {
+                    true => rendered(it),
+                    false => format!("{it}\n"),
+                })
+                .collect::<String>(),
         )),
     }
+}
+
+/// What a line of Cargo's JSON has for people to read, if anything.
+fn rendered(message: &str) -> String {
+    let message: serde_json::Value = serde_json::from_str(message).unwrap_or_default();
+    let text = message["message"]["rendered"].as_str();
+    text.unwrap_or_default().to_owned()
 }
 
 /// All that a pipe gives, until each process that has its other end is gone.

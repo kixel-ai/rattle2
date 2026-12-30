@@ -502,7 +502,7 @@ enum Group<'a> {
     Native,
     /// The same for the proofs of the hosted ones, with no executable. It notes the keys of the steps that prove.
     ProofOfHosted(&'a Mutex<BTreeSet<snek::Digest>>),
-    /// The Rust drives their hosted steps. Given those keys, it proves nothing itself.
+    /// Their hosted steps. Given those keys, the Rust drives them and proves nothing itself.
     Hosted(Option<BTreeSet<snek::Digest>>),
 }
 
@@ -1099,6 +1099,8 @@ impl Host {
                 "the compiler in {} isn't the pinned one",
                 pins.stdlib.display()
             );
+            // `Host::with` leaves these to the runner, which this doesn't ask.
+            toolchain::verify_files(&pins, &pins.stdlib, None)?;
         }
         let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
         let is_isolated = self.is_isolated(session.plan());
@@ -1211,10 +1213,17 @@ impl Host {
         if hosted.is_empty() {
             return Ok((outcome, folders));
         }
-        // The Rust drives the hosted steps, which the native runner doesn't know, and may not decide what is proven on x86-64. So that
-        // runner proves these first, and the hosted plan takes those very steps from it.
+        // The Rust drives hosted builds, which the native runner doesn't know, and may not decide what is proven on x86-64. So that
+        // runner proves these first, and the hosted plan takes those very steps from it. It runs a plan without a build itself.
         let mut proved = None;
-        if self.tools.native_x64 && matches!(mode, Mode::Prove { .. }) {
+        if self.tools.native_x64
+            && matches!(
+                mode,
+                Mode::Prove {
+                    executable: Some(_)
+                }
+            )
+        {
             let keys = Mutex::default();
             let proof = Mode::Prove { executable: None };
             let group = Group::ProofOfHosted(&keys);
@@ -1507,8 +1516,8 @@ impl Host {
         let mut recorded = BTreeMap::new();
         for (at, aim) in plan.aims().iter().enumerate() {
             let target = ledger::target_of(&aim.claim);
-            // The native runner has said this, and the Rust has no say in it.
-            if proved.is_some() && target == Some(Target::Mir) {
+            // The native runner says this, if anything does, and the Rust has no say in it.
+            if self.is_isolated(&plan) && target == Some(Target::Mir) {
                 continue;
             }
             let settled = ledger::settle(&session, aim);

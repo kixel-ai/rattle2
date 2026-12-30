@@ -481,7 +481,7 @@ with open(sys.argv[1], "r+b") as f:
 	theorem=$(basename "$(find "$private_lib/crates" -name '*.theorem' | sort | head -n 1)")
 	for file in "crates/$theorem" "$(cd "$private_lib" && find checked_logic -type f | sort | head -n 1)"; do
 		echo >>"$private_lib/$file"
-		for command in 'prove --check' 'prove test_double' status; do
+		for command in 'prove --check' 'prove test_double' 'prove --hosted --tests test_double' status; do
 			# shellcheck disable=SC2086 # Each is a few words.
 			if XDG_CACHE_HOME=$work/changed "$snek" $command >"$work/log" 2>&1; then fail "$command with a changed $file"; fi
 			says 'differs from the pinned library'

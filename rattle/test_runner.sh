@@ -61,12 +61,13 @@ grep -Fq 'x86_64-linux: tested (Rattle' "$work/both"
 grep -Fq 'mir2llvm-hosted: tested (mir2llvm)' "$work/both"
 if rattle/snek.sh status --runner "$(type -P false)" thiserror >"$work/failed" 2>&1; then exit 1; fi
 grep -Fq 'the runner' "$work/failed"
-# On an empty cache the Rust proves a hosted harness for itself, and the native runner takes none of that.
+# On an empty cache the Rust proves a hosted harness and the crates below it for itself, and the native runner takes none of that.
 mkdir -p "$work/hosted-own/snek"
 for dir in git rattle runners; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/$dir" "$work/hosted-own/snek/$dir"; done
-XDG_CACHE_HOME=$work/hosted-own nix/with-llvm.sh rattle/snek.sh prove --hosted --tests thiserror >"$work/hosted"
-grep -Fq 'thiserror: tested (mir2llvm)' "$work/hosted"
-XDG_CACHE_HOME=$work/hosted-own rattle/snek.sh status --json thiserror >"$work/isolated.json"
+XDG_CACHE_HOME=$work/hosted-own nix/with-llvm.sh rattle/snek.sh prove --hosted --tests fanout >"$work/hosted"
+grep -Fq 'fanout: tested (mir2llvm)' "$work/hosted"
+if grep -F ': proven' "$work/hosted"; then exit 1; fi
+XDG_CACHE_HOME=$work/hosted-own rattle/snek.sh status --json fanout history >"$work/isolated.json"
 jq -e 'all(.[]; .target != "mir" or .status != "proven")' "$work/isolated.json" >/dev/null
 # Neither the Rust nor another program publishes what it decided here, and an old variable picks nothing.
 mkdir -p "$work/own/snek"

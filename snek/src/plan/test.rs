@@ -348,13 +348,35 @@ fn x64_can_mix_hosted_and_native_programs_and_harnesses() {
 }
 
 #[test]
+fn no_name_of_an_image_script_picks_the_driver() {
+    let mut foreign = foreign();
+    for script in ["hosted-print", HOSTED_BUILD] {
+        foreign.image = script.to_owned();
+        let mut one = program("one");
+        one.is_foreign = true;
+        let mut plan = Plan::new();
+        plan.add(
+            &[one],
+            &Mode::Linked(foreign.clone()),
+            &logic(),
+            &tools(),
+            None,
+        )
+        .unwrap();
+        assert!(plan.steps().any(|(_, step)| step.command[0] == script));
+        assert!(!plan.needs_hosted_driver());
+    }
+}
+
+#[test]
 fn hosted_printing_keeps_the_mir_verdict_and_interpreter_without_a_native_link() {
     let mut plan = Plan::new().for_hosted(true);
     let mut tools = tools();
     tools.native_x64 = true;
     plan.add(&[program("b")], &PROVE, &logic(), &tools, Some(&printing()))
         .unwrap();
-    assert!(plan.needs_hosted_driver());
+    // The native runner takes this one.
+    assert!(!plan.needs_hosted_driver());
     assert_eq!(step(&plan, "b.mir").kind, Kind::Verdict);
     assert!(plan.steps().any(|(_, step)| step.kind == Kind::Answers));
     assert!(!plan.steps().any(|(_, step)| step.outputs == ["proofs/b"]));

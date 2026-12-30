@@ -777,13 +777,12 @@ impl Plan {
         command
     }
 
-    /// The native runner only reconstructs native executables and printing.
+    /// The native runner knows the steps that print a hosted program, and none that builds one. A foreign image's script may have any
+    /// name, so its command says nothing.
     pub fn needs_hosted_driver(&self) -> bool {
         self.steps.iter().any(|step| {
-            matches!(
-                step.command.first().map(String::as_str),
-                Some(HOSTED_BUILD | "hosted-print")
-            )
+            step.kind == Kind::Build
+                && step.command.first().map(String::as_str) == Some(HOSTED_BUILD)
         })
     }
 

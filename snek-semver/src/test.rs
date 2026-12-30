@@ -1,4 +1,3 @@
-
 use super::*;
 use rattle_ir::interface::{self, Field, Form, Impl, Shape, Signature, Variant};
 use rattle_ir::syntax::{Definition, Program, Repr};

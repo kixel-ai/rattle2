@@ -1,31 +1,60 @@
 # Written by `snek ffi`. Do not edit.
-deps = ["ffi_free", "ffi_runtime", "history", "kept"]
+deps = ["ffi_free", "ffi_runtime", "history", "kept", "kept_raw"]
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = [
+  "ffi_runtime::call::Hold",
+  "ffi_runtime::node::Node",
+  "ffi_runtime::task::Task",
+  "kept_raw::calls::Work",
+]
+opaque = [
+  "kept_raw::calls::kept_dispatcher",
+  "kept_raw::calls::kept_dispatcher_data",
+  "kept_raw::calls::kept_doubled_async_callback",
+  "kept_raw::calls::kept_doubled_async_callback_data",
+  "kept_raw::calls::kept_either_async_callback",
+  "kept_raw::calls::kept_either_async_callback_data",
+  "kept_raw::calls::kept_ended_async_callback",
+  "kept_raw::calls::kept_ended_async_callback_data",
+  "kept_raw::calls::kept_routed_async_callback",
+  "kept_raw::calls::kept_routed_async_callback_data",
+]
 pointers = [
-  "kept_c::types::kept_Bytes",
-  "kept_c::types::kept_Label",
-  "kept_c::types::kept_Page",
-  "kept_c::types::kept_Reader",
-  "kept_c::types::kept_String",
+  "kept_raw::types::kept_Bytes",
+  "kept_raw::types::kept_Label",
+  "kept_raw::types::kept_Page",
+  "kept_raw::types::kept_Reader",
+  "kept_raw::types::kept_String",
+  "kept_raw::types::kept_task",
 ]
 borrows = [
-  "kept_c::types::kept_Bytes_mut",
-  "kept_c::types::kept_Bytes_ref",
-  "kept_c::types::kept_Label_ref",
-  "kept_c::types::kept_Page_ref",
-  "kept_c::types::kept_Reader_ref",
-  "kept_c::types::kept_String_ref",
+  "kept_raw::types::kept_Bytes_mut",
+  "kept_raw::types::kept_Bytes_ref",
+  "kept_raw::types::kept_Label_ref",
+  "kept_raw::types::kept_Page_ref",
+  "kept_raw::types::kept_Reader_ref",
+  "kept_raw::types::kept_String_ref",
 ]
 
 [c.values]
 
+[c.imports]
+"kept_raw::calls::kept_dispatcher_call" = "*"
+"kept_raw::calls::kept_doubled_async_callback_call" = "*"
+"kept_raw::calls::kept_either_async_callback_call" = "*"
+"kept_raw::calls::kept_ended_async_callback_call" = "*"
+"kept_raw::calls::kept_routed_async_callback_call" = "*"
+
 [c.exports]
+"kept_c::functions::kept_doubled" = "kept_doubled"
+"kept_c::functions::kept_either" = "kept_either"
+"kept_c::functions::kept_ended" = "kept_ended"
 "kept_c::functions::kept_label" = "kept_label"
+"kept_c::functions::kept_routed" = "kept_routed"
 "kept_c::functions::kept_sum" = "kept_sum"
-"kept_c::library::kept_abi_d7688ae5fe60610d" = "kept_abi_d7688ae5fe60610d"
+"kept_c::library::kept_abi_920243803b52402c" = "kept_abi_920243803b52402c"
 "kept_c::library::kept_contract" = "kept_contract"
 "kept_c::library::kept_hold_len" = "kept_hold_len"
 "kept_c::library::kept_hold_ptr" = "kept_hold_ptr"
@@ -66,3 +95,13 @@ borrows = [
 "kept_c::of_string::kept_String_hash" = "kept_String_hash"
 "kept_c::of_string::kept_String_ref_hold" = "kept_String_ref_hold"
 "kept_c::of_string::kept_String_view" = "kept_String_view"
+"kept_c::tasks::kept_doubled_async" = "kept_doubled_async"
+"kept_c::tasks::kept_either_async" = "kept_either_async"
+"kept_c::tasks::kept_ended_async" = "kept_ended_async"
+"kept_c::tasks::kept_routed_async" = "kept_routed_async"
+"kept_c::tasks::kept_set_dispatcher" = "kept_set_dispatcher"
+"kept_c::tasks::kept_shutdown" = "kept_shutdown"
+"kept_c::tasks::kept_started" = "kept_started"
+"kept_c::tasks::kept_task_cancel" = "kept_task_cancel"
+"kept_c::tasks::kept_task_free" = "kept_task_free"
+"kept_c::tasks::kept_work_run" = "kept_work_run"

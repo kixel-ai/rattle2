@@ -9,10 +9,10 @@ use rattle_ir::pkg::{self, Package};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use snek_semver::{self, Finding as InterfaceFinding, Lists};
+use snek_semver::{self, Finding as InterfaceFinding};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::NamedTempFile;
 
@@ -32,79 +32,106 @@ pub struct Report {
 
 struct RattleCrate {
     source: PathBuf,
-    lists: Lists,
+    /// The Rattle crates that it uses, by their folders below that of all.
+    deps: Vec<String>,
+    surface: Surface,
+}
+
+/// What a `snek.toml` says of what callers get.
+#[derive(Default, PartialEq)]
+struct Surface {
+    exports: BTreeSet<String>,
+    /// Those that no binding has, and those that Python's lacks beside them.
+    refused: BTreeSet<String>,
+    refused_by_python: BTreeSet<String>,
+    /// The types that Rust can make in place of zeros.
+    zeroed: BTreeSet<String>,
     stand_ins: BTreeMap<String, String>,
 }
 
+/// The release that a crate is compared with.
+pub struct Released {
+    pub version: Version,
+    /// The folder that its archive says it was in, if it says any.
+    pub path_in_vcs: Option<String>,
+}
+
 /// Check every changed Rattle package in `crates` against its crate tag.
+///
+/// It takes what [`materialize`] returned for them, as `snek` refused every stale one there: only it knows all that a
+/// `sources.sha256` has to name.
 pub fn check(
     workspace: &Workspace,
     crates: &[&Crate],
-    published: &BTreeMap<String, Version>,
+    published: &BTreeMap<String, Released>,
+    allow_missing_tags: bool,
+    _fresh: &Materialized,
 ) -> Result<BTreeMap<String, Report>> {
     let root = git::toplevel(&workspace.root)?;
-    let settings = root_manifest(&root)?;
-    let mir_url = settings.mir_url;
-    let crates_dir = settings.crates_dir;
+    let mir_url = root_manifest(&root)?.mir_url;
     let cache = cache_dir()?;
     let mut reports = BTreeMap::new();
     for krate in crates {
         let mut report = Report::default();
+        // A workspace member owns its own Rattle inputs. Do not attribute a nested member's
+        // interface to the enclosing package as well.
+        let mut own = Vec::new();
         for rattle in discover(&krate.dir)? {
-            let package = enclosing_package(&rattle.source)?;
-            // A workspace member owns its own Rattle inputs. Do not attribute a nested member's
-            // interface to the enclosing package as well.
-            if package != krate.dir {
-                continue;
+            if enclosing_package(&rattle.source)? == krate.dir {
+                own.push(rattle);
             }
-            let source = &rattle.source;
-            let hash = committed(source, &root, &crates_dir)?;
-            let Some(version) = published.get(&krate.name) else {
+        }
+        if own.is_empty() {
+            continue;
+        }
+        let baseline = match published.get(&krate.name) {
+            Some(released) => {
+                Tagged::open(&root, krate, released, allow_missing_tags, &mut report)?
+            }
+            None => {
                 report.notes.push(format!(
                     "{}: no published Rattle baseline, so the interface diff is skipped",
-                    source.display()
+                    krate.name
+                ));
+                None
+            }
+        };
+        let inner: Vec<String> = own
+            .iter()
+            .map(|it| relative(&krate.dir, &it.source))
+            .collect::<Result<_>>()?;
+        for (rattle, place) in own.iter().zip(&inner) {
+            let source = &rattle.source;
+            let hash = rattle_ir::proof::committed(source).map_err(anyhow::Error::msg)?;
+            let Some(tagged) = &baseline else { continue };
+            let Some(folder) = tagged.folder(place, &inner)? else {
+                report.notes.push(format!(
+                    "{}: {} has no Rattle in {}, so the interface diff of {place:?} is skipped",
+                    krate.name, tagged.tag, tagged.dir
                 ));
                 continue;
             };
-            let tag = format!("{}-v{version}", krate.name);
-            let relative = source
-                .strip_prefix(&root)
-                .with_context(|| format!("{} is outside the repository", source.display()))?;
-            let path = format!("{}/mir/rpkg.sha256", relative.display());
-            let baseline_hash = match git::bytes(&root, &["show", &format!("{tag}:{path}")]) {
-                Ok(bytes) => hash_line(&bytes).with_context(|| format!("reading {tag}:{path}"))?,
-                Err(_) => {
-                    report.notes.push(format!(
-                        "{}: Rattle baseline tag {tag} has no {path}, so the interface diff is skipped",
-                        krate.name
-                    ));
-                    continue;
-                }
-            };
-            let old_manifest = git::bytes(
-                &root,
-                &["show", &format!("{tag}:{}/snek.toml", relative.display())],
-            )
-            .ok()
-            .and_then(|bytes| {
-                std::str::from_utf8(&bytes)
-                    .ok()?
-                    .parse::<toml::Table>()
-                    .ok()
-            })
-            .unwrap_or_default();
+            let hash_file = tagged.read(&root, &format!("{folder}mir/rpkg.sha256"))?;
+            let old_hash = hash_line(&hash_file)
+                .with_context(|| format!("reading {}:{folder}mir/rpkg.sha256", tagged.tag))?;
+            let old = tagged
+                .read(&root, &format!("{folder}snek.toml"))
+                .and_then(|text| released_surface(std::str::from_utf8(&text)?))
+                .with_context(|| format!("reading {}:{folder}snek.toml", tagged.tag))?;
             // The MIR is the same with other Rust in the place of a crate.
-            let moved = snek_semver::diff_stand_ins(&stand_ins(&old_manifest), &rattle.stand_ins);
+            let moved = snek_semver::diff_stand_ins(&old.stand_ins, &rattle.surface.stand_ins);
             report
                 .breaks
                 .extend(moved.breaks.into_iter().map(to_finding));
-            // So it is with other constructors.
-            let old_lists = lists(&old_manifest);
-            if baseline_hash == hash && old_lists == rattle.lists {
+            let new = &rattle.surface;
+            let listed = |it: &Surface| {
+                [&it.exports, &it.refused, &it.refused_by_python, &it.zeroed].map(Clone::clone)
+            };
+            let (was, is) = (listed(&old), listed(new));
+            if old_hash == hash && was == is {
                 continue;
             }
-            let baseline_hash_bytes = git::bytes(&root, &["show", &format!("{tag}:{path}")])?;
-            let baseline = match load_hash_file(&baseline_hash_bytes, &cache, mir_url.as_deref())? {
+            let baseline = match load_hash_file(&hash_file, &cache, mir_url.as_deref())? {
                 Baseline::OlderSchema { version } => {
                     report.notes.push(format!(
                         "{}: Rattle baseline uses older unsupported schema {version}",
@@ -123,12 +150,24 @@ pub fn check(
             };
             let current = load(&hash, &cache, mir_url.as_deref())
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
-            let diff = snek_semver::diff_with_lists(
+            let list = |all: BTreeSet<String>| all.into_iter().collect::<Vec<_>>();
+            let (was, is) = (was.map(list), is.map(list));
+            let diff = snek_semver::diff_releases(
                 snek_semver::Callers::Rust,
-                &baseline,
-                &current,
-                &old_lists,
-                &rattle.lists,
+                snek_semver::Exported {
+                    package: &baseline,
+                    exports: &was[0],
+                    refused: &was[1],
+                    refused_by_python: &was[2],
+                    zeroed: &was[3],
+                },
+                snek_semver::Exported {
+                    package: &current,
+                    exports: &is[0],
+                    refused: &is[1],
+                    refused_by_python: &is[2],
+                    zeroed: &is[3],
+                },
             );
             report.checked = true;
             report
@@ -138,6 +177,13 @@ pub fn check(
                 .additions
                 .extend(diff.additions.into_iter().map(to_finding));
             report.notes.extend(diff.notes);
+            let unchecked = format!(
+                "the Rattle interface diff doesn't compare {}",
+                diff.unchecked.join(", ")
+            );
+            if !report.notes.contains(&unchecked) {
+                report.notes.push(unchecked);
+            }
         }
         if !report.breaks.is_empty() || !report.additions.is_empty() || !report.notes.is_empty() {
             reports.insert(krate.name.clone(), report);
@@ -146,39 +192,194 @@ pub fn check(
     Ok(reports)
 }
 
-/// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
-///
-/// Generated files are deliberately created only when absent. The returned guard removes files
-/// it created when it goes out of scope, leaving a caller's checkout clean after a release step.
-pub struct Materialized {
-    created: Vec<PathBuf>,
+/// A crate at the tag of its release.
+struct Tagged {
+    tag: String,
+    /// The folder that it was in, with a `/` at its end unless that is the repository.
+    dir: String,
+    /// Its files, from the repository.
+    files: BTreeSet<String>,
 }
 
-impl Drop for Materialized {
-    fn drop(&mut self) {
-        for path in self.created.iter().rev() {
-            let _ = fs::remove_dir_all(path);
+impl Tagged {
+    /// Without a tag there is nothing to read, which only a dry run may take.
+    fn open(
+        root: &Path,
+        krate: &Crate,
+        released: &Released,
+        allow_missing: bool,
+        report: &mut Report,
+    ) -> Result<Option<Self>> {
+        let tag = format!("{}-v{}", krate.name, released.version);
+        if let Err(error) = git::commit(root, &format!("refs/tags/{tag}")) {
+            ensure!(allow_missing, "{error:#}: fetch tags");
+            report.notes.push(format!(
+                "{}: Rattle baseline tag {tag} is missing, so the interface diff is skipped",
+                krate.name
+            ));
+            return Ok(None);
+        }
+        let dir = match &released.path_in_vcs {
+            Some(dir) => dir.clone(),
+            None => relative(root, &krate.dir)?,
+        };
+        let dir = match dir.as_str() {
+            "" => dir,
+            _ => format!("{dir}/"),
+        };
+        let mut words = vec!["ls-tree", "-r", "-z", "--name-only", &tag, "--"];
+        if !dir.is_empty() {
+            words.push(&dir);
+        }
+        let listed = git::bytes(root, &words)?;
+        let files: BTreeSet<String> = listed
+            .split(|b| *b == 0)
+            .filter_map(|it| Some(std::str::from_utf8(it).ok()?.to_owned()))
+            .collect();
+        ensure!(
+            files.contains(&format!("{dir}Cargo.toml")),
+            "{tag} has no {dir}Cargo.toml, so nothing says where {} was",
+            krate.name
+        );
+        Ok(Some(Self { tag, dir, files }))
+    }
+
+    fn read(&self, root: &Path, path: &str) -> Result<Vec<u8>> {
+        git::bytes(root, &["show", &format!("{}:{path}", self.tag)])
+    }
+
+    /// The folder that had what is in `place` of the crate now, of all the `current` ones. None if it had no Rattle that isn't
+    /// there still.
+    fn folder(&self, place: &str, current: &[String]) -> Result<Option<String>> {
+        let whole = |inner: &str| match inner {
+            "" => self.dir.clone(),
+            _ => format!("{}{inner}/", self.dir),
+        };
+        let had = |folder: &str| self.files.contains(&format!("{folder}mir/rpkg.sha256"));
+        if had(&whole(place)) {
+            return Ok(Some(whole(place)));
+        }
+        let kept: BTreeSet<String> = current.iter().map(|it| whole(it)).collect();
+        // Another package in the crate's folder had its own.
+        let package = |folder: &str| {
+            Path::new(folder.trim_end_matches('/'))
+                .ancestors()
+                .map(|it| it.to_string_lossy().into_owned())
+                .map(|it| if it.is_empty() { it } else { format!("{it}/") })
+                .find(|it| self.files.contains(&format!("{it}Cargo.toml")))
+        };
+        let gone: Vec<&str> = self
+            .files
+            .iter()
+            .filter_map(|it| it.strip_suffix("mir/rpkg.sha256"))
+            .filter(|it| !kept.contains(*it) && package(it).as_ref() == Some(&self.dir))
+            .collect();
+        let name = |folder: &str| {
+            let path = Path::new(folder.trim_end_matches('/'));
+            path.file_name().map(|it| it.to_os_string())
+        };
+        let named: Vec<&str> = gone
+            .iter()
+            .copied()
+            .filter(|it| name(it) == name(&whole(place)))
+            .collect();
+        let new = current.iter().filter(|it| !had(&whole(it))).count();
+        match (&named[..], &gone[..]) {
+            (_, []) => Ok(None),
+            ([one], _) => Ok(Some((*one).to_owned())),
+            (_, [one]) if new == 1 => Ok(Some((*one).to_owned())),
+            _ => bail!(
+                "{} has Rattle in {}, and nothing says which of it is in {place:?} now",
+                self.tag,
+                gone.join(", ")
+            ),
         }
     }
 }
 
+/// `path` from `root`, with `/` between its parts.
+fn relative(root: &Path, path: &Path) -> Result<String> {
+    crate::detect::relative(root, path)
+}
+
+/// The files of a folder, by their paths.
+type Files = BTreeMap<PathBuf, Vec<u8>>;
+
+/// When the returned guard goes out of scope it leaves each folder of generated files as it was, so a release step that fails, or
+/// that only plans, changes nothing in a caller's checkout.
+pub struct Materialized {
+    /// Each folder, with the files that it had, if it was there.
+    before: Vec<(PathBuf, Option<Files>)>,
+}
+
+impl Drop for Materialized {
+    fn drop(&mut self) {
+        for (folder, before) in self.before.iter().rev() {
+            if let Err(error) = restore(folder, before.as_ref()) {
+                eprintln!("warning: restoring {}: {error:#}", folder.display());
+            }
+        }
+    }
+}
+
+/// Every file below this folder, by its path.
+fn contents(folder: &Path) -> Result<Files> {
+    let mut all = BTreeMap::new();
+    let mut pending = vec![folder.to_owned()];
+    while let Some(at) = pending.pop() {
+        for it in fs::read_dir(&at).with_context(|| format!("reading {}", at.display()))? {
+            let it = it?;
+            match it.file_type()?.is_dir() {
+                true => pending.push(it.path()),
+                false => drop(all.insert(it.path(), fs::read(it.path())?)),
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// Only writes what differs, as Cargo builds what is newer again.
+fn restore(folder: &Path, before: Option<&Files>) -> Result<()> {
+    let Some(before) = before else {
+        return match fs::remove_dir_all(folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        };
+    };
+    let now = match folder.exists() {
+        true => contents(folder)?,
+        false => BTreeMap::new(),
+    };
+    for path in now.keys().filter(|it| !before.contains_key(*it)) {
+        fs::remove_file(path)?;
+    }
+    for (path, bytes) in before
+        .iter()
+        .filter(|(path, it)| now.get(*path) != Some(it))
+    {
+        fs::create_dir_all(path.parent().context("a file is in a folder")?)?;
+        fs::write(path, bytes)?;
+    }
+    Ok(())
+}
+
+/// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
     let root_table = root_manifest(&root)?;
     let crates_dir = &root_table.crates_dir;
-    let mut guard = Materialized {
-        created: Vec::new(),
-    };
+    let mut guard = Materialized { before: Vec::new() };
     for krate in selected {
         for rattle in discover(&krate.dir)? {
             if enclosing_package(&rattle.source)? != krate.dir {
                 continue;
             }
             let generated = rattle.source.join("src/generated");
-            let absent = !generated.exists();
-            if absent {
-                guard.created.push(generated.clone());
-            }
+            let before = match generated.exists() {
+                true => Some(contents(&generated)?),
+                false => None,
+            };
+            guard.before.push((generated, before));
             let base = root.join(crates_dir);
             let relative = rattle
                 .source
@@ -202,6 +403,63 @@ pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materia
         }
     }
     Ok(guard)
+}
+
+/// Pack this program's package and build and test it as someone does who has no `snek`.
+pub fn verify_package(root: &Path, program: &str, cargo_home: Option<&Path>) -> Result<()> {
+    let executable = std::env::var_os("SNEK").unwrap_or_else(|| "snek".into());
+    let mut command = Command::new(executable);
+    command
+        .args(["rs", "verify-package", program])
+        .current_dir(root)
+        .stdout(std::process::Stdio::from(std::io::stderr()));
+    if let Some(home) = cargo_home {
+        command.env("CARGO_HOME", home);
+    }
+    let status = command
+        .status()
+        .with_context(|| format!("verifying Rattle crate {program}"))?;
+    ensure!(
+        status.success(),
+        "snek rs verify-package {program} failed: {status}"
+    );
+    Ok(())
+}
+
+/// The folders of the other crates that the MIR of this Cargo package comes from too, which no `Cargo.toml` names. Those that `snek`
+/// brings or that `[external]` pins change with the root's `snek.toml` alone.
+pub fn dependencies(root: &Path, crates_dir: &str, package: &Path) -> Result<BTreeSet<PathBuf>> {
+    let base = root.join(crates_dir);
+    let mut found = BTreeSet::new();
+    let mut pending = Vec::new();
+    for rattle in discover(package)? {
+        if enclosing_package(&rattle.source)? == package {
+            pending.extend(rattle.deps);
+        }
+    }
+    while let Some(dep) = pending.pop() {
+        let folder = base.join(&dep);
+        // One that is gone changed too, and Git has the files of a linked one where they are.
+        let real = match crate::workspace::canonicalize(&folder) {
+            Ok(real) => real,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder.clone(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("reading {}", folder.display()));
+            }
+        };
+        if !found.insert(folder.clone()) {
+            continue;
+        }
+        found.insert(real);
+        let manifest = folder.join("snek.toml");
+        if manifest.is_file() {
+            let text = fs::read_to_string(&manifest)?;
+            let entry: snek_manifest::Entry =
+                toml::from_str(&text).with_context(|| manifest.display().to_string())?;
+            pending.extend(entry.deps);
+        }
+    }
+    Ok(found)
 }
 
 /// Return the command-line program names represented by the selected Rattle inputs.
@@ -289,15 +547,17 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
             continue;
         }
         enclosing_package(&source)?;
-        let lists = Lists {
-            exports: rs.exports,
-            zeroed: rs.zeroed,
-            ..Lists::default()
-        };
+        let ffi = entry.ffi.unwrap_or_default();
         found.push(RattleCrate {
             source,
-            lists,
-            stand_ins: rs.stand_ins,
+            deps: entry.deps.into_iter().chain(entry.program_deps).collect(),
+            surface: Surface {
+                exports: rs.exports.into_iter().collect(),
+                refused: ffi.refused.into_iter().collect(),
+                refused_by_python: ffi.refused_by_python.into_iter().collect(),
+                zeroed: rs.zeroed.into_iter().collect(),
+                stand_ins: rs.stand_ins,
+            },
         });
     }
     Ok(found)
@@ -311,38 +571,40 @@ fn enclosing_package(source: &Path) -> Result<PathBuf> {
         .with_context(|| format!("{} has [rs] but no enclosing Cargo.toml", source.display()))
 }
 
-/// What an older manifest says, whose other keys may since have changed.
-fn lists(table: &toml::Table) -> Lists {
-    let list = |name: &str| {
-        table
-            .get("rs")
-            .and_then(|rs| rs.get(name))
-            .and_then(toml::Value::as_array)
-            .map(|all| {
-                all.iter()
-                    .filter_map(toml::Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
+/// What a released `snek.toml` says, which may have the keys of before.
+fn released_surface(text: &str) -> Result<Surface> {
+    let table: toml::Table = text.parse()?;
+    let of = |table: &str, own: &toml::Table, key: &str| -> Result<Option<toml::Value>> {
+        let Some(it) = own.get(table) else {
+            return Ok(None);
+        };
+        let it = it
+            .as_table()
+            .with_context(|| format!("[{table}] is no table"))?;
+        let found = it.get(key).or_else(|| it.get(&key.replace('-', "_")));
+        Ok(found.cloned())
     };
-    Lists {
-        exports: list("exports"),
-        zeroed: list("zeroed"),
-        ..Lists::default()
-    }
+    let list = |section: &str, key: &str| -> Result<BTreeSet<String>> {
+        match of(section, &table, key)? {
+            Some(it) => it
+                .try_into()
+                .with_context(|| format!("{key} of [{section}]")),
+            None => Ok(BTreeSet::new()),
+        }
+    };
+    Ok(Surface {
+        exports: list("rs", "exports")?,
+        refused: list("ffi", "refused")?,
+        refused_by_python: list("ffi", "refused-by-python")?,
+        zeroed: list("rs", "zeroed")?,
+        stand_ins: match of("rs", &table, "stand-ins")? {
+            Some(it) => it.try_into().context("[rs.stand-ins]")?,
+            None => BTreeMap::new(),
+        },
+    })
 }
 
-/// The `[rs.stand-ins]` of a released manifest, which may have the key of before.
-fn stand_ins(table: &toml::Table) -> BTreeMap<String, String> {
-    let rs = table.get("rs");
-    let own = rs.and_then(|rs| rs.get("stand-ins").or_else(|| rs.get("stand_ins")));
-    let all = own.and_then(toml::Value::as_table).into_iter().flatten();
-    all.filter_map(|(name, it)| Some((name.clone(), it.as_str()?.to_owned())))
-        .collect()
-}
-
-fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {
+pub fn root_manifest(root: &Path) -> Result<snek_manifest::Root> {
     let path = root.join("snek.toml");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -372,120 +634,6 @@ fn hash_line(bytes: &[u8]) -> Result<String> {
         .and_then(|(hash, name)| (name == "rpkg.json" && hash.len() == 64).then_some(hash));
     hash.map(str::to_owned)
         .context("rpkg.sha256 has no valid hash of rpkg.json")
-}
-
-/// Verify the committed records before using a package. This catches a merge of MIR from one
-/// proof with source records from another proof, which would otherwise make the semver result
-/// meaningless.
-fn committed(source: &Path, repository: &Path, crates_dir: &str) -> Result<String> {
-    let mir = source.join("mir");
-    let hash_file = fs::read(mir.join("rpkg.sha256"))
-        .with_context(|| format!("reading {}/mir/rpkg.sha256", source.display()))?;
-    let text = std::str::from_utf8(&hash_file).context("rpkg.sha256 is not UTF-8")?;
-    let mut expected = BTreeSet::new();
-    for line in text.lines() {
-        let (hash, name) = line
-            .split_once("  ")
-            .with_context(|| format!("invalid hash line {line:?}"))?;
-        ensure!(valid_hash(hash), "invalid hash {hash}");
-        if name == "rpkg.json" {
-            continue;
-        }
-        let name = safe_relative(name).with_context(|| format!("invalid MIR path {name:?}"))?;
-        let path = mir.join(name);
-        let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        let actual = hex(Sha256::digest(&bytes));
-        ensure!(
-            actual == hash,
-            "{} has hash {actual}, expected {hash}",
-            path.display()
-        );
-        expected.insert(name.to_string_lossy().into_owned());
-    }
-    let hash = hash_line(&hash_file)?;
-    let sources = mir.join("sources.sha256");
-    if sources.is_file() {
-        let text = fs::read_to_string(&sources)?;
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
-            let (hash, name) = line
-                .split_once("  ")
-                .with_context(|| format!("invalid sources.sha256 line {line:?}"))?;
-            ensure!(valid_hash(hash), "invalid source hash {hash}");
-            if name == "snek.toml"
-                || name == "SNEK_PRINT_DIGEST"
-                || name == "SNEK_INTERPRET_DIGEST"
-                || name.contains(':')
-                || bundled_source(name, crates_dir)
-            {
-                continue;
-            }
-            let name =
-                safe_relative(name).with_context(|| format!("invalid source path {name:?}"))?;
-            let local = source.join(name);
-            let path = if local.is_file() {
-                local
-            } else {
-                repository.join(name)
-            };
-            let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            ensure!(
-                hex(Sha256::digest(&bytes)) == hash,
-                "{} is stale",
-                path.display()
-            );
-        }
-    }
-    ensure!(
-        expected.contains("sources.sha256") || !sources.is_file(),
-        "rpkg.sha256 does not hash sources.sha256"
-    );
-    Ok(hash)
-}
-
-fn valid_hash(hash: &str) -> bool {
-    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-fn bundled_source(name: &str, crates_dir: &str) -> bool {
-    let path = Path::new(name);
-    let Ok(rest) = path
-        .strip_prefix(crates_dir)
-        .or_else(|_| path.strip_prefix("rattle"))
-    else {
-        return false;
-    };
-    let Some(Component::Normal(folder)) = rest.components().next() else {
-        return false;
-    };
-    matches!(
-        folder.to_str().unwrap_or_default(),
-        "mirtext"
-            | "interpret"
-            | "cpython"
-            | "cpython_glue"
-            | "cpython_raw"
-            | "cpython_values"
-            | "ffi_free"
-            | "ffi_parked"
-            | "ffi_runtime"
-            | "history"
-            | "jni_raw"
-            | "napi_raw"
-            | "napi_values"
-            | "record"
-    )
-}
-
-fn safe_relative(path: &str) -> Result<&Path> {
-    let path = Path::new(path);
-    ensure!(
-        !path.is_absolute()
-            && path
-                .components()
-                .all(|component| { matches!(component, Component::Normal(_)) }),
-        "path must be relative and contain no parent components"
-    );
-    Ok(path)
 }
 
 fn hex(bytes: impl AsRef<[u8]>) -> String {
@@ -611,73 +759,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stand_ins_of_a_release_have_either_key() {
+    fn a_release_may_have_the_keys_of_before() {
         for key in ["stand-ins", "stand_ins"] {
-            let table = format!("[rs]\nexports = []\n[rs.{key}]\ntls = \"ours::tls\"");
-            let found = stand_ins(&table.parse().expect("a manifest"));
-            assert_eq!(found.get("tls").map(String::as_str), Some("ours::tls"));
+            let python = key.replace("stand", "refused").replace("ins", "by-python");
+            let python = match key.contains('_') {
+                true => python.replace('-', "_"),
+                false => python,
+            };
+            let text = format!(
+                "[rs]\nexports = [\"a::f\"]\n[rs.{key}]\ntls = \"ours::tls\"\n[ffi]\n{python} = [\"a::f\"]"
+            );
+            let found = released_surface(&text).expect("a manifest");
+            assert_eq!(found.stand_ins["tls"], "ours::tls");
+            assert_eq!(found.exports, ["a::f".to_owned()].into());
+            assert_eq!(found.exports, found.refused_by_python);
+            assert!(found.refused.is_empty());
         }
-        assert!(stand_ins(&toml::Table::new()).is_empty());
+        assert!(released_surface("").expect("empty") == Surface::default());
+        for text in ["[rs]\nexports = 1", "rs = 1", "[rs"] {
+            assert!(released_surface(text).is_err(), "{text}");
+        }
     }
 
     #[test]
-    fn committed_accepts_snek_hash_records() {
-        let root = tempfile::tempdir().expect("repository");
-        let source = root.path().join("rattle/example");
-        let mir = source.join("mir");
-        fs::create_dir_all(&mir).expect("mir directory");
-        fs::create_dir_all(source.join("src")).expect("source directory");
-        fs::write(source.join("src/lib.rt"), b"fn example() {}").expect("source");
-        let source_hash = hex(Sha256::digest(b"fn example() {}"));
-        let settings =
-            "3a768db992370cdc19207df3cac4d2fc942b219847dd8460770d78821d28ed4c  snek.toml\n";
-        let markers = "77365ba7ac665341881ac6180bfeedd1e44cb0ed3dc700cbc64c51d20044027c  SNEK_PRINT_DIGEST\nf262a886ccb72302603637c8adb7d54aeeeff11f7f7e2d5f6f4991cec1b5dfec  SNEK_INTERPRET_DIGEST\n";
-        let sources = format!(
-            "{settings}{markers}{source_hash}  rattle/example/src/lib.rt\n{}  rattle/ffi_runtime/src/lib.rt\n",
-            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        );
-        fs::write(mir.join("sources.sha256"), &sources).expect("sources");
-        let sources_hash = hex(Sha256::digest(sources.as_bytes()));
-        fs::write(mir.join("cases.txt"), b"cases").expect("cases");
-        let cases_hash = hex(Sha256::digest(b"cases"));
-        let package_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        fs::write(
-            mir.join("rpkg.sha256"),
-            format!(
-                "{package_hash}  rpkg.json\n{cases_hash}  cases.txt\n{sources_hash}  sources.sha256\n"
-            ),
-        )
-        .expect("hash file");
+    fn a_moved_folder_is_found_by_its_name_or_as_the_only_one() {
+        let tagged = |files: &[&str]| Tagged {
+            tag: "a-v0.1.0".into(),
+            dir: "old/".into(),
+            files: files.iter().map(|it| format!("old/{it}")).collect(),
+        };
+        let find = |files: &[&str], place: &str, current: &[&str]| {
+            let current: Vec<_> = current.iter().map(|it| (*it).to_owned()).collect();
+            tagged(files).folder(place, &current)
+        };
+        let all = ["Cargo.toml", "x/mir/rpkg.sha256", "y/mir/rpkg.sha256"];
+        let ok = |it: Result<Option<String>>| it.expect("a folder");
+        assert_eq!(ok(find(&all, "x", &["x", "y"])).as_deref(), Some("old/x/"));
+        // Moved, and moved with another name.
         assert_eq!(
-            committed(&source, root.path(), "rattle").expect("fresh records"),
-            package_hash
+            ok(find(&all, "z/x", &["z/x", "y"])).as_deref(),
+            Some("old/x/")
         );
-    }
-
-    #[test]
-    fn committed_skips_bundled_sources_under_custom_crates_dir() {
-        let root = tempfile::tempdir().expect("repository");
-        let source = root.path().join("proofs/rt/example");
-        let mir = source.join("mir");
-        fs::create_dir_all(&mir).expect("mir directory");
-        fs::create_dir_all(source.join("src")).expect("source directory");
-        fs::write(source.join("src/lib.rt"), b"fn example() {}").expect("source");
-        let source_hash = hex(Sha256::digest(b"fn example() {}"));
-        let bundled_hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let sources = format!(
-            "{source_hash}  proofs/rt/example/src/lib.rt\n{bundled_hash}  proofs/rt/record/src/lib.rt\n"
-        );
-        fs::write(mir.join("sources.sha256"), &sources).expect("sources");
-        let sources_hash = hex(Sha256::digest(sources.as_bytes()));
-        let package_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        fs::write(
-            mir.join("rpkg.sha256"),
-            format!("{package_hash}  rpkg.json\n{sources_hash}  sources.sha256\n"),
-        )
-        .expect("hash file");
-        assert_eq!(
-            committed(&source, root.path(), "proofs/rt").expect("fresh records"),
-            package_hash
-        );
+        assert_eq!(ok(find(&all, "z", &["z", "y"])).as_deref(), Some("old/x/"));
+        // One more than there was.
+        assert_eq!(ok(find(&all, "z", &["x", "y", "z"])), None);
+        assert!(find(&all, "z", &["z", "w"]).is_err());
+        // Another package's is no one's here.
+        let nested = ["Cargo.toml", "x/Cargo.toml", "x/mir/rpkg.sha256"];
+        assert_eq!(ok(find(&nested, "z", &["z"])), None);
     }
 }

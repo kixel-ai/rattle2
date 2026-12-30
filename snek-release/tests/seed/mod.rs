@@ -21,6 +21,21 @@ pub fn copy(key: &str, build: impl FnOnce() -> tempfile::TempDir) -> tempfile::T
     dir
 }
 
+/// Record in the Rattle crate `source` that its MIR is the package with this hash, as a proof of it does.
+pub fn records(source: &Path, package: &str) {
+    let mir = source.join("mir");
+    std::fs::create_dir_all(&mir).unwrap();
+    // The stand-in for `snek` reads none of it.
+    let sources = format!("{}  snek.toml\n", "b".repeat(64));
+    std::fs::write(mir.join("sources.sha256"), &sources).unwrap();
+    let hash: String = Sha256::digest(&sources)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let text = format!("{package}  rpkg.json\n{hash}  sources.sha256\n");
+    std::fs::write(mir.join("rpkg.sha256"), text).unwrap();
+}
+
 /// The seed `key`, built by `build` the first time any process running this test binary asks
 /// for it. The directory is shared, so callers only read it.
 pub fn path(key: &str, build: impl FnOnce() -> tempfile::TempDir) -> PathBuf {

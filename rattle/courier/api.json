@@ -8,4 +8,23 @@
   {"path":["courier","Queue"],"form":"Hidden","sync":true,"lifetimes":0,"methods":[{"path":["courier","Queue","new"],"receiver":null,"params":[],"ok":{"Object":0},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"},{"path":["courier","Queue","send"],"receiver":"Mut","params":[{"name":"bytes","ty":{"Ref":["Not",{"Slice":1}]}}],"ok":"Bool","err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"},{"path":["courier","Queue","view"],"receiver":"Ref","params":[],"ok":{"Ref":["Not",{"Slice":1}]},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":["Receiver"],"access":"Call"},{"path":["courier","Queue","take"],"receiver":"Mut","params":[],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":false,"no_foreign_callback":false,"no_block":false,"loans":[null],"access":"Call"}]},
   {"path":["courier","Bytes"],"form":{"List":{"Int":"U8"}},"sync":true,"lifetimes":0,"methods":[{"path":["courier","Bytes","zeroed"],"receiver":null,"params":[{"name":"len","ty":{"Int":"Usize"}}],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Zeroed"},{"path":["courier","Bytes","clone"],"receiver":"Ref","params":[],"ok":{"Object":1},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Clone"},{"path":["courier","Bytes","eq"],"receiver":"Ref","params":[{"name":"other","ty":{"Ref":["Not",{"Slice":1}]}}],"ok":"Bool","err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Eq"},{"path":["courier","Bytes","hash"],"receiver":"Ref","params":[],"ok":{"Int":"U64"},"err":null,"holds":false,"rebuilds":false,"total":true,"no_foreign_callback":true,"no_block":false,"loans":[null],"access":"Hash"}]}],
 "functions":[]
+},"callers":{
+"python":{"as_c":{"lacks":[],"has":{}}},
+"kotlin":{"as_c":{"lacks":[
+  "courier::Bytes::hash()"],"has":{}}},
+"node":{"declares":{
+  "Api.courier.Queue.new":"(): courier_queue_Queue",
+  "Api.courier.Queue.send":"(arg0: courier_queue_Queue, arg1: Region): boolean // arg0: &mut, arg1: [u8]",
+  "Api.courier.Queue.take":"(arg0: courier_queue_Queue): Vec_u8 // arg0: &mut",
+  "Api.courier.Queue.view":"(arg0: courier_queue_Queue): Slice_u8 // arg0: &",
+  "Api.types.Slice_u8.bytes":"(value: Slice_u8): Uint8Array",
+  "Api.types.Slice_u8.split":"(value: Slice_u8): Uint8Array // element: u8",
+  "Api.types.Vec_u8.bytes":"(value: Vec_u8): Uint8Array",
+  "Api.types.Vec_u8.make":"(values: Iterable<number>): Vec_u8 // element: u8",
+  "Api.types.Vec_u8.split":"(value: Vec_u8): Uint8Array // element: u8",
+  "Slice_u8":"export interface Slice_u8 extends Owned { readonly __brand: unique symbol }\n",
+  "Vec_u8":"export interface Vec_u8 extends Owned { readonly __brand: unique symbol }\n",
+  "courier_queue_Queue":"export interface courier_queue_Queue extends Owned { readonly __brand: unique symbol }\n",
+  "that it never panics":""}},
+"web":{"refused":"it has no exports but for tests"}
 }}

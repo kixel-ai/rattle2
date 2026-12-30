@@ -307,6 +307,12 @@ impl<'a> Native<'a> {
         matches!(ty, Type::Object(i) if self.api.objects[*i].lifetimes > 0)
     }
 
+    /// Whether a call by value leaves the caller its handle. One that lends its parts is in a handle, and no call copies what that has.
+    fn is_copy(&self, ty: &Type) -> bool {
+        !matches!(ty, Type::Object(_))
+            && (self.api.path(ty)).is_some_and(|path| self.sources.copies.contains(path))
+    }
+
     /// `is_kept` says that the result keeps a borrow of it.
     fn parameter(&mut self, ty: &Type, is_kept: bool) -> Result<Parameter> {
         let (of, access) = match ty {
@@ -654,8 +660,13 @@ impl<'a> Native<'a> {
                 .parameters
                 .iter()
                 .map(|it| match it.access {
-                    Use::Region => ts::Parameter::Region,
-                    _ => ts::Parameter::Value(it.of),
+                    Use::Region => ts::Parameter::Region(it.of, ts::Access::Read),
+                    Use::Unique => ts::Parameter::Value(it.of, ts::Access::Change),
+                    // The call gets a copy, and the handle stays.
+                    Use::Move if !self.is_copy(&self.types[it.of].ty) => {
+                        ts::Parameter::Value(it.of, ts::Access::Take)
+                    }
+                    Use::Move | Use::Shared => ts::Parameter::Value(it.of, ts::Access::Read),
                 })
                 .collect(),
             result: it.result,
@@ -710,9 +721,7 @@ impl<'a> Native<'a> {
             is: &it.is,
             handle: &it.handle,
             is_plain: it.ty.is_plain(),
-            // One that lends its parts is in a handle, and no call copies what that has.
-            is_copy: !matches!(it.ty, Type::Object(_))
-                && (self.api.path(&it.ty)).is_some_and(|path| self.sources.copies.contains(path)),
+            is_copy: self.is_copy(&it.ty),
             is_kept: self.keeps(&it.ty),
             word: is_word(&it.ty),
         });

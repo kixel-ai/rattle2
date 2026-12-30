@@ -80,7 +80,6 @@ Implementation steps:
 ## Related
 
 - [Add snek fmt for .rt and .antt files, and bundle its formatters](/quest/m9/snek-fmt-rattle-and-antt.md) - coordinate if `snek/src/fmt.rs` (`PR #782`) lands concurrently, as it uses `repo.path`/`folder`/`inside`/`name_of`
-- [Fail closed on snek release bump policy ceilings, archive attestation, and Rattle/FFI semver coverage](/quest/m20/fail-closed-release-policy-and-semver-coverage.md) - coordinate `snek-release/src/{rattle,scope}.rs` (`PR #781`)
 - [Unify snek_runner across all proving hosts and retire duplicate Rust planning](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - also touches `rattle/snek_runner`
 
 ## Hosts

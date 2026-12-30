@@ -919,15 +919,15 @@ unreached = ["s0.LEDGER"]
 
 ["rattle/kept_c"]
 c = true
-unreached = ["f1538.to_mut_array", "f900.swap_bytes", "s11.LEDGER"]
+unreached = ["f1678.to_mut_array", "f1020.swap_bytes", "s13.LEDGER"]
 
 ["rattle/kept_node"]
 c = true
 unreached = [
-  "f1011.to_mut_array",
-  "f1174.to_mut_array",
-  "f514.swap_bytes",
-  "s52.LEDGER",
+  "f1152.to_mut_array",
+  "f1329.to_mut_array",
+  "f629.swap_bytes",
+  "s83.LEDGER",
 ]
 
 ["rattle/lent"]

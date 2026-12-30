@@ -34,9 +34,10 @@ fn a_module_has_the_name_that_proofs_import() {
 fn a_refusal_is_of_the_file_that_it_names() {
     let names = ["./a.rt", "./a.rt.rt", "src/b.antt"].map(str::to_owned);
     let batch: Vec<_> = names.iter().map(|it| (it, it)).collect();
-    let said = "error: ./a.rt.rt: line 1: no\nsrc/b.antt: not formatted: bad\n  more\n";
+    let said = "error: ./a.rt.rt: line 1: no\nsrc/b.antt: not formatted: bad\n  more\n./a.rt:3:5: Parse: odd\n";
     let found = refusals(said, &batch);
-    assert_eq!(found.len(), 2);
+    assert_eq!(found.len(), 3);
+    assert_eq!(found["./a.rt"], "3:5: Parse: odd");
     assert_eq!(found["./a.rt.rt"], "line 1: no");
     assert_eq!(found["src/b.antt"], "bad\n  more");
 }

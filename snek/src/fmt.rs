@@ -370,7 +370,10 @@ fn format(
         let found = refusals(&said, batch);
         ensure!(
             done.status.success() == found.is_empty()
-                && (done.status.code() == Some(1) || found.is_empty()),
+                // AnTT ends with 3 if a file is nested too deep. It does so too if it ran out of memory, but then it is AnTT itself
+                // that says so, and the files after that are as they were.
+                && (matches!(done.status.code(), Some(1 | 3)) || found.is_empty())
+                && !said.lines().any(|it| it.starts_with("antt: ")),
             "{:?} ended with {}: {}",
             command.get_program(),
             done.status,
@@ -386,14 +389,16 @@ fn format(
     Ok(new)
 }
 
-/// What a formatter said of the files of this batch that it refused. Each starts a line with the file's path, after `error: ` or nothing.
+/// What a formatter said of the files of this batch that it refused. Each starts a line with the file's path, after `error: ` or nothing,
+/// and may go on with the line and column, which stay in the reason.
 fn refusals<'a>(said: &str, batch: &[(&'a String, &String)]) -> BTreeMap<&'a str, String> {
     let mut found = BTreeMap::<&str, String>::new();
     let mut last = None;
     for line in said.lines() {
         let start = line.strip_prefix("error: ").unwrap_or(line);
         let of = batch.iter().find_map(|(at, _)| {
-            let why = start.strip_prefix(at.as_str())?.strip_prefix(": ")?;
+            let rest = start.strip_prefix(at.as_str())?.strip_prefix(':')?;
+            let why = rest.strip_prefix(' ').or_else(|| placed(rest))?;
             Some((at.as_str(), why))
         });
         match (of, last) {
@@ -411,6 +416,14 @@ fn refusals<'a>(said: &str, batch: &[(&'a String, &String)]) -> BTreeMap<&'a str
         }
     }
     found
+}
+
+/// This text, if it starts with `LINE:COL: `.
+fn placed(text: &str) -> Option<&str> {
+    let (place, _) = text.split_once(": ")?;
+    let (line, column) = place.split_once(':')?;
+    let is_number = |it: &str| it.parse::<u32>().is_ok();
+    (is_number(line) && is_number(column)).then_some(text)
 }
 
 /// The file of a module of this crate in the library `Rattle`, for a file at this path in the crate's folder.

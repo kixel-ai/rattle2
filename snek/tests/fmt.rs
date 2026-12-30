@@ -173,6 +173,21 @@ fn a_proof_is_formatted_by_the_operators_of_crates() {
     assert_eq!(code, 1);
     let why = said["refused"]["rattle/loose.antt"].as_str().unwrap();
     assert!(why.contains("snek.toml"), "{why}");
+
+    // Each of these has a reason of its own, though AnTT says them all at once.
+    let mut deep = String::new();
+    for depth in 0..600 {
+        deep += &format!("{}mod m where\n", "  ".repeat(depth));
+    }
+    deep += &format!("{0}a : Nat\n{0}a = 0\n", "  ".repeat(600));
+    it.write("rattle/b/proofs/Syntax.antt", "pub a : = \n");
+    it.write("rattle/b/proofs/Deep.antt", &deep);
+    let (code, said) = it.json(&["--check", "b"]);
+    assert_eq!(code, 1, "{said}");
+    for (file, reason) in [("Syntax", "1:9: Parse: "), ("Deep", "ResourceLimit: ")] {
+        let why = &said["refused"][format!("rattle/b/proofs/{file}.antt")];
+        assert!(why.as_str().unwrap().contains(reason), "{said}");
+    }
 }
 
 #[test]

@@ -486,7 +486,15 @@ class Repo:
         """Each `**Proven**` row against what `snek status --json` says of the MIR of its crates."""
         standings = {}
         try:
-            for it in json.loads(Path(file).read_text()):
+            data = json.loads(Path(file).read_text())
+            if isinstance(data, dict) and set(data) == {"runner_warning", "crates"}:
+                warning = data["runner_warning"]
+                if isinstance(warning, str) and warning.strip() and isinstance(data["crates"], list):
+                    self.errors.append(f"{file}: status is from an unverified runner ({warning}); refusing to verify `**Proven**` rows")
+                    return
+            if not isinstance(data, list):
+                raise ValueError("top-level status JSON value isn't a list")
+            for it in data:
                 if it["target"] == "mir":
                     if it["crate"] in standings:
                         raise ValueError(f"{it['crate']} is there twice")

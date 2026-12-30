@@ -196,6 +196,12 @@ fn tuple_parts(all: &[Type]) -> (String, Vec<Part>) {
 impl Glue<'_> {
     /// The name of a type's functions.
     fn key(&self, ty: &Type) -> Result<&str> {
+        // `napi_values` has one pair of functions for a float, whether or not JavaScript may pass a NaN for it.
+        match ty {
+            Type::MaybeNanF32 => return Ok("f32"),
+            Type::MaybeNanF64 => return Ok("f64"),
+            _ => {}
+        }
         let n = self.native.of(ty).ok_or("no function has this type")?;
         Ok(&self.names[n])
     }

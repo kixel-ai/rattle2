@@ -162,6 +162,33 @@ fn a_changed_library_is_refused() {
     assert!(refused.contains("no `manifest` beside"), "{refused}");
 }
 
+/// What a disk loses changes no stamp. Only the bytes show it, and a run reads those once.
+#[cfg(unix)]
+#[test]
+fn a_look_goes_by_stamps_and_a_confirmation_by_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, mut pins) = bundled(folder.path(), "compiler");
+    pins.stdlib = folder.path().join("made/stdlib");
+    let path = pins.stdlib.join("A.antt");
+    fs::write(&path, "a").unwrap();
+    pins.manifest = Some(contents(&pins.stdlib, None).unwrap());
+    let whole = file(&path, None).unwrap();
+
+    let seen = Seen::new(folder.path().join("seen"));
+    let library = Library::new(pins);
+    fs::write(&path, "b").unwrap();
+    assert!(library.look(&seen).is_err());
+    let name = Digest::of_parts([b"pieces".as_slice(), path.as_os_str().as_encoded_bytes()]);
+    seen.note(name, Stamp::of(&fs::metadata(&path).unwrap()), whole);
+    library.look(&seen).unwrap();
+    for _ in 0..2 {
+        let refused = library.confirm().unwrap_err().to_string();
+        assert!(refused.contains("differs from the pinned"), "{refused}");
+    }
+    fs::write(&path, "a").unwrap();
+    library.confirm().unwrap();
+}
+
 /// The hash as its definition has it, which is what the Rattle in `library.rt` computes too.
 #[test]
 fn a_file_is_hashed_in_pieces() {

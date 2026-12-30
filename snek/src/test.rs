@@ -204,6 +204,7 @@ hosts = {}
         },
         budget: drive::BUDGET,
         sandbox,
+        library: Library::new(pins),
         hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
     })
 }

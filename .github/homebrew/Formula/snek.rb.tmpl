@@ -1,0 +1,35 @@
+class Snek < Formula
+  desc "Proves crates of Rattle and translates them to other languages"
+  homepage "https://github.com/kixel-ai/snek"
+  version "__VERSION__"
+  license any_of: ["MIT", "Apache-2.0"]
+
+  on_macos do
+    depends_on arch: :arm64
+    on_arm do
+      url "https://github.com/kixel-ai/snek/releases/download/snek-v#{version}/snek-aarch64-darwin.tar.gz"
+      sha256 "__SHA256_AARCH64_DARWIN__"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/kixel-ai/snek/releases/download/snek-v#{version}/snek-aarch64-linux.tar.gz"
+      sha256 "__SHA256_AARCH64_LINUX__"
+    end
+    on_intel do
+      url "https://github.com/kixel-ai/snek/releases/download/snek-v#{version}/snek-x86_64-linux.tar.gz"
+      sha256 "__SHA256_X86_64_LINUX__"
+    end
+  end
+
+  def install
+    bin.install "snek"
+    doc.install "COPYRIGHT", "LICENSE-APACHE", "LICENSE-MIT"
+  end
+
+  test do
+    assert_equal "snek #{version}", shell_output("#{bin}/snek --version").strip
+    system bin/"snek", "toolchain", "--can-prove"
+  end
+end

@@ -521,10 +521,11 @@ impl<'a> Collector<'a> {
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
             Surface::Reference { target, .. }
-                if target.is_number() || matches!(**target, Surface::Array { .. }) =>
+                if target.is_number()
+                    || matches!(**target, Surface::Array { .. } | Surface::Option(_)) =>
             {
                 return Err(format!(
-                    "no rule for `{}` in C, which has a number and an array by value",
+                    "no rule for `{}` in C, which has a number, an array and an `Option` by value",
                     surface.rust()
                 ));
             }
@@ -688,7 +689,8 @@ impl<'a> Collector<'a> {
         Traits {
             clone: made.is_some_and(|it| it.is_copy || clone(it)),
             eq: made.is_some_and(|it| it.is_eq),
-            hash: made.is_some_and(|it| it.is_hash),
+            // Glue calls the crate's own `Hash`, so it needs one, where a translation can write it for any `Eq`.
+            hash: made.is_some_and(|it| it.is_hash && implements(it, "Hash")),
         }
     }
 

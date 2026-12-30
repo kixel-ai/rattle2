@@ -1,4 +1,4 @@
--- What `proven` comes to: for each file that the crates have now, a process finished that read it as it is and proved.
+-- What `proven` comes to: for each file visible to its role, except a ForTests file in production, a process finished that read it as it is and proved.
 from Prim.Native.Nat use ℕ, suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, same_or_not
 from Rattle.snek_key.types use request-Entry as Entry
@@ -11,7 +11,7 @@ from Rattle.snek_ledger.specs.Steps use Has, at
 from Rattle.snek_ledger.types use
     File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Step as Step, ledger-Toolchain as Toolchain, settle-Aim as Aim
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_plan.specs.Crates use is_in, is_there
+from Rattle.snek_plan.specs.Crates use is_in, is_there, is_visible
 from Rattle.snek_plan.specs.Lemmas.Reading use
     Only, StepOf, a_theorem, a_theorem_of_program, its_contracts, reads_only_its_own, see_keeps, see_reads
 from Rattle.snek_plan.specs.Plans use AreLibraries, Covers, Is, IsLibrary
@@ -75,7 +75,7 @@ mod _ {steps : List Step} {needs : List ℕ} {logics : Logic} {made : List Plann
       → IsInput steps needs logics made one as_program file
   planned {id = id} {wanted = wanted} kind is there = record { id = id; wanted = wanted; kind = kind; is = is; there = there }
 
-  of_library : {own : Planned} → IsLibrary steps needs logics made one own → Has one.files file → is_there false file ≡ true → IsSource file.path
+  of_library : {own : Planned} → IsLibrary steps needs logics made one own → Has one.files file → is_visible one.is_tested false file ≡ true → IsSource file.path
       → IsInput steps needs logics made one false file
   of_library {own} library there present (a_source inside) =
       planned (a_theorem own.contracts) library.has_theorem
@@ -90,18 +90,18 @@ mod _ {steps : List Step} {needs : List ℕ} {logics : Logic} {made : List Plann
       planned its_contracts library.has_contracts
         (see_keeps one false Rattle.snek_plan.types.Impls one.files _ (see_reads one false Lemmas one.files _ file there inside present))
 
-  of_program : {id : ℕ} → Is steps needs id (theorem_of_program one logics made) → Has one.files file → IsSource file.path
+  of_program : {id : ℕ} → Is steps needs id (theorem_of_program one logics made) → Has one.files file → is_visible one.is_tested true file ≡ true → IsSource file.path
       → IsInput steps needs logics made one true file
-  of_program checked there inside = planned a_theorem_of_program checked (go inside)
+  of_program checked there present inside = planned a_theorem_of_program checked (go inside)
     where
       go : IsSource file.path → Has (theorem_of_program one logics made).inputs (input one file)
       go (a_source inside) =
           see_keeps one true Proofs one.files _ (see_keeps one true Lemmas one.files _ (see_keeps one true Specs one.files _
-            (see_reads one true Src one.files _ file there inside refl)))
+            (see_reads one true Src one.files _ file there inside present)))
       go (a_spec inside) =
-          see_keeps one true Proofs one.files _ (see_keeps one true Lemmas one.files _ (see_reads one true Specs one.files _ file there inside refl))
-      go (a_lemma inside) = see_keeps one true Proofs one.files _ (see_reads one true Lemmas one.files _ file there inside refl)
-      go (a_proof inside) = see_reads one true Proofs one.files _ file there inside refl
+          see_keeps one true Proofs one.files _ (see_keeps one true Lemmas one.files _ (see_reads one true Specs one.files _ file there inside present))
+      go (a_lemma inside) = see_keeps one true Proofs one.files _ (see_reads one true Lemmas one.files _ file there inside present)
+      go (a_proof inside) = see_reads one true Proofs one.files _ file there inside present
 
 -- Only the last crate can be proved as a program.
 abbrev pub role : Subject → ℕ → Bool
@@ -114,12 +114,12 @@ IsLast steps needs of made =
     ⊎ ((of.as_program ≡ true) × (suc (length made) ≡ length of.chain)
       × ((one : Crate) × (at of.chain (length made) ≡ Some one) × (id : ℕ) × Is steps needs id (theorem_of_program one of.logic made)))
 
--- Each file of a crate, under src/, specs/, lemmas/ and proofs/, is one that the plan reads for the crate's proof. What only a
+-- Each file of a crate, under src/, specs/, lemmas/ and proofs/, is one that the plan reads for the crate's proof, except a ForTests file in production. What only a
 -- library's program has is no part of the library.
 pub is_an_input : {steps : List Step} {needs : List ℕ} (of : Subject) (made : List Planned)
     → AreLibraries steps needs of.logic of.chain made → IsLast steps needs of made
     → (i : ℕ) (one : Crate) (file : CrateFile)
-    → at of.chain i ≡ Some one → Has one.files file → is_there (role of i) file ≡ true → IsSource file.path
+    → at of.chain i ≡ Some one → Has one.files file → is_visible one.is_tested (role of i) file ≡ true → IsSource file.path
     → IsInput steps needs of.logic made one (role of i) file
 is_an_input {steps} {needs} of made below last i one file is there present inside =
     elim last [
@@ -131,8 +131,10 @@ is_an_input {steps} {needs} of made below last i one file is there present insid
       | inl last ↦
         let as_program : role of i ≡ true = grind only (program.0, last, program.1) in
         let same : program.2.0 ≡ one = same_some (sym program.2.1 ∙ ap (at of.chain) (sym last) ∙ is) in
+        let present_program : is_visible one.is_tested true file ≡ true =
+          sym (ap (λ role. is_visible one.is_tested role file) as_program) ∙ present in
         subst (λ role. IsInput steps needs of.logic made one role file) (sym as_program)
-          (of_program (subst (λ one. Is steps needs program.2.2 (theorem_of_program one of.logic made)) same program.2.3) there inside)
+          (of_program (subst (λ one. Is steps needs program.2.2 (theorem_of_program one of.logic made)) same program.2.3) there present_program inside)
       | inr other ↦
         let as_library : role of i ≡ false = grind only (other, program.1) in
         first as_library (omega (at_bound of.chain i is, program.1, other))
@@ -146,7 +148,7 @@ is_an_input {steps} {needs} of made below last i one file is there present insid
         let same : found.0 ≡ one = same_some (sym found.1 ∙ is) in
         subst (λ role. IsInput steps needs of.logic made one role file) (sym as_library)
           (of_library (subst (λ it_is. IsLibrary steps needs of.logic made it_is own.0) same found.2) there
-            (sym (ap (λ role. is_there role file) as_library) ∙ present) inside)
+            (sym (ap (λ role. is_visible one.is_tested role file) as_library) ∙ present) inside)
 
 abbrev pub the_last : {steps : List Step} {aim : Aim} {of : Subject} (covers : Covers steps aim of) → IsLast steps aim.needs of covers.made
 the_last covers =
@@ -167,12 +169,12 @@ pub record IsRead (h : List Run) (it : Ledger) (aim : Aim) (logics : Logic) (mad
   pub command : verdict.step.command ≡ wanted.command
   pub read : Has verdict.files (entry one file)
 
--- If `settle` says `proven` of these crates, then every file of each, under src/, specs/, lemmas/ and proofs/, was read as it is now by a
+-- If `settle` says `proven` of these crates, then every file visible to its role, under src/, specs/, lemmas/ and proofs/, was read as it is now by a
 -- process that finished and proved. What only a library's program has is no part of the library.
 pub nothing_is_stale : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (mir : Option Text) (covers : Covers it.steps aim of)
     → IsProven h it aim mir
     → (i : ℕ) (one : Crate) (file : CrateFile)
-    → at of.chain i ≡ Some one → Has one.files file → is_there (role of i) file ≡ true → IsSource file.path
+    → at of.chain i ≡ Some one → Has one.files file → is_visible one.is_tested (role of i) file ≡ true → IsSource file.path
     → IsRead h it aim of.logic covers.made one (role of i) file
 nothing_is_stale h it aim of mir covers proven i one file is there present inside =
     let read = is_an_input of covers.made covers.below (the_last covers) i one file is there present inside in

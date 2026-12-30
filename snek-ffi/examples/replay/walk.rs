@@ -81,6 +81,71 @@ pub struct Reply {
     pub value: String,
 }
 
+/// Why a language has to refuse a call. No interpreter records one, but `snek-ffi-fuzz` puts them between those that it did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Misuse {
+    /// The value moved into the call before.
+    Moved,
+    /// The program just freed it. A second time does nothing.
+    Freed,
+    /// Something that lives borrows it, and the call would change or move it.
+    Borrowed,
+    /// What lent the borrow has changed since.
+    Outlived,
+    /// It is no handle at all.
+    Null,
+    /// It is a number that no variant of the enum has.
+    Tag,
+    /// There is no place for what the call gives.
+    Out,
+}
+
+impl Misuse {
+    fn named(word: &str) -> Result<Self> {
+        Ok(match word {
+            "moved" => Misuse::Moved,
+            "freed" => Misuse::Freed,
+            "borrowed" => Misuse::Borrowed,
+            "outlived" => Misuse::Outlived,
+            "null" => Misuse::Null,
+            "tag" => Misuse::Tag,
+            "out" => Misuse::Out,
+            _ => return Err(format!("no misuse is called {word}").into()),
+        })
+    }
+}
+
+/// A call that has to be refused, and changes nothing then.
+pub struct Refused<'a> {
+    pub misuse: Misuse,
+    pub owner: Option<&'a Type>,
+    pub function: &'a Function,
+    /// The argument that is wrong, and its type. The others are right.
+    pub at: usize,
+    pub ty: Type,
+    /// Whether what the call would return borrows from it.
+    is_kept: bool,
+    /// The handle or the borrow, if there is one.
+    pub handle: String,
+    /// Nothing for the wrong one.
+    pub args: Vec<String>,
+}
+
+impl Refused<'_> {
+    /// All arguments, with this one.
+    pub fn with(&self, wrong: &str) -> Vec<String> {
+        let mut args = self.args.clone();
+        args[self.at] = wrong.into();
+        args
+    }
+
+    /// Whether it is a handle that the call only borrows to read, for as long as it runs.
+    pub fn is_lent(&self) -> bool {
+        let is_shared = matches!(&self.ty, Type::Ref(Mutability::Not, it) if it.is_object());
+        is_shared && !self.is_kept && self.misuse != Misuse::Outlived
+    }
+}
+
 /// How a language writes each step. An expression of an object is a variable that has a handle, or a borrow of one.
 pub trait Language {
     fn literal(&self, ty: &Type, shape: &Shape) -> Result<String>;
@@ -145,6 +210,10 @@ pub trait Language {
         args: Vec<String>,
         answer: Answer,
     ) -> Result<Vec<String>>;
+    /// Makes a call that has to be refused, and checks that it is, and why. A language that can't even write it says so.
+    fn refused(&self, _text: &mut Text, _call: &Refused) -> Result<()> {
+        Err("this language has no such mistake".into())
+    }
     /// A callback that gives these replies in turn, and a condition that says that each was asked for.
     fn callback(
         &self,
@@ -203,6 +272,10 @@ pub struct Walk<'a, L> {
     passed: BTreeSet<String>,
     /// The handles that only the block needs.
     spent: Vec<(usize, String)>,
+    /// What had a name until this step.
+    gone: BTreeMap<String, Named>,
+    /// What a later misuse calls the borrow that the call gives.
+    kept: Option<Value>,
     /// Some choices take turns, so that each is made.
     turn: usize,
 }
@@ -216,6 +289,8 @@ impl<'a, L: Language> Walk<'a, L> {
             named: BTreeMap::new(),
             passed: BTreeSet::new(),
             spent: Vec::new(),
+            gone: BTreeMap::new(),
+            kept: None,
             turn: 0,
         }
     }
@@ -258,15 +333,74 @@ impl<'a, L: Language> Walk<'a, L> {
     /// A call that the interpreter recorded.
     fn step(&mut self, all: &Recorded, call: &Value) -> Result<Vec<String>> {
         self.block(|it| {
-            if let Some(name) = call["drop"].as_str() {
-                return it.end(&json!({ "object": name }).to_string());
+            it.gone.clear();
+            if let Some(misuse) = call["misuse"].as_str() {
+                return it.misused(all, Misuse::named(misuse)?, call);
             }
-            let name = call["call"].as_str().ok_or("no call")?;
-            let api = it.api;
-            let found = api.all().find(|(_, it)| all.is(it, name));
-            let (owner, function) = found.ok_or_else(|| format!("there is no {name}"))?;
-            it.recorded(owner.as_ref(), function, call)
+            if let Some(name) = call["drop"].as_str() {
+                it.end(&json!({ "object": name }).to_string())?;
+            } else {
+                it.kept = call["keep"].as_str().map(|it| json!({ "object": it }));
+                let (owner, function) = it.function(all, call)?;
+                it.recorded(owner.as_ref(), function, call)?;
+            }
+            for wrong in call["then"].as_array().into_iter().flatten() {
+                let misuse = wrong["misuse"].as_str().unwrap_or_default();
+                it.misused(all, Misuse::named(misuse)?, wrong)?;
+            }
+            Ok(())
         })
+    }
+
+    /// What a line calls.
+    fn function(&self, all: &Recorded, call: &Value) -> Result<(Option<Type>, &'a Function)> {
+        let name = call["call"].as_str().ok_or("no call")?;
+        let found = self.api.all().find(|(_, it)| all.is(it, name));
+        Ok(found.ok_or_else(|| format!("there is no {name}"))?)
+    }
+
+    /// Each argument that a call takes, with its type.
+    fn arguments(&self, owner: Option<&Type>, function: &Function) -> Vec<(Arg, Type)> {
+        let own = (function.receiver.zip(owner))
+            .map(|(it, owner)| (Arg::Receiver, it.of(self.api, owner)));
+        let params = function.params.iter().enumerate();
+        let params = params.map(|(n, it)| (Arg::Param(n), it.ty.clone()));
+        own.into_iter().chain(params).collect()
+    }
+
+    /// A call that has to be refused.
+    fn misused(&mut self, all: &Recorded, misuse: Misuse, call: &Value) -> Result<()> {
+        let (owner, function) = self.function(all, call)?;
+        let at = usize::try_from(call["at"].as_u64().ok_or("no wrong argument")?)?;
+        let types = self.arguments(owner.as_ref(), function);
+        let (arg, ty) = types.get(at).ok_or("no such argument")?.clone();
+        let is_kept = |it: Arg| function.keeps() == Some(it);
+        let values = call["args"].as_array().ok_or("no args")?;
+        let mut args = Vec::new();
+        for (n, ((arg, ty), value)) in types.iter().zip(values).enumerate() {
+            args.push(match n == at && misuse != Misuse::Out {
+                true => String::new(),
+                false => self.argument(ty, value, is_kept(*arg))?.0,
+            });
+        }
+        let key = values[at].to_string();
+        let known = self.gone.get(&key).or_else(|| self.named.get(&key));
+        let handle = known.map_or(String::new(), |it| it.variable.clone());
+        let has_none = matches!(misuse, Misuse::Null | Misuse::Tag | Misuse::Out);
+        if handle.is_empty() != has_none {
+            return Err(format!("nothing is called {key}").into());
+        }
+        let refused = Refused {
+            misuse,
+            owner: owner.as_ref(),
+            function,
+            at,
+            ty,
+            is_kept: is_kept(arg),
+            handle,
+            args,
+        };
+        self.language.refused(&mut self.text, &refused)
     }
 
     /// Frees all that still has a name.
@@ -523,9 +657,10 @@ impl<'a, L: Language> Walk<'a, L> {
         if is_name(value) {
             let named = self.named.remove(&value.to_string());
             let named = named.filter(|it| !it.is_borrow);
-            return Ok(named
-                .ok_or_else(|| format!("nothing is called {value} yet"))?
-                .variable);
+            let named = named.ok_or_else(|| format!("nothing is called {value} yet"))?;
+            let variable = named.variable.clone();
+            self.gone.insert(value.to_string(), named);
+            return Ok(variable);
         }
         match &self.api.objects[i].form {
             Form::Hidden => Err(format!("nothing makes {value}").into()),
@@ -933,6 +1068,7 @@ impl<'a, L: Language> Walk<'a, L> {
             self.glued(&it.ty, &lent)?;
             self.language.free(&mut self.text, *i, &it.variable);
         }
+        self.gone.insert(key.into(), it);
         Ok(())
     }
 
@@ -942,12 +1078,9 @@ impl<'a, L: Language> Walk<'a, L> {
         self.passed.clear();
         let mut given = call["args"].as_array().ok_or("no args")?.iter();
         let mut after = call["after"].as_array().into_iter().flatten();
-        let own = (function.receiver.zip(owner))
-            .map(|(it, owner)| (Arg::Receiver, it.of(self.api, owner)));
-        let params = function.params.iter().enumerate();
-        let params = params.map(|(n, it)| (Arg::Param(n), it.ty.clone()));
+        let types = self.arguments(owner, function);
         let (mut args, mut written, mut counts) = (Vec::new(), Vec::new(), Vec::new());
-        for (arg, ty) in own.into_iter().chain(params) {
+        for (arg, ty) in types {
             let value = given.next().ok_or("too few arguments")?;
             if let Type::Closure(closure) = ty.base() {
                 let (it, count) = self.callback(closure, value)?;
@@ -1028,7 +1161,12 @@ impl<'a, L: Language> Walk<'a, L> {
         }
         match (ty.some(), ty.some().base()) {
             (Type::Object(i), _) => self.consume(*i, &got, value),
-            (_, Type::Object(i) | Type::Slice(i)) => self.look(*i, &got, value),
+            (_, Type::Object(i) | Type::Slice(i)) => {
+                if let Some(name) = self.kept.take() {
+                    got = self.remember(&name, &Type::Object(*i), &got, true);
+                }
+                self.look(*i, &got, value)
+            }
             (_, it) => self.same(it, &got, value),
         }
     }

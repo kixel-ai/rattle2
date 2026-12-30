@@ -1,8 +1,10 @@
-//! The hashes of files that an earlier run read whole, for as long as nothing about them changed since. Only what proves nothing,
-//! such as `snek status`, goes by them.
+//! The hashes of files that an earlier run read whole, for as long as nothing about them changed since. Only what leaves nothing for a
+//! proof goes by them: `snek status`, a `snek prove` that finds every step in the cache, and the trials of `snek check`. Rattle's
+//! library is read whole before the first step that others may reuse, for `--no-cache`, `--write` and `--upload` before anything
+//! else, and by `snek toolchain` and `snek cache verify`.
 //!
 //! A write changes a file's `ctime`, which no program can set, and so does a chmod or a rename. What changes nothing there, such as
-//! a disk that loses a bit, shows only when a run reads the bytes: a proof, or `snek cache verify`.
+//! a disk that loses a bit, shows only when a run reads the bytes, as those do.
 
 use anyhow::Result;
 use snek::Digest;

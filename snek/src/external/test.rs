@@ -153,6 +153,7 @@ fn chain(world: &World) -> (String, String) {
             ("rattle/rbsp/src/lib.rt", "// $Id$\n"),
             ("rattle/rbsp/src/lib.rs", "// of the package of its Rust"),
             ("rattle/rbsp/proofs/Lib.antt", "module rbsp"),
+            ("rattle/rbsp/proofs/ForTests.antt", "test-only"),
             ("rattle/bits/snek.toml", "deps = [\"base\"]"),
             ("rattle/bits/src/lib.rt", "// bits"),
         ],
@@ -188,6 +189,7 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
     assert_eq!((&*rbsp.folder, rbsp.name()), ("external/rbsp", "rbsp"));
     let files: Vec<_> = rbsp.files.iter().map(|it| (it.0.as_str(), *it.1)).collect();
     let expected = [
+        ("proofs/ForTests.antt", Digest::of(b"test-only")),
         ("proofs/Lib.antt", Digest::of(b"module rbsp")),
         ("src/lib.rt", Digest::of(b"// $Id$\n")),
     ];

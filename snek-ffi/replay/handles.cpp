@@ -19,18 +19,6 @@ using boundary::Bytes, boundary::Bytes_ref, boundary::Journal, boundary::Journal
 
 #define BYTES(library, text) library::Bytes::view({(const uint8_t *)text, sizeof(text) - 1})
 #define SAYS(borrow, text) SAME(borrow, text, sizeof(text) - 1)
-#define THROWS(call, why) \
-	do { \
-		int thrown = 0; \
-		try { \
-			(void)(call); \
-		} catch (const snek::error &it) { \
-			thrown = it.status(); \
-			CHECK(strlen(it.what()) > 0); \
-		} \
-		CHECK(thrown == why); \
-	} while (0)
-
 // What owns a value moves and never copies, and a borrow copies. Neither is made of the other, or of anything of C++'s, unless a
 // call says so.
 static_assert(std::is_nothrow_move_constructible_v<Journal> && !std::is_copy_constructible_v<Journal>);

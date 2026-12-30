@@ -9,6 +9,45 @@ pub from Lists use *
 pub from Memo use *
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_plan.crate.needs use crates-contains-returns-then-len-len-goal, crates-is_for_tests-returns-goal
+from Rattle.snek_plan.specs.Crates use contains, ends, for_tests, for_tests_antt, for_tests_slash, is_for_tests, slash_for_tests, slash_for_tests_antt, slash_for_tests_slash, starts
+from Prim.Native.Nat use ◌<◌
+from RattleGenerated.Prelude use false, inl, inr, ◌≡◌, ◌∷◌
+from std.List use [], append-nil, append_assoc
+from std.Path use refl, sym, ◌≡◌
+from native.List use length
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+contains-short : (path word : Text) → length path < length word → contains path word ≡ false
+unfolding contains
+contains-short std.List.[] std.List.[] less = absurd (omega less)
+contains-short std.List.[] (word ∷ words) _ = refl
+contains-short (first ∷ rest) std.List.[] less = absurd (omega less)
+contains-short (first ∷ rest) (word ∷ words) less =
+    grind_qf only less
+
+pub crates-contains-returns-then-len-len {𝓁} : crates-contains-returns-then-len-len-goal {𝓁}
+crates-contains-returns-then-len-len known =
+    sym (contains-short known.args.path.now known.args.word.now (omega known.if-len-len.is))
+
+pub crates-is_for_tests-returns {𝓁} : crates-is_for_tests-returns-goal {𝓁}
+unfolding is_for_tests starts ends contains
+crates-is_for_tests-returns known = elim known.after-if-eq.branch [
+    | inl way ↦ grind_qf only (known.eq, known.after-if-eq, way.value-is)
+    | inr way ↦
+        let first : is_same known.args.path.now for_tests ≡ false =
+            grind_qf only (known.eq, known.eq.ensures.value, way.if-eq) in
+        let second : is_same known.args.path.now for_tests_antt ≡ false =
+            grind_qf only (way.eq-else-eq, way.eq-else-eq.ensures.value, way.if-eq-else-eq) in
+        let third : starts known.args.path.now for_tests_slash ≡ false =
+            grind_qf only (way.starts_with, way.starts_with.ensures.value, way.if-starts_with) in
+        let fourth : contains known.args.path.now slash_for_tests_slash ≡ false =
+            grind_qf only (way.contains, way.contains.ensures.value, way.if-contains) in
+        let fifth : ends known.args.path.now slash_for_tests ≡ false =
+            grind_qf only (way.ends_with, way.ends_with.ensures.value, way.if-ends_with) in
+        let sixth : ends known.args.path.now slash_for_tests_antt ≡ false =
+            grind_qf only (way.ends_with-else-ends_with, way.if-ends_with-else-ends_with) in
+        grind_qf (first, second, third, fourth, fifth, sixth)
+  ]

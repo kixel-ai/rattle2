@@ -17,7 +17,7 @@ use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::Status;
 use std::slice::from_ref;
 
-pub fn f29_live(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+pub fn f28_live(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let given = cpython::detached(python, move || {
         let given = waits::gate::live();
@@ -26,7 +26,7 @@ pub fn f29_live(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
     give_u64(python, given)
 }
 
-pub fn f30_ticket(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f29_ticket(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0] = arguments(python, "ticket", &["number"], given, names)?;
     let a0 = take_u64(python, o0, "ticket() argument 'number'")?;
@@ -37,7 +37,7 @@ pub fn f30_ticket(python: Python<'_>, _this: &Object, given: &[&Object], names: 
     give_Ticket(python, given)
 }
 
-pub fn f31_below(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f30_below(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0] = arguments(python, "below", &["count"], given, names)?;
     let a0 = take_usize(python, o0, "below() argument 'count'")?;
@@ -48,7 +48,7 @@ pub fn f31_below(python: Python<'_>, _this: &Object, given: &[&Object], names: O
     give_Vec_isize(python, given)
 }
 
-pub fn f32_chosen(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f31_chosen(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0, o1, o2] = arguments(python, "chosen", &["one", "other", "first"], given, names)?;
     let a2 = take_bool(python, o2, "chosen() argument 'first'")?;
@@ -77,7 +77,7 @@ pub fn f32_chosen(python: Python<'_>, _this: &Object, given: &[&Object], names: 
     }
 }
 
-pub fn f33_dropped(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f32_dropped(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0] = arguments(python, "dropped", &["count"], given, names)?;
     let a0 = taken_Count(python, o0, "dropped", "dropped() argument 'count'")?;
@@ -89,7 +89,7 @@ pub fn f33_dropped(python: Python<'_>, _this: &Object, given: &[&Object], names:
     give_unit(python, given)
 }
 
-pub fn f34_exporter(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f33_exporter(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0, o1] = arguments(python, "exporter", &["items", "number"], given, names)?;
     let a1 = take_u8(python, o1, "exporter() argument 'number'")?;
@@ -110,7 +110,7 @@ pub fn f34_exporter(python: Python<'_>, _this: &Object, given: &[&Object], names
     give_Exporter(python, given, keeper(python, o0))
 }
 
-pub fn f35_is_level(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f34_is_level(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0, o1] = arguments(python, "is_level", &["one", "other"], given, names)?;
     let a0 = read_Exporter(python, o0, "is_level", "is_level() argument 'one'")?;
@@ -132,7 +132,7 @@ pub fn f35_is_level(python: Python<'_>, _this: &Object, given: &[&Object], names
     give_bool(python, given)
 }
 
-pub fn f36_spun(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+pub fn f35_spun(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
     crate::tasks::check(python)?;
     let [o0] = arguments(python, "spun", &["rounds"], given, names)?;
     let a0 = take_u64(python, o0, "spun() argument 'rounds'")?;

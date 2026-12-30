@@ -116,6 +116,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 use store::{Limits, Store};
+use toolchain::{Check, Library};
 
 /// The release, or what Nix built it of.
 const VERSION: &str = match option_env!("SNEK_VERSION") {
@@ -513,6 +514,7 @@ struct Host {
     /// The hashes of this checkout's files, for looks.
     seen: Seen,
     sandbox: Sandbox,
+    library: Library,
     /// What decides instead of this, if it is there.
     runner: Option<Program>,
     toolchain: Toolchain,
@@ -570,7 +572,7 @@ impl Host {
         Host::with(repo, Policy::Reuse, &Selection::default(), false)
     }
 
-    /// The same for steps with this policy. With `OnlyLook`, none can run.
+    /// The same for steps with this policy. With `OnlyLook`, none can run. One that publishes checks the whole library first.
     fn with(repo: Repo, policy: Policy, selection: &Selection, publish: bool) -> Result<Self> {
         ensure!(
             can_prove(),
@@ -607,36 +609,28 @@ impl Host {
         let budget = jobs::proof_budget(drive::HEAVY, drive::BUDGET)?;
         let sandbox =
             Sandbox::new_with_images(&caches, &pins, need_image_tools, jobs::interpreter_cores()?)?;
-        let runner = Program::open(
-            &repo,
-            &store,
-            &sandbox,
-            &pins,
-            policy == Policy::OnlyLook,
-            selection,
-            publish,
-        )?;
-        let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
-        match (&runner, policy) {
-            // Nothing runs, so a file with the same stamp does, as for the compiler.
-            (_, Policy::OnlyLook) => toolchain::verify_files(&pins, &pins.stdlib, Some(&seen))?,
-            // It hashes all of them itself.
-            (Some(_), _) => {}
-            (None, _) => toolchain::verify_files(&pins, &pins.stdlib, None)?,
-        }
-        let compiler = match (&runner, policy) {
-            // It hashes that itself, and refuses to do anything if this isn't what it gets. `drive_here` does without it.
-            (_, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
-            (Some(_), _) => pins.compiler,
-            (None, _) => hash(&compiler)?,
+        let check = match policy {
+            Policy::OnlyLook => Check::Never,
+            Policy::Reuse if !publish => Check::BeforeReuse,
+            _ => Check::First,
         };
-        ensure!(
-            compiler == pins.compiler,
-            "the compiler in {} isn't the pinned one",
-            pins.stdlib.display()
-        );
+        let runner = Program::open(&repo, &store, &sandbox, &pins, check, selection, publish)?;
+        let seen = repo.seen();
+        let library = Library::new(pins);
+        let pins = &library.pins;
+        match (check, &runner) {
+            // It reads all of it itself, before it does anything.
+            (Check::First, Some(_)) => {}
+            (Check::First, None) => library.confirm()?,
+            // Each file with the same stamp counts as read. Before a step that others may reuse, the runner or `drive` reads the bytes.
+            _ => {
+                library.look(&seen)?;
+                // Without it, the next run reads those files again.
+                let _ = seen.save(|_| true);
+            }
+        }
         let toolchain = Toolchain {
-            compiler,
+            compiler: pins.compiler,
             stdlib: pins.stdlib_hash.clone(),
             checkout: pins.commit.clone(),
             worker: sandbox.worker_digest(),
@@ -648,13 +642,14 @@ impl Host {
             externals,
             mirs: Mirs::new(&root, mir::Kind::Mir),
             lines: Mirs::new(&root, mir::Kind::Lines),
-            logic: repo::logic(&pins)?,
-            tools: repo::tools(&pins, &store)?,
+            logic: repo::logic(pins)?,
+            tools: repo::tools(pins, &store)?,
             out: None,
             repo,
             store,
             seen,
             sandbox,
+            library,
             runner,
             toolchain,
             budget,
@@ -1027,10 +1022,11 @@ impl Host {
                 repo,
                 store,
                 sandbox,
+                &self.library,
                 folders,
                 #[cfg(feature = "llvm")]
                 self.hosted.as_ref(),
-            );
+            )?;
             return Ok((session, printed, None));
         };
         let runner = Runner {
@@ -1051,24 +1047,17 @@ impl Host {
         session: &mut Session<'_>,
         folders: &BTreeMap<String, String>,
     ) -> Result<drive::Printed> {
-        if self.runner.is_some() {
-            let pins = Repo::pins(self.manifest.root(), &caches()?)?;
-            ensure!(
-                hash(&pins.stdlib.join("rattle"))? == self.toolchain.compiler,
-                "the compiler in {} isn't the pinned one",
-                pins.stdlib.display()
-            );
-        }
         let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
-        Ok(drive::run(
+        drive::run(
             session,
             repo,
             store,
             sandbox,
+            &self.library,
             folders,
             #[cfg(feature = "llvm")]
             self.hosted.as_ref(),
-        ))
+        )
     }
 
     /// Runs these, and writes the crates among them that Git doesn't have whole.
@@ -1960,7 +1949,7 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let host = Host::open()?;
+    let host = Host::with(Repo::find()?, Policy::Reuse, &Selection::default(), true)?;
     let folders = kept(&host.manifest, words)?;
     let chains = folders.iter().map(|it| host.chain(it));
     let chains = chains.collect::<Result<Vec<_>>>()?;
@@ -2095,7 +2084,12 @@ fn raw_text(outcome: &Outcome) -> String {
 #[cfg(all(unix, feature = "rs"))]
 fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     ensure!(words.cargo.is_empty(), "Rattle's interpreter runs no Cargo");
-    let host = Host::open()?;
+    let policy = if words.no_cache {
+        Policy::Afresh
+    } else {
+        Policy::Reuse
+    };
+    let host = Host::with(Repo::find()?, policy, &Selection::default(), false)?;
     let names = if words.crates.is_empty() {
         host.manifest.kept().map(|it| it.0.to_owned()).collect()
     } else {
@@ -2113,11 +2107,6 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
             repo::TRANSLATED
         );
     }
-    let policy = if words.no_cache {
-        Policy::Afresh
-    } else {
-        Policy::Reuse
-    };
     let mode = Mode::Prove { executable: None };
     let ran = host.run(&chains, &mode, policy, Answers::Check, O3Options::default());
     tidy(&host.store, limits);

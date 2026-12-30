@@ -1,6 +1,8 @@
 //! The Python that replays the calls of one crate. mypy checks it against the stub too.
 
-use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
+use crate::walk::{
+    Answer, Language, Misuse, Part, Recorded, Refused, Reply, Result, Shape, Text, Walk,
+};
 use snek_ffi::ir::{Access, Api, Closure, Function, Type};
 use snek_ffi::python::{Python as Names, member, parameter};
 use std::cell::RefCell;
@@ -83,6 +85,31 @@ fn hexadecimal(bytes: &[u8]) -> String {
 }
 
 impl Python<'_> {
+    fn expression(&self, owner: Option<&Type>, function: &Function, args: &[String]) -> String {
+        self.called.borrow_mut().insert(function.path.join("::"));
+        let name = self.names.name(function, owner);
+        let class = owner.map_or(String::new(), |it| self.names.class(it) + ".");
+        let named = |args: &[String]| {
+            let all = function.params.iter().zip(args);
+            let all: Vec<String> = all
+                .map(|(it, arg)| match self.is_named {
+                    true => format!("{}={arg}", parameter(&it.name)),
+                    false => arg.clone(),
+                })
+                .collect();
+            all.join(", ")
+        };
+        match (&function.access, args) {
+            (Access::Eq, [one, other]) => format!("({one} == {other})"),
+            (Access::Hash, [one]) => format!("hash({one})"),
+            (Access::Debug, [one]) => format!("m.String.view(repr({one})).clone()"),
+            (_, [this, args @ ..]) if function.receiver.is_some() => {
+                format!("{this}.{name}({})", named(args))
+            }
+            (_, args) => format!("{class}{name}({})", named(args)),
+        }
+    }
+
     fn methods(&self, ty: &Type) -> &[Function] {
         match ty {
             Type::Record(i) => &self.names.api.records[*i].methods,
@@ -280,28 +307,7 @@ impl Language for Python<'_> {
         args: Vec<String>,
         answer: Answer,
     ) -> Result<Vec<String>> {
-        self.called.borrow_mut().insert(function.path.join("::"));
-        let name = self.names.name(function, owner);
-        let class = owner.map_or(String::new(), |it| self.names.class(it) + ".");
-        let named = |args: &[String]| {
-            let all = function.params.iter().zip(args);
-            let all: Vec<String> = all
-                .map(|(it, arg)| match self.is_named {
-                    true => format!("{}={arg}", parameter(&it.name)),
-                    false => arg.clone(),
-                })
-                .collect();
-            all.join(", ")
-        };
-        let made = match (&function.access, &args[..]) {
-            (Access::Eq, [one, other]) => format!("({one} == {other})"),
-            (Access::Hash, [one]) => format!("hash({one})"),
-            (Access::Debug, [one]) => format!("m.String.view(repr({one})).clone()"),
-            (_, [this, args @ ..]) if function.receiver.is_some() => {
-                format!("{this}.{name}({})", named(args))
-            }
-            (_, args) => format!("{class}{name}({})", named(args)),
-        };
+        let made = self.expression(owner, function, &args);
         let oks = function.oks();
         if answer == Answer::Err {
             let error = text.fresh("error");
@@ -338,6 +344,35 @@ impl Language for Python<'_> {
                 .collect()
             }
         })
+    }
+
+    fn refused(&self, text: &mut Text, it: &Refused) -> Result<()> {
+        let (wrong, kind, why) = match it.misuse {
+            Misuse::Moved | Misuse::Freed => (&*it.handle, "m.BorrowError", "moved out"),
+            Misuse::Borrowed => (&*it.handle, "m.BorrowError", "already borrowed"),
+            Misuse::Outlived => (&*it.handle, "m.BorrowError", "a borrow is invalid"),
+            // A class finds its own method, and `None` has none.
+            Misuse::Null if it.function.receiver.is_some() && it.at == 0 => {
+                let class = it.owner.map_or(String::new(), |it| self.names.class(it));
+                self.called.borrow_mut().insert(it.function.path.join("::"));
+                let name = self.names.name(it.function, it.owner);
+                let args = it.with("None").join(", ");
+                text.line(format!(
+                    "refused(TypeError, \"\", lambda: {class}.{name}({args}))"
+                ));
+                return Ok(());
+            }
+            Misuse::Null => ("None", "TypeError", ""),
+            Misuse::Tag => ("77", "TypeError", ""),
+            Misuse::Out => return Err("Python can't write that".into()),
+        };
+        if it.misuse == Misuse::Freed {
+            // Which does nothing.
+            text.line(format!("{}.free()", it.handle));
+        }
+        let call = self.expression(it.owner, it.function, &it.with(wrong));
+        text.line(format!("refused({kind}, \"{why}\", lambda: {call})"));
+        Ok(())
     }
 
     fn callback(&self, _: &mut Text, _: &Closure, _: Vec<Reply>) -> Result<(String, String)> {

@@ -734,6 +734,10 @@ impl State {
     }
 }
 
+/// How many blocks to look at on all ways through a wrapper. Each enum within another multiplies the ways, and a wrapper that has more
+/// than this would take the solvers minutes.
+const STEPS: usize = 4096;
+
 /// C's room for a borrow.
 struct Room {
     address: Vec<T>,
@@ -1338,7 +1342,13 @@ impl Module<'_> {
         let mut returns = 0;
         let mut calls = 0;
         let loops = loops(code)?;
+        let mut steps = 0;
         while let Some((block, mut state)) = open.pop() {
+            steps += 1;
+            if steps > STEPS {
+                self.obligations.clear();
+                return Err("a wrapper with too many ways through its checks".into());
+            }
             let lines = code.blocks.get(block).ok_or("missing wrapper entry")?;
             if let Some(header) = state.scan.as_ref().map(|it| it.header) {
                 if header == block {

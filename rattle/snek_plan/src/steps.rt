@@ -1,6 +1,6 @@
 //! The steps of a proof, as `snek`'s plan has them (`snek/src/plan.rs`): what each runs, reads and writes.
 
-use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_there, stem};
+use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_visible, stem};
 use crate::draft::{Draft, joined};
 use snek_ledger::command::{
     AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
@@ -233,7 +233,7 @@ pub fn see(draft: &mut Draft, it: &Crate, as_program: bool, part: Part)
     ensures { draft.new ≡ specs.see it.now as_program part it.now.files draft.old }
 {
     for file in &it.files {
-        if is_in(part, &file.path) && is_there(file, as_program) {
+        if is_in(part, &file.path) && is_visible(file, as_program, it.is_tested) {
             draft.read(&at(it, &file.path), Source::File(file.digest));
         }
     }
@@ -244,7 +244,10 @@ pub fn name(draft: &mut Draft, it: &Crate, as_program: bool, part: Part, with: &
     ensures { draft.new ≡ specs.name it.now as_program part with.now it.now.files draft.old }
 {
     for file in &it.files {
-        if is_in(part, &file.path) && is_there(file, as_program) && file.path.ends_with(&ANTT) {
+        if is_in(part, &file.path)
+            && is_visible(file, as_program, it.is_tested)
+            && file.path.ends_with(&ANTT)
+        {
             option(draft, with, &named_file(it, part, &file.path));
         }
     }

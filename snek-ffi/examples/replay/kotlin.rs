@@ -1,5 +1,7 @@
 //! Replay through just the public Kotlin API. No native declarations or pointer access.
-use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
+use crate::walk::{
+    Answer, Language, Misuse, Part, Recorded, Refused, Reply, Result, Shape, Text, Walk,
+};
 use snek_ffi::abi::Abi;
 use snek_ffi::ir::{Closure, Function, Type};
 use snek_ffi::kotlin::{Kotlin, field, method};
@@ -31,7 +33,9 @@ pub fn program(
         },
     );
     let mut out = format!(
-        "import org.kixel.rattle.{}.*\n\nprivate fun bytes(s: String) = ByteArray(s.length / 2) {{ s.substring(2*it, 2*it+2).toInt(16).toByte() }}\n",
+        "import org.kixel.rattle.{}.*\n\nprivate fun bytes(s: String) = ByteArray(s.length / 2) {{ s.substring(2*it, 2*it+2).toInt(16).toByte() }}\n\
+         private fun refused(status: Int, call: () -> Unit) {{ try {{ call() }} catch (it: BindingError) {{ return check(it.status == status) {{ it.status }} }}; error(\"accepted\") }}\n\
+         private fun closed(call: () -> Unit) {{ try {{ call() }} catch (it: IllegalStateException) {{ return check(it.message == \"Closed handle\") {{ it }} }}; error(\"accepted\") }}\n",
         abi.prefix
     );
     let mut run = String::new();
@@ -98,6 +102,8 @@ impl Client<'_> {
 impl Language for Client<'_> {
     fn literal(&self, t: &Type, s: &Shape) -> Result<String> {
         Ok(match s {
+            // Its digits alone are too many for a `Long`.
+            Shape::Number(n) if *n == i64::MIN.to_string() => "Long.MIN_VALUE".into(),
             Shape::Number(n) if n.starts_with('-') => format!("{n}L"),
             Shape::Number(n) => format!("{n}uL.toLong()"),
             Shape::Bool(v) => v.to_string(),
@@ -250,6 +256,30 @@ impl Language for Client<'_> {
         } else {
             vec![got]
         })
+    }
+    fn refused(&self, text: &mut Text, it: &Refused) -> Result<()> {
+        let check = match it.misuse {
+            Misuse::Moved => "refused(1)",
+            Misuse::Borrowed => "refused(3)",
+            Misuse::Outlived => "refused(6)",
+            Misuse::Freed => "closed",
+            _ => return Err("Kotlin can't write that".into()),
+        };
+        if it.misuse == Misuse::Freed {
+            // Which does nothing.
+            text.line(format!("{}.close()", it.handle));
+        }
+        self.called.borrow_mut().insert(it.function.path.join("::"));
+        let wrong = match it.is_lent() {
+            true => self.lend(0, &it.handle),
+            false => it.handle.clone(),
+        };
+        let args = it.with(&wrong).join(", ");
+        text.line(format!(
+            "{check} {{ Bindings.{}({args}) }}",
+            method(it.function)
+        ));
+        Ok(())
     }
     fn callback(&self, _: &mut Text, _: &Closure, _: Vec<Reply>) -> Result<(String, String)> {
         Err("no JNI callbacks".into())

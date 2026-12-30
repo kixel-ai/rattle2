@@ -57,5 +57,5 @@ Implementation steps once `Waiting` clears:
 ## Related
 
 - [Diagnose no-child snek prove --check hang, make Cores crash-safe, and add stall diagnostics](/quest/m9/diagnose-snek-prove-no-child-hang.md) - replaces `snek/src/cores.rs`'s FIFO with `flock` slots and edits `snek/src/runner.rs` / `snek/src/drive.rs`
-- [Restore fast stamp-cached stdlib verification on snek check and warm prove no-ops](/quest/m9/fast-stdlib-verify-on-check-and-warm-prove.md) - open PR `#763` edits `snek/src/drive.rs` and `snek/src/runner.rs`
+- [#763](https://github.com/kixel-ai/snek/pull/763) - whole-library checks only before a reusable step, also in `snek/src/drive.rs` and `snek/src/runner.rs`
 - [Auto-derive and verify quest.toml gate paths mechanically](/quest/m9/generate-quest-toml-paths.md) - open PR `#746` edits `quest.toml`

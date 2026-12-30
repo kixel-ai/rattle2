@@ -65,7 +65,7 @@ grep -Fq 'the runner' "$work/failed"
 mkdir -p "$work/hosted-own/snek"
 for dir in git rattle runners; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/$dir" "$work/hosted-own/snek/$dir"; done
 XDG_CACHE_HOME=$work/hosted-own nix/with-llvm.sh rattle/snek.sh prove --hosted --tests thiserror >"$work/hosted"
-grep -Fq 'mir2llvm-hosted: tested (mir2llvm)' "$work/hosted"
+grep -Fq 'thiserror: tested (mir2llvm)' "$work/hosted"
 XDG_CACHE_HOME=$work/hosted-own rattle/snek.sh status --json thiserror >"$work/isolated.json"
 jq -e 'all(.[]; .target != "mir" or .status != "proven")' "$work/isolated.json" >/dev/null
 # Neither the Rust nor another program publishes what it decided here, and an old variable picks nothing.

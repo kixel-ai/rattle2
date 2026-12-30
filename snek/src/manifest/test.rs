@@ -651,6 +651,27 @@ fn both_dispatch_modes_run_on_cpus_missing_a_feature() {
 }
 
 #[test]
+fn driver_facades_need_both_a_local_manifest_and_imports() {
+    let valid = r#"
+[ffi]
+exports = ["a::queue"]
+[c]
+drivers = ["rattle/a/Cargo.toml"]
+exports = {}
+imports = { "raw::new" = "new_driver" }
+"#;
+    assert!(of(&[("a", valid)]).is_ok());
+    for bad in [
+        valid.replace("rattle/a", "../a"),
+        valid.replace("\"rattle/a/Cargo.toml\"", ""),
+        valid.replace("\"raw::new\" = \"new_driver\"", ""),
+        valid.replace("exports = {}", "exports = { \"a::queue\" = \"queue\" }"),
+    ] {
+        assert!(of(&[("a", &bad)]).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn translations_cannot_have_empty_exports_targets_or_excuses() {
     for (text, key) in [
         ("[rs]\nexports = []", "exports"),

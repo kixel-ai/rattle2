@@ -1,0 +1,66 @@
+# Written by `snek ffi`. Do not edit.
+generated = { from = "courier", lang = "node" }
+deps = [
+  "courier",
+  "courier_node_raw",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "napi_raw",
+  "napi_values",
+]
+
+[c]
+drivers = ["rattle/courier/Cargo.toml"]
+opaque = ["courier_raw::Worker", "napi_raw::Env", "napi_raw::Js"]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
+handles = ["courier_node_raw::Value"]
+
+[c.node]
+end = "courier_node::types::end"
+
+[c.node.functions]
+"::contract" = "courier_node::values::contract"
+"::free" = "courier_node::values::free"
+"::make_Bytes" = "courier_node::values::make_Bytes"
+"::read_Bytes" = "courier_node::values::read_Bytes"
+"::split_Bytes" = "courier_node::values::split_Bytes"
+"Queue::new" = "courier_node::of_queue::f0_new"
+"Queue::send" = "courier_node::of_queue::f1_send"
+"Queue::take" = "courier_node::of_queue::f3_take"
+"Queue::view" = "courier_node::of_queue::f2_view"
+
+[c.exports]
+"courier_node::of_queue::f0_new" = "courier_node_of_queue_f0_new"
+"courier_node::of_queue::f1_send" = "courier_node_of_queue_f1_send"
+"courier_node::of_queue::f2_view" = "courier_node_of_queue_f2_view"
+"courier_node::of_queue::f3_take" = "courier_node_of_queue_f3_take"
+"courier_node::types::end" = "courier_node_types_end"
+"courier_node::values::contract" = "courier_node_values_contract"
+"courier_node::values::free" = "courier_node_values_free"
+"courier_node::values::make_Bytes" = "courier_node_values_make_Bytes"
+"courier_node::values::read_Bytes" = "courier_node_values_read_Bytes"
+"courier_node::values::split_Bytes" = "courier_node_values_split_Bytes"
+
+[c.imports]
+"courier_raw::close" = "courier_driver_close"
+"courier_raw::exchange" = "courier_driver_exchange"
+"courier_raw::open" = "courier_driver_open"
+"courier_node_raw::store" = "mir2llvm_node_store"
+"courier_node_raw::value" = "mir2llvm_node_value"
+"napi_raw::array" = "mir2llvm_node_array"
+"napi_raw::bigint" = "mir2llvm_node_bigint"
+"napi_raw::boolean" = "mir2llvm_node_boolean"
+"napi_raw::bytes" = "mir2llvm_node_bytes"
+"napi_raw::copied" = "mir2llvm_node_copied"
+"napi_raw::get_bigint" = "mir2llvm_node_get_bigint"
+"napi_raw::get_boolean" = "mir2llvm_node_get_boolean"
+"napi_raw::get_integer" = "mir2llvm_node_get_integer"
+"napi_raw::get_number" = "mir2llvm_node_get_number"
+"napi_raw::item" = "mir2llvm_node_item"
+"napi_raw::kind" = "mir2llvm_node_kind"
+"napi_raw::length" = "mir2llvm_node_length"
+"napi_raw::null" = "mir2llvm_node_null"
+"napi_raw::number" = "mir2llvm_node_number"
+"napi_raw::put" = "mir2llvm_node_put"
+"napi_raw::throw" = "mir2llvm_node_throw"

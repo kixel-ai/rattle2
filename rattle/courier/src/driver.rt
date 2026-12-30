@@ -1,0 +1,17 @@
+//! Bodies for the interpreter. The library calls the driver's C symbols instead.
+use courier_raw::Worker;
+
+#[unsafe(defines(courier_raw::open))]
+fn open() -> Option<Box<Worker>> {
+    Some(Box::new(Worker { token: 1 }))
+}
+
+#[unsafe(defines(courier_raw::exchange))]
+fn exchange(_worker: &mut Worker, bytes: &[u8], reply: &mut [u8]) {
+    reply.copy_from_slice(bytes);
+}
+
+#[unsafe(defines(courier_raw::close))]
+fn close(worker: Box<Worker>) {
+    let Worker { token: _ } = Box::into_inner(worker);
+}

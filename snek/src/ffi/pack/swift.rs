@@ -41,10 +41,35 @@ impl Pack<'_> {
         let (mut entries, targets) = self.xcframework(native)?;
         let source = self.bindings("swift").join(format!("{name}.swift"));
         entries.insert(format!("Sources/{name}/{name}.swift"), fs::read(source)?);
+        let mut settings = Vec::new();
+        for target in &targets {
+            let os = if target.starts_with("mac-") {
+                "macOS"
+            } else {
+                "iOS"
+            };
+            for lib in super::native::dependencies(native, target)? {
+                let method = if lib.framework {
+                    "linkedFramework"
+                } else {
+                    "linkedLibrary"
+                };
+                let setting = format!(".{method}(\"{}\", .when(platforms: [.{os}]))", lib.name);
+                if !settings.contains(&setting) {
+                    settings.push(setting);
+                }
+            }
+        }
+        let linker = if settings.is_empty() {
+            String::new()
+        } else {
+            format!(",\n            linkerSettings: [{}]", settings.join(", "))
+        };
         entries.insert(
             "Package.swift".into(),
             include_str!("Package.swift.in")
                 .replace("@NAME@", name)
+                .replace("@LINKER@", &linker)
                 .into_bytes(),
         );
         self.attest(&mut entries, "snek-ffi.json", Language::Swift, targets)?;

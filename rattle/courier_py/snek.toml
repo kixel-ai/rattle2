@@ -1,0 +1,293 @@
+# Written by `snek ffi`. Do not edit.
+generated = { from = "courier", lang = "python" }
+deps = [
+  "courier",
+  "courier_pyraw",
+  "cpython",
+  "cpython_glue",
+  "cpython_raw",
+  "cpython_values",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+]
+
+[c]
+drivers = ["rattle/courier/Cargo.toml"]
+opaque = [
+  "courier_raw::Worker",
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
+no-interp-reason = "These generated ABI entry points require a foreign caller."
+handles = ["courier_pyraw::Value"]
+# What only CPython has.
+host = [
+  "PyBuffer_FillInfo",
+  "PyBuffer_IsContiguous",
+  "PyBuffer_Release",
+  "PyBytes_FromStringAndSize",
+  "PyDict_New",
+  "PyErr_Clear",
+  "PyErr_Occurred",
+  "PyErr_SetObject",
+  "PyEval_RestoreThread",
+  "PyEval_SaveThread",
+  "PyFloat_AsDouble",
+  "PyFloat_FromDouble",
+  "PyImport_Import",
+  "PyIndex_Check",
+  "PyLong_AsLongLongAndOverflow",
+  "PyLong_AsUnsignedLongLong",
+  "PyLong_FromLongLong",
+  "PyLong_FromUnsignedLongLong",
+  "PyMemoryView_FromObject",
+  "PyModuleDef_Init",
+  "PyNumber_And",
+  "PyNumber_Index",
+  "PyNumber_Lshift",
+  "PyNumber_Or",
+  "PyNumber_Rshift",
+  "PyObject_Call",
+  "PyObject_CallObject",
+  "PyObject_GetAttr",
+  "PyObject_GetBuffer",
+  "PyObject_SetAttr",
+  "PyObject_SetItem",
+  "PyTuple_GetItem",
+  "PyTuple_New",
+  "PyTuple_SetItem",
+  "PyTuple_Size",
+  "PyType_GetName",
+  "PyUnicode_FromStringAndSize",
+  "Py_DecRef",
+  "Py_NewRef",
+]
+
+[c.python]
+name = "_native"
+docs = "The extension of courier, whose functions its package has."
+execute = "courier_py::module::execute"
+end = "courier_py::module::dropped"
+buffer = "courier_py::module::buffer"
+release = "courier_py::module::release"
+
+[[c.python.exceptions]]
+name = "courier.BorrowError"
+docs = "Rust's borrow checker would refuse this call, which did nothing."
+
+[[c.python.exceptions]]
+name = "courier.RustError"
+docs = "A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."
+
+[[c.python.classes]]
+name = "courier.Exporter"
+docs = "What a memoryview reads."
+has_buffer = true
+
+[[c.python.classes]]
+name = "courier.QueueRef"
+docs = "`&Queue`: a borrow of a `Queue`, or one itself."
+is_base = true
+compare = "courier_py::of_queue::incomparable_QueueRef"
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "alone"
+path = "courier_py::of_queue::f2_view"
+docs = "view($self, /)\n--\n\nWhat it lends is not a copy."
+
+[[c.python.classes]]
+name = "courier.Queue"
+docs = "It owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "courier_py::of_queue::f0_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "send"
+passes = "fast"
+path = "courier_py::of_queue::f1_send"
+docs = "send($self, /, bytes)\n--\n\nThe driver copies the request for its worker and writes back into Rattle's storage.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "take"
+passes = "alone"
+path = "courier_py::of_queue::f3_take"
+docs = "take($self, /)\n--\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "courier_py::of_queue::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "courier.BytesRef"
+docs = "`&Bytes`: a borrow of a `Bytes`, or one itself."
+is_base = true
+compare = "courier_py::of_bytes::f6_eq"
+hash = "courier_py::of_bytes::f7_hash"
+len = "courier_py::of_bytes::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "courier_py::of_bytes::f5_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "read"
+passes = "alone"
+path = "courier_py::of_bytes::read"
+docs = "read($self, /)\n--\n\nA `memoryview` of the numbers where they lie, with no copy. Until it is released, a call that would change, move or free them raises `BorrowError`."
+
+[[c.python.classes.methods]]
+name = "copy"
+passes = "alone"
+path = "courier_py::of_bytes::copy"
+docs = "copy($self, /)\n--\n\nPython's own bytes: a copy, with an allocation."
+
+[[c.python.classes]]
+name = "courier.Bytes"
+docs = "Bytes: a `Vec<u8>`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "zeroed"
+passes = "fast"
+path = "courier_py::of_bytes::f4_zeroed"
+docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "courier_py::of_bytes::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "courier_py::of_bytes::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own numbers, with no copy: a `bytes`, or a `memoryview` of one or of what `read` gave. Of memory that may change, copy it first."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "as_mut"
+passes = "alone"
+path = "courier_py::of_bytes::as_mut"
+docs = "as_mut($self, /)\n--\n\n`&mut` of all bytes, for a function that changes them. Any other use of `self` ends it."
+
+[[c.python.classes]]
+name = "courier.BytesMut"
+docs = "`&mut [u8]`: a borrow of bytes that nothing else uses meanwhile."
+compare = "courier_py::of_bytes::incomparable_BytesMut"
+len = "courier_py::of_bytes::len_mut"
+
+[[c.python.classes.methods]]
+name = "write"
+passes = "alone"
+path = "courier_py::of_bytes::write"
+docs = "write($self, /)\n--\n\nA `memoryview` that writes to the bytes where they lie. Until it is released, any other use of them raises `BorrowError`."
+
+[c.exports]
+"cpython::init" = "cpython_init"
+"courier_py::module::buffer" = "courier_py_module_buffer"
+"courier_py::module::dropped" = "courier_py_module_dropped"
+"courier_py::module::execute" = "courier_py_module_execute"
+"courier_py::module::release" = "courier_py_module_release"
+"courier_py::of_bytes::as_mut" = "courier_py_of_bytes_as_mut"
+"courier_py::of_bytes::copy" = "courier_py_of_bytes_copy"
+"courier_py::of_bytes::f4_zeroed" = "courier_py_of_bytes_f4_zeroed"
+"courier_py::of_bytes::f5_clone" = "courier_py_of_bytes_f5_clone"
+"courier_py::of_bytes::f6_eq" = "courier_py_of_bytes_f6_eq"
+"courier_py::of_bytes::f7_hash" = "courier_py_of_bytes_f7_hash"
+"courier_py::of_bytes::free" = "courier_py_of_bytes_free"
+"courier_py::of_bytes::incomparable_BytesMut" = "courier_py_of_bytes_incomparable_BytesMut"
+"courier_py::of_bytes::len" = "courier_py_of_bytes_len"
+"courier_py::of_bytes::len_mut" = "courier_py_of_bytes_len_mut"
+"courier_py::of_bytes::read" = "courier_py_of_bytes_read"
+"courier_py::of_bytes::view" = "courier_py_of_bytes_view"
+"courier_py::of_bytes::write" = "courier_py_of_bytes_write"
+"courier_py::of_queue::f0_new" = "courier_py_of_queue_f0_new"
+"courier_py::of_queue::f1_send" = "courier_py_of_queue_f1_send"
+"courier_py::of_queue::f2_view" = "courier_py_of_queue_f2_view"
+"courier_py::of_queue::f3_take" = "courier_py_of_queue_f3_take"
+"courier_py::of_queue::free" = "courier_py_of_queue_free"
+"courier_py::of_queue::incomparable_QueueRef" = "courier_py_of_queue_incomparable_QueueRef"
+
+[c.imports]
+"courier_raw::close" = "courier_driver_close"
+"courier_raw::exchange" = "courier_driver_exchange"
+"courier_raw::open" = "courier_driver_open"
+"courier_pyraw::store" = "mir2llvm_py_store"
+"courier_pyraw::value" = "mir2llvm_py_value"
+"cpython_raw::PyBuffer_FillInfo" = "PyBuffer_FillInfo"
+"cpython_raw::PyBuffer_IsContiguous" = "PyBuffer_IsContiguous"
+"cpython_raw::PyBuffer_Release" = "PyBuffer_Release"
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyDict_New" = "PyDict_New"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyErr_Occurred" = "PyErr_Occurred"
+"cpython_raw::PyErr_SetObject" = "PyErr_SetObject"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyFloat_AsDouble" = "PyFloat_AsDouble"
+"cpython_raw::PyFloat_FromDouble" = "PyFloat_FromDouble"
+"cpython_raw::PyImport_Import" = "PyImport_Import"
+"cpython_raw::PyIndex_Check" = "PyIndex_Check"
+"cpython_raw::PyLong_AsLongLongAndOverflow" = "PyLong_AsLongLongAndOverflow"
+"cpython_raw::PyLong_AsUnsignedLongLong" = "PyLong_AsUnsignedLongLong"
+"cpython_raw::PyLong_FromLongLong" = "PyLong_FromLongLong"
+"cpython_raw::PyLong_FromUnsignedLongLong" = "PyLong_FromUnsignedLongLong"
+"cpython_raw::PyMemoryView_FromObject" = "PyMemoryView_FromObject"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
+"cpython_raw::PyNumber_And" = "PyNumber_And"
+"cpython_raw::PyNumber_Index" = "PyNumber_Index"
+"cpython_raw::PyNumber_Lshift" = "PyNumber_Lshift"
+"cpython_raw::PyNumber_Or" = "PyNumber_Or"
+"cpython_raw::PyNumber_Rshift" = "PyNumber_Rshift"
+"cpython_raw::PyObject_Call" = "PyObject_Call"
+"cpython_raw::PyObject_CallObject" = "PyObject_CallObject"
+"cpython_raw::PyObject_GetAttr" = "PyObject_GetAttr"
+"cpython_raw::PyObject_GetBuffer" = "PyObject_GetBuffer"
+"cpython_raw::PyObject_SetAttr" = "PyObject_SetAttr"
+"cpython_raw::PyObject_SetItem" = "PyObject_SetItem"
+"cpython_raw::PyTuple_GetItem" = "PyTuple_GetItem"
+"cpython_raw::PyTuple_New" = "PyTuple_New"
+"cpython_raw::PyTuple_SetItem" = "PyTuple_SetItem"
+"cpython_raw::PyTuple_Size" = "PyTuple_Size"
+"cpython_raw::PyType_GetName" = "PyType_GetName"
+"cpython_raw::PyUnicode_FromStringAndSize" = "PyUnicode_FromStringAndSize"
+"cpython_raw::Py_DecRef" = "Py_DecRef"
+"cpython_raw::Py_NewRef" = "Py_NewRef"
+"cpython_raw::mir2llvm_py_class" = "mir2llvm_py_class"
+"cpython_raw::mir2llvm_py_exception" = "mir2llvm_py_exception"
+"cpython_raw::mir2llvm_py_format" = "mir2llvm_py_format"
+"cpython_raw::mir2llvm_py_is" = "mir2llvm_py_is"
+"cpython_raw::mir2llvm_py_is_bytes" = "mir2llvm_py_is_bytes"
+"cpython_raw::mir2llvm_py_is_float" = "mir2llvm_py_is_float"
+"cpython_raw::mir2llvm_py_is_main" = "mir2llvm_py_is_main"
+"cpython_raw::mir2llvm_py_is_view" = "mir2llvm_py_is_view"
+"cpython_raw::mir2llvm_py_items_f32" = "mir2llvm_py_items_f32"
+"cpython_raw::mir2llvm_py_items_f64" = "mir2llvm_py_items_f64"
+"cpython_raw::mir2llvm_py_items_i16" = "mir2llvm_py_items_i16"
+"cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
+"cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
+"cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_isize" = "mir2llvm_py_items_isize"
+"cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
+"cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
+"cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
+"cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_items_usize" = "mir2llvm_py_items_usize"
+"cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
+"cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
+"cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
+"cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"
+"cpython_raw::mir2llvm_py_type_flags" = "mir2llvm_py_type_flags"

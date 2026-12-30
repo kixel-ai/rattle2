@@ -145,8 +145,8 @@ fn module_docs(name: &str, crates: &str) -> String {
     format!(
         r#""""{name} calls {crates}, which is written in Rattle. Written by `snek ffi`. Do not edit.
 
-Rattle proved the MIR of {crates}, and of each function here that calls it. This package, what LLVM makes of that MIR and what CPython
-does are only tested.
+Rattle proved the 64-bit MIR of {crates} and its entry points assuming the declared foreign contracts.
+Drivers, the translation, CPython and these bindings are only tested.
 
 A `T` owns a value that stays Rust's. `free` drops it now, or else Python does with the last reference. A `TRef` is a borrow of one,
 `&T`: functions lend them, and every `T` is one too. It keeps the value that lent it. A function that takes a `T` moves the value

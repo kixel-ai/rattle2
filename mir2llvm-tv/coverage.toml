@@ -54,6 +54,7 @@ shadow-exempt = [
 # Permanent crates that the checker has no rule for yet, and what it says of each. The check fails once it says something else.
 # A JNI entry gets addresses as `jlong`, and calls through the JVM's table of functions. No contract here describes either.
 [excluded]
+"rattle/courier_kt" = "no rule for steps of Pointer"
 "rattle/gates_kt" = "no rule for steps of Pointer"
 "rattle/slab_kt" = "no rule for steps of Pointer"
 
@@ -845,6 +846,30 @@ unreached = [
   "f1257.to_mut_array",
   "f165.swap_values",
   "s3.LEDGER",
+]
+
+["rattle/courier_c"]
+c = true
+unreached = ["f410.swap_bytes", "s10.LEDGER"]
+
+["rattle/courier_node"]
+c = true
+unreached = [
+  "f347.swap_bytes",
+  "f848.to_mut_array",
+  "f910.to_mut_array",
+  "s32.LEDGER",
+]
+
+["rattle/courier_py"]
+c = true
+unreached = [
+  "f1121.to_mut_array",
+  "f1346.to_mut_array",
+  "f447.empty_mut",
+  "f448.to_mut_array",
+  "f612.swap_bytes",
+  "s112.LEDGER",
 ]
 
 ["rattle/cpython_cases"]

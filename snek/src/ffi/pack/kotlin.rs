@@ -238,9 +238,16 @@ impl Pack<'_> {
             let path = temp.path().join("classes.jar");
             archive::zip(&path, &classes)?;
             android.insert("classes.jar".into(), fs::read(path)?);
+            // The SDK links a driver for the API that mir2llvm asks of it, whose functions no older system may have.
+            let has_driver = |it: &&str| native.contains_key(&format!("{it}/native-libs"));
+            let api = if targets.iter().any(has_driver) {
+                26
+            } else {
+                24
+            };
             let manifest = format!(
                 "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"org.kixel.rattle.{name}\">\
-                <uses-sdk android:minSdkVersion=\"24\" /></manifest>\n"
+                <uses-sdk android:minSdkVersion=\"{api}\" /></manifest>\n"
             );
             android.insert("AndroidManifest.xml".into(), manifest.into_bytes());
             self.attest(

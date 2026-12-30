@@ -55,7 +55,7 @@ fn manifest(folder: &Path) -> Result<Ffi> {
 /// The exports that this crate's `snek.toml` says the caller doesn't get.
 pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
     if folder.join(rattle_lower::library::MANIFEST).is_file() {
-        return refused_for_library(&rattle_lower::library::Library::read(folder)?, caller);
+        return refused_for_library(&rattle_lower::library::Library::read_ffi(folder)?, caller);
     }
     let mut all = manifest(folder)?;
     if caller == Caller::Python {
@@ -95,7 +95,7 @@ pub fn refused_for_library(
 pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Result<Library> {
     from_source(
         folder,
-        rattle_lower::library::Library::read(folder)?,
+        rattle_lower::library::Library::read_ffi(folder)?,
         caller,
         put_back,
     )
@@ -141,6 +141,7 @@ pub fn from_source(
             }
             (all.parts, panicking, tasks)
         };
+        sources.drivers = crate::glue::Drivers::read(&source)?;
         crate::collect::asynchronous(&mut api, &sources, &tasks)?;
         sources.parts = parts;
         sources.poll = all.poll;

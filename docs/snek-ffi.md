@@ -17,7 +17,7 @@
 
 **Contents:** [Borrowed values](#values-that-borrow-another) · [Packing releases](#packing-a-release) · [Multi-crate libraries](#a-library-of-several-crates) · [Go](#go) · [Swift](../snek-ffi/swift/README.md) · [Python](#python) · [Kotlin/JVM & Android](#kotlinjvm-and-android) · [Node](#node) · [Leaf calls](#leaf-calls)
 
-`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc`. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). So no such library has Rust in it. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web). Node's binding [refuses two of `snek-moq`'s functions](#node).
+`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](../snek-ffi/swift/README.md), the [Python](#python), the [Kotlin](#kotlinjvm-and-android) or the [Node](#node) binding of a proven crate from [its package](proving.md#the-package-of-a-crate), with no `rustc`. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), which Rattle proves too and [LLVM builds](../rattle/c_abi/README.md#a-library-that-c-calls). A pure library contains no Rust. A [driver facade](#foreign-drivers) adds an explicitly declared Rust static library. [One library may hold several crates](#a-library-of-several-crates), as `snek-moq`'s does for C, C++, Go, Python and Kotlin. Browser TypeScript uses [`snek js`](mir2llvm.md#for-the-web). Node's binding [refuses two of `snek-moq`'s functions](#node).
 
 ```bash
 rattle/snek.sh ffi slab --lang c     # slab.h and snek/std.h in .tmp/ffi/slab, and the functions under them as Rattle in rattle/slab_c
@@ -67,7 +67,7 @@ if (slab_Bytes_ref_hold(chunk, &held) == SNEK_STATUS_OK) { // nothing changes or
 - **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
 - **A value that borrows another**, such as `boundary`'s `Reader`, is a handle too, and keeps its lender borrowed until its value is freed or moves into a call. So nothing changes or moves the lender before. What the handle lends in turn is of the lender. [When it ends](#values-that-borrow-another), and what a program can do to the lender before, depends on the language. It needs a `from_parts` and an `into_parts`, named by `parts` in its crate's `snek.toml`, if its fields are private.
 - **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
-- **`==` and a hash** are there where Rattle derives the `==`, but no hash if the crate writes its own. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
+- **`==` and a hash** are there where Rattle derives the `==`, but the hash only if the type has a derived `Hash` too. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
 - **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps. So link all crates that an app uses into [one library](#a-library-of-several-crates).
 
 | Claim | How we know |
@@ -76,6 +76,7 @@ if (slab_Bytes_ref_hold(chunk, &held) == SNEK_STATUS_OK) { // nothing changes or
 | A C function calls the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does. Else it ends the process where C broke a rule that it can see, such as a null handle | **Proven** by Rattle, about the 64-bit MIR of [each glue crate](../rattle/slab_c). The C, C++, Go, Swift, Kotlin and Node wrappers and handshakes are tested only |
 | Who may use a value that has a handle, and how long a borrow stands | **Proven** [of the runtime](../rattle/ffi_runtime/README.md#who-may-use-a-handle), for any number of threads |
 | No function leaks what it takes, frees it twice or uses it after | **Checked by Rattle's compiler**, by types that are linear. No theorem states it. `unsafe` could get around it, so [a test](../snek-ffi/tests/committed.rs) looks for it in all that `snek ffi` writes: no body has any |
+| Every binding does what Rattle's interpreter does for [random APIs](testing.md#random-apis-through-every-language), and refuses misuses of handles and borrows by name | **Tested** with fixed seeds in `just ci`, and with others by `just fuzz-ffi`. That proves nothing about an API that no seed made |
 | Each of the 1,670 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](../rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](../snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function. The interpreter calls nothing of [`kept`](../rattle/kept), which only tests by hand do, in [Swift](../snek-ffi/swift/kept.swift) and [JavaScript](../snek-ffi/javascript/kept.mjs). That leaves out the `==`, hash and `zeroed` of its `Bytes` |
 | Each of the 1,902 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](../snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | Enum values and tags match Rattle's `#[repr(i32)]` with `-fshort-enums` | **Tested** by compiling the generated headers and replaying [`boundary`'s recorded calls](../rattle/boundary/src/calls.rt) in C11, C23 and C++23 |
@@ -219,6 +220,20 @@ Only what a program can do to a lender by hand differs:
 
 The runtime's part is **proven**: [who has the value and its lender](../rattle/ffi_runtime/README.md#who-may-use-a-handle), and that a value which a call uses isn't disposed of. What the engines, `native.mjs` and the compiled addon do is only **tested**, [in detail](#node).
 
+## Foreign drivers
+
+Use a [facade like courier](../rattle/courier/README.md) to keep an OS resource behind a linear Rattle handle. Its [manifest](../rattle/courier/snek.toml) supplies the public methods in `[ffi].exports`, repository-relative Cargo manifests in `[c].drivers`, opaque handle types in `[c].opaque` and Rust C ABI symbols in `[c.imports]`. Only the facade and generated glue MIR are proven, conditional on the declared foreign contracts. The driver, its thread and the linked code are tested only, by [consumers on Linux](../snek-ffi/drivers/test.sh). Nobody has linked a driver for Apple, Windows or Android yet, which [a quest](../quest/m18/ffi-foreign-drivers.md) tracks.
+
+Without drivers the same LLVM tools can link all targets on one host without an SDK. With drivers, install the Rust target and its SDK for each requested `--target`. Cargo builds each locked static library in release mode. Linux uses Clang with a target sysroot, Android the NDK's API 26 Clang, Apple the corresponding Xcode SDK through `xcrun`, and Windows `lld-link` with the MSVC and Windows SDK libraries on `LIB`. Linux, Android and Windows honor Cargo's `CARGO_TARGET_<TRIPLE>_LINKER`. Windows also needs rustc's bitcode to match the LLVM tools. Each archive hides the driver definitions, and the shared library's actual exports must match the generated list. Static consumers inherit the SDK libraries Cargo reports. For reproducible releases use identical Rust toolchains, SDKs and Cargo home paths, since dependencies can include paths in panic messages. Linux Python wheel tags account for the versions of glibc the resulting extension imports.
+
+### Native dependencies of a driver
+
+For private native code, have the driver's Cargo build script emit `cargo::rustc-link-search=native=DIR` and `cargo::rustc-link-lib=static=NAME`. Keep rustc's default `+bundle` behavior so the archive travels inside the driver's `staticlib`. A static client can then link from a different checkout without access to `DIR`.
+
+For external SDK libraries, including `dylib=NAME` or an explicitly unbundled archive, install the SDK for both the build and the consumer. Cargo's search paths apply on the build host. Static packages record the library and framework names in order. The consumer supplies its own SDK paths, for example `LIBRARY_PATH=/opt/sdk/lib` for GCC, `LIB` for MSVC or `CGO_LDFLAGS=-L/opt/sdk/lib` for Go. Shared dependencies must also be discoverable by the runtime loader. The package never ships absolute build-host search paths or redistributes installed SDKs.
+
+`snek ffi pack` builds every target itself and can't merge packages from several hosts. A driver release for all targets therefore needs one Mac with the Apple, Android, Windows and Linux SDKs. An AAR with a driver needs Android API 26, and one without needs API 24.
+
 ## Packing a release
 
 `snek ffi pack CRATE` writes the packages of the seven native languages from the MIR of one clean checkout and publishes nothing. The Rust executable packs them directly in any repository with a root `snek.toml`, committed MIR for the crate and its glue, and a package `Cargo.toml` beside the crate or under `generated/NAME`. An omitted `[rattle]` uses the pin bundled with `snek`. Even packing Python distributions requires no Python interpreter, Nix flake or repository scripts.
@@ -246,7 +261,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 | Node | The npm package `NAME` | Linux, macOS and Android. Windows needs a list of Node-API's exports, which `snek c` doesn't write |
 | The web, by `--lang web` | The npm package `NAME-web`, of what `snek js` writes | Any with WebAssembly |
 
-- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the commit of Rattle that proved it, the targets, and the hash of each file.
+- **What each says of itself:** a `snek-ffi.json` has the version, the commit, the hash of each crate's MIR, the foreign contracts that its proof assumes, the commit of Rattle that proved it, the targets, and the hash of each file.
 - **What it refuses:** a checkout with changes, a crate without committed MIR, bindings of other MIR, and a library that isn't the one it built of this commit and MIR. For C, C++, Go and Swift, it also refuses a library that lacks a function of the header.
 - **A break needs an incompatible version.** It compares what the crate exports to C with the `api.json` of the last release: the highest `NAME-ffi-vVERSION` tag below this commit, or `--baseline COMMIT`. Without either, there is nothing to break. If that release has no `api.json`, it counts as a break. This is so whichever native languages are packed.
 - **The license and the repository** in the metadata for npm, PyPI and Maven are those of the crate's `Cargo.toml`, or else of its workspace. Without them it packs nothing.
@@ -254,7 +269,7 @@ For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `
 - **Go 1.24** is the oldest that takes the module, as its cgo is the first with `noescape` and `nocallback`.
 - **The web's package of [several crates](#a-library-of-several-crates)** exports what `library.toml` picks of each, as `snek js FOLDER` does.
 - **A pack that fails** leaves the output folder as it was.
-- **Any host packs all of it**, also the XCFramework, as no step needs Xcode.
+- **Any host packs all of a library without [drivers](#foreign-drivers)**, also the XCFramework, as no step needs Xcode.
 
 | Claim | How we know |
 |---|---|
@@ -339,7 +354,7 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 - **An `error` is only a call that Rattle's borrow checker would refuse**, and which did nothing: `ErrFreed`, `ErrExclusive`, `ErrBorrowed` or `ErrOutlived`. It never waits. What the crate itself returns as an error is in the `Result[T, E]`, a value.
 - **Only copies come out.** `Copy` makes a value of Go's own of text, bytes and lists of numbers. `CopyInto` fills as much of a slice as there is and allocates nothing, and `At` copies one item, and panics out of range as a slice does. `CopyFrom` writes over the first bytes of a `BytesMut`. None gives a slice of the library's memory, since Go can't keep a caller from writing to one or keeping it.
 - **`Bytes_View` borrows Go's own memory**, and only a call that gets it looks there. [Each call checks](#language-bindings) that no `&mut` overlaps another view. Go can't check that no other goroutine writes there meanwhile.
-- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` unless their crate has its own, and can't be the key of a `map`.
+- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal`, and `Hash` if the crate derives that, and can't be the key of a `map`.
 - **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
 
 ### Calls with a context

@@ -369,7 +369,7 @@ impl Names<'_> {
             keep,
             moved,
             ..
-        } = self.inputs(f, None, &sig.params)?;
+        } = self.inputs(f, None, self.consumes(f, None), &sig.params)?;
         let mut ret = self.ty(&f.ok)?;
         if let Some(err) = &f.err {
             if !err.is_plain() {
@@ -581,11 +581,27 @@ public struct {name}: ~Copyable{send} {{
         Ok(())
     }
 
-    /// What a call of `f` passes to C for its receiver and parameters, whose C types are in `sig`.
+    /// The argument whose owner Swift itself ends. A single unconditional move has one owner to return on refusal, in a `MoveFailure`.
+    /// Conditional extraction and multi-owner moves must remain retryable as a group, so they only empty their handles.
+    pub fn consumes(self, f: &Function, owner: Option<&Type>) -> Option<Arg> {
+        let own = f.receiver.zip(owner);
+        let own = own.filter(|(it, owner)| it.of(self.0.api, owner).is_object());
+        let own = own.map(|_| Arg::Receiver);
+        let params = f.params.iter().enumerate();
+        let params = params.filter(|(_, it)| it.ty.is_object());
+        let mut moves = own.into_iter().chain(params.map(|(n, _)| Arg::Param(n)));
+        match (moves.next(), moves.next()) {
+            (Some(it), None) if !matches!(f.access, Access::Take(Some(_))) => Some(it),
+            _ => None,
+        }
+    }
+
+    /// What a call of `f` passes to C for its receiver and parameters, whose C types are in `sig`. `moves` is what it consumes.
     fn inputs<'a>(
         self,
         f: &'a Function,
         receiver: Option<&'a Type>,
+        moves: Option<Arg>,
         sig: &[(String, Ty)],
     ) -> Result<Inputs<'a>> {
         let mut params = vec![];
@@ -599,14 +615,13 @@ public struct {name}: ~Copyable{send} {{
         all.extend(
             (f.params.iter().enumerate()).map(|(n, p)| (local(&p.name), Arg::Param(n), &p.ty)),
         );
-        // A single unconditional move has one owner to return on refusal.
-        // Conditional extraction and multi-owner moves must remain retryable as a group.
-        let mut moves = all.iter().filter(|(_, _, t)| t.is_object());
-        let moved = match (moves.next(), moves.next()) {
-            (Some((v, _, t)), None) if !matches!(f.access, Access::Take(Some(_))) => {
+        let moved = match moves {
+            Some(at) => {
+                let found = all.iter().find(|it| it.1 == at);
+                let (v, _, t) = found.ok_or("Swift needs what a call moves")?;
                 Some((v.clone(), self.ty(t)?))
             }
-            _ => None,
+            None => None,
         };
         for ((v, at, t), (_, c)) in all.iter().zip(sig) {
             let ty = self.argument(f, *at, t)?;
@@ -689,7 +704,7 @@ public struct {name}: ~Copyable{send} {{
             keep,
             views,
             moved,
-        } = self.inputs(f, receiver.as_ref(), &sig.params)?;
+        } = self.inputs(f, receiver.as_ref(), self.consumes(f, owner), &sig.params)?;
         let mut ret = self.ty(&f.ok)?;
         if let Some(err) = &f.err {
             if !err.is_plain() {

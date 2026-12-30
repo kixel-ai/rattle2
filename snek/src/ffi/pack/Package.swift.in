@@ -10,7 +10,7 @@ let package = Package(
         .target(
             name: "@NAME@",
             dependencies: ["C_@NAME@"],
-            swiftSettings: [.enableExperimentalFeature("Lifetimes")]
+            swiftSettings: [.enableExperimentalFeature("Lifetimes")]@LINKER@
         ),
     ]
 )

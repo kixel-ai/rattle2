@@ -25,6 +25,7 @@ members = [
   "snek",
   "snek-release",
   "snek-ffi",
+  "snek-ffi-fuzz",
   "snek-semver",
   "snek-ts",
   "stand-ins",

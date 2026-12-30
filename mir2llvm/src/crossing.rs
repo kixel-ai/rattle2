@@ -1360,7 +1360,9 @@ impl<'t> Emitter<'t> {
     ) -> Result<Code<'t>> {
         let source = self.unit.exports.import(path);
         let source = source.ok_or("its interface lacks it")?;
-        if self.unit.exports.binding.is_some_and(|binding| binding.jni) {
+        if self.unit.exports.binding.is_some_and(|binding| binding.jni)
+            && path.starts_with("jni_raw::")
+        {
             return self.jni_import(code, path, symbol, parameters, result);
         }
         // C's function is one of its arguments, and doesn't get itself.

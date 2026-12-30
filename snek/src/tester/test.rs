@@ -727,6 +727,7 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         "plans-standing",
         "prove-end-to-end",
         "snek-ffi-c",
+        "snek-ffi-fuzz",
         "snek-ffi-javascript",
         "snek-ffi-kotlin",
         "snek-ffi-libraries",

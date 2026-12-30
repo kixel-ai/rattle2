@@ -1628,6 +1628,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek-ffi-fuzz"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "mir2llvm-tv",
+ "rattle-ir",
+ "rattle-lower",
+ "serde_json",
+ "snek-ffi",
+ "snek-manifest",
+ "toml",
+]
+
+[[package]]
 name = "snek-manifest"
 version = "0.0.0"
 dependencies = [

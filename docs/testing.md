@@ -146,6 +146,20 @@ It found no wrong answer of `mir2llvm` or `mir2rs` so far. What it did find is f
 - **LLVM 23 aborts without optimizations** on a signed saturating sum of 128 bits in a block that a branch on `x <= x` leaves out. Both `mir2llvm` and a debug build of `mir2rs` hit it, and now write such sums another way.
 - **`mir2llvm-tv` called right code wrong**, or never got done with it: a loop on wasm32 that would trap with its first number, a swizzle by a known index or of one number, and a byte at an index that LLVM and MIR have in two forms.
 
+## Random APIs through every language
+
+`just fuzz-ffi` writes random crates of Rattle with a script of calls, and has each language that `snek ffi` and `snek js` write bindings for make those calls. This is **tested**, and proves nothing: nothing proves the generated crates, and a mistake that no seed reaches stays unseen. It needs x86-64 or ARM64 Linux, where Rattle's compiler is staged.
+
+- **What a crate has**: plain structs and enums, also within each other, handles that are `Send + Sync` or only `Send`, values that borrow a handle, `Option`, `Result`, tuples, lists, text, and functions that take several of these by value or by reference.
+- **What has to agree**: each answer and each changed argument with what Rattle's interpreter gives. C, C++, Go, Swift, Node and both ABIs of Python run with AddressSanitizer in the library, C and C++ also with UBSan in the caller. Kotlin runs with `-Xcheck:jni`, and the web has no sanitizer.
+- **What has to be refused**, by the right error and with no effect: a use after a move or a free, a second free, a change of what is borrowed, a borrow that its lender outdates, no handle, a tag that no variant has, and no place for the answer. A language only makes the mistakes that its own compiler or types let it make. Swift's leave only the two about borrows.
+- **The validator** gets the crates that C and the web call: [`mir2llvm-tv`](mir2llvm.md#each-function-against-its-mir) compares their IR before `opt` with their MIR. A "wrong" fails the run, and a verdict that is **open**, or a function that it can't take, is only counted.
+- **What each language leaves out** is in [a table](../snek-ffi-fuzz/src/language.rs), as `snek ffi` refuses some types by name. A refusal of anything else is a failure. No seed has a callback, an async function or [a type without a size behind a reference](https://github.com/kixel-ai/snek/issues/755).
+- **When something fails**, it takes out calls, functions and types for as long as the same thing still fails with the same words, and writes what is left to `.tmp/fuzz/ffi-<seed>`, with the command that does it again. `--whole` leaves the case as it was. [Its own tests](../snek-ffi-fuzz/src/test.rs) put a bug into a binding of C and one of the web, which it has to find and make small.
+- **How long**: `--seeds N`, `--minutes M`, `--start SEED`, and `--lang c,web` for only some languages. `just ci` runs those tests and two fixed seeds in all languages. A scheduled workflow can run `just fuzz-ffi --start "$GITHUB_RUN_ID" --minutes 20` on a Linux runner with Nix, and keep `.tmp/fuzz/ffi-*` when that fails.
+
+What it found so far is fixed: `snek ffi` hashed a value whose type is `Eq` but not `Hash`, which Rattle refuses, panicked on a tuple within a tuple in Python, and wrote glue for Node that Rattle refuses for a `MaybeNan`.
+
 ## Programs that others wrote
 
 The third-party benchmark requires x86-64 Linux because Rattle's native backend builds `/verdicts/bench.run` for x86-64.

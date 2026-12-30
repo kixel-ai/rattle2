@@ -1,6 +1,8 @@
 //! The Go that replays the calls of one crate.
 
-use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
+use crate::walk::{
+    Answer, Language, Misuse, Part, Recorded, Refused, Reply, Result, Shape, Text, Walk,
+};
 use snek_ffi::abi::{Abi, Ty};
 use snek_ffi::go::{Go as Names, constant, field, package, pascal, variant};
 use snek_ffi::ir::{Access, Closure, Function, Type};
@@ -45,6 +47,19 @@ fn quoted(bytes: &[u8]) -> String {
 }
 
 impl Go<'_> {
+    fn expression(&self, owner: Option<&Type>, function: &Function, args: &[String]) -> String {
+        let name = self.0.name(function, owner);
+        let is_built_in = self.0.is_built_in(function, owner);
+        match (&function.access, args) {
+            (Access::Eq, [one, other]) if is_built_in => format!("({one} == {other})"),
+            (Access::Hash, [one]) if is_built_in => format!("hash({one})"),
+            (_, [this, args @ ..]) if function.receiver.is_some() => {
+                format!("{this}.{name}({})", args.join(", "))
+            }
+            (_, args) => format!("{name}({})", args.join(", ")),
+        }
+    }
+
     fn number(&self, ty: &Type, digits: &str) -> Result<String> {
         let go = self.0.gives(ty);
         Ok(match ty {
@@ -274,16 +289,7 @@ impl Language for Go<'_> {
         args: Vec<String>,
         answer: Answer,
     ) -> Result<Vec<String>> {
-        let name = self.0.name(function, owner);
-        let is_built_in = self.0.is_built_in(function, owner);
-        let made = match (&function.access, &args[..]) {
-            (Access::Eq, [one, other]) if is_built_in => format!("({one} == {other})"),
-            (Access::Hash, [one]) if is_built_in => format!("hash({one})"),
-            (_, [this, args @ ..]) if function.receiver.is_some() => {
-                format!("{this}.{name}({})", args.join(", "))
-            }
-            (_, args) => format!("{name}({})", args.join(", ")),
-        };
+        let made = self.expression(owner, function, &args);
         let made = match (self.0.returns(function), self.0.abi.sig(function, owner)) {
             (None, sig) => {
                 match sig.has_status() {
@@ -322,6 +328,42 @@ impl Language for Go<'_> {
                 err.map(|_| format!("{got}.Error")).collect()
             }
         })
+    }
+
+    fn refused(&self, text: &mut Text, it: &Refused) -> Result<()> {
+        let why = match it.misuse {
+            Misuse::Moved | Misuse::Freed => "ErrFreed",
+            Misuse::Borrowed => "ErrBorrowed",
+            Misuse::Outlived => "ErrOutlived",
+            _ => return Err("Go can't write that".into()),
+        };
+        let why = format!("{}{why}", self.0.package);
+        if it.misuse == Misuse::Freed {
+            // Which does nothing.
+            text.line(format!("{}.Free()", it.handle));
+        }
+        let mut wrong = it.handle.clone();
+        let error = text.fresh("err");
+        let is_lent = it.is_lent();
+        if is_lent {
+            wrong = text.fresh("lent");
+            text.line(format!("{wrong}, {error} := {}.AsRef()", it.handle));
+            text.line(format!("if {error} == nil {{"));
+        } else {
+            text.line(format!("var {error} error"));
+        }
+        let call = self.expression(it.owner, it.function, &it.with(&wrong));
+        let slot = if self.0.returns(it.function).is_some() {
+            "_, "
+        } else {
+            ""
+        };
+        text.line(format!("{slot}{error} = {call}"));
+        if is_lent {
+            text.line("}");
+        }
+        self.check(text, &format!("{error} == {why}"));
+        Ok(())
     }
 
     fn callback(&self, _: &mut Text, _: &Closure, _: Vec<Reply>) -> Result<(String, String)> {

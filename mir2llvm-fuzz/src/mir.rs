@@ -5,8 +5,8 @@
 //!
 //! `«TERM»` stands for a type that MIR numbers in each function.
 
-use crate::rng::{Rng, mix, mix_name};
-use crate::tree::{self, Case, Items, Node, Wasm};
+use crate::rng::{Rng, mix};
+use crate::tree::{self, Case, Items, Node, Wasm, mix_name};
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

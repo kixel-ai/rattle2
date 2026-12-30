@@ -31,10 +31,13 @@ pub(super) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
         for file in fs::read_dir(target.path())? {
             let file = file?;
             if file.file_type()?.is_file()
-                && matches!(
+                && (matches!(
                     file.path().extension().and_then(|it| it.to_str()),
                     Some("a" | "so" | "dylib" | "dll" | "lib" | "node" | "pyd")
-                )
+                ) || (file.file_name() == "native-libs"
+                    && ["c", "abi3", "abi3t", "kotlin"]
+                        .iter()
+                        .any(|dir| root.ends_with(dir))))
             {
                 let relative = format!(
                     "{}/{}",
@@ -97,6 +100,7 @@ impl Libraries {
                     path.display()
                 );
                 if let Some(required) = &required
+                    && file != "native-libs"
                     && !file.ends_with(".dll.lib")
                 {
                     check_exports(&path, required, run_tool)?;
@@ -206,6 +210,53 @@ fn static_lib(name: &str, target: &str) -> String {
     }
 }
 
+/// Only SDK library names go into release recipes. Reject paths, linker
+/// options and syntax of the destination language. Preserve rustc's order.
+pub(super) fn dependencies<'a>(native: &'a Entries, target: &str) -> Result<Vec<Dependency<'a>>> {
+    let Some(bytes) = native.get(&format!("{target}/native-libs")) else {
+        return Ok(Vec::new());
+    };
+    let mut flags = std::str::from_utf8(bytes)?.split_whitespace();
+    let mut libraries = Vec::new();
+    while let Some(flag) = flags.next() {
+        let framework = flag == "-framework";
+        let name = if framework {
+            flags.next()
+        } else if target.starts_with("windows-") {
+            // MSVC's CRT is reported as /defaultlib:msvcrt by rustc.
+            flag.strip_prefix("/defaultlib:")
+                .or_else(|| flag.strip_suffix(".lib"))
+        } else {
+            flag.strip_prefix("-l")
+        };
+        let name = name.with_context(|| format!("unsupported SDK dependency {flag}"))?;
+        ensure!(
+            !name.is_empty()
+                && !name.starts_with('-')
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_+.-".contains(&b)),
+            "invalid SDK dependency {name}"
+        );
+        libraries.push(Dependency { framework, name });
+    }
+    Ok(libraries)
+}
+
+pub(super) struct Dependency<'a> {
+    pub framework: bool,
+    pub name: &'a str,
+}
+
+fn flags(native: &Entries, target: &str) -> Result<String> {
+    let mut flags = String::new();
+    for lib in dependencies(native, target)? {
+        flags += if lib.framework { " -framework " } else { " -l" };
+        flags += lib.name;
+    }
+    Ok(flags)
+}
+
 impl Pack<'_> {
     pub(super) fn headers(&self, cpp: bool) -> Result<Entries> {
         let mut headers = directory(&self.bindings("include"), "")?;
@@ -222,21 +273,33 @@ impl Pack<'_> {
         for (path, bytes) in native {
             entries.insert(format!("lib/{path}"), bytes.clone());
         }
-        entries.insert(
-            format!("cmake/{name}Config.cmake"),
-            include_str!("Config.cmake.in")
-                .replace("@NAME@", name)
-                .into_bytes(),
-        );
+        let mut cmake = include_str!("Config.cmake.in").replace("@NAME@", name);
         for target in kinds(Language::C).iter().flat_map(|kind| kind.targets) {
             let library = static_lib(name, target);
+            let flags = flags(native, target)?;
+            if !flags.is_empty() {
+                writeln!(
+                    cmake,
+                    "if(\"${{_snek_system}}-${{_snek_processor}}\" STREQUAL \"{target}\")"
+                )?;
+                for lib in dependencies(native, target)? {
+                    let prefix = if lib.framework { "-framework " } else { "" };
+                    writeln!(
+                        cmake,
+                        "  target_link_libraries({name} INTERFACE \"{prefix}{}\")",
+                        lib.name
+                    )?;
+                }
+                cmake += "endif()\n";
+            }
             let pc = format!(
                 "prefix=${{pcfiledir}}/../..\nName: {name}\nDescription: The C functions of {name}\nVersion: {}\n\
-                Cflags: -I${{prefix}}/include\nLibs: ${{prefix}}/lib/{target}/{library}\n",
+                Cflags: -I${{prefix}}/include\nLibs: ${{prefix}}/lib/{target}/{library}{flags}\n",
                 self.facts.version
             );
             entries.insert(format!("pkgconfig/{target}/{name}.pc"), pc.into_bytes());
         }
+        entries.insert(format!("cmake/{name}Config.cmake"), cmake.into_bytes());
         self.attest(&mut entries, "snek-ffi.json", language, targets(native))?;
         self.tar(&format!("-{}", language_name(language)), &entries)
     }
@@ -265,7 +328,11 @@ impl Pack<'_> {
                 .replace("mac", "darwin")
                 .replace("x64", "amd64")
                 .replace('-', ",");
-            writeln!(flags, "#cgo {constraint} LDFLAGS: ${{SRCDIR}}/../../{path}")?;
+            let sdk = self::flags(native, target)?;
+            writeln!(
+                flags,
+                "#cgo {constraint} LDFLAGS: ${{SRCDIR}}/../../{path}{sdk}"
+            )?;
             entries.insert(path, bytes.clone());
             targets.push(target);
         }

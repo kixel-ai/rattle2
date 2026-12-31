@@ -28,7 +28,6 @@ fn missing_image_tools_have_a_stable_digest() {
     );
 }
 
-#[test]
 #[cfg(target_os = "macos")]
 fn macos_ld_version_probe_uses_architecture() -> Result<()> {
     let folder = tempfile::tempdir()?;
@@ -55,7 +54,7 @@ fn macos_ld_version_probe_succeeds() -> Result<()> {
     Ok(())
 }
 
-#[test]
+#[cfg_attr(not(unix), test)]
 fn failing_ld_version_probe_is_rejected() -> Result<()> {
     let folder = tempfile::tempdir()?;
     let program = folder.path().join("ld");
@@ -66,10 +65,10 @@ fn failing_ld_version_probe_is_rejected() -> Result<()> {
         &["-arch", "arm64", "-v", "-r", "-o", "/dev/null"],
     )
     .unwrap_err();
+    let error = error.to_string();
     assert!(
-        error
-            .to_string()
-            .contains("ld failed while reading its version: 7")
+        error.contains("ld failed while reading its version: 7"),
+        "unexpected tool version error: {error}"
     );
     Ok(())
 }
@@ -90,6 +89,9 @@ fn relative_paths_reject_absolute_and_parent_escape() {
 fn staged_work() -> Result<()> {
     const OWNER: &str = "SNEK_TEST_STAGED_WORK";
     if std::env::var_os(OWNER).is_some() {
+        #[cfg(target_os = "macos")]
+        macos_ld_version_probe_uses_architecture()?;
+        failing_ld_version_probe_is_rejected()?;
         staging_hides_siblings_and_freezes_inputs()?;
         hard_links_keep_the_mode_of_the_cache()?;
         legacy_work_needs_age_and_an_idle_or_missing_lock()?;

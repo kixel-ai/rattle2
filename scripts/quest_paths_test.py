@@ -252,6 +252,18 @@ class Lists(unittest.TestCase):
         more, _ = self.changed({"snek-ts/src/lib.rs": own.replace("rattle/varint/README.md", path)})
         self.assertIn(path, more["ffi-tools"])
 
+    def test_what_javascript_imports(self):
+        """Also through another, and not one that is only made later."""
+        for name in ["ffi", "snek-ffi-fuzz"]:
+            for it in ["shared", "replay"]:
+                self.assertTrue(any(covers(own, f"mir2llvm/tests/{it}.mjs") for own in self.now[1][name]), (name, it))
+        near, far = "snek-ffi/javascript/snek-moq/test.ts", "mir2llvm/tests/shared.mjs"
+        more, _ = self.changed({far: text_of(far) + '\nexport * from "./web/lists.mjs";\nawait import("./made.mjs");\n'})
+        self.assertLessEqual({f"mir2llvm/tests/web/{it}.mjs" for it in ["lists", "arrays", "binding"]}, more["ffi"])
+        self.assertNotIn("mir2llvm/tests/made.mjs", more["ffi"])
+        more, _ = self.changed({near: text_of(near) + '\nnew URL("../../../quest.toml", import.meta.url);\n'})
+        self.assertIn("quest.toml", more["ffi"])
+
     def test_the_modules_of_a_file(self):
         """Each of those in a row, but for one whose path is given, which the includes have."""
         file, kit = "mir2llvm/tests/kit/mod.rs", "mir2llvm/tests/kit"
@@ -308,6 +320,8 @@ class Lists(unittest.TestCase):
             ('[native]\nfiles = ["gone/**"]\n', "has gone/**, which no file matches"),
         ]:
             self.refuses({quest_paths.EXTRA: own + "\n" + more}, wanted)
+        for more, wanted in [("cratez = []", "has the unknown key cratez"), ("crates = []", "so its crates would say nothing")]:
+            self.refuses(edit(quest_paths.EXTRA, "[mir]\n", f"[mir]\n{more}\n"), wanted)
 
     def test_a_task_that_a_merge_adds(self):
         new = '[tests.other]\ntier = "gate"\n{}run = "{}"\n\n[tests.lint]'

@@ -9,6 +9,7 @@ A task that runs Cargo or `snek` reads what those need, so its list comes from:
 
 - the packages that its `cargo` commands name, all that they use as `cargo metadata` says with those features, what their
   sources include by path, and `metadata.snek.inputs` for their tests
+- what the JavaScript and TypeScript among all these import by path
 - the crates of Rattle that its commands name, all that they use as each `snek.toml` says, their glue, and each `library.toml`
 - what `snek/build.rs` bundles, if it builds `snek`
 - the shells of the flake that its commands enter
@@ -283,6 +284,25 @@ class Checkout:
                     waiting.append(it)
         return found
 
+    def with_imported(self, patterns):
+        """These, and what their JavaScript and TypeScript import by a path."""
+        found = set(patterns)
+        any_of = re.compile("|".join(files_of(it).pattern for it in patterns))
+        scripts = {it for it in self.files if it.endswith((".js", ".mjs", ".mts", ".ts"))}
+        waiting = [it for it in scripts if any_of.fullmatch(it)]
+        seen = set(waiting)
+        while waiting:
+            file = waiting.pop()
+            for given in re.findall(r"""(?:\bfrom|\bimport|\bnew URL)\s*\(?\s*["'](\.\.?/[^"']+)["']""", self.read(file)):
+                path = normpath(f"{dirname(file)}/{given}")
+                # One that isn't there is written before it runs, or nothing could run this.
+                if path in self.files:
+                    found.add(path)
+                    if path in scripts - seen:
+                        seen.add(path)
+                        waiting.append(path)
+        return found
+
     def of_cargo(self, roots, owns):
         """What these commands of Cargo read."""
         found, every = set(), {mode for name, mode, *_ in roots if name == "*"}
@@ -515,13 +535,15 @@ def derived(checkout, name, run, extra, given):
         if extra:
             raise Refused(f"[{name}] in {EXTRA} is of a task that runs neither Cargo nor `snek`, so quest.toml has its list")
         return None
-    if "unlisted" in extra:
-        return None
-    if SNEK in named and "SNEK_BIN=" not in run:
-        raise Refused(f"[{name}] runs {SNEK} without SNEK_BIN, which would build `snek` again")
     unknown = set(extra) - EXTRA_KEYS
     if unknown:
         raise Refused(f"[{name}] in {EXTRA} has the unknown key {min(unknown)}")
+    if "unlisted" in extra:
+        if others := set(extra) - {"unlisted"}:
+            raise Refused(f"[{name}] in {EXTRA} is unlisted, so its {min(others)} would say nothing")
+        return None
+    if SNEK in named and "SNEK_BIN=" not in run:
+        raise Refused(f"[{name}] runs {SNEK} without SNEK_BIN, which would build `snek` again")
     for it in extra.get("files", []):
         if not checkout.matches(it):
             raise Refused(f"[{name}] in {EXTRA} has {it}, which no file matches")
@@ -569,7 +591,7 @@ def derived(checkout, name, run, extra, given):
     if excepted - crates:
         raise Refused(f"[{name}] in {EXTRA} leaves out {min(excepted - crates)}, which nothing names")
     crates = crates - excepted | set(extra.get("crates", []))
-    return found | checkout.of_rattle(crates, libraries, extra.get("glue", []))
+    return checkout.with_imported(found | checkout.of_rattle(crates, libraries, extra.get("glue", [])))
 
 
 ARRAY = re.compile(r"(?ms)^(paths|inputs) = \[(?:[^\n]*\]|\n.*?^\])\n")

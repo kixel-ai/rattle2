@@ -17,6 +17,9 @@ rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 toml = { workspace = true }
 
+[dev-dependencies]
+rattle-fixtures = { workspace = true }
+
 [lints]
 workspace = true
 [package.metadata.snek]

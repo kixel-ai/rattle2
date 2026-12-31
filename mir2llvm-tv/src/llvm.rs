@@ -394,6 +394,7 @@ pub enum Instruction {
     Phi(Ty, Vec<(Operand, String)>),
     Call {
         is_fast: bool,
+        nounwind: bool,
         result_attributes: Vec<Attribute>,
         result: Ty,
         callee: Operand,
@@ -591,6 +592,7 @@ impl Module {
                     arguments,
                     result,
                     is_fast,
+                    ..
                 } = &line.does
                 else {
                     continue;
@@ -1171,6 +1173,7 @@ impl Reader<'_> {
                 let size = match self.ty()? {
                     Ty::Int(8) => 1,
                     Ty::Bytes(size) => size,
+                    Ty::Pointer => self.target.pointer_bytes(),
                     it => return Err(format!("no rule for steps of {it:?}")),
                 };
                 self.wants(",")?;
@@ -1405,8 +1408,8 @@ impl Reader<'_> {
             });
             self.takes(",");
         }
-        self.takes("nounwind");
         Ok(Instruction::Call {
+            nounwind: self.takes("nounwind"),
             is_fast,
             result_attributes,
             result,
@@ -1904,6 +1907,7 @@ fn typed_instruction(
                 result,
                 Instruction::Call {
                     is_fast: *is_fast,
+                    nounwind: false,
                     result_attributes: Vec::new(),
                     result: return_type,
                     callee,

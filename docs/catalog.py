@@ -57,7 +57,7 @@ COUNTS = (
     (
         "docs/mir2llvm.md",
         r"\*\*(\S+) crates and (\S+) \[MIR files\]\([^)]*\) pass on every native target, and (\S+) of those crates and the files on wasm32\.\*\*"
-        r".* The other (\S+) crates are C, CPython and Node-API bindings\b",
+        r".* The other (\S+) crates are C, CPython, JNI and Node-API bindings\b",
         "covered",
     ),
     ("docs/mir2llvm.md", r"\*\*`just ci` validates (\S+) crates and (\S+) files for wasm32\*\*", "covered_wasm32"),
@@ -66,7 +66,7 @@ COUNTS = (
     ("docs/mir2llvm.md", r"^\| `excluded` \| (\S+) \|", "excluded_crates"),
     ("docs/mir2llvm.md", r"^\| `shadow-exempt` \| (\S+) \|", "shadow_crates"),
     ("docs/development.md", r"\bacross (\S+) crates and (\S+) MIR fixtures, and [\d,]+ on wasm32 across (\S+) of those crates\b", "validated"),
-    ("docs/mir2llvm.md", r"^\| `linux-x64` including C bindings\b[^|]* \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "native_exceptions"),
+    ("docs/mir2llvm.md", r"^\| `linux-x64` including C and JNI bindings\b[^|]* \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "native_exceptions"),
     ("docs/mir2llvm.md", r"^\| `wasm32` including web wrappers \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "wasm32_exceptions"),
 )
 LINK = re.compile(r"(?<!!)\]\(([^()\s]+(?:\([^()\s]*\))?[^()\s]*)\)")

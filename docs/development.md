@@ -14,8 +14,7 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 
 ```bash
 nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
-just fix                        # write the file lists of quest.toml and format all files checked by `just ci`
-just quest-paths                # derive the `paths` and `inputs` of quest.toml from what each task runs, also after a merge with conflicts in them
+just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
 just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed since origin/main, or named files, folders, and crates (opt-in; no gate)
 just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
@@ -52,7 +51,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** 128,044 items on Linux x64 across 51 crates and four MIR fixtures, and 79,801 on wasm32 across 33 of those crates and the same fixtures. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** 132,509 items on Linux x64 across 54 crates and four MIR fixtures, and 79,775 on wasm32 across 33 of those crates and the same fixtures. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 

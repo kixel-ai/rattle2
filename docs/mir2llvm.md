@@ -97,15 +97,18 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 | Statics have the right bytes, a `dyn` has a case for each type that can be there, and a function that C calls passes on its arguments | **Validated** |
 | It sees a mistake | **Tested** with [deliberately changed modules](../mir2llvm-tv/tests/controls.rs) covering arithmetic, control flow, layout, aliasing, memory operations and [wasm32 traps](#what-is-validated-for-wasm32) |
 | It detects mistakes in pointer fetches and float operations | **Tested** in the same suite. The parser refuses unordered comparisons in place of ordered equality or less-than. The walk rejects an atomic fetch of the wrong width, operation or ordering. Solvers refute changes to the byte offset or returned pointer, rounding ties away from zero instead of to even, skipped NaN canonicalization and reversed NaN preference in min/max. Float counterexamples are in the uninterpreted model |
-| C, CPython and Node-API wrappers check raw boolean bytes, reference and `Box` addresses, slices and each element of a slice that needs it | **Validated** against the C ABI and MIR layouts for the covered signatures, with an induction over the elements. The walk assumes that C has valid storage where an address of its leads, and for indirect ABI parameters and results. JNI entries are only **tested** |
+| C, CPython and Node-API wrappers check raw boolean bytes, reference and `Box` addresses, slices and each element of a slice that needs it | **Validated** against the C ABI and MIR layouts for the covered signatures, with an induction over the elements. The walk assumes that C has valid storage where an address of its leads, and for indirect ABI parameters and results |
+| JNI entries check `jlong` booleans, addresses, slices, tags and borrows, pass the right bytes and clear absent borrows. The address import forwards the environment and buffer through slot 230 with `nounwind` | **SMT-validated** for the covered pre-`opt` IR under the JNI assumptions below. The [negative controls](../mir2llvm-tv/src/subject/controls.rs), Kotlin wrappers and JVM/ART ABI agreement are **tested** only |
 | Its own terms and layouts are right | **Tested** on [random terms and concrete float-to-integer bounds](../mir2llvm-tv/tests/terms.rs). The bounds tests evaluate truncation and comparison on `f32` and `f64` values for signed and unsigned widths from 8 to 128 bits. The [layout tests](../mir2llvm-tv/tests/layouts.rs) compare random types at 64 and 32 bits with `rattle-ir`'s independent layouts |
 
-**51 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 17 crates are C, CPython and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**JNI assumptions.** A `jlong` used as an address and accepted by the entry guards designates valid host storage of the required size and access, with separate output buffers. Kotlin keeps direct buffers and lenders alive through the call. The JVM supplies a valid `JNIEnv` whose `JNINativeInterface` slot 230 is [`GetDirectBufferAddress`](https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html#getdirectbufferaddress). It returns the direct buffer address or null without unwinding. Rattle's 64-bit MIR proofs remain conditional on the foreign contracts in [courier_kt](../rattle/courier_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms) and [slab_kt](../rattle/slab_kt/imports.axioms).
+
+**54 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C bindings, and the same on each other native target | 128,044 | 494 | 29 |
-| `wasm32` including web wrappers | 79,801 | 192 | 80 |
+| `linux-x64` including C and JNI bindings, and the same on each other native target | 132,509 | 500 | 29 |
+| `wasm32` including web wrappers | 79,775 | 192 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
@@ -113,8 +116,8 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 51 | A `[c]` runs as a C binding, and a `[js]` with its web wrappers |
-| `excluded` | 3 | The checker still stops for the reason in the file, on each target. `courier_kt`, `gates_kt` and `slab_kt` are JNI bindings, whose entries get addresses as `jlong` and call through the JVM's function table. No contract here describes those yet |
+| Covered | 54 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
+| `excluded` | 0 | An exclusion requires the checker to stop for the recorded reason on every target |
 | `shadow-exempt` | 36 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins. For wasm32 it refuses seven more, which wake a thread, have an `Atomic<u64>` or [a constant past 32 bits](#what-it-refuses-at-32-bits).

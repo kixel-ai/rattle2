@@ -72,6 +72,25 @@ fn module_contracts_are_required() {
 }
 
 #[test]
+fn jni_pointer_steps_do_not_enable_other_gep_types() {
+    let module = translate("fn t::f(_0: raw_pointer) -> raw_pointer { return _0 }");
+    let with_step = |ty: &str| {
+        let changed = module.replacen(
+            "entry:\n",
+            &format!("entry:\n  %slot = getelementptr {ty}, ptr %a0, i64 230\n"),
+            1,
+        );
+        assert_ne!(changed, module);
+        mir2llvm_tv::llvm::parse(&changed)
+    };
+    with_step("ptr").unwrap();
+    for ty in ["i16", "i32", "i64", "double"] {
+        let why = with_step(ty).unwrap_err();
+        assert!(why.contains("no rule for steps of"), "{ty}: {why}");
+    }
+}
+
+#[test]
 fn hardware_calls_require_the_right_target_and_feature() {
     use Target::Wasm32;
     let [x64, arm64] = [NativeTarget::LinuxX64, NativeTarget::LinuxArm64].map(Target::Native);

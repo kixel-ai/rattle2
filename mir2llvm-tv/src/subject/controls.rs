@@ -705,3 +705,240 @@ fn catches_a_wrong_scan_of_a_slice() {
         c_fails(&subject, &wrong, "waits_py::functions::t0_chosen", why);
     }
 }
+
+#[test]
+fn rejects_jni_operations_in_plain_c() {
+    let (subject, module) = c_module();
+    for (extra, reason) in [
+        ("inttoptr i64 8 to ptr", "unsupported boundary cast"),
+        ("trunc i64 42 to i32", "unsupported boundary cast"),
+        ("trunc i64 0 to i1", "unsupported boundary cast"),
+        (
+            "getelementptr ptr, ptr %a0, i64 230",
+            "unsupported boundary instruction",
+        ),
+    ] {
+        let wrong = changed(
+            &module,
+            "@c_abi_nth",
+            "entry:",
+            &format!("entry:\n  %extra = {extra}"),
+        );
+        c_fails(&subject, &wrong, "c_abi::nth", reason);
+    }
+}
+
+#[test]
+fn checks_jni_dispatch_and_handshake() {
+    let (subject, module) = glue("gates_kt");
+    for (from, to, reason) in [
+        (
+            "load ptr, ptr %a0",
+            "load ptr, ptr %a1",
+            "function table dereference",
+        ),
+        ("i64 230", "i64 229", "unsupported boundary instruction"),
+        (
+            "getelementptr ptr",
+            "getelementptr i8",
+            "untracked or optional pointer",
+        ),
+        (
+            "ptr %a0, ptr %a1) nounwind",
+            "ptr %a1, ptr %a0) nounwind",
+            "GetDirectBufferAddress argument",
+        ),
+        (") nounwind", ")", "nounwind JNI pointer call"),
+        (
+            "ret ptr %v4",
+            "ret ptr %a1",
+            "GetDirectBufferAddress result",
+        ),
+    ] {
+        let wrong = changed(&module, ".extern_address", from, to);
+        c_fails(&subject, &wrong, "jni_raw::extern-address", reason);
+    }
+    for (name, path, from, to, why) in [
+        (
+            "_Native_contract",
+            "jni::contract",
+            "ret i64 %v1",
+            "ret i64 0",
+            "another value",
+        ),
+        (
+            "_Native_address",
+            "jni::address",
+            "(ptr %env, ptr %buffer)",
+            "(ptr %buffer, ptr %env)",
+            "source byte",
+        ),
+        (
+            "_Native_address",
+            "jni::address",
+            "ret i64 %v2",
+            "ret i64 %v1",
+            "operand type",
+        ),
+    ] {
+        let wrong = changed(&module, name, from, to);
+        c_fails(&subject, &wrong, path, why);
+    }
+}
+
+#[test]
+fn checks_jni_guards_loads_and_writes() {
+    let (subject, module) = glue("gates_kt");
+    let make = "gates_1lent_1Mark_1new";
+    let push = "gates_1Vec_1lent_1Mark_1push";
+    let same = "gates_1lent_1same";
+    let copy = "gates_1Bytes_1copy";
+    let guard = "bypassed before the call";
+    for (name, from, to, why) in [
+        (
+            make,
+            "trunc i64 %p3 to i32",
+            "trunc i64 %p3 to i16",
+            "operand type or width",
+        ),
+        (make, "or i1 %v2, %v5", "or i1 false, %v5", guard),
+        (make, "and i64 %v3, 3", "and i64 %v3, 1", guard),
+        (make, "ptr %v1, i64 4", "ptr %v1, i64 5", "output buffer"),
+        (
+            make,
+            "entry:",
+            "entry:\n  %ptr = inttoptr i64 %p3 to ptr\n  %bad = load i8, ptr %ptr, align 1",
+            "untracked boundary address",
+        ),
+        (
+            "gates_1lent_1either",
+            "entry:",
+            "entry:\n  %early = trunc i64 %p5 to i1",
+            "boolean truncated before",
+        ),
+        (
+            "gates_1lent_1either",
+            "icmp ugt i64 %p5, 1",
+            "icmp ugt i64 %p5, 257",
+            guard,
+        ),
+        (
+            push,
+            "and i64 %v24, 3",
+            "and i64 %v24, 1",
+            "storage used before",
+        ),
+        (push, "icmp ugt i8 %v31, 1", "icmp ugt i8 %v31, 2", guard),
+        (
+            push,
+            "load i32, ptr %v22",
+            "load i32, ptr %v30",
+            "source byte",
+        ),
+        (same, "icmp ne i64 %v17, 0", "icmp ne i64 %v17, 1", guard),
+        (same, "and i64 %v28, 7", "and i64 %v28, 3", guard),
+        (
+            same,
+            ", i64 0, i64 %v44",
+            ", i64 %v44, i64 %v44",
+            "absent borrow",
+        ),
+        (
+            same,
+            ", i64 0, i64 %v47",
+            ", i64 %v47, i64 %v47",
+            "absent borrow",
+        ),
+        (copy, "icmp ne i64 %p5, 0", "icmp ne i64 %p5, 1", guard),
+        (copy, "inttoptr (i64 1 to ptr)", "null", "source byte"),
+        (copy, "or i1 %v31, %v34", "or i1 false, %v34", guard),
+    ] {
+        let wrong = changed(&module, name, from, to);
+        c_fails(&subject, &wrong, &name.replace("_1", "_"), why);
+    }
+}
+
+#[test]
+fn checks_jni_slice_elements_and_nested_enum() {
+    // Neither a slice of bools nor a nested C enum occurs in the permanent JNI bindings.
+    let Package { program, interface } = rattle_fixtures::package(
+        "t",
+        r#"
+        public_type t::Tag {
+            repr "u32"
+            enum
+            variant "A" unit
+            variant "B" unit
+        }
+        public_type t::Pair {
+            repr "C"
+            field "n" "u32" public
+            field "tag" "Tag" public
+        }
+        public_fn t::f {
+            parameter flags "&[bool]"
+            parameter pair "Pair" "t::Pair"
+            parameter small "i8"
+            parameter short "u16"
+            result "u32"
+        }
+    "#,
+        "
+        type core::slice::RefSlice<t0> { variant(non_null, usize) }
+        type t::Tag { variant() variant() tag u32 }
+        type t::Pair { term t0 = t::Tag variant(u32, t0) }
+        fn t::f(_0: t1, _1: t2, _2: i8, _3: u16) -> u32 {
+            term t0 = bool term t1 = core::slice::RefSlice<t0> term t2 = t::Pair
+            return 0:u32
+        }
+    ",
+    )
+    .unwrap();
+    let binding = Binding {
+        jni: true,
+        exports: [("t::f".into(), "Java_t_f".into())].into(),
+        ..Default::default()
+    };
+    let binding = binding
+        .clone()
+        .verify_text(&binding.axioms(&interface).unwrap(), &program, &interface)
+        .unwrap();
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Default::default()
+    };
+    let target = mir2llvm::NativeTarget::LinuxX64.into();
+    let module = mir2llvm::translate(
+        UnprovedProgram::new(&program).assume_proven_for_testing(),
+        &request,
+        Subject::options(target, Build::Plain).unwrap(),
+    )
+    .unwrap()
+    .text;
+    let check = |text: &str| {
+        let reports = walk_c(&program, text, &interface, &binding).unwrap();
+        crate::verdict::settle(&[reports], 20, None)
+            .unwrap()
+            .0
+            .remove(0)
+    };
+    let own = check(&module);
+    assert!(own.iter().all(|v| v.findings.is_empty()), "{own:?}");
+    for (from, to, why) in [
+        ("icmp ugt i8", "icmp eq i8", "after an invalid element"),
+        (
+            "i32 1, label %is",
+            "i32 2, label %is",
+            "bypassed before the call",
+        ),
+    ] {
+        let wrong = changed(&module, "Java_t_f", from, to);
+        assert!(
+            check(&wrong)
+                .iter()
+                .any(|v| v.name == "Java_t_f" && v.findings.iter().any(|f| f.why.contains(why))),
+            "{why}: {wrong}"
+        );
+    }
+}

@@ -3,7 +3,7 @@
 //! and the call result independent bytes, then compare both projections of
 //! every value. A wrapper must call exactly once or take a specified abort.
 mod abi;
-use self::abi::{Arg, Contract, Mode, Part, Pass};
+use self::abi::{Arg, Contract, Jni, Mode, Part, Pass};
 use super::{Module, Report, Symbol};
 use crate::llvm::{self, Cast, Compare, Function, Instruction as I, Integer, Operand as O, Ty};
 use crate::term::{Op, T, Terms};
@@ -30,6 +30,23 @@ impl Arg {
 
 impl Contract {
     fn parameters(&self, outer: bool) -> Vec<Part> {
+        if outer && let Some(jni) = self.jni {
+            let mut params = vec![Part::new(0, Ty::Pointer); 2]; // JNIEnv*, jclass
+            match jni {
+                Jni::Contract => {}
+                Jni::Address => params.push(Part::new(0, Ty::Pointer)),
+                Jni::Entry => {
+                    params.push(Part::new(0, Ty::Int(64))); // out
+                    for arg in &self.params {
+                        match &arg.outer.parts {
+                            Some(parts) => params.extend_from_slice(parts),
+                            None => params.push(Part::new(0, Ty::Int(64))),
+                        }
+                    }
+                }
+            }
+            return params;
+        }
         let result = self.result.pass(outer);
         let mut params = if result.parts.is_none() {
             result.registers()
@@ -81,13 +98,20 @@ impl<'p> Module<'p> {
                     .functions
                     .get(path)
                     .ok_or("missing C export interface")?;
-                let contract = self.c_contract(path, &[], signature, 0, false)?;
+                let contract = if binding.jni {
+                    self.jni_contract(path, name, signature)?
+                } else {
+                    self.c_contract(path, &[], signature, 0, false)?
+                };
                 self.wrapper(path, name, None, contract)
             })();
             self.reports(
                 &mut reports,
                 name.clone(),
-                format!("the C export {path}"),
+                format!(
+                    "the {} export {path}",
+                    if binding.jni { "JNI" } else { "C" }
+                ),
                 outcome,
             );
             done.insert(name.clone());
@@ -169,6 +193,16 @@ impl<'p> Module<'p> {
         signature: &interface::Signature,
         external: &str,
     ) -> Step<()> {
+        if self.binding.is_some_and(|(b, _)| b.jni)
+            && path == interface::declared("jni_raw::address")
+            && external == "GetDirectBufferAddress"
+        {
+            let (params, result) = self.types_of(path, args)?;
+            self.address_signature(&params, result)?;
+            let contract = self.c_contract(path, args, signature, 0, false)?;
+            contract.signature(false, &code.parameters, &code.result, &code.attributes)?;
+            return self.jni_import(code);
+        }
         if external == llvm::CALLED {
             return self.callback(code, path, args, signature);
         }
@@ -186,6 +220,60 @@ impl<'p> Module<'p> {
             &declaration.result_attributes,
         )?;
         self.execute(code, &contract, Callee::Named(external), false)
+    }
+
+    /// JNI's NIO linkage contract. Only the function obtained by dereferencing
+    /// env and loading slot 230 may produce the answer, including a null one.
+    fn jni_import(&mut self, code: &Function) -> Step<()> {
+        let [block] = code.blocks.as_slice() else {
+            return failed("unexpected control flow in GetDirectBufferAddress");
+        };
+        let [table, slot, function, call, ret] = block.as_slice() else {
+            return failed("unexpected effects in GetDirectBufferAddress");
+        };
+        let mut state = State {
+            jni: true,
+            ..State::default()
+        };
+        state.put(Some(code.parameters[0].register), Value::Jni(JniPtr::Env))?;
+        state.put(
+            Some(code.parameters[1].register),
+            Value::Jni(JniPtr::Buffer),
+        )?;
+        for line in [table, slot, function] {
+            state.step(self, line)?;
+        }
+        let I::Call {
+            is_fast: false,
+            nounwind: true,
+            result: Ty::Pointer,
+            result_attributes,
+            callee,
+            arguments,
+        } = &call.does
+        else {
+            return failed("expected a nounwind JNI pointer call");
+        };
+        if !result_attributes.is_empty()
+            || state.reg(callee)? != Value::Jni(JniPtr::Function)
+            || arguments.len() != 2
+        {
+            return failed("wrong GetDirectBufferAddress function or signature");
+        }
+        for (arg, expected) in arguments.iter().zip([JniPtr::Env, JniPtr::Buffer]) {
+            if arg.value.0 != Ty::Pointer
+                || !arg.attributes.is_empty()
+                || state.reg(&arg.value.1)? != Value::Jni(expected)
+            {
+                return failed("wrong GetDirectBufferAddress argument");
+            }
+        }
+        state.put(call.result, Value::Jni(JniPtr::Answer))?;
+        if !matches!(&ret.does, I::Return(Some((Ty::Pointer, value))) if state.reg(value)? == Value::Jni(JniPtr::Answer))
+        {
+            return failed("wrong GetDirectBufferAddress result");
+        }
+        Ok(())
     }
 
     /// Calls C's function by its address. No declaration says what that takes, so the call itself is held to MIR's contract.
@@ -211,11 +299,24 @@ impl<'p> Module<'p> {
     }
 }
 
+/// Opaque pointer identities in the one declaration-free JNI import.
+#[derive(Clone, Debug, PartialEq)]
+enum JniPtr {
+    Env,
+    Buffer,
+    Table,
+    Slot,
+    Function,
+    Answer,
+}
+
 // An address of private storage cannot be fabricated by an integer or leak
 // into an ordinary value. The third field records an optional null arm.
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
     Bits(Vec<T>),
+    Pointer(Vec<T>),
+    Jni(JniPtr),
     /// Read from storage that nobody set all of, as C's register has a struct's padding. Only `agrees` takes one.
     Partial(Vec<Option<T>>),
     Address(usize, usize, Option<T>),
@@ -223,9 +324,17 @@ enum Value {
 }
 
 impl Value {
+    fn scalar(ty: &Ty, bytes: Vec<T>) -> Self {
+        if *ty == Ty::Pointer {
+            Self::Pointer(bytes)
+        } else {
+            Self::Bits(bytes)
+        }
+    }
+
     fn bytes(&self) -> Step<&[T]> {
         match self {
-            Self::Bits(bytes) => Ok(bytes),
+            Self::Bits(bytes) | Self::Pointer(bytes) => Ok(bytes),
             _ => failed("expected value bytes, found a private address or tuple"),
         }
     }
@@ -242,13 +351,13 @@ impl Value {
                 let zero = terms.zero();
                 Ok(optional.map_or(one, |test| terms.pick(test, zero, one)))
             }
-            Self::Bits(bytes) => {
+            Self::Bits(bytes) | Self::Pointer(bytes) => {
                 if bytes.is_empty() || bytes.len() > 16 {
                     return Err("boundary comparison wider than 128 bits".into());
                 }
                 Ok(terms.concat(bytes))
             }
-            Self::Partial(_) | Self::Tuple(_) => {
+            Self::Partial(_) | Self::Tuple(_) | Self::Jni(_) => {
                 failed("expected scalar or address in boundary comparison")
             }
         }
@@ -303,6 +412,8 @@ impl Object {
 
 #[derive(Clone, Default)]
 struct State {
+    // A JNI binding can also import ordinary C functions.
+    jni: bool,
     referents: HashMap<Vec<T>, Value>,
     /// What a branch has to say of C's address before anything looks there.
     present: HashMap<Vec<T>, T>,
@@ -428,9 +539,22 @@ impl State {
         match op {
             O::Number(n) => {
                 let term = m.terms.constant(*n, ty.lane_bits(m.llvm.target)?);
-                Ok(Value::Bits(bits(&mut m.terms, term)))
+                Ok(Value::scalar(ty, bits(&mut m.terms, term)))
             }
-            _ => self.reg(op),
+            _ => {
+                let value = self.reg(op)?;
+                if self.jni {
+                    match (&value, ty) {
+                        (Value::Pointer(_) | Value::Address(..), Ty::Pointer) => {}
+                        (Value::Bits(bytes), Ty::Int(width))
+                            if bytes.iter().map(|&it| m.terms.width(it)).sum::<u32>() == *width => {
+                        }
+                        (Value::Tuple(_), Ty::Struct(_)) => {}
+                        _ => return failed("wrong JNI operand type or width"),
+                    }
+                }
+                Ok(value)
+            }
         }
     }
     fn typed(&self, m: &mut Module, (ty, op): &llvm::Typed) -> Step<Value> {
@@ -464,31 +588,48 @@ impl State {
         Ok(())
     }
 
-    fn address_of(&self, op: &O) -> Step<(usize, usize)> {
-        let value = self.reg(op)?;
-        match &value {
-            Value::Bits(bytes) => {
-                if (self.present.get(bytes)).is_some_and(|it| !self.path.contains(it)) {
-                    return failed("C's room is used without a check for null");
-                }
-                self.referents
-                    .get(bytes)
-                    .ok_or("untracked boundary address")?
-                    .address()
+    fn resolve(&self, m: &mut Module, value: Value) -> Step<Value> {
+        let Value::Pointer(bytes) = value else {
+            return Ok(value);
+        };
+        if let Some(&required) = self.present.get(&bytes) {
+            if self.jni {
+                m.prove_path(
+                    self,
+                    required,
+                    "JNI storage used before a null or alignment check",
+                );
+            } else if !self.path.contains(&required) {
+                return failed("C's room is used without a check for null");
             }
-            _ => value.address(),
         }
+        self.referents
+            .get(&bytes)
+            .cloned()
+            .ok_or_else(|| Stop::Failed("untracked boundary address".into()))
+    }
+
+    fn address_of(&self, m: &mut Module, op: &O) -> Step<(usize, usize)> {
+        self.resolve(m, self.reg(op)?)?.address()
     }
 
     fn step(&mut self, m: &mut Module, line: &llvm::Line) -> Step<()> {
         let result = line.result;
+        let jni = self.jni && m.binding.is_some_and(|(b, _)| b.jni);
         match &line.does {
             I::Alloca(size, align, None) if *size <= self.max_size && align.is_power_of_two() => {
                 let value = self.allocate(Owner::Local, *align, vec![None; *size as usize]);
                 self.put(result, value)
             }
+            I::Step(width, base, (Ty::Int(64), O::Number(230)))
+                if jni
+                    && *width == m.llvm.target.pointer_bytes()
+                    && self.reg(base)? == Value::Jni(JniPtr::Table) =>
+            {
+                self.put(result, Value::Jni(JniPtr::Slot))
+            }
             I::Step(1, base, (_, offset)) => {
-                let (root, at) = self.address_of(base)?;
+                let (root, at) = self.address_of(m, base)?;
                 let O::Number(offset) = offset else {
                     return failed("dynamic wrapper pointer offset");
                 };
@@ -508,10 +649,25 @@ impl State {
                 range,
                 nonnull,
             } => {
-                if order.is_some() || *nonnull {
+                if order.is_some() || *nonnull && (!jni || *ty != Ty::Pointer) {
                     return failed("metadata or atomic boundary load");
                 }
-                let (root, at) = self.address_of(from)?;
+                if jni && let Value::Jni(pointer) = self.reg(from)? {
+                    if *ty != Ty::Pointer
+                        || *align != Some(m.llvm.target.pointer_bytes())
+                        || range.is_some()
+                        || *nonnull
+                    {
+                        return failed("wrong JNI function table load");
+                    }
+                    let next = match pointer {
+                        JniPtr::Env => JniPtr::Table,
+                        JniPtr::Slot => JniPtr::Function,
+                        _ => return failed("wrong JNI function table dereference"),
+                    };
+                    return self.put(result, Value::Jni(next));
+                }
+                let (root, at) = self.address_of(m, from)?;
                 let size = llvm::stored_bytes(ty, m.llvm.target)? as usize;
                 let value = self.memory[root].read(
                     at,
@@ -529,6 +685,15 @@ impl State {
                     let goal = m.terms.and(is_from, is_high);
                     m.prove_path(self, goal, "a boundary load is outside of its `!range`");
                 }
+                if *nonnull {
+                    let null = m.zero_at(value.bytes()?, 0)?;
+                    let present = m.terms.not(null);
+                    m.prove_path(self, present, "JNI load violates !nonnull");
+                }
+                let value = match value {
+                    Value::Bits(bytes) => Value::scalar(ty, bytes),
+                    other => other,
+                };
                 self.put(result, value)
             }
             I::Store {
@@ -540,7 +705,7 @@ impl State {
                 if order.is_some() {
                     return failed("atomic boundary store");
                 }
-                let (root, at) = self.address_of(to)?;
+                let (root, at) = self.address_of(m, to)?;
                 let value = self.operand(m, ty, from)?;
                 let bytes = value.bytes()?;
                 if bytes.len() as u64 != llvm::stored_bytes(ty, m.llvm.target)? || result.is_some()
@@ -616,16 +781,18 @@ impl State {
                 let yes = self.operand(m, yes_ty, yes)?;
                 let no = self.operand(m, no_ty, no)?;
                 let value = match (yes, no) {
-                    (Value::Bits(y), Value::Address(root, at, None))
+                    (Value::Pointer(y), Value::Address(root, at, None))
                         if yes_ty == &Ty::Pointer && m.terms.concat(&y) == m.terms.zero() =>
                     {
                         Value::Address(root, at, Some(test))
                     }
-                    (Value::Bits(y), Value::Bits(n)) if y.len() == n.len() => {
+                    (Value::Bits(y), Value::Bits(n)) | (Value::Pointer(y), Value::Pointer(n))
+                        if y.len() == n.len() =>
+                    {
                         let y = m.terms.concat(&y);
                         let n = m.terms.concat(&n);
                         let picked = m.terms.pick(test, y, n);
-                        Value::Bits(bits(&mut m.terms, picked))
+                        Value::scalar(yes_ty, bits(&mut m.terms, picked))
                     }
                     _ => return failed("select changes a boundary address"),
                 };
@@ -636,16 +803,40 @@ impl State {
                 let term = self.term(m, from_ty, &value)?;
                 let width = to_ty.lane_bits(m.llvm.target)?;
                 let converted = match cast {
+                    Cast::IntToPtr if jni && *from_ty == Ty::Int(64) && *to_ty == Ty::Pointer => {
+                        term
+                    }
+                    Cast::Trunc
+                        if jni
+                            && *from_ty == Ty::Int(64)
+                            && matches!(to_ty, Ty::Int(1 | 8 | 16 | 32)) =>
+                    {
+                        if width == 1 {
+                            let valid = m.jni_bool(term);
+                            m.prove_path(
+                                self,
+                                valid,
+                                "JNI boolean truncated before its range check",
+                            );
+                        }
+                        m.terms.extract(term, 0, width)
+                    }
                     Cast::Trunc if width == 1 && m.terms.width(term) == 8 => {
                         m.terms.extract(term, 0, width)
                     }
                     Cast::ZExt if width == 8 && m.terms.width(term) == 1 => {
                         m.terms.zero_extend(term, width)
                     }
-                    Cast::PtrToInt if *from_ty == Ty::Pointer && width == m.terms.word() => term,
+                    Cast::PtrToInt
+                        if *from_ty == Ty::Pointer
+                            && *to_ty == m.llvm.target.word()
+                            && (!jni || matches!(value, Value::Pointer(_))) =>
+                    {
+                        term
+                    }
                     _ => return failed("unsupported boundary cast"),
                 };
-                self.put(result, Value::Bits(bits(&mut m.terms, converted)))
+                self.put(result, Value::scalar(to_ty, bits(&mut m.terms, converted)))
             }
             I::ExtractValue(value, index) => {
                 let Value::Tuple(values) = self.operand(m, &Ty::Struct(vec![]), value)? else {
@@ -684,6 +875,7 @@ impl State {
                 arguments,
                 result_attributes,
                 is_fast: false,
+                ..
             } if result_attributes.is_empty()
                 && name == "llvm.memcpy.p0.p0.i64"
                 && result.is_none() =>
@@ -779,6 +971,32 @@ impl Module<'_> {
         Ok(self.terms.and(present, aligned))
     }
 
+    /// A jlong and the contents of its buffer are independent. Keep the
+    /// address symbolic until a dereference, even on paths that must abort.
+    fn jni_buffer(&mut self, state: &mut State, storage: Value, valid: &mut T) -> Step<Value> {
+        let (root, _) = storage.address()?;
+        let address: Vec<_> = (0..8).map(|_| self.terms.variable(8)).collect();
+        let usable = self.valid_address(&address, state.memory[root].align, false)?;
+        *valid = self.terms.and(*valid, usable);
+        state.present.insert(address.clone(), usable);
+        state.referents.insert(address.clone(), storage);
+        Ok(Value::Bits(address))
+    }
+
+    fn valid_borrow(&mut self, bytes: &[T]) -> Step<T> {
+        let null = self.zero_at(bytes, 0)?;
+        let empty = self.zero_at(bytes, 8)?;
+        let missing = self.zero_at(bytes, 16)?;
+        let no_address = self.terms.and(null, missing);
+        let present = self.terms.not(no_address);
+        Ok(self.terms.or(present, empty))
+    }
+
+    fn jni_bool(&mut self, raw: T) -> T {
+        let two = self.terms.constant(2, 64);
+        self.terms.less(false, raw, two)
+    }
+
     /// The type of a slice's elements.
     fn element(&self, id: Id) -> Option<Id> {
         match self.types.get(id) {
@@ -849,14 +1067,14 @@ impl Module<'_> {
         {
             return failed("a boundary loop is about another index or offset");
         }
-        let (root, at) = state.address_of(from)?;
+        let (root, at) = state.address_of(self, from)?;
         let start = state.memory[root].load(at, 8, 8)?;
         let start = self.terms.concat(&start);
         if at != 0 || state.memory[root].owner != Owner::Local || self.terms.known(start) != Some(0)
         {
             return failed("a boundary loop does not start at the first element");
         }
-        let Value::Bits(base) = state.reg(base)? else {
+        let Value::Pointer(base) = state.reg(base)? else {
             return failed("a boundary loop is over none of C's slices");
         };
         let slice = slices
@@ -1068,7 +1286,7 @@ impl Module<'_> {
                 if part.ty == Ty::Int(1) && bytes.len() == 1 && self.terms.width(bytes[0]) == 8 {
                     Ok(Value::Bits(vec![self.terms.extract(bytes[0], 0, 1)]))
                 } else {
-                    Ok(Value::Bits(bytes.to_vec()))
+                    Ok(Value::scalar(&part.ty, bytes.to_vec()))
                 }
             })
             .collect()
@@ -1077,7 +1295,7 @@ impl Module<'_> {
     /// Whether these are the bytes from `at` on. One may only be undefined where MIR's own value carries nothing.
     fn agrees(&self, actual: &Value, expected: &[T], at: u64, inner: &Pass) -> Step<bool> {
         let bytes = match actual {
-            Value::Bits(bytes) => return Ok(bytes == expected),
+            Value::Bits(bytes) | Value::Pointer(bytes) => return Ok(bytes == expected),
             Value::Partial(bytes) => bytes,
             _ => return Ok(false),
         };
@@ -1160,6 +1378,13 @@ impl Module<'_> {
             }
         };
         contract.signature(export, &parameters, &code.result, &code.attributes)?;
+        if let Some(jni) = contract.jni {
+            // Only the address entry forwards env. No entry forwards class.
+            parameters.remove(1);
+            if jni != Jni::Address {
+                parameters.remove(0);
+            }
+        }
         let max_size = contract
             .params
             .iter()
@@ -1169,6 +1394,7 @@ impl Module<'_> {
             .unwrap_or_default();
         let mut state = State {
             max_size,
+            jni: contract.jni.is_some(),
             ..State::default()
         };
         let mut input = vec![];
@@ -1184,6 +1410,11 @@ impl Module<'_> {
                 output.align,
                 vec![None; output.size as usize],
             );
+            let out = if state.jni {
+                self.jni_buffer(&mut state, out, &mut valid)?
+            } else {
+                out
+            };
             state.put(params.next().map(|p| p.register), out)?;
         }
         for arg in &contract.params {
@@ -1192,17 +1423,20 @@ impl Module<'_> {
             let incoming = if pass.parts.is_some() {
                 self.registers_for(pass, &bytes)?
             } else {
-                vec![
-                    state.allocate(
-                        Owner::Input,
-                        pass.align,
-                        bytes[..pass.size as usize]
-                            .iter()
-                            .copied()
-                            .map(Some)
-                            .collect(),
-                    ),
-                ]
+                let storage = state.allocate(
+                    Owner::Input,
+                    pass.align,
+                    bytes[..pass.size as usize]
+                        .iter()
+                        .copied()
+                        .map(Some)
+                        .collect(),
+                );
+                vec![if state.jni {
+                    self.jni_buffer(&mut state, storage, &mut valid)?
+                } else {
+                    storage
+                }]
             };
             for value in incoming {
                 state.put(params.next().map(|p| p.register), value)?;
@@ -1242,13 +1476,10 @@ impl Module<'_> {
                             self.terms.and(one, elements)
                         }
                     }
-                    Mode::Borrow | Mode::LentBorrow => {
-                        let null = self.zero_at(&bytes, 0)?;
-                        let empty = self.zero_at(&bytes, 8)?;
-                        let missing = self.zero_at(&bytes, 16)?;
-                        let no_address = self.terms.and(null, missing);
-                        let present = self.terms.not(no_address);
-                        self.terms.or(present, empty)
+                    Mode::Borrow | Mode::LentBorrow => self.valid_borrow(&bytes)?,
+                    Mode::Value if state.jni && *self.types.get(arg.id) == Type::Bool => {
+                        let raw = self.terms.concat(&bytes);
+                        self.jni_bool(raw)
                     }
                     Mode::Value => self.valid_tags(arg.id, &bytes)?,
                     Mode::LentPointer(maybe) | Mode::Opaque(maybe) => {
@@ -1259,17 +1490,32 @@ impl Module<'_> {
                         let shape = self.shape(id)?;
                         let contents: Vec<_> =
                             (0..shape.size).map(|_| self.terms.variable(8)).collect();
-                        let valid = self.valid_tags(id, &contents)?;
-                        let ptr = state.allocate(
-                            Owner::Input,
-                            shape.align,
-                            contents.into_iter().map(Some).collect(),
-                        );
+                        let valid = if state.jni
+                            && !maybe
+                            && matches!(self.types.get(id), Type::Named(path, _) if self.binding.is_some_and(|(b, _)| b.borrows.contains(path)))
+                        {
+                            self.valid_borrow(&contents)?
+                        } else {
+                            self.valid_tags(id, &contents)?
+                        };
                         let address = self.valid_address(&bytes, shape.align, maybe)?;
                         let null = self.zero_at(&bytes, 0)?;
-                        let contents = self.terms.or(null, valid);
-                        state.referents.insert(bytes.clone(), ptr);
-                        self.terms.and(address, contents)
+                        // An output slot may be uninitialized. Its previous bytes
+                        // cannot be used to validate the input or read by the wrapper.
+                        if !state.jni || !matches!(self.types.get(id), Type::MaybeUninit(_)) {
+                            let ptr = state.allocate(
+                                Owner::Input,
+                                shape.align,
+                                contents.into_iter().map(Some).collect(),
+                            );
+                            if state.jni {
+                                let usable = self.valid_address(&bytes, shape.align, false)?;
+                                state.present.insert(bytes.clone(), usable);
+                            }
+                            state.referents.insert(bytes.clone(), ptr);
+                        }
+                        let checked = self.terms.or(null, valid);
+                        self.terms.and(address, checked)
                     }
                 };
                 valid = self.terms.and(valid, one);
@@ -1376,7 +1622,7 @@ impl Module<'_> {
             let lines = &lines[skipped..];
             let (end, body) = lines.split_last().ok_or("empty wrapper block")?;
             if end.does == I::Unreachable {
-                if !matches!(body,[llvm::Line{result:None,does:I::Call{is_fast:false,result:Ty::Void,callee:O::Global(name,0),arguments,result_attributes},..}] if name=="mir2llvm_abort" && arguments.is_empty() && result_attributes.is_empty())
+                if !matches!(body,[llvm::Line{result:None,does:I::Call{is_fast:false,result:Ty::Void,callee:O::Global(name,0),arguments,result_attributes,..},..}] if name=="mir2llvm_abort" && arguments.is_empty() && result_attributes.is_empty())
                     || state.called == export
                 {
                     return failed("unexpected effect or missing abort on invalid boundary input");
@@ -1397,6 +1643,7 @@ impl Module<'_> {
                         result_attributes,
                         callee: own,
                         arguments,
+                        ..
                     } if *own == callee && *is_fast == export && !state.called => {
                         let target = result.pass(!export);
                         let parts = contract.parameters(!export);
@@ -1418,7 +1665,13 @@ impl Module<'_> {
                             .collect::<Step<Vec<_>>>()?
                             .into_iter();
                         let dest = if target.parts.is_none() {
-                            Some(given.next().ok_or("missing output")?.address()?)
+                            let dest = given.next().ok_or("missing output")?;
+                            let dest = if state.jni {
+                                state.resolve(self, dest)?
+                            } else {
+                                dest
+                            };
+                            Some(dest.address()?)
                         } else {
                             None
                         };
@@ -1553,7 +1806,13 @@ impl Module<'_> {
         if pass.parts.is_none()
             || export && matches!(arg.mode, Mode::LentBorrow | Mode::LentPointer(_))
         {
-            let Some(Value::Address(root, 0, optional)) = given.next() else {
+            let value = given.next().ok_or("missing boundary value")?;
+            let value = if state.jni {
+                state.resolve(self, value)?
+            } else {
+                value
+            };
+            let Value::Address(root, 0, optional) = value else {
                 return failed("wrong address for a boundary value");
             };
             let (len, align, owner, condition) = match arg.mode {

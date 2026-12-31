@@ -289,8 +289,8 @@ class Catalog(unittest.TestCase):
         )
         llvm = (
             "# LLVM\n\n**Three crates and one [MIR files](/docs) pass on every native target, and 1 of those crates and the files on wasm32.** "
-            "`low` isn't there. The other 1 crates are C, CPython and Node-API bindings.\n\n"
-            "| `linux-x64` including C bindings, and the same elsewhere | 1,234 | 2 | 1 |\n| `wasm32` including web wrappers | 1,234 | 1 | 3 |\n\n"
+            "`low` isn't there. The other 1 crates are C, CPython, JNI and Node-API bindings.\n\n"
+            "| `linux-x64` including C and JNI bindings, and the same elsewhere | 1,234 | 2 | 1 |\n| `wasm32` including web wrappers | 1,234 | 1 | 3 |\n\n"
             "Each is in exactly one place. Of 8 crates:\n\n| Covered | 3 | a |\n| `excluded` | 2 | b |\n| `shadow-exempt` | 3 | c |\n\n"
             "**`just ci` validates 1 crates and one files for wasm32**\n"
         )

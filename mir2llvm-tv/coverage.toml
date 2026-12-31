@@ -52,11 +52,7 @@ shadow-exempt = [
 ]
 
 # Permanent crates that the checker has no rule for yet, and what it says of each. The check fails once it says something else.
-# A JNI entry gets addresses as `jlong`, and calls through the JVM's table of functions. No contract here describes either.
 [excluded]
-"rattle/courier_kt" = "no rule for steps of Pointer"
-"rattle/gates_kt" = "no rule for steps of Pointer"
-"rattle/slab_kt" = "no rule for steps of Pointer"
 
 ["mir2llvm/tests/local.mir"]
 exports = ["local::next"]
@@ -852,6 +848,10 @@ unreached = [
 c = true
 unreached = ["f410.swap_bytes", "s10.LEDGER"]
 
+["rattle/courier_kt"]
+c = true
+unreached = ["f387.swap_bytes", "s8.LEDGER"]
+
 ["rattle/courier_node"]
 c = true
 unreached = [
@@ -910,6 +910,10 @@ unreached = ["f70.swap_bytes", "s0.LEDGER"]
 ["rattle/ffi_cases"]
 c = true
 unreached = ["f575.swap_bytes", "s1.LEDGER"]
+
+["rattle/gates_kt"]
+c = true
+unreached = ["f1003.swap_bytes", "s9.LEDGER"]
 
 ["rattle/kept"]
 unreached = ["s0.LEDGER"]
@@ -1003,6 +1007,10 @@ unreached = ["s3.LEDGER"]
 
 ["rattle/slab".wasm32]
 unreached = ["f229.overflow", "s3.LEDGER"]
+
+["rattle/slab_kt"]
+c = true
+unreached = ["f1058.swap_bytes", "s9.LEDGER"]
 
 ["rattle/slab_node"]
 c = true

@@ -12,7 +12,7 @@ pub(super) struct Part {
 }
 
 impl Part {
-    fn new(at: u64, ty: Ty) -> Self {
+    pub(super) fn new(at: u64, ty: Ty) -> Self {
         Self {
             at,
             ty,
@@ -96,8 +96,17 @@ pub(super) struct Arg {
 }
 
 pub(super) struct Contract {
+    pub jni: Option<Jni>,
     pub params: Vec<Arg>,
     pub result: Arg,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Jni {
+    Contract,
+    Address,
+    /// The result and non-scalar values live in buffers addressed by jlongs.
+    Entry,
 }
 
 impl Module<'_> {
@@ -152,6 +161,7 @@ impl Module<'_> {
             })
         };
         Ok(Contract {
+            jni: None,
             params: params
                 .into_iter()
                 .zip(lent)
@@ -198,7 +208,98 @@ impl Module<'_> {
                 )
             })
             .collect::<Step<_>>()?;
-        Ok(Contract { params, result })
+        Ok(Contract {
+            jni: None,
+            params,
+            result,
+        })
+    }
+
+    pub(super) fn jni_contract(
+        &mut self,
+        path: &str,
+        name: &str,
+        signature: &interface::Signature,
+    ) -> Step<Contract> {
+        let (params, result) = self.types_of(path, &[])?;
+        if self.terms.word() != 64
+            || !name.starts_with("Java_")
+            || signature.receiver.is_some()
+            || signature.parameters.len() != params.len()
+        {
+            return failed("invalid JNI entry name, target or interface");
+        }
+        let jni = if name.ends_with("_Native_contract") {
+            if !params.is_empty()
+                || !matches!(self.types.get(result), Type::Int(i) if i.bits() == 64)
+            {
+                return failed("JNI contract must return a 64-bit integer and take no arguments");
+            }
+            Jni::Contract
+        } else if name.ends_with("_address") {
+            self.address_signature(&params, result)?;
+            Jni::Address
+        } else {
+            Jni::Entry
+        };
+        let mut arg = |id, written: &Written, is_result| -> Step<Arg> {
+            let inner = self.internal_pass(id)?;
+            let base = self.transparent(id)?;
+            let mode = self.mode(id, base, written, is_result, true)?;
+            let mut outer = inner.clone();
+            let long = |at| Part::new(at, Ty::Int(64));
+            outer.parts = match (jni, is_result) {
+                (Jni::Contract | Jni::Address, true) => Some(vec![long(0)]),
+                (Jni::Address, false) => Some(vec![Part::new(0, Ty::Pointer)]),
+                (_, true) => None,
+                (_, false) => match (mode, self.types.get(id)) {
+                    (Mode::Slice(_), _) => Some(vec![long(0), long(8)]),
+                    (Mode::Value, Type::Int(i)) if i.bits() > 64 => {
+                        return failed("JNI integer wider than jlong");
+                    }
+                    (Mode::Value, Type::Float(_) | Type::MaybeNan(_)) => {
+                        return failed("JNI float");
+                    }
+                    (
+                        Mode::Value,
+                        Type::Bool | Type::Int(_) | Type::Usize | Type::Isize | Type::RawPointer,
+                    )
+                    | (Mode::Reference(..) | Mode::Room(_) | Mode::Opaque(_), _) => {
+                        Some(vec![long(0)])
+                    }
+                    _ => None,
+                },
+            };
+            Ok(Arg {
+                id,
+                mode,
+                outer,
+                inner,
+            })
+        };
+        let params = params
+            .into_iter()
+            .zip(&signature.parameters)
+            .map(|(id, p)| arg(id, &p.ty, false))
+            .collect::<Step<_>>()?;
+        Ok(Contract {
+            jni: Some(jni),
+            params,
+            result: arg(result, &signature.result, true)?,
+        })
+    }
+
+    pub(super) fn address_signature(&self, params: &[Id], result: Id) -> Step<()> {
+        if self.terms.word() != 64
+            || params.len() != 2
+            || params
+                .iter()
+                .chain([&result])
+                .any(|&id| *self.types.get(id) != Type::RawPointer)
+        {
+            return failed("JNI address requires two raw pointers and a pointer result");
+        }
+        Ok(())
     }
 
     pub(super) fn transparent(&mut self, mut id: Id) -> Step<Id> {
@@ -269,20 +370,9 @@ impl Module<'_> {
         Ok(self.types.intern(target))
     }
 
-    fn c_arg(
-        &mut self,
-        id: Id,
-        written: &Written,
-        result: bool,
-        is_own: bool,
-        free: &mut [usize; 2],
-    ) -> Step<Arg> {
+    fn mode(&mut self, id: Id, base: Id, written: &Written, result: bool, jni: bool) -> Step<Mode> {
         let (binding, _) = self.binding.ok_or("no Binding")?;
-        let inner = self.internal_pass(id)?;
-        let mut outer = inner.clone();
         let mut mode = Mode::Value;
-        let base = self.transparent(id)?;
-        let target = self.llvm.target;
         let is_room = !result && self.is_room_for_borrow(written);
         let (maybe, written) = match written {
             Written::Named {
@@ -295,11 +385,13 @@ impl Module<'_> {
             && let Written::Reference { target, access, .. } = written
         {
             mode = match &**target {
-                Written::Named { path, .. } if binding.borrows.contains(path) && !maybe => {
+                Written::Named { path, .. } if !jni && binding.borrows.contains(path) && !maybe => {
                     Mode::LentBorrow
                 }
                 Written::Named { path, .. }
-                    if binding.pointers.contains(path) && *access == interface::Access::Shared =>
+                    if !jni
+                        && binding.pointers.contains(path)
+                        && *access == interface::Access::Shared =>
                 {
                     Mode::LentPointer(maybe)
                 }
@@ -323,6 +415,23 @@ impl Module<'_> {
                     .align,
             );
         }
+        Ok(mode)
+    }
+
+    fn c_arg(
+        &mut self,
+        id: Id,
+        written: &Written,
+        result: bool,
+        is_own: bool,
+        free: &mut [usize; 2],
+    ) -> Step<Arg> {
+        let (binding, _) = self.binding.ok_or("no Binding")?;
+        let inner = self.internal_pass(id)?;
+        let mut outer = inner.clone();
+        let base = self.transparent(id)?;
+        let target = self.llvm.target;
+        let mode = self.mode(id, base, written, result, false)?;
         if matches!(mode, Mode::Borrow | Mode::LentBorrow) {
             outer.size = 32;
             outer.align = 8;

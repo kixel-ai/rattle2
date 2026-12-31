@@ -236,6 +236,38 @@ public_type a::other::Plain {
     repo.api(&of("\"a::one::*\"")).expect("one of them");
 }
 
+/// The crate that a type is of has its constructors, and a library without that type has none.
+#[test]
+fn zeros_of_a_type_that_a_library_may_leave_out() {
+    let repo = Repo::new();
+    repo.uses("a");
+    repo.uses("b");
+    let manifest = std::fs::read_to_string(repo.0.path().join("rattle/a/snek.toml")).expect("one");
+    let zeroed = |list: &str| {
+        let text = format!("{manifest}zeroed = [{list}]\n");
+        repo.write("rattle/a/snek.toml", &text);
+    };
+    zeroed("\"a::Own\", \"d::Plain\"");
+    let all = BOTH.to_string() + EDGE;
+    let api = repo.api(&all).expect("a library");
+    for (name, count) in [("a", 1), ("b", 0), ("edge", 1)] {
+        let own = module(&api, name);
+        assert_eq!(own.matches("pub fn zeroed_box()").count(), count, "{own}");
+    }
+    let only = "[[crates]]\ncrate = \"a\"\nexports = [\"a::make\"]\n";
+    let api = repo.api(only).expect("a library");
+    assert!(!api.contains("zeroed"), "{api}");
+    // What no crate has is a mistake in any library.
+    zeroed("\"a::Typo\"");
+    repo.refuses(only, "can't make a::Typo of zeros");
+    // `d::T` has a destructor.
+    zeroed("\"d::T\"");
+    repo.refuses(
+        &all,
+        "can't make d::T of zeros: `T` is a `d::T`, which isn't `Copy`",
+    );
+}
+
 /// Two crates have an impl for a type called `Plain`, and only one is of the type that is exported.
 #[test]
 fn a_conversion_of_another_type_of_the_same_name() {

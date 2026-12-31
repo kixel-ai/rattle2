@@ -65,6 +65,82 @@ pub fn bytes(input: [u8; 8]) -> ([u8; 8], [u8; 8], [u8; 8], [u32; 2]) {
     (little.to_be_bytes(), big.to_le_bytes(), lanes.to_le_bytes().to_array(), read.to_array())
 }
 
+/// Numbers that a cursor goes around in.
+#[derive(Clone, Copy, Drop)]
+pub struct Ring<const N: usize> {
+    words: [u64; N],
+    cursor: usize,
+}
+
+impl<const N: usize> Ring<N> {
+    /// Gives the word that was there.
+    fn swap(&mut self, word: u64) -> u64 {
+        let at = self.cursor;
+        if at < self.words.len() {
+            let old = self.words[at];
+            self.words[at] = word;
+            self.cursor = at + 1;
+            old
+        } else {
+            self.cursor = 0;
+            0
+        }
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Cell {
+    level: i16,
+    is_set: bool,
+}
+
+/// More than a worker's whole stack, so safe Rust only makes one in place, of zeros.
+#[derive(Clone, Copy, Drop)]
+pub struct Bulk {
+    ring: Ring<65536>,
+    cells: [[Cell; 16]; 16],
+    last: (f64, bool),
+}
+
+impl Bulk {
+    /// Gives the word that was there, if the ring didn't just start again.
+    pub fn swap(&mut self, word: u64) -> u64 {
+        self.ring.swap(word)
+    }
+
+    /// Whether the cell and the last level were set before.
+    pub fn mark(&mut self, row: u8, level: i16) -> (bool, bool) {
+        let cell = &mut self.cells[(row % 16) as usize][(row / 16) as usize];
+        let was = (cell.is_set, self.last.1);
+        *cell = Cell { level: cell.level.wrapping_add(level), is_set: true };
+        self.last = (cell.level as f64, true);
+        was
+    }
+}
+
+/// The calls that `zeros_in_place` makes in Rust of a value that is zeros in place. This one is on the stack, so only the
+/// interpreter runs it.
+pub fn bulk_cases(input: &[u8]) -> u64 {
+    let x = match input { &[x, ..] => x, _ => 0 };
+    let mut bulk = Bulk {
+        ring: Ring { words: [0; 65536], cursor: 0 },
+        cells: [[Cell { level: 0, is_set: false }; 16]; 16],
+        last: (0.0, false),
+    };
+    let mut sum = 0u64;
+    // One more than there are, which starts the ring again.
+    for _ in 0..65537 {
+        sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(sum ^ x as u64));
+    }
+    sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(7));
+    sum = sum.wrapping_mul(31).wrapping_add(bulk.swap(8));
+    let (a, b) = bulk.mark(x, 7);
+    let (c, d) = bulk.mark(x, 8);
+    let (e, f) = bulk.mark(x ^ 1, 9);
+    let marks = (a as u64) | (b as u64) << 1 | (c as u64) << 2 | (d as u64) << 3 | (e as u64) << 4 | (f as u64) << 5;
+    sum.wrapping_mul(64).wrapping_add(marks)
+}
+
 pub fn exercise(input: &[u8]) -> u64 {
     let x = match input { &[x, ..] => x, _ => 0 };
     let data = [x, 2, 3, 4, 5, 6, 7, 8];
@@ -87,5 +163,5 @@ pub fn exercise(input: &[u8]) -> u64 {
 }
 
 fn main() -> u8 {
-    if exercise(&[1]) ^ lent::lent_cases(&[1]) == 0 { 1 } else { 0 }
+    if exercise(&[1]) ^ lent::lent_cases(&[1]) == 0 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
 }

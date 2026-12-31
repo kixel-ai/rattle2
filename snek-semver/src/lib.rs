@@ -165,6 +165,8 @@ pub struct Exported<'a> {
     pub refused: &'a [String],
     /// Those that only Python's lacks beside them.
     pub refused_by_python: &'a [String],
+    /// The types with a `zeroed_box` and a `zeroed_vec`, which only Rust has.
+    pub zeroed: &'a [String],
 }
 
 /// Compare two snapshots without an export filter.
@@ -1052,6 +1054,19 @@ pub fn diff_releases(callers: Callers, old: Exported<'_>, new: Exported<'_>) -> 
         };
         let path = format!("ffi export {path}");
         report.breaks.push(Finding::new(path, reason));
+    }
+    let [was_zeroed, is_zeroed] = [old, new].map(|it| it.zeroed.iter().collect::<BTreeSet<_>>());
+    let constructors = |path: &str, change| {
+        Finding::new(
+            format!("type {path}"),
+            format!("zeroed_box and zeroed_vec {change}"),
+        )
+    };
+    for path in was_zeroed.difference(&is_zeroed) {
+        report.breaks.push(constructors(path, "removed"));
+    }
+    for path in is_zeroed.difference(&was_zeroed) {
+        report.additions.push(constructors(path, "added"));
     }
     report.finish()
 }

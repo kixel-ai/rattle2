@@ -333,6 +333,8 @@ pub fn emit(source: &Source, options: &Wasm32Options, plain: &[String]) -> Resul
         exports: source.exports.clone(),
         avx2: Avx2::Off,
         avx2_roots: Vec::new(),
+        zeroed: Vec::new(),
+        has_all_exports: true,
     });
     let stand_ins = BTreeMap::new();
     let names = BTreeMap::new();

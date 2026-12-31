@@ -160,6 +160,7 @@ impl Library {
     pub fn omit(&mut self, path: &str) -> Result<()> {
         let remove = |module: &mut Module| {
             let at = module.exports.iter().position(|it| it == path)?;
+            module.has_all_exports = false;
             Some(module.exports.remove(at))
         };
         let removed = match &mut self.modules {
@@ -314,6 +315,9 @@ impl Library {
                 exports: own.exports.clone(),
                 avx2: own.avx2,
                 avx2_roots: own.avx2_roots,
+                has_all_exports: exports
+                    .is_none_or(|exports| own.exports.iter().all(|it| exports.contains(it))),
+                zeroed: own.zeroed,
             }),
             stand_ins: own.stand_ins,
             model_only,
@@ -527,6 +531,10 @@ fn modules(
                 avx2_roots: config
                     .as_ref()
                     .map_or_else(Vec::new, |it| it.avx2_roots.clone()),
+                has_all_exports: false,
+                zeroed: config
+                    .as_ref()
+                    .map_or_else(Vec::new, |it| it.zeroed.clone()),
             },
         });
     }
@@ -559,6 +567,12 @@ fn modules(
                 }
             }
         }
+    }
+    for module in &mut modules {
+        let own = &mut module.module;
+        let config = listed.iter().zip(configs).find(|(it, _)| it.of == own.of);
+        let mut all = config.iter().filter_map(|it| it.1.as_ref());
+        own.has_all_exports = all.all(|it| it.exports.iter().all(|it| own.exports.contains(it)));
     }
     Ok(modules)
 }
@@ -617,6 +631,10 @@ pub struct Module {
     pub exports: Vec<String>,
     pub avx2: Avx2,
     pub avx2_roots: Vec<String>,
+    /// The types that safe Rust can make of zeros.
+    pub zeroed: Vec<String>,
+    /// Whether nothing of the crate's `[rs] exports` was left out. Otherwise a type of [`Self::zeroed`] may not be here.
+    pub has_all_exports: bool,
 }
 
 /// Where Rust checks the CPU for AVX2 and FMA, independently for each module of a library.

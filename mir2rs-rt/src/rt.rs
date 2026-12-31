@@ -1024,6 +1024,39 @@ pub unsafe fn vec_from<T>(block: *mut u8, capacity: usize, len: usize) -> Vec<T>
     unsafe { Vec::from_raw_parts(block.cast(), len, capacity) }
 }
 
+/// A block for this many values, of zeros. It gives up as `Vec` does if there is no room.
+#[inline]
+fn zeroed_block<T>(len: usize) -> *mut T {
+    let Ok(layout) = core::alloc::Layout::array::<T>(len) else {
+        panic!("capacity overflow")
+    };
+    let block = allocate(layout.size(), layout.align(), true);
+    if block.is_null() {
+        std::alloc::handle_alloc_error(layout)
+    }
+    block.cast()
+}
+
+/// A value of zeros, which is never on the stack, even without optimizations.
+///
+/// # Safety
+/// Zeros have to be a value of this type.
+#[inline]
+pub unsafe fn zeroed_box<T>() -> Box<T> {
+    // SAFETY: the caller promises the value, and the block is new and has the layout of one. Of no bytes, it only has to be aligned.
+    unsafe { Box::from_raw(zeroed_block(1)) }
+}
+
+/// As [`zeroed_box`], for this many.
+///
+/// # Safety
+/// Zeros have to be a value of this type.
+#[inline]
+pub unsafe fn zeroed_vec<T>(len: usize) -> Vec<T> {
+    // SAFETY: the caller promises the values, and the block is new and has the layout of `len`. Of no bytes, it only has to be aligned.
+    unsafe { Vec::from_raw_parts(zeroed_block(len), len, len) }
+}
+
 /// A list that MIR keeps, whose items Rust has in another way. Each is read where it is, when it is asked for.
 pub struct Items<'a, T> {
     start: *const u8,

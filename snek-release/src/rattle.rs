@@ -37,13 +37,15 @@ struct RattleCrate {
     surface: Surface,
 }
 
-/// What a `snek.toml` says of the functions that callers get.
+/// What a `snek.toml` says of what callers get.
 #[derive(Default, PartialEq)]
 struct Surface {
     exports: BTreeSet<String>,
     /// Those that no binding has, and those that Python's lacks beside them.
     refused: BTreeSet<String>,
     refused_by_python: BTreeSet<String>,
+    /// The types that Rust can make in place of zeros.
+    zeroed: BTreeSet<String>,
     stand_ins: BTreeMap<String, String>,
 }
 
@@ -122,8 +124,9 @@ pub fn check(
                 .breaks
                 .extend(moved.breaks.into_iter().map(to_finding));
             let new = &rattle.surface;
-            let listed =
-                |it: &Surface| [&it.exports, &it.refused, &it.refused_by_python].map(Clone::clone);
+            let listed = |it: &Surface| {
+                [&it.exports, &it.refused, &it.refused_by_python, &it.zeroed].map(Clone::clone)
+            };
             let (was, is) = (listed(&old), listed(new));
             if old_hash == hash && was == is {
                 continue;
@@ -156,12 +159,14 @@ pub fn check(
                     exports: &was[0],
                     refused: &was[1],
                     refused_by_python: &was[2],
+                    zeroed: &was[3],
                 },
                 snek_semver::Exported {
                     package: &current,
                     exports: &is[0],
                     refused: &is[1],
                     refused_by_python: &is[2],
+                    zeroed: &is[3],
                 },
             );
             report.checked = true;
@@ -550,6 +555,7 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
                 exports: rs.exports.into_iter().collect(),
                 refused: ffi.refused.into_iter().collect(),
                 refused_by_python: ffi.refused_by_python.into_iter().collect(),
+                zeroed: rs.zeroed.into_iter().collect(),
                 stand_ins: rs.stand_ins,
             },
         });
@@ -590,6 +596,7 @@ fn released_surface(text: &str) -> Result<Surface> {
         exports: list("rs", "exports")?,
         refused: list("ffi", "refused")?,
         refused_by_python: list("ffi", "refused-by-python")?,
+        zeroed: list("rs", "zeroed")?,
         stand_ins: match of("rs", &table, "stand-ins")? {
             Some(it) => it.try_into().context("[rs.stand-ins]")?,
             None => BTreeMap::new(),

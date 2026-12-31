@@ -383,7 +383,7 @@ the packages whose MIR comes from a Rattle crate that changed, by the `deps` of 
 Such packages then get a fast input-side interface diff before rustdoc. It compares the package from the last
 `<crate>-v<version>` tag, wherever the crate was then, and scopes gating findings to what `[rs].exports` reaches: the types of each
 signature, the type that a method is of, and `From` and `TryFrom` with their errors. An export that only the manifest drops or refuses
-is a break too. Changes outside those exports remain notes, as does what the diff can't see. A release from before a crate had
+is a break too, and so is a type that leaves `[rs].zeroed`, whose constructors go. One that joins it is additive. Changes outside those exports remain notes, as does what the diff can't see. A release from before a crate had
 Rattle, or with an older package schema, is reported and the Rust-side check continues. A release whose manifest can't be read fails the plan.
 Use `--all-checks` when a Rattle ceiling failure should still collect the Rust findings.
 

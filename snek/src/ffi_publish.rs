@@ -1167,12 +1167,14 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
                 exports: old_exports,
                 refused: &[],
                 refused_by_python: &[],
+                zeroed: &[],
             },
             Exported {
                 package: &new,
                 exports: new_exports,
                 refused: &[],
                 refused_by_python: &[],
+                zeroed: &[],
             },
         );
         level = level.max(if !report.breaks.is_empty() {
@@ -3113,6 +3115,7 @@ mod test {
             exports,
             refused: &[],
             refused_by_python: &[],
+            zeroed: &[],
         };
         let only = std::slice::from_ref(&exported);
         let report = snek_semver::diff_releases(
@@ -3433,6 +3436,7 @@ mod test {
             exports: &exports,
             refused: &[],
             refused_by_python: &[],
+            zeroed: &[],
         };
         let report = snek_semver::diff_releases(Callers::Rust, of(&old), of(&new));
         assert_eq!(report.breaks.len(), 1);

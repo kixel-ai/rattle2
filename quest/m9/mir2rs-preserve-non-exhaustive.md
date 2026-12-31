@@ -59,7 +59,6 @@ Implementation steps (sequence cleanly after open PRs `#766`, `#771`, and `#781`
 - [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - gated on this quest so downstream repos take one `rpkg` `v1 -> v3` migration
 - [Queue interface types in mirtext::print::package for unread borrowed exports](/quest/m12/mirtext-include-interface-types.md) - also edits `rattle/mirtext` and ARM64/macOS helper bundles
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - subsequent `.rpkg` schema bump (`3 -> 4`)
-- [Support safe in-place zeroed heap construction of large exported states in mir2rs](/quest/m9/mir2rs-zero-init-large-states.md) - open PR `#766` edits `mir2rs/src/boundary.rs`
 - [Export Option refs, const-len array refs, disjoint mut-Vec borrows, and remaining borrowed struct/slice shapes in mir2rs](/quest/m9/mir2rs-export-borrowed-inputs-and-array-refs.md) - open PR `#771` edits `mir2rs/src/boundary.rs`
 
 ## Hosts

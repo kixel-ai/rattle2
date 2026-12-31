@@ -356,9 +356,12 @@ impl<'m, 'p> Walk<'m, 'p> {
                 };
                 self.set(&mut state, *local, value)?;
             }
-            Statement::Store(place, operand) => {
-                let place = self.place(&mut state, place)?;
+            Statement::Store(destination, operand) => {
+                let place = self.place(&mut state, destination)?;
                 let (bytes, _) = self.operand_bytes(&state, operand)?;
+                if self.m.terms.word() == 32 {
+                    self.store_valid(&mut state, destination, &bytes)?;
+                }
                 let shape = self.shape(place.ty)?;
                 self.accesses(&mut state, &place, &shape)?;
                 self.writes(&mut state, &place, &bytes)?;

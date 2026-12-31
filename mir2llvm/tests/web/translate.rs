@@ -24,6 +24,150 @@ fn native() -> Options {
     NativeOptions::new(NativeTarget::LinuxX64).into()
 }
 
+#[test]
+fn repr_valid_is_guarded_only_on_wasm32() {
+    let mir =
+        "fn t::f(_0: usize) -> t0 { term t0 = t::N let _1: t0 _1 = construct t0.0(_0) return _1 }
+               type t::N { variant(usize) valid 1 4294967295 }";
+    let wasm = of(mir, options()).expect("wasm32 repr.valid");
+    assert!(wasm.contains("icmp ne i32"), "{wasm}");
+    assert!(wasm.contains("label %trap"), "{wasm}");
+    let x64 = of(mir, native()).expect("x86 repr.valid");
+    assert!(!x64.contains("icmp ne i64"), "{x64}");
+}
+
+#[test]
+fn repr_valid_guards_transmute_and_store() {
+    let mir = "fn t::f(_0: u32, _1: non_null) -> t0 {
+        term t0 = t::T
+        let _2: t0 _2 = intrinsic transmute<u32, t0>(_0)
+        store *(_1: t0) = _2
+        return _2
+    }
+    type t::T { variant(u32) valid 1 4294967295 }";
+    let text = of(mir, options()).expect("wasm32 repr.valid transmute/store");
+    assert_eq!(text.matches("icmp ne i32").count(), 2, "{text}");
+    assert!(text.contains("label %trap"), "{text}");
+}
+
+#[test]
+fn repr_valid_static_aggregate_is_refused() {
+    let mir = "fn t::f() -> non_null {
+        let _0: non_null _0 = static_pointer t::S
+        return _0
+    }
+    static t::S: t0 { term t0 = t::T initial construct t0.0(0:u32) }
+    type t::T { variant(u32) valid 1 4294967295 }";
+    let error = of(mir, options()).expect_err("invalid repr.valid static");
+    assert!(error.contains("static 0 outside repr.valid"), "{error}");
+}
+
+#[test]
+fn repr_valid_nested_construct_and_projected_store_are_checked() {
+    let nested = "fn t::f(_0: u32) -> t1 {
+        term t0 = t::N term t1 = t::Outer
+        let _1: t0 let _2: t1
+        _1 = construct t0.0(_0)
+        _2 = construct t1.0(_1)
+        return _2
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::Outer { term t0 = t::N variant(t0) }";
+    let text = of(nested, options()).expect("nested construct");
+    assert_eq!(text.matches("icmp ne i32").count(), 1, "{text}");
+
+    let store = "fn t::f(_0: u32, _1: non_null) -> t1 {
+        term t0 = t::N term t1 = t::Outer
+        let _2: t0 let _3: t1
+        _2 = construct t0.0(_0)
+        _3 = load *(_1: t1)
+        store *(_1: t1).0.0 = _2
+        return _3
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::Outer { term t0 = t::N variant(t0) }";
+    let text = of(store, options()).expect("projected store");
+    assert_eq!(text.matches("icmp ne i32").count(), 2, "{text}");
+}
+
+#[test]
+fn repr_valid_transmute_refuses_enums_and_checks_memory_values() {
+    let enum_mir = "fn t::f(_0: u32) -> t0 {
+        term t0 = t::E
+        let _1: t0 _1 = intrinsic transmute<u32, t0>(_0) return _1
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::E { term t0 = t::N variant(t0) variant() }";
+    let error = of(enum_mir, options()).expect_err("enum transmute");
+    assert!(
+        error.contains("unsupported wasm32 repr.valid transmute into enum"),
+        "{error}"
+    );
+
+    let option = "fn t::f(_0: usize) -> t3 {
+        term t0 = usize
+        term t1 = impl \"core::num::nonzero::impl-Integer-for-usize\"
+        term t2 = core::num::nonzero::NonZero<t0, t1>
+        term t3 = core::option::Option<t2>
+        let _1: t3 _1 = intrinsic transmute<usize, t3>(_0) return _1
+    }
+    type core::num::nonzero::NonZero<t0, t1> { term t2 = part t1.1 variant(t2) }
+    type core::num::nonzero::InnerUsize { variant(usize) valid 1 18446744073709551615 }
+    impl \"core::num::nonzero::impl-Integer-for-usize\" { trait core::num::nonzero::Integer
+        term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }
+    type core::option::Option<t0> { variant() variant(t0) }";
+    of(option, options()).expect("full niche Option transmute");
+    let bounded = option.replace(
+        "valid 1 18446744073709551615",
+        "valid 2 18446744073709551615",
+    );
+    let error = of(&bounded, options()).expect_err("bounded Option transmute");
+    assert!(
+        error.contains("unsupported wasm32 repr.valid transmute into enum"),
+        "{error}"
+    );
+
+    for source in ["raw_pointer", "f32"] {
+        let mir = format!(
+            "fn t::f(_0: {source}) -> t0 {{ term t0 = t::N let _1: t0 _1 = intrinsic transmute<{source}, t0>(_0) return _1 }}\n             type t::N {{ variant(u32) valid 1 4294967295 }}"
+        );
+        let text = of(&mir, options()).expect("memory transmute");
+        assert!(text.contains("load i32"), "{source}: {text}");
+    }
+
+    let maybe_uninit = "fn t::f(_0: t2) -> t1 {
+        term t0 = t::N term t1 = core::mem::maybe_uninit::MaybeUninit<t0> term t2 = [u8; 4]
+        let _1: t1 _1 = intrinsic transmute<t2, t1>(_0) return _1
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type core::mem::maybe_uninit::MaybeUninit<t0> { term t1 = maybe_uninit t0 variant(t1) }";
+    let text = of(maybe_uninit, options()).expect("MaybeUninit transmute");
+    assert!(!text.contains("icmp ne i32"), "{text}");
+}
+
+#[test]
+fn repr_valid_rejects_padding_and_non_integer_fields() {
+    let padded = "fn t::f(_0: u8, _1: u32) -> t0 {
+        term t0 = t::P let _2: t0 _2 = construct t0.0(_0, _1) return _2
+    }
+    type t::P { variant(u8, u32) valid 1 18446744073709551615 }";
+    let error = of(padded, options()).expect_err("padded repr.valid");
+    assert!(
+        error.contains("expected integers without padding"),
+        "{error}"
+    );
+
+    let pointer = "fn t::f(_0: raw_pointer) -> t0 {
+        term t0 = t::P let _1: t0 _1 = construct t0.0(_0) return _1
+    }
+    type t::P { variant(raw_pointer) valid 1 4294967295 }";
+    let error = of(pointer, options()).expect_err("pointer repr.valid");
+    assert!(
+        error.contains("expected integers without padding"),
+        "{error}"
+    );
+}
+
 fn of(mir: &str, options: impl Into<Options>) -> Result<String, String> {
     let request = Request {
         exports: &["t::f".to_string()],

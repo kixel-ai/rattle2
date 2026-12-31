@@ -441,6 +441,15 @@ export async function trapped({ folder }, host) {
 	return true;
 }
 
+/** A zero wrapped as an optional non-zero value traps instead of becoming None. */
+export async function reprValid({ folder }, host) {
+	const { api } = await started(folder, await host.text(folder + "/index.json"), host);
+	const some = api.t.wrapped(1);
+	assert(some !== undefined && some !== null, "a valid niche value stays Some");
+	refuses(WebAssembly.RuntimeError, () => api.t.wrapped(0), "");
+	return true;
+}
+
 /** `Math.round` gives the higher of two at a tie, which for a number above zero is the one away from it. */
 export async function rounds({ folder }, host) {
 	const { api } = await started(folder, await host.text(folder + "/index.json"), host);

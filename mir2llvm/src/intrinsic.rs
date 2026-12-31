@@ -439,6 +439,15 @@ impl Body<'_, '_> {
             let any = |it: &Vec<_>| Value::Leaves(vec!["undef".into(); it.len()]);
             return Ok(other.leaves.as_ref().map_or(Value::Any, any));
         }
+        let same_type = from == to
+            || self.emitter.types.get(from) == self.emitter.types.get(to)
+            || self.emitter.types.name(from) == self.emitter.types.name(to);
+        if self.code.options.is_guarded() && !same_type {
+            self.emitter.reject_enum_restrictions(to)?;
+            let mut checks = Vec::new();
+            self.emitter.checks(to, 0, &mut checks)?;
+            self.guard(from, value, &checks)?;
+        }
         if let (Value::Leaves(_), Some([a]), Some([b])) =
             (value, own.leaves.as_deref(), other.leaves.as_deref())
             && a.scalar == b.scalar

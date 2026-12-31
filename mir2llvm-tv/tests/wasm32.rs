@@ -7,15 +7,31 @@ use mir2llvm_tv::verdict::{Kind, Verdict, settle};
 use rattle_ir::parse::parse;
 
 fn translate(mir: &str) -> String {
+    try_translate(mir).expect("it has a translation")
+}
+
+fn try_translate(mir: &str) -> Result<String, String> {
     let request = Request {
         exports: &["t::f".to_string()],
         ..Request::default()
     };
     // It takes no facts, as Rattle proves them for 64 bits alone.
     let options = Wasm32Options::default();
-    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, options)
-        .expect("it has a translation")
-        .text
+    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, options).map(|it| it.text)
+}
+
+fn unguarded_module(mir: &str) -> String {
+    let stripped = mir
+        .replace(" valid 1 4294967295", " valid 0 4294967295")
+        .replace(
+            " valid 1 18446744073709551615",
+            " valid 0 18446744073709551615",
+        )
+        .replace(
+            " valid 2 18446744073709551615",
+            " valid 0 18446744073709551615",
+        );
+    try_translate(&stripped).expect("it has an unguarded translation")
 }
 
 fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
@@ -24,6 +40,24 @@ fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
     let reports = reports.unwrap_or_else(|why| panic!("{why}\n{module}"));
     let (mut all, _) = settle(&[reports], 20, None).expect("the solvers answer");
     all.remove(0)
+}
+
+fn checker_rejects(mir: &str, module: &str, goal: &str) {
+    let program = parse(mir).expect("it is MIR");
+    match subject::walk(&program, module, &["t::f".to_string()]) {
+        Err(error) => assert!(error.contains(goal), "{error}"),
+        Ok(reports) => {
+            let (all, _) = settle(&[reports], 20, None).expect("the solvers answer");
+            let all = all.into_iter().flatten().collect::<Vec<_>>();
+            assert!(
+                all.iter().any(|it| {
+                    matches!(it.kind, Kind::Refused | Kind::Failed)
+                        && it.findings.iter().any(|finding| finding.why.contains(goal))
+                }),
+                "checker did not reject {goal}: {all:?}"
+            );
+        }
+    }
 }
 
 #[track_caller]
@@ -36,6 +70,134 @@ fn validates(mir: &str) -> String {
         assert_eq!(it.kind, Kind::Validated, "{it:?}\n{module}");
     }
     module
+}
+
+#[test]
+fn repr_valid_construct_is_checked_as_unsigned() {
+    let mir =
+        "fn t::f(_0: usize) -> t0 { term t0 = t::N let _1: t0 _1 = construct t0.0(_0) return _1 }
+               type t::N { variant(usize) valid 1 4294967295 }";
+    let module = validates(mir);
+    assert!(module.contains("icmp ne i32"), "{module}");
+    fails(
+        mir,
+        &module.replace("icmp ne i32", "icmp eq i32"),
+        "repr.valid",
+    );
+}
+
+#[test]
+fn repr_valid_transmute_and_store_are_checked() {
+    let mir = "fn t::f(_0: u32, _1: non_null) -> t0 {
+        term t0 = t::T
+        let _2: t0 _2 = intrinsic transmute<u32, t0>(_0)
+        store *(_1: t0) = _2
+        return _2
+    }
+    type t::T { variant(u32) valid 1 4294967295 }";
+    let module = validates(mir);
+    assert_eq!(module.matches("icmp ne i32").count(), 2, "{module}");
+    fails(
+        mir,
+        &module.replace("icmp ne i32", "icmp eq i32"),
+        "repr.valid",
+    );
+}
+
+#[test]
+fn repr_valid_static_aggregate_is_refused() {
+    let mir = "fn t::f() -> non_null {
+        let _0: non_null _0 = static_pointer t::S
+        return _0
+    }
+    static t::S: t0 { term t0 = t::T initial construct t0.0(0:u32) }
+    type t::T { variant(u32) valid 1 4294967295 }";
+    let error = try_translate(mir).expect_err("invalid repr.valid static");
+    assert!(error.contains("static 0 outside repr.valid"), "{error}");
+    checker_rejects(mir, &unguarded_module(mir), "static 0 outside repr.valid");
+}
+
+#[test]
+fn repr_valid_nested_construct_and_projected_store_are_checked() {
+    let nested = "fn t::f(_0: u32) -> t1 {
+        term t0 = t::N term t1 = t::Outer
+        let _1: t0 let _2: t1
+        _1 = construct t0.0(_0)
+        _2 = construct t1.0(_1)
+        return _2
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::Outer { term t0 = t::N variant(t0) }";
+    let module = validates(nested);
+    assert_eq!(module.matches("icmp ne i32").count(), 1, "{module}");
+
+    let store = "fn t::f(_0: u32, _1: non_null) -> t1 {
+        term t0 = t::N term t1 = t::Outer
+        let _2: t0 let _3: t1
+        _2 = construct t0.0(_0)
+        _3 = load *(_1: t1)
+        store *(_1: t1).0.0 = _2
+        return _3
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::Outer { term t0 = t::N variant(t0) }";
+    let module = validates(store);
+    assert_eq!(module.matches("icmp ne i32").count(), 2, "{module}");
+    fails(
+        store,
+        &module.replace("icmp ne i32", "icmp eq i32"),
+        "repr.valid",
+    );
+}
+
+#[test]
+fn repr_valid_transmute_refuses_enums_and_checks_memory_values() {
+    let enum_mir = "fn t::f(_0: u32) -> t0 {
+        term t0 = t::E
+        let _1: t0 _1 = intrinsic transmute<u32, t0>(_0) return _1
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type t::E { term t0 = t::N variant(t0) variant() }";
+    let error = try_translate(enum_mir).expect_err("enum transmute");
+    assert!(
+        error.contains("unsupported wasm32 repr.valid transmute into enum"),
+        "{error}"
+    );
+    let option = "fn t::f(_0: usize) -> t3 {
+        term t0 = usize
+        term t1 = impl \"core::num::nonzero::impl-Integer-for-usize\"
+        term t2 = core::num::nonzero::NonZero<t0, t1>
+        term t3 = core::option::Option<t2>
+        let _1: t3 _1 = intrinsic transmute<usize, t3>(_0) return _1
+    }
+    type core::num::nonzero::NonZero<t0, t1> { term t2 = part t1.1 variant(t2) }
+    type core::num::nonzero::InnerUsize { variant(usize) valid 1 18446744073709551615 }
+    impl \"core::num::nonzero::impl-Integer-for-usize\" { trait core::num::nonzero::Integer
+        term t0 = usize term t1 = core::num::nonzero::InnerUsize part t0 part t1 }
+    type core::option::Option<t0> { variant() variant(t0) }";
+    validates(option);
+    let bounded = option.replace(
+        "valid 1 18446744073709551615",
+        "valid 2 18446744073709551615",
+    );
+    let error = try_translate(&bounded).expect_err("bounded Option transmute");
+    assert!(
+        error.contains("unsupported wasm32 repr.valid transmute into enum"),
+        "{error}"
+    );
+    checker_rejects(
+        &bounded,
+        &translate(option),
+        "unsupported wasm32 repr.valid transmute into enum",
+    );
+
+    for source in ["raw_pointer", "f32"] {
+        let mir = format!(
+            "fn t::f(_0: {source}) -> t0 {{ term t0 = t::N let _1: t0 _1 = intrinsic transmute<{source}, t0>(_0) return _1 }}\n             type t::N {{ variant(u32) valid 1 4294967295 }}"
+        );
+        let module = validates(&mir);
+        assert!(module.contains("load i32"), "{source}: {module}");
+    }
 }
 
 /// Checks that the module is fine, and that something in it fails once this text is another.

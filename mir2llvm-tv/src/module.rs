@@ -888,6 +888,24 @@ impl<'p> Module<'p> {
                     let (offset, size) = shape.tag;
                     image.put(at + offset, &tag.to_le_bytes()[..size as usize])?;
                 }
+                if self.terms.word() == 32
+                    && let Some(range) = self.restriction(ty)?
+                {
+                    let bytes = image
+                        .bytes
+                        .get(at as usize..(at + shape.size) as usize)
+                        .ok_or("repr.valid outside static")?;
+                    let mut value = 0u128;
+                    for byte in bytes.iter().rev() {
+                        value = (value << 8) | u128::from(byte.ok_or("undefined repr.valid byte")?);
+                    }
+                    if !range.contains(&value) {
+                        return failed(format!(
+                            "static {value} outside repr.valid of {}",
+                            self.types.name(ty)
+                        ));
+                    }
+                }
             }
             Constant::Bytes(_, _, bytes) => image.put(at, bytes)?,
             Constant::Repeat(ty, count, element) => {

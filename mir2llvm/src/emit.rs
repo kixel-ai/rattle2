@@ -1038,6 +1038,9 @@ impl<'t> Emitter<'t> {
                 if let Some((offset, size, tag)) = self.tag(ty, *variant)? {
                     image.put(at + offset, &tag.to_le_bytes()[..size as usize])?;
                 }
+                if self.options.is_guarded() {
+                    self.check_static(ty, at, &image.bytes)?;
+                }
                 ty
             }
             Constant::Bytes(ty, 0, bytes) => {

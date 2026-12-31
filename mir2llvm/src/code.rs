@@ -314,7 +314,7 @@ impl<'o> Code<'o> {
     }
 
     /// Stops the program if the condition doesn't hold in a lane.
-    fn test(&mut self, condition: &str, lanes: Option<u64>) {
+    pub(crate) fn test(&mut self, condition: &str, lanes: Option<u64>) {
         let condition = match lanes {
             None => condition.to_string(),
             Some(count) => self.value(format_args!(

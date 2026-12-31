@@ -115,6 +115,12 @@ pub struct Repr {
     pub hides_niche: bool,
 }
 
+/// The unsigned numbers allowed by a `repr.valid` on a layout of this many bytes.
+/// The layout has already checked that the interval is nonempty and fits in eight bytes.
+pub fn valid_interval((first, last): (u64, u64), size: u64) -> std::ops::Range<u128> {
+    u128::from(first)..(u128::from(last) + 1).min(1u128 << (8 * size))
+}
+
 /// An enum, or a struct, which has one variant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Definition {

@@ -517,6 +517,9 @@ impl Walk<'_, '_> {
                 None => return Err(format!("variant {variant} has no tag").into()),
             }
         }
+        if self.m.terms.word() == 32 && shape.valid.is_some() {
+            self.guard_valid(state, ty, &whole)?;
+        }
         if self.m.scalar(ty).is_some() || self.m.lanes(ty).is_some() {
             return self.decode(state, ty, whole);
         }
@@ -1357,6 +1360,13 @@ impl Walk<'_, '_> {
                         self.stops(state, "mir2llvm_abort", "a `transmute` between two sizes")?;
                     }
                     return Err(Stop::Dead);
+                }
+                let same_type = from == to
+                    || self.m.types.get(from) == self.m.types.get(to)
+                    || self.m.types.name(from) == self.m.types.name(to);
+                if self.m.terms.word() == 32 && !same_type {
+                    self.reject_enum_restrictions(to)?;
+                    self.restricted_parts(state, to, &bytes)?;
                 }
                 Some(self.decode(state, to, bytes)?)
             }

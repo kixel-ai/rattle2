@@ -483,10 +483,16 @@ impl<'e, 't> Body<'e, 't> {
                 let (value, ty) = self.rvalue(rvalue, hint)?;
                 self.assign(*local, value, ty)?;
             }
-            Statement::Store(place, operand) => {
-                let place = self.place(place)?;
+            Statement::Store(destination, operand) => {
+                let place = self.place(destination)?;
                 let (value, ty) = self.operand(operand)?;
                 self.same(ty, place.ty)?;
+                if self.code.options.is_guarded() {
+                    let mut checks = Vec::new();
+                    self.store_checks(destination, &mut checks)?;
+                    self.emitter.checks(ty, 0, &mut checks)?;
+                    self.guard(ty, &value, &checks)?;
+                }
                 self.store(place.ty, &place.pointer, &value, place.is_unaligned)?;
             }
             Statement::Bulk(local, bulk, operands) => {
@@ -1040,7 +1046,13 @@ impl<'e, 't> Body<'e, 't> {
                     self.same(found, expected)?;
                     values.push(value);
                 }
-                return Ok((self.build(ty, *variant, &values)?, ty));
+                let value = self.build(ty, *variant, &values)?;
+                if self.code.options.is_guarded()
+                    && let Some(check) = self.emitter.restriction(ty, 0)?
+                {
+                    self.guard(ty, &value, &[check])?;
+                }
+                return Ok((value, ty));
             }
             Rvalue::Extract(operand, variant, index) => {
                 let (value, ty) = self.operand(operand)?;

@@ -346,6 +346,42 @@ fn what_overflows_traps() {
     at_once(vec![level(Level::Speed), level(Level::Size)]);
 }
 
+#[test]
+fn a_wrapped_zero_traps_instead_of_becoming_none() {
+    let interface = "public_fn t::wrapped {
+parameter value \"u32\"
+result \"Option<N>\"
+}
+public_type t::N {
+derive \"Copy\"
+repr \"transparent\"
+field \"value\" \"u32\" public
+}";
+    let mir = "fn t::wrapped(_0: u32) -> t1 {
+        term t0 = t::N term t1 = core::option::Option<t0>
+        let _1: t0 let _2: t1
+        _1 = construct t0.0(_0)
+        _2 = construct t1.1(_1)
+        return _2
+    }
+    type t::N { variant(u32) valid 1 4294967295 }
+    type core::option::Option<t0> { variant() variant(t0) }";
+    let package = rattle_fixtures::package("t", interface, mir).expect("a package");
+    let source = Source::new(
+        package,
+        vec!["t::wrapped".into()],
+        vec![],
+        Default::default(),
+    )
+    .expect("a source");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "reprValid", "folder": out.path() });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert_eq!(seen, json!(true));
+    }
+}
+
 /// `round` goes away from zero at a tie, for which WebAssembly has no instruction.
 #[test]
 fn a_half_goes_away_from_zero() {

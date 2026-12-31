@@ -42,5 +42,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m9/mir2rs-preserve-non-exhaustive.md`](/quest/m9/mir2rs-preserve-non-exhaustive.md) - coordinate `mir2rs/src/boundary.rs` edits with PR #799
 - [`/quest/m9/mir2rs-opaque-debug.md`](/quest/m9/mir2rs-opaque-debug.md) - coordinate `mir2rs/src/boundary.rs` edits with PR #832

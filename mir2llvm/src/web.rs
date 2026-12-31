@@ -38,6 +38,16 @@ use std::collections::{BTreeMap, HashMap};
 pub use package::{Level, Package as Built, TOOLS, linker};
 pub use source::Source;
 
+fn refuse_non_exhaustive_value(path: &str, shape: &Shape, is_exposed: bool) -> Result<()> {
+    if shape.is_non_exhaustive && is_exposed {
+        Err(format!(
+            "web bindings cannot preserve #[non_exhaustive] on {path}"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// The C that a module for wasm32 is linked with.
 pub const RUNTIME: &str = include_str!("wasm32.c");
 
@@ -742,6 +752,20 @@ impl Describer {
                 Is::Enum(all)
             }
         };
+        if let Some(shape) = own.shape {
+            let path = emitter
+                .unit
+                .exports
+                .named_type(own.ty)
+                .map(|it| it.path.clone())
+                .unwrap_or_else(|_| own.written.rust());
+            refuse_non_exhaustive_value(
+                &path,
+                shape,
+                matches!(is, Is::Struct(_) | Is::Enum(_))
+                    && !self.description.private.contains(&number),
+            )?;
+        }
         layout.list = match is {
             Is::Vec(_) | Is::String(_) => words(emitter, own.ty, 3)?,
             Is::Slice(_) | Is::Text(_) => words(emitter, own.ty, 2)?,

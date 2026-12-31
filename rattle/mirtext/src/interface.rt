@@ -360,6 +360,9 @@ impl Reader<'_> {
                     let mut index = 0;
                     let mut before = docs::end(it.name().span());
                     while let Some(variant) = it.variants().get(index) {
+                        if has(variant.attributes(), "non_exhaustive") {
+                            return Err(format!("{path}::{}: #[non_exhaustive] on an enum variant is unsupported", variant.name().as_str()));
+                        }
                         let name = variant.name().span();
                         let docs = docs::before(text, before, docs::start(name), variant.attributes())?;
                         before = docs::end(name);
@@ -392,7 +395,7 @@ impl Reader<'_> {
                     let name = name.as_str();
                     let inner = format!("{module}::{name}");
                     let inner_folder = format!("{folder}/{name}");
-                    if !item.attributes().is_empty() && has(item, "path") {
+                    if has(item.attributes(), "path") {
                         return Err(format!("no translation for the `#[path]` of {inner}"));
                     }
                     match items {
@@ -472,7 +475,7 @@ impl Reader<'_> {
                 return false;
             }
         }
-        has(item, "total") || self.is_total && !has(item, "partial")
+        has(item.attributes(), "total") || self.is_total && !has(item.attributes(), "partial")
     }
 
     /// `found` is what the compiler has of the function, whose types are that.
@@ -540,9 +543,16 @@ impl Reader<'_> {
         variants: Option<String>,
     ) -> Result<(), String> {
         let (mut derives, mut reprs) = (Vec::new(), Vec::new());
+        let mut is_non_exhaustive = false;
         let mut index = 0;
         while let Some(attribute) = item.attributes().get(index) {
             index += 1;
+            if attribute.name().as_str() == "non_exhaustive" {
+                if !attribute.arguments().is_empty() || attribute.value().is_some() {
+                    return Err(format!("{path}: #[non_exhaustive] takes no arguments"));
+                }
+                is_non_exhaustive = true;
+            }
             if matches!(attribute.name().as_str(), "derive" | "derive_where") {
                 derives.extend(expressions(attribute.arguments())?);
             }
@@ -578,7 +588,6 @@ impl Reader<'_> {
             let order = if reprs.iter().any(|it| it == "C") { strings(&members.order) } else { String::from("[]") };
             let json = object(&[
                 field("c_order", order),
-                field("is_derived_drop", format!("{derived}")),
                 field("derives", strings(&derives)),
                 field("docs", strings(&docs)),
                 field("drop", optional(drop.as_ref().map(|it| string(it)))),
@@ -588,6 +597,8 @@ impl Reader<'_> {
                 field("ghosts", strings(&members.ghosts)),
                 field("has_owns", format!("{}", checked.has_owns(ty))),
                 field("implements", strings(&implements)),
+                field("is_derived_drop", format!("{derived}")),
+                field("is_non_exhaustive", format!("{is_non_exhaustive}")),
                 field("is_send", format!("{}", checked.has_marker(ty, "Send"))),
                 field("is_sync", format!("{}", checked.has_marker(ty, "Sync"))),
                 field("lifetimes", strings(&generics.lifetimes)),
@@ -794,9 +805,9 @@ fn is_rattle(abi: LiteralToken<'_>) -> bool {
     matches!(abi.value(), Ok(Literal::String(it)) if format!("{it}") == "Rattle")
 }
 
-fn has(item: Item<'_>, name: &str) -> bool {
+fn has(attributes: List<'_, syntax::Attribute<'_>>, name: &str) -> bool {
     let mut index = 0;
-    while let Some(attribute) = item.attributes().get(index) {
+    while let Some(attribute) = attributes.get(index) {
         if attribute.name().as_str() == name {
             return true;
         }

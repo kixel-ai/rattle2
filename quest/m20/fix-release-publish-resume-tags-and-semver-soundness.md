@@ -15,7 +15,7 @@ Close verified Critical/High/Medium release-integrity and semver-soundness bugs 
    - Fix the inverted `old` reachability flag (`false` -> `true` at `lib.rs:648, 735`) for added fields on all-public structs and added enum variants so newly introduced unreachable-in-`old` types do not trigger false-positive breaking errors.
    - Do not flag upgrading `#[derive(Drop)]` -> `#[derive(Copy)]` as breaking `"lost Drop"` (`lib.rs:514-526`); stop counting Python-only `[ffi].refused-by-python` changes as breaking Rust releases by removing `refused_by_python` from `snek_semver::diff_releases` (`lib.rs:958-990`) and removing the now-unused `Surface.refused_by_python` field and plumbing in `snek-release/src/rattle.rs:152-170` (since `snek ffi publish` compares each language separately), updating `snek-release/tests/plan/rattle.rs:357-383` and `snek-semver/src/test.rs:1032`, while classifying `refused` un-refusals as `Additive`; and fix v1 baseline bounded `From`/`TryFrom` false-positive breaking errors while reporting bound relaxation (`is_bounded: true -> false`) as `Additive` (`lib.rs:197-201, 853-898`).
 
-Non-goals: new `snek-release` features such as per-crate exclusions / feature sets (tracked in [`/quest/m20/release-crate-exclusions-and-feature-sets.md`](/quest/m20/release-crate-exclusions-and-feature-sets.md)) or `#[non_exhaustive]` (tracked in [`/quest/m9/mir2rs-preserve-non-exhaustive.md`](/quest/m9/mir2rs-preserve-non-exhaustive.md)).
+Non-goals: new `snek-release` features such as per-crate exclusions / feature sets (tracked in [`/quest/m20/release-crate-exclusions-and-feature-sets.md`](/quest/m20/release-crate-exclusions-and-feature-sets.md)) or `#[non_exhaustive]` (tracked in `/quest/m9/mir2rs-preserve-non-exhaustive.md`).
 
 ## Plan
 
@@ -34,4 +34,3 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 ## Related
 
 - [`/quest/m20/release-crate-exclusions-and-feature-sets.md`](/quest/m20/release-crate-exclusions-and-feature-sets.md) - sibling `m20` quest
-- [`/quest/m9/mir2rs-preserve-non-exhaustive.md`](/quest/m9/mir2rs-preserve-non-exhaustive.md) - coordinate `snek-semver` edits with PR #799

@@ -51,6 +51,7 @@ fn a_ghost_does_not_hide_public_fields() {
         docs: Vec::new(),
         drop: None,
         is_derived_drop: false,
+        is_non_exhaustive: false,
         c_order: Vec::new(),
         variances: Vec::new(),
         exposed: Vec::new(),
@@ -71,4 +72,33 @@ fn a_ghost_does_not_hide_public_fields() {
         variants: None,
     };
     assert_eq!(super::visibility(&shape), (true, false));
+}
+
+#[test]
+fn a_non_exhaustive_value_is_refused_but_an_opaque_handle_is_allowed() {
+    let shape = Shape {
+        derives: Vec::new(),
+        docs: Vec::new(),
+        drop: None,
+        is_derived_drop: false,
+        is_non_exhaustive: true,
+        c_order: Vec::new(),
+        variances: Vec::new(),
+        exposed: Vec::new(),
+        fields: Vec::new(),
+        generics: Vec::new(),
+        ghosts: Vec::new(),
+        has_owns: false,
+        implements: Vec::new(),
+        is_send: true,
+        is_sync: true,
+        lifetimes: Vec::new(),
+        reprs: Vec::new(),
+        variants: None,
+    };
+    let error = super::refuse_non_exhaustive_value("c::Visible", &shape, true)
+        .expect_err("a value cannot hide the attribute");
+    assert!(error.contains("c::Visible"), "{error}");
+    super::refuse_non_exhaustive_value("c::Hidden", &shape, false)
+        .expect("an opaque handle hides the attribute");
 }

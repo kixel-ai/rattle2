@@ -433,10 +433,15 @@ impl Emitter<'_, '_> {
         let path = self.path_of(id)?;
         let named = self.unit.exports.named_type(id)?;
         let shape = named.shape;
+        let attribute = if shape.is_non_exhaustive {
+            "#[non_exhaustive]\n"
+        } else {
+            ""
+        };
         let kind = &named.kind;
         let reason = match &**kind {
             Kind::Value(it) => {
-                return Ok(self.value_text(name, id, it)? + &self.conversions(id)?);
+                return Ok(self.value_text(name, id, it, attribute)? + &self.conversions(id)?);
             }
             Kind::Opaque(Some(it)) => format!(" It is opaque, since {it}."),
             Kind::Opaque(None) => String::new(),
@@ -480,7 +485,7 @@ impl Emitter<'_, '_> {
         };
         let docs = docs(&shape.docs, "");
         let mut text = format!(
-            "{docs}/// `{path}`. {origin}.{reason}\n{derive}#[repr(transparent)]\n\
+            "{docs}/// `{path}`. {origin}.{reason}\n{attribute}{derive}#[repr(transparent)]\n\
              pub struct {name}{generics}({inside}{field}, {inside}core::marker::PhantomData<({marker},)>);\n\n",
             inside = self.modules.inside()
         );
@@ -568,7 +573,7 @@ impl Emitter<'_, '_> {
         all.map(|it| self.conversion(it)).collect()
     }
 
-    fn value_text(&mut self, name: &str, id: Id, value: &Value) -> Result<String> {
+    fn value_text(&mut self, name: &str, id: Id, value: &Value, attribute: &str) -> Result<String> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
         let shape = &interface.types[&path];
@@ -709,7 +714,7 @@ impl Emitter<'_, '_> {
         };
         let docs = docs(&shape.docs, "");
         Ok(format!(
-            "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attributes}{declaration}\n\n{check}\
+            "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attribute}{attributes}{declaration}\n\n{check}\
              /// # Safety\n/// Only MIR may have the result, which owns what this did.\n#[inline]\n\
              {inside}unsafe fn {into_mir}{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
              /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\

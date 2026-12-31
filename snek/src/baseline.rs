@@ -15,6 +15,7 @@ pub enum Baseline {
     Loaded(Package),
     /// One of schema 1, whose readers know less than now.
     First(Package),
+    Second(Package),
     OlderSchema {
         version: u32,
     },
@@ -91,6 +92,11 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
     if version == 1 {
         return Ok(Baseline::First(
             snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
+        ));
+    }
+    if version == 2 {
+        return Ok(Baseline::Second(
+            snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
         ));
     }
     if version < pkg::SCHEMA_VERSION {

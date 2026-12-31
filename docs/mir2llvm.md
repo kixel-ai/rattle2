@@ -535,6 +535,7 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 - **23% to 56% fewer gzipped bytes** for a package of the same exports, with all of its JavaScript, at `-Oz`.
 - **1.6 to 5.1 times as fast** on the recorded cases of MoQ's five larger cores at `-Oz`, and 2.5 to 8.4 at `-O3`, which is as fast as `mir2rs` through `rustc`.
 - **It takes what the former WebAssembly GC backend refuses:** `HashMap`, `dyn`, function pointers and all operators on `i128` and `u128` but casts from floats. Nothing has to infer what a pointer leads to, or replace a function of Rattle's library.
+- **It refuses a `#[non_exhaustive]` type whose fields or variants it exposes.** An opaque handle can carry the attribute.
 - **One translator to keep, for native code and the web.** `mir2llvm-tv` [checks what it writes for both](#what-is-validated-for-wasm32).
 
 **What it costs:** nobody collects a handle that JavaScript forgets. A program has to dispose of each one, or run a request in an [arena](#handles-regions-and-arenas). And tiny modules are larger, by the allocator: `varint` by 579 bytes and [`comb`](https://github.com/kixel-ai/snek/tree/11b69a72d/rattle/comb), a filter that we since deleted, by 1,006, with the same glue counted for both, where `comb` is slower too.

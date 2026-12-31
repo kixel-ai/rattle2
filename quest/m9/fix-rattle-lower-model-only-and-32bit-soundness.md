@@ -19,7 +19,7 @@ Close verified fail-closed, 32-bit soundness, and conversion bugs across [`rattl
    - Fix `interface.rt::fields` (`interface.rt:622-654`) so tuple real-field numbering ignores ghost fields.
    - Support `name/mod.rt` directory modules (`interface.rt:398`), stop rooting private/unused `From`/`TryFrom` impls unconditionally (`interface.rt:134-162`), normalize qualified `#[derive(core::marker::Copy)]` (`interface.rt:539`), fix doc-comment clearing on `pub (crate)` / `extern "Rattle"` (`docs.rt:44-50`), and use `Names::new` in `print.rt:21-29` (`mirtext list`).
 
-Non-goals: multi-root `crates = [...]` schema changes (tracked in [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md)), `#[non_exhaustive]` preservation (tracked in [`/quest/m9/mir2rs-preserve-non-exhaustive.md`](/quest/m9/mir2rs-preserve-non-exhaustive.md)), or unread borrowed interface types (tracked in [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md)).
+Non-goals: multi-root `crates = [...]` schema changes (tracked in [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md)), `#[non_exhaustive]` preservation (tracked in `/quest/m9/mir2rs-preserve-non-exhaustive.md`), or unread borrowed interface types (tracked in [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md)).
 
 ## Plan
 
@@ -43,5 +43,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 - [`/quest/m9/fix-rattle-ir-layout-overflow-and-unwind-soundness.md`](/quest/m9/fix-rattle-ir-layout-overflow-and-unwind-soundness.md) - sibling `rattle-ir` soundness fixes
 - [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md) - coordinate `snek-manifest` / `library.rs` edits with PR #825
-- [`/quest/m9/mir2rs-preserve-non-exhaustive.md`](/quest/m9/mir2rs-preserve-non-exhaustive.md) - coordinate `mirtext` edits with PR #799
 - [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md) - sibling `mirtext` completeness fix

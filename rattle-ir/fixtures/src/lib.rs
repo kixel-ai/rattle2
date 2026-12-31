@@ -252,6 +252,7 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
         docs: Vec::new(),
         drop: None,
         is_derived_drop: false,
+        is_non_exhaustive: false,
         c_order: Vec::new(),
         exposed: Vec::new(),
         fields: Vec::new(),
@@ -331,6 +332,7 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
                     .push(field);
             }
             ["send"] => it.is_send = true,
+            ["non_exhaustive"] => it.is_non_exhaustive = true,
             ["sync"] => it.is_sync = true,
             ["drop", path] => it.drop = Some(path.to_owned()),
             _ => return Err(format!("no rule for `{}` in a type", line.text)),

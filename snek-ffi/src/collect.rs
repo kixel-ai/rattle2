@@ -348,6 +348,12 @@ impl<'a> Collector<'a> {
 
     /// Fills in what a type has.
     fn named(&mut self, it: &Named) -> Result<()> {
+        if it.shape.is_non_exhaustive && matches!(&*it.kind, Kind::Value(_)) {
+            return Err(format!(
+                "foreign bindings cannot preserve #[non_exhaustive] on {}",
+                it.path
+            ));
+        }
         // Python stores plain values inside its Value enum. Check each candidate here and
         // the final tagged layout in mir2llvm, where the generated MIR is available.
         if self.caller == crate::Caller::Python

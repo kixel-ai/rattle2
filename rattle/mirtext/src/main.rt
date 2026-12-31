@@ -31,7 +31,7 @@ use std::process::ExitCode;
 type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 /// The one that `rattle-ir/src/pkg.rs` reads. Any change of what a package has needs another.
-const SCHEMA_VERSION: u32 = 2;
+const SCHEMA_VERSION: u32 = 3;
 
 /// `package` writes the functions and all that they call, with the public items of CRATE and what those need of the others.
 /// `program` leaves out the public items. `slice` writes a function and what it calls to OUTPUT, for `rattle/interpret`.

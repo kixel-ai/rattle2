@@ -1,5 +1,8 @@
 //! That each construct with no translation is refused, by name.
 
+#[allow(dead_code)]
+mod rustc;
+
 fn translated(mir: &str, entry: &str) -> Result<String, String> {
     mir2rs::translate_for_testing(&rattle_ir::parse::parse(mir)?, &[entry.to_string()])
 }
@@ -1356,6 +1359,9 @@ fn references_to_what_rust_lays_out_itself() {
     let (copy, owned) = ("derive \"Copy\"", "drop \"c::E::impl-Drop::drop\"");
     assert!(on_enum("&E", copy, "non_null").is_ok());
     assert!(on_enum("&mut E", owned, "non_null").is_ok());
+    let non_exhaustive = format!("{copy}\nnon_exhaustive");
+    let api = on_enum("&E", &non_exhaustive, "non_null").expect("a non-exhaustive view");
+    assert!(api.contains("#[non_exhaustive]\n#[derive"), "{api}");
     for (ty, lines, mir, message) in [
         ("&'a E", copy, "non_null", "could be kept after the call"),
         (
@@ -1374,6 +1380,97 @@ fn references_to_what_rust_lays_out_itself() {
         let error = on_enum(ty, lines, mir).expect_err(ty);
         assert!(error.contains(message), "{ty}: {error}");
     }
+}
+
+#[test]
+fn a_non_exhaustive_enum_view_keeps_its_attribute() {
+    let interface = function("result \"&'static E\" \"c::E\"")
+        + "public_type c::E {\nnon_exhaustive\nderive \"Drop\"\ndrop \"c::E::impl-Drop::drop\"\nsend\nsync\nenum\nvariant \"Message\" tuple\nfield \"0\" \"Vec<u8>\" private\nvariant \"Closed\" unit\n}\n";
+    let mir = r#"fn c::f() -> non_null { let _0: non_null _0 = static_pointer c::S return _0 }
+        fn "c::E::impl-Drop::drop"(_0: non_null) -> unit { return 0:unit }
+        type c::E { term t0 = u8 term t1 = alloc::alloc::Global term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) variant() }
+        type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+        type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+        type alloc::alloc::Global { variant() }
+        static c::S: u32 { initial 0:u32 }"#;
+    let api = export(interface.as_str(), mir, "").expect("a borrowed enum view");
+    let view = api.find("pub enum ERef").unwrap_or_else(|| panic!("{api}"));
+    let prefix = &api[..view];
+    assert!(
+        prefix.contains("#[non_exhaustive]\n#[derive(Clone, Copy)]"),
+        "{prefix}"
+    );
+}
+
+#[test]
+fn a_downstream_exhaustive_match_on_the_view_fails_to_compile() {
+    let interface = function("result \"&'static E\" \"c::E\"")
+        + "public_type c::E {\nnon_exhaustive\nderive \"Drop\"\ndrop \"c::E::impl-Drop::drop\"\nsend\nsync\nenum\nvariant \"Message\" tuple\nfield \"0\" \"Vec<u8>\" private\nvariant \"Closed\" unit\n}\n";
+    let mir = r#"fn c::f() -> non_null { let _0: non_null _0 = static_pointer c::S return _0 }
+        fn "c::E::impl-Drop::drop"(_0: non_null) -> unit { return 0:unit }
+        type c::E { term t0 = u8 term t1 = alloc::alloc::Global term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) variant() }
+        type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+        type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+        type alloc::alloc::Global { variant() }
+        static c::S: u32 { initial 0:u32 }"#;
+    let package = rattle_fixtures::package("c", &interface, mir).expect("the package");
+    let lines = [
+        "fn downstream(view: ERef<'static>) { match view { ERef::Message(_) => {}, ERef::Closed => {} } }"
+            .to_string(),
+    ];
+    let files = rustc::generate(package, &["c::f".to_string()]).expect("the translation");
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, text) in files {
+        let name = if name == "lib.rs" {
+            "api_root.rs"
+        } else {
+            name
+        };
+        std::fs::write(folder.path().join(name), text).expect("a generated file");
+    }
+    std::fs::write(
+        folder.path().join("lib.rs"),
+        "mod api; mod mir; mod rt; mod simd; pub use api::*;\n",
+    )
+    .expect("a crate root");
+    let library = folder.path().join("libgenerated.rlib");
+    let output = std::process::Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--crate-name",
+            "generated",
+            "--crate-type=rlib",
+            "lib.rs",
+            "-o",
+        ])
+        .arg(&library)
+        .current_dir(folder.path())
+        .output()
+        .expect("rustc starts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::write(
+        folder.path().join("main.rs"),
+        format!(
+            "extern crate generated; use generated::*;\n{}",
+            lines.join("\n")
+        ),
+    )
+    .expect("a downstream file");
+    let output = std::process::Command::new("rustc")
+        .args(["--edition=2024", "--crate-type=lib", "main.rs", "--extern"])
+        .arg(format!("generated={}", library.display()))
+        .current_dir(folder.path())
+        .output()
+        .expect("rustc starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && errors.contains("non-exhaustive patterns"),
+        "{errors}"
+    );
 }
 
 /// An enum of names is one number in both, so a reference to one or to a list of them needs no conversion.

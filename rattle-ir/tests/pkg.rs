@@ -23,7 +23,7 @@ fn refused(it: &Value, why: &str) {
 
 #[test]
 fn another_version_is_refused_whatever_it_has() {
-    for version in [0, 1, SCHEMA_VERSION + 1] {
+    for version in [0, 1, 2, SCHEMA_VERSION + 1] {
         let why = format!(
             "this package has the schema version {version}, and this only reads {SCHEMA_VERSION}"
         );
@@ -53,7 +53,7 @@ fn json_that_is_cut_or_goes_on_is_refused() {
         Package::read(&whole[..len]).expect_err("only a part");
     }
     Package::read(&[&whole[..], b"{}"].concat()).expect_err("another after it");
-    let program = Package::read(br#"{"program":[],"schema_version":2}"#);
+    let program = Package::read(br#"{"program":[],"schema_version":3}"#);
     assert!(program.expect_err("only MIR").contains("missing field"));
 }
 

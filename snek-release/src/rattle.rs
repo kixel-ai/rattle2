@@ -131,6 +131,7 @@ pub fn check(
             if old_hash == hash && was == is {
                 continue;
             }
+            let mut baseline_schema = None;
             let baseline = match load_hash_file(&hash_file, &cache, mir_url.as_deref())? {
                 Baseline::OlderSchema { version } => {
                     report.notes.push(format!(
@@ -141,8 +142,17 @@ pub fn check(
                 }
                 Baseline::Loaded(package) => *package,
                 Baseline::First(package) => {
+                    baseline_schema = Some(1);
                     report.notes.push(format!(
-                        "{}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error or a Drop by derive_where, so those aren't compared",
+                        "{}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared",
+                        krate.name
+                    ));
+                    *package
+                }
+                Baseline::Second(package) => {
+                    baseline_schema = Some(2);
+                    report.notes.push(format!(
+                        "{}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared",
                         krate.name
                     ));
                     *package
@@ -152,7 +162,7 @@ pub fn check(
                 .with_context(|| format!("loading the current MIR package for {}", krate.name))?;
             let list = |all: BTreeSet<String>| all.into_iter().collect::<Vec<_>>();
             let (was, is) = (was.map(list), is.map(list));
-            let diff = snek_semver::diff_releases(
+            let diff = snek_semver::diff_releases_baseline(
                 snek_semver::Callers::Rust,
                 snek_semver::Exported {
                     package: &baseline,
@@ -168,6 +178,7 @@ pub fn check(
                     refused_by_python: &is[2],
                     zeroed: &is[3],
                 },
+                baseline_schema,
             );
             report.checked = true;
             report
@@ -504,6 +515,8 @@ enum Baseline {
     Loaded(Box<Package>),
     /// Of schema 1, which only a baseline may have.
     First(Box<Package>),
+    /// Of schema 2, which omitted non-exhaustive metadata.
+    Second(Box<Package>),
     OlderSchema {
         version: u32,
     },
@@ -660,6 +673,7 @@ fn load(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<Package> {
     match load_bytes(&json)? {
         Baseline::Loaded(package) => Ok(*package),
         Baseline::First(_) => bail!("MIR package uses older schema 1"),
+        Baseline::Second(_) => bail!("MIR package uses older schema 2"),
         Baseline::OlderSchema { version } => bail!("MIR package uses older schema {version}"),
     }
 }
@@ -740,6 +754,11 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
         if version == 1 {
             return Ok(Baseline::First(Box::new(
                 snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
+            )));
+        }
+        if version == 2 {
+            return Ok(Baseline::Second(Box::new(
+                snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
             )));
         }
         return Ok(Baseline::OlderSchema { version });

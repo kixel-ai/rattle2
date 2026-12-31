@@ -208,6 +208,7 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
             let derives = shape.get("derives").and_then(Value::as_array);
             let is_derived = derives.is_some_and(|all| all.iter().any(|it| it == "Drop"));
             shape.insert("is_derived_drop".into(), Value::Bool(is_derived));
+            shape.insert("is_non_exhaustive".into(), Value::Bool(false));
             // As `mir2rs` had them for each v1 package.
             let lifetimes = shape.get("lifetimes").and_then(Value::as_array);
             let variances = vec![Value::from("invariant"); lifetimes.map_or(0, Vec::len)];
@@ -237,9 +238,41 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
     Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
+/// Reads a schema-2 package for release-baseline comparison only. Schema 2 did not record
+/// non-exhaustiveness.
+pub fn read_v2(json: &[u8]) -> Result<Package, String> {
+    let damaged =
+        |error: serde_json::Error| format!("this isn't a schema v2 mirtext package: {error}");
+    let mut from = serde_json::Deserializer::from_slice(json);
+    // Statements are nested as deeply as their source.
+    from.disable_recursion_limit();
+    let mut value = Value::deserialize(&mut from).map_err(damaged)?;
+    from.end().map_err(damaged)?;
+    if value.get("schema_version").and_then(Value::as_u64) != Some(2) {
+        return Err("this isn't a schema v2 mirtext package".into());
+    }
+    let object = value
+        .as_object_mut()
+        .ok_or("this isn't a schema v2 mirtext package")?;
+    object.insert(
+        "schema_version".into(),
+        Value::from(rattle_ir::pkg::SCHEMA_VERSION),
+    );
+    let types = object
+        .get_mut("interface")
+        .and_then(Value::as_object_mut)
+        .and_then(|interface| interface.get_mut("types"))
+        .and_then(Value::as_object_mut)
+        .ok_or("schema v2 package has no interface types")?;
+    for shape in types.values_mut().filter_map(Value::as_object_mut) {
+        shape.insert("is_non_exhaustive".into(), Value::Bool(false));
+    }
+    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+}
+
 /// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.
 pub fn compare(old: &Package, new: &Package, filter: Option<&ExportFilter>) -> Report {
-    compare_for(Callers::Rust, old, new, filter)
+    compare_for(Callers::Rust, old, new, filter, None)
 }
 
 fn compare_for(
@@ -247,6 +280,7 @@ fn compare_for(
     old: &Package,
     new: &Package,
     filter: Option<&ExportFilter>,
+    baseline_schema: Option<u32>,
 ) -> Report {
     let mut c = Comparator {
         callers,
@@ -255,6 +289,7 @@ fn compare_for(
         filter,
         reached: filter.map(|it| [old, new].map(|package| reached(callers, package, &it.exports))),
         report: Report::default(),
+        baseline_schema,
     };
     c.run();
     c.report.finish()
@@ -306,6 +341,7 @@ struct Comparator<'a> {
     /// What callers get to in the old package and in the new one, with a filter.
     reached: Option<[BTreeSet<String>; 2]>,
     report: Report,
+    baseline_schema: Option<u32>,
 }
 impl<'a> Comparator<'a> {
     fn run(&mut self) {
@@ -538,6 +574,33 @@ impl<'a> Comparator<'a> {
                 true,
             );
         }
+        if old.is_non_exhaustive != new.is_non_exhaustive
+            && !matches!(self.baseline_schema, Some(1 | 2))
+        {
+            let gained = !old.is_non_exhaustive && new.is_non_exhaustive;
+            if gained && !is_opaque(old) {
+                self.gate(
+                    path,
+                    true,
+                    Finding::new(&p, "gained #[non_exhaustive]"),
+                    true,
+                );
+            } else {
+                self.gate(
+                    path,
+                    false,
+                    Finding::new(
+                        &p,
+                        if gained {
+                            "gained #[non_exhaustive]"
+                        } else {
+                            "lost #[non_exhaustive]"
+                        },
+                    ),
+                    false,
+                );
+            }
+        }
         if old.is_send != new.is_send {
             self.gate(
                 path,
@@ -656,7 +719,12 @@ impl<'a> Comparator<'a> {
         let all_public = old.fields.iter().all(|f| f.is_public);
         for (name, f) in &new_map {
             if !old_map.contains_key(name) {
-                if all_public {
+                if all_public
+                    && (self.callers != Callers::Rust
+                        || !old.is_non_exhaustive
+                        || !f.is_public
+                        || !safe_added_field(f, old))
+                {
                     self.gate(
                         path,
                         false,
@@ -751,11 +819,21 @@ impl<'a> Comparator<'a> {
             }
         }
         for name in bm.keys().filter(|x| !am.contains_key(*x)) {
+            let added = &bm[name];
+            let gained_data = !added.fields.is_empty();
+            let old_all_unit = a.iter().all(|it| it.fields.is_empty());
+            let breaking = self.callers != Callers::Rust
+                || !old.is_non_exhaustive
+                || added
+                    .fields
+                    .iter()
+                    .any(|field| !safe_added_field(field, old))
+                || old_all_unit && gained_data;
             self.gate(
                 path,
                 false,
                 Finding::new(&p, format!("enum variant {name} added")),
-                true,
+                breaking,
             );
         }
     }
@@ -805,9 +883,6 @@ impl<'a> Comparator<'a> {
             old_values
                 .iter()
                 .any(|(name, value)| new_values.get(name) != Some(value))
-                || new_values
-                    .iter()
-                    .any(|(name, value)| old_values.get(name) != Some(value))
         } else {
             a.repr.discriminants != b.repr.discriminants
         };
@@ -1027,8 +1102,25 @@ pub fn diff_stand_ins(old: &BTreeMap<String, String>, new: &BTreeMap<String, Str
 
 /// Compare what callers get of two releases, also by the exports that their manifests have.
 pub fn diff_releases(callers: Callers, old: Exported<'_>, new: Exported<'_>) -> Report {
+    diff_releases_baseline(callers, old, new, None)
+}
+
+/// Compare releases while adapting a historical baseline schema.
+#[allow(clippy::too_many_arguments)]
+pub fn diff_releases_baseline(
+    callers: Callers,
+    old: Exported<'_>,
+    new: Exported<'_>,
+    baseline_schema: Option<u32>,
+) -> Report {
     let filter = ExportFilter::new(old.exports.iter().cloned());
-    let mut report = compare_for(callers, old.package, new.package, Some(&filter));
+    let mut report = compare_for(
+        callers,
+        old.package,
+        new.package,
+        Some(&filter),
+        baseline_schema,
+    );
     let old_set: BTreeSet<_> = old.exports.iter().collect();
     let new_set: BTreeSet<_> = new.exports.iter().collect();
     for path in old_set.difference(&new_set) {
@@ -1069,6 +1161,54 @@ pub fn diff_releases(callers: Callers, old: Exported<'_>, new: Exported<'_>) -> 
         report.additions.push(constructors(path, "added"));
     }
     report.finish()
+}
+
+/// Whether the safe boundary hides this type behind an opaque wrapper for Rust callers.
+/// This mirrors the shape-level part of `rattle-lower`'s `Kind` selection. Unsupported field
+/// surfaces are already refused before a release can be published, so the remaining metadata
+/// decides whether changing an attribute can affect Rust pattern matching.
+fn is_opaque(shape: &Shape) -> bool {
+    if shape.variants.is_none() && (shape.fields.is_empty() || shape.has_private()) {
+        return true;
+    }
+    if shape.has_owns || !shape.exposed.is_empty() || !shape.ghosts.is_empty() {
+        return true;
+    }
+    let copy = shape.derives.iter().any(|it| it == "Copy");
+    // `rattle-lower::safe::Builder::value` rejects this as linear, so Rust gets an opaque wrapper.
+    if shape.drop.is_none() && !copy {
+        return true;
+    }
+    shape.drop.is_some() && !shape.is_derived_drop && !copy
+}
+
+fn safe_added_field(field: &rattle_ir::interface::Field, old: &Shape) -> bool {
+    let added = &field.ty;
+    let old_has_float = old.fields.iter().any(|it| contains_float(&it.ty))
+        || old
+            .variants
+            .iter()
+            .flatten()
+            .flat_map(|it| &it.fields)
+            .any(|it| contains_float(&it.ty));
+    !contains_custom_named(added)
+        && (!contains_float(added) || old_has_float)
+        && rattle_ir::surface::Surface::read_for_rust(added, None).is_ok()
+}
+
+fn contains_float(ty: &Type) -> bool {
+    matches!(ty, Type::Float(_) | Type::MaybeNan(_))
+        || ty.parts().iter().any(|it| contains_float(it))
+}
+
+fn contains_custom_named(ty: &Type) -> bool {
+    if let Type::Named { path, .. } = ty {
+        let of = path.split("::").next().unwrap_or_default();
+        if !rattle_ir::stdlib::names().contains(&of) {
+            return true;
+        }
+    }
+    ty.parts().iter().any(|it| contains_custom_named(it))
 }
 
 /// Whether `mir2rs` gives a struct `RefUnwindSafe`, or nothing if safe Rust can't have it, as it is generic or linear. An enum has no

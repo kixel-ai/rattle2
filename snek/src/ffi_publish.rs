@@ -1087,14 +1087,23 @@ fn check_baseline(
     let relative_folder = folder.strip_prefix(&repo.root)?;
     let archive = archive_at(&repo.root, reference, relative_folder)?;
     let is_older = Cell::new(false);
+    let baseline_schema = Cell::new(None);
     let package = |folder: &Path| {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let loaded = baseline::load(folder, &cache, url.as_deref());
         match loaded.map_err(|error| format!("{error:#}"))? {
             Baseline::Loaded(package) => Ok(package),
             Baseline::First(package) => {
+                baseline_schema.set(Some(1));
                 println!(
-                    "{name}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error or a Drop by derive_where, so those aren't compared"
+                    "{name}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared"
+                );
+                Ok(package)
+            }
+            Baseline::Second(package) => {
+                baseline_schema.set(Some(2));
+                println!(
+                    "{name}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared"
                 );
                 Ok(package)
             }
@@ -1121,11 +1130,26 @@ fn check_baseline(
             .with_context(|| format!("the MIR of the baseline {reference} can't be compared"))?,
     };
     let new = Library::read_ffi(folder).map_err(anyhow::Error::msg)?;
-    Ok(level.max(compare(old, new, languages)?))
+    Ok(level.max(compare_baseline(
+        old,
+        new,
+        languages,
+        baseline_schema.get(),
+    )?))
 }
 
 /// What changed for those who call these exports, by any of these languages.
+#[cfg(test)]
 fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> {
+    compare_baseline(old, new, languages, None)
+}
+
+fn compare_baseline(
+    old: Library,
+    new: Library,
+    languages: &[Language],
+    baseline_schema: Option<u32>,
+) -> Result<Level> {
     let callers = callers(languages);
     let exports = |library: &Library| -> Result<Vec<Vec<String>>> {
         let given = |caller: &Caller| {
@@ -1160,7 +1184,7 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
             (_, true) => Callers::Foreign(Arguments::Named),
             (_, false) => Callers::Foreign(Arguments::Positional),
         };
-        let report = snek_semver::diff_releases(
+        let report = snek_semver::diff_releases_baseline(
             callers,
             Exported {
                 package: &old,
@@ -1176,6 +1200,7 @@ fn compare(old: Library, new: Library, languages: &[Language]) -> Result<Level> 
                 refused_by_python: &[],
                 zeroed: &[],
             },
+            baseline_schema,
         );
         level = level.max(if !report.breaks.is_empty() {
             Level::Breaking

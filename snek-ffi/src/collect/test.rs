@@ -35,6 +35,9 @@ fn interface(types: &[(&str, &str)]) -> Interface {
         if marks.contains("borrows") {
             text += "lifetime \"'a\"\n";
         }
+        if marks.contains("non_exhaustive") {
+            text += "non_exhaustive\n";
+        }
         text += "}\n";
     }
     rattle_fixtures::interface("c", &text).unwrap()
@@ -136,6 +139,36 @@ fn a_struct_without_fields() {
     assert!(
         refused.is_some_and(|it| it.contains("`Empty` has no fields")),
         "C has no such struct"
+    );
+}
+
+#[test]
+fn an_opaque_non_exhaustive_handle_is_allowed() {
+    let types = [("Hidden", "copy non_exhaustive")];
+    let program = Program::default();
+    let interface = interface(&types);
+    let unit = fixture(&program, &interface, &types);
+    let api = convert("c", &unit, crate::Caller::C, std::iter::empty())
+        .expect("an opaque handle hides the attribute");
+    assert!(api.records[0].opaque.is_some());
+}
+
+#[test]
+fn a_non_exhaustive_value_is_refused() {
+    let types = [("Visible", "copy non_exhaustive")];
+    let program = Program::default();
+    let interface = interface(&types);
+    let mut unit = fixture(&program, &interface, &types);
+    unit.exports.named[0].kind = Rc::new(Kind::Value(Value {
+        variants: vec![(String::new(), Shape::Unit, Vec::new())],
+        memory: None,
+        traits: ValueTraits::ALL,
+    }));
+    let refused = convert("c", &unit, crate::Caller::C, std::iter::empty())
+        .expect_err("foreign bindings cannot expose the value");
+    assert!(
+        refused.contains("cannot preserve #[non_exhaustive]"),
+        "{refused}"
     );
 }
 

@@ -210,6 +210,8 @@ pub struct Shape {
     pub has_owns: bool,
     /// Of `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash`, those that it has, derived or not.
     pub implements: Vec<String>,
+    /// The type carries `#[non_exhaustive]` in its defining crate.
+    pub is_non_exhaustive: bool,
     /// Rattle's compiler found that it is `Send` and `Sync`, whatever its lifetimes.
     pub is_send: bool,
     pub is_sync: bool,

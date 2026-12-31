@@ -539,8 +539,13 @@ impl Emitter<'_, '_> {
             } else {
                 ""
             };
+            let attribute = if shape.is_non_exhaustive {
+                "#[non_exhaustive]\n"
+            } else {
+                ""
+            };
             let mut text = format!(
-                "{docs_of_type}/// A borrowed `{path}`, which MIR keeps.\n{derived}pub enum {view}{generics} {{\n{declared}}}\n\n\
+                "{docs_of_type}/// A borrowed `{path}`, which MIR keeps.\n{attribute}{derived}pub enum {view}{generics} {{\n{declared}}}\n\n\
                  /// # Safety\n/// One of MIR's has to be at the address for the whole lifetime.\n#[inline]\n\
                  {inside}unsafe fn {}{generics}(at: *const mir::{ty}) -> {view}{generics} {{\n    match {} {{\n{arms}        \
                  _ => rt::unreachable(),\n    }}\n}}\n\n",

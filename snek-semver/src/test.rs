@@ -55,6 +55,7 @@ fn shape() -> Shape {
         docs: vec![],
         drop: None,
         is_derived_drop: false,
+        is_non_exhaustive: false,
         c_order: vec![],
         exposed: vec![],
         fields: vec![],
@@ -193,6 +194,42 @@ fn v1_baseline_keeps_explicit_discriminants_and_deep_bodies() {
 }
 
 #[test]
+fn v2_baseline_accepts_deep_bodies() {
+    let mut root = std::env::current_dir().expect("current directory");
+    while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
+        let Some(parent) = root.parent() else { return };
+        root = parent.to_owned();
+    }
+    let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
+    let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
+    old["schema_version"] = Value::from(2);
+    let interface = old["interface"].as_object_mut().expect("interface");
+    for shape in interface["types"]
+        .as_object_mut()
+        .expect("types")
+        .values_mut()
+        .filter_map(Value::as_object_mut)
+    {
+        shape.remove("is_non_exhaustive");
+    }
+    let function = old["program"]
+        .as_array_mut()
+        .expect("program")
+        .iter_mut()
+        .find_map(|it| it.get_mut("function"))
+        .expect("a function");
+    let first = function["body"]
+        .as_array()
+        .expect("body")
+        .first()
+        .cloned()
+        .expect("a body item");
+    let deep = (0..500).fold(first, |body, _| serde_json::json!({"block": [body]}));
+    function["body"] = Value::Array(vec![deep]);
+    read_v2(&serde_json::to_vec(&old).expect("schema 2 JSON")).expect("v2 baseline");
+}
+
+#[test]
 fn v2_type_metadata_has_breaking_changes() {
     let report = |old: Shape, new: Shape| {
         let (mut a, mut b) = (package(), package());
@@ -276,6 +313,310 @@ fn v2_type_metadata_has_breaking_changes() {
         ..mixed
     };
     assert!(report(v1, past).breaks.is_empty());
+
+    let public = |name: &str| Field {
+        docs: vec![],
+        is_public: true,
+        name: name.into(),
+        ty: number(),
+    };
+    let old = Shape {
+        fields: vec![public("a")],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let new = Shape {
+        fields: vec![public("a"), private("b", number())],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    assert!(breaks(&report(old, new), "field b added"));
+
+    let old = Shape {
+        fields: vec![],
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let new = Shape {
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..old.clone()
+    };
+    assert!(report(old, new).breaks.is_empty());
+
+    let named = Field {
+        docs: vec![],
+        is_public: true,
+        name: "detail".into(),
+        ty: Type::Named {
+            arguments: vec![],
+            lifetimes: vec![],
+            path: "demo::Detail".into(),
+        },
+    };
+    let old = Shape {
+        fields: vec![public("value")],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let new = Shape {
+        fields: vec![public("value"), named],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    assert!(breaks(&report(old, new), "field detail added"));
+
+    let data = Variant {
+        docs: vec![],
+        fields: vec![public("value")],
+        form: Form::Tuple,
+        ghosts: vec![],
+        name: "Data".into(),
+    };
+    let unit = Variant {
+        docs: vec![],
+        fields: vec![],
+        form: Form::Unit,
+        ghosts: vec![],
+        name: "Unit".into(),
+    };
+    let old = Shape {
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        variants: Some(vec![unit.clone()]),
+        ..shape()
+    };
+    let new = Shape {
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        variants: Some(vec![unit.clone(), data]),
+        ..shape()
+    };
+    assert!(breaks(&report(old, new), "variant Data added"));
+
+    let string = Variant {
+        docs: vec![],
+        fields: vec![Field {
+            docs: vec![],
+            is_public: true,
+            name: "message".into(),
+            ty: Type::Named {
+                arguments: vec![],
+                lifetimes: vec![],
+                path: "std::string::String".into(),
+            },
+        }],
+        form: Form::Tuple,
+        ghosts: vec![],
+        name: "Message".into(),
+    };
+    let old = Shape {
+        is_non_exhaustive: true,
+        derives: vec!["Clone".into(), "Drop".into()],
+        variants: Some(vec![unit.clone(), string]),
+        ..shape()
+    };
+    let new = Shape {
+        variants: Some(vec![
+            unit,
+            Variant {
+                docs: vec![],
+                fields: vec![],
+                form: Form::Unit,
+                ghosts: vec![],
+                name: "Expired".into(),
+            },
+            Variant {
+                docs: vec![],
+                fields: vec![Field {
+                    docs: vec![],
+                    is_public: true,
+                    name: "message".into(),
+                    ty: Type::Named {
+                        arguments: vec![],
+                        lifetimes: vec![],
+                        path: "std::string::String".into(),
+                    },
+                }],
+                form: Form::Tuple,
+                ghosts: vec![],
+                name: "Message".into(),
+            },
+        ]),
+        is_non_exhaustive: true,
+        derives: vec!["Clone".into(), "Drop".into()],
+        ..shape()
+    };
+    assert!(report(old, new).breaks.is_empty());
+}
+
+#[test]
+fn foreign_callers_break_on_fields_of_non_exhaustive_types() {
+    let field = |name: &str| Field {
+        docs: vec![],
+        is_public: true,
+        name: name.into(),
+        ty: Type::Scalar("u32".into()),
+    };
+    let old = Shape {
+        fields: vec![field("a")],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let new = Shape {
+        fields: vec![field("a"), field("b")],
+        is_non_exhaustive: true,
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let (mut a, mut b) = (package(), package());
+    a.interface.types.insert("T".into(), old);
+    b.interface.types.insert("T".into(), new);
+    let exports = ["T".to_string()];
+    let of = |package| Exported {
+        package,
+        exports: &exports,
+        refused: &[],
+        refused_by_python: &[],
+        zeroed: &[],
+    };
+    let report = diff_releases(Callers::Foreign(Arguments::Positional), of(&a), of(&b));
+    assert!(report.breaks.iter().any(|it| it.reason.contains("field b")));
+}
+
+#[test]
+fn non_exhaustive_rules_cover_types_variants_and_old_baselines() {
+    let variant = |name: &str| Variant {
+        docs: vec![],
+        fields: vec![],
+        form: Form::Unit,
+        ghosts: vec![],
+        name: name.into(),
+    };
+    let report = |old: Shape, new: Shape| {
+        let (mut a, mut b) = (package(), package());
+        a.interface.types.insert("T".into(), old);
+        b.interface.types.insert("T".into(), new);
+        diff(&a, &b)
+    };
+    let old = Shape {
+        derives: vec!["Copy".into()],
+        variants: Some(vec![variant("A")]),
+        ..shape()
+    };
+    let gained = Shape {
+        derives: vec!["Copy".into()],
+        is_non_exhaustive: true,
+        variants: Some(vec![variant("A")]),
+        ..shape()
+    };
+    assert!(
+        report(old.clone(), gained.clone())
+            .breaks
+            .iter()
+            .any(|it| it.reason.contains("gained #[non_exhaustive]"))
+    );
+    assert!(
+        report(gained.clone(), old.clone())
+            .additions
+            .iter()
+            .any(|it| it.reason.contains("lost #[non_exhaustive]"))
+    );
+
+    let added_variant = Shape {
+        derives: vec!["Copy".into()],
+        is_non_exhaustive: true,
+        variants: Some(vec![variant("A"), variant("B")]),
+        ..shape()
+    };
+    let (mut rust_old, mut rust_new) = (package(), package());
+    rust_old.interface.types.insert("T".into(), gained.clone());
+    rust_new
+        .interface
+        .types
+        .insert("T".into(), added_variant.clone());
+    assert!(diff(&rust_old, &rust_new).breaks.is_empty());
+    let exports = ["T".to_string()];
+    let exported = |package| Exported {
+        package,
+        exports: &exports,
+        refused: &[],
+        refused_by_python: &[],
+        zeroed: &[],
+    };
+    let foreign = diff_releases(
+        Callers::Foreign(Arguments::Positional),
+        exported(&rust_old),
+        exported(&rust_new),
+    );
+    assert!(
+        foreign
+            .breaks
+            .iter()
+            .any(|it| it.reason.contains("variant B added"))
+    );
+
+    let public = |name: &str| Field {
+        docs: vec![],
+        is_public: true,
+        name: name.into(),
+        ty: Type::Scalar("u32".into()),
+    };
+    let old_value = Shape {
+        fields: vec![public("value")],
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    let gained_value = Shape {
+        fields: old_value.fields.clone(),
+        derives: old_value.derives.clone(),
+        is_non_exhaustive: true,
+        ..shape()
+    };
+    let mut old_package = package();
+    let mut new_package = package();
+    old_package
+        .interface
+        .types
+        .insert("T".into(), old_value.clone());
+    new_package.interface.types.insert("T".into(), gained_value);
+    let exports = ["T".to_string()];
+    let old = Exported {
+        package: &old_package,
+        exports: &exports,
+        refused: &[],
+        refused_by_python: &[],
+        zeroed: &[],
+    };
+    let new = Exported {
+        package: &new_package,
+        exports: &exports,
+        refused: &[],
+        refused_by_python: &[],
+        zeroed: &[],
+    };
+    for schema in [1, 2] {
+        let report = diff_releases_baseline(Callers::Rust, old, new, Some(schema));
+        assert!(report.breaks.is_empty(), "schema {schema}: {report:?}");
+    }
+
+    // A public, linear struct is opaque in rattle-lower and therefore does not change its Rust
+    // construction surface when the defining crate adds this attribute.
+    let linear = Shape {
+        fields: vec![public("value")],
+        ..shape()
+    };
+    let linear_gained = Shape {
+        fields: linear.fields.clone(),
+        is_non_exhaustive: true,
+        ..shape()
+    };
+    assert!(report(linear, linear_gained).breaks.is_empty());
 }
 
 #[test]
@@ -687,6 +1028,68 @@ fn focused_interface_rules_have_expected_levels() {
     old.interface.functions.insert("f".into(), old_function);
     new.interface.functions.insert("f".into(), new_function);
     assert_eq!(level(old, new), Level::Additive);
+}
+
+#[test]
+fn non_exhaustive_variant_with_custom_type_inside_stdlib_container_breaks() {
+    let variant = |name: &str, ty: Option<Type>| Variant {
+        docs: vec![],
+        fields: ty
+            .into_iter()
+            .map(|ty| Field {
+                docs: vec![],
+                is_public: true,
+                name: "value".into(),
+                ty,
+            })
+            .collect(),
+        form: Form::Tuple,
+        ghosts: vec![],
+        name: name.into(),
+    };
+    let mut old = package();
+    let mut new = old.clone();
+    let old_variants = vec![variant(
+        "Message",
+        Some(Type::Named {
+            arguments: vec![],
+            lifetimes: vec![],
+            path: "std::string::String".into(),
+        }),
+    )];
+    let new_variants = [
+        old_variants[0].clone(),
+        variant(
+            "Rejected",
+            Some(Type::Named {
+                arguments: vec![Type::Named {
+                    arguments: vec![],
+                    lifetimes: vec![],
+                    path: "demo::Token".into(),
+                }],
+                lifetimes: vec![],
+                path: "alloc::vec::Vec".into(),
+            }),
+        ),
+    ]
+    .to_vec();
+    old.interface.types.insert(
+        "E".into(),
+        Shape {
+            is_non_exhaustive: true,
+            variants: Some(old_variants),
+            ..shape()
+        },
+    );
+    new.interface.types.insert(
+        "E".into(),
+        Shape {
+            is_non_exhaustive: true,
+            variants: Some(new_variants),
+            ..shape()
+        },
+    );
+    assert_eq!(diff(&old, &new).level, Level::Breaking);
 }
 
 #[test]

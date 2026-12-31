@@ -39,10 +39,6 @@ Implementation steps:
    - **SMT-validated (`mir2llvm-tv`):** `just tv --fast` remains green on updated `.rpkg.zst` bundles.
    - **Tested only:** add fixtures testing multi-field opaque types (`(u64, Option<u64>)`, `(String, u8)`), a `PartialEq`-without-`Eq` float opaque type (compile-time negative control that `Eq` and `Hash` are NOT emitted), an `eq` with a `requires` clause if Rattle permits authoring one (refused/omitted), plain `Value` structs holding opaque fields, and a `snek-ffi` check confirming zero `api.json` drift — verified against Rattle's interpreter, under Miri (`UnsafeCell` aliasing check), `snek-semver` baseline adapter tests, and `just ci`.
 
-## Required
-
-- [Preserve #[non_exhaustive] through mirtext, rpkg v3, snek-semver, and mir2rs](/quest/m9/mir2rs-preserve-non-exhaustive.md) - lands `rpkg` `SCHEMA_VERSION = 3` first before this quest takes the next schema version
-
 ## Closes
 
 - [mir2rs: opaque types with several fields get no PartialEq or Debug, nor do structs that hold them](https://github.com/kixel-ai/snek/issues/821)

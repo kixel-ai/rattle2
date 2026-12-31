@@ -40,7 +40,7 @@ Implementation steps (sequence cleanly after open PRs `#766`, `#771`, and `#781`
 
 4. **Regenerate and upload v3 MIR packages and embedded fixtures:**
    - Following commit `897fb7454`, refresh embedded [`mir2llvm/src/mir2llvm_wasm_rt.rpkg.json`](/mir2llvm/src/mir2llvm_wasm_rt.rpkg.json) and [`mir2llvm/src/mir2llvm_wide.rpkg.json`](/mir2llvm/src/mir2llvm_wide.rpkg.json), re-prove/re-package and upload every crate's `rattle/*/mir/{rpkg,sources}.sha256` (plus affected `lines.sha256`) via `just mir --upload`, and rebuild/repin ARM64/macOS helper bundles in [`snek.toml:24-38`](/snek.toml#L24-L38) as needed so `rattle/helpers.sh` (`mirtext`) matches before cutting `snek-v0.3.0`.
-   - Note: [`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md) will subsequently bump `SCHEMA_VERSION` from `3 -> 4`.
+   - Note: subsequent `.rpkg` schema bumps ([`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md) and [`/quest/m9/mir2rs-opaque-partial-eq.md`](/quest/m9/mir2rs-opaque-partial-eq.md)) each take the next `SCHEMA_VERSION` (`v4` / `v5`) in landing order.
 
 5. **Tests and verification (proven vs tested):**
    - **Proven:** Existing and refreshed 64-bit Rattle MIR proofs across `rattle/` via `just mir --upload`; `rattle/mirtext`, `rattle-ir`, `snek-semver`, and `mir2rs` are unproved host tooling.
@@ -58,7 +58,7 @@ Implementation steps (sequence cleanly after open PRs `#766`, `#771`, and `#781`
 
 - [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - gated on this quest so downstream repos take one `rpkg` `v1 -> v3` migration
 - [Queue interface types in mirtext::print::package for unread borrowed exports](/quest/m12/mirtext-include-interface-types.md) - also edits `rattle/mirtext` and ARM64/macOS helper bundles
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - subsequent `.rpkg` schema bump (`3 -> 4`)
+- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - subsequent `.rpkg` schema bump (`v4`/`v5` in landing order alongside `mir2rs-opaque-partial-eq.md`)
 
 ## Hosts
 

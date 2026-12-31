@@ -1,9 +1,10 @@
 # Tracks
 
-<!-- proven -->
+<!-- proven: moq_track_kt -->
 | Claim | How we know |
 |---|---|
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [in detail](#tracks) |
+| The JNI reader-pump entry points in [`moq_track_kt`](../moq_track_kt) preserve the engine's contracts | **Proven** by Rattle, assuming the [JNI contracts](../moq_track_kt/imports.axioms) |
 | `moq_track` evicts the same groups as `moq-net`'s cache, and gives its readers the same ones | **Tested**, [in detail](#beside-moq-net) |
 <!-- /proven -->
 

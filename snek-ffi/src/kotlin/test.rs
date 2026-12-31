@@ -50,3 +50,25 @@ fn a_type_named_as_what_is_common() {
         assert_eq!(has("class Answer"), !suspends);
     }
 }
+
+#[test]
+fn reader_pump_helpers_are_private_to_bindings() {
+    let library = crate::read(
+        std::path::Path::new("../rattle/moq_track"),
+        crate::Caller::Kotlin,
+    )
+    .unwrap();
+    let files = super::files(&library).unwrap();
+    let bindings = files
+        .iter()
+        .find_map(|(path, text)| (path == "kotlin/Bindings.kt").then_some(text))
+        .unwrap();
+    for method in [
+        "internal fun Engine_poll",
+        "internal fun Engine_pop_woken",
+        "internal fun Engine_hold",
+        "internal fun Engine_close_reader",
+    ] {
+        assert!(bindings.contains(method), "{method}");
+    }
+}

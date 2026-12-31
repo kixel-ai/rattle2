@@ -1070,7 +1070,22 @@ fn find(
     let file = folder.join("snek.toml");
     let is_crate = file.is_file();
     if is_crate {
-        let mut entry: Entry = read_toml(&file)?;
+        let text =
+            fs::read_to_string(&file).with_context(|| format!("can't read {}", file.display()))?;
+        let mut entry: Entry =
+            toml::from_str(&text).map_err(|it| anyhow!("{}: {it}", file.display()))?;
+        let written_by_ffi = text
+            .lines()
+            .any(|it| it.trim() == "# Written by `snek ffi`. Do not edit.");
+        if written_by_ffi
+            && entry.generated.is_none()
+            && committed_ffi_source(repo, folder)?.is_some()
+        {
+            bail!(
+                "{} is written by `snek ffi` but has no `generated` declaration; add `generated = {{ from = \"...\", lang = \"...\" }}` and delete its committed `.rt`/`.antt` glue",
+                repo.path(name)
+            );
+        }
         // Leave the archived file in the format its own build scripts read.
         if repo.adapted.is_some()
             && let Some(rs) = &mut entry.rs
@@ -1084,6 +1099,15 @@ fn find(
             bail!(
                 "delete {}/{part}: its snek.toml has `generated`, so `snek ffi` writes that to {GLUE}/{name}",
                 repo.path(name)
+            );
+        }
+        if entry.generated.is_some()
+            && let Some(path) = committed_ffi_source(repo, folder)?
+        {
+            bail!(
+                "{} is generated glue but commits `{}`",
+                repo.path(name),
+                path.strip_prefix(folder).unwrap_or(&path).display()
             );
         }
         ensure!(
@@ -1118,6 +1142,51 @@ fn find(
         }
     }
     Ok(())
+}
+
+/// A generated FFI crate has only its manifest, ABI axioms and MIR ledgers in Git.
+/// Walk the whole crate so a new generated source cannot hide outside the usual parts.
+fn committed_ffi_source(repo: &Repo, folder: &Path) -> Result<Option<PathBuf>> {
+    for entry in fs::read_dir(folder).with_context(|| format!("can't read {}", folder.display()))? {
+        let entry = entry.with_context(|| format!("can't read {}", folder.display()))?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if path.join("snek.toml").is_file() || path.file_name().is_some_and(|it| it == "tests")
+            {
+                continue;
+            }
+            if let Some(found) = committed_ffi_source(repo, &path)? {
+                return Ok(Some(found));
+            }
+        } else if kind.is_file()
+            && matches!(
+                path.extension().and_then(|it| it.to_str()),
+                Some("rt" | "antt")
+            )
+        {
+            let relative = path
+                .strip_prefix(&repo.root)
+                .with_context(|| format!("{} is outside the repository", path.display()))?;
+            let tracked = Command::new("git")
+                .args(["ls-files", "--error-unmatch", "--"])
+                .arg(relative)
+                .current_dir(&repo.root)
+                .output()
+                .with_context(|| format!("can't check whether {} is committed", path.display()))?;
+            if tracked.status.success() {
+                return Ok(Some(path));
+            }
+            if tracked.status.code() != Some(1) {
+                bail!(
+                    "can't check whether {} is committed: {}",
+                    path.display(),
+                    String::from_utf8_lossy(&tracked.stderr).trim()
+                );
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Writes a file whole or not at all. A link in its place, which a sandbox may have left there, isn't followed.

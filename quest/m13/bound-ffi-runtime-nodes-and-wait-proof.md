@@ -12,7 +12,7 @@ Non-goals: weakening opaque borrow validation from PR `#692`, adding unsafe C-si
 ## Plan
 
 Decided 2026-12-30 (maintainer, `/quest-plan` 24h PR audit):
-- ✅ Track `#720` as a standalone `[S]` quest in `m13` (decoupled from [`shrink-committed-ffi-glue-fixtures.md`](/quest/m13/shrink-committed-ffi-glue-fixtures.md) so the glue-fixture shrink can land first and avoid 270-file diffs when `ffi_runtime` changes).
+- ✅ Track `#720` as a standalone `[S]` quest in `m13`, with the glue-fixture shrink landing first to avoid 270-file diffs when `ffi_runtime` changes.
 
 Implementation steps:
 
@@ -32,5 +32,5 @@ Implementation steps:
 
 ## Related
 
-- [Shrink committed generated FFI glue fixtures and convert remaining glue crates to generated mode](/quest/m13/shrink-committed-ffi-glue-fixtures.md) - landing first avoids massive generated-`.rt` diffs when `ffi_runtime` changes
+- [PR #828](https://github.com/kixel-ai/snek/pull/828) shrinks committed generated FFI glue fixtures before `ffi_runtime` changes.
 - [Replace forgeable FFI borrow handles and close unchecked View aliasing across C, C++, Go, and Kotlin](https://github.com/kixel-ai/snek/pull/692) - introduced the node/epoch borrow model

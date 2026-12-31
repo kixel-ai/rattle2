@@ -424,7 +424,7 @@ fn next_steps(folder: &Path, made: &Made, can_prove: bool) -> String {
         ),
         (
             format!("snek ffi {name} --lang python"),
-            "write bindings for another language",
+            "write bindings for another language; keep generated .rt and .antt glue out of Git",
         ),
     ]);
     let width = steps.iter().map(|it| it.0.len()).max().unwrap_or_default();

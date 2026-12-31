@@ -1,6 +1,0 @@
-the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
-
-axiom jni_raw::address, of the symbol `GetDirectBufferAddress`
-    // Why: JNI returns the direct buffer address or null. Rattle never dereferences it.
-    #[never_panics]
-    pub safe fn address(env: *const u8, buffer: *const u8) -> *mut u8;

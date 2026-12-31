@@ -60,7 +60,12 @@ has() {
 	done
 }
 for it in slab_c slab_node slab_node_raw slab_py slab_pyraw; do
-	diff -r --exclude=mir --exclude=imports.axioms "$work/ffi/rattle/$it" "rattle/$it" >"$work/log" || fail "it writes another $it than ours"
+	# Generated FFI crates keep only their manifest, ABI axioms and MIR ledgers in Git.
+	diff -r --exclude=mir --exclude=imports.axioms --exclude=snek.toml --exclude=src --exclude=specs --exclude=lemmas --exclude=proofs \
+		"$work/ffi/rattle/$it" "rattle/$it" >"$work/log" || fail "it writes another $it than ours"
+	diff -u <(sed '/^generated = /d' "$work/ffi/rattle/$it/snek.toml") <(sed '/^generated = /d' "rattle/$it/snek.toml") >"$work/log" || fail "it writes another $it manifest than ours"
+	find "rattle/$it" -type f \( -name '*.rt' -o -name '*.antt' \) -print -quit >"$work/log"
+	[ ! -s "$work/log" ] || fail "generated $it has committed Rattle source"
 done
 has slab_c ffi_free ffi_parked ffi_runtime history
 has slab_node ffi_free ffi_runtime history napi_raw napi_values

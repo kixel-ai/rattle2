@@ -1,4 +1,5 @@
 # Written by `snek ffi`. Do not edit.
+generated = { from = "snek-ffi/javascript/tasks", lang = "node" }
 deps = [
   "ffi_free",
   "ffi_runtime",

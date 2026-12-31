@@ -945,6 +945,7 @@ paths = [
   "rattle/zlib/format/**",
   "rattle/zlib/lemmas/**",
   "record/**",
+  "snek-ffi/javascript/tasks/library.toml",
   "stand-ins/**",
 ]
 exclude = ["rattle/**/README.md"]
@@ -1180,7 +1181,6 @@ paths = [
   "rattle/moq_archive/**",
   "rattle/moq_archive_objects/**",
   "rattle/moq_auth/**",
-  "rattle/moq_auth_kt/**",
   "rattle/moq_coding/**",
   "rattle/moq_data/**",
   "rattle/moq_dial/**",
@@ -1307,6 +1307,8 @@ paths = [
   "rattle/zlib/format/**",
   "rattle/zlib/inflate/**",
   "rattle/zlib/lemmas/**",
+  "snek-ffi/javascript/tasks/library.toml",
+  "snek-ffi/kotlin/gates/library.toml",
   "snek-ffi/replay/sessions/library.toml",
 ]
 exclude = ["rattle/**/README.md"]
@@ -1444,7 +1446,6 @@ paths = [
   "rattle/moq_archive/**",
   "rattle/moq_archive_objects/**",
   "rattle/moq_auth/**",
-  "rattle/moq_auth_kt/**",
   "rattle/moq_coding/**",
   "rattle/moq_data/**",
   "rattle/moq_dial/**",
@@ -1575,6 +1576,8 @@ paths = [
   "rattle/zlib/format/**",
   "rattle/zlib/inflate/**",
   "rattle/zlib/lemmas/**",
+  "snek-ffi/javascript/tasks/library.toml",
+  "snek-ffi/kotlin/gates/library.toml",
   "snek-ffi/replay/sessions/library.toml",
 ]
 exclude = ["rattle/**/README.md"]
@@ -1960,7 +1963,6 @@ paths = [
   "rattle/kixel_net/**",
   "rattle/lent/**",
   "rattle/moq_auth/**",
-  "rattle/moq_auth_kt/**",
   "rattle/moq_coding/**",
   "rattle/moq_framing/**",
   "rattle/moq_ietf/**",
@@ -2102,7 +2104,6 @@ paths = [
   "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
-  "rattle/moq_auth_kt/**",
   "rattle/moq_coding/**",
   "rattle/moq_framing/**",
   "rattle/moq_ietf/**",

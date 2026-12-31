@@ -1,4 +1,5 @@
 # Written by `snek ffi`. Do not edit.
+generated = { from = "lent", lang = "c" }
 deps = ["ffi_free", "ffi_runtime", "history", "lent", "lent_raw"]
 
 [c]

@@ -14,7 +14,7 @@ elif [ "$(uname)" = Darwin ]; then
 	extension=dylib
 fi
 names=("$@")
-if [ "${#names[@]}" = 0 ]; then names=(slab moq_auth moq_wire moq_track gates snek_moq); fi
+if [ "${#names[@]}" = 0 ]; then names=(slab moq_wire moq_track gates snek_moq); fi
 
 build() {
 	local name=$1 given made=$out/$1
@@ -67,13 +67,16 @@ for name in "${names[@]}"; do
 	case $name in
 	gates)
 		sources+=(snek-ffi/kotlin/{race,tasks,views}.kt)
-		tests+=(org.kixel.rattle.gates.{RaceKt,TasksKt,ViewsKt})
+		sources+=(snek-ffi/kotlin/GatesTest.kt)
+		tests+=(org.kixel.rattle.gates.{GatesTestKt,RaceKt,TasksKt,ViewsKt})
+		;;
+	moq_track)
+		sources+=(snek-ffi/kotlin/ReadersTest.kt)
+		tests+=(org.kixel.rattle.moq_track.ReadersTestKt)
+		sources+=("$made/Check.kt")
+		tests+=("replay.$name.CheckKt")
 		;;
 	*)
-		if [ "$name" = moq_track ]; then
-			sources+=(snek-ffi/kotlin/ReadersTest.kt)
-			tests+=(org.kixel.rattle.moq_track.ReadersTestKt)
-		fi
 		sources+=("$made/Check.kt")
 		tests+=("replay.$name.CheckKt")
 		;;
@@ -114,17 +117,6 @@ int64_t Java_org_kixel_rattle_slab_Native_contract(void *env, void *class) { (vo
 	refused contract "native ABI contract mismatch" java -Djava.library.path="$out/skew" "${caller[@]}"
 	echo "Kotlin refuses another contract"
 }
-# Another module can't take the wakes of `ReaderPump`.
-pump() {
-	local it
-	mkdir "$out/pump"
-	for it in poll pop_woken hold close_reader; do
-		echo "val $it = org.kixel.rattle.moq_track.Bindings::Engine_$it"
-	done >"$out/pump/Outside.kt"
-	refused pump "it is internal in" kotlinc -nowarn -cp "$out/tests.jar" "$out/pump/Outside.kt" -d "$out/pump/out.jar"
-	[ "$(grep -c "it is internal in" "$out/pump.refused")" = 4 ] || { cat "$out/pump.refused" >&2 && return 1; }
-	echo "Kotlin keeps the calls of ReaderPump to itself"
-}
 if [ "${#target[@]}" != 0 ]; then
 	nix develop .#android --command snek-ffi/kotlin/android.sh "$out" "${tests[@]}"
 else
@@ -133,7 +125,6 @@ else
 	}
 	skews=()
 	[ ! -d "$out/slab" ] || skews+=(arch contract)
-	[ ! -d "$out/moq_track" ] || skews+=(pump)
 	together check "${tests[@]}"
 	guard() { "$1"; }
 	[ "${#skews[@]}" = 0 ] || together guard "${skews[@]}"

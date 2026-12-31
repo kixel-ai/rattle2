@@ -458,6 +458,44 @@ fn a_crate_without_a_manifest_is_noticed() {
     );
 }
 
+#[test]
+fn generated_ffi_glue_cannot_be_committed() {
+    let (_folder, repo) = program();
+    let manifest = repo.folder("a").join("snek.toml");
+    output(
+        Command::new("git")
+            .args(["add", "rattle/a/src/main.rt"])
+            .current_dir(&repo.root),
+    )
+    .unwrap();
+    fs::write(&manifest, "# Written by `snek ffi`. Do not edit.\n").unwrap();
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert!(
+        refused.contains("written by `snek ffi`") && refused.contains("generated"),
+        "{refused}"
+    );
+
+    fs::remove_dir_all(repo.folder("a").join("src")).unwrap();
+    fs::remove_dir_all(repo.folder("a").join("proofs")).unwrap();
+    fs::write(
+        &manifest,
+        "# Written by `snek ffi`. Do not edit.\ngenerated = { from = \"a\", lang = \"c\" }\n",
+    )
+    .unwrap();
+    fs::write(repo.folder("a").join("glue.rt"), "").unwrap();
+    output(
+        Command::new("git")
+            .args(["add", "rattle/a/glue.rt"])
+            .current_dir(&repo.root),
+    )
+    .unwrap();
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert!(
+        refused.contains("generated glue") && refused.contains("glue.rt"),
+        "{refused}"
+    );
+}
+
 fn commit(repo: &Repo) {
     let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
     git(&["add", "-A"]).unwrap();

@@ -204,12 +204,12 @@ fn all_names() -> Names {
 /// promises then holds, whatever is written here. For Node-API it is two, which say how long what an import gives is there, as an import
 /// has no name for that.
 ///
-/// Git has the small crates whole, for a review to read. Of the large ones it has only the hashes of what was proven.
+/// Git has only manifests, axioms and MIR ledgers of generated glue crates.
 #[test]
 fn glue() {
     let names = all_names();
     let all = [
-        ("rattle/boundary", &[Caller::C, Caller::Python][..], WHOLE),
+        ("rattle/boundary", &[Caller::C, Caller::Python][..]),
         (
             "rattle/courier",
             &[
@@ -218,10 +218,9 @@ fn glue() {
                 Caller::JavaScript,
                 Caller::Kotlin,
             ],
-            HASHES,
         ),
-        ("rattle/kept", &[Caller::C, Caller::JavaScript], WHOLE),
-        ("rattle/lent", &[Caller::C], WHOLE),
+        ("rattle/kept", &[Caller::C, Caller::JavaScript]),
+        ("rattle/lent", &[Caller::C]),
         (
             "rattle/slab",
             &[
@@ -230,12 +229,11 @@ fn glue() {
                 Caller::JavaScript,
                 Caller::Kotlin,
             ],
-            WHOLE,
         ),
-        ("rattle/waits", &[Caller::Python], WHOLE),
-        ("rattle/moq_auth", &[Caller::Kotlin], WHOLE),
-        ("rattle/moq_track", &[Caller::Kotlin], WHOLE),
-        ("snek-ffi/kotlin/gates", &[Caller::Kotlin], WHOLE),
+        ("rattle/waits", &[Caller::Python]),
+        ("rattle/moq_track", &[Caller::Kotlin]),
+        ("snek-ffi/kotlin/gates", &[Caller::Kotlin]),
+        ("snek-ffi/javascript/tasks", &[Caller::JavaScript]),
         (
             "rattle/moq_wire",
             &[
@@ -244,29 +242,26 @@ fn glue() {
                 Caller::JavaScript,
                 Caller::Kotlin,
             ],
-            HASHES,
         ),
-        ("ffi", &[Caller::C, Caller::Python, Caller::Kotlin], HASHES),
-        ("snek-ffi/replay/sessions", &[Caller::C], HASHES),
+        ("ffi", &[Caller::C, Caller::Python, Caller::Kotlin]),
+        ("snek-ffi/replay/sessions", &[Caller::C]),
     ];
     // Each takes seconds.
     let marked = std::thread::scope(|scope| {
         let mut jobs = Vec::new();
-        for (given, callers, is_whole) in all {
+        for (given, callers) in all {
             for caller in callers {
                 let names = &names;
-                let job = scope.spawn(move || glue_of(names, given, *caller, is_whole));
-                jobs.push((is_whole, job));
+                let job = scope.spawn(move || glue_of(names, given, *caller));
+                jobs.push(job);
             }
         }
         let mut marked = BTreeSet::new();
-        for (is_whole, job) in jobs {
+        for job in jobs {
             let crates = job
                 .join()
                 .unwrap_or_else(|why| std::panic::resume_unwind(why));
-            if !is_whole {
-                marked.extend(crates);
-            }
+            marked.extend(crates);
         }
         marked
     });
@@ -283,22 +278,20 @@ fn glue() {
 }
 
 /// Compares the crates of one library for one caller with what Git has, and gives their names.
-fn glue_of(names: &Names, given: &str, caller: Caller, is_whole: bool) -> BTreeSet<String> {
+fn glue_of(names: &Names, given: &str, caller: Caller) -> BTreeSet<String> {
     let library = snek_ffi::read(&Path::new("..").join(given), caller)
         .unwrap_or_else(|error| panic!("{error}"));
     let own = glue::crate_of(&library.name, caller);
     let files = glue::crossing(&library, names, caller);
     let mut files = files.unwrap_or_else(|error| panic!("{error}"));
     let given = given.trim_start_matches("rattle/");
-    if !is_whole {
-        glue::mark(&mut files, given, caller);
-    }
+    glue::mark(&mut files, given, caller);
     let hint = format!(
         "run `snek ffi {given} --lang {}`, then `just mir --upload {own}`",
         caller.word()
     );
     for (path, text) in &files {
-        if is_whole || !glue::is_source(path) {
+        if !glue::is_source(path) {
             assert!(
                 fs::read_to_string(Path::new("../rattle").join(path)).is_ok_and(|it| it == *text),
                 "rattle/{path} isn't what is written now: {hint}",
@@ -319,17 +312,13 @@ fn glue_of(names: &Names, given: &str, caller: Caller, is_whole: bool) -> BTreeS
         differ.is_empty(),
         "the MIR of {own} is of other files than are written now: {hint}\n{differ:?}"
     );
-    left_over(&files, is_whole);
+    left_over(&files);
     let crates = files.iter().filter_map(|it| it.0.split('/').next());
     crates.map(str::to_owned).collect()
 }
 
-/// What Git has of a crate.
-const WHOLE: bool = true;
-const HASHES: bool = false;
-
 /// Git has no file of these crates that nothing writes any more, or, unless it has them whole, any that Rattle sees.
-fn left_over(files: &snek_ffi::Files, is_whole: bool) {
+fn left_over(files: &snek_ffi::Files) {
     let crates: BTreeSet<_> = files
         .iter()
         .filter_map(|it| it.0.split('/').next())
@@ -340,7 +329,6 @@ fn left_over(files: &snek_ffi::Files, is_whole: bool) {
             let Ok(entries) = fs::read_dir(&folder) else {
                 continue;
             };
-            assert!(is_whole, "{} is generated", folder.display());
             for it in entries {
                 let path = it.expect("an entry").path();
                 let is_written =

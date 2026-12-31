@@ -22,7 +22,6 @@ shadow-exempt = [
   "rattle/kuic_recovery",
   "rattle/kuic_streams",
   "rattle/moq_archive_objects",
-  "rattle/moq_auth_kt",
   "rattle/moq_ietf_session",
   "rattle/moq_jitter",
   "rattle/moq_json",

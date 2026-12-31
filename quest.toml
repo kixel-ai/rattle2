@@ -167,6 +167,33 @@ phase = "fast"
 paths = ["site/public/install.sh", "packaging/tests/install.test.sh"]
 run = "packaging/tests/install.test.sh"
 
+# The Worker of https://snek.kixel.me, with buckets that the test makes up.
+[tests.site]
+tier = "gate"
+phase = "fast"
+paths = ["site/src/**", "site/wrangler.jsonc"]
+run = """
+tsc --noEmit --strict --target esnext --module esnext --lib esnext,dom site/src/worker.ts
+bun test site/src
+"""
+
+# The APT and RPM repositories of https://snek.kixel.me, in folders, with keys that the test makes. `apt-ftparchive` runs only on Linux.
+[tests.repos]
+tier = "gate"
+phase = "fast"
+paths = [
+  "infra/**",
+  "packaging/package.sh",
+  "packaging/snek/nfpm.yaml",
+  "COPYRIGHT",
+  "LICENSE-*",
+  "flake.nix",
+  "nix/shells/packaging.nix",
+]
+run = """
+if [ "$(uname -s)" = Linux ]; then nix develop .#repos --command infra/test.sh; fi
+"""
+
 # That `just fix` would change nothing. It runs the same `treefmt` on a copy, as the other tests read these files.
 [tests.format]
 tier = "gate"

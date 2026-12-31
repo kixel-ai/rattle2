@@ -358,7 +358,7 @@ parallel ThinLTO backend threads. The linker and LTO tool must come from the
 same shell or bundle as `clang`, `opt`, `llvm-link` and `llc`. ThinLTO, linking and allocator selection are tested after Rattle has
 proved the MIR. They do not extend the proof claim beyond that MIR.
 
-What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](../snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](../.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any, but without the proofs, which take more memory than those hosts have. It also installs each `.deb` on Ubuntu and each `.rpm` on AlmaLinux 9.
+What it bundles is an input of each step that sees it, so another `snek` proves a crate again only if that changed. [`standalone.sh`](../snek/tests/standalone.sh) tests all this in a new repository, and `just ci` runs it. [`release.yml`](../.github/workflows/release.yml) runs it with each archive on its own platform before it publishes any, but without the proofs, which take more memory than those hosts have. It also installs each `.deb` on Ubuntu and each `.rpm` on AlmaLinux 9. After that, [`apt-repo.yml`](../.github/workflows/apt-repo.yml) and [`rpm-repo.yml`](../.github/workflows/rpm-repo.yml) add the packages of the release to the signed repositories at `https://snek.kixel.me/apt` and `https://snek.kixel.me/rpm`, which [the Worker](../site/src/worker.ts) serves from R2, as it does `https://snek.kixel.me/mir`.
 
 ### LLVM and Binaryen
 

@@ -2,8 +2,20 @@
 // takes a token that can change the routes of all of kixel.me. A new Worker needs that once: `wrangler deploy --domain snek.kixel.me`.
 {
 	"name": "snek-kixel-me",
+	"main": "src/worker.ts",
 	"compatibility_date": "2026-12-11",
-	"assets": { "directory": "./public" },
+	// The website and its installers are files that Cloudflare serves without running the Worker.
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/apt/*", "/rpm/*", "/mir/*"]
+	},
+	// infra/apt/publish.sh and infra/rpm/publish.sh write the first two, and `snek upload` the third.
+	"r2_buckets": [
+		{ "binding": "APT", "bucket_name": "snek-apt" },
+		{ "binding": "RPM", "bucket_name": "snek-rpm" },
+		{ "binding": "MIR", "bucket_name": "snek-mir" }
+	],
 	"workers_dev": false,
 	"preview_urls": false
 }

@@ -42,7 +42,7 @@ for names in "x86_64-linux amd64 x86_64" "aarch64-linux arm64 aarch64"; do
 
 	deb=$release/snek_1.2.3_$debian.deb
 	# shellcheck disable=SC2016 # dpkg-deb expands them.
-	same "$deb" "snek 1.2.3 $debian ca-certificates, curl, git; gcc" \
+	same "$deb" "snek 1:1.2.3 $debian ca-certificates, curl, git; gcc" \
 		"$(dpkg-deb --show --showformat='${Package} ${Version} ${Architecture} ${Depends}; ${Recommends}' "$deb")"
 	same "the files of $deb" "$files" \
 		"$(dpkg-deb --contents "$deb" | awk '{ sub(/^\./, "", $6); sub(/\/$/, "", $6); print $1, $6 }' |
@@ -51,8 +51,8 @@ for names in "x86_64-linux amd64 x86_64" "aarch64-linux arm64 aarch64"; do
 	cmp "$work/deb-$debian/usr/bin/snek" "$work/$platform/snek"
 
 	rpm=$release/snek-1.2.3-1.$redhat.rpm
-	same "$rpm" "snek 1.2.3-1 $redhat MIT OR Apache-2.0" \
-		"$(rpm --dbpath "$work/rpmdb" -qp --queryformat '%{NAME} %{VERSION}-%{RELEASE} %{ARCH} %{LICENSE}' "$rpm")"
+	same "$rpm" "snek 1:1.2.3-1 $redhat MIT OR Apache-2.0" \
+		"$(rpm --dbpath "$work/rpmdb" -qp --queryformat '%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE} %{ARCH} %{LICENSE}' "$rpm")"
 	same "what $rpm requires" $'ca-certificates\ncurl\ngit' "$(rpm --dbpath "$work/rpmdb" -qp --requires "$rpm" | grep -v '^rpmlib(' | LC_ALL=C sort)"
 	same "what $rpm recommends" gcc "$(rpm --dbpath "$work/rpmdb" -qp --recommends "$rpm")"
 	same "the files of $rpm" "$files" \

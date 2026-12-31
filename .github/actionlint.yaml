@@ -2,3 +2,8 @@ self-hosted-runner:
   labels:
     - public
     - public-aarch32
+# GitHub knows `queue`, and actionlint 1.7.12 doesn't yet.
+paths:
+  .github/workflows/{apt,rpm}-repo.yml:
+    ignore:
+      - unexpected key "queue" for "concurrency" section

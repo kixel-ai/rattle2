@@ -197,3 +197,25 @@ jobs:
           gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "$TAG" \
             --notes 'The `snek` of this commit for hosts without Nix. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with native or hosted `mir2llvm` execution. `snek` stages each trusted step in a fresh read-only directory without `bwrap` or Nix `rattle-root`.' \
             "${files[@]}" SHA256SUMS
+
+  # A release that a workflow makes starts no other, so this does. These take the packages from the release.
+  repositories:
+    name: start ${{ matrix.workflow }}
+    needs: publish
+    # Each by itself, so that one that fails stops no other.
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [apt-repo.yml, rpm-repo.yml]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start it
+        env:
+          WORKFLOW: ${{ matrix.workflow }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: snek-v${{ inputs.version }}
+        run: gh workflow run "$WORKFLOW" --ref main -f tag="$TAG"

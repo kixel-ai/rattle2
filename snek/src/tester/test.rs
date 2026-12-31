@@ -3,6 +3,7 @@ use super::*;
 use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -684,12 +685,57 @@ fn each_answer_is_at_its_place() {
 }
 
 #[test]
+fn target_lanes_bound_targets_and_name_panics() {
+    for cpus in [1, 2, 3, 4] {
+        assert_eq!(target_lanes(cpus, 0), 0);
+        assert_eq!(target_lanes(cpus, 1), 1);
+        assert_eq!(target_lanes(cpus, 10), 1);
+    }
+    for (cpus, expected) in [(8, 2), (32, 8), (128, 32)] {
+        assert_eq!(target_lanes(cpus, 100), expected);
+    }
+
+    let targets = ["ok", "panic", "failed"];
+    let results = process::each(&targets, target_lanes(4, targets.len()), |target| {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if *target == "panic" {
+                panic!("boom");
+            }
+            ensure!(*target != "failed", "failed");
+            Ok::<_, anyhow::Error>(())
+        }))
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("it panicked")))
+        .with_context(|| (*target).to_owned());
+        Ok(result)
+    })
+    .unwrap();
+    let errors: Vec<_> = results
+        .into_iter()
+        .filter_map(Result::err)
+        .map(|it| format!("{it:#}"))
+        .collect();
+    assert_eq!(errors, ["panic: it panicked", "failed: failed"]);
+}
+
+#[test]
+fn fifo_tokens_leave_one_slot_per_target_lane() {
+    for cpus in [1, 2, 4, 8, 32, 128] {
+        for jobs in [1, 2, 7, 100] {
+            let lanes = target_lanes(cpus, jobs);
+            let tokens = scratch::fifo_tokens(cpus, lanes);
+            assert!(lanes + tokens <= cpus, "{cpus} CPUs, {lanes} lanes");
+            assert_eq!(tokens, cpus - lanes);
+        }
+    }
+}
+
+#[test]
 fn a_run_reuses_its_busy_cargo_directory() {
     let folder = TempDir::new().unwrap();
-    let scratch = Scratch::new(folder.path(), 1).unwrap();
+    let scratch = Scratch::new(folder.path(), 1, 1).unwrap();
     let first = scratch.target("no-avx2-fma").unwrap();
     let persistent = first.folder.clone();
-    let other = Scratch::new(folder.path(), 1).unwrap();
+    let other = Scratch::new(folder.path(), 1, 1).unwrap();
     let private = other.target("no-avx2-fma").unwrap();
     assert!(private.folder.starts_with(&other.folder));
     drop(other);
@@ -708,9 +754,9 @@ fn a_run_leaves_nothing() {
     let root = folder.path();
     let left = root.join(".tmp/ci/killed");
     fs::create_dir_all(left.join("deep")).unwrap();
-    let first = Scratch::new(root, 3).unwrap();
+    let first = Scratch::new(root, 3, 1).unwrap();
     assert!(!left.exists(), "one that was killed left it");
-    let second = Scratch::new(root, 3).unwrap();
+    let second = Scratch::new(root, 3, 1).unwrap();
     assert!(first.folder.is_dir(), "it runs beside the second");
     let mut environment = Environment::new();
     second.join(&mut environment);
@@ -720,16 +766,33 @@ fn a_run_leaves_nothing() {
         .to_str()
         .unwrap();
     let jobs = jobs.strip_prefix("-j --jobserver-auth=fifo:").unwrap();
-    let mut turns = [0; 3];
+    let mut turns = [0; 2];
     let mut jobs = fs::File::options()
         .read(true)
         .write(true)
         .open(jobs)
         .unwrap();
     jobs.read_exact(&mut turns).unwrap();
-    assert_eq!(&turns, b"+++");
+    assert_eq!(&turns, b"++");
     drop((first, second));
     assert_eq!(fs::read_dir(root.join(".tmp/ci")).unwrap().count(), 0);
+}
+
+#[test]
+fn a_single_cpu_uses_cargo_jobs_without_a_fifo() {
+    let folder = TempDir::new().unwrap();
+    let scratch = Scratch::new(folder.path(), 1, 1).unwrap();
+    let mut environment = Environment::from([
+        (OsString::from("CARGO_BUILD_JOBS"), OsString::from("32")),
+        (OsString::from("MAKEFLAGS"), OsString::from("stale")),
+    ]);
+    scratch.join(&mut environment);
+    assert_eq!(
+        environment.get(OsStr::new("CARGO_BUILD_JOBS")),
+        Some(&OsString::from("1"))
+    );
+    assert!(!environment.contains_key(OsStr::new("MAKEFLAGS")));
+    assert!(!scratch.folder.join("jobs").exists());
 }
 
 /// `snek` itself is the program, as a test can't end its own.
@@ -738,7 +801,10 @@ fn what_it_started_ends_with_it() {
     let folder = TempDir::new().unwrap();
     let mark = folder.path().join("started");
     if let Some(mark) = std::env::var_os("SNEK_TEST_STARTED") {
-        let processes = Processes::new(inherited(), || {}).unwrap();
+        let root = PathBuf::from(std::env::var_os("SNEK_TEST_ROOT").unwrap());
+        let run_scratch = Scratch::new(&root, 1, 1).unwrap();
+        let run_folder = run_scratch.folder.clone();
+        let processes = Processes::new(inherited(), move || scratch::remove(&run_folder)).unwrap();
         let mut command = processes.command("sh", &BTreeMap::new());
         let script = "sleep 60 & echo $! >\"$1.new\" && mv \"$1.new\" \"$1\"; wait";
         command.args(["-c", script, "sh"]).arg(mark);
@@ -748,6 +814,7 @@ fn what_it_started_ends_with_it() {
     let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "tester::test::what_it_started_ends_with_it"])
         .env("SNEK_TEST_STARTED", &mark)
+        .env("SNEK_TEST_ROOT", folder.path())
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
@@ -768,6 +835,8 @@ fn what_it_started_ends_with_it() {
     wait(&|| ended().is_some());
     assert_eq!(ended().unwrap().code(), Some(143));
     wait(&|| kill_process(started, Signal::ZERO).is_err());
+    let scratch = folder.path().join(".tmp/ci");
+    wait(&|| fs::read_dir(&scratch).is_ok_and(|mut it| it.next().is_none()));
 }
 
 #[test]

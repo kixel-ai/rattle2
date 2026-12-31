@@ -2,7 +2,7 @@
 
 use super::process::Environment;
 use anyhow::{Context, Result, ensure};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,13 +15,14 @@ pub struct Scratch {
     /// Its lock says that it is ours until we end.
     _lock: File,
     /// What holds the jobs of all our Cargos.
-    _jobs: File,
+    _jobs: Option<File>,
+    jobs: Option<PathBuf>,
     active: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Scratch {
     /// Makes one in `.tmp/ci` of this checkout, and removes those that a run left which was killed.
-    pub fn new(root: &Path, cpus: usize) -> Result<Self> {
+    pub fn new(root: &Path, cpus: usize, target_lanes: usize) -> Result<Self> {
         let cpus = cpus.max(1);
         let parent = root.join(".tmp/ci");
         fs::create_dir_all(&parent)?;
@@ -40,20 +41,28 @@ impl Scratch {
         lock.lock()?;
         drop(turn);
         fs::create_dir(folder.join("tmp"))?;
-        // All of our Cargos and what they start take their turns from one jobserver, so there are never more jobs than CPUs.
-        let jobs = folder.join("jobs");
-        let made = Command::new("mkfifo").arg(&jobs).status();
-        ensure!(
-            made.context("can't start `mkfifo`")?.success(),
-            "`mkfifo` failed"
-        );
-        let mut jobs = File::options().read(true).write(true).open(jobs)?;
-        jobs.write_all(&vec![b'+'; cpus])?;
+        // Every Cargo invocation owns one jobserver slot before it reads from this FIFO.
+        // Leave those implicit slots out of the shared pool so all rustc jobs fit the CPU budget.
+        let fifo_tokens = fifo_tokens(cpus, target_lanes);
+        let (jobs, _jobs) = if fifo_tokens > 0 {
+            let jobs = folder.join("jobs");
+            let made = Command::new("mkfifo").arg(&jobs).status();
+            ensure!(
+                made.context("can't start `mkfifo`")?.success(),
+                "`mkfifo` failed"
+            );
+            let mut file = File::options().read(true).write(true).open(&jobs)?;
+            file.write_all(&vec![b'+'; fifo_tokens])?;
+            (Some(jobs), Some(file))
+        } else {
+            (None, None)
+        };
         Ok(Scratch {
             folder,
             root: root.to_owned(),
             _lock: lock,
-            _jobs: jobs,
+            _jobs,
+            jobs,
             active: Mutex::default(),
         })
     }
@@ -98,13 +107,23 @@ impl Scratch {
 
     /// Has whatever gets these variables use it.
     pub fn join(&self, environment: &mut Environment) {
-        let mut jobs = OsString::from("-j --jobserver-auth=fifo:");
-        jobs.push(self.folder.join("jobs"));
-        environment.insert("MAKEFLAGS".into(), jobs);
+        if let Some(jobs) = &self.jobs {
+            let mut flags = OsString::from("-j --jobserver-auth=fifo:");
+            flags.push(jobs);
+            environment.remove(OsStr::new("CARGO_BUILD_JOBS"));
+            environment.insert("MAKEFLAGS".into(), flags);
+        } else {
+            environment.insert("CARGO_BUILD_JOBS".into(), "1".into());
+            environment.remove(OsStr::new("MAKEFLAGS"));
+        }
         environment.insert("TMPDIR".into(), self.folder.join("tmp").into());
         // mbx would stop looking for a crate in its cache that keeps changing.
         environment.insert("MBX_LEARNED_INCREMENTAL".into(), "false".into());
     }
+}
+
+pub(super) fn fifo_tokens(cpus: usize, target_lanes: usize) -> usize {
+    cpus.saturating_sub(target_lanes)
 }
 
 pub struct CargoDir {

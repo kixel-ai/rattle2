@@ -40,7 +40,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: armv7-${{ github.ref }}
+  group: armv7-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -56,4 +56,4 @@ jobs:
       - name: Run native armv7 tests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: nix develop --command sh -eu -c 'rattle/snek.sh fetch && rattle/snek.sh test --strict-targets --target armv7'
+        run: exec nix develop --command sh -eu -c 'rattle/snek.sh fetch && exec rattle/snek.sh test --strict-targets --target armv7'

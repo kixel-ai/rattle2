@@ -31,6 +31,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
 
+fn target_lanes(cpus: usize, job_count: usize) -> usize {
+    if job_count == 0 {
+        0
+    } else {
+        cpus.div_euclid(4).max(1).min(job_count)
+    }
+}
+
 impl GateReport {
     fn text(&self) -> String {
         if !self.good {
@@ -82,7 +90,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     let chosen = words.choose(&host, &environment)?;
     let repo = Repo::find()?;
     let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
-    let scratch = Scratch::new(&repo.root, cpus)?;
+    let scratch = Scratch::new(&repo.root, cpus, target_lanes(cpus, chosen.targets.len()))?;
     scratch.join(&mut environment);
     let folder: PathBuf = scratch.folder.clone();
     let processes = Processes::new(environment, move || scratch::remove(&folder))?;
@@ -165,25 +173,18 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
             );
         }
     }
-    let results: Vec<_> = thread::scope(|scope| {
-        let (tester, passes, written) = (&tester, &passes, &written);
-        let lanes = jobs.into_iter().map(|(target, parts)| {
-            let lane = scope.spawn(move || {
-                let report = deciding::gate(tester, passes, target, parts, written);
-                if let Ok(report) = &report {
-                    println!("{}", report.text());
-                }
-                report
-            });
-            (target.name, lane)
-        });
-        let lanes: Vec<_> = lanes.collect();
-        let ended = lanes.into_iter().map(|(name, it)| {
-            let ended = it.join().unwrap_or_else(|_| Err(anyhow!("it panicked")));
-            ended.with_context(|| name.to_owned())
-        });
-        ended.collect()
-    });
+    let lanes = target_lanes(cpus, jobs.len());
+    let results = process::each(&jobs, lanes, |(target, parts)| {
+        let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            deciding::gate(&tester, &passes, target, parts.clone(), &written)
+        }))
+        .unwrap_or_else(|_| Err(anyhow!("it panicked")))
+        .with_context(|| target.name.to_owned());
+        if let Ok(report) = &report {
+            println!("{}", report.text());
+        }
+        Ok(report)
+    })?;
     passes.forget();
     let (mut is_good, mut broken) = (true, Vec::new());
     for it in results {

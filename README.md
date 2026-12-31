@@ -18,7 +18,8 @@ The website, <https://snek.kixel.me>, is in [`site/`](site/public/index.html). T
 ## Quickstart
 
 ```bash
-nix develop --command just ci   # run all gate checks (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
+nix develop --command just ci   # run diff-scoped gate checks (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
+nix develop --command just ci --all # run the full gate sweep
 just toolchain                  # fetch pinned Rattle + proven stdlib, bootstrap native runner
 just check moq_wire             # fast trial of proofs in seconds (proves nothing)
 just prove moq_wire             # prove a crate and its dependencies

@@ -5,11 +5,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list --unsorted
 
-# Run every gate test in quest.toml, each skipped when a pass for the same files is cached. On x86-64 Linux, ARM64 Linux or ARM64 macOS, this proves what changed.
+# Run diff-scoped gate checks. Use `just ci --all` for the full sweep. Each test is skipped when no changed file reaches it and
+# reuses a pass for the same files. On x86-64 Linux, ARM64 Linux or ARM64 macOS, changed crates are proved.
 [group('core')]
 [env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:
-    {{ if args =~ "--no-cache" { "SNEK_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
+    {{ if args =~ "--no-cache" { "SNEK_NO_CACHE=1" } else { "" } }} quest test --tier gate {{ args }}
 
 # Write the lists of files in quest.toml, and format all that `just ci` wants formatted, as nix/fmt.nix lists it.
 [group('core')]

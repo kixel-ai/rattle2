@@ -19,7 +19,7 @@ The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files o
 
 **What is only tested** is all that lies between those crates and the machine: that the runner hands them the files as they are and says what they answer, its sandbox, its receipts and that C.
 
-| [`test_runner.sh`](../test_runner.sh) | Has |
+| [`test_runner.sh`](../test_runner.sh) and [`test_runner_regressions.sh`](../test_runner_regressions.sh) | Has |
 |---|---|
 | [A planner that lies](../../snek/src/runner/test.rs) about crates that Rattle proves | It omits a file, says that only the program has it, swaps a hash, hides an `extern`, passes a trial off as a proof, or plans before an edit. The runner says `Wrong` each time, or that the step failed. An undeclared foreign image script ends the run before any step, and so do the files of a step that the runner never asked about |
 | `snek status --json` of every crate here | The same bytes from both |

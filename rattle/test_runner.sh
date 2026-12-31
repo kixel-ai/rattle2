@@ -12,10 +12,6 @@ work=$(mktemp -d)
 compare=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/snek-compare.XXXXXX")
 trap 'rm -rf "$work" "$compare"' EXIT
 
-cc -std=c23 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-	-o "$work/process_test" rattle/snek_runner/process_test.c
-"$work/process_test"
-
 rattle/snek.sh toolchain
 # Compare like-for-like snapshots, on the file system of the cache, whose files are linked. The bootstrap must never write to the native store.
 mkdir -p "$compare/snek"
@@ -112,7 +108,4 @@ if [ -z "${SNEK_BIN:-}" ]; then
 	cargo build -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek
 	SNEK_BIN="${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}/debug/snek"
 fi
-SNEK_WORKER="$(realpath "$SNEK_BIN")" cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek runner:: -- --ignored
-SNEK_BIN="$SNEK_BIN" rattle/test_for_tests.sh
-rattle/test_library.sh
 for it in "$@"; do "$it"; done

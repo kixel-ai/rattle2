@@ -13,7 +13,8 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 ### Core and proving
 
 ```bash
-nix develop --command just ci   # run all gate checks in quest.toml (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
+nix develop --command just ci   # run diff-scoped gate checks (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
+nix develop --command just ci --all # run the full gate sweep
 just fix                        # format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
 just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed since origin/main, or named files, folders, and crates (opt-in; no gate)

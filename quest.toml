@@ -258,7 +258,6 @@ run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh upload --che
 tier = "gate"
 after = ["snek"]
 paths = [
-  ".gitattributes",
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",
@@ -269,7 +268,6 @@ paths = [
   "nix/with-llvm.sh",
   "rattle/**",
   "snek-ffi/replay/sessions/library.toml",
-  "snek/**",
 ]
 # No host takes another's word for a proof. What passed here is in this host's own cache, so an unchanged tree takes seconds.
 cache = false
@@ -311,9 +309,6 @@ if rattle/snek.sh toolchain --can-prove; then
     own=$(git ls-files 'rattle/**/snek.toml' ':!rattle/corpus' | xargs grep -L '^\\[foreign\\]' | xargs -n1 dirname)
     rattle/snek.sh status --json $own > .tmp/rust.json
     rattle/snek.sh status --runner "$PWD/.tmp/proofs/snek_runner-unproved" --json $own | diff .tmp/rust.json -
-    # The runner also has to refuse the plans of a planner that lies.
-    SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved" SNEK_WORKER="$SNEK_BIN" cargo test -q --target-dir .tmp/targets/setup -p snek --bin snek runner:: -- --ignored
-    rattle/test_library.sh
     # One that fails must fail this too, or the Rust was compared with itself.
     if rattle/snek.sh status --runner "$(type -P false)" snek_plan > .tmp/failed.txt 2>&1; then exit 1; fi
   fi
@@ -322,6 +317,24 @@ else
   rattle/snek.sh fetch
 fi
 """
+
+# Self-contained Linux regressions do not read host proof receipts. They use the runner built by the proof setup, so stale
+# runner binaries cannot be tested silently. The task remains cacheable because its inputs are mechanically derived.
+[tests.runner-regressions]
+tier = "gate"
+after = ["prove", "snek"]
+paths = [
+  ".gitattributes",
+  "rattle/**/snek.toml",
+  "rattle/test_for_tests.sh",
+  "rattle/test_library.sh",
+  "rattle/test_runner_regressions.sh",
+  "snek/**",
+]
+run = '''
+export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+rattle/test_runner_regressions.sh
+'''
 
 # Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.
 # Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh`, `klaw`, or `test_runner.sh`.

@@ -1,4 +1,4 @@
-// Tries the four axioms about `process.c`, for `rattle/test_runner.sh`, with sanitizers.
+// Tries the four axioms about `process.c`, for `rattle/test_runner_regressions.sh`, with sanitizers.
 
 #include "process.c"
 

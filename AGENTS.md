@@ -25,7 +25,7 @@ You have no training data on Rattle, and it isn't Rust. Before writing `.rt` or 
 
 # Development
 
-PRs target `main`. Iterate fast (`just check-changed`, `just test-fast`, `just tv --fast`, `just fuzz-mir`), then run `just ci` before pushing (`nix develop --command quest gate just ci`). On x86-64 Linux, ARM64 Linux, and ARM64 macOS, `just ci` proves what changed; other hosts fetch MIR (tested only).
+PRs target `main`. Iterate fast (`just check-changed`, `just test-fast`, `just tv --fast`, `just fuzz-mir`), then run `just ci` before pushing (`nix develop --command quest gate just ci`). `just ci` runs diff-scoped gate checks and `just ci --all` runs the full sweep. On x86-64 Linux, ARM64 Linux, and ARM64 macOS, changed crates are proved; other hosts fetch MIR (tested only).
 
 - **No new shadow ports in `snek`:** `moq`, `kodecs`, etc. own their `.rt` crates directly. Only permanent toolchain, runtime, and test-fixture crates belong in `rattle/` (each with its own `snek.toml`, editing no shared list).
 - **After editing `rattle/`:** run `just mir --upload CRATE` (proves crate + stale dependent programs, updates `mir/`, uploads to `mir.moq.dev`). `just ci` fails if `mir/` or uploads are stale.

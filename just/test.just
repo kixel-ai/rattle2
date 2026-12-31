@@ -41,7 +41,7 @@ test-prove: toolchain
 # Test the default native runner, also with all of `just test-prove` and `just test-external`.
 [group('test')]
 test-runner: toolchain
-    quest gate rattle/test_runner.sh rattle/test.sh rattle/test_external.sh
+    quest gate rattle/test_runner.sh rattle/test_runner_regressions.sh rattle/test.sh rattle/test_external.sh
 
 # Test `snek fmt` with the formatters of the pinned bundle.
 [group('test')]

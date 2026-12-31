@@ -296,3 +296,15 @@ glue = ["c", "kt", "node", "py"]
 [ffi]
 files = ["ffi/**", "snek-ffi/**"]
 glue = ["py"]
+
+[runner-regressions]
+# The scripts build temporary Rattle crates, so their dynamic names cannot be inferred as repository crates. The process test
+# includes this C implementation directly.
+files = [
+  "rattle/snek_runner/process.c",
+  "rattle/snek_runner/process_test.c",
+  "rattle/test_for_tests.sh",
+  "rattle/test_library.sh",
+  "rattle/test_runner_regressions.sh",
+  "snek.toml",
+]

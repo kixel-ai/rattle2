@@ -800,13 +800,29 @@ fn registers_are_used_where_the_target_has_them() {
             looped.set(true);
             a
         };
+        let shift_looped = Cell::new(false);
         let a = [1i16; 8];
         simd::zip(set, Op::Add, a, a, note);
         simd::zip(set, Op::Sub, a, a, note);
         simd::zip(set, Op::Max, a, a, note);
         simd::zip(set, Op::Gt, a, a, note);
-        simd::shift(set, true, a, a, |_| 1, note);
-        simd::shift_scalar(set, true, a, 1, |a| note(a, a));
+        simd::shift(
+            set,
+            true,
+            a,
+            a,
+            |_| 1,
+            |a, _| {
+                shift_looped.set(true);
+                a
+            },
+        );
+        simd::shift_scalar(set, true, a, 1, |a| {
+            shift_looped.set(true);
+            a
+        });
+        let has_shift = has_some && !cfg!(all(miri, target_arch = "aarch64"));
+        assert_eq!(shift_looped.get(), !has_shift);
         simd::abs(set, a, |a| note(a, a));
         simd::cast(set, [1u8; 8], |_| note(1, 1));
         simd::select(set, a, a, a, |_| note(1, 1) == 1);

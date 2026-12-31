@@ -19,7 +19,7 @@
 | armv7, with debug checks | Refused, as above | All, natively on `pi` (`public-aarch32`) | All, natively on `pi` (`public-aarch32`) | |
 | aarch64 Linux, by hand, in debug | | All | | |
 
-`just ci` runs all locally runnable columns but the last. The separate `just miri` uses pinned nightly Rust, NEON needs an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
+`just ci` runs all locally runnable columns but the last. The separate `just miri` uses pinned nightly Rust, and also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu` so its NEON paths stay covered. Native NEON runs on an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
 
 `*` On ARM64 macOS, `fanout/wakes` and `lock_free/swaps` are loom model subprocesses that AddressSanitizer cannot observe reliably because loom switches stacks. `snek test` names these skips, and all surrounding crate tests still run.
 
@@ -33,7 +33,7 @@
 
 The standalone `rattle/interpret` helper accepts a positional seed for compatibility, `--seed N` for explicit replay, and `--unreliable` to inject short IO, `EINTR`, mapping and spawn failures. `rattle/interpret.sh` and `snek prove --write` keep seed `1` with reliable system calls, so recorded `cases.txt` answers remain deterministic. Fault-injection runs are an explicit diagnostic mode outside the deterministic recorded-case suite. Rattle's proof covers the MIR that the interpreter executes.
 
-**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. The full suite uses x86-64 on every host because Miri lacks NEON's shifts. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [the marks of its cases](#which-cases-miri-runs) say.
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. The full suite uses x86-64 on every host. It also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu`, where unsupported NEON shifts, `pack_u8` and `avg_u8` use the existing scalar loops under Miri while supported loads, stores and operations stay interpreted. Two targets have native vector registers: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [the marks of its cases](#which-cases-miri-runs) say.
 
 Cargo's `[package.metadata.snek]` accepts `role = "tool"`, `inputs` and `targets`. Name individual targets such as `debug` and `release` there. The group `host` belongs in `snek.toml` or on the command line. An explicit `[rs]` target list must be nonempty. Use `targets = "external"` only for a program with no Cargo package in this workspace.
 
@@ -41,13 +41,14 @@ Cargo's `[package.metadata.snek]` accepts `role = "tool"`, `inputs` and `targets
 
 ## Which tests run on 32 bits
 
-`just miri` also runs the following cached checks. Run just these with `just test --target miri-i686,miri-s390x,miri-i586`. They stay out of the default `just ci` run and require no cross-target hardware or QEMU.
+`just miri` also runs the following cached checks. Run just these with `just test --target miri-i686,miri-s390x,miri-i586,miri-aarch64`. They stay out of the default `just ci` run and require no cross-target hardware or QEMU.
 
 | Miri target | Tests | Required compile errors |
 |---|---|---|
 | `i686-unknown-linux-gnu` (32-bit little-endian, four-byte `u64` alignment) | `mir2rs-rt`, `mir2rs_portability`, `moq_wire`, `slab`, `views` | `boundary` needs aligned 64-bit atomics and `spike` needs 64-bit little-endian |
 | `s390x-unknown-linux-gnu` (64-bit big-endian) | The same crates plus `boundary` | `spike` needs 64-bit little-endian |
 | `i586-unknown-linux-gnu` | Compilation only | `mir2rs_portability` needs SSE2 |
+| `aarch64-unknown-linux-gnu` | `mir2rs-rt` | NEON operations unsupported by Miri use scalar loops |
 
 The [portability fixture](../rattle/mir2rs_portability/README.md) compares with Rattle's interpreter and checks vector allocation addresses, native struct strides, enum payloads, niches and scalar and SIMD byte conversions against Rust. These are tests of [the translation](mir2rs.md#target-layouts). Rattle's proof covers the 64-bit MIR.
 

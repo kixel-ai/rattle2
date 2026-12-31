@@ -56,6 +56,7 @@ mod rs_cache;
 mod runner;
 mod sandbox;
 mod seen;
+mod stall;
 mod store;
 #[cfg(all(test, unix, any(feature = "ffi", feature = "llvm")))]
 mod stub;

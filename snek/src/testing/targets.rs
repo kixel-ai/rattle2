@@ -435,6 +435,11 @@ fn catalogue(triple: &str, os: &str) -> Vec<Target> {
             refuses: &["mir2rs_portability"],
             ..miri("miri-i586").built_for("i586-unknown-linux-gnu")
         },
+        Target {
+            runtime: Some(""),
+            only: Some(&[]),
+            ..miri("miri-aarch64").built_for("aarch64-unknown-linux-gnu")
+        },
     ]
 }
 

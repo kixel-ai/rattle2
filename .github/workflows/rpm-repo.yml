@@ -1,0 +1,64 @@
+name: RPM repository
+
+# Adds the .rpm packages of a release to https://snek.kixel.me/rpm. release.yml starts this for each release, and by hand it is
+# `gh workflow run rpm-repo.yml --ref main -f tag=snek-v0.1.0`. To run it again for the same release changes no package.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the release, such as snek-v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Each run reads the repository, and writes it with more. So they take turns, and all that wait get theirs.
+concurrency:
+  group: rpm-repo
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Only jobs on `main`, or on the tag of a release, get this environment's secrets.
+    environment:
+      name: publish
+      url: https://snek.kixel.me/rpm/snek.repo
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # We sign only what release.yml built on `main`, as GitHub attests.
+      - name: Get the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^snek-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "error: $TAG isn't a tag such as snek-v0.1.0" >&2; exit 1; }
+          version=${BASH_REMATCH[1]}
+          mkdir packages
+          for arch in x86_64 aarch64; do
+            file=snek-$version-1.$arch.rpm
+            gh release download "$TAG" --dir packages --pattern "$file"
+            gh attestation verify "packages/$file" --repo "$GH_REPO" --source-ref refs/heads/main \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" --deny-self-hosted-runners
+          done
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Without the secrets, so that nothing that this runs has them.
+      - name: Get the tools
+        run: nix develop .#repos --command true
+      - name: Publish
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: nix develop .#repos --command infra/rpm/publish.sh packages

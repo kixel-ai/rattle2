@@ -5,6 +5,8 @@ name: snek
 arch: ${ARCH}
 platform: linux
 version: ${VERSION}
+# Debian and Ubuntu have another `snek`, a small language, at 1.7 and later. Without this, `apt install snek` takes that one.
+epoch: 1
 section: devel
 priority: optional
 maintainer: kixel-ai <kixel-ai@users.noreply.github.com>

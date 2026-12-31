@@ -76,7 +76,7 @@ pub(crate) fn main() -> Result<u8> {
         if unsafe { libc::fcntl(5, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
             return Err(io::Error::last_os_error().into());
         }
-        // SAFETY: duplicate the pipe supplied by process.c, take ownership
+        // SAFETY: duplicate the slot descriptor supplied by process.c, take ownership
         // only of the new descriptor and never lend it to subprocesses.
         let fd = unsafe { libc::fcntl(5, libc::F_DUPFD_CLOEXEC, 0) };
         if fd < 0 {

@@ -680,6 +680,8 @@ impl Runner<'_> {
             }
         };
         let done = thread::scope(|scope| {
+            let stall = crate::stall::Stall::new();
+            let _stall_guard = stall.spawn(scope, "runner", std::process::id(), Some(child.id()));
             struct Cleanup<'a> {
                 heavy: &'a HeavySlots,
                 guards: &'a Mutex<HashMap<usize, HeavyGuard>>,
@@ -713,117 +715,127 @@ impl Runner<'_> {
             }
             let mut told = Told::default();
             let mut starts = HashMap::new();
-            loop {
-                let (tag, mut it) = receive(&mut from)?;
-                match tag {
-                    TOOLCHAIN => {
-                        ensure!(
-                            it.digest()? == toolchain.sandbox,
-                            "the runner has another sandbox than snek"
-                        );
-                    }
-                    LOOK => {
-                        let _ = asker.send((it.number()?, it.digest()?));
-                    }
-                    WANT => {
-                        let (id, digests) = (it.number()?, it.list(Answer::digest)?);
-                        let step = steps.get(id).context("no such step")?.1;
-                        starts.insert(id, Instant::now());
-                        let (to, befores, heavy_guards, heavy) =
-                            (&to, &befores, &heavy_guards, &heavy);
-                        scope.spawn(move || {
-                            let done = self.bring(step, &digests, toolchain);
-                            let mut out = Message::tagged(WANT);
-                            out.number(id);
-                            let (error, before) = match done {
-                                Ok(it) if drive::weight(step) >= drive::HEAVY => {
-                                    match heavy.acquire() {
-                                        Ok(guard) => {
-                                            heavy_guards
-                                                .lock()
-                                                .unwrap_or_else(PoisonError::into_inner)
-                                                .insert(id, guard);
-                                            (String::new(), it)
+            (|| {
+                loop {
+                    let (tag, mut it) = receive(&mut from)?;
+                    match tag {
+                        TOOLCHAIN => {
+                            ensure!(
+                                it.digest()? == toolchain.sandbox,
+                                "the runner has another sandbox than snek"
+                            );
+                        }
+                        LOOK => {
+                            let _ = asker.send((it.number()?, it.digest()?));
+                        }
+                        WANT => {
+                            let (id, digests) = (it.number()?, it.list(Answer::digest)?);
+                            let step = steps.get(id).context("no such step")?.1;
+                            starts.insert(id, Instant::now());
+                            stall.start(id.to_string(), step.name());
+                            let (to, befores, heavy_guards, heavy) =
+                                (&to, &befores, &heavy_guards, &heavy);
+                            scope.spawn(move || {
+                                let done = self.bring(step, &digests, toolchain);
+                                let mut out = Message::tagged(WANT);
+                                out.number(id);
+                                let (error, before) = match done {
+                                    Ok(it) if drive::weight(step) >= drive::HEAVY => {
+                                        match heavy.acquire() {
+                                            Ok(guard) => {
+                                                heavy_guards
+                                                    .lock()
+                                                    .unwrap_or_else(PoisonError::into_inner)
+                                                    .insert(id, guard);
+                                                (String::new(), it)
+                                            }
+                                            Err(error) => (format!("{error:#}"), None),
                                         }
-                                        Err(error) => (format!("{error:#}"), None),
                                     }
+                                    Ok(it) => (String::new(), it),
+                                    Err(it) => (format!("{it:#}"), None),
+                                };
+                                out.text(error);
+                                match &before {
+                                    Some(it) => out.path(it.path()),
+                                    None => out.text(""),
                                 }
-                                Ok(it) => (String::new(), it),
-                                Err(it) => (format!("{it:#}"), None),
+                                let mut befores =
+                                    befores.lock().unwrap_or_else(PoisonError::into_inner);
+                                befores.insert(id, before);
+                                drop(befores);
+                                note(send(to, &out));
+                            });
+                        }
+                        MADE => {
+                            let id = it.number()?;
+                            let (is_kept, key) = (it.flag()?, it.digest()?);
+                            let files = it.list(|it| Ok((it.digest()?, it.text()?)))?;
+                            let kept = it.text()?;
+                            let step = steps.get(id).context("no such step")?.1;
+                            heavy_guards
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .remove(&id);
+                            let to = &to;
+                            scope.spawn(move || {
+                                let done = self.take(
+                                    step,
+                                    files,
+                                    &kept,
+                                    is_kept.then_some(key),
+                                    toolchain,
+                                );
+                                let mut out = Message::tagged(MADE);
+                                out.number(id);
+                                out.text(done.err().map_or(String::new(), |it| format!("{it:#}")));
+                                note(send(to, &out));
+                            });
+                        }
+                        FOUND => {
+                            let (id, key, damage) = (it.number()?, it.digest()?, it.text()?);
+                            let found = match it.maybe(Answer::outputs)? {
+                                Some(it) => Found::Whole(it),
+                                None if damage.is_empty() => Found::Nothing,
+                                None => Found::Damaged(damage),
                             };
-                            out.text(error);
-                            match &before {
-                                Some(it) => out.path(it.path()),
-                                None => out.text(""),
-                            }
+                            told.found.insert(id, (key, found));
+                        }
+                        ENDED => {
+                            let (id, key) = (it.number()?, it.digest()?);
+                            let (how, outputs) = (it.byte()?, it.outputs()?);
+                            let status = it.byte()?;
+                            let text = String::from_utf8_lossy(&it.bytes()?).into_owned();
+                            let (word, ended, text) = match how {
+                                0 => ("passed", Ended::Passed(outputs), text),
+                                1 => ("FAILED", Ended::Refused, text),
+                                _ => ("BROKEN", Ended::Broken(text), String::new()),
+                            };
+                            let step = steps.get(id).context("no such step")?.1;
+                            let took = starts
+                                .remove(&id)
+                                .map_or(0.0, |it| it.elapsed().as_secs_f64());
+                            eprintln!("{word} {took:6.1} s  {}", step.name());
+                            told.ended.insert(id, (key, ended, status));
+                            told.texts.insert(id, text);
+                            stall.end(id.to_string());
+                            heavy_guards
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .remove(&id);
                             let mut befores =
                                 befores.lock().unwrap_or_else(PoisonError::into_inner);
-                            befores.insert(id, before);
-                            drop(befores);
-                            note(send(to, &out));
-                        });
+                            befores.remove(&id);
+                        }
+                        RECORDS => {
+                            told.records(plan, it.list(Answer::flag)?, record)?;
+                            send(&to, &told.history)?;
+                        }
+                        VERDICTS => return Ok((told, Verdicts::read(&mut it, self.action)?)),
+                        it => bail!("the runner says {it}, which means nothing"),
                     }
-                    MADE => {
-                        let id = it.number()?;
-                        let (is_kept, key) = (it.flag()?, it.digest()?);
-                        let files = it.list(|it| Ok((it.digest()?, it.text()?)))?;
-                        let kept = it.text()?;
-                        let step = steps.get(id).context("no such step")?.1;
-                        heavy_guards
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .remove(&id);
-                        let to = &to;
-                        scope.spawn(move || {
-                            let done =
-                                self.take(step, files, &kept, is_kept.then_some(key), toolchain);
-                            let mut out = Message::tagged(MADE);
-                            out.number(id);
-                            out.text(done.err().map_or(String::new(), |it| format!("{it:#}")));
-                            note(send(to, &out));
-                        });
-                    }
-                    FOUND => {
-                        let (id, key, damage) = (it.number()?, it.digest()?, it.text()?);
-                        let found = match it.maybe(Answer::outputs)? {
-                            Some(it) => Found::Whole(it),
-                            None if damage.is_empty() => Found::Nothing,
-                            None => Found::Damaged(damage),
-                        };
-                        told.found.insert(id, (key, found));
-                    }
-                    ENDED => {
-                        let (id, key) = (it.number()?, it.digest()?);
-                        let (how, outputs) = (it.byte()?, it.outputs()?);
-                        let status = it.byte()?;
-                        let text = String::from_utf8_lossy(&it.bytes()?).into_owned();
-                        let (word, ended, text) = match how {
-                            0 => ("passed", Ended::Passed(outputs), text),
-                            1 => ("FAILED", Ended::Refused, text),
-                            _ => ("BROKEN", Ended::Broken(text), String::new()),
-                        };
-                        let step = steps.get(id).context("no such step")?.1;
-                        let took = starts
-                            .remove(&id)
-                            .map_or(0.0, |it| it.elapsed().as_secs_f64());
-                        eprintln!("{word} {took:6.1} s  {}", step.name());
-                        told.ended.insert(id, (key, ended, status));
-                        told.texts.insert(id, text);
-                        heavy_guards
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .remove(&id);
-                        let mut befores = befores.lock().unwrap_or_else(PoisonError::into_inner);
-                        befores.remove(&id);
-                    }
-                    RECORDS => {
-                        told.records(plan, it.list(Answer::flag)?, record)?;
-                        send(&to, &told.history)?;
-                    }
-                    VERDICTS => return Ok((told, Verdicts::read(&mut it, self.action)?)),
-                    it => bail!("the runner says {it}, which means nothing"),
                 }
-            }
+            })()
         });
         let failure = failure.into_inner().unwrap_or_else(PoisonError::into_inner);
         match (done, failure) {

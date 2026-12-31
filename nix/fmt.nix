@@ -1,6 +1,5 @@
 {
   programs.taplo.enable = true;
-  settings.formatter.shfmt.includes = [ ".githooks/*" ];
   settings.formatter.rustfmt = {
     # The Rattle that we keep in the style of rustfmt, as Rust shares it by `#[path]`. All other Rattle stays as it is, also
     # where Rust shares it.

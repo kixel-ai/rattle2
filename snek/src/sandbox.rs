@@ -250,7 +250,7 @@ impl Sandbox {
             step.kept.as_deref(),
             kept,
             image,
-            Some(&self.cores.pipe),
+            Some(&self.cores.descriptor),
         )?;
         let mut outputs = Outputs::new();
         if result.status == 0 {

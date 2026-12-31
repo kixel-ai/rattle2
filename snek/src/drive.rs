@@ -120,6 +120,8 @@ pub fn run(
         heavy: HeavySlots::new(store.cache_root(), JOBS).map_err(|it| format!("{it:#}")),
     };
     thread::scope(|scope| -> Result<()> {
+        let stall = crate::stall::Stall::new();
+        let _stall_guard = stall.spawn(scope, "driver", std::process::id(), None);
         // The threads that look steps up end when this does.
         let asker = asker;
         let lookers = crate::store::lookers();
@@ -159,6 +161,13 @@ pub fn run(
                 let sender = sender.clone();
                 let context = context.clone();
                 let is_fresh = session.policy() == Policy::Afresh || session.is_forced(id);
+                let stall = stall.clone();
+                let stall_id = format!("{id:?}");
+                stall.start(
+                    stall_id.clone(),
+                    plan.step(id)
+                        .map_or_else(|| "missing step".to_owned(), Step::name),
+                );
                 scope.spawn(move || {
                     let (ended, text, status) = match plan.step(id) {
                         Some(step) => execute(step, &resolved, is_fresh, &context),
@@ -168,6 +177,7 @@ pub fn run(
                             u8::MAX,
                         ),
                     };
+                    stall.end(stall_id);
                     let _ = sender.send(Event::Ended(id, ended, text, status));
                 });
             }

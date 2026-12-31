@@ -91,6 +91,8 @@ pub struct Parameter {
     pub lent: Option<usize>,
     /// Whether it is a `&mut`.
     pub is_changed: bool,
+    /// Whether this is a nullable handle reference (`Option<&T>` or `Option<&mut T>`).
+    pub optional: bool,
 }
 
 /// Elements that a slice, a list or a reference leads to.
@@ -247,6 +249,20 @@ fn is_lent(surface: &Surface) -> bool {
 /// value of JavaScript's is.
 fn check_parameter(surface: &Surface) -> Result<()> {
     let is_supported = match surface {
+        Surface::Option(inner) => match &**inner {
+            Surface::Reference { target, .. } => {
+                !is_borrowed(target)
+                    && !is_plain(target)
+                    && matches!(
+                        **target,
+                        Surface::Named { .. } | Surface::Vec(_) | Surface::String
+                    )
+            }
+            _ => {
+                check_parameter(inner)?;
+                !surface.has_reference()
+            }
+        },
         Surface::Reference { target, is_mut, .. } => {
             // A number of JavaScript's never changes.
             !is_borrowed(target) && !(*is_mut && is_plain(target))
@@ -464,6 +480,20 @@ fn shell(emitter: &mut Emitter, function: &Function) -> Result<String> {
                 own.push(format!("{ty} %a{index}.{name}"));
                 arguments.push(format!("{ty} %a{index}.{name}"));
             }
+        } else if described.optional {
+            let layout = emitter.layout(ty)?;
+            if layout.size != 4
+                || layout.align != 4
+                || layout.tag != (0, 4)
+                || layout.tags != [Some(0), None]
+                || layout.untagged != Some(1)
+                || layout.offsets != [vec![], vec![0]]
+                || form.registers() != Some(vec!["ptr".into()])
+            {
+                return Err("optional handle has other wasm32 niche layout or registers".into());
+            }
+            own.push(format!("ptr %a{index}"));
+            arguments.push(format!("ptr %a{index}"));
         } else {
             own.push(format!("ptr %a{index}"));
             // The call has the memory of a value for itself, so it needs no copy of a large one.
@@ -577,20 +607,43 @@ impl Describer {
         let mut parameters = Vec::new();
         for it in &own.parameters {
             let written = it.written.as_ref().map_err(Clone::clone)?;
-            let of = self.number(emitter, it.described.clone()?)?;
+            let optional = matches!(written, Surface::Option(inner) if matches!(&**inner, Surface::Reference { .. }));
+            let (of, is_changed) = if optional {
+                let described = emitter.unit.exports.ty(it.described.clone()?);
+                let Structure::Enum(variants) = described.structure.clone()? else {
+                    return Err(export::differs(written));
+                };
+                let some = variants
+                    .iter()
+                    .find(|it| it.name == "Some")
+                    .filter(|it| it.fields.len() == 1 && it.fields[0].name.is_none())
+                    .ok_or_else(|| export::differs(written))?;
+                let reference = emitter.unit.exports.ty(some.fields[0].of);
+                if !matches!(reference.structure.clone()?, Structure::Reference(_)) {
+                    return Err(export::differs(written));
+                }
+                let is_changed = matches!(written, Surface::Option(inner) if matches!(&**inner, Surface::Reference { is_mut: true, .. }));
+                (self.number(emitter, some.fields[0].of)?, is_changed)
+            } else {
+                (
+                    self.number(emitter, it.described.clone()?)?,
+                    matches!(
+                        written,
+                        Surface::Reference { is_mut: true, .. }
+                            | Surface::Slice { is_mut: true, .. }
+                    ),
+                )
+            };
             let lent = match (is_lent(written), &self.description.types[of]) {
                 (true, Is::Text(list) | Is::Slice(list)) => Some(list.memory),
                 (true, _) => return Err(export::differs(written)),
                 (false, _) => None,
             };
-            let is_changed = matches!(
-                written,
-                Surface::Reference { is_mut: true, .. } | Surface::Slice { is_mut: true, .. }
-            );
             parameters.push(Parameter {
                 of,
                 lent,
                 is_changed,
+                optional,
             });
         }
         let mut parts = own.path.rsplit("::");

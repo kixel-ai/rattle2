@@ -134,6 +134,58 @@ async function recorded({ folder, crate }, host) {
 	return { ...seen, left: live() - before };
 }
 
+async function optional({ folder }, host) {
+	const json = await host.text(folder + "/index.json");
+	const description = JSON.parse(json);
+	const { instantiate } = await host.load(folder + "/index.mjs");
+	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const joined = description.functions.find((it) => it.export === "boundary::owned::joined");
+	const option = joined.parameters[0].of;
+	const journal = api.call("boundary::owned::impl-Journal::new");
+	api.call("boundary::owned::impl-Journal::push", journal, 65);
+	const some = api.make(option, "Some", journal);
+	const result = api.call(joined.export, some, null);
+	if (!result || typeof result !== "object") throw new Error("nullable handle result");
+	result[Symbol.dispose]();
+	const none = api.make(option, "None");
+	none[Symbol.dispose]();
+	const another = api.make(option, "Some", api.call("boundary::owned::impl-Journal::new"));
+	try {
+		api.call(joined.export, another, undefined);
+		throw new Error("accepted undefined optional handle");
+	} catch (error) {
+		if (!(error instanceof TypeError) || !error.message.includes("nullable handle")) throw error;
+	}
+	try {
+		api.call(joined.export, another, 3);
+		throw new Error("accepted wrong optional handle");
+	} catch (error) {
+		if (!(error instanceof TypeError)) throw error;
+	}
+	another[Symbol.dispose]();
+	return true;
+}
+
+async function optional_mut({ folder }, host) {
+	const json = await host.text(folder + "/index.json");
+	const description = JSON.parse(json);
+	const { instantiate } = await host.load(folder + "/index.mjs");
+	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const fn = description.functions[0];
+	const memory = description.memories[description.types[fn.parameters[0].of].reference];
+	const own = api.make(memory.of, "", 7);
+	api.call(fn.export, null);
+	api.call(fn.export, own);
+	try {
+		api.call(fn.export, undefined);
+		throw new Error("accepted undefined optional mutable handle");
+	} catch (error) {
+		if (!(error instanceof TypeError) || !error.message.includes("nullable handle")) throw error;
+	}
+	own[Symbol.dispose]();
+	return true;
+}
+
 function replaceCustomSection(module, wanted, text) {
 	const bytes = new Uint8Array(module);
 	const uleb = (at) => {
@@ -184,5 +236,5 @@ function shared(given, host) {
 
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, recorded, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared }[run](given, host);
+	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared }[run](given, host);
 }

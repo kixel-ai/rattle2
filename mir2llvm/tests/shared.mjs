@@ -48,7 +48,11 @@ export class Web extends Values {
 		return this.calls.get(fn.export)(region);
 	}
 
-	argument({ of, lent }, json) {
+	argument({ of, lent, optional }, json) {
+		if (optional) {
+			const given = json === null ? null : this.take(of, json)[0];
+			return json === null ? { given: [given] } : { given: [given], after: (wanted) => this.show(of, given, wanted) };
+		}
 		if (lent === null) return super.argument({ of, lent }, json);
 		const bytes = encodeLent(this.types, this.memories, of, json);
 		const stride = this.memories[lent].linear;
@@ -262,7 +266,7 @@ async function contractChecks(first, second, host) {
 		await reject(JSON.stringify(tampered));
 	}
 	const schema = JSON.parse(json);
-	schema.schema = 2;
+	schema.schema = 1;
 	await reject(JSON.stringify(schema));
 	await reject(await host.text(second + "/index.json"));
 	let duplicateAccepted = false;
@@ -407,7 +411,7 @@ function lentWidthChecks(folder, host) {
 		parameters: [{ of: 0, lent: 1, is_changed: false }, { of: 0, lent: 1, is_changed: true }],
 		result: 1,
 	});
-	const description = JSON.stringify({ schema: 1, functions, types: [{ slice: { memory: 0 } }, { integer: [32, false] }, "unit"], memories, bindings: {}, opaque: [], copy: [], borrowed: [], writable: [] });
+	const description = JSON.stringify({ schema: 2, functions, types: [{ slice: { memory: 0 } }, { integer: [32, false] }, "unit"], memories, bindings: {}, opaque: [], copy: [], borrowed: [], writable: [] });
 	const module = customSection(syntheticLentWasm(), "snek.index", description);
 	return instantiateAndCheckWidths(folder, module, description, host);
 }

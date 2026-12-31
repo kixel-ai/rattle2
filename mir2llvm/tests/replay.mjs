@@ -254,7 +254,11 @@ export class Values {
 	// ---- What a host gives by itself
 
 	/** The arguments for a parameter, and what it is after the call. */
-	argument({ of, lent }, json) {
+	argument({ of, lent, optional }, json) {
+		if (optional) {
+			const given = json === null ? 0 : this.take(of, json)[0];
+			return json === null ? { given: [given] } : { given: [given], after: (wanted) => this.show(of, given, wanted) };
+		}
 		if (lent === null) {
 			const values = this.take(of, json);
 			return { given: values, after: (wanted) => this.show(of, values, wanted) };
@@ -296,7 +300,7 @@ export async function replay(values, functions, read, cases) {
 			const got = { call: want.call, args: want.args, result: values.show(it.result, result, want.result) };
 			// The recorder says none if the result borrows from it.
 			if (want.after !== undefined) {
-				const changed = args.filter((_, i) => it.parameters[i].is_changed && !isHidden(want.args[i]));
+				const changed = args.filter((_, i) => it.parameters[i].is_changed && !isHidden(want.args[i]) && (!it.parameters[i].optional || want.args[i] !== null));
 				got.after = changed.map((it, k) => it.after(want.after[k]));
 			}
 			if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`got ${JSON.stringify(got)}\nfor ${line}`);

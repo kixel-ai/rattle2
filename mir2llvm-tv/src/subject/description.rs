@@ -70,6 +70,11 @@ pub(super) fn validate(subject: &Subject, desc: &Description) -> Result<Drops, S
         }
         for (param, written) in function.parameters.iter().zip(&own.parameters) {
             let surface = written.written.as_ref().map_err(Clone::clone)?;
+            let optional = matches!(surface, Surface::Option(inner) if matches!(&**inner, Surface::Reference { .. }));
+            let reference = match surface {
+                Surface::Option(inner) if optional => Some(&**inner),
+                _ => None,
+            };
             let pair = match surface {
                 Surface::Str { .. } => true,
                 Surface::Slice { element, .. } => match element.as_ref() {
@@ -92,17 +97,33 @@ pub(super) fn validate(subject: &Subject, desc: &Description) -> Result<Drops, S
             } else {
                 None
             };
-            let changed = matches!(
-                surface,
-                Surface::Reference { is_mut: true, .. } | Surface::Slice { is_mut: true, .. }
+            let changed = reference.map_or(
+                matches!(
+                    surface,
+                    Surface::Reference { is_mut: true, .. } | Surface::Slice { is_mut: true, .. }
+                ),
+                |it| matches!(it, Surface::Reference { is_mut: true, .. }),
             );
-            if param.lent != lent || param.is_changed != changed {
+            if param.lent != lent || param.is_changed != changed || param.optional != optional {
                 return Err(format!(
                     "web function {} has another lent memory or mutability",
                     own.path
                 ));
             }
-            roots.push((written.described.clone()?, param.of));
+            let root = if optional {
+                let own = graph.schema.ty(written.described.clone()?);
+                let S::Enum(variants) = own.structure.clone()? else {
+                    return Err("web function has a malformed optional parameter".into());
+                };
+                variants
+                    .iter()
+                    .find(|it| it.name == "Some" && it.fields.len() == 1)
+                    .map(|it| it.fields[0].of)
+                    .ok_or_else(|| "web function has a malformed optional parameter".to_string())?
+            } else {
+                written.described.clone()?
+            };
+            roots.push((root, param.of));
         }
         roots.push((own.result.described.clone()?, function.result));
     }

@@ -42,6 +42,25 @@ fn build(source: &Source, level: Level, to: &Path) {
     package.write(to).expect("its files");
 }
 
+fn optional_mut_source() -> Source {
+    let interface = r#"public_type t::Own {
+derive "Drop"
+field "value" "u32" public
+}
+public_fn t::f {
+lifetime "a"
+parameter it "Option<&'a mut Own>" "t::Own"
+result "()"
+}
+"#;
+    let mir = r#"fn t::f(_0: t2) -> unit { term t0 = non_null term t1 = t::Own term t2 = core::option::Option<t0> return 0:unit }
+type t::Own { variant(u32) }
+type core::option::Option<t0> { variant() variant(t0) }
+"#;
+    let package = rattle_fixtures::package("t", interface, mir).expect("a package");
+    Source::new(package, vec!["t::f".into()], vec![], Default::default()).expect("a source")
+}
+
 /// What this part of `web.mjs` gives in each engine.
 #[track_caller]
 fn everywhere(engines: &[Engine], given: &Value) -> Vec<Value> {
@@ -63,7 +82,9 @@ fn agrees(name: &str, exports: Option<Vec<String>>) {
     let folder = source(name);
     let own = Crate::read(&folder).expect("its MIR");
     // The calls are of all exports.
-    let has_calls = exports.is_none();
+    let has_calls = exports
+        .as_ref()
+        .is_none_or(|it| it.iter().any(|it| it.contains("owned::joined")));
     let exports = exports.unwrap_or(own.exports.clone());
     let read = |file: &str| fs::read_to_string(folder.join("mir").join(file)).unwrap_or_default();
     let mut cases = own.recorded().expect("its cases");
@@ -74,7 +95,17 @@ fn agrees(name: &str, exports: Option<Vec<String>>) {
     let rows = read("cases.txt");
     let rows = rows.lines().filter(is_ours).count();
     let calls = if has_calls {
-        read("calls.txt")
+        let all = read("calls.txt");
+        if exports.iter().any(|it| it.contains("owned::joined")) {
+            all.lines()
+                .filter(|line| {
+                    line.contains("\"call\":\"joined\"") || line.starts_with("{\"drop\":")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            all
+        }
     } else {
         String::new()
     };
@@ -265,6 +296,37 @@ fn a_dyn() {
     ];
     let exports = all.map(|it| format!("boundary::{it}")).to_vec();
     agrees("boundary", Some(exports));
+}
+
+#[test]
+fn optional_borrowed_handle_runtime() {
+    let folder = source("boundary");
+    let source = Source::read(
+        &folder,
+        vec![
+            "boundary::owned::joined".into(),
+            "boundary::owned::impl-Journal::new".into(),
+            "boundary::owned::impl-Journal::push".into(),
+        ],
+    )
+    .expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "optional", "folder": out.path() });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert_eq!(seen, true);
+    }
+}
+
+#[test]
+fn optional_mut_borrowed_handle_runtime() {
+    let source = optional_mut_source();
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "optional_mut", "folder": out.path() });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert_eq!(seen, true);
+    }
 }
 
 // ---- What a program must not do at 32 bits
@@ -1001,6 +1063,29 @@ fn recorded_arrays() {
         ] {
             assert_eq!(seen[name], wanted, "{seen}");
         }
+    }
+}
+
+/// Replays the recorded nullable borrowed calls against every web engine.
+#[test]
+fn recorded_optional_borrowed_handles() {
+    let folder = source("boundary");
+    let exports = [
+        "owned::joined",
+        "owned::impl-Journal::new",
+        "owned::impl-Journal::push",
+        "owned::impl-Journal::take",
+        "owned::impl-Journal::append",
+        "owned::impl-Journal::finish",
+    ];
+    let exports = exports.map(|it| format!("boundary::{it}")).to_vec();
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "recorded", "folder": out.path(), "crate": folder });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert_eq!(seen["wrong"], json!(0), "{seen}");
+        assert_eq!(seen["left"], json!(0), "{seen}");
     }
 }
 

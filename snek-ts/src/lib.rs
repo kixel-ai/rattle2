@@ -23,6 +23,7 @@ pub struct Function<'a> {
 
 pub enum Parameter {
     Value(usize, Access),
+    Nullable(usize, Access),
     /// Bytes that a caller lends as a value of this type.
     Region(usize, Access),
 }
@@ -440,6 +441,14 @@ impl Names<'_, '_> {
                 });
             }
             Parameter::Value(of, _) => return self.number(name, *of),
+            Parameter::Nullable(of, access) if is_branded(self.types.get(*of)?) => {
+                return Some(match access {
+                    Access::Take => format!("{name}: moved | null"),
+                    Access::Read => format!("{name}: & | null"),
+                    Access::Change => format!("{name}: &mut | null"),
+                });
+            }
+            Parameter::Nullable(of, _) => return self.number(name, *of),
             Parameter::Region(of, access) => (self.rust.get(*of)?, access),
         };
         let is_changed = if *access == Access::Change {
@@ -679,8 +688,9 @@ pub fn generate<'a>(
             .enumerate()
             .map(|(at, p)| {
                 let ty = match p {
-                    Parameter::Value(of, _) => all.input(*of)?,
-                    Parameter::Region(..) => "Region",
+                    Parameter::Value(of, _) => all.input(*of)?.to_owned(),
+                    Parameter::Nullable(of, _) => format!("{} | null", all.input(*of)?),
+                    Parameter::Region(..) => "Region".to_owned(),
                 };
                 Ok::<_, String>(format!("arg{at}: {ty}"))
             })

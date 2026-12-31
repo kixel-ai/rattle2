@@ -132,6 +132,9 @@ pub fn generate(description: &Description) -> Result<(String, Bindings)> {
                 };
                 match (it.lent, is) {
                     (Some(_), _) => ts::Parameter::Region(it.of, access),
+                    (None, Is::Reference(memory)) if it.optional => {
+                        ts::Parameter::Nullable(description.memories[*memory].of, access)
+                    }
                     (None, Is::Reference(memory)) => {
                         ts::Parameter::Value(description.memories[*memory].of, access)
                     }

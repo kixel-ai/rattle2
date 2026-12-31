@@ -52,6 +52,21 @@ fn an_async_function_takes_a_signal() {
 }
 
 #[test]
+fn nullable_parameters_emit_nullable_types() {
+    let function = Function {
+        export: "demo::take",
+        call: "take",
+        parameters: vec![Parameter::Nullable(0, Access::Read)],
+        result: 0,
+        is_async: false,
+    };
+    let text = generate(&["Handle".into()], &[Type::Hidden], [function])
+        .expect("a nullable function")
+        .0;
+    assert!(text.contains("arg0: Handle | null"), "{text}");
+}
+
+#[test]
 fn refuses_an_export_that_would_overwrite_a_helper() {
     let ty = Type::Struct(
         Variant {

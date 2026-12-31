@@ -158,6 +158,15 @@ fn wire_web_subject() -> Subject {
     .unwrap()
 }
 
+fn optional_web_subject() -> Subject {
+    let folder = root().join("rattle/boundary");
+    let package = rattle_ir::proof::package(&folder).unwrap();
+    let exports = ["boundary::owned::joined".to_string()];
+    let mut subject = Subject::of_web_crate(&folder, package, &[], &exports).unwrap();
+    subject.plain.clear();
+    subject
+}
+
 fn web_parts(subject: &Subject) -> mir2llvm::web::Web {
     let source = subject.web.as_ref().unwrap();
     let options = Wasm32Options::default();
@@ -177,6 +186,48 @@ fn catches_wrong_web_description_size() {
     web.description.layouts[index].size += 1;
     let error = description::validate(&subject, &web.description).unwrap_err();
     assert!(error.contains("differs from MIR"), "{error}");
+}
+
+#[test]
+fn catches_wrong_optional_handle_metadata() {
+    let subject = optional_web_subject();
+    let right = web_parts(&subject);
+    description::validate(&subject, &right.description).unwrap();
+    let parameter = right.description.functions[0]
+        .parameters
+        .iter()
+        .position(|it| it.optional)
+        .unwrap();
+    for changed in [false, true] {
+        let mut web = web_parts(&subject);
+        if changed {
+            web.description.functions[0].parameters[parameter].is_changed = true;
+        } else {
+            web.description.functions[0].parameters[parameter].optional = false;
+        }
+        let error = description::validate(&subject, &web.description).unwrap_err();
+        assert!(error.contains("mutability"), "{error}");
+    }
+}
+
+#[test]
+fn catches_optional_handle_shell_dereference() {
+    let subject = optional_web_subject();
+    let web = web_parts(&subject);
+    let mut wrong = web.module.text.clone();
+    let start = wrong.find("\"web boundary::owned::joined\"").unwrap();
+    let end = wrong[start..].find("\n}\n").unwrap() + start;
+    let call_start = wrong[start..end].find("call fastcc").unwrap() + start;
+    let call = wrong[call_start..end].find("ptr %a1").unwrap() + call_start;
+    wrong.replace_range(call..call + "ptr %a1".len(), "ptr %a0");
+    let reports = walk_web(&subject, &wrong, &web.description).unwrap();
+    assert!(
+        reports.iter().any(|it| {
+            it.path.contains("owned::joined")
+                && matches!(&it.outcome, Outcome::Failed(reason, _) if reason.contains("field offset"))
+        }),
+        "nullable shell operand mutation was not rejected: {reports:?}"
+    );
 }
 
 #[test]

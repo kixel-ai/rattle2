@@ -239,6 +239,7 @@ exports = [
   "boundary::crossing::crossing_cases",
   "boundary::parcels::parcels_cases",
   "boundary::values::scaled",
+  "boundary::owned::joined",
   "boundary::values::impl-Message::new",
   "boundary::values::impl-Message::number",
   "boundary::values::impl-Message::into_parts",

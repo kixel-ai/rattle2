@@ -101,6 +101,13 @@ pub(super) struct Contract {
     pub result: Arg,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum WebPassing {
+    Plain,
+    Lent,
+    Optional,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Jni {
     Contract,
@@ -135,14 +142,14 @@ impl Module<'_> {
         })
     }
 
-    pub(super) fn web_contract(&mut self, path: &str, lent: &[bool]) -> Step<Contract> {
+    pub(super) fn web_contract(&mut self, path: &str, passing: &[WebPassing]) -> Step<Contract> {
         let (params, result) = self.types_of(path, &[])?;
-        if params.len() != lent.len() {
+        if params.len() != passing.len() {
             return failed("web parameter count differs from MIR");
         }
-        let mut arg = |id, pair, is_result| -> Step<Arg> {
-            let inner = self.internal_pass(id)?;
-            let parts = if pair {
+        let mut arg = |id, pair, optional, is_result| -> Step<Arg> {
+            let mut inner = self.internal_pass(id)?;
+            let mut parts = if pair {
                 Some(vec![Part::new(0, Ty::Pointer), Part::new(4, Ty::Int(32))])
             } else if self.types.get(id) == &Type::Unit && is_result && inner.size == 0 {
                 Some(vec![])
@@ -150,6 +157,22 @@ impl Module<'_> {
                 self.by_value(id)
                     .map(|(ty, ext)| vec![Part::scalar(Target::Wasm32, ty, ext == Some("signext"))])
             };
+            if optional {
+                let shape = self.shape(id)?;
+                let form = self.form(id)?;
+                if shape.size != 4
+                    || shape.align != 4
+                    || shape.tag != (0, 4)
+                    || shape.tags != [Some(0), None]
+                    || shape.untagged != Some(1)
+                    || shape.offsets != [vec![], vec![0]]
+                    || form.registers() != Some(vec![Ty::Pointer])
+                {
+                    return failed("optional handle has other wasm32 niche layout or registers");
+                }
+                parts = Some(vec![Part::new(0, Ty::Pointer)]);
+                inner.parts = Some(vec![Part::new(0, Ty::Pointer)]);
+            }
             Ok(Arg {
                 id,
                 mode: Mode::Value,
@@ -164,10 +187,14 @@ impl Module<'_> {
             jni: None,
             params: params
                 .into_iter()
-                .zip(lent)
-                .map(|(id, &pair)| arg(id, pair, false))
+                .zip(passing)
+                .map(|(id, kind)| {
+                    let pair = matches!(kind, WebPassing::Lent);
+                    let optional = matches!(kind, WebPassing::Optional);
+                    arg(id, pair, optional, false)
+                })
                 .collect::<Step<_>>()?,
-            result: arg(result, false, true)?,
+            result: arg(result, false, false, true)?,
         })
     }
 

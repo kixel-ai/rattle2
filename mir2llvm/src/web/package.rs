@@ -12,7 +12,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// The version of the web ABI and `index.json`'s shape.
-const WEB_ABI_VERSION: u32 = 1;
+const WEB_ABI_VERSION: u32 = 2;
 const INDEX: &str = "snek.index";
 /// As much as `rustc` gives a program for wasm32. It comes first in the memory, so a stack that is too deep traps at the address 0.
 const STACK: u32 = 1 << 20;

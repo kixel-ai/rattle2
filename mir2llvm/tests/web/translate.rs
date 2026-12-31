@@ -637,7 +637,6 @@ fn each_refusal_names_its_function() {
             "whose caller's code is a call through a `dyn`",
         ),
         ("crossing::halve", "no web binding for `&mut [Acked]`"),
-        ("owned::joined", "no web binding for `Option<&Journal>`"),
         ("owned::longer", "no web binding for a returned reference"),
         (
             "cases::deposit",
@@ -657,6 +656,23 @@ fn each_refusal_names_its_function() {
             .expect("a source");
         let error = web::translate(&source, &options()).expect_err(export);
         assert!(error.contains(message), "{export}: {error}");
+    }
+}
+
+#[test]
+fn optional_borrowed_handles_translate() {
+    let folder = super::folder("boundary");
+    let own = kit::Crate::read(&folder).expect("its MIR");
+    {
+        let name = "owned::joined";
+        let source = Source::new(
+            own.package.clone(),
+            vec![format!("boundary::{name}")],
+            vec![],
+            Default::default(),
+        )
+        .expect("a source");
+        web::translate(&source, &options()).unwrap_or_else(|error| panic!("{name}: {error}"));
     }
 }
 

@@ -3,7 +3,7 @@
 //! and the call result independent bytes, then compare both projections of
 //! every value. A wrapper must call exactly once or take a specified abort.
 mod abi;
-use self::abi::{Arg, Contract, Jni, Mode, Part, Pass};
+use self::abi::{Arg, Contract, Jni, Mode, Part, Pass, WebPassing};
 use super::{Module, Report, Symbol};
 use crate::llvm::{self, Cast, Compare, Function, Instruction as I, Integer, Operand as O, Ty};
 use crate::term::{Op, T, Terms};
@@ -130,9 +130,18 @@ impl<'p> Module<'p> {
         self.plain_exports(plain, &mut reports, &mut done);
         for f in &description.functions {
             let name = format!("web {}", f.path);
-            let lent: Vec<_> = f.parameters.iter().map(|p| p.lent.is_some()).collect();
+            let passing: Vec<_> = f
+                .parameters
+                .iter()
+                .map(|p| match (p.lent.is_some(), p.optional) {
+                    (true, false) => WebPassing::Lent,
+                    (false, true) => WebPassing::Optional,
+                    (false, false) => WebPassing::Plain,
+                    (true, true) => unreachable!("web parameter cannot be both lent and optional"),
+                })
+                .collect();
             let outcome = self
-                .web_contract(&f.path, &lent)
+                .web_contract(&f.path, &passing)
                 .and_then(|contract| self.wrapper(&f.path, &name, Some(&f.export), contract));
             self.reports(
                 &mut reports,
@@ -145,7 +154,7 @@ impl<'p> Module<'p> {
         for (path, export) in drops {
             let name = format!("drop {path}");
             let outcome = self
-                .web_contract(path, &[false])
+                .web_contract(path, &[WebPassing::Plain])
                 .and_then(|contract| self.wrapper(path, &name, Some(export), contract));
             self.reports(
                 &mut reports,

@@ -7,7 +7,7 @@ import { arrayOf, bind, check, decode, isFloat, isKind, numbersOf } from "./shar
 
 // What `region` addresses, in one block that nothing else uses. `reserve` has no such limit.
 const WINDOW = 1 << 20;
-const WEB_ABI_VERSION = 1;
+const WEB_ABI_VERSION = 2;
 // Keep pool capabilities private to the API instance.
 const regionPools = new WeakMap();
 
@@ -46,7 +46,7 @@ export async function instantiate(wasm, json) {
 		[marks.opaque, marks.private, marks.copy, marks.borrowed, marks.writable].map((it) => new Set(it));
 	const exports = new Map(functions.map((it) => [it.export, it]));
 	for (const it of functions) {
-		it.isDirect = it.parameters.every(({ of }) => isDirect(types[of]));
+		it.isDirect = it.parameters.every(({ of, optional }) => !optional && isDirect(types[of]));
 		it.canBorrow = borrowed.has(it.result);
 	}
 
@@ -603,9 +603,18 @@ export async function instantiate(wasm, json) {
 				numbers.push([given.push(0) - 1, of, plain(of, value)]);
 			};
 			fn.parameters.forEach((parameter, i) => {
-				const { of, lent, is_changed } = parameter;
+				const { of, lent, is_changed, optional } = parameter;
 				const reference = types[of].reference;
 				if (lent !== null) given.push(...input.lend(args[i], parameter, fn.canBorrow));
+				else if (optional) {
+					if (args[i] === null) given.push(0);
+					else {
+						if (args[i] === undefined) throw new TypeError("expected a nullable handle");
+						const target = memories[reference].of;
+						if (isPlain(types[target])) throw new TypeError("optional plain handle");
+						given.push(input.use(target, args[i], is_changed ? "unique" : "shared").at);
+					}
+				}
 				else if (reference !== undefined) {
 					const target = memories[reference].of;
 					if (isPlain(types[target])) number(target, args[i]);

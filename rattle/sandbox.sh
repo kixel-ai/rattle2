@@ -23,6 +23,7 @@ network=()
 checkout=(--ro-bind "$RATTLE_CACHE/src" /rattle)
 package=rattle-root certificates=()
 folders=()
+lock_fd=()
 home=(--bind "$RATTLE_CACHE/home" /home/build)
 ours=(--ro-bind "$repo/rattle" /ours)
 # The loader's cache depends on that /usr, and not on which Rattle is pinned.
@@ -34,6 +35,7 @@ use() {
 	folders+=(--ro-bind "$STDLIB" /stdlib "$1" "$2" /proofs)
 	exec 7>"$2.lock"
 	flock 7
+	lock_fd=(--sync-fd 7)
 }
 while :; do
 	case ${1:-} in
@@ -63,7 +65,7 @@ link=$(realpath "$roots")/$package-${flake%% *}
 if [ ! -e "$link" ]; then
 	{
 		flock 6
-		[ -e "$link" ] || nix build --out-link "$link" "$repo#$package" 6>&-
+		[ -e "$link" ] || nix build --out-link "$link" "$repo#$package" 6>&- 7>&-
 	} 6>"$link.lock"
 fi
 root=$(readlink "$link")
@@ -90,6 +92,24 @@ aarch64)
 esac
 loader_dir=/$(dirname "$loader")
 glibc=$(dirname "$(dirname "$(realpath "$root/$loader")")")
+# Inside systemd-nspawn (e.g. CI runner slots), locked masks under /proc prevent
+# mounting a fresh procfs for a new PID namespace (`bwrap --unshare-pid --proc /proc`).
+# Keep `--unshare-pid` and fall back to an empty read-only tmpfs at `/proc` only for
+# that mount error, so host PIDs and outer `/proc` stay hidden and descendants are reaped.
+proc=(--proc /proc)
+if ! proc_err=$(LC_ALL=C "$bwrap" --unshare-user --unshare-pid --proc /proc --clearenv --setenv PATH /usr/bin \
+	--ro-bind /nix/store /nix/store --ro-bind "$root/usr" /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+	-- bash -c true 2>&1 7>&-); then
+	case "$proc_err" in
+	*"Can't mount proc on /proc: Operation not permitted"* | *"Can't mount proc on /proc: Permission denied"*)
+		proc=(--tmpfs /proc --remount-ro /proc)
+		;;
+	*)
+		printf '%s\n' "$proc_err" >&2
+		exit 1
+		;;
+	esac
+fi
 libraries=$roots/${root##*/}.ld.so.cache
 if [ ! -e "$libraries" ]; then
 	{
@@ -98,8 +118,8 @@ if [ ! -e "$libraries" ]; then
 			new=$(mktemp "$libraries.XXXXXX")
 			trap 'rm -f "$new"' EXIT
 			"$bwrap" --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin --ro-bind /nix/store /nix/store \
-				--ro-bind "$root/usr" /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
-				bash -c "ldconfig -C /tmp/cache -f /dev/null $loader_dir && cat /tmp/cache" >"$new" 6>&-
+				--ro-bind "$root/usr" /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 "${proc[@]}" --dev /dev --tmpfs /tmp \
+				bash -c "ldconfig -C /tmp/cache -f /dev/null $loader_dir && cat /tmp/cache" >"$new" 6>&- 7>&-
 			# It never replaces one, as another `bwrap` may be binding that. A checkout from before the lock may be first.
 			ln -T "$new" "$libraries" 2>/dev/null || [ -e "$libraries" ]
 			rm "$new"
@@ -109,13 +129,14 @@ if [ ! -e "$libraries" ]; then
 fi
 
 exec "$bwrap" --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
+	"${lock_fd[@]}" \
 	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
 	--setenv RATTLE_COMMIT "$RATTLE_COMMIT" \
 	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$libraries" "$glibc/etc/ld.so.cache" \
 	--ro-bind "$root/usr" /usr \
 	--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
 	--ro-bind-data 8 /etc/passwd --ro-bind-data 9 /etc/hosts --ro-bind "$(realpath /etc/resolv.conf)" /etc/resolv.conf \
-	--proc /proc --dev /dev --tmpfs /tmp \
+	"${proc[@]}" --dev /dev --tmpfs /tmp \
 	"${certificates[@]}" "${home[@]}" "${checkout[@]}" "${ours[@]}" "${folders[@]}" "${network[@]}" --chdir /rattle/rattle \
 	-- "$@" \
 	8<<<"build:x:$(id -u):$(id -g)::/home/build:/bin/bash" 9<<<"127.0.0.1 localhost"

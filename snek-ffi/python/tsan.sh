@@ -57,7 +57,7 @@ for version in oldest newest free-threaded; do
 	abi=abi3 python=$pythons/$version preload=("LD_PRELOAD=$runtime")
 	# This one has a runtime of its own.
 	[ "$version" != free-threaded ] || abi=abi3t python=$instrumented preload=()
-	env "PYTHONPATH=$out/$abi" "${preload[@]}" TSAN_OPTIONS=halt_on_error=1:die_after_fork=0:atexit_sleep_ms=0 \
+	env "PYTHONPATH=$out/$abi" "${preload[@]}" SNEK_PYTHON_HARNESS="tsan.sh TSan" TSAN_OPTIONS=halt_on_error=1:die_after_fork=0:atexit_sleep_ms=0 \
 		timeout -k 5 240 "$python/bin/python3" snek-ffi/python/tasks.py "$@" &
 	jobs+=($!)
 done

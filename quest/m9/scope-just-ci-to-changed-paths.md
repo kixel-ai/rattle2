@@ -2,7 +2,7 @@
 
 ## Goal
 
-Remove `--all` from the default `just ci` recipe in [`justfile`](/justfile) so local and agent runs match [`.githooks/pre-push`](/.githooks/pre-push) and [`.github/workflows/queue-build.yml`](/.github/workflows/queue-build.yml) by running only diff-scoped gate tasks (keeping `just ci --all` for full sweeps), keep all 6 intentionally uncached gate tasks `cache = false` under `task_cache = "public"`, and audit the non-proof regression suites currently bundled inside `[tests.prove]` so only suites whose inputs are fully covered by `scripts/quest_paths.py` and independent of host-only proof trust move into narrower cacheable tasks.
+Remove `--all` from the default `just ci` recipe in [`justfile`](/justfile) so local and agent runs match `.githooks/pre-push` and [`.github/workflows/queue-build.yml`](/.github/workflows/queue-build.yml) by running only diff-scoped gate tasks (keeping `just ci --all` for full sweeps), keep all 6 intentionally uncached gate tasks `cache = false` under `task_cache = "public"`, and audit the non-proof regression suites currently bundled inside `[tests.prove]` so only suites whose inputs are fully covered by `scripts/quest_paths.py` and independent of host-only proof trust move into narrower cacheable tasks.
 
 Non-goals: consolidating `.tmp/targets/*` directories or changing `MBX_LEARNED_INCREMENTAL=false` (already measured and retired in [#686](https://github.com/kixel-ai/snek/pull/686), which saved only 1.9% / 321 MiB: `17,041,816 KiB` → `16,720,120 KiB`); setting `cache = true` on `[tests.prove]`, `[tests.standalone]`, `[tests.native]`, `[tests.uploaded]`, `[tests.docs]`, or `[tests.quest-check]`.
 
@@ -11,7 +11,7 @@ Non-goals: consolidating `.tmp/targets/*` directories or changing `MBX_LEARNED_I
 Decided 2026-12-30 (afk, `/quest-afk`): Narrow default `just ci` to diff-scoped after #746, keep all 6 proof/external tasks `cache = false`, and keep per-task `.tmp/targets/*` per PR #686 (held for `/quest-back` confirmation).
 
 Verified baseline on `main`:
-- [`justfile:8-12`](/justfile#L8-L12) defines `ci *args:` as `quest test --tier gate --all {{ args }}` (with `[env("MBX_LEARNED_INCREMENTAL", "false")]`), forcing every task on every `just ci` invocation regardless of diff, whereas [`.githooks/pre-push:18-21`](/.githooks/pre-push#L18-L21) and [`.github/workflows/queue-build.yml:98`](/.github/workflows/queue-build.yml#L98) already run `quest test --tier gate` without `--all`.
+- [`justfile:8-12`](/justfile#L8-L12) defines `ci *args:` as `quest test --tier gate --all {{ args }}` (with `[env("MBX_LEARNED_INCREMENTAL", "false")]`), forcing every task on every `just ci` invocation regardless of diff, whereas `.githooks/pre-push` and [`.github/workflows/queue-build.yml:98`](/.github/workflows/queue-build.yml#L98) already run `quest test --tier gate` without `--all`.
 - [`AGENTS.md:28`](/AGENTS.md#development), [`README.md:21`](/README.md#quickstart), [`docs/development.md:16`](/docs/development.md#core-and-proving), and [`docs/testing.md:22`](/docs/testing.md#what-is-tested) describe `just ci` as running all gate checks / all locally runnable test columns rather than diff-scoped gate checks (`just ci --all` for full sweeps).
 - Under `task_cache = "public"` ([`quest.toml:11`](/quest.toml#L11)), exactly 6 gate tasks set `cache = false`, each for a host-local or external-state reason:
   1. `[tests.docs]` ([`quest.toml:167-175`](/quest.toml#L167-L175), `cache = false` at [`L171`](/quest.toml#L171)) — scans all tracked file names across the repo (`phase = "fast"`).

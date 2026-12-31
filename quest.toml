@@ -142,8 +142,8 @@ run = "rattle/test_on.sh"
 [tests.lint]
 tier = "gate"
 phase = "fast"
-paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
-run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
+paths = ["**/*.sh", "**/.shellcheckrc"]
+run = "git ls-files -z -- '*.sh' | xargs -0 -r shellcheck"
 
 # The .deb, the .rpm and the Homebrew formula of a release, with a script for `snek`.
 [tests.packaging]
@@ -205,7 +205,6 @@ paths = [
   "**/*.toml",
   "**/.editorconfig",
   ".envrc",
-  ".githooks/*",
   "flake.lock",
   "rattle/**/*.rt",
 ]
@@ -214,7 +213,7 @@ mkdir -p .tmp
 copy=$(mktemp -d .tmp/format.XXXXXX)
 trap 'rm -rf "$copy"' EXIT
 # Match the formatters in nix/fmt.nix, including the three Rattle files that Rust shares.
-git ls-files -z -co --exclude-standard -- '*.nix' '*.rs' '*.toml' '*.sh' '*.bash' '*.envrc' '*.envrc.*' '.githooks/*' \
+git ls-files -z -co --exclude-standard -- '*.nix' '*.rs' '*.toml' '*.sh' '*.bash' '*.envrc' '*.envrc.*' \
   '*/.editorconfig' .editorconfig flake.lock rattle/moq_auth/src/{cases,leases}.rt rattle/moq_mux_core/src/cases.rt |
   while IFS= read -r -d '' it; do if [ -f "$it" ]; then printf '%s\0' "$it"; fi; done | xargs -0 cp -P --parents -t "$copy"
 git -C "$copy" init -q

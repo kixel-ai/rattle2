@@ -1,0 +1,24 @@
+type t::S { variant() variant(i32) discriminants [-85, -79] tag i64 align 8 }
+fn t::f(_0: bool, _1: u8, _2: u32) -> i8 {
+  term t0 = t::S term t1 = [u8; 32] term t2 = maybe_uninit t1
+  let _3: t0 let _4: t0 let _5: t0 let _6: non_null let _7: u32 let _8: usize let _9: non_null let _10: non_null let _11: unit let _12: u8 let _13: i8
+  _4 = construct t0.0() _3 = _4
+  cond _0 { _5 = construct t0.0() _3 = _5 }
+  with_storage _6: t0 {
+    store *(_6: t0) = _3
+    _7 = variant_at *(_6: t0)
+  }
+  _7 = bit_xor u32 _7, _2
+  with_storage _9: t2 {
+    _11 = bulk fill_bytes(_9, _1, 32:usize)
+    _7 = bit_and u32 _7, 15:u32
+    _8 = cast u32 -> usize _7
+    _12 = load *(_9: t1)[_8]
+    _7 = cast u8 -> u32 _12
+    _7 = bit_and u32 _7, 15:u32
+    _8 = cast u32 -> usize _7
+    _10 = address_of *(_9: t1)[_8]
+    _13 = bulk compare_bytes(_10, _9, 12:usize)
+  }
+  return _13
+}

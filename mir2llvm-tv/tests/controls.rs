@@ -1058,3 +1058,93 @@ fn locals_that_are_set_to_one_value_in_each_arm() {
         );
     }
 }
+
+/// `mir2llvm-fuzz` found it, as seed 22: `memcmp` gets the address of an element, by an index that has another term than MIR's. It isn't
+/// null, as no storage goes around the end of the address space.
+#[test]
+fn an_element_of_a_storage_is_never_null() {
+    let mir = include_str!("fixtures/storage_compare.mir");
+    let module = validates(mir);
+    let call = module.lines().find(|it| it.contains("call i32 @memcmp("));
+    let call = call.expect("it compares");
+    let (before, after) = call.split_once("(ptr ").expect("a pointer");
+    let (_, after) = after.split_once(',').expect("another one");
+    let null = format!("{before}(ptr null,{after}");
+    catches(mir, call, &null, "`memcmp`'s first pointer isn't null");
+}
+
+/// What Rattle's `allocate` says of a block: `0 < address` and `address + size < 2^64`. So the end isn't null either, and the next
+/// byte may be. A block without bytes may be the last address.
+#[test]
+fn where_a_storage_ends() {
+    for (size, step, may_be_null) in [
+        (32, 0, false),
+        (32, 31, false),
+        (32, 32, false),
+        (32, 33, true),
+        (0, 0, false),
+        (0, 1, true),
+    ] {
+        let mir = format!(
+            "fn t::f(_0: non_null, _1: non_null) -> i8 {{
+               term t0 = [u8; {size}] let _2: non_null let _3: i8 let _4: unit
+               with_storage _2: t0 {{
+                 _4 = bulk fill_bytes(_2, 0:u8, {size}:usize)
+                 _3 = bulk compare_bytes(_0, _1, 12:usize)
+               }}
+               return _3
+             }}"
+        );
+        let module = validates(&mir);
+        let start = module.split("@llvm.lifetime.start.p0(ptr ").nth(1);
+        let own = start
+            .and_then(|it| it.split(')').next())
+            .expect("a storage");
+        let call = module.lines().find(|it| it.contains("call i32 @memcmp("));
+        let call = call.expect("it compares");
+        assert!(call.contains("(ptr %a0,"), "{call}");
+        let other = call.replace("(ptr %a0,", "(ptr %inside,");
+        let step_to = format!("  %inside = getelementptr [1 x i8], ptr {own}, i64 {step}\n{other}");
+        let all = verdicts(&mir, &module.replace(call, &step_to));
+        let why: Vec<&str> = all
+            .iter()
+            .flat_map(|it| &it.findings)
+            .map(|it| it.why.as_str())
+            .collect();
+        // MIR compares something else, so it is wrong wherever that is.
+        assert!(!why.is_empty());
+        assert_eq!(
+            why.iter().any(|it| it.contains("first pointer isn't null")),
+            may_be_null,
+            "{step} of {size}: {why:?}"
+        );
+    }
+}
+
+/// `mir2llvm-fuzz` found it, as function 40 of seed 90017: LLVM's index has another term than MIR's, and is itself read at such an index. Only a solver sees that all of
+/// them lead to the same bytes, which are set, and it has to know so of each load that an address depends on.
+#[test]
+fn a_byte_at_an_index_that_was_read_at_another() {
+    catches(
+        include_str!("fixtures/storage_indices.mir"),
+        "%v37, 15",
+        "%v37, 14",
+        "which may have no value",
+    );
+}
+
+/// MIR never set the byte that LLVM reads.
+#[test]
+fn a_byte_that_nothing_set() {
+    catches(
+        "fn t::f(_0: u8) -> u8 {
+           term t0 = [u8; 2] term t1 = maybe_uninit t0 let _1: non_null let _2: u8
+           with_storage _1: t1 { store *(_1: t0)[1:usize] = _0 _2 = load *(_1: t0)[1:usize] }
+           _2 = bit_xor u8 _2, _0
+           return _2
+         }",
+        "%v3 = getelementptr [1 x i8], ptr %v1, i64 1",
+        "%v3 = getelementptr [1 x i8], ptr %v1, i64 0",
+        "which may have no value",
+    );
+}

@@ -11,7 +11,7 @@ use crate::llvm::{
 use crate::module::{Module, Purpose, Symbol, Table, Way};
 use crate::rope::{Piece, Rope};
 use crate::source::{Address, Witness};
-use crate::term::{T, signed};
+use crate::term::{T, mask, signed};
 use crate::walk::{
     Here, Key, Live, Mark, Notes, Object, Owner, Part, Private, Reg, State, Step, Stop, Value,
     Walk, failed,
@@ -1175,12 +1175,25 @@ impl<'m, 'p> Walk<'m, 'p> {
         self.interval += 1;
         self.given_aligned(&mut state, address, shape.align)?;
         self.given_not_zero(&mut state, address)?;
+        self.given_in_space(&mut state, address, shape.size)?;
         self.set(&mut state, local, Value::Scalar(address))?;
         let Some(mut state) = self.statements(state, body)? else {
             return Ok(None);
         };
         self.ends_storage(&mut state)?;
         Ok(Some(state))
+    }
+
+    /// `allocate` of Rattle's `logic/semantics/memory` only places a block where `address + size < 2^W`. So not even its end is 0, and
+    /// neither is an address inside it. For no bytes it says nothing.
+    fn given_in_space(&mut self, state: &mut State, address: T, size: u64) -> Step<()> {
+        let word = self.m.terms.word();
+        let Some(last) = mask(word).checked_sub(size.into()) else {
+            return Err(format!("a storage of {size} bytes, which no address has room for").into());
+        };
+        let last = self.m.terms.constant(last, word);
+        let fact = self.m.terms.at_most(false, address, last);
+        self.given(state, fact)
     }
 
     /// The object whose storage this starts or ends.

@@ -381,15 +381,8 @@ fn name_of(op: Float) -> &'static str {
 pub fn question(terms: &Terms, facts: &[T], goal: T) -> Question {
     let mut left: Vec<(T, Vec<T>)> = facts.iter().map(|&it| (it, unknowns(terms, it))).collect();
     let mut own = unknowns(terms, goal);
-    let loads = same_places(terms, &own);
-    // Whether two addresses are the same depends on what the facts say of their unknowns.
-    for it in loads.iter().flat_map(|&(one, other)| [one, other]) {
-        if let Node::Load(_, address, _) = terms.node(it) {
-            own.extend(unknowns(terms, *address));
-        }
-    }
+    let loads = same_places(terms, &mut own);
     own.sort_unstable();
-    own.dedup();
     let atoms = left
         .iter()
         .flat_map(|it| &it.1)
@@ -462,22 +455,34 @@ const PLACES: usize = 32;
 
 /// Loads of the same memory whose addresses are other terms, which a solver may still find to be the same. Then their bytes are too.
 /// Leaving one out only makes a goal harder.
-fn same_places(terms: &Terms, atoms: &[T]) -> Vec<(T, T)> {
+///
+/// Whether two addresses are the same depends on their unknowns, so it adds those. **They may be loads themselves**, whose addresses
+/// can be the same too: an index that was read at an index that was read. Without those pairs a solver could take two values for one byte.
+fn same_places(terms: &Terms, atoms: &mut Vec<T>) -> Vec<(T, T)> {
+    let mut seen: HashSet<T> = atoms.iter().copied().collect();
     let mut found = Vec::new();
-    for (at, &one) in atoms.iter().enumerate() {
-        for &other in &atoms[at + 1..] {
-            if let (Node::Load(space, a, _), Node::Load(same, b, _)) =
+    let mut at = 0;
+    // Those that the goal has itself come first.
+    while at < atoms.len() {
+        for before in 0..at {
+            let (one, other) = (atoms[before], atoms[at]);
+            if let (&Node::Load(space, a, _), &Node::Load(same, b, _)) =
                 (terms.node(one), terms.node(other))
                 && space == same
                 && a != b
                 && terms.width(one) == terms.width(other)
-                && terms.width(*a) == terms.width(*b)
+                && terms.width(a) == terms.width(b)
             {
                 found.push((one, other));
+                let inner = [a, b].into_iter().flat_map(|it| unknowns(terms, it));
+                atoms.extend(inner.filter(|it| seen.insert(*it)));
+                if found.len() == PLACES {
+                    return found;
+                }
             }
         }
+        at += 1;
     }
-    found.truncate(PLACES);
     found
 }
 

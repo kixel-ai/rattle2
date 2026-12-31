@@ -144,7 +144,7 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](../mir2rs/tests/ru
 It found no wrong answer of `mir2llvm` or `mir2rs` so far. What it did find is fixed, each with a test:
 
 - **LLVM 23 aborts without optimizations** on a signed saturating sum of 128 bits in a block that a branch on `x <= x` leaves out. Both `mir2llvm` and a debug build of `mir2rs` hit it, and now write such sums another way.
-- **`mir2llvm-tv` called right code wrong**, or never got done with it: a loop on wasm32 that would trap with its first number, a swizzle by a known index or of one number, and a byte at an index that LLVM and MIR have in two forms.
+- **`mir2llvm-tv` called right code wrong**, or never got done with it: a loop on wasm32 that would trap with its first number, a swizzle by a known index or of one number, a byte at an index that LLVM and MIR have in two forms, also where that index was read at such an index itself, and an element of a `with_storage` at the very end of the address space, where Rattle never places one.
 
 ## Random APIs through every language
 

@@ -392,6 +392,8 @@ paths = [
   "mir2llvm-tv/src/**",
   "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
   "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
+  "mir2llvm-tv/tests/fixtures/storage_compare.mir",
+  "mir2llvm-tv/tests/fixtures/storage_indices.mir",
   "mir2llvm/**/*.rs",
   "mir2llvm/tests/bits.mir",
   "mir2llvm/tests/consumer.mts",

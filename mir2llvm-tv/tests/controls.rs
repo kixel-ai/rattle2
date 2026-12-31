@@ -764,6 +764,73 @@ fn min_and_max_prefer_a_nan() {
     }
 }
 
+#[test]
+fn minimum_and_maximum_model_nan_and_signed_zero() {
+    for (op, intrinsic, other) in [
+        ("minimum", "llvm.minimum.f64", "llvm.maximum.f64"),
+        ("maximum", "llvm.maximum.f64", "llvm.minimum.f64"),
+    ] {
+        let mir = format!(
+            "fn t::f(_0: f64, _1: f64) -> f64 {{ let _2: f64 _2 = {op}.strict f64 _0, _1 return _2 }}"
+        );
+        let module = validates(&mir);
+        assert_eq!(module.matches(intrinsic).count(), 1, "{module}");
+        let all = verdicts(&mir, &module.replace(intrinsic, other));
+        let found = all
+            .iter()
+            .find(|it| it.path == "t::f")
+            .expect("the function");
+        assert_eq!(found.kind, Kind::Failed, "{found:?}");
+    }
+}
+
+#[test]
+fn minimum_requires_canonical_and_min_keeps_first_tie() {
+    let min =
+        "fn t::f(_0: f64, _1: f64) -> f64 { let _2: f64 _2 = min.strict f64 _0, _1 return _2 }";
+    let module = validates(min);
+    let select = module
+        .lines()
+        .find(|line| line.contains("select i1") && line.contains("double %a1"))
+        .expect("the min select");
+    let swapped = select.replace(", double %a1, double %a0", ", double %a0, double %a1");
+    assert_ne!(select, swapped);
+    let all = verdicts(min, &module.replace(select, &swapped));
+    assert!(all.iter().any(|it| it.kind == Kind::Failed), "{all:?}");
+
+    let minimum =
+        "fn t::f(_0: f64, _1: f64) -> f64 { let _2: f64 _2 = minimum.strict f64 _0, _1 return _2 }";
+    let module = validates(minimum);
+    let intrinsic = module
+        .lines()
+        .find(|line| line.contains("@llvm.minimum.f64"))
+        .and_then(|line| line.split(" = ").next())
+        .expect("the minimum intrinsic result");
+    let ret = module
+        .lines()
+        .find(|line| line.starts_with("  ret double "))
+        .expect("the return");
+    let dropped = ret.replacen(ret.split_whitespace().last().unwrap(), intrinsic, 1);
+    let all = verdicts(minimum, &module.replace(ret, &dropped));
+    assert!(all.iter().any(|it| it.kind == Kind::Failed), "{all:?}");
+}
+
+#[test]
+fn minimum_and_maximum_model_each_simd_lane() {
+    let mir = "fn t::f(_0: t0, _1: t0) -> t0 {
+        term t0 = simd [f32; 4]
+        let _2: t0
+        _2 = vector each_lane minimum.strict f32 _0, _1
+        _2 = vector each_lane maximum.strict f32 _2, _1
+        return _2
+    }";
+    let module = validates(mir);
+    let wrong = module.replace("llvm.minimum.v4f32", "llvm.maximum.v4f32");
+    assert_ne!(module, wrong);
+    let all = verdicts(mir, &wrong);
+    assert!(all.iter().any(|it| it.kind == Kind::Failed), "{all:?}");
+}
+
 /// `rint` rounds as the thread does.
 #[test]
 fn a_rounding_that_the_thread_chooses() {

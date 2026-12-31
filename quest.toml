@@ -591,7 +591,7 @@ nix develop .#tv --command nix/with-llvm.sh bash -ec '
 '
 '''
 
-# Random Rattle through its own compiler and interpreter too. ARM64 macOS proves, but only Linux has the `bwrap` that this stages with.
+# Random Rattle through its own compiler and interpreter too, and the extremes of MIR's float operators through that interpreter. ARM64 macOS proves, but only Linux has the `bwrap` that this stages with.
 [tests.mir2llvm-fuzz-rt]
 tier = "gate"
 phase = "fast"
@@ -628,6 +628,7 @@ paths = [
   "nix/with-llvm.sh",
   "rattle/**/snek.toml",
   "rattle/corpus/helpers.py",
+  "rattle/corpus/operators/**",
   "rattle/corpus/stage.sh",
   "rattle/helpers.sh",
   "rattle/sandbox.sh",
@@ -637,9 +638,9 @@ run = '''
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-fuzz-rt"
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 if [ "$(uname -s)" = Linux ] && rattle/snek.sh toolchain --can-prove; then
-  mir2llvm-fuzz/run.sh --tier2 --validated --functions 24 -- --tier2 --start 1 --functions 12
+  mir2llvm-fuzz/run.sh --extremes -- --tier2 --validated --functions 24 -- --tier2 --start 1 --functions 12
 else
-  echo "Skipped: --tier2 needs x86-64 or ARM64 Linux"
+  echo "Skipped: --extremes and --tier2 need x86-64 or ARM64 Linux"
 fi
 '''
 

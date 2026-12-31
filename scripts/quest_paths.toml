@@ -66,6 +66,7 @@ files = ["**/*clippy.toml"]
 # `stage.sh` hashes some of these to see whether an ARM64 bundle has the same tools.
 files = [
   "rattle/corpus/helpers.py",
+  "rattle/corpus/operators/**",
   "rattle/corpus/stage.sh",
   "rattle/helpers.sh",
   "rattle/sandbox.sh",

@@ -1086,6 +1086,52 @@ impl<'p> Walk<'_, 'p> {
             self.give(line, Reg::Term(found))?;
             return Ok(true);
         }
+        if (name.starts_with("minimum.") || name.starts_with("maximum."))
+            && (name.ends_with("f32") || name.ends_with("f64"))
+        {
+            let [a, b] = operands.as_slice() else {
+                return Err(format!("wrong operands for {full}").into());
+            };
+            let a = self.lanes_of(state, ty, a)?;
+            let b = self.lanes_of(state, ty, b)?;
+            if a.len() != b.len() {
+                return Err(format!("wrong lane count for {full}").into());
+            }
+            let width = result.lane_bits(self.m.llvm.target)?;
+            let is_min = name.starts_with("minimum");
+            let terms = &mut self.m.terms;
+            let all = a
+                .into_iter()
+                .zip(b)
+                .map(|(a, b)| {
+                    let a_nan = terms.float(crate::term::Float::IsNan, vec![a], 1);
+                    let b_nan = terms.float(crate::term::Float::IsNan, vec![b], 1);
+                    let is_nan = terms.or(a_nan, b_nan);
+                    let equal = terms.float(crate::term::Float::Equal, vec![a, b], 1);
+                    let a_sign = terms.extract(a, width - 1, 1);
+                    let tie = if is_min { a_sign } else { terms.not(a_sign) };
+                    let ordered = terms.float(
+                        crate::term::Float::Less,
+                        if is_min { vec![a, b] } else { vec![b, a] },
+                        1,
+                    );
+                    let tie = terms.and(equal, tie);
+                    let takes_a = terms.or(ordered, tie);
+                    let finite = terms.pick(takes_a, a, b);
+                    // An operand's NaN, and not the canonical one: whoever needs that has to ask for it.
+                    let nan = terms.pick(a_nan, a, b);
+                    terms.pick(is_nan, nan, finite)
+                })
+                .collect::<Vec<_>>();
+            self.give(
+                line,
+                match result.lanes() {
+                    Some(_) => Reg::Lanes(all.into_iter().map(Reg::Term).collect()),
+                    None => Reg::Term(all.into_iter().next().ok_or("no float lanes")?),
+                },
+            )?;
+            return Ok(true);
+        }
         if full.starts_with("llvm.")
             && matches!(
                 name,

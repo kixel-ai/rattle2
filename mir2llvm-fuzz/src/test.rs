@@ -1,5 +1,6 @@
 use crate::backend::{Backend, Inputs, Ran, execute};
 use crate::check::{Failure, Setup, Wrong};
+use crate::extremes::Matrix;
 use crate::shrink::shrink;
 use crate::tree::{self, Case, Node};
 use crate::{check_mir, mir, rt};
@@ -162,5 +163,46 @@ fn a_program_that_stops_early() {
     assert_eq!(hung.answers, ["1"]);
     let why = hung.stopped.expect("it hung");
     assert!(why.contains("still runs"), "{why}");
+    std::fs::remove_dir_all(folder).expect("the folder is there");
+}
+
+/// Each is right for all but the extremes: the second of two equal numbers, or the other operator for a NaN and two zeros.
+fn wrong_extremes(backend: Backend, text: String) -> String {
+    match backend {
+        Backend::Optimized => text.replace("= fcmp ogt ", "= fcmp oge "),
+        _ => text,
+    }
+}
+
+fn wrong_minimum(backend: Backend, text: String) -> String {
+    match backend {
+        Backend::Optimized => text.replace("@llvm.minimum.", "@llvm.minimumnum."),
+        _ => text,
+    }
+}
+
+/// `--extremes` compares with Rattle's interpreter too, which needs the toolchain.
+#[test]
+fn a_wrong_tie_or_nan_is_found() {
+    let folder = folder("extremes");
+    for (tamper, operator) in [
+        (wrong_extremes as crate::backend::Tamper, "min"),
+        (wrong_minimum, "minimum"),
+    ] {
+        for lanes in [0, 4] {
+            let matrix = Matrix::new(lanes);
+            let setup = Setup {
+                folder: folder.clone(),
+                has_wasm: false,
+                tamper: Some(tamper),
+                is_strict: true,
+                undecided: Default::default(),
+            };
+            let failure = matrix.check(&setup, None).expect_err("another answer");
+            assert_eq!(failure.wrong, Wrong::Answer(Backend::Optimized.name()));
+            let case = &matrix.cases()[failure.case.expect("a function that is wrong")];
+            assert_eq!(case.name, format!("fuzz::{operator}_f32_{lanes}"));
+        }
+    }
     std::fs::remove_dir_all(folder).expect("the folder is there");
 }

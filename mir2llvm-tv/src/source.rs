@@ -1047,6 +1047,31 @@ impl Walk<'_, '_> {
                 let takes_second = self.m.terms.or(is_nan, is_better);
                 return Ok(self.m.terms.pick(takes_second, b, a));
             }
+            // A NaN wins, and -0 is below +0. Rattle leaves the bits of that NaN open, and `mir2llvm` always gives the canonical
+            // one, so this asks for that.
+            Binary::Minimum | Binary::Maximum => {
+                let a_nan = self.m.terms.float(Float::IsNan, vec![a], 1);
+                let b_nan = self.m.terms.float(Float::IsNan, vec![b], 1);
+                let is_nan = self.m.terms.or(a_nan, b_nan);
+                let equal = self.m.terms.float(Float::Equal, vec![a, b], 1);
+                let a_sign = self.m.terms.extract(a, scalar.width() - 1, 1);
+                let tie = if op == Binary::Minimum {
+                    a_sign
+                } else {
+                    self.m.terms.not(a_sign)
+                };
+                let pair = if op == Binary::Minimum {
+                    vec![a, b]
+                } else {
+                    vec![b, a]
+                };
+                let ordered = self.m.terms.float(Float::Less, pair, 1);
+                let tie = self.m.terms.and(equal, tie);
+                let takes_a = self.m.terms.or(ordered, tie);
+                let finite = self.m.terms.pick(takes_a, a, b);
+                let nan = self.nan(scalar.width());
+                return Ok(self.m.terms.pick(is_nan, nan, finite));
+            }
             Binary::CopySign => return Ok(self.m.terms.copy_sign(a, b)),
             _ => return Err(format!("no rule for `{op:?}` on a float").into()),
         };

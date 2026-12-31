@@ -729,7 +729,6 @@ impl Writer<'_> {
             7 => {
                 let op = self.rng.pick(&["rem", "minimum", "maximum"]);
                 say!(text, "{to} = {op}.strict {ty} {a}, {b}");
-                self.is_modeled &= op == "rem";
                 self.wasm = match op {
                     "rem" => Wasm::Refused,
                     _ => self.wasm,
@@ -738,7 +737,7 @@ impl Writer<'_> {
             _ => {
                 // An edge, which the variables rarely have.
                 let it = self.temporary(bare);
-                let edges32: [u64; 10] = [
+                let edges32: [u64; 11] = [
                     0,
                     0x8000_0000,
                     1,
@@ -747,10 +746,11 @@ impl Writer<'_> {
                     0x7f80_0000,
                     0xff80_0000,
                     0x7fc0_0000,
+                    0x7f80_0001,
                     0x3f00_0000,
                     0x4b80_0001,
                 ];
-                let edges64: [u64; 10] = [
+                let edges64: [u64; 11] = [
                     0,
                     1 << 63,
                     1,
@@ -759,6 +759,7 @@ impl Writer<'_> {
                     0x7ff0_0000_0000_0000,
                     0xfff0_0000_0000_0000,
                     0x7ff8_0000_0000_0000,
+                    0x7ff0_0000_0000_0001,
                     0x3fe0_0000_0000_0000,
                     0x4340_0000_0000_0001,
                 ];
@@ -1283,9 +1284,9 @@ impl Writer<'_> {
         for _ in 0..self.rng.within(1, 3) {
             // A single draw per step keeps the subsequent functions of existing seeds stable.
             let ops = [
-                "add", "sub", "mul", "div", "min", "max", "abs", "i32", "u32",
+                "add", "sub", "mul", "div", "min", "max", "minimum", "maximum", "abs", "i32", "u32",
             ];
-            match self.rng.pick(if ty == "f32" { &ops } else { &ops[..7] }) {
+            match self.rng.pick(if ty == "f32" { &ops } else { &ops[..9] }) {
                 "abs" => {
                     say!(text, "{one} = vector each_lane abs.strict {ty} {one}");
                 }

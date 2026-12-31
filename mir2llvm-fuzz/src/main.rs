@@ -3,6 +3,7 @@
 
 mod backend;
 mod check;
+mod extremes;
 mod mir;
 mod rattle;
 mod rng;
@@ -24,10 +25,12 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tree::{Case, Items};
 
-const USAGE: &str = "usage: mir2llvm-fuzz [--tier1 | --tier2] [--start SEED] [--seeds N] [--minutes M] [--functions N] [--validated]
+const USAGE: &str = "usage: mir2llvm-fuzz --extremes | [--tier1 | --tier2] [--start SEED] [--seeds N] [--minutes M] [--functions N] [--validated]
 
   --tier1    MIR that this writes itself (the default)
   --tier2    Rattle that its compiler makes MIR from, which Rattle's interpreter also runs. It needs the toolchain
+  --extremes  no random program: every pair of edges through Rattle's float `min` and `max` and MIR's `min`, `max`, `minimum` and
+             `maximum`, scalar and SIMD, which Rattle's interpreter also runs. It needs the toolchain, and takes no other argument
   --start    the first seed, or 0
   --seeds    how many seeds, each a program of many functions. 1 if there is no --minutes, and else no limit
   --minutes  start no other seed after this time
@@ -54,7 +57,11 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    match arguments(&words).and_then(|it| campaign(&it)) {
+    let done = match words.as_slice() {
+        [only] if only == "--extremes" => extremes::run(),
+        _ => arguments(&words).and_then(|it| campaign(&it)),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(it) => {
             eprintln!("error: {it}");
@@ -114,9 +121,15 @@ fn arguments(words: &[String]) -> Result<Arguments> {
     Ok(all)
 }
 
-fn campaign(arguments: &Arguments) -> Result<()> {
+/// A folder for the files of this process.
+fn own_folder() -> Result<PathBuf> {
     let folder = PathBuf::from(".tmp/fuzz").join(std::process::id().to_string());
     std::fs::create_dir_all(&folder).map_err(|it| format!("{folder:?}: {it}"))?;
+    Ok(folder)
+}
+
+fn campaign(arguments: &Arguments) -> Result<()> {
+    let folder = own_folder()?;
     let setup = Setup {
         folder: folder.clone(),
         // The harness for wasm32 only passes numbers, and these functions take bytes.

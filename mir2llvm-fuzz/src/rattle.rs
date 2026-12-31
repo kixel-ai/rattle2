@@ -8,12 +8,14 @@ use rattle_ir::syntax::Program;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const INTERPRETER: &str = "Rattle's interpreter";
+pub const INTERPRETER: &str = "Rattle's interpreter";
+/// Where `rattle/corpus/stage.sh` puts the tools of this repository.
+pub const TOOLS: &str = ".tmp/proofs";
 
 pub struct Rattle {
     /// The pinned compiler and the library that it made.
     library: PathBuf,
-    /// The tools of this repository that `rattle/corpus/stage.sh fuzz` puts there.
+    /// [`TOOLS`].
     tools: PathBuf,
 }
 
@@ -24,7 +26,7 @@ impl Rattle {
         )?;
         let it = Rattle {
             library: library.into(),
-            tools: ".tmp/proofs".into(),
+            tools: TOOLS.into(),
         };
         let mut all = vec![it.library.join("rattle")];
         all.extend(["join", "mirtext", "interpret"].map(|name| it.tools.join(name)));

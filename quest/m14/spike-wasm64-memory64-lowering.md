@@ -9,7 +9,7 @@ Non-goals: modifying or weakening the shipped `wasm32` backend ([`mir2llvm/src/v
 ## Plan
 
 Decided 2026-12-31 (orchestrator triage, `/quest-import` for [`#841`](https://github.com/kixel-ai/snek/issues/841)):
-- ✅ Run a bounded throwaway empirical spike comparing `mir2llvm` (`wasm64-unknown-unknown`) + Binaryen 133 `--memory64-lowering --table64-lowering` against the shipped `wasm32` backend on real pinned cores and record Go/No-Go in `/quest/m14/README.md`, splitting ARM64 float min/max edge testing into [`/quest/m12/test-arm64-float-minmax-edges.md`](/quest/m12/test-arm64-float-minmax-edges.md) and dropping macOS `pipe2` emulation and CPython `3.13t`/`3.14t` targets (the real fail-open bug in [`snek/src/ffi/pack/setup.py.in#L18`](/snek/src/ffi/pack/setup.py.in#L18) is fixed separately in an `[XS]` PR) (rejected: committing to `wasm64` lowering without measurements; relaxing `wasm32` 64-bit soundness guards; emulating `pipe2` on macOS; targeting CPython `3.13t`/`3.14t` without PEP 803 `abi3t`).
+- ✅ Run a bounded throwaway empirical spike comparing `mir2llvm` (`wasm64-unknown-unknown`) + Binaryen 133 `--memory64-lowering --table64-lowering` against the shipped `wasm32` backend on real pinned cores and record Go/No-Go in `/quest/m14/README.md`, with ARM64 float min/max edge coverage recorded in [`/quest/m12/README.md`](/quest/m12/README.md), and dropping macOS `pipe2` emulation and CPython `3.13t`/`3.14t` targets (the real fail-open bug in [`snek/src/ffi/pack/setup.py.in#L18`](/snek/src/ffi/pack/setup.py.in#L18) is fixed separately in an `[XS]` PR) (rejected: committing to `wasm64` lowering without measurements; relaxing `wasm32` 64-bit soundness guards; emulating `pipe2` on macOS; targeting CPython `3.13t`/`3.14t` without PEP 803 `abi3t`).
 
 Verified baseline on `main`:
 - Shipped `wasm32` refuses 64-bit-only MIR constructs fail-closed via `check_width` ([`mir2llvm/src/emit.rs#L539-L563`](/mir2llvm/src/emit.rs#L539-L563)) and `needs_64bit` ([`mir2llvm/src/web/source.rs#L55-L59`](/mir2llvm/src/web/source.rs#L55-L59)), with [`rattle/mir2llvm_wasm_rt`](/rattle/mir2llvm_wasm_rt), [`mir2llvm/src/wasm32.c`](/mir2llvm/src/wasm32.c), and [`mir2llvm/web.mjs`](/mir2llvm/web.mjs).
@@ -48,7 +48,7 @@ Implementation steps:
 ## Related
 
 - [`kixel-ai/rattle#11`](https://github.com/kixel-ai/rattle/issues/11) - 32-bit `core`/`alloc`/`std` proofs alternative to `wasm64` lowering
-- [Add differential tests and mir2llvm-tv modeling for ARM64 float min/max edge cases](/quest/m12/test-arm64-float-minmax-edges.md) - sibling ARM64 float edge-case test quest split from `#841`
+- [ARM64 float min/max edge coverage](/quest/m12/README.md) - completed sibling work split from `#841`
 
 ## Hosts
 

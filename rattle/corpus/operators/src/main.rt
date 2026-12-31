@@ -1,0 +1,163 @@
+//! Runs MIR's binary float operators in Rattle's interpreter. Source can't name all of them: `a.min(b)` is a comparison, and nothing
+//! gives `BinaryOp::Minimum`. So this builds the MIR of each case itself. No proof covers it.
+//!
+//! A case is a line `OPERATOR FORMAT LANES LEFT... RIGHT...`, such as `minimum f32 1 0 80000000`, with the bits of each lane in
+//! hexadecimal. `f32` with 0 lanes is a scalar, and with others a `Simd`. The answer is a line with the bits of each lane.
+//!
+//! What it runs is `OPERATOR.any_nan`, then `canonical`: `strict` is undefined for a NaN, and `any_nan` gives it any bits.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use base::ItemId;
+use interpreter::{Options, Outcome, Program};
+use limits::CompilationConfig;
+use mir::{
+    BinaryOp, BodyBuf, Entry, Format, Function, Generics, IntTy, List, Mode, Operand, PackedFunction, Rvalue, Statement,
+    Term, TermBuf, Ty, UnaryOp, VectorOp,
+};
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+struct Case {
+    op: BinaryOp,
+    format: Format,
+    /// None for a scalar.
+    lanes: Option<u32>,
+    left: Vec<u64>,
+    right: Vec<u64>,
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    match answers() {
+        Ok(text) => match io::stdout().write_all(text.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn answers() -> Result<String, String> {
+    let mut lines = String::new();
+    io::stdin().read_to_string(&mut lines).map_err(|error| format!("can't read the cases: {error}"))?;
+    let mut text = String::new();
+    for line in lines.lines() {
+        let case = parse(line)?;
+        for lane in 0..case.left.len() {
+            let bits = run(&case, lane).map_err(|error| format!("on {line}: {error}"))?;
+            let before = if lane == 0 { "" } else { " " };
+            text.push_str(&format!("{before}{bits:x}"));
+        }
+        text.push_str("\n");
+    }
+    Ok(text)
+}
+
+fn parse(line: &str) -> Result<Case, String> {
+    let words: Vec<&str> = line.split(' ').collect();
+    if words.len() < 3 {
+        return Err(format!("{line} isn't OPERATOR FORMAT LANES LEFT... RIGHT..."));
+    }
+    let op = match words[0] {
+        "min" => BinaryOp::Min(Mode::AnyNan),
+        "max" => BinaryOp::Max(Mode::AnyNan),
+        "minimum" => BinaryOp::Minimum(Mode::AnyNan),
+        "maximum" => BinaryOp::Maximum(Mode::AnyNan),
+        other => return Err(format!("no operator {other}")),
+    };
+    let (format, digits) = match words[1] {
+        "f32" => (Format::Binary32, 8),
+        "f64" => (Format::Binary64, 16),
+        other => return Err(format!("no format {other}")),
+    };
+    let count = words[2].parse::<u32>().map_err(|_| format!("{} is no number of lanes", words[2]))?;
+    let lanes = if count == 0 { None } else { Some(count) };
+    let each = if count == 0 { 1 } else { count as usize };
+    let bits = &words[3..];
+    if bits.len() % 2 != 0 || bits.len() / 2 != each {
+        return Err(format!("{line} needs {each} lanes on each side"));
+    }
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    for (index, word) in bits.iter().enumerate() {
+        if word.len() > digits {
+            return Err(format!("{word} has too many digits"));
+        }
+        let own = u64::from_str_radix(word, 16).map_err(|_| format!("{word} isn't hexadecimal"))?;
+        if index < each { left.push(own) } else { right.push(own) }
+    }
+    Ok(Case { op, format, lanes, left, right })
+}
+
+/// The bits of this lane of the answer.
+fn run(case: &Case, lane: usize) -> Result<u128, String> {
+    let main = ItemId::root("operators").child("entry");
+    let mut program = Program::new(CompilationConfig::default());
+    program.add_function(main, "entry", entry(case, lane));
+    let run = program.run(main, &[], &Options::new());
+    match run.outcome() {
+        Outcome::Returned(bits) => Ok(bits),
+        _ => Err(format!("{run}")),
+    }
+}
+
+/// A function that takes nothing, does the operator once, and returns this lane.
+fn entry(case: &Case, lane: usize) -> PackedFunction {
+    let float = Ty::Float(case.format);
+    let bits = Ty::Int(match case.format {
+        Format::Binary32 => IntTy::U32,
+        Format::Binary64 => IntTy::U64,
+    });
+    let mut terms = TermBuf::new();
+    let mut variables = Vec::new();
+    let mut body = BodyBuf::new();
+    let answer = match case.lanes {
+        None => {
+            variables.extend([float, float]);
+            let (left, right) = (Operand::Constant(float, case.left[lane]), Operand::Constant(float, case.right[lane]));
+            body.push(&Statement::Assign(0, Rvalue::Binary(case.op, float, left, right)));
+            body.push(&Statement::Assign(1, Rvalue::Unary(UnaryOp::Canonical, float, Operand::Copy(0))));
+            1
+        }
+        Some(count) => {
+            let array = Ty::Term(terms.push(&Term::FixedArray(float, count as u64)));
+            let vector = Ty::Term(terms.push(&Term::FixedSimd(float, count)));
+            variables.extend([array, array, vector, vector, vector, vector, array, float]);
+            for (to, lanes) in [(0, &case.left), (1, &case.right)] {
+                let mut fields = Vec::new();
+                for it in lanes.iter() {
+                    fields.push(Operand::Constant(float, *it));
+                }
+                body.push(&Statement::Assign(to, Rvalue::Construct(array, 0, List::new(&fields))));
+                body.push(&Statement::Vector(to + 2, VectorOp::FromArray(Operand::Copy(to))));
+            }
+            let each = Rvalue::Binary(case.op, float, Operand::Copy(2), Operand::Copy(3));
+            body.push(&Statement::Vector(4, VectorOp::EachLane(each)));
+            let each = Rvalue::Unary(UnaryOp::Canonical, float, Operand::Copy(4));
+            body.push(&Statement::Vector(5, VectorOp::EachLane(each)));
+            body.push(&Statement::Vector(6, VectorOp::ToArray(Operand::Copy(5))));
+            body.push(&Statement::Assign(7, Rvalue::Extract(Operand::Copy(6), 0, lane as u32)));
+            7
+        }
+    };
+    let result = variables.len() as u32;
+    variables.push(bits);
+    body.push(&Statement::Assign(result, Rvalue::BitCast(float, bits, Operand::Copy(answer))));
+    body.push(&Statement::Return(Operand::Copy(result)));
+    PackedFunction::new(&Function {
+        generics: Generics {
+            parameter_count: 0,
+            terms: terms.as_list(),
+        },
+        parameters: List::empty(),
+        result: bits,
+        variables: List::new(&variables),
+        entry: Entry::Start,
+        body: body.as_body(),
+    })
+}

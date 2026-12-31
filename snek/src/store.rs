@@ -819,6 +819,12 @@ pub fn open_lock(path: impl AsRef<Path>) -> Result<File> {
 pub struct Held(File);
 
 impl Held {
+    #[cfg(unix)]
+    pub(crate) fn lock(file: File) -> io::Result<Self> {
+        file.lock()?;
+        Ok(Self(file))
+    }
+
     /// `None` if someone else has it.
     pub fn take(file: File) -> io::Result<Option<Self>> {
         match file.try_lock() {

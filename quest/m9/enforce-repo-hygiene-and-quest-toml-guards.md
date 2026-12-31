@@ -4,7 +4,7 @@
 
 Convert prose-only repository rules ("no new shadow ports", "no new `#![dialect(Rust)]`", "keep host-stateful `quest.toml` gates `cache = false`", "keep `quest.toml` compatible with `flake.lock`'s pinned `quest`", "keep `llms.txt` and `index.html` SMT crate counts accurate", and "remember `git add` before `just docs`") into fast, fail-closed CI guards so those rules are enforced mechanically instead of carried as always-loaded prose in [`/AGENTS.md`](/AGENTS.md).
 
-Non-goals: fixing the four `docs/catalog.py` `**Proven**` tier-bypass bugs or the three `scripts/quest_paths.py` Cargo/Nix/Rust-module path-derivation bugs planned in open PR [`#842`](https://github.com/kixel-ai/snek/pull/842) (`quest/m12/harden-catalog-and-quest-paths-gates.md`; if PR `#842` does not land those fixes, file or reopen them before weakening any catalog prose), editing [`/AGENTS.md`](/AGENTS.md) or `.agents/skills/*` (handled in [`/quest/m9/tighten-agents-md-and-rattle-skills.md`](/quest/m9/tighten-agents-md-and-rattle-skills.md) once these guards land), or trimming [`/rattle/GUIDE.md`](/rattle/GUIDE.md) and other non-rule guides (handled in parallel in [`/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md`](/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md)).
+Non-goals: fixing the four `docs/catalog.py` `**Proven**` tier-bypass bugs or the three `scripts/quest_paths.py` Cargo/Nix/Rust-module path-derivation bugs planned in open PR [`#842`](https://github.com/kixel-ai/snek/pull/842) (`quest/m12/harden-catalog-and-quest-paths-gates.md`; if PR `#842` does not land those fixes, file or reopen them before weakening any catalog prose), editing [`/AGENTS.md`](/AGENTS.md) or `.agents/skills/*` (handled in [`/quest/m9/tighten-agents-md-and-rattle-skills.md`](/quest/m9/tighten-agents-md-and-rattle-skills.md) once these guards land), or trimming [`/rattle/GUIDE.md`](/rattle/GUIDE.md) and other non-rule guides.
 
 ## Plan
 
@@ -31,5 +31,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction t
 ## Related
 
 - [Tighten AGENTS.md and clean up Rattle/AnTT skills](/quest/m9/tighten-agents-md-and-rattle-skills.md) - deletes the prose rules that this quest replaces with mechanical guards
-- [Trim rattle/GUIDE.md and fix stale context docs](/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md) - parallel cleanup of `rattle/GUIDE.md`, `README.md`, `quest/README.md`, and `docs/proving.md`
 - [Publish website download links, install tabs, and getting-started docs](/quest/m22/website-downloads-and-getting-started.md) - later `snek-v0.4.0` rewrite of `site/public/index.html` and `site/public/llms.txt`

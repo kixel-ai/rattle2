@@ -1,6 +1,6 @@
 # snek
 
-Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MIR to other platforms and languages, through Rust.
+The LLM-first proving, compiler, FFI, web and release toolchain for native Rattle. `mir2llvm` compiles proven MIR directly to native libraries and WebAssembly, while `mir2rs` serves Rust callers without making Rust the source language.
 
 Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](docs/mir2rs.md) translates it to `unsafe` Rust with safe wrappers, [`mir2llvm`](docs/mir2llvm.md) compiles it straight to native libraries and WebAssembly (`snek js`), and [`snek ffi`](docs/snek-ffi.md#language-bindings) generates bindings for C, C++, Go, Swift, Python, Kotlin, and Node without `rustc`. Unsupported MIR is refused by name.
 

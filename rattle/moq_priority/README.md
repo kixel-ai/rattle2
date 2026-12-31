@@ -7,7 +7,7 @@
 | `moq_priority` ranks and wakes as moq's own | **Tested**, [in detail](#priority-queue) |
 <!-- /proven -->
 
-[`moq_priority`](src/priority.rt) is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It started as [a port in Rattle's dialect of Rust](../GUIDE.md#port-in-the-dialect-of-rust-first).
+[`moq_priority`](src/priority.rt) is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It began as a mechanical migration and was then tightened with native-Rattle contracts.
 
 **It runs no code of an executor.** Whoever waits is a number, and a change gives a [`WokenTicket`](../wait/src/ticket.rt) for each that has to wake. The queue has one owner and no lock. [`rattle-priority`](../../priority/src/lib.rs) is safe Rust around it, with moq's API: handles that end when dropped, one `Waker` for each entry, and the lock, which is open whenever a waker runs or goes.
 

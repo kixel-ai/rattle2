@@ -4,7 +4,7 @@
 
 Cut ~60% of always-loaded prose from [`/AGENTS.md`](/AGENTS.md) (~687 words → ~270 words) by deleting rules enforced mechanically by CI guards ([`/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md`](/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md)), deduplicating global rules and stateful roadmap/CLI trivia, retaining only non-mechanizable engineering principles backed by recent PR reviews and transcripts, and cleaning minor stale items in [`/.agents/skills/rattle/`](/.agents/skills/rattle/SKILL.md) and [`/.agents/skills/antt/`](/.agents/skills/antt/SKILL.md).
 
-Non-goals: keeping or adding prose rules for checks that CI enforces mechanically (shadow ports, `#![dialect(Rust)]`, `quest.toml` paths/caching/schema, `docs/catalog.py` links/marks), rewriting the core content of `rattle/SKILL.md` or `antt/SKILL.md` (transcripts confirm agents actively load and follow them), modifying `.claude/skills/quest-*` stubs managed by `quest`, or trimming non-rule docs (handled independently in [`/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md`](/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md)).
+Non-goals: keeping or adding prose rules for checks that CI enforces mechanically (shadow ports, `#![dialect(Rust)]`, `quest.toml` paths/caching/schema, `docs/catalog.py` links/marks), rewriting the core content of `rattle/SKILL.md` or `antt/SKILL.md` (transcripts confirm agents actively load and follow them), modifying `.claude/skills/quest-*` stubs managed by `quest`, or trimming non-rule docs.
 
 ## Plan
 
@@ -41,7 +41,3 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction t
   - Approve both the ~270-word `AGENTS.md` rewrite and the minor skill cleanups (Recommended) - cuts ~60% always-loaded tokens by moving enforceable rules into CI guards and keeping only high-signal engineering judgment
   - Approve `AGENTS.md` edits only and leave `.agents/skills/{rattle,antt}` untouched - minimizes diff against upstream-adapted skills while cutting base-context bloat
   - Drop this quest - keeps current `AGENTS.md` and skills unchanged even after the mechanical guards land
-
-## Related
-
-- [Trim rattle/GUIDE.md and fix stale context docs](/quest/m9/trim-rattle-guide-and-fix-stale-context-docs.md) - companion non-rule documentation and guide cleanup

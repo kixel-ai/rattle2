@@ -15,8 +15,10 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 ```bash
 nix develop --command just ci   # run diff-scoped gate checks (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
 nix develop --command just ci --all # run the full gate sweep
-just fix                        # format all files checked by `just ci`
+just fix                        # update quest paths, then format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
+just quest-paths                # regenerate quest.toml paths and inputs
+scripts/quest_paths.py --check  # verify committed quest paths without writing
 just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed since origin/main, or named files, folders, and crates (opt-in; no gate)
 just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step

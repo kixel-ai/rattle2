@@ -35,6 +35,7 @@ library() {
 mkdir -p "$work/cache/snek" "$work/one/rattle/corpus"
 eval "$("$snek" pins)"
 mkdir -p "$work/cache/snek/rattle/$RATTLE_COMMIT"
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/roots"
 for shared in roots "$RATTLE_COMMIT/src"; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
 library "$work/cache/snek/rattle/$RATTLE_COMMIT"
 # Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
@@ -120,7 +121,7 @@ none_proven() {
 }
 runs() {
 	local status=0
-	"$here/rattle/sandbox.sh" --offline --proofs-in "$PWD/.tmp/proofs" "/proofs/$1" 2>/dev/null || status=$?
+	"$here/rattle/sandbox.sh" --offline --proofs-in "$PWD/.tmp/proofs" "/proofs/$1" >"$work/log" 2>&1 || status=$?
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 

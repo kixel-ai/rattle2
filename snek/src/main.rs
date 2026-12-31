@@ -1949,6 +1949,15 @@ const fn is_native() -> bool {
     cfg!(all(target_os = "linux", target_arch = "x86_64"))
 }
 
+pub(crate) fn hardware_runner_available() -> bool {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    return std::is_x86_feature_detected!("sha");
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    return std::arch::is_aarch64_feature_detected!("sha2");
+    #[allow(unreachable_code)]
+    false
+}
+
 /// Whether Rattle proves on this host, for which there is a pinned compiler.
 const fn can_prove() -> bool {
     is_native()

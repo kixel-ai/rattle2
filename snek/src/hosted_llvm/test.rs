@@ -34,6 +34,10 @@ fn hosted_selection_uses_hardware_backend_by_default() {
         Some(NativeTarget::LinuxX64) => {
             assert!(crate::is_native());
             assert_eq!(host_target().unwrap(), NativeTarget::LinuxX64);
+            assert_eq!(
+                host_machine(NativeTarget::LinuxX64).is_ok(),
+                crate::hardware_runner_available()
+            );
             assert!(host_machine(NativeTarget::LinuxX64).is_ok());
         }
         Some(target @ (NativeTarget::LinuxArm64 | NativeTarget::MacArm64)) => {

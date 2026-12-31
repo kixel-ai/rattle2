@@ -78,7 +78,7 @@ pub(super) fn find(
             Ok(Some((digest, Vec::new())))
         }
         // Elsewhere the Rust decides, unless one that `mir2llvm` built is named, and `snek toolchain` installs none.
-        None if !crate::is_native() && !crate::hosted_llvm::hardware_runner_available() => Ok(None),
+        None if !crate::is_native() && !crate::hardware_runner_available() => Ok(None),
         None => {
             let dir = store.runner(key(pins, sandbox))?;
             loaded(&dir, Some(to)).map(Some).with_context(|| format!(
@@ -145,10 +145,8 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 
 /// Whether [`install`] still has to prove and link one.
 pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
-    if (!crate::is_native() && !crate::hosted_llvm::hardware_runner_available())
-        || !toolchain::is_here(pins)
-    {
-        return Ok(crate::is_native() || crate::hosted_llvm::hardware_runner_available());
+    if (!crate::is_native() && !crate::hardware_runner_available()) || !toolchain::is_here(pins) {
+        return Ok(crate::is_native() || crate::hardware_runner_available());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
     Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
@@ -156,7 +154,7 @@ pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
 
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     // Elsewhere the Rust decides.
-    if !crate::is_native() && !crate::hosted_llvm::hardware_runner_available() {
+    if !crate::is_native() && !crate::hardware_runner_available() {
         return Ok(());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
@@ -195,7 +193,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     output(command("git".as_ref()).args(["init", "-q"]))?;
     let mut proof = command(exe.as_os_str());
     proof.args(["prove", "--executable", "--unsafe-rust-runner"]);
-    if crate::hosted_llvm::hardware_runner_available() {
+    if crate::hardware_runner_available() {
         proof.arg("--hosted");
     }
     let proof = proof
@@ -210,7 +208,12 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         String::from_utf8_lossy(&proof.stdout)
     );
 
-    let program = root.join(".tmp/proofs/snek_runner-unproved");
+    let hardware = crate::hardware_runner_available();
+    let program = root.join(if hardware {
+        ".tmp/proofs/snek_runner-unproved"
+    } else {
+        ".tmp/proofs/snek_runner"
+    });
     let hints = states(pins)?;
     let seal = Digest::of_parts([hash(&program)?.as_bytes(), &hints]);
     let installed = tempfile::Builder::new()

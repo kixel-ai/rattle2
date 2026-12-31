@@ -34,12 +34,6 @@ self-host reference="": toolchain
 wait: toolchain
     quest gate rattle/wait.sh
 
-# Prove rattle/hls with the pinned Rattle, and run its two-thread program.
-[group('spikes')]
-hls: toolchain
-    quest gate rattle/snek.sh prove --executable rattle/hls rattle/hls/players
-    rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/players; done'
-
 # Prove rattle/fanout with the pinned Rattle, and run its tests and its two-thread program.
 [group('spikes')]
 fanout: toolchain

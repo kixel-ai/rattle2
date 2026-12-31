@@ -9,7 +9,7 @@
 
 Rattle has more ways to wait and to share than most crates here use. For each we asked which of our waits it would serve, tried it, and counted. **Only `Condvar::listen` earned a place, and only with a helper of ours.**
 
-**Most waits go away with what they wait for.** [One owner for each thread](../hls/README.md#levels-or-one-owner) needs no lock, so it has nothing to wait for but its sockets. These stay:
+**Most waits go away with what they wait for.** One owner for each thread needs no lock, so it has nothing to wait for but its sockets. These stay:
 
 | Who waits | For what | With what |
 |---|---|---|
@@ -63,7 +63,7 @@ Each has the loop around it. How often the kernel is asked depends on timing, an
 |---|---|---|---|
 | `Condvar::listen` | **Yes**, through `sleepers.rt`, for a wait with no time limit | It is the only wait that a lock with a level allows without a promise. As it knows whether anyone sleeps, ringing costs no system call if nobody does. A round trip asleep costs about what moq's does. moq-crypto rings so rarely that this is no reason to change it | Translates |
 | `Promise::spawn` | **No**, but for a proof that a program ends | It starts a thread for each answer, and leaks a `Condvar` and the answer's place each time, as it wants both for `'static`. A promise can't be queued for a thread that lives on, and a function that holds one can't call its own type parameters. Where the caller can wait, `thread::join` does the same, costs as much and leaks nothing | Refused: `intrinsic spawn` |
-| `releasing` | **Seldom** | A helper can take a guard and unlock it, and `auto` proves that. In `doorbell` it joined the ends of `raise` and `close`. But a crate with `#![never_panics]` can't have any `spec`, so each function then needs its own mark. In `hls` and `wait`, helpers on `&mut` what the guard holds do as well | Translates |
+| `releasing` | **Seldom** | A helper can take a guard and unlock it, and `auto` proves that. In `doorbell` it joined the ends of `raise` and `close`. But a crate with `#![never_panics]` can't have any `spec`, so each function then needs its own mark. In `wait`, helpers on `&mut` what the guard holds do as well | Translates |
 | `acquiring`, `OnAccount` | **No** | A helper that returns a guard under a plain contract, or calls a closure that is `OnAccount`, needs a proof by hand. That costs more than the two lines of `lock()` and `unlock()` | No crate has any |
 | `Scope::defer` | **No** | It isn't free of counts: each `Deferred` is a block on the heap, and counts itself in and out of its scope. That is more than an `Arc`. And `native_relay` has nothing to save: it clones its `Arc` once for each worker, and runs 0.002 locked instructions of its own for each frame with one worker, and 0.018 with four | Translates, but what it is for needs `spawn` |
 | `spawn_detached`, `spawn_endless` | **No** | Each costs a thread, as above. Our threads are started once, by a scope that joins them | Refused |

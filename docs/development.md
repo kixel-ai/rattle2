@@ -122,7 +122,6 @@ just track-js [COUNT]           # compare track scripts against moq's TypeScript
 just msf-js [COUNT]             # compare Rust and TypeScript MSF catalog parsing (needs network)
 just json-js [COUNT]            # compare Rust and TypeScript JSON track framing (needs network)
 just mux-tests                  # run moq-mux jitter tests in lockstep with rattle/moq_jitter
-just hls-export-tests [N]       # run moq-hls export tests and random broadcasts in lockstep with rattle/hls_export
 just webrtc-lockstep            # run moq-webrtc WHIP/WHEP tests in lockstep with rattle/moq_webrtc
 just kodecs-syntax-streams      # compare rattle/kodecs_h264 against kodecs-h264 on ITU-T H.264.1 streams
 ```
@@ -159,7 +158,6 @@ just packages                   # export compiler + helper MIR on x86-64 Linux f
 just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
 just paths                      # prove rattle/paths contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
-just hls                        # prove rattle/hls leveled locks and run its two-thread program
 just fanout                     # prove rattle/fanout and run its tests and two-thread program
 just lockdown                   # prove rattle/lockdown and verify Linux denies probed syscalls
 just native-relay               # prove rattle/native_relay, compile at -O3, and test over loopback

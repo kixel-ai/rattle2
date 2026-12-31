@@ -15,8 +15,6 @@
 shadow-exempt = [
   "rattle/av1_sequence",
   "rattle/doorbell",
-  "rattle/hls",
-  "rattle/hls_export",
   "rattle/kuic_base",
   "rattle/kuic_buffer",
   "rattle/kuic_endpoint",

@@ -16,11 +16,9 @@ pub(super) const KEYS: [&str; 2] = [EXCLUDED, SHADOW];
 
 /// The frozen ports that no list covered on 2026-12-29. `shadow-exempt` can only have these, so a new crate can't be put there. Take
 /// one off with its port, and never add one: a crate that stays here is validated, or excluded for what the checker says of it.
-const FROZEN: [&str; 36] = [
+const FROZEN: [&str; 34] = [
     "rattle/av1_sequence",
     "rattle/doorbell",
-    "rattle/hls",
-    "rattle/hls_export",
     "rattle/kuic_base",
     "rattle/kuic_buffer",
     "rattle/kuic_endpoint",

@@ -1,4 +1,0 @@
--- What follows from what a playlist's calls promise.
-
-pub mod Counts
-pub mod Recorded

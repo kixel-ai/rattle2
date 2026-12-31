@@ -31,4 +31,3 @@ Implementation steps:
 
 - [Direct mir2llvm FFI trampoline spike](/docs/direct-mir2llvm-ffi-spike.md) - recorded 68,738 LOC glue footprint across generated FFI crates
 - [Bound ffi_runtime freed handle nodes and prove its wait loops end](/quest/m13/bound-ffi-runtime-nodes-and-wait-proof.md) - benefits immediately from reduced FFI glue churn
-- [Derive and check the paths of quest.toml mechanically](/quest/m9/generate-quest-toml-paths.md) - updates `quest.toml` paths cleanly once directories are shrunk

@@ -29,6 +29,52 @@ fn missing_image_tools_have_a_stable_digest() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_ld_version_probe_uses_architecture() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let program = folder.path().join("ld");
+    fs::write(
+        &program,
+        "#!/bin/sh\ntest \"$*\" = '-arch arm64 -v -r -o /dev/null' || exit 2\nprintf '%s\\n' 'Apple ld version'\n",
+    )?;
+    mode(&program, 0o755)?;
+    let args = ["-arch", "arm64", "-v", "-r", "-o", "/dev/null"];
+    assert_eq!(&args[..5], MACOS_LD_VERSION_FLAGS);
+    let digest = tool_version(program.to_str().unwrap(), &args)?;
+    assert_eq!(
+        digest,
+        Digest::of_parts([b"Apple ld version\n".as_slice(), b"".as_slice()])
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_ld_version_probe_succeeds() -> Result<()> {
+    macos_ld_version()?;
+    Ok(())
+}
+
+#[test]
+fn failing_ld_version_probe_is_rejected() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let program = folder.path().join("ld");
+    fs::write(&program, "#!/bin/sh\nprintf '%s\\n' 'ld version'\nexit 7\n")?;
+    mode(&program, 0o755)?;
+    let error = tool_version(
+        program.to_str().unwrap(),
+        &["-arch", "arm64", "-v", "-r", "-o", "/dev/null"],
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("ld failed while reading its version: 7")
+    );
+    Ok(())
+}
+
+#[test]
 fn relative_paths_reject_absolute_and_parent_escape() {
     assert!(relative("proofs/input").is_ok());
     assert!(relative("/proofs/input").is_err());

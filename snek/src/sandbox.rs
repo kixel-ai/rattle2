@@ -110,6 +110,47 @@ fn tool_version(program: &str, args: &[&str]) -> Result<Digest> {
     ]))
 }
 
+#[cfg(target_os = "macos")]
+const MACOS_LD_VERSION_FLAGS: &[&str] = &["-arch", "arm64", "-v", "-r", "-o"];
+
+#[cfg(target_os = "macos")]
+fn macos_ld_version() -> Result<Digest> {
+    // Apple ld64 only exits successfully for a version query with no input
+    // when it is invoked directly. The Nix ld wrapper adds its SDK flags,
+    // making that form fail with "no object files specified". Give both
+    // implementations a tiny, deterministic object and make a relocatable
+    // output that does not require a platform entry point.
+    let folder = tempfile::tempdir().context("can't create a linker probe directory")?;
+    let source = folder.path().join("probe.c");
+    let object = folder.path().join("probe.o");
+    fs::write(&source, "static int snek_ld_probe;\n")?;
+    let output = Command::new("cc")
+        .args([
+            "-arch",
+            "arm64",
+            "-mmacosx-version-min=11.0",
+            "-x",
+            "c",
+            "-c",
+            "-o",
+        ])
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .context("can't run cc for the ld version probe")?;
+    ensure!(
+        output.status.success(),
+        "cc failed while preparing the ld version probe: {}",
+        code(&output)
+    );
+    let object = object
+        .to_str()
+        .context("ld version probe path isn't UTF-8")?;
+    let mut args = MACOS_LD_VERSION_FLAGS.to_vec();
+    args.extend(["/dev/null", object]);
+    tool_version("ld", &args)
+}
+
 impl Sandbox {
     pub fn new(caches: &Path, pins: &Pins, _store: &Store) -> Result<Self> {
         Self::new_with_images(caches, pins, false, crate::jobs::interpreter_cores()?)
@@ -137,13 +178,10 @@ impl Sandbox {
         let image_tools = if need_image_tools {
             let cc = tool_version("cc", &["--version"])?;
             let rustc = tool_version("rustc", &["-vV"])?;
-            // Apple's linker accepts `-v` but rejects GNU's `--version`.
-            // Keep the probe successful on both Darwin and ELF hosts.
-            let ld = if cfg!(target_os = "macos") {
-                tool_version("ld", &["-v"])?
-            } else {
-                tool_version("ld", &["--version"])?
-            };
+            #[cfg(target_os = "macos")]
+            let ld = macos_ld_version()?;
+            #[cfg(not(target_os = "macos"))]
+            let ld = tool_version("ld", &["--version"])?;
             let cargo = tool_version("cargo", &["--version"])?;
             let liburing_include = std::env::var_os("LIBURING_INCLUDE")
                 .unwrap_or_default()

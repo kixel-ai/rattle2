@@ -1949,12 +1949,6 @@ const fn is_native() -> bool {
     cfg!(all(target_os = "linux", target_arch = "x86_64"))
 }
 
-/// Whether this host can install and execute the tested hosted SHA runner.
-pub(crate) const fn supports_hardware_runner() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        || cfg!(all(target_os = "linux", target_arch = "aarch64"))
-}
-
 /// Whether Rattle proves on this host, for which there is a pinned compiler.
 const fn can_prove() -> bool {
     is_native()

@@ -255,7 +255,33 @@ fn host_machine(target: NativeTarget) -> Result<Machine> {
 /// Whether this host uses the hosted backend without an explicit opt-in.
 /// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
-    false
+    !crate::is_native()
+}
+
+pub(crate) fn hardware_runner_available() -> bool {
+    match host_target() {
+        Ok(NativeTarget::LinuxX64) => {
+            #[cfg(target_arch = "x86_64")]
+            {
+                std::is_x86_feature_detected!("sha")
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                false
+            }
+        }
+        Ok(NativeTarget::LinuxArm64) => {
+            #[cfg(target_arch = "aarch64")]
+            {
+                std::arch::is_aarch64_feature_detected!("sha2")
+            }
+            #[cfg(not(target_arch = "aarch64"))]
+            {
+                false
+            }
+        }
+        _ => false,
+    }
 }
 
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.

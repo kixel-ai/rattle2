@@ -78,7 +78,7 @@ pub(super) fn find(
             Ok(Some((digest, Vec::new())))
         }
         // Elsewhere the Rust decides, unless one that `mir2llvm` built is named, and `snek toolchain` installs none.
-        None if !crate::supports_hardware_runner() => Ok(None),
+        None if !crate::is_native() && !crate::hosted_llvm::hardware_runner_available() => Ok(None),
         None => {
             let dir = store.runner(key(pins, sandbox))?;
             loaded(&dir, Some(to)).map(Some).with_context(|| format!(
@@ -145,8 +145,10 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 
 /// Whether [`install`] still has to prove and link one.
 pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
-    if !crate::supports_hardware_runner() || !toolchain::is_here(pins) {
-        return Ok(crate::supports_hardware_runner());
+    if (!crate::is_native() && !crate::hosted_llvm::hardware_runner_available())
+        || !toolchain::is_here(pins)
+    {
+        return Ok(crate::is_native() || crate::hosted_llvm::hardware_runner_available());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
     Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
@@ -154,7 +156,7 @@ pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
 
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     // Elsewhere the Rust decides.
-    if !crate::supports_hardware_runner() {
+    if !crate::is_native() && !crate::hosted_llvm::hardware_runner_available() {
         return Ok(());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
@@ -191,14 +193,13 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         command
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
-    let proof = command(exe.as_os_str())
-        .args([
-            "prove",
-            "--hosted",
-            "--executable",
-            "--unsafe-rust-runner",
-            "snek_runner",
-        ])
+    let mut proof = command(exe.as_os_str());
+    proof.args(["prove", "--executable", "--unsafe-rust-runner"]);
+    if crate::hosted_llvm::hardware_runner_available() {
+        proof.arg("--hosted");
+    }
+    let proof = proof
+        .arg("snek_runner")
         .output()
         .context("couldn't start the Rust bootstrap")?;
     // The goals are on stdout. The private checkout and its logs go away when this returns.
@@ -209,7 +210,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         String::from_utf8_lossy(&proof.stdout)
     );
 
-    let program = root.join(".tmp/proofs/snek_runner");
+    let program = root.join(".tmp/proofs/snek_runner-unproved");
     let hints = states(pins)?;
     let seal = Digest::of_parts([hash(&program)?.as_bytes(), &hints]);
     let installed = tempfile::Builder::new()

@@ -29,17 +29,8 @@ fn here() -> PathBuf {
     own()
 }
 
-/// The folder of a crate whose MIR the gate knows that these tests read.
-#[track_caller]
+/// The folder of a crate. scripts/quest_paths.py finds each name here, and so has the gate read that crate.
 fn source(name: &str) -> PathBuf {
-    let checks = fs::read_to_string(own().join("../quest.toml")).expect("a quest.toml");
-    let mut parts = checks.split("\n[tests.");
-    let part = parts.find(|it| it.starts_with("mir2llvm-web]"));
-    let path = format!("\"rattle/{name}/mir/**\"");
-    assert!(
-        part.is_some_and(|it| it.contains(&path)),
-        "[tests.mir2llvm-web] in quest.toml has no {path}"
-    );
     own().join("../rattle").join(name)
 }
 

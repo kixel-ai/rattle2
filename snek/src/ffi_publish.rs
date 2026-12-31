@@ -1,6 +1,6 @@
 //! Validated publication of archives produced by snek ffi pack.
 use crate::baseline::{self, Baseline};
-use crate::ffi::Language;
+use crate::ffi::{Language, pack};
 
 fn language_name(language: Language) -> &'static str {
     match language {
@@ -89,7 +89,7 @@ struct Attestation {
     source_commit: String,
     #[serde(rename = "crate")]
     glue: Option<String>,
-    mir: Value,
+    mir: BTreeMap<String, String>,
     name: String,
     version: String,
     #[serde(default)]
@@ -100,7 +100,7 @@ struct Attestation {
 pub(crate) fn run(request: Request<'_>) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
-    let (folder, library) = super::ffi::place(&repo, &manifest, request.program)?;
+    let (folder, is_several) = super::ffi::place(&repo, &manifest, request.program)?;
     let languages = languages(request.languages)?;
     let output = request.artifacts.unwrap_or_else(|| {
         repo.root
@@ -125,11 +125,6 @@ pub(crate) fn run(request: Request<'_>) -> Result<()> {
         metadata.schema
     );
     ensure!(
-        metadata.name == package_name(&folder, library)?,
-        "packed package name does not match {}",
-        request.program
-    );
-    ensure!(
         metadata.version == request.version,
         "packed version {} does not match --version {}",
         metadata.version,
@@ -149,9 +144,16 @@ pub(crate) fn run(request: Request<'_>) -> Result<()> {
         metadata.rattle_commit,
         expected_rattle
     );
-    super::ffi::fresh_program(&repo, &manifest, request.program, library, &folder)?;
-    verify_mir(&repo, &manifest, &metadata)?;
-    let artifacts = verify_artifacts(&output, &metadata, &languages)?;
+    super::ffi::fresh_program(&repo, &manifest, request.program, is_several, &folder)?;
+    let library = pack::read_library(&folder, &languages)?;
+    ensure!(
+        metadata.name == library.name,
+        "packed package name does not match {}",
+        request.program
+    );
+    let inputs = pack::mir_inputs(&repo, &manifest, &library, &languages)?;
+    verify_mir(&repo, &manifest, &metadata, &inputs.all)?;
+    let artifacts = verify_artifacts(&output, &metadata, &languages, &inputs)?;
     let release = manifest.root().release.clone().unwrap_or_default();
     let config = release.ffi.get(&metadata.name).cloned().unwrap_or_default();
     let (swift_repo, go_repo) = check_destinations(
@@ -298,20 +300,6 @@ fn languages(mut all: Vec<Language>) -> Result<Vec<Language>> {
     all.retain(|it| seen.insert(language_name(*it)));
     Ok(all)
 }
-fn package_name(folder: &Path, library: bool) -> Result<String> {
-    if library {
-        let table: toml::Table = fs::read_to_string(folder.join("library.toml"))?.parse()?;
-        return table
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .map(str::to_owned)
-            .context("library.toml has no name");
-    }
-    Ok(rattle_lower::library::Library::read_ffi(folder)
-        .map_err(anyhow::Error::msg)?
-        .name()
-        .to_owned())
-}
 fn metadata(root: &Path) -> Result<Metadata> {
     serde_json::from_str(
         &fs::read_to_string(root.join("metadata.json"))
@@ -319,24 +307,43 @@ fn metadata(root: &Path) -> Result<Metadata> {
     )
     .context("parse packed metadata.json")
 }
-fn verify_mir(repo: &Repo, manifest: &snek::manifest::Manifest, metadata: &Metadata) -> Result<()> {
+fn verify_mir(
+    repo: &Repo,
+    manifest: &snek::manifest::Manifest,
+    metadata: &Metadata,
+    required: &BTreeMap<String, String>,
+) -> Result<()> {
     ensure!(
         !metadata.rattle_commit.is_empty(),
         "packed metadata has no Rattle commit"
     );
-    for (name, expected) in &metadata.mir {
-        let path = manifest
-            .folder(name)
-            .map(|folder| repo.folder(folder))
-            .unwrap_or_else(|_| repo.folder(name))
-            .join("mir/rpkg.sha256");
+    ensure!(
+        !metadata.mir.is_empty(),
+        "packed metadata has no MIR inputs"
+    );
+    for (name, digest) in required {
+        let packed = metadata
+            .mir
+            .get(name)
+            .with_context(|| format!("packed metadata lacks MIR input {name}"))?;
         ensure!(
-            path.is_file(),
-            "packed MIR input {name} is missing at {}",
-            path.display()
+            packed == digest,
+            "packed MIR input {name} differs from the current committed mir/rpkg.sha256"
         );
+    }
+    // A pack can include more languages than this publish. Check those inputs too.
+    for (name, digest) in &metadata.mir {
+        if required.contains_key(name) {
+            continue;
+        }
+        let folder = manifest
+            .folder(name)
+            .with_context(|| format!("unknown packed MIR input {name}"))?;
+        let path = repo.folder(folder).join("mir/rpkg.sha256");
+        let bytes = fs::read(&path)
+            .with_context(|| format!("read packed MIR input {name} at {}", path.display()))?;
         ensure!(
-            snek::Digest::of(&fs::read(&path)?).to_string() == *expected,
+            snek::Digest::of(&bytes).to_string() == *digest,
             "packed MIR input {name} differs from the current committed mir/rpkg.sha256"
         );
     }
@@ -346,9 +353,11 @@ fn verify_artifacts(
     root: &Path,
     metadata: &Metadata,
     languages: &[Language],
+    inputs: &pack::MirInputs,
 ) -> Result<BTreeMap<Language, Vec<PathBuf>>> {
     let mut result = BTreeMap::new();
     for &language in languages {
+        let expected_mir = inputs.for_language(language);
         let mut files = Vec::new();
         let mut targets = BTreeSet::new();
         for name in &metadata.artifacts {
@@ -375,7 +384,7 @@ fn verify_artifacts(
                     &metadata.name,
                     &metadata.version,
                     &metadata.source_commit,
-                    &metadata.mir,
+                    &expected_mir,
                 )?);
                 files.push(path);
             }
@@ -421,42 +430,43 @@ fn verify_artifact(
     name: &str,
     version: &str,
     commit: &str,
-    mir: &BTreeMap<String, String>,
+    expected_mir: &BTreeMap<String, String>,
 ) -> Result<BTreeSet<String>> {
-    let mut attestations = Vec::new();
     let mut attestation_bytes = BTreeMap::new();
     let mut files = BTreeMap::new();
+    let mut add_file = |file: String, entry: &mut dyn Read| -> Result<()> {
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        if Path::new(&file)
+            .file_name()
+            .is_some_and(|it| it == "snek-ffi.json")
+        {
+            ensure!(
+                attestation_bytes.insert(file, bytes).is_none(),
+                "{} contains duplicate attestation",
+                path.display()
+            );
+        } else {
+            files.insert(file, bytes);
+        }
+        Ok(())
+    };
     if path.to_string_lossy().ends_with(".tar.gz") || path.to_string_lossy().ends_with(".tgz") {
         let mut archive = tar::Archive::new(GzDecoder::new(File::open(path)?));
         for entry in archive.entries()? {
             let mut entry = entry?;
             let entry_type = entry.header().entry_type();
-            if entry_type.is_pax_global_extensions()
-                || entry_type.is_pax_local_extensions()
-                || entry_type.is_symlink()
-                || entry_type.is_hard_link()
-            {
+            if entry_type.is_pax_global_extensions() || entry_type.is_pax_local_extensions() {
                 continue;
             }
             let file = entry.path()?.to_string_lossy().into_owned();
-            let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes)?;
             validate_archive_path(&file, path)?;
-            if Path::new(&file)
-                .file_name()
-                .is_some_and(|it| it == "snek-ffi.json")
-            {
-                ensure!(
-                    attestation_bytes.insert(file, bytes.clone()).is_none(),
-                    "{} contains duplicate attestation",
-                    path.display()
-                );
-                attestations.push(serde_json::from_slice::<Attestation>(&bytes)?);
-            } else if entry_type.is_file() {
-                files.insert(file.to_string(), bytes);
-            } else {
-                bail!("{} contains unsupported tar entry {file}", path.display());
-            }
+            ensure!(
+                entry_type.is_file(),
+                "{} contains unsupported tar entry {file}",
+                path.display()
+            );
+            add_file(file, &mut entry)?;
         }
     } else {
         let mut archive = ZipArchive::new(File::open(path)?)?;
@@ -464,35 +474,30 @@ fn verify_artifact(
             let mut entry = archive.by_index(index)?;
             let file = entry.name()?.to_string();
             validate_archive_path(&file, path)?;
-            let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes)?;
-            if Path::new(&file)
-                .file_name()
-                .is_some_and(|it| it == "snek-ffi.json")
-            {
-                ensure!(
-                    attestation_bytes.insert(file, bytes.clone()).is_none(),
-                    "{} contains duplicate attestation",
-                    path.display()
-                );
-                attestations.push(serde_json::from_slice::<Attestation>(&bytes)?);
-            } else if !entry.is_dir() {
-                ensure!(
-                    entry.is_file(),
-                    "{} contains unsupported zip entry {file}",
-                    path.display()
-                );
-                files.insert(file.to_string(), bytes);
+            if entry.is_dir() && !entry.is_symlink() {
+                continue;
             }
+            ensure!(
+                entry.is_file(),
+                "{} contains unsupported zip entry {file}",
+                path.display()
+            );
+            add_file(file, &mut entry)?;
         }
     }
     ensure!(
-        !attestations.is_empty(),
+        !attestation_bytes.is_empty(),
         "{} has no snek-ffi.json attestation",
         path.display()
     );
     let mut targets = BTreeSet::new();
-    for attestation in attestations {
+    for (file, bytes) in &attestation_bytes {
+        let attestation: Attestation = serde_json::from_slice(bytes).with_context(|| {
+            format!(
+                "{} has an invalid snek-ffi.json attestation at {file}",
+                path.display()
+            )
+        })?;
         ensure!(
             attestation.name == name,
             "{} attests package {}, expected {name}",
@@ -513,10 +518,18 @@ fn verify_artifact(
             commit
         );
         ensure!(
-            attestation.glue.is_none() || attestation.targets.is_some(),
-            "{} has no native target coverage in its attestation",
+            attestation.glue.is_none() && !attestation.mir.is_empty(),
+            "{} has an invalid snek-ffi.json MIR attestation",
             path.display()
         );
+        let names: BTreeSet<_> = expected_mir.keys().chain(attestation.mir.keys()).collect();
+        for name in names {
+            ensure!(
+                attestation.mir.get(name) == expected_mir.get(name),
+                "{} attests {name} from the wrong MIR",
+                path.display()
+            );
+        }
         if let Some(attestation_targets) = &attestation.targets {
             targets.extend(attestation_targets.iter().cloned());
         }
@@ -545,28 +558,6 @@ fn verify_artifact(
                 path.display()
             );
             verify_record(&files, &attestation.files, &attestation_bytes, path)?;
-        }
-        match (attestation.glue, attestation.mir) {
-            (Some(glue), Value::String(hash)) => ensure!(
-                mir.get(&glue) == Some(&hash),
-                "{} attests {} from the wrong MIR",
-                path.display(),
-                glue
-            ),
-            (None, Value::Object(values)) => {
-                for (name, hash) in values {
-                    ensure!(
-                        mir.get(&name) == hash.as_str().map(str::to_owned).as_ref(),
-                        "{} attests {} from the wrong MIR",
-                        path.display(),
-                        name
-                    );
-                }
-            }
-            _ => bail!(
-                "{} has an invalid snek-ffi.json MIR attestation",
-                path.display()
-            ),
         }
     }
     Ok(targets)
@@ -1093,7 +1084,8 @@ fn check_baseline(
     }
     let url = repo.settings()?.mir_url;
     let cache = cache_dir()?;
-    let archive = archive_at(&repo.root, reference)?;
+    let relative_folder = folder.strip_prefix(&repo.root)?;
+    let archive = archive_at(&repo.root, reference, relative_folder)?;
     let is_older = Cell::new(false);
     let package = |folder: &Path| {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
@@ -1114,10 +1106,7 @@ fn check_baseline(
             }
         }
     };
-    let old = Library::baseline(
-        &archive.path().join(relative(&repo.root, folder)?),
-        &package,
-    );
+    let old = Library::baseline(&archive.path().join(relative_folder), &package);
     let old = match old {
         // The lock still says what changed, if there is one.
         Err(error) if is_older.get() && old_lock.is_some() => {
@@ -1253,7 +1242,7 @@ fn callers(languages: &[Language]) -> Vec<Caller> {
     result
 }
 
-fn archive_at(root: &Path, reference: &str) -> Result<TempDir> {
+fn archive_at(root: &Path, reference: &str, library: &Path) -> Result<TempDir> {
     let output = Command::new("git")
         .args(["archive", "--format=tar", reference])
         .current_dir(root)
@@ -1265,19 +1254,20 @@ fn archive_at(root: &Path, reference: &str) -> Result<TempDir> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     let temp = TempDir::new()?;
+    let mut links = Vec::new();
     let mut archive = tar::Archive::new(&output.stdout[..]);
     for entry in archive.entries()? {
         let mut entry = entry?;
         let entry_type = entry.header().entry_type();
-        if entry_type.is_pax_global_extensions()
-            || entry_type.is_pax_local_extensions()
-            || entry_type.is_symlink()
-            || entry_type.is_hard_link()
-        {
+        if entry_type.is_pax_global_extensions() || entry_type.is_pax_local_extensions() {
             continue;
         }
         let path = entry.path()?.to_string_lossy().into_owned();
         validate_archive_path(&path, Path::new("git baseline"))?;
+        if entry_type.is_symlink() {
+            links.push(PathBuf::from(path));
+            continue;
+        }
         ensure!(
             entry_type.is_file() || entry_type.is_dir(),
             "git archive contains unsupported entry {path}"
@@ -1291,6 +1281,21 @@ fn archive_at(root: &Path, reference: &str) -> Result<TempDir> {
             }
             entry.unpack(destination)?;
         }
+    }
+    // Git may list links before snek.toml. Never extract them, and check
+    // against the baseline's own crates directory before using any of it.
+    let baseline = Repo::at(temp.path().to_owned())?;
+    validate_archive_path(&baseline.crates_dir, Path::new("git baseline"))?;
+    let crates = Path::new(&baseline.crates_dir);
+    for link in links {
+        ensure!(
+            link != Path::new("snek.toml")
+                && ![library, crates]
+                    .iter()
+                    .any(|tree| link.starts_with(tree) || tree.starts_with(&link)),
+            "git archive contains unsupported symlink {}",
+            link.display()
+        );
     }
     Ok(temp)
 }
@@ -2864,6 +2869,50 @@ mod test {
     }
 
     #[test]
+    fn baseline_rejects_links_only_in_published_trees() {
+        let repo = TempDir::new().unwrap();
+        let root = repo.path();
+        git_test(root, &["init", "-q"]);
+        let archive = || {
+            git_test(root, &["add", "."]);
+            git_test(root, &["commit", "-qm", "baseline"]);
+            archive_at(root, "HEAD", Path::new("ffi"))
+        };
+        let add_link = |name: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink("../../elsewhere", path).unwrap();
+        };
+        add_link(".claude/skills/antt");
+        let clean = archive().expect("unrelated symlink");
+        assert!(
+            clean
+                .path()
+                .join(".claude/skills/antt")
+                .symlink_metadata()
+                .is_err()
+        );
+        for (directory, link) in [
+            ("rattle", "rattle/demo/link"),
+            ("rattle", "ffi/link"),
+            ("other/crates", "other/crates/demo/link"),
+        ] {
+            fs::write(
+                root.join("snek.toml"),
+                format!("crates-dir = {directory:?}"),
+            )
+            .unwrap();
+            add_link(link);
+            let error = archive().unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("unsupported symlink {link}")),
+                "{error}"
+            );
+            fs::remove_file(root.join(link)).unwrap();
+        }
+    }
+
+    #[test]
     fn artifact_suffixes_cover_npm_packages() {
         assert!(matches_artifact(Language::C, "demo-1.0.0-c.tar.gz"));
         assert!(matches_artifact(
@@ -2964,9 +3013,19 @@ mod test {
         writer.write_all(body).expect("wheel body");
         let digest = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(snek::Digest::of(body).as_bytes());
+        let repo = Repo::find().expect("repo");
+        let library =
+            pack::read_library(&repo.root.join("ffi"), &[Language::Python]).expect("library");
+        let inputs = pack::mir_inputs(
+            &repo,
+            &repo.manifest().expect("manifest"),
+            &library,
+            &[Language::Python],
+        )
+        .expect("Python MIR");
         let attestation = serde_json::json!({
-            "name": "demo", "version": "1.0.0", "source_commit": "commit",
-            "crate": "demo", "mir": "mir", "targets": ["linux-x64"],
+            "name": library.name, "version": "1.0.0", "source_commit": "commit",
+            "mir": inputs.all, "targets": ["linux-x64"],
             "files": {"demo/file.py": snek::Digest::of(body).to_string()}
         })
         .to_string();
@@ -2988,14 +3047,8 @@ mod test {
             .expect("record");
         writer.write_all(record.as_bytes()).expect("record body");
         writer.finish().expect("finish wheel");
-        verify_artifact(
-            &path,
-            "demo",
-            "1.0.0",
-            "commit",
-            &BTreeMap::from([(String::from("demo"), String::from("mir"))]),
-        )
-        .expect("verify wheel");
+        verify_artifact(&path, &library.name, "1.0.0", "commit", &inputs.all)
+            .expect("verify wheel");
     }
 
     #[test]
@@ -3140,7 +3193,8 @@ mod test {
             mir: BTreeMap::from([("demo".into(), snek::Digest::of(b"stale").to_string())]),
             artifacts: Vec::new(),
         };
-        let error = verify_mir(&repo, &manifest, &metadata).expect_err("stale MIR");
+        let required = BTreeMap::from([("demo".into(), snek::Digest::of(b"current").to_string())]);
+        let error = verify_mir(&repo, &manifest, &metadata, &required).expect_err("stale MIR");
         assert!(
             error
                 .to_string()
@@ -3309,8 +3363,8 @@ mod test {
         while !checkout.join("rattle/courier").exists() {
             checkout = checkout.parent().expect("repository root").to_owned();
         }
-        let name = package_name(&checkout.join("rattle/courier"), false);
-        assert_eq!(name.expect("a facade has no [rs]"), "courier");
+        let library = pack::read_library(&checkout.join("rattle/courier"), &[Language::C]);
+        assert_eq!(library.expect("a facade has no [rs]").name, "courier");
     }
 
     #[test]

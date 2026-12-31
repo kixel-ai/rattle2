@@ -1,5 +1,7 @@
 //! What the tests and the measurements share.
 
+#![allow(clippy::disallowed_methods, reason = "tests pick their own programs")]
+
 pub mod caller;
 pub mod cases;
 pub mod lines;

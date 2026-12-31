@@ -19,7 +19,8 @@ pub(super) struct Extras {
     releases: Vec<Candidate>,
     tools: Vec<(PathBuf, Digest, Option<Version>)>,
     remote: Vec<Candidate>,
-    current: Option<Digest>,
+    /// What the repository here pins, which stays however old.
+    current: BTreeSet<Digest>,
 }
 
 /// Don't follow links into a different cache. Disappearing directories are normal.
@@ -121,7 +122,7 @@ impl Extras {
         let rattle = root.join("rattle");
         if !rattle.is_symlink() && rattle.is_dir() {
             if let Ok(repo) = crate::Repo::find() {
-                scan.current = Some(crate::toolchain::commit_key(
+                scan.current.insert(crate::toolchain::commit_key(
                     &repo.settings()?.rattle.commit,
                 ));
             }
@@ -136,14 +137,7 @@ impl Extras {
                     continue;
                 }
                 let pin = crate::toolchain::commit_key(commit);
-                let stamp = path.with_extension("used");
-                if stamp.is_symlink() {
-                    continue;
-                }
-                let used = Version::read(&stamp)?;
-                if used.as_ref().is_none_or(|it| is_old(it.at, limits, now)) {
-                    scan.tools.push((path, pin, used));
-                }
+                scan.tool(path, pin, limits, now)?;
             }
             for (path, meta) in entries(&rattle.join("remote"))? {
                 if meta.is_dir() && is_old(meta.modified()?, limits, now) {
@@ -156,7 +150,34 @@ impl Extras {
                 }
             }
         }
+        let tools = root.join(TOOLS);
+        if !tools.is_symlink() && tools.is_dir() {
+            let pinned = match crate::Repo::find() {
+                Ok(repo) => crate::Repo::tool_pin(Some(&repo.settings()?)),
+                Err(_) => crate::Repo::tool_pin(None),
+            };
+            // A repository without one for this host spares none.
+            scan.current.extend(pinned.ok().map(|it| it.sha256));
+            for (key, meta) in files(&tools, "")? {
+                if meta.is_dir() {
+                    scan.tool(tools.join(key.to_string()), key, limits, now)?;
+                }
+            }
+        }
         Ok(scan)
+    }
+
+    /// Takes a folder of frozen tools for old if nothing says that a run used it lately.
+    fn tool(&mut self, path: PathBuf, pin: Digest, limits: Limits, now: SystemTime) -> Result<()> {
+        let stamp = path.with_extension("used");
+        if stamp.is_symlink() {
+            return Ok(());
+        }
+        let used = Version::read(&stamp)?;
+        if used.as_ref().is_none_or(|it| is_old(it.at, limits, now)) {
+            self.tools.push((path, pin, used));
+        }
+        Ok(())
     }
 
     pub(super) fn remove(
@@ -207,7 +228,7 @@ impl Extras {
                 }
                 continue;
             };
-            if Some(key) != self.current && !pins.contains(&key) && used.unchanged(&stamp)? {
+            if !self.current.contains(&key) && !pins.contains(&key) && used.unchanged(&stamp)? {
                 detach(path)?;
                 if !dry {
                     there(fs::remove_file(stamp))?;

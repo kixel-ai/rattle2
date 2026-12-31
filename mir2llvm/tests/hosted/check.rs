@@ -25,7 +25,7 @@ fn drifted(folder: &Path) -> Result<(), String> {
     let work = tempfile::tempdir_in(folder).map_err(|it| it.to_string())?;
     let source = hosted::save_runtime(work.path())?;
     let compile = || {
-        let mut clang = tools::clang(tools::host());
+        let mut clang = tools::clang(tools::host())?;
         clang.args(["-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c"]);
         let object = work.path().join("hosted.o");
         tools::run(clang.arg(&source).arg("-o").arg(object))
@@ -95,7 +95,7 @@ fn allocator(folder: &Path) -> Result<(), String> {
         include_str!("../programs/counted.c"),
     )?;
     let compile = |source: &Path, object: &Path, definitions: &[&str]| -> Result<(), String> {
-        let mut clang = tools::clang(tools::host());
+        let mut clang = tools::clang(tools::host())?;
         clang.args([
             "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread", "-c",
         ]);
@@ -118,7 +118,7 @@ fn allocator(folder: &Path) -> Result<(), String> {
     let counted_o = folder.join("counted.o");
     compile(&counted, &counted_o, &[])?;
     let program = folder.join("runtime-test");
-    let mut link = tools::clang(tools::host());
+    let mut link = tools::clang(tools::host())?;
     link.args(["-std=c23", "-O2", "-pthread"])
         .args([&test_o, &runtime_o, &counted_o])
         .arg(allocator)
@@ -134,7 +134,7 @@ fn run(folder: &Path, standard: &str, sanitize: bool) -> Result<(), String> {
     hosted::save_runtime(folder)?;
     let test = tools::save(folder.join("test.c"), include_str!("test.c"))?;
     let program = folder.join("check");
-    let mut clang = tools::clang(tools::host());
+    let mut clang = tools::clang(tools::host())?;
     clang.args([&format!("-std={standard}"), "-O2", "-Wall", "-Wextra"]);
     clang.args(["-Werror", "-pthread"]);
     if sanitize {
@@ -192,7 +192,7 @@ fn stops::main() -> u8 {
         }
         let runtime = hosted::save_runtime(&work)?;
         let program = work.join("stops");
-        let mut clang = tools::clang(options.target());
+        let mut clang = tools::clang(options.target())?;
         clang
             .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
             .arg(runtime);

@@ -253,7 +253,7 @@ just ffi-release slab                                  # pack it in two new chec
 just ffi-release-consume                               # install those of `moq_wire`, and make the recorded calls
 ```
 
-Put Git and LLVM 23 on `PATH`. All builds use `clang` (or `MIR2LLVM_CLANG`), `opt`, `llvm-link` and `llc`. Native builds also use `llvm-ar`, `llvm-nm` and the target linker (`ld.lld`, `ld64.lld` or `lld-link`). Windows needs `llvm-dlltool` and C export checks use `llvm-readobj`. Web builds use `wasm-ld` and Binaryen 133's `wasm-opt`.
+Put Git on `PATH`. `snek` gets [LLVM 23 and Binaryen 133](proving.md#llvm-and-binaryen) if `PATH` lacks a program that these targets need. All builds use `clang` (or `MIR2LLVM_CLANG`), `opt`, `llvm-link` and `llc`. Native builds also use `llvm-ar`, `llvm-nm` and the target linker (`ld.lld`, `ld64.lld` or `lld-link`). Windows needs `llvm-dlltool` and C export checks use `llvm-readobj`. [Drivers](#foreign-drivers) also need `llvm-objcopy`, or `llvm-readobj` on Windows and for Linux wheels, besides the SDK and Cargo, which `snek` never gets. Web builds use `wasm-ld` and Binaryen 133's `wasm-opt`.
 
 For Kotlin, provide a JDK (`javac`, `jar`) and `kotlinc`. The packer looks for `kotlin-stdlib.jar` in the compiler installation's `lib/`, or takes its path from `KOTLIN_STDLIB`. A library with a poll pair also needs `kotlinx-coroutines-core-jvm.jar`, from there or from `COROUTINES`. The JAR's POM uses Maven group `ai.kixel` by default. Set `maven_group = "dev.moq"` in `[release.ffi.NAME]` in the root `snek.toml` to change it for one library. The command-line option takes precedence.
 

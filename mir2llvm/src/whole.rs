@@ -230,7 +230,10 @@ pub(crate) fn link<'t>(
     let (whole, only) = (folder.join("whole.bc"), folder.join("only.bc"));
     // It refuses two public functions of one name.
     run_within(
-        Command::new("llvm-link").args(parts).arg("-o").arg(&whole),
+        tools::command("llvm-link")
+            .args(parts)
+            .arg("-o")
+            .arg(&whole),
         limit,
     )?;
     let passes = match level {
@@ -266,7 +269,7 @@ pub(crate) fn thinlto(
         // directly after resolving all symbols from the input summaries.
         return resolved(parts, jobs, level, output, limit);
     }
-    let mut command = Command::new("ld.lld");
+    let mut command = tools::command("ld.lld");
     command
         .arg("-r")
         .arg(format!("--thinlto-jobs={jobs}"))
@@ -377,7 +380,7 @@ fn resolved(
         let name = part.file_name().and_then(|it| it.to_str());
         let name = name.filter(|_| part.parent() == Some(folder));
         let name = name.ok_or_else(|| format!("{} isn't beside its object", part.display()))?;
-        let mut command = Command::new("llvm-lto2");
+        let mut command = tools::command("llvm-lto2");
         command.current_dir(folder).args(["dump-symtab", name]);
         read.push((name.to_owned(), symbols(&run_within(&mut command, limit)?)));
     }
@@ -412,7 +415,7 @@ fn resolved(
     }
     let list = save(output.with_extension("rsp"), &response)?;
     let list = list.file_name().unwrap_or_default().to_string_lossy();
-    let mut command = Command::new("llvm-lto2");
+    let mut command = tools::command("llvm-lto2");
     command
         .current_dir(folder)
         .arg("run")

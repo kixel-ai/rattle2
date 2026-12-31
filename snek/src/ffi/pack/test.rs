@@ -34,6 +34,35 @@ fn every_native_language_has_a_library() {
     }
 }
 
+/// Or a build with a bundle would take these from `PATH`, or fail after the rest is built.
+#[test]
+fn drivers_need_what_filters_and_checks_them() -> Tested {
+    let needs = |language, target: &str, has_drivers| {
+        let wanted = super::wanted(&[language], &[target.to_owned()])?;
+        super::needs(&wanted, false, |_| Ok(has_drivers))
+    };
+    for (language, target, more) in [
+        (Language::C, "linux-arm64", &["clang", "llvm-objcopy"][..]),
+        (
+            Language::Python,
+            "linux-x64",
+            &["clang", "llvm-objcopy", "llvm-readobj"],
+        ),
+        (Language::Kotlin, "android-arm64", &["llvm-objcopy"]),
+        (Language::Python, "windows-x64", &["llvm-readobj"]),
+    ] {
+        let mut expected = needs(language, target, false)?;
+        assert!(more.iter().all(|it| !expected.contains(it)), "{target}");
+        expected.extend(more);
+        expected.sort_unstable();
+        assert_eq!(needs(language, target, true)?, expected, "{target}");
+    }
+    // Xcode's links it.
+    assert!(needs(Language::C, "mac-arm64", false)?.contains(&"ld64.lld"));
+    assert!(!needs(Language::C, "mac-arm64", true)?.contains(&"ld64.lld"));
+    Ok(())
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     let own = [
         "-c",

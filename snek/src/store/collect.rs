@@ -2,7 +2,7 @@
 //!
 //! A deleted entry is a miss, after which its step runs again. So this can cost time, and never changes what is proven.
 
-use super::{Entry, Lease, PINS, UNPACKED, UNPACKING, gate, leases, sweep, there};
+use super::{Entry, Lease, PINS, TOOLS, UNPACKED, UNPACKING, gate, leases, sweep, there};
 use crate::mir::Kind;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;

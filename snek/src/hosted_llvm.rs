@@ -3,6 +3,7 @@
 //! Rattle's proof ends at MIR. The lowering, LLVM code generation and C hosted runtime are tested
 //! at their call sites and are deliberately kept out of the proof claims.
 
+use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, bail, ensure};
 use mir2llvm::hosted::Allocator;
 use mir2llvm::{
@@ -17,12 +18,11 @@ use snek::Digest;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 use std::{env, str};
 
 /// The LLVM major version used by this repository's `mir2llvm` tests and Nix shell.
-pub(crate) const LLVM_MAJOR: u32 = 23;
+pub(crate) const LLVM_MAJOR: u32 = tools::LLVM;
 /// Digest of the lowering and emission sources embedded by `snek`'s build script.
 pub(crate) const BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
 // As in mir2llvm/examples/hosted.rs, allow whole compiler helpers to finish.
@@ -219,55 +219,33 @@ pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
 }
 
-/// Check only the tools used by this hosted build, after a cache miss.
-fn check_tools(target: NativeTarget, lto: Lto, path: Option<&Path>) -> Result<()> {
-    let mut missing = Vec::new();
+/// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
+fn needs(target: NativeTarget, lto: Lto) -> Vec<&'static str> {
     let linker = match lto {
         Lto::None => None,
         Lto::Thin if target.is_apple() || target.is_windows() => Some("llvm-lto2"),
         Lto::Thin => Some("ld.lld"),
     };
-    let tools = ["clang", "opt", "llvm-link", "llc"];
-    for name in tools.into_iter().chain(linker) {
-        let mut command = Command::new(name);
-        if let Some(path) = path {
-            command.env("PATH", path);
-        }
-        if name == "llvm-lto2" {
-            command.arg("run");
-        }
-        match command.arg("--version").output() {
-            Ok(output) if output.status.success() => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                let version = text.lines().find_map(|line| {
-                    line.split_whitespace().find_map(|word| {
-                        word.trim_start_matches(['v', 'V'])
-                            .split('.')
-                            .next()
-                            .and_then(|it| it.parse::<u32>().ok())
-                    })
-                });
-                if version != Some(LLVM_MAJOR) {
-                    missing.push(format!(
-                        "{name} (LLVM {}, found {})",
-                        LLVM_MAJOR,
-                        version.map_or_else(|| "an unknown version".into(), |it| it.to_string())
-                    ));
-                }
-            }
-            Ok(output) => missing.push(format!(
-                "{name} (LLVM {LLVM_MAJOR}, exited {})",
-                output.status
-            )),
-            Err(error) => missing.push(format!("{name} (LLVM {LLVM_MAJOR}, {error})")),
-        }
+    let all = [tools::PLAIN_CLANG, "clang", "opt", "llvm-link", "llc"];
+    all.into_iter().chain(linker).collect()
+}
+
+/// Says what a Linux host lacks if `clang` can't find what comes with a compiler there, which no bundle has.
+fn with_hint(target: NativeTarget, error: String) -> anyhow::Error {
+    let lacks = [
+        "file not found",
+        "cannot find",
+        "unable to find library",
+        "cannot open crt",
+        "cannot open Scrt1",
+        "no such file or directory: 'Scrt1",
+        "doesn't exist",
+    ];
+    if target.is_apple() || !lacks.iter().any(|it| error.contains(it)) {
+        return anyhow::Error::msg(error);
     }
-    if missing.is_empty() {
-        return Ok(());
-    }
-    bail!(
-        "mir2llvm hosted executable compilation needs LLVM {LLVM_MAJOR} tools. Missing or incompatible tools: {}. Install the pinned LLVM toolchain or enter `nix develop .#llvm`",
-        missing.join(", ")
+    anyhow::anyhow!(
+        "this host lacks the headers, start files or linker for C. Install `gcc` and `libc6-dev` (Debian, Ubuntu) or `gcc` and `glibc-devel` (RHEL, Fedora)\n{error}"
     )
 }
 
@@ -294,22 +272,25 @@ pub(crate) fn check_proven(
 pub(crate) struct Builder {
     target: NativeTarget,
     cache: PathBuf,
+    tools: ToolsBundle,
 }
 
 impl Builder {
-    pub(crate) fn new(cache: PathBuf) -> Result<Self> {
+    pub(crate) fn new(cache: PathBuf, tools: ToolsBundle) -> Result<Self> {
         Ok(Self {
             target: host_target()?,
             cache,
+            tools,
         })
     }
 
     /// One for ARM64 Linux on any host, for tests that compile nothing.
     #[cfg(test)]
-    pub(crate) fn of_arm64(cache: PathBuf) -> Self {
+    pub(crate) fn of_arm64(cache: PathBuf, tools: ToolsBundle) -> Self {
         Self {
             target: NativeTarget::LinuxArm64,
             cache,
+            tools,
         }
     }
 
@@ -373,7 +354,7 @@ impl Builder {
         if !force && executable.is_file() {
             return Ok(executable);
         }
-        check_tools(self.target, lto, None)?;
+        self.tools.ready(&needs(self.target, lto))?;
         fs::create_dir_all(&self.cache)?;
         let temporary = tempfile::Builder::new()
             .prefix(".hosted-")
@@ -426,12 +407,12 @@ impl Builder {
             .map_err(|it| anyhow::anyhow!(it))?;
         let compile_c = |source: &Path| -> Result<PathBuf> {
             let object = source.with_extension("o");
-            let mut clang = tools::clang(self.target);
+            let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
             clang.args([
                 "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
             ]);
             clang.arg(source).arg("-o").arg(&object);
-            tools::run_within(&mut clang, LIMIT).map_err(|it| anyhow::anyhow!(it))?;
+            tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
             Ok(object)
         };
         let hosted_o = compile_c(&hosted::save_runtime(work).map_err(|it| anyhow::anyhow!(it))?)?;
@@ -442,7 +423,7 @@ impl Builder {
         } else {
             None
         };
-        let mut link = tools::clang(self.target);
+        let mut link = tools::clang(self.target).map_err(anyhow::Error::msg)?;
         if !self.target.is_apple() {
             // What the objects are for. On a Mac every executable is that.
             link.arg("-pie");
@@ -455,7 +436,7 @@ impl Builder {
             link.arg(allocator);
         }
         link.arg("-o").arg(work.join("program"));
-        tools::run_within(&mut link, LIMIT).map_err(|it| anyhow::anyhow!(it))?;
+        tools::run_within(&mut link, LIMIT).map_err(|it| with_hint(self.target, it))?;
         fs::create_dir_all(&folder)?;
         let temporary = folder.join(format!(".program.{}.tmp", std::process::id()));
         if temporary.exists() {

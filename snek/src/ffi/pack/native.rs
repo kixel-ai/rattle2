@@ -1,6 +1,7 @@
 //! Check the bytes we will ship against the build record and C headers.
 use super::{DESKTOP, Digest, Entries, Language, Pack, directory, kinds, language_name, run_tool};
 use anyhow::{Context, Result, ensure};
+use mir2llvm::tools;
 use regex_lite::Regex;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -168,9 +169,11 @@ pub(super) fn check_exports(
     // A DLL has an export table instead of a symbol table.
     let dll = path.extension().is_some_and(|ext| ext == "dll");
     let listing = if dll {
-        run(Command::new("llvm-readobj").arg("--coff-exports").arg(path))
+        run(tools::command("llvm-readobj")
+            .arg("--coff-exports")
+            .arg(path))
     } else {
-        run(Command::new("llvm-nm")
+        run(tools::command("llvm-nm")
             .args(["-g", "--defined-only"])
             .arg(path))
     }

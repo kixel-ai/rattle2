@@ -171,7 +171,7 @@ impl Job<'_> {
         )?;
         let main = self.save("main.c", &self.c())?;
         let program = self.folder.join("program");
-        let mut clang = tools::clang(target);
+        let mut clang = tools::clang(target)?;
         clang
             .args(["-std=c23", "-O1"])
             .arg(main)

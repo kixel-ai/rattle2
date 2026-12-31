@@ -105,6 +105,7 @@ inputs = [
   "snek/tests/refused/moq_coding.txt",
   "snek/tests/refused/track_parts.txt",
   "snek/tests/refused/unanswered.txt",
+  "snek/tools-bundle/bundle.py",
 ]
 run = """
 CARGO_BUILD_BUILD_DIR="$PWD/.tmp/targets/setup" cargo build -q --target-dir .tmp/targets/setup/ffi \

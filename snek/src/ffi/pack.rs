@@ -9,8 +9,10 @@ mod swift;
 
 use super::{Language, Task, place};
 use crate::repo::Repo;
+use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use archive::{Entries, directory, stamp};
+use mir2llvm::{NativeOptions, NativeTarget};
 use native::Libraries;
 use semver::Version;
 use serde_json::Value;
@@ -198,27 +200,28 @@ pub(super) fn run(request: Request) -> Result<()> {
         .contains(&Language::Kotlin)
         .then(|| kotlin::Tools::discover(&bindings))
         .transpose()?;
-    for tool in ["opt", "llvm-link", "llc"] {
-        check_llvm(tool)?;
-    }
-    check_llvm(&std::env::var("MIR2LLVM_CLANG").unwrap_or_else(|_| "clang".into()))?;
-    if languages.iter().any(|it| matches!(it, Language::Web)) {
+    let tools = ToolsBundle::of(Some(settings), crate::cache()?);
+    let wanted = wanted(&languages, &targets)?;
+    let has_web = languages.contains(&Language::Web);
+    let has_drivers =
+        |kind: &Kind| crate::c::has_drivers(&manifest, &format!("{package_name}_{}", kind.suffix));
+    tools.ready(&needs(&wanted, has_web, has_drivers)?)?;
+    if has_web {
         // The folder says what a library of several crates exports of each.
         let crates = if is_several {
             vec![program.to_owned()]
         } else {
             library.api.crates.clone()
         };
-        check_llvm("wasm-ld")?;
-        // `snek js` also checks the precise Binaryen version.
-        run_tool(
-            Command::new(std::env::current_exe()?)
-                .arg("js")
-                .args(crates)
-                .arg("--out")
-                .arg(bindings.join("web"))
-                .current_dir(&repo.root),
-        )?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("js")
+            .args(crates)
+            .arg("--out")
+            .arg(bindings.join("web"))
+            .current_dir(&repo.root);
+        mir2llvm::tools::forward(&mut command);
+        run_tool(&mut command)?;
     }
 
     let libraries = staged.join("libraries");
@@ -237,14 +240,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         maven_group: group,
         kotlin,
     };
-    build_native(
-        &repo,
-        &package_name,
-        &languages,
-        &targets,
-        commit,
-        &libraries,
-    )?;
+    build_native(&repo, &package_name, &wanted, commit, &libraries)?;
     let metadata = pack.write(&languages)?;
     fs::write(staged.join("metadata.json"), stamp(&metadata)?)?;
     if output.exists() {
@@ -571,15 +567,11 @@ fn kinds(language: Language) -> &'static [Kind] {
     }
 }
 
-/// Builds each library that the languages need once, and writes beside it of which commit and MIR it is, with the hash of each file.
-fn build_native(
-    repo: &Repo,
-    name: &str,
-    languages: &[Language],
-    only: &[String],
-    commit: &str,
-    libraries: &Path,
-) -> Result<()> {
+/// The kinds of libraries to build, each once, by their folders and with their targets.
+type Wanted = BTreeMap<&'static str, (&'static Kind, Vec<&'static str>)>;
+
+/// Those that the languages need, for only these targets if there are any.
+fn wanted(languages: &[Language], only: &[String]) -> Result<Wanted> {
     let known: BTreeSet<_> = LANGUAGES
         .iter()
         .flat_map(|it| kinds(*it))
@@ -602,27 +594,50 @@ fn build_native(
             wanted.insert(kind.folder, (kind, targets));
         }
     }
+    Ok(wanted)
+}
+
+/// The programs that build and check them, and a web package if there is one.
+fn needs(
+    wanted: &Wanted,
+    has_web: bool,
+    has_drivers: impl Fn(&Kind) -> Result<bool>,
+) -> Result<Vec<&'static str>> {
+    let mut needs = BTreeSet::new();
+    if has_web {
+        needs.extend(mir2llvm::web::TOOLS);
+    }
+    for (kind, targets) in wanted.values() {
+        let has_drivers = has_drivers(kind)?;
+        for target in targets {
+            let target = NativeTarget::named(target).map_err(|it| anyhow!(it))?;
+            needs.extend(mir2llvm::library::needs(
+                &NativeOptions::new(target),
+                has_drivers,
+            ));
+            // The exports of a DLL, and the glibc that a wheel with a driver asks for.
+            let is_linux = !target.is_windows() && !target.is_apple() && !target.is_android();
+            let is_wheel = is_linux && kind.suffix == "py";
+            if (target.is_windows() && kind.suffix == "c") || (is_wheel && has_drivers) {
+                needs.insert("llvm-readobj");
+            }
+        }
+    }
+    Ok(needs.into_iter().collect())
+}
+
+/// Builds each library once, and writes beside it of which commit and MIR it is, with the hash of each file.
+fn build_native(
+    repo: &Repo,
+    name: &str,
+    wanted: &Wanted,
+    commit: &str,
+    libraries: &Path,
+) -> Result<()> {
     let mut jobs = Vec::new();
     for (kind, targets) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
         jobs.extend(targets.iter().map(|it| (*kind, glue.clone(), *it)));
-    }
-    let mut tools = BTreeSet::new();
-    for (kind, _, target) in &jobs {
-        tools.extend(["llvm-ar", "llvm-nm"]);
-        if target.starts_with("windows-") {
-            tools.insert("lld-link");
-            if kind.suffix == "c" {
-                tools.insert("llvm-readobj");
-            }
-        } else if target.starts_with("mac-") || target.starts_with("ios-") {
-            tools.insert("ld64.lld");
-        } else {
-            tools.insert("ld.lld");
-        }
-    }
-    for tool in tools {
-        check_llvm(tool)?;
     }
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
@@ -688,6 +703,7 @@ fn build_one(
     if kind.suffix == "node" {
         command.args(["--name", name]);
     }
+    mir2llvm::tools::forward(&mut command);
     run_tool(&mut command).map(drop)
 }
 
@@ -702,18 +718,6 @@ fn run_tool(command: &mut Command) -> Result<String> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(String::from_utf8(output.stdout)?)
-}
-
-fn check_llvm(tool: &str) -> Result<()> {
-    let version = run_tool(Command::new(tool).arg("--version"))?;
-    ensure!(
-        version
-            .split_whitespace()
-            .any(|word| word.starts_with("23.")),
-        "need LLVM 23 for {tool}, found {}",
-        version.trim()
-    );
-    Ok(())
 }
 
 fn check_commits(source: &str, rattle: &str) -> Result<()> {

@@ -29,6 +29,47 @@ pub struct Dll {
     pub data: BTreeSet<String>,
 }
 
+/// The programs that a library with these options takes to build, for [`tools::probe`]. One with [`Library::drivers`] is linked by the
+/// target's SDK, whose own programs no bundle has.
+pub fn needs(options: &NativeOptions, has_drivers: bool) -> Vec<&'static str> {
+    let target = options.target();
+    let (linker, more, debug): (_, &[_], &[_]) = if target.is_apple() {
+        ("ld64.lld", &[], &["dsymutil", "llvm-strip"])
+    } else if target.is_windows() {
+        ("lld-link", &["llvm-dlltool"], &[])
+    } else {
+        ("ld.lld", &[], &["llvm-objcopy"])
+    };
+    let mut all = vec![
+        tools::PLAIN_CLANG,
+        "opt",
+        "llc",
+        "llvm-link",
+        "llvm-ar",
+        "llvm-nm",
+        linker,
+    ];
+    all.extend(more);
+    if options.has_debug {
+        all.extend(debug);
+    }
+    if has_drivers && target.is_windows() {
+        all.push("llvm-readobj");
+    } else if has_drivers {
+        all.push("llvm-objcopy");
+        if target.is_apple() {
+            all.retain(|it| *it != linker);
+        } else if !target.is_android() {
+            all.push("clang");
+        }
+    }
+    if options.is_sanitized && target.is_apple() {
+        // It says where its sanitizer is.
+        all.push("clang");
+    }
+    all
+}
+
 /// What to make a library of.
 #[derive(Clone, Debug)]
 pub struct Library<'t> {
@@ -215,7 +256,7 @@ impl Library<'_> {
         }
         run(llc.current_dir(&work))?;
         let names = |object: &Path, of: &str| -> Result<BTreeSet<String>> {
-            let mut nm = Command::new("llvm-nm");
+            let mut nm = tools::command("llvm-nm");
             nm.args(["--extern-only", "--format=just-symbols", of]);
             let printed = run(nm.arg(object))?;
             // Apple's compilers put a `_` before each.
@@ -308,7 +349,7 @@ impl Library<'_> {
         } else {
             // Windows' format has the name of the object as it is given here.
             run_within(
-                Command::new("llvm-ar")
+                tools::command("llvm-ar")
                     .current_dir(&work)
                     // Without the time and the user, so that the same input gives the same file.
                     .arg("rcsD")
@@ -329,7 +370,7 @@ impl Library<'_> {
     fn split(&self, target: NativeTarget, folder: &Path, shared: &Path) -> Result<PathBuf> {
         let file = shared.file_name().unwrap_or_default().to_string_lossy();
         let run = |name: &str, arguments: &[&str]| {
-            let mut tool = Command::new(name);
+            let mut tool = tools::command(name);
             run_within(tool.args(arguments).current_dir(folder), self.limit)
         };
         if target.is_windows() {

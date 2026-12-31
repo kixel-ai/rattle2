@@ -18,6 +18,7 @@ rs = ["dep:mir2rs"]
 llvm = ["dep:mir2llvm"]
 tv = ["llvm", "dep:mir2llvm-tv"]
 ffi = [
+  "llvm",
   "dep:base64",
   "dep:flate2",
   "dep:regex-lite",

@@ -158,12 +158,25 @@ impl Store {
 
     /// Pin before inspecting or installing the toolchain, including on a cache hit.
     pub fn toolchain(&self, commit: &str) -> Result<()> {
+        self.uses("rattle", commit, crate::toolchain::commit_key(commit))
+    }
+
+    /// The same for the bundle of LLVM and Binaryen with this hash. Gives the folder that it is in, or goes to.
+    #[cfg(feature = "llvm")]
+    pub fn tools(&self, sha256: Digest) -> Result<PathBuf> {
+        let name = sha256.to_string();
+        self.uses(TOOLS, &name, sha256)?;
+        Ok(self.root.join(TOOLS).join(name))
+    }
+
+    /// Pins what is in this folder by this name, and stamps that it was used now.
+    fn uses(&self, folder: &str, name: &str, key: Digest) -> Result<()> {
         let gate = gate(&self.root)?;
         gate.lock_shared()?;
-        self.pin(&gate, [crate::toolchain::commit_key(commit)])?;
-        let rattle = self.root.join("rattle");
-        if !rattle.is_symlink() {
-            crate::repo::write(&rattle.join(format!("{commit}.used")), &[])?;
+        self.pin(&gate, [key])?;
+        let folder = self.root.join(folder);
+        if !folder.is_symlink() {
+            crate::repo::write(&folder.join(format!("{name}.used")), &[])?;
         }
         Ok(())
     }
@@ -771,6 +784,9 @@ pub fn copy(from: &mut impl Read, to: &mut impl Write) -> Result<u64> {
     Ok(io::copy(&mut BufReader::with_capacity(1 << 20, from), to)?)
 }
 
+/// The folder of the bundles of LLVM and Binaryen, each by the hash of its archive.
+const TOOLS: &str = "tools";
+
 /// The folder of the copies.
 const UNPACKED: &str = "unpacked";
 
@@ -861,8 +877,8 @@ fn leases(runs: &Path) -> Result<(Vec<Lease>, Vec<Lease>)> {
     Ok((live, dead))
 }
 
-/// Deletes the folders of runs that ended without doing so.
-fn thaw(path: &Path) -> io::Result<()> {
+/// Lets this user delete what is below a frozen folder.
+pub fn thaw(path: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(path)?.is_dir() {
         return Ok(());
     }
@@ -876,6 +892,7 @@ fn thaw(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Deletes the folders of runs that ended without doing so.
 fn sweep(runs: &Path, dead: Vec<Lease>) {
     for it in dead {
         let removed = if it.folder.parent() == Some(runs) {

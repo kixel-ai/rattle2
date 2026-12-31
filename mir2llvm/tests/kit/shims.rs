@@ -162,7 +162,7 @@ pub fn check(
         ),
     )?;
     let program = folder.join("program");
-    let mut clang = tools::clang(options.target());
+    let mut clang = tools::clang(options.target())?;
     if cfg!(target_os = "linux") {
         clang.arg("-fuse-ld=lld");
     }

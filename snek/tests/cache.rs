@@ -48,11 +48,16 @@ fn prune_keeps_the_checkout_pin_without_a_live_proof() {
     let checkout = TempDir::new().unwrap();
     let current = "a".repeat(40);
     fs::write(checkout.path().join("snek.toml"), format!(
-        "repository = 'owner/project'\nupstream = {{}}\n[rattle]\ncommit = '{current}'\nhosts = {{}}\n"
+        "repository = 'owner/project'\nmir-url = 'https://example.invalid'\nupstream = {{}}\n[rattle]\ncommit = '{current}'\nhosts = {{}}\n[tools.hosts]\n{}",
+        ["aarch64-darwin", "aarch64-linux", "x86_64-linux", "x86_64-windows"]
+            .map(|it| format!("{it} = {{ sha256 = '{}' }}\n", "c".repeat(64)))
+            .concat()
     )).unwrap();
     let rattle = cache.path().join("snek/rattle");
     let [keep, gone] = [current, "b".repeat(40)].map(|it| rattle.join(it));
-    for path in [&keep, &gone] {
+    let tools = cache.path().join("snek/tools");
+    let [pinned, stale] = ["c", "d"].map(|it| tools.join(it.repeat(64)));
+    for path in [&keep, &gone, &pinned, &stale] {
         fs::create_dir_all(path).unwrap();
         fs::File::create(path.with_extension("used"))
             .unwrap()
@@ -68,4 +73,6 @@ fn prune_keeps_the_checkout_pin_without_a_live_proof() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(keep.is_dir() && !gone.exists());
+    assert!(pinned.is_dir() && !stale.exists());
+    assert!(!stale.with_extension("used").exists());
 }

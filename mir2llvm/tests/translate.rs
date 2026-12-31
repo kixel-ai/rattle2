@@ -1,5 +1,7 @@
 //! What the translator refuses, and what it says of facts. None of this needs LLVM: `tests/check.rs` runs what it makes.
 
+#![allow(clippy::disallowed_methods, reason = "tests pick their own programs")]
+
 #[allow(dead_code, reason = "`check.rs` uses the rest")]
 mod kit;
 

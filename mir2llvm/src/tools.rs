@@ -1,13 +1,161 @@
-//! Runs `clang` and the pinned LLVM's own programs.
+//! Runs `clang` and the pinned LLVM's own programs: those on `PATH`, or those of a bundle that this process chose once.
 
 use crate::{NativeTarget, Options, Target};
-use std::io::Read;
+use std::env::consts::EXE_SUFFIX;
+use std::ffi::{OsStr, OsString};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
+#[cfg(test)]
+mod test;
+
 type Result<T> = std::result::Result<T, String>;
+
+/// The only major version of LLVM that the tests ran.
+pub const LLVM: u32 = 23;
+/// The only release of Binaryen that they did.
+pub const BINARYEN: u32 = 133;
+
+/// All that this crate and `snek` run of the two.
+pub const BUNDLED: [&str; 17] = [
+    "clang",
+    "opt",
+    "llc",
+    "llvm-link",
+    "llvm-ar",
+    "llvm-nm",
+    "llvm-readobj",
+    "llvm-dlltool",
+    "llvm-lto2",
+    "llvm-objcopy",
+    "llvm-strip",
+    "dsymutil",
+    "ld.lld",
+    "ld64.lld",
+    "lld-link",
+    "wasm-ld",
+    "wasm-opt",
+];
+
+/// The `clang` for any target, which this variable names where it is set. It may be another than the one on `PATH`, to which a
+/// system such as Nix adds what programs for the host need.
+pub const PLAIN_CLANG: &str = "MIR2LLVM_CLANG";
+
+/// The bundle that takes the place of `PATH` in this process.
+struct Bundle {
+    bin: PathBuf,
+    /// The caller's, after that folder.
+    path: OsString,
+}
+
+static BUNDLE: OnceLock<Bundle> = OnceLock::new();
+
+/// Runs all programs from this folder from now on, whatever is on `PATH`. A process has one bundle, as it can't change what its
+/// earlier results were made with.
+pub fn use_bundle(bin: &Path) -> Result<()> {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let all = [bin.to_owned()]
+        .into_iter()
+        .chain(std::env::split_paths(&own).filter(|it| !it.as_os_str().is_empty()));
+    let path = std::env::join_paths(all).map_err(|it| format!("{}: {it}", bin.display()))?;
+    let bundle = BUNDLE.get_or_init(|| Bundle {
+        bin: bin.to_owned(),
+        path,
+    });
+    match bundle.bin == bin {
+        true => Ok(()),
+        false => Err(format!(
+            "this process already uses the tools in {}",
+            bundle.bin.display()
+        )),
+    }
+}
+
+/// One of [`BUNDLED`].
+pub fn command(name: &str) -> Command {
+    let Some(bundle) = BUNDLE.get() else {
+        return Command::new(name);
+    };
+    let mut command = Command::new(program(&bundle.bin, name));
+    forward(&mut command);
+    command
+}
+
+/// A program of the target's SDK or of the caller, such as `cargo` and `xcrun`, which no bundle has.
+pub(crate) fn foreign(program: impl AsRef<OsStr>) -> Command {
+    Command::new(program)
+}
+
+/// Has a process that this one starts use the same bundle, if there is one.
+pub fn forward(command: &mut Command) {
+    if let Some(bundle) = BUNDLE.get() {
+        command.env("PATH", &bundle.path);
+        command.env(PLAIN_CLANG, program(&bundle.bin, "clang"));
+    }
+}
+
+fn program(bin: &Path, name: &str) -> PathBuf {
+    bin.join(format!("{name}{EXE_SUFFIX}"))
+}
+
+/// Whether this is one of [`BUNDLED`] or [`PLAIN_CLANG`] in the version that we test, in this folder or else on `PATH`. The error
+/// says what is there instead.
+pub fn probe(name: &str, bin: Option<&Path>) -> Result<()> {
+    let is_plain = name == PLAIN_CLANG;
+    let own = if is_plain { "clang" } else { name };
+    let mut command = match bin {
+        Some(bin) => Command::new(program(bin, own)),
+        None if is_plain => plain(),
+        None => Command::new(own),
+    };
+    // Where nobody set the variable, both are the same `clang`.
+    let is_named = is_plain && bin.is_none() && std::env::var_os(PLAIN_CLANG).is_some();
+    let name = if is_named { name } else { own };
+    // It is the only one that says no version, and it fails without a library to write.
+    let has_version = name != "llvm-dlltool";
+    command.arg(if has_version { "--version" } else { "--help" });
+    let output = match command.stdin(Stdio::null()).output() {
+        Ok(it) => it,
+        Err(it) if it.kind() == ErrorKind::NotFound => return Err(format!("{name} is missing")),
+        Err(it) => return Err(format!("{name} doesn't start: {it}")),
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !has_version && text.contains(name) {
+        return Ok(());
+    }
+    if !output.status.success() {
+        return Err(format!("{name} fails with {}", output.status));
+    }
+    match is_supported(name, &text) {
+        true => Ok(()),
+        false => Err(format!(
+            "{name} is another version: {}",
+            text.lines()
+                .find(|it| it.contains("version") || it.contains("LLD"))
+                .unwrap_or(text.trim())
+                .trim()
+        )),
+    }
+}
+
+/// Whether what a program says of itself is the version that we test.
+pub fn is_supported(name: &str, says: &str) -> bool {
+    if name == "wasm-opt" {
+        let version = format!("wasm-opt version {BINARYEN}");
+        // The official Windows build includes the release tag after the version.
+        let tagged = format!("{version} (version_{BINARYEN})");
+        return [version, tagged].iter().any(|it| it == says.trim());
+    }
+    // Apple counts its own versions.
+    let major = says.split_whitespace().find_map(|word| {
+        let (major, _) = word.trim_start_matches(['v', 'V']).split_once('.')?;
+        major.parse::<u32>().ok()
+    });
+    major == Some(LLVM) && !says.contains("Apple")
+}
 
 /// Runs a command, and gives what it wrote to standard output, or all of it as an error. It is stopped after this time.
 pub fn run_within(command: &mut Command, limit: Duration) -> Result<String> {
@@ -64,11 +212,42 @@ fn read(pipe: Option<impl Read>) -> String {
 
 /// `clang` for a target. The host's own knows its C library, which our runtime doesn't include, and any other is without Nix's
 /// options for the host, and its SDK.
-pub fn clang(target: NativeTarget) -> Command {
-    if NativeTarget::host() == Some(target) {
-        return Command::new("clang");
+pub fn clang(target: NativeTarget) -> Result<Command> {
+    if NativeTarget::host() != Some(target) {
+        return Ok(plain_clang(target));
     }
-    plain_clang(target)
+    let mut clang = command("clang");
+    // One on `PATH` finds that by itself: Apple's asks `xcrun`, and Nix's has its own.
+    if target.is_apple() && BUNDLE.get().is_some() {
+        static SDK: OnceLock<Result<Option<OsString>>> = OnceLock::new();
+        let sdk = SDK.get_or_init(|| {
+            sdk_root(
+                std::env::var_os("SDKROOT"),
+                Command::new("xcrun").arg("--show-sdk-path"),
+            )
+        });
+        if let Some(sdk) = sdk.clone()? {
+            clang.env("SDKROOT", sdk);
+        }
+    }
+    Ok(clang)
+}
+
+/// The SDK that this command finds, unless the caller has set one.
+fn sdk_root(own: Option<OsString>, xcrun: &mut Command) -> Result<Option<OsString>> {
+    if own.is_some_and(|it| !it.is_empty()) {
+        return Ok(None);
+    }
+    let found = run_within(xcrun, Duration::from_secs(60)).and_then(|it| {
+        let path = it.trim();
+        match Path::new(path).is_dir() {
+            true => Ok(path.into()),
+            false => Err(format!("there is no SDK in `{path}`")),
+        }
+    });
+    found.map(Some).map_err(|it| {
+        format!("a program for macOS needs Apple's Command Line Tools: run `xcode-select --install`\n{it}")
+    })
 }
 
 /// `clang` for a target, with only the headers that come with it.
@@ -80,8 +259,10 @@ pub fn plain_clang(target: impl Into<Target>) -> Command {
 
 /// The same, but `clang` may know what C's library does.
 fn bare_clang(target: Target) -> Command {
-    let plain = std::env::var_os("MIR2LLVM_CLANG").unwrap_or("clang".into());
-    let mut clang = Command::new(plain);
+    let mut clang = match BUNDLE.get() {
+        Some(_) => command("clang"),
+        None => plain(),
+    };
     // Some systems' protector of the stack takes more names of them, which no library here may.
     clang.args(["-target", target.triple(), "-fno-stack-protector"]);
     if target
@@ -95,6 +276,11 @@ fn bare_clang(target: Target) -> Command {
     clang
 }
 
+/// The one that a caller's environment has.
+fn plain() -> Command {
+    Command::new(std::env::var_os(PLAIN_CLANG).unwrap_or("clang".into()))
+}
+
 /// Identifies the compiler that produced a cached runtime artifact.
 pub(crate) fn clang_identity(target: Target, limit: Duration) -> Result<String> {
     let mut clang = bare_clang(target);
@@ -104,7 +290,7 @@ pub(crate) fn clang_identity(target: Target, limit: Duration) -> Result<String> 
 
 /// `opt` with these passes, from one file to another.
 pub fn passes(names: &str, from: &Path, to: &Path) -> Command {
-    let mut opt = Command::new("opt");
+    let mut opt = command("opt");
     opt.arg(format!("-passes={names}"))
         .arg(from)
         .arg("-o")
@@ -115,7 +301,7 @@ pub fn passes(names: &str, from: &Path, to: &Path) -> Command {
 /// Converts already-verified textual IR into bitcode without running an
 /// optimization pipeline. The caller chooses any later `opt` pipeline.
 pub fn bitcode(from: &Path, to: &Path) -> Command {
-    let mut opt = Command::new("opt");
+    let mut opt = command("opt");
     opt.arg(from).arg("-o").arg(to);
     opt
 }
@@ -128,7 +314,7 @@ pub fn thinlto_passes(names: &str, from: &Path, to: &Path) -> Command {
         || names.to_owned(),
         |rest| format!("thinlto-pre-link<{rest}"),
     );
-    let mut command = Command::new("opt");
+    let mut command = command("opt");
     command
         .arg(format!("-passes={pipeline}"))
         .arg(from)
@@ -179,7 +365,7 @@ impl Image {
 
 /// `llc`, which makes a position-independent object of a module: for a library, unless the module says that it is for an executable.
 pub fn llc(module: &Path, level: u32, object: &Path) -> Command {
-    let mut llc = Command::new("llc");
+    let mut llc = command("llc");
     llc.arg(format!("-O{level}"));
     llc.args(["-filetype=obj", "-relocation-model=pic"]);
     llc.arg(module).arg("-o").arg(object);
@@ -242,12 +428,15 @@ pub fn address_sanitizer() -> Result<String> {
         _ => "libclang_rt.asan_osx_dynamic.dylib",
     };
     let path = run_within(
-        Command::new("clang").arg(format!("-print-file-name={name}")),
+        command("clang").arg(format!("-print-file-name={name}")),
         Duration::from_secs(60),
     )?;
     let path = path.trim();
     match Path::new(path).is_absolute() {
         true => Ok(path.into()),
+        false if BUNDLE.get().is_some() => Err(format!(
+            "the downloaded LLVM has no sanitizers, such as {name}; put a whole LLVM {LLVM} on PATH"
+        )),
         false => Err(format!("clang has no {name}")),
     }
 }

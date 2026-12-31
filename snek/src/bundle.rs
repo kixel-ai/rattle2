@@ -90,6 +90,11 @@ pub fn bootstrap(to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The root's `snek.toml` of this `snek`, with the pins that another repository inherits.
+pub fn pins() -> Result<snek_manifest::Root> {
+    toml::from_str(text("snek.toml")?).context("the snek.toml in this snek")
+}
+
 /// The text of a file.
 pub fn text(path: &str) -> Result<&'static str> {
     let bytes = at(path).first().context("snek has no such file")?.1;

@@ -4,7 +4,7 @@ use crate::chains::in_threads;
 use crate::http;
 use crate::repo::{Pins, looked, output};
 use crate::seen::{Reading, Seen, Stamp};
-use crate::store::{Store, hash};
+use crate::store::{Store, hash, thaw};
 use anyhow::{Context, Result, ensure};
 use snek::Digest;
 
@@ -288,12 +288,18 @@ fn file(path: &Path, seen: Option<&Seen>) -> Result<Digest> {
 }
 
 /// Puts a finished folder in its place, or finds that another run did.
-fn settle(from: &Path, to: &Path) -> Result<()> {
+pub fn settle(from: &Path, to: &Path) -> Result<()> {
     freeze(from)?;
     match fs::rename(from, to) {
         Ok(()) => freeze_root(to),
-        Err(_) if to.exists() => Ok(()),
-        it => it.with_context(|| format!("can't put {} in place", to.display())),
+        it => {
+            // Whoever made it can only delete it like this.
+            thaw(from)?;
+            if to.exists() {
+                return Ok(());
+            }
+            it.with_context(|| format!("can't put {} in place", to.display()))
+        }
     }
 }
 

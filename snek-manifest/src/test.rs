@@ -123,6 +123,34 @@ fn ffi_names_only_what_it_can() {
 }
 
 #[test]
+fn tools_are_optional_and_strict() {
+    let root = |text: &str| toml::from_str::<Root>(text);
+    assert!(root("").unwrap().tools.is_none());
+    let hash = "a".repeat(64);
+    let text = format!(
+        "[tools]\nurl = \"https://a\"\n[tools.hosts.x86_64-windows]\nsha256 = \"{hash}\"\nurl = \"https://b\""
+    );
+    let tools = root(&text).unwrap().tools.unwrap();
+    assert_eq!(tools.url.as_deref(), Some("https://a"));
+    let hosts = tools.hosts.unwrap();
+    let bundle = &hosts[&ToolHost::X64Windows];
+    assert_eq!(bundle.sha256.to_string(), hash);
+    assert_eq!(bundle.url.as_deref(), Some("https://b"));
+    for refused in [
+        // It would say nothing.
+        "[tools]".to_owned(),
+        "[tools]\nurls = \"https://a\"".to_owned(),
+        format!("[tools.hosts.riscv64-linux]\nsha256 = \"{hash}\""),
+        "[tools.hosts.x86_64-linux]\nurl = \"https://a\"".to_owned(),
+        "[tools.hosts.x86_64-linux]\nsha256 = \"a\"".to_owned(),
+        "[tools.hosts.x86_64-linux]".to_owned(),
+    ] {
+        assert!(root(&refused).is_err(), "{refused}");
+        assert!(repository(&refused).is_err(), "{refused}");
+    }
+}
+
+#[test]
 fn a_type_has_a_name_that_every_language_can_have() {
     let read = |line: &str| {
         let text = format!("{ENTRY}[rs.types]\n{line}");

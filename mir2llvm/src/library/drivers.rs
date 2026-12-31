@@ -34,7 +34,7 @@ impl NativeTarget {
             Self::IosSimulatorArm64 => "iphonesimulator",
             _ => "macosx",
         };
-        let mut command = Command::new("xcrun");
+        let mut command = tools::foreign("xcrun");
         command.args(["--sdk", sdk, tool]);
         command
     }
@@ -51,11 +51,11 @@ impl NativeTarget {
             return clang;
         }
         let mut link = match std::env::var_os(&key) {
-            Some(linker) => Command::new(linker),
-            None if self.is_windows() => Command::new("lld-link"),
-            None if self.is_android() => Command::new(format!("{triple}26-clang")),
+            Some(linker) => tools::foreign(linker),
+            None if self.is_windows() => tools::command("lld-link"),
+            None if self.is_android() => tools::foreign(format!("{triple}26-clang")),
             None => {
-                let mut clang = Command::new("clang");
+                let mut clang = tools::command("clang");
                 clang.args(["-target", triple]);
                 clang
             }
@@ -90,7 +90,9 @@ impl Library<'_> {
             // Isolate Cargo outputs from both the pack staging directory and other
             // libraries with the same target name. Cargo serializes concurrent builds.
             let dir = self.root.join(".tmp/ffi-drivers").join(relative);
-            let mut cargo = Command::new("cargo");
+            let mut cargo = tools::foreign("cargo");
+            // Build scripts compile C, and `snek ffi pack` gives them the bundle too.
+            tools::forward(&mut cargo);
             cargo
                 .current_dir(self.root)
                 .args([
@@ -200,7 +202,7 @@ impl Library<'_> {
             .collect();
         save(work.join("public"), &public)?;
         if target.is_windows() {
-            run(Command::new("llvm-link")
+            run(tools::command("llvm-link")
                 .args(["--only-needed", "only.bc"])
                 .args(&drivers.bitcode)
                 .args(["-o", "combined.bc"]))?;
@@ -232,7 +234,7 @@ impl Library<'_> {
             ]);
             ld
         } else {
-            Command::new("ld.lld")
+            tools::command("ld.lld")
         };
         run(partial
             .args(["-r", "whole.o"])
@@ -241,7 +243,7 @@ impl Library<'_> {
 
         // Rust's std carries bitcode even in native archives. cgo rejects
         // archives containing LTO sections. The linked machine code is final.
-        let mut filter = Command::new("llvm-objcopy");
+        let mut filter = tools::command("llvm-objcopy");
         filter.arg("--keep-global-symbols=public");
         if target.is_apple() {
             filter.args([
@@ -273,7 +275,7 @@ impl Library<'_> {
         }
         let ar = |op: &str, paths: &[&Path]| {
             run_within(
-                Command::new("llvm-ar")
+                tools::command("llvm-ar")
                     .current_dir(work)
                     .arg(op)
                     .args(paths),
@@ -405,11 +407,11 @@ impl Library<'_> {
 
     pub(super) fn check_shared(&self, target: NativeTarget, path: &Path) -> Result<()> {
         let mut inspect = if target.is_windows() {
-            let mut command = Command::new("llvm-readobj");
+            let mut command = tools::command("llvm-readobj");
             command.arg("--coff-exports");
             command
         } else {
-            let mut command = Command::new("llvm-nm");
+            let mut command = tools::command("llvm-nm");
             command.args(["--defined-only", "--extern-only", "--format=just-symbols"]);
             if !target.is_apple() {
                 command.arg("--dynamic");

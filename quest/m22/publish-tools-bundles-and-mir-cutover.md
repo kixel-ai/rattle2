@@ -23,7 +23,6 @@ Non-goals: modifying or retiring `https://mir.moq.dev` (which stays live for `mo
 
 ## Required
 
-- [Auto-managed LLVM 23 and Binaryen 133 tool bundles](/quest/m22/auto-managed-llvm-and-binaryen-bundles.md) - provides `tools-bundle.yml` and `snek`'s auto-fetch/cache support
 - [Extend `snek-kixel-me` Worker for `/apt`, `/rpm`, `/mir` and add signed repo publishing](/quest/m22/snek-kixel-me-apt-rpm-mir-worker.md) - brings `https://snek.kixel.me/mir` online
 
 ## Related

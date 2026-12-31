@@ -42,6 +42,24 @@ pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Gets the bundle of LLVM and Binaryen, also if `PATH` has both.
+#[cfg(feature = "llvm")]
+pub(crate) fn tools() -> Result<()> {
+    // Outside any repository, this is the one that `snek` pins.
+    let root = match Repo::find_any()? {
+        Some(it) => Some(it.manifest()?.root().clone()),
+        None => None,
+    };
+    let bin = tools_bundle::ToolsBundle::of(root.as_ref(), cache()?).prefetch()?;
+    println!(
+        "LLVM {} and Binaryen {} are in {}",
+        mir2llvm::tools::LLVM,
+        mir2llvm::tools::BINARYEN,
+        bin.display()
+    );
+    Ok(())
+}
+
 /// Whether this `xcrun` finds the SDK. Proofs need none.
 fn has_sdk(xcrun: &str) -> bool {
     let found = std::process::Command::new(xcrun)

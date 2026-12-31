@@ -64,6 +64,8 @@ mod test;
 #[cfg(all(unix, feature = "rs"))]
 mod tester;
 mod toolchain;
+#[cfg(feature = "llvm")]
+mod tools_bundle;
 #[cfg(feature = "tv")]
 mod tv;
 #[cfg(unix)]
@@ -374,6 +376,14 @@ enum Task {
         /// Get nothing, and exit with 0 if this `snek` proves on this host, or with 1 if not. This needs no repository
         #[arg(long)]
         can_prove: bool,
+        /// Get LLVM 23 and Binaryen 133 instead, which `c`, `js`, `ffi pack` and hosted executables otherwise get when PATH lacks them
+        #[cfg(feature = "llvm")]
+        #[arg(long, conflicts_with_all = ["can_prove", "unsafe_rust_runner", "runner"])]
+        llvm: bool,
+        /// Get both
+        #[cfg(feature = "llvm")]
+        #[arg(long, conflicts_with_all = ["can_prove", "llvm"])]
+        all: bool,
     },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
@@ -658,7 +668,12 @@ impl Host {
         let hosted = (hosted_requested
             || hosted_llvm::use_hosted()
             || manifest.crates().any(|folder| manifest.hosted(folder)))
-        .then(|| hosted_llvm::Builder::new(caches.join("snek").join("hosted")))
+        .then(|| {
+            hosted_llvm::Builder::new(
+                caches.join("snek").join("hosted"),
+                tools_bundle::ToolsBundle::of(Some(manifest.root()), caches.join("snek")),
+            )
+        })
         .transpose()?;
         let need_image_tools = manifest
             .crates()
@@ -2354,10 +2369,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Toolchain {
             can_prove: true, ..
         } => Ok(ExitCode::from(u8::from(!can_prove()))),
+        #[cfg(feature = "llvm")]
         Task::Toolchain {
-            can_prove: false,
             selection,
-        } => cmd::host::toolchain(selection),
+            llvm,
+            all,
+            ..
+        } => {
+            // Rattle first, which a host can have without a bundle for it.
+            let code = if llvm {
+                ExitCode::SUCCESS
+            } else {
+                cmd::host::toolchain(selection)?
+            };
+            if llvm || all {
+                cmd::host::tools()?;
+            }
+            Ok(code)
+        }
+        #[cfg(not(feature = "llvm"))]
+        Task::Toolchain { selection, .. } => cmd::host::toolchain(selection),
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {

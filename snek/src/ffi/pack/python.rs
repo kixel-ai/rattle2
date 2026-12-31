@@ -3,7 +3,6 @@ use super::{Digest, Entries, Language, Libraries, Pack, archive, directory};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::fmt::Write;
-use std::process::Command;
 
 const PLATFORMS: [(&str, &str); 6] = [
     ("linux-x64", "manylinux_2_28_x86_64"),
@@ -113,7 +112,9 @@ Repository = {}
                 {
                     let path = self.root.join("libraries/python").join(abi).join(file);
                     let info = super::run_tool(
-                        Command::new("llvm-readobj").arg("--version-info").arg(path),
+                        mir2llvm::tools::command("llvm-readobj")
+                            .arg("--version-info")
+                            .arg(path),
                     )?;
                     linux_tag(platform, &info)?
                 } else {

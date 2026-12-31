@@ -1119,6 +1119,89 @@ fn a_skipped_folder_must_be_there() {
     }
 }
 
+#[test]
+fn inherited_tools_never_come_from_the_repositorys_own_url() {
+    let [ours, theirs] = ["a", "b"].map(|it| it.repeat(64));
+    let host = ToolHost::Arm64Linux;
+    let bundled = |more: &str| -> snek_manifest::Root {
+        let hosts = format!("[tools.hosts.aarch64-linux]\nsha256 = \"{ours}\"");
+        toml::from_str(&format!(
+            "mir-url = \"https://snek.test/mir\"\n{more}\n{hosts}"
+        ))
+        .unwrap()
+    };
+    let pin = |own: &str, bundled: &snek_manifest::Root| {
+        let root: Root = toml::from_str(&format!(
+            "mir-url = \"https://example.invalid\"\n{ROOT}\n{own}"
+        ))
+        .unwrap();
+        Repo::tool_pin_for(Some(&root), bundled, host)
+            .map(|it| (it.sha256.to_string(), it.url))
+            .map_err(|it| it.to_string())
+    };
+    let is = |hash: &str, url: &str| Ok((hash.to_owned(), url.to_owned()));
+    let plain = bundled("");
+    let declared = format!("[tools.hosts.aarch64-linux]\nsha256 = \"{theirs}\"");
+    // It has only the repository's MIR.
+    assert_eq!(pin("", &plain), is(&ours, "https://snek.test/mir"));
+    // Those that it pins itself are its own to serve.
+    assert_eq!(
+        pin(&declared, &plain),
+        is(&theirs, "https://example.invalid")
+    );
+    // Either can be elsewhere.
+    let mirror = "[tools]\nurl = \"https://mirror.test\"\n";
+    assert_eq!(pin(mirror, &plain), is(&ours, "https://mirror.test"));
+    let both = format!("{mirror}{declared}");
+    assert_eq!(pin(&both, &plain), is(&theirs, "https://mirror.test"));
+    let elsewhere = bundled("[tools]\nurl = \"https://tools.test\"");
+    assert_eq!(pin("", &elsewhere), is(&ours, "https://tools.test"));
+    // One host's can be elsewhere again. A mirror of ours has them all.
+    let apart = format!("{both}\nurl = \"https://apart.test\"");
+    assert_eq!(pin(&apart, &plain), is(&theirs, "https://apart.test"));
+    let mut one = bundled("[tools]\nurl = \"https://tools.test\"");
+    let hosts = one.tools.as_mut().unwrap().hosts.as_mut().unwrap();
+    hosts.get_mut(&host).unwrap().url = Some("https://one.test".to_owned());
+    assert_eq!(pin("", &one), is(&ours, "https://one.test"));
+    assert_eq!(pin(mirror, &one), is(&ours, "https://mirror.test"));
+    // Without a repository, they are those of `snek` too.
+    let none = Repo::tool_pin_for(None, &plain, host).unwrap();
+    assert_eq!(none.url, "https://snek.test/mir");
+    let archive = format!("https://snek.test/mir/tools-{ours}.tar.zst");
+    assert_eq!(none.archive(), archive);
+
+    // One that pins others gets none of ours for a host that it leaves out.
+    let other = declared.replace("aarch64-linux", "x86_64-linux");
+    let refused = pin(&other, &plain).unwrap_err();
+    assert!(
+        refused.contains("this repository pins no bundle for aarch64-linux"),
+        "{refused}"
+    );
+    let without = toml::from_str("mir-url = \"https://snek.test/mir\"").unwrap();
+    let refused = pin("", &without).unwrap_err();
+    assert!(refused.contains("this snek pins no bundle"), "{refused}");
+}
+
+#[test]
+fn the_tools_need_a_plain_url() {
+    let (_folder, repo) = program();
+    let file = repo.root.join("snek.toml");
+    fs::write(&file, format!("{ROOT}[tools]\nurl = \"https://a.test/b\"")).unwrap();
+    repo.settings().unwrap();
+    for url in ["http://a.test", "https://user:word@a.test", "file:///a"] {
+        fs::write(&file, format!("{ROOT}[tools]\nurl = \"{url}\"")).unwrap();
+        let refused = format!("{:#}", repo.settings().unwrap_err());
+        assert!(refused.contains("url of [tools]"), "{refused}");
+        let host = format!(
+            "[tools.hosts.x86_64-linux]\nsha256 = \"{}\"",
+            "a".repeat(64)
+        );
+        fs::write(&file, format!("{ROOT}{host}\nurl = \"{url}\"")).unwrap();
+        let refused = format!("{:#}", repo.settings().unwrap_err());
+        assert!(refused.contains("url of [tools]"), "{refused}");
+    }
+}
+
 /// The bundle of a pin is where that pin is from. A repository's own store needn't have the one of `snek`.
 #[test]
 fn an_inherited_pin_has_the_store_of_snek() {

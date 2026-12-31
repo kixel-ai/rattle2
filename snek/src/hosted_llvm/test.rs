@@ -1,4 +1,9 @@
 use super::*;
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
+))]
+use std::process::Command;
 
 const FIXTURE: &[u8] = br#"{"hosted_version":1,"program":[{"function":{"body":[{"return":["u8","0"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"fixture::main","parameters":[],"result":"u8","variables":[]}}],"shims":[]}"#;
 
@@ -39,44 +44,47 @@ fn hosted_selection_keeps_x86_native_default() {
 }
 
 #[test]
-fn an_empty_path_names_each_missing_tool() {
-    let path = tempfile::tempdir().unwrap();
-    let error = check_tools(NativeTarget::LinuxArm64, Lto::None, Some(path.path()))
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("clang"), "{error}");
-    assert!(error.contains("opt (LLVM"), "{error}");
-    assert!(error.contains("llvm-link (LLVM"), "{error}");
-    assert!(error.contains("llc (LLVM"), "{error}");
-    assert!(error.contains("LLVM 23"), "{error}");
-    assert!(!error.contains("ld.lld"), "{error}");
-    assert!(!error.contains("llvm-lto2"), "{error}");
+fn only_thinlto_needs_the_targets_linker() {
+    for (target, linker) in [
+        (NativeTarget::LinuxArm64, "ld.lld"),
+        (NativeTarget::MacArm64, "llvm-lto2"),
+    ] {
+        let without = needs(target, Lto::None);
+        assert!(["clang", "opt", "llvm-link", "llc"].map(|it| without.contains(&it)) == [true; 4]);
+        assert!(!without.contains(&linker));
+        let with = needs(target, Lto::Thin);
+        assert_eq!(with.strip_prefix(without.as_slice()), Some(&[linker][..]));
+    }
 }
 
-#[cfg(unix)]
 #[test]
-fn only_thinlto_needs_the_targets_linker() {
-    let path = tempfile::tempdir().unwrap();
-    let install = |name: &str, args: &str| {
-        let tool = path.path().join(name);
-        let script = format!("[ \"$*\" = '{args}' ] || exit 1\necho LLVM version {LLVM_MAJOR}.0\n");
-        crate::stub::install(&tool, &script).unwrap();
-    };
-    for name in ["clang", "opt", "llvm-link", "llc"] {
-        install(name, "--version");
-    }
-    for (target, linker, args) in [
-        (NativeTarget::LinuxArm64, "ld.lld", "--version"),
-        (NativeTarget::MacArm64, "llvm-lto2", "run --version"),
+fn a_host_without_c_is_told_what_to_install() {
+    let hint = |target, error: &str| with_hint(target, error.to_owned()).to_string();
+    for error in [
+        "hosted.c:9:10: fatal error: 'errno.h' file not found",
+        "/usr/bin/ld: cannot find Scrt1.o: No such file or directory",
+        "/usr/bin/ld: cannot find -lgcc",
+        "clang: error: unable to execute command: Executable \"ld\" doesn't exist!",
     ] {
-        let check = |lto| check_tools(target, lto, Some(path.path()));
-        check(Lto::None).unwrap();
-        let error = check(Lto::Thin).unwrap_err().to_string();
-        assert!(error.contains(linker), "{error}");
-        install(linker, args);
-        check(Lto::Thin).unwrap();
-        fs::remove_file(path.path().join(linker)).unwrap();
+        let hinted = hint(NativeTarget::LinuxArm64, error);
+        for it in ["`gcc`", "`libc6-dev`", "`glibc-devel`", error] {
+            assert!(hinted.contains(it), "{hinted}");
+        }
+        assert_eq!(hint(NativeTarget::MacArm64, error), error);
     }
+    let other = "hosted.c:1:1: error: unknown type name 'it'";
+    assert_eq!(hint(NativeTarget::LinuxArm64, other), other);
+}
+
+/// One that takes only what is on `PATH`, as this has no pin.
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
+))]
+fn builder(cache: &Path) -> Builder {
+    let root = toml::from_str("[tools.hosts]\n[rattle]\ncommit = \"\"\nhosts = {}").unwrap();
+    let tools = ToolsBundle::of(Some(&root), cache.join("snek"));
+    Builder::new(cache.to_owned(), tools).unwrap()
 }
 
 #[cfg(any(
@@ -85,12 +93,12 @@ fn only_thinlto_needs_the_targets_linker() {
 ))]
 #[test]
 fn builder_compiles_and_runs_a_hosted_fixture() {
-    if let Err(error) = check_tools(NativeTarget::host().unwrap(), Lto::None, None) {
-        eprintln!("skipping hosted compilation fixture without LLVM: {error}");
+    let cache = tempfile::tempdir().unwrap();
+    let builder = builder(cache.path());
+    if let Err(error) = builder.tools.ready(&needs(builder.target, Lto::None)) {
+        eprintln!("skipping hosted compilation fixture without LLVM: {error:#}");
         return;
     }
-    let cache = tempfile::tempdir().unwrap();
-    let builder = Builder::new(cache.path().to_owned()).unwrap();
     let executable = builder
         .build_with(
             FIXTURE,
@@ -120,10 +128,8 @@ fn builder_matches_the_hosted_reference_fixture() {
         return;
     };
     let expected = env::var_os("SNEK_HOSTED_EXPECTED").expect("hosted fixture expected path");
-    check_tools(NativeTarget::host().unwrap(), Lto::None, None)
-        .expect("the hosted fixture test requires LLVM 23");
     let cache = tempfile::tempdir().unwrap();
-    let builder = Builder::new(cache.path().to_owned()).unwrap();
+    let builder = builder(cache.path());
     let executable = builder
         .build_with(
             &fs::read(package).unwrap(),

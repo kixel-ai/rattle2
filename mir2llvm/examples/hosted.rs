@@ -6,6 +6,8 @@
 //! `--musl ROOT` links a static executable that needs no library or loader of the host. ROOT is a folder with musl's `include` and
 //! `lib`, with `lib/libclang_rt.builtins.a`, and with `lib/malloc.o`, an allocator, as `MIR2LLVM_MUSL` in that shell.
 
+#![allow(clippy::disallowed_methods, reason = "tests pick their own programs")]
+
 use mir2llvm::hosted::Allocator;
 use mir2llvm::{Facts, Lto, Machine, NativeOptions, NativeTarget, UnprovedProgram, hosted, tools};
 use std::num::NonZeroUsize;
@@ -116,7 +118,7 @@ fn main() -> Result<(), String> {
         tools::run_within(&mut link, Duration::MAX)?;
         return Ok(());
     }
-    let mut link = tools::clang(options.target());
+    let mut link = tools::clang(options.target())?;
     link.args(["-std=c23", "-O2", "-fPIE", "-pthread"]);
     if !options.target().is_apple() {
         link.args(["-pie", "-fuse-ld=lld", "-Wl,--build-id=sha1", "-ldl"]);

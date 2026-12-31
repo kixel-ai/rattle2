@@ -7,7 +7,7 @@ use snek::answers::Wanted;
 use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{self, Entry, Host, Manifest, Root, Targets};
+use snek::manifest::{self, Entry, Host, Manifest, Root, Targets, ToolHost};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,6 +55,23 @@ pub struct Pins {
     pub checkout: PathBuf,
     /// All of them, as assignments for the scripts.
     pub shell: String,
+}
+
+/// The bundle of LLVM and Binaryen for this host.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ToolPin {
+    pub sha256: Digest,
+    /// The base that has it.
+    pub url: String,
+}
+
+impl ToolPin {
+    /// Where its archive is.
+    #[cfg_attr(not(feature = "llvm"), expect(dead_code, reason = "nothing runs it"))]
+    pub fn archive(&self) -> String {
+        let base = self.url.trim_end_matches('/');
+        format!("{base}/tools-{}.tar.zst", self.sha256)
+    }
 }
 
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
@@ -333,6 +350,54 @@ impl Repo {
         })
     }
 
+    /// The tools for this host: those that the repository pins, if there is one, or else those of `snek`.
+    pub fn tool_pin(root: Option<&Root>) -> Result<ToolPin> {
+        let (arch, os) = (std::env::consts::ARCH, std::env::consts::OS);
+        let host =
+            ToolHost::of(arch, os).with_context(|| format!("no bundle is for {arch} {os}"))?;
+        Self::tool_pin_for(root, &bundle::pins()?, host)
+    }
+
+    /// Whoever pins a bundle has it at their own `mir-url`, unless a `url` says otherwise. So one that a repository doesn't pin itself
+    /// comes from that of `snek`, as the repository's own has only its MIR. A `url` in the repository's `[tools]` applies to both.
+    fn tool_pin_for(
+        root: Option<&Root>,
+        ours: &snek_manifest::Root,
+        host: ToolHost,
+    ) -> Result<ToolPin> {
+        let own = root.and_then(|it| it.tools.as_ref());
+        let mirror = own.and_then(|it| it.url.as_ref());
+        let of = |hosts: Option<&BTreeMap<ToolHost, snek_manifest::Bundle>>, whose| {
+            let pinned = hosts.and_then(|it| it.get(&host)).cloned();
+            pinned.with_context(|| {
+                format!(
+                    "{whose} pins no bundle for {} in `[tools.hosts]` of snek.toml",
+                    host.as_str()
+                )
+            })
+        };
+        let (pinned, url) = if let Some(hosts) = own.and_then(|it| it.hosts.as_ref()) {
+            let pinned = of(Some(hosts), "this repository")?;
+            let base = mirror.or(root.and_then(|it| it.mir_url.as_ref()));
+            let url = pinned.url.as_ref().or(base).cloned();
+            (pinned, url)
+        } else {
+            let tools = ours.tools.as_ref();
+            let pinned = of(tools.and_then(|it| it.hosts.as_ref()), "this snek")?;
+            let base = tools
+                .and_then(|it| it.url.as_ref())
+                .or(ours.mir_url.as_ref());
+            let url = mirror.or(pinned.url.as_ref()).or(base).cloned();
+            (pinned, url)
+        };
+        Ok(ToolPin {
+            sha256: pinned.sha256,
+            url: url.context(
+                "`[tools]` in snek.toml has hosts, and neither it nor the file has a URL",
+            )?,
+        })
+    }
+
     /// Reads and checks every `snek.toml` of this checkout. It gets nothing of the crates of other repositories, which
     /// `external::resolve` does.
     pub fn manifest(&self) -> Result<Manifest> {
@@ -369,6 +434,13 @@ impl Repo {
         for (key, url) in [("mir-url", &root.mir_url), ("rattle.url", &root.rattle.url)] {
             if let Some(url) = url {
                 crate::http::base(url).with_context(|| format!("invalid {key} in snek.toml"))?;
+            }
+        }
+        if let Some(tools) = &root.tools {
+            let hosts = tools.hosts.iter().flat_map(BTreeMap::values);
+            let urls = hosts.map(|it| &it.url).chain([&tools.url]);
+            for url in urls.flatten() {
+                crate::http::base(url).context("invalid url of [tools] in snek.toml")?;
             }
         }
         Ok(root)

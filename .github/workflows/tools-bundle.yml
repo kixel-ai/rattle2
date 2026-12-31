@@ -1,0 +1,93 @@
+name: Bundle LLVM and Binaryen
+
+# Makes the bundles of LLVM 23 and Binaryen 133 that `snek` gets where a host has neither, each on its own platform. A run on `main`
+# with `upload` then puts them beside the MIR, and never replaces one: `gh workflow run tools-bundle.yml --ref main -f upload=true`.
+# The summary has the `[tools.hosts]` to paste into snek.toml. Pull requests don't run this, and nothing here proves anything.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Put the bundles in the store of the MIR (only on main)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tools-bundle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    name: bundle (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86_64-linux
+            runner: ubuntu-24.04
+          - platform: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - platform: aarch64-darwin
+            runner: macos-15
+          - platform: x86_64-windows
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    # All but Windows build LLVM from its source, on three or four cores.
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get Ninja
+        if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+      - name: Build, check and test the bundle
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" -I snek/tools-bundle/bundle.py "$PLATFORM" bundle
+          { echo '```toml' && cat "bundle/$PLATFORM.toml" && echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools-${{ matrix.platform }}
+          path: |
+            bundle/tools-*.tar.zst
+            bundle/*.toml
+          if-no-files-found: error
+          # It is packed already.
+          compression-level: 0
+
+  upload:
+    needs: bundle
+    if: inputs.upload && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Its secrets are only for `main`.
+    environment: mir-write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tools-*
+          merge-multiple: true
+          path: bundle
+      - name: Upload
+        env:
+          SNEK_R2_ENDPOINT: ${{ secrets.SNEK_R2_ENDPOINT }}
+          SNEK_R2_BUCKET: ${{ secrets.SNEK_R2_BUCKET }}
+          SNEK_R2_ACCESS_KEY_ID: ${{ secrets.SNEK_R2_ACCESS_KEY_ID }}
+          SNEK_R2_SECRET_ACCESS_KEY: ${{ secrets.SNEK_R2_SECRET_ACCESS_KEY }}
+        run: snek/tools-bundle/upload.sh bundle
+      - name: Say what to pin
+        run: |
+          { echo 'Paste this into snek.toml:' && echo '```toml' && cat bundle/*.toml && echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -81,6 +81,8 @@ pub struct Root<Pin = Option<Rattle>> {
     pub mir_url: Option<String>,
     /// What proves all crates.
     pub rattle: Pin,
+    /// LLVM and Binaryen for hosts that have no fitting ones.
+    pub tools: Option<Tools>,
     /// What the ports are from, by name.
     #[serde(default)]
     pub upstream: BTreeMap<String, Upstream>,
@@ -170,6 +172,84 @@ pub struct Binaries {
     /// The hash of the path and the bytes of each file in that bundle, as `snek toolchain` says it. Without it nothing proves there. A
     /// commit from before this key has none.
     pub manifest: Option<Digest>,
+}
+
+/// The pinned bundles of LLVM and Binaryen. No proof covers what they make.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(try_from = "ToolsTable")]
+pub struct Tools {
+    /// Public HTTPS base for the bundles, instead of the `mir-url` beside the hosts that apply.
+    pub url: Option<String>,
+    /// The bundle for each host. Without this, those that `snek` pins itself.
+    pub hosts: Option<BTreeMap<ToolHost, Bundle>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ToolsTable {
+    url: Option<String>,
+    hosts: Option<BTreeMap<ToolHost, Bundle>>,
+}
+
+impl TryFrom<ToolsTable> for Tools {
+    type Error = &'static str;
+    fn try_from(ToolsTable { url, hosts }: ToolsTable) -> Result<Self, Self::Error> {
+        if url.is_none() && hosts.is_none() {
+            return Err("`[tools]` needs a `url` or `hosts`");
+        }
+        Ok(Self { url, hosts })
+    }
+}
+
+/// A host that has a bundle of tools. Unlike a [`Host`], it need not prove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[non_exhaustive]
+pub enum ToolHost {
+    /// ARM64 macOS.
+    #[serde(rename = "aarch64-darwin")]
+    Arm64Darwin,
+    /// ARM64 Linux with glibc.
+    #[serde(rename = "aarch64-linux")]
+    Arm64Linux,
+    /// x86-64 Linux with glibc.
+    #[serde(rename = "x86_64-linux")]
+    X64Linux,
+    /// x86-64 Windows.
+    #[serde(rename = "x86_64-windows")]
+    X64Windows,
+}
+
+impl ToolHost {
+    /// The name that `snek.toml` has for it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolHost::Arm64Darwin => "aarch64-darwin",
+            ToolHost::Arm64Linux => "aarch64-linux",
+            ToolHost::X64Linux => "x86_64-linux",
+            ToolHost::X64Windows => "x86_64-windows",
+        }
+    }
+
+    /// The one with this architecture and system, by Rust's names for them.
+    pub fn of(arch: &str, os: &str) -> Option<Self> {
+        match (arch, os) {
+            ("aarch64", "macos") => Some(ToolHost::Arm64Darwin),
+            ("aarch64", "linux") => Some(ToolHost::Arm64Linux),
+            ("x86_64", "linux") => Some(ToolHost::X64Linux),
+            ("x86_64", "windows") => Some(ToolHost::X64Windows),
+            _ => None,
+        }
+    }
+}
+
+/// The bundle of tools for one host.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Bundle {
+    /// The hash of its archive, which is also its name there.
+    pub sha256: Digest,
+    /// Public HTTPS base for this one, instead of the `url` of the `[tools]` that it is in.
+    pub url: Option<String>,
 }
 
 /// A repository that crates are ported from.

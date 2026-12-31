@@ -3,7 +3,7 @@
 //! A linker wants no more of a system than the names that its libraries have, so these lists stand in for each SDK. A library is so the
 //! same from whichever host it is made on, has nothing of that host in it, and calls nothing that isn't on a list.
 
-use crate::tools::{llc, run_within, save};
+use crate::tools::{self, llc, run_within, save};
 use crate::{NativeOptions, NativeTarget};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -127,7 +127,7 @@ pub fn linker(options: &NativeOptions) -> Command {
     let target = options.target();
     match target {
         _ if target.is_apple() => {
-            let mut linker = Command::new("ld64.lld");
+            let mut linker = tools::command("ld64.lld");
             let arch = if target.is_arm() { "arm64" } else { "x86_64" };
             let (platform, version) = target.apple_version();
             linker.args(["-arch", arch, "-platform_version", platform]);
@@ -137,7 +137,7 @@ pub fn linker(options: &NativeOptions) -> Command {
             linker
         }
         _ if target.is_windows() => {
-            let mut linker = Command::new("lld-link");
+            let mut linker = tools::command("lld-link");
             let machine = if target.is_arm() { "arm64" } else { "x64" };
             // The same input gives the same file, without the time in it.
             linker.args(["/nologo", "/nodefaultlib", "/brepro"]);
@@ -145,7 +145,7 @@ pub fn linker(options: &NativeOptions) -> Command {
             linker
         }
         _ => {
-            let mut linker = Command::new("ld.lld");
+            let mut linker = tools::command("ld.lld");
             linker.arg("--as-needed");
             if target.is_android() {
                 linker.arg(format!("-zmax-page-size={ANDROID_PAGE}"));
@@ -172,7 +172,7 @@ pub fn import_library(
     } else {
         "i386:x86-64"
     };
-    let mut tool = Command::new("llvm-dlltool");
+    let mut tool = tools::command("llvm-dlltool");
     tool.args(["-m", machine, "-d"]).arg(&list);
     run_within(tool.arg("-l").arg(&output), limit)?;
     Ok(output)
@@ -220,7 +220,7 @@ pub fn stand_ins(
                 run_within(&mut llc(&module, 0, &object), limit)?;
                 // It can't have the name that programs call it by, as another folder is for the results.
                 let output = work.join(format!("{stem}.stub"));
-                let mut linker = Command::new("ld.lld");
+                let mut linker = tools::command("ld.lld");
                 linker.args(["-shared", "-soname", file]).arg(&object);
                 run_within(linker.arg("-o").arg(&output), limit)?;
                 output

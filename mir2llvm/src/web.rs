@@ -35,7 +35,7 @@ use rattle_lower::safe::{self, Boundary};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
-pub use package::{Level, Package as Built, linker};
+pub use package::{Level, Package as Built, TOOLS, linker};
 pub use source::Source;
 
 /// The C that a module for wasm32 is linked with.

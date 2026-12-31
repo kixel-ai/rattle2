@@ -26,7 +26,7 @@ pub fn host() -> NativeTarget {
 pub fn data_layout(target: NativeTarget, folder: &Path) -> Result<String, String> {
     let source = folder.join("empty.c");
     std::fs::write(&source, "").map_err(|it| it.to_string())?;
-    let mut clang = clang(target);
+    let mut clang = clang(target)?;
     let text = run(clang.args(["-S", "-emit-llvm", "-o", "-"]).arg(&source))?;
     let line = text
         .lines()
@@ -94,7 +94,7 @@ pub const LIBRARY: &str = if cfg!(target_os = "macos") {
 
 /// Links a library for the replays.
 pub fn link(folder: &Path, objects: &[PathBuf], options: &NativeOptions) -> Result<(), String> {
-    let mut clang = clang(host());
+    let mut clang = clang(host())?;
     clang
         .arg("-shared")
         .args(objects)

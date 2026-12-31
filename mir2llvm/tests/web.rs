@@ -2,6 +2,8 @@
 //!
 //! It needs the LLVM shell, so `cargo test` leaves it out: `just llvm-web`, or `just ci`.
 
+#![allow(clippy::disallowed_methods, reason = "tests pick their own programs")]
+
 #[allow(dead_code, reason = "`check.rs` uses the rest")]
 mod kit;
 

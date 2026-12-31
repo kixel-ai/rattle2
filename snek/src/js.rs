@@ -1,10 +1,11 @@
 //! Compile an app's crates together, with one copy of the standard library.
 
 use crate::repo::Repo;
+use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
 use mir2llvm::Features;
-use mir2llvm::web::{Built, Level, Source};
+use mir2llvm::web::{Built, Level, Source, TOOLS};
 use rattle_ir::proof;
 use rattle_lower::library::{Library, MANIFEST, config};
 use snek::manifest::Manifest;
@@ -88,6 +89,8 @@ pub fn run(task: Task) -> Result<()> {
     };
     let source = source.map_err(|it| anyhow!(it))?;
     let level = if task.size { Level::Size } else { Level::Speed };
+    let tools = ToolsBundle::of(Some(manifest.root()), crate::cache()?);
+    tools.ready(&TOOLS)?;
     let work = tempfile::tempdir().context("can't create a web build folder")?;
     Built::new(&source, Features::default(), level, work.path())
         .map_err(|it| anyhow!(it))?

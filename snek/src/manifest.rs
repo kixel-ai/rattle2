@@ -11,8 +11,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use rattle_ir::stdlib::LIBRARY;
 pub use snek_manifest::{
-    Avx2, Bench, Binaries, C, Entry, External, Ffi, Foreign, Generated, Glue, Host, Js, Oracle,
-    Rattle, Rs, Runner, Targets, Upstream, crates_dir,
+    Avx2, Bench, Binaries, Bundle, C, Entry, External, Ffi, Foreign, Generated, Glue, Host, Js,
+    Oracle, Rattle, Rs, Runner, Targets, ToolHost, Tools, Upstream, crates_dir,
 };
 pub type Root = snek_manifest::Root<Rattle>;
 

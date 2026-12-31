@@ -18,8 +18,16 @@ const INDEX: &str = "snek.index";
 const STACK: u32 = 1 << 20;
 /// The largest crate of ours takes `opt` half a minute on a host with other work.
 const LIMIT: Duration = Duration::from_secs(600);
-/// The only release that the tests ran.
-const BINARYEN: &str = "wasm-opt version 133";
+
+/// What a package takes to link.
+pub const TOOLS: [&str; 6] = [
+    tools::PLAIN_CLANG,
+    "opt",
+    "llc",
+    "llvm-link",
+    "wasm-ld",
+    "wasm-opt",
+];
 
 /// What every engine has that `web.mjs` runs in, and `clang` has on for wasm32 by itself.
 const FEATURES: [&str; 7] = [
@@ -130,7 +138,7 @@ fn compile(from: &Path, level: Level) -> Result<PathBuf> {
         Level::Size => "default<O2>",
     };
     run_within(&mut tools::passes(passes, from, &bitcode), LIMIT)?;
-    let mut llc = Command::new("llc");
+    let mut llc = tools::command("llc");
     llc.args(["-O3", "-filetype=obj"]).arg(&bitcode);
     run_within(llc.arg("-o").arg(&object), LIMIT)?;
     Ok(object)
@@ -169,7 +177,7 @@ fn runtime(work: &Path, level: Level, options: &Wasm32Options) -> Result<PathBuf
     run_within(clang.arg(&source).arg("-o").arg(&driver), LIMIT)?;
     let combined = work.join("runtime.linked");
     run_within(
-        Command::new("llvm-link")
+        tools::command("llvm-link")
             .arg("--internalize")
             .arg(driver)
             .arg(steps)
@@ -190,7 +198,7 @@ pub fn linker(work: &Path, level: Level, objects: &[PathBuf]) -> Result<Command>
     };
     let runtime = runtime(work, level, &options)?;
     let helpers = object(work, "wide", &wide(options)?.text, level)?;
-    let mut linker = Command::new("wasm-ld");
+    let mut linker = tools::command("wasm-ld");
     linker
         .args(["--no-entry", "--gc-sections", "--stack-first"])
         .args(["-z", &format!("stack-size={STACK}")])
@@ -208,14 +216,15 @@ fn optimizer(
     level: Level,
     to: &Path,
 ) -> Result<Command> {
-    let version = run_within(Command::new("wasm-opt").arg("--version"), LIMIT)?;
-    if !wasm_opt_version_is_supported(&version) {
+    let version = run_within(tools::command("wasm-opt").arg("--version"), LIMIT)?;
+    if !tools::is_supported("wasm-opt", &version) {
         return Err(format!(
-            "a web package needs {BINARYEN}, and not {}",
+            "a web package needs wasm-opt version {}, and not {}",
+            tools::BINARYEN,
             version.trim()
         ));
     }
-    let mut optimizer = Command::new("wasm-opt");
+    let mut optimizer = tools::command("wasm-opt");
     optimizer.args(FEATURES);
     optimizer.args(features.iter().map(|it| match it {
         Wasm32Feature::Simd128 => "--enable-simd",
@@ -226,14 +235,6 @@ fn optimizer(
     });
     optimizer.arg(from).arg("-o").arg(to);
     Ok(optimizer)
-}
-
-fn wasm_opt_version_is_supported(output: &str) -> bool {
-    // The official Windows build includes the release tag after the version.
-    matches!(
-        output.trim(),
-        "wasm-opt version 133" | "wasm-opt version 133 (version_133)"
-    )
 }
 
 /// Adds a custom section to the end of a module.
@@ -256,22 +257,4 @@ fn leb128(mut number: usize) -> Vec<u8> {
     }
     bytes.push(number as u8);
     bytes
-}
-
-#[cfg(test)]
-mod test {
-    use super::wasm_opt_version_is_supported;
-
-    #[test]
-    fn accepts_supported_binaryen_versions() {
-        assert!(wasm_opt_version_is_supported("wasm-opt version 133\n"));
-        assert!(wasm_opt_version_is_supported("wasm-opt version 133\r\n"));
-        assert!(wasm_opt_version_is_supported(
-            "wasm-opt version 133 (version_133)\r\n"
-        ));
-        assert!(!wasm_opt_version_is_supported(
-            "wasm-opt version 133 (version_132)\r\n"
-        ));
-        assert!(!wasm_opt_version_is_supported("wasm-opt version 132\n"));
-    }
 }

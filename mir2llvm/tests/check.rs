@@ -4,6 +4,8 @@
 //! crates: `answers`, `sanitizers` and `targets`, and `spike` or any other. `c` is the part of the gate where C calls us and we call
 //! C, and `shims` the one where we call Rust. By themselves they take seconds.
 
+#![allow(clippy::disallowed_methods, reason = "tests pick their own programs")]
+
 #[allow(dead_code, reason = "`emit.rs` uses the rest")]
 mod kit;
 
@@ -748,7 +750,7 @@ fn programs(
         ("static", folder.join("static")),
     ];
     for ((_, program), library) in all.iter().zip([&built.shared, &built.archive]) {
-        let mut clang = tools::clang(options.target());
+        let mut clang = tools::clang(options.target())?;
         clang.args(["-std=c23", "-O1", "-Wall", "-Wextra", "-Werror"]);
         clang.arg(source).arg(library).arg("-lm");
         clang.arg(format!("-Wl,-rpath,{}", folder.display()));
@@ -965,7 +967,7 @@ fn declared(names: &BTreeSet<String>, folder: &Path) -> Result<BTreeMap<String, 
     }
     let source = folder.join("header.c");
     std::fs::write(&source, text).map_err(|it| it.to_string())?;
-    let mut clang = tools::clang(tools::host());
+    let mut clang = tools::clang(tools::host())?;
     clang.args(["-S", "-emit-llvm", "-O0", "-o", "-", "-isystem"]);
     clang.arg(include.trim()).arg(&source);
     let text = tools::run(&mut clang)?;
@@ -1074,7 +1076,7 @@ fn extension(root: &Path, folder: &Path, target: NativeTarget, abi: Abi) -> Resu
     // `clang` knows how long a `long` is, and nothing here needs CPython's header of another system.
     let source = "unsigned long PyType_GetFlags(void *);\nvoid *f(void) { return (void *)PyType_GetFlags; }\n";
     let source = tools::save(folder.join("long.c"), source)?;
-    let mut clang = tools::clang(target);
+    let mut clang = tools::clang(target)?;
     let theirs = tools::run(clang.args(["-S", "-emit-llvm", "-o", "-"]).arg(source))?;
     let is_flags = |it: &str| it == "PyType_GetFlags";
     let (ours, theirs) = (
@@ -1353,7 +1355,7 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
     for target in NativeTarget::ALL {
         let options = NativeOptions::new(target);
         let ours = cases::signatures(&translate(&options)?, cases::is_own);
-        let mut clang = tools::clang(target);
+        let mut clang = tools::clang(target)?;
         clang.args(["-std=c23", "-S", "-emit-llvm", "-O0", "-o", "-"]);
         let theirs = cases::signatures(&tools::run(clang.arg(&source))?, cases::is_own);
         if ours.len() != 2 * cases.count() || !ours.keys().eq(theirs.keys()) {
@@ -1383,7 +1385,7 @@ fn crossings(folder: &Path, runtimes: &Runtimes) -> Result<String> {
         let module = folder.join(format!("cases{level}.ll"));
         std::fs::write(&module, translate(&options)?).map_err(|it| it.to_string())?;
         let program = folder.join(format!("cases{level}"));
-        let mut clang = tools::clang(options.target());
+        let mut clang = tools::clang(options.target())?;
         clang.args(["-std=c23", &format!("-O{level}")]).arg(&source);
         if options.is_sanitized {
             clang.arg("-fsanitize=address");
@@ -1438,7 +1440,7 @@ fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
     let (source, program) = (folder.join("small.c"), folder.join("small"));
     std::fs::write(&source, include_str!("small.c")).map_err(|it| it.to_string())?;
     for level in [0, 3] {
-        let mut clang = tools::clang(options.target());
+        let mut clang = tools::clang(options.target())?;
         clang
             .arg(&source)
             .arg(tools::object(&module, level, &options)?);
@@ -1545,7 +1547,7 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     let jni = tools::save(folder.join("jni.ll"), &jni)?;
     let (source, program) = (folder.join("stops.c"), folder.join("stops"));
     std::fs::write(&source, include_str!("stops.c")).map_err(|it| it.to_string())?;
-    let mut clang = tools::clang(options.target());
+    let mut clang = tools::clang(options.target())?;
     clang
         .arg("-DTEST_JNI")
         .arg(tools::object(&jni, variant.level, options)?);
@@ -1653,7 +1655,7 @@ fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
     std::fs::write(&source, include_str!("pointers.c")).map_err(|it| it.to_string())?;
     std::fs::write(&answers, include_str!("pointers.txt")).map_err(|it| it.to_string())?;
     let program = folder.join("pointers");
-    let mut clang = tools::clang(options.target());
+    let mut clang = tools::clang(options.target())?;
     clang
         .arg(&source)
         .arg(tools::object(&module, level, &options)?);

@@ -43,6 +43,7 @@ pub mod python;
 mod shim;
 pub mod system;
 mod target;
+#[allow(clippy::disallowed_methods, reason = "it is what the others call")]
 pub mod tools;
 pub mod units;
 mod value;

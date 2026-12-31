@@ -206,8 +206,10 @@ hosts = {}
     fs::create_dir_all(&pins.checkout)?;
     let store = Store::open(&caches.join("snek"), SystemTime::now())?;
     let sandbox = Sandbox::new(&caches, &pins, &store)?;
+    let manifest = repo.manifest()?;
+    let tools = tools_bundle::ToolsBundle::of(Some(manifest.root()), caches.join("snek"));
     Ok(Host {
-        manifest: repo.manifest()?,
+        manifest,
         externals: Externals::default(),
         mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
         lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
@@ -229,7 +231,7 @@ hosts = {}
         budget: drive::BUDGET,
         sandbox,
         library: Library::new(pins),
-        hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"))),
+        hosted: Some(hosted_llvm::Builder::of_arm64(caches.join("hosted"), tools)),
         hosted_requested: false,
     })
 }

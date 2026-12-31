@@ -1,6 +1,7 @@
 //! `snek c`: libraries that C calls, which `mir2llvm` and LLVM make of proven MIR with no Rust in between.
 
 use crate::repo::Repo;
+use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use mir2llvm::library::{self, Library};
@@ -130,16 +131,41 @@ pub fn run(task: Task) -> Result<()> {
         Some(it) => it.clone(),
         None => repo.root.join(".tmp/c").join(&name),
     };
-    if task.targets.is_empty() {
-        let host = NativeTarget::host().context("this host needs a --target")?;
-        return build(&repo, &manifest, &task, &name, host, &out);
+    let host = NativeTarget::host();
+    let targets: Vec<_> = if task.targets.is_empty() {
+        vec![host.context("this host needs a --target")?]
+    } else {
+        task.targets.iter().flat_map(|it| &it.0).copied().collect()
+    };
+    let mut has_drivers = false;
+    for program in &task.programs {
+        has_drivers |= self::has_drivers(&manifest, program)?;
     }
-    for target in task.targets.iter().flat_map(|it| &it.0) {
+    let needs: BTreeSet<_> = targets
+        .iter()
+        .flat_map(|it| library::needs(&options(&task, *it), has_drivers))
+        .collect();
+    let tools = ToolsBundle::of(Some(manifest.root()), crate::cache()?);
+    tools.ready(&Vec::from_iter(needs))?;
+    if let (true, [host]) = (task.targets.is_empty(), targets.as_slice()) {
+        return build(&repo, &manifest, &task, &name, *host, &out);
+    }
+    for target in targets {
         let out = out.join(target.name());
-        build(&repo, &manifest, &task, &name, *target, &out)
+        build(&repo, &manifest, &task, &name, target, &out)
             .with_context(|| format!("for {}", target.name()))?;
     }
     Ok(())
+}
+
+fn options(task: &Task, target: NativeTarget) -> NativeOptions {
+    NativeOptions {
+        facts: Facts::ALL,
+        has_debug: task.debug,
+        is_sanitized: task.sanitize,
+        has_simd_report: task.simd_report,
+        ..NativeOptions::new(target)
+    }
 }
 
 /// Makes the libraries for one target.
@@ -151,13 +177,7 @@ fn build(
     target: NativeTarget,
     out: &Path,
 ) -> Result<()> {
-    let options = NativeOptions {
-        facts: Facts::ALL,
-        has_debug: task.debug,
-        is_sanitized: task.sanitize,
-        has_simd_report: task.simd_report,
-        ..NativeOptions::new(target)
-    };
+    let options = options(task, target);
     let mut library = Library {
         name,
         root: &repo.root,
@@ -308,6 +328,11 @@ fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
     let c = manifest.c(folder);
     let c = c.with_context(|| format!("{}/snek.toml has no [c]", manifest.path(folder)))?;
     Ok((folder, c))
+}
+
+/// Whether a crate's library also links what Cargo builds.
+pub(crate) fn has_drivers(manifest: &Manifest, program: &str) -> Result<bool> {
+    Ok(!of(manifest, program)?.1.drivers.is_empty())
 }
 
 fn python_exports(extension: &mir2llvm::python::Extension) -> BTreeSet<&str> {

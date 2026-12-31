@@ -206,15 +206,16 @@ fn operators_on_floats() {
 /// Every pair of these numbers in every lane, next to pairs that compare otherwise, so a mask has both answers. A loop
 /// over the lanes gives what is right, and has to be what gives it only where there is no instruction.
 #[test]
-fn comparisons_of_floats() {
+fn comparisons_and_selection_of_floats() {
     each_set!(|set| {
         macro_rules! check {
-            ($ty:ident $bits:ident $quiet:literal $signaling:literal: $($op:ident $operator:tt)+) => {{
+            ($ty:ident $bits:ident $module:ident $quiet:literal $signaling:literal: $($op:ident $operator:tt)+) => {{
                 fn check<S: Set, const N: usize>(set: S) {
                     let edges = [
                         $ty::from_bits($quiet),
                         $ty::from_bits($quiet | $bits::TOP),
                         $ty::from_bits($signaling),
+                        $ty::from_bits($signaling | $bits::TOP),
                         $ty::INFINITY,
                         $ty::NEG_INFINITY,
                         0.0,
@@ -234,6 +235,37 @@ fn comparisons_of_floats() {
                         // Hidden, for the CPU to compare them and not LLVM.
                         let a: [$ty; N] = black_box(from_fn(|i| edges[(first + i) % count]));
                         let b: [$ty; N] = black_box(from_fn(|i| edges[(second + 2 * i) % count]));
+                        let looped = Cell::new(false);
+                        if second == 0 {
+                            let found = simd::abs(set, a, |x| {
+                                looped.set(true);
+                                x.abs()
+                            });
+                            assert_eq!(found.map($ty::to_bits), a.map(|x| x.to_bits() & !$bits::TOP));
+                            assert_eq!(looped.replace(false), !has_registers(set), "abs");
+                            let words = simd::bits(set, a, |x| {
+                                looped.set(true);
+                                x.to_bits()
+                            });
+                            assert_eq!(words, a.map($ty::to_bits));
+                            assert_eq!(looped.replace(false), !has_registers(set), "to_bits");
+                            let back = simd::bits(set, words, |x| {
+                                looped.set(true);
+                                $ty::from_bits(x)
+                            });
+                            assert_eq!(back.map($ty::to_bits), words);
+                            assert_eq!(looped.replace(false), !has_registers(set), "from_bits");
+                        }
+                        use crate::rt::$module::{min, max};
+                        for (op, scalar) in [(Op::Min, min as fn($ty, $ty) -> $ty), (Op::Max, max)] {
+                            let found = simd::zip(set, op, a, b, |x, y| {
+                                looped.set(true);
+                                scalar(x, y)
+                            });
+                            let expected = from_fn(|i| scalar(a[i], b[i]).to_bits());
+                            assert_eq!(found.map($ty::to_bits), expected, "{a:?} {op:?} {b:?}");
+                            assert_eq!(looped.replace(false), !has_registers(set), "{op:?}");
+                        }
                         $(
                             let looped = Cell::new(false);
                             let found = simd::zip(set, Op::$op, a, b, |a, b| -> $bits {
@@ -252,10 +284,15 @@ fn comparisons_of_floats() {
                 check::<_, 4>(set);
                 check::<_, 8>(set);
                 check::<_, 17>(set);
+                if !cfg!(miri) {
+                    check::<_, 16>(set);
+                    check::<_, 32>(set);
+                    check::<_, 64>(set);
+                }
             }};
         }
-        check!(f32 u32 0x7fc0_0000 0x7f80_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
-        check!(f64 u64 0x7ff8_0000_0000_0000 0x7ff0_0000_0000_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
+        check!(f32 u32 float32 0x7fc0_1234 0x7f80_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
+        check!(f64 u64 float64 0x7ff8_0000_0000_1234 0x7ff0_0000_0000_0001: Eq == Ne != Lt < Le <= Gt > Ge >=);
     });
 }
 
@@ -369,6 +406,129 @@ fn casts() {
         check!(i16 u8 u16 i8 i32 i16 u32 u16 i64 u32 u64 i32 i32 u8 u64 i16 i64 i8);
         // The same size.
         check!(i8 u8 u16 i16 i32 u32 u64 i64 u8 u8 i64 i64);
+    });
+}
+
+/// Integers at either side of a rounding tie and floats at either side of a saturation boundary.
+#[test]
+fn casts_of_floats() {
+    fn check<S: Set, const N: usize>(set: S) {
+        let words = [
+            0,
+            1,
+            127,
+            128,
+            255,
+            32767,
+            32768,
+            65535,
+            0x100_0001,
+            0x100_0003,
+            0x7fff_ffff,
+            0x8000_0000,
+            0x8000_007f,
+            0x8000_0080,
+            0x8000_0081,
+            0x8000_0180,
+            0xffff_ff7f,
+            0xffff_ff80,
+            u32::MAX,
+        ];
+        let high = 2147483648.0f32;
+        let end = 2.0 * high;
+        let floats = [
+            f32::NEG_INFINITY,
+            (-high).next_down(),
+            -high,
+            (-high).next_up(),
+            -1.75,
+            -1.0,
+            -0.99,
+            -f32::from_bits(1),
+            -0.0,
+            0.0,
+            f32::from_bits(1),
+            1.75,
+            high.next_down(),
+            high,
+            high.next_up(),
+            end.next_down(),
+            end,
+            end.next_up(),
+            f32::INFINITY,
+            f32::NAN,
+            f32::from_bits(0xff80_0001),
+        ];
+        let mut random = Random(19);
+        let looped = Cell::new(false);
+        for j in 0..words.len() + ROUNDS {
+            let a: [u32; N] = black_box(from_fn(|i| {
+                if j < words.len() {
+                    words[(i + j) % words.len()]
+                } else {
+                    random.next() as u32
+                }
+            }));
+            macro_rules! integer {
+                ($ty:ty) => {{
+                    let input = a.map(|x| x as $ty);
+                    let found = simd::cast(set, input, |x| {
+                        looped.set(true);
+                        x as f32
+                    });
+                    assert_eq!(
+                        found.map(f32::to_bits),
+                        input.map(|x| (x as f32).to_bits()),
+                        "{input:?}"
+                    );
+                    assert_eq!(looped.replace(false), !has_registers(set), stringify!($ty));
+                }};
+            }
+            integer!(i8);
+            integer!(u8);
+            integer!(i16);
+            integer!(u16);
+            integer!(i32);
+            integer!(u32);
+        }
+        for j in 0..floats.len() + ROUNDS {
+            let a: [f32; N] = black_box(from_fn(|i| {
+                if j < floats.len() {
+                    floats[(i + j) % floats.len()]
+                } else {
+                    f32::from_bits(random.next() as u32)
+                }
+            }));
+            macro_rules! saturate {
+                ($ty:ty) => {{
+                    let found = simd::cast(set, a, |x| {
+                        looped.set(true);
+                        x as $ty
+                    });
+                    assert_eq!(found, a.map(|x| x as $ty), "{a:?}");
+                    let scalar = !has_registers(set) || cfg!(all(miri, target_arch = "aarch64"));
+                    assert_eq!(looped.replace(false), scalar, stringify!($ty));
+                }};
+            }
+            saturate!(i32);
+            saturate!(u32);
+        }
+        // Unsupported widths still call the scalar oracle.
+        assert_eq!(
+            simd::cast(set, [f64::INFINITY; N], |x| x as u32),
+            [u32::MAX; N]
+        );
+        assert_eq!(
+            simd::cast(set, [f32::INFINITY; N], |x| x as i16),
+            [i16::MAX; N]
+        );
+    }
+    each_set!(|set| {
+        each_length!(check(set));
+        check::<_, 2>(set);
+        check::<_, 4>(set);
+        check::<_, 16>(set);
+        check::<_, 64>(set);
     });
 }
 
@@ -652,6 +812,19 @@ fn registers_are_used_where_the_target_has_them() {
         simd::select(set, a, a, a, |_| note(1, 1) == 1);
         simd::bitmask(set, a, |_| note(1, 1) == 1);
         assert_eq!(looped.get(), !has_some);
+
+        let checked = cfg!(any(debug_assertions, not(target_pointer_width = "64")));
+        looped.set(false);
+        let a = black_box([-1.75, -0.0, 0.75, 2147483520.0f32]);
+        let found = simd::float_to_int(set, a, |x| {
+            looped.set(true);
+            x as i32
+        });
+        assert_eq!(found, a.map(|x| x as i32));
+        assert_eq!(
+            looped.get(),
+            checked || !has_some || cfg!(all(miri, target_arch = "aarch64"))
+        );
     });
 }
 

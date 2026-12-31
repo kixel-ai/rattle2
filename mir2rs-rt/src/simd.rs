@@ -127,6 +127,12 @@ pub trait Register: Copy {
     /// order, so no comparison of floats follows from another, and each has its own.
     fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self>;
 
+    /// Clears just the sign of a float, including a NaN.
+    fn float_abs(kind: Kind, a: Self) -> Option<Self>;
+
+    /// Between f32 and a 32-bit integer. Rounds to nearest going to float, saturates going back.
+    fn convert(from: Kind, to: Kind, a: Self) -> Option<Self>;
+
     /// Moves the bits of each lane by one amount, which is less than its width.
     fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self>;
 
@@ -320,6 +326,52 @@ mod arch {
                 }
 
                 #[inline(always)]
+                fn float_abs(kind: Kind, a: Self) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(Self(unsafe {
+                        match kind {
+                            F32 => and(a.0, splat32(i32::MAX)),
+                            F64 => and(a.0, splat64(i64::MAX)),
+                            _ => return None,
+                        }
+                    }))
+                }
+
+                #[inline(always)]
+                fn convert(from: Kind, to: Kind, a: Self) -> Option<Self> {
+                    let a = a.0;
+                    // SAFETY: as above.
+                    Some(Self(unsafe {
+                        match (from, to) {
+                            (I32, F32) => of_f32(float(a)),
+                            (U32, F32) => {
+                                // Each half fits exactly. Only the addition rounds, including just above 2^31.
+                                let hi = float(srl32(a, _mm_cvtsi32_si128(16)));
+                                let lo = float(and(a, splat32(0xffff)));
+                                of_f32(add_f32(mul_f32(hi, splat_f32(65536.0)), lo))
+                            }
+                            (F32, I32) => {
+                                // cvtt gives MIN on either overflow. Invert it on positive overflow and clear NaNs.
+                                let x = as_f32(a);
+                                let high = of_f32(ge_f32(x, splat_f32(2147483648.0)));
+                                and(xor(trunc(x), high), of_f32(eq_f32(x, x)))
+                            }
+                            (F32, U32) => {
+                                // Clear negatives and NaNs. Above 2^31 subtract that bit exactly, then restore it
+                                // on the integer side. At 2^32 and above every bit must be set.
+                                let x = as_f32(and(a, of_f32(gt_f32(as_f32(a), splat_f32(0.0)))));
+                                let bias = splat_f32(2147483648.0);
+                                let high = of_f32(ge_f32(x, bias));
+                                let low = trunc(sub_f32(x, as_f32(and(high, of_f32(bias)))));
+                                let value = xor(low, and(high, splat32(i32::MIN)));
+                                or(value, of_f32(ge_f32(x, splat_f32(4294967296.0))))
+                            }
+                            _ => return None,
+                        }
+                    }))
+                }
+
+                #[inline(always)]
                 fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self> {
                     let a = a.0;
                     // SAFETY: as above.
@@ -467,25 +519,27 @@ mod arch {
             _mm_cmpgt_epi64 as gt64, _mm_cmpgt_pd as gt_f64, _mm_cmpgt_ps as gt_f32,
             _mm_cmple_pd as le_f64, _mm_cmple_ps as le_f32, _mm_cmplt_pd as lt_f64,
             _mm_cmplt_ps as lt_f32, _mm_cmpneq_pd as ne_f64, _mm_cmpneq_ps as ne_f32,
-            _mm_div_pd as div_f64, _mm_div_ps as div_f32, _mm_loadu_si128 as load,
-            _mm_max_epi8 as max_i8, _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32,
-            _mm_max_epu8 as max_u8, _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32,
-            _mm_min_epi8 as min_i8, _mm_min_epi16 as min_i16, _mm_min_epi32 as min_i32,
-            _mm_min_epu8 as min_u8, _mm_min_epu16 as min_u16, _mm_min_epu32 as min_u32,
-            _mm_movemask_epi8 as mask8, _mm_movemask_pd as mask64, _mm_movemask_ps as mask32,
-            _mm_mul_pd as mul_f64, _mm_mul_ps as mul_f32, _mm_mullo_epi16 as mul16,
-            _mm_mullo_epi32 as mul32, _mm_or_si128 as or, _mm_packs_epi16 as pack16,
-            _mm_packs_epi32 as pack32, _mm_packus_epi16 as packus16, _mm_set1_epi8 as splat8,
-            _mm_shuffle_epi8 as shuffle8, _mm_sll_epi16 as sll16, _mm_sll_epi32 as sll32,
-            _mm_sll_epi64 as sll64, _mm_sllv_epi32 as sllv32, _mm_sllv_epi64 as sllv64,
-            _mm_sra_epi16 as sra16, _mm_sra_epi32 as sra32, _mm_srav_epi32 as srav32,
-            _mm_srl_epi16 as srl16, _mm_srl_epi32 as srl32, _mm_srl_epi64 as srl64,
-            _mm_srlv_epi32 as srlv32, _mm_srlv_epi64 as srlv64, _mm_storeu_si128 as store,
-            _mm_sub_epi8 as sub8, _mm_sub_epi16 as sub16, _mm_sub_epi32 as sub32,
-            _mm_sub_epi64 as sub64, _mm_sub_pd as sub_f64, _mm_sub_ps as sub_f32,
-            _mm_subs_epi8 as subs_i8, _mm_subs_epi16 as subs_i16, _mm_subs_epu8 as subs_u8,
-            _mm_subs_epu16 as subs_u16, _mm_unpacklo_epi8 as low8, _mm_unpacklo_epi16 as low16,
-            _mm_unpacklo_epi32 as low32, _mm_xor_si128 as xor,
+            _mm_cvtepi32_ps as float, _mm_cvttps_epi32 as trunc, _mm_div_pd as div_f64,
+            _mm_div_ps as div_f32, _mm_loadu_si128 as load, _mm_max_epi8 as max_i8,
+            _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32, _mm_max_epu8 as max_u8,
+            _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32, _mm_min_epi8 as min_i8,
+            _mm_min_epi16 as min_i16, _mm_min_epi32 as min_i32, _mm_min_epu8 as min_u8,
+            _mm_min_epu16 as min_u16, _mm_min_epu32 as min_u32, _mm_movemask_epi8 as mask8,
+            _mm_movemask_pd as mask64, _mm_movemask_ps as mask32, _mm_mul_pd as mul_f64,
+            _mm_mul_ps as mul_f32, _mm_mullo_epi16 as mul16, _mm_mullo_epi32 as mul32,
+            _mm_or_si128 as or, _mm_packs_epi16 as pack16, _mm_packs_epi32 as pack32,
+            _mm_packus_epi16 as packus16, _mm_set1_epi8 as splat8, _mm_set1_epi32 as splat32,
+            _mm_set1_epi64x as splat64, _mm_set1_ps as splat_f32, _mm_shuffle_epi8 as shuffle8,
+            _mm_sll_epi16 as sll16, _mm_sll_epi32 as sll32, _mm_sll_epi64 as sll64,
+            _mm_sllv_epi32 as sllv32, _mm_sllv_epi64 as sllv64, _mm_sra_epi16 as sra16,
+            _mm_sra_epi32 as sra32, _mm_srav_epi32 as srav32, _mm_srl_epi16 as srl16,
+            _mm_srl_epi32 as srl32, _mm_srl_epi64 as srl64, _mm_srlv_epi32 as srlv32,
+            _mm_srlv_epi64 as srlv64, _mm_storeu_si128 as store, _mm_sub_epi8 as sub8,
+            _mm_sub_epi16 as sub16, _mm_sub_epi32 as sub32, _mm_sub_epi64 as sub64,
+            _mm_sub_pd as sub_f64, _mm_sub_ps as sub_f32, _mm_subs_epi8 as subs_i8,
+            _mm_subs_epi16 as subs_i16, _mm_subs_epu8 as subs_u8, _mm_subs_epu16 as subs_u16,
+            _mm_unpacklo_epi8 as low8, _mm_unpacklo_epi16 as low16, _mm_unpacklo_epi32 as low32,
+            _mm_xor_si128 as xor,
         };
         /// The even lanes of both.
         #[target_feature(enable = "sse2")]
@@ -529,27 +583,30 @@ mod arch {
             _mm256_castsi256_pd as as_f64, _mm256_castsi256_ps as as_f32, _mm256_cmpeq_epi8 as eq8,
             _mm256_cmpeq_epi16 as eq16, _mm256_cmpeq_epi32 as eq32, _mm256_cmpeq_epi64 as eq64,
             _mm256_cmpgt_epi8 as gt8, _mm256_cmpgt_epi16 as gt16, _mm256_cmpgt_epi32 as gt32,
-            _mm256_cmpgt_epi64 as gt64, _mm256_div_pd as div_f64, _mm256_div_ps as div_f32,
-            _mm256_loadu_si256 as load, _mm256_max_epi8 as max_i8, _mm256_max_epi16 as max_i16,
-            _mm256_max_epi32 as max_i32, _mm256_max_epu8 as max_u8, _mm256_max_epu16 as max_u16,
-            _mm256_max_epu32 as max_u32, _mm256_min_epi8 as min_i8, _mm256_min_epi16 as min_i16,
-            _mm256_min_epi32 as min_i32, _mm256_min_epu8 as min_u8, _mm256_min_epu16 as min_u16,
-            _mm256_min_epu32 as min_u32, _mm256_movemask_epi8 as mask8,
-            _mm256_movemask_pd as mask64, _mm256_movemask_ps as mask32, _mm256_mul_pd as mul_f64,
-            _mm256_mul_ps as mul_f32, _mm256_mullo_epi16 as mul16, _mm256_mullo_epi32 as mul32,
-            _mm256_or_si256 as or, _mm256_packs_epi16 as pack16, _mm256_packs_epi32 as pack32,
+            _mm256_cmpgt_epi64 as gt64, _mm256_cvtepi32_ps as float, _mm256_cvttps_epi32 as trunc,
+            _mm256_div_pd as div_f64, _mm256_div_ps as div_f32, _mm256_loadu_si256 as load,
+            _mm256_max_epi8 as max_i8, _mm256_max_epi16 as max_i16, _mm256_max_epi32 as max_i32,
+            _mm256_max_epu8 as max_u8, _mm256_max_epu16 as max_u16, _mm256_max_epu32 as max_u32,
+            _mm256_min_epi8 as min_i8, _mm256_min_epi16 as min_i16, _mm256_min_epi32 as min_i32,
+            _mm256_min_epu8 as min_u8, _mm256_min_epu16 as min_u16, _mm256_min_epu32 as min_u32,
+            _mm256_movemask_epi8 as mask8, _mm256_movemask_pd as mask64,
+            _mm256_movemask_ps as mask32, _mm256_mul_pd as mul_f64, _mm256_mul_ps as mul_f32,
+            _mm256_mullo_epi16 as mul16, _mm256_mullo_epi32 as mul32, _mm256_or_si256 as or,
+            _mm256_packs_epi16 as pack16, _mm256_packs_epi32 as pack32,
             _mm256_packus_epi16 as packus16, _mm256_set1_epi8 as splat8,
-            _mm256_shuffle_epi8 as shuffle8, _mm256_sll_epi16 as sll16, _mm256_sll_epi32 as sll32,
-            _mm256_sll_epi64 as sll64, _mm256_sllv_epi32 as sllv32, _mm256_sllv_epi64 as sllv64,
-            _mm256_sra_epi16 as sra16, _mm256_sra_epi32 as sra32, _mm256_srav_epi32 as srav32,
-            _mm256_srl_epi16 as srl16, _mm256_srl_epi32 as srl32, _mm256_srl_epi64 as srl64,
-            _mm256_srlv_epi32 as srlv32, _mm256_srlv_epi64 as srlv64, _mm256_storeu_si256 as store,
-            _mm256_sub_epi8 as sub8, _mm256_sub_epi16 as sub16, _mm256_sub_epi32 as sub32,
-            _mm256_sub_epi64 as sub64, _mm256_sub_pd as sub_f64, _mm256_sub_ps as sub_f32,
-            _mm256_subs_epi8 as subs_i8, _mm256_subs_epi16 as subs_i16,
-            _mm256_subs_epu8 as subs_u8, _mm256_subs_epu16 as subs_u16,
-            _mm256_unpacklo_epi8 as low8, _mm256_unpacklo_epi16 as low16,
-            _mm256_unpacklo_epi32 as low32, _mm256_xor_si256 as xor,
+            _mm256_set1_epi32 as splat32, _mm256_set1_epi64x as splat64,
+            _mm256_set1_ps as splat_f32, _mm256_shuffle_epi8 as shuffle8,
+            _mm256_sll_epi16 as sll16, _mm256_sll_epi32 as sll32, _mm256_sll_epi64 as sll64,
+            _mm256_sllv_epi32 as sllv32, _mm256_sllv_epi64 as sllv64, _mm256_sra_epi16 as sra16,
+            _mm256_sra_epi32 as sra32, _mm256_srav_epi32 as srav32, _mm256_srl_epi16 as srl16,
+            _mm256_srl_epi32 as srl32, _mm256_srl_epi64 as srl64, _mm256_srlv_epi32 as srlv32,
+            _mm256_srlv_epi64 as srlv64, _mm256_storeu_si256 as store, _mm256_sub_epi8 as sub8,
+            _mm256_sub_epi16 as sub16, _mm256_sub_epi32 as sub32, _mm256_sub_epi64 as sub64,
+            _mm256_sub_pd as sub_f64, _mm256_sub_ps as sub_f32, _mm256_subs_epi8 as subs_i8,
+            _mm256_subs_epi16 as subs_i16, _mm256_subs_epu8 as subs_u8,
+            _mm256_subs_epu16 as subs_u16, _mm256_unpacklo_epi8 as low8,
+            _mm256_unpacklo_epi16 as low16, _mm256_unpacklo_epi32 as low32,
+            _mm256_xor_si256 as xor,
         };
         /// Each comparison of floats, of which only `ne` holds for a NaN.
         macro_rules! compare {
@@ -667,6 +724,34 @@ mod arch {
                 core::arch::asm!("/* {0:v} */", inout(vreg) self, options(pure, nomem, nostack, preserves_flags));
             }
             self
+        }
+
+        #[inline(always)]
+        fn float_abs(kind: Kind, a: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match kind {
+                    F32 => on!(vabsq_f32(a): float32x4_t),
+                    F64 => on!(vabsq_f64(a): float64x2_t),
+                    _ => return None,
+                }
+            })
+        }
+
+        #[inline(always)]
+        fn convert(from: Kind, to: Kind, a: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match (from, to) {
+                    (I32, F32) => on!(vcvtq_f32_s32(a): int32x4_t => float32x4_t),
+                    (U32, F32) => on!(vcvtq_f32_u32(a): uint32x4_t => float32x4_t),
+                    // Miri lacks LLVM's vector fptosi.sat and fptoui.sat intrinsics.
+                    (F32, I32 | U32) if cfg!(miri) => return None,
+                    (F32, I32) => on!(vcvtq_s32_f32(a): float32x4_t => int32x4_t),
+                    (F32, U32) => on!(vcvtq_u32_f32(a): float32x4_t => uint32x4_t),
+                    _ => return None,
+                }
+            })
         }
 
         #[inline(always)]
@@ -972,6 +1057,26 @@ mod arch {
         }
 
         #[inline(always)]
+        fn float_abs(kind: Kind, a: Self) -> Option<Self> {
+            Some(match kind {
+                F32 => f32x4_abs(a),
+                F64 => f64x2_abs(a),
+                _ => return None,
+            })
+        }
+
+        #[inline(always)]
+        fn convert(from: Kind, to: Kind, a: Self) -> Option<Self> {
+            Some(match (from, to) {
+                (I32, F32) => f32x4_convert_i32x4(a),
+                (U32, F32) => f32x4_convert_u32x4(a),
+                (F32, I32) => i32x4_trunc_sat_f32x4(a),
+                (F32, U32) => u32x4_trunc_sat_f32x4(a),
+                _ => return None,
+            })
+        }
+
+        #[inline(always)]
         fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self> {
             Some(match (op, kind) {
                 (Add, I8 | U8) => i8x16_add(a, b),
@@ -1181,6 +1286,16 @@ mod arch {
         }
 
         #[inline(always)]
+        fn float_abs(_: Kind, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn convert(_: Kind, _: Kind, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
         fn shift(_: bool, _: Kind, _: Self, _: u32) -> Option<Self> {
             None
         }
@@ -1312,7 +1427,27 @@ fn zip_in<R: Register, T: Lane, U: Lane, const N: usize>(
     a: &[T; N],
     b: &[T; N],
 ) -> Option<[U; N]> {
+    if is_float(T::KIND) && matches!(op, Op::Min | Op::Max) {
+        let better = if op == Op::Min { Op::Gt } else { Op::Lt };
+        return build!(R, 'at: |at| extreme(better, T::KIND, load(a, at), load(b, at)));
+    }
     build!(R, 'at: |at| R::zip(op, T::KIND, load(a, at), load(b, at)))
+}
+
+/// Just as in rt::float32 and rt::float64. Keep the first zero on ties and the second NaN if both are.
+#[inline(always)]
+fn extreme<R: Register>(better: Op, kind: Kind, a: R, b: R) -> Option<R> {
+    let nan = R::zip(Op::Ne, kind, a, a)?;
+    let take_b = R::zip(Op::Or, kind, nan, R::zip(better, kind, a, b)?)?;
+    blend(kind, take_b, b, a)
+}
+
+/// An all-ones mask takes a, a zero mask takes b.
+#[inline(always)]
+fn blend<R: Register>(kind: Kind, mask: R, a: R, b: R) -> Option<R> {
+    let differ = R::zip(Op::Xor, kind, a, b)?;
+    let changed = R::zip(Op::And, kind, differ, mask)?;
+    R::zip(Op::Xor, kind, changed, b)
 }
 
 /// The lanes that hold numbers with a sign of this one's width.
@@ -1461,15 +1596,53 @@ fn shift_each_in<R: Register, T: Lane, const N: usize>(
 /// Without their signs, though the least number stays as it is.
 #[inline(always)]
 pub fn abs<S: Set, T: Lane, const N: usize>(_: S, a: [T; N], in_lane: impl Fn(T) -> T) -> [T; N] {
-    let found = zip_registers::<S, T, T, N>(Op::Sub, &[T::ZERO; N], &a)
-        .and_then(|negative| zip_registers::<S, T, T, N>(Op::Max, &a, &negative));
+    let found = if is_float(T::KIND) {
+        in_registers!(S, size_of_val(&a), abs_in::<T, N>(&a))
+    } else {
+        zip_registers::<S, T, T, N>(Op::Sub, &[T::ZERO; N], &a)
+            .and_then(|negative| zip_registers::<S, T, T, N>(Op::Max, &a, &negative))
+    };
     match found {
         Some(it) => it,
         None => core::array::from_fn(|i| in_lane(a[i])),
     }
 }
 
-/// Keeps the low bits of each lane, or extends it by its sign or by zeros.
+#[inline(always)]
+fn abs_in<R: Register, T: Lane, const N: usize>(a: &[T; N]) -> Option<[T; N]> {
+    build!(R, 'at: |at| R::float_abs(T::KIND, load(a, at)))
+}
+
+/// The same bits in equal-sized lanes. All bit patterns are valid in both.
+#[inline(always)]
+pub fn bits<S: Set, T: Lane, U: Lane, const N: usize>(
+    _: S,
+    a: [T; N],
+    in_lane: impl Fn(T) -> U,
+) -> [U; N] {
+    if S::Narrow::EXISTS {
+        // SAFETY: the lanes are numbers and transmute checks the sizes at compile time.
+        unsafe { crate::rt::transmute(a) }
+    } else {
+        a.map(in_lane)
+    }
+}
+
+/// The integer part must fit. Only optimized 64-bit builds can rely on the proof and skip the lane checks.
+#[inline(always)]
+pub fn float_to_int<S: Set, T: Lane, U: Lane, const N: usize>(
+    set: S,
+    a: [T; N],
+    in_lane: impl Fn(T) -> U,
+) -> [U; N] {
+    if cfg!(all(target_pointer_width = "64", not(debug_assertions))) {
+        cast(set, a, in_lane)
+    } else {
+        core::array::from_fn(|i| in_lane(a[i]))
+    }
+}
+
+/// Truncates or extends integers, rounds to floats, and saturates from floats.
 #[inline(always)]
 pub fn cast<S: Set, T: Lane, U: Lane, const N: usize>(
     set: S,
@@ -1477,31 +1650,56 @@ pub fn cast<S: Set, T: Lane, U: Lane, const N: usize>(
     in_lane: impl Fn(T) -> U,
 ) -> [U; N] {
     // Known before any loop is unrolled. LLVM would otherwise split the vectors into the lanes that the other way writes.
-    if const { !S::Narrow::EXISTS || is_float(T::KIND) || is_float(U::KIND) } {
+    if const { !S::Narrow::EXISTS } {
         return core::array::from_fn(|i| in_lane(a[i]));
+    }
+    if const { is_float(T::KIND) || is_float(U::KIND) } {
+        let found = match (T::KIND, U::KIND) {
+            (I8 | U8 | I16 | U16, F32) => {
+                // Unsigned bytes and halfwords fit i32 as well.
+                extended::<S, T, i32, N>(set, &a).and_then(|words| {
+                    in_registers!(S, size_of_val(&words), convert_in::<i32, U, N>(&words))
+                })
+            }
+            (I32 | U32, F32) | (F32, I32 | U32) => {
+                in_registers!(S, size_of_val(&a), convert_in::<T, U, N>(&a))
+            }
+            _ => None,
+        };
+        return found.unwrap_or_else(|| core::array::from_fn(|i| in_lane(a[i])));
     }
     let found = if size_of::<U>() < size_of::<T>() {
         build!(S::Narrow, 'at: |at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
     } else {
-        if S::Wide::BYTES > S::Narrow::BYTES
-            && size_of::<[U; N]>() >= S::Wide::BYTES
-            && size_of::<U>() == 2 * size_of::<T>()
-            && let Some(it) = build!(S::Wide, 'at: |at| set.widen(T::KIND, load(&a, at / 2)))
-        {
-            return it;
-        }
-        let found = build!(S::Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()));
-        // LLVM would store the halves of a wide register one by one.
-        if S::Wide::BYTES > S::Narrow::BYTES {
-            found.map(|it| kept(set, it))
-        } else {
-            found
-        }
+        extended(set, &a)
     };
     // Every register can cast integers. Lanes here would split the vectors too.
     match found {
         Some(it) => it,
         None => std::process::abort(),
+    }
+}
+
+#[inline(always)]
+fn convert_in<R: Register, T: Lane, U: Lane, const N: usize>(a: &[T; N]) -> Option<[U; N]> {
+    build!(R, 'at: |at| R::convert(T::KIND, U::KIND, load(a, at)))
+}
+
+#[inline(always)]
+fn extended<S: Set, T: Lane, U: Lane, const N: usize>(set: S, a: &[T; N]) -> Option<[U; N]> {
+    if S::Wide::BYTES > S::Narrow::BYTES
+        && size_of::<[U; N]>() >= S::Wide::BYTES
+        && size_of::<U>() == 2 * size_of::<T>()
+        && let Some(it) = build!(S::Wide, 'at: |at| set.widen(T::KIND, load(a, at / 2)))
+    {
+        return Some(it);
+    }
+    let found = build!(S::Narrow, 'at: |at| widened(a, at / size_of::<U>(), size_of::<U>()));
+    // LLVM would store the halves of a wide register one by one.
+    if S::Wide::BYTES > S::Narrow::BYTES {
+        found.map(|it| kept(set, it))
+    } else {
+        found
     }
 }
 
@@ -1659,16 +1857,10 @@ fn select_in<R: Register, M: Lane, T: Lane, const N: usize>(
     build!(R, 'at: |at| {
         let zero: R = load(&[M::ZERO; N], at);
         let (a, b): (R, R) = (load(a, at), load(b, at));
-        let (Some(mask), Some(differ)) = (
-            R::zip(Op::Gt, signed(M::KIND), zero, load(mask, at)),
-            R::zip(Op::Xor, T::KIND, a, b),
-        ) else {
+        let Some(mask) = R::zip(Op::Gt, signed(M::KIND), zero, load(mask, at)) else {
             break 'at None;
         };
-        let Some(changed) = R::zip(Op::And, T::KIND, differ, mask) else {
-            break 'at None;
-        };
-        R::zip(Op::Xor, T::KIND, changed, b)
+        blend(T::KIND, mask, a, b)
     })
 }
 

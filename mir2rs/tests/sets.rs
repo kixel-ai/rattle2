@@ -468,41 +468,7 @@ fn comparisons_of_floats_are_an_instruction_for_each_register() {
         }
         std::fs::write(folder.path().join(name), text).expect("a file");
     }
-    // The compiler's flags, the comparisons of one lane, and how many registers hold a vector.
-    let mut builds = vec![(
-        "wasm",
-        [
-            "--target=wasm32-unknown-unknown",
-            "-Ctarget-feature=+simd128",
-        ]
-        .as_slice(),
-        ["f32.", "f64."].as_slice(),
-        2,
-    )];
-    if cfg!(target_arch = "x86_64") {
-        let scalar = ["ucomis", "comis", "vucomis", "vcomis"].as_slice();
-        builds.push(("sse2", &["-Ctarget-cpu=x86-64"], scalar, 2));
-        builds.push(("avx2", &["-Ctarget-feature=+avx2"], scalar, 1));
-    } else {
-        builds.push(("neon", &[], &["fcmp", "fccmp"], 2));
-    }
-    for (set, flags, scalar, registers) in builds {
-        let output = std::process::Command::new("rustc")
-            .args([
-                "--edition=2024",
-                "-O",
-                "--crate-type=lib",
-                "--emit=asm=lib.s",
-            ])
-            .args(flags)
-            .arg("lib.rs")
-            .current_dir(folder.path())
-            .output()
-            .expect("rustc starts");
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{set}: {errors}");
-        let text = std::fs::read_to_string(folder.path().join("lib.s")).expect("assembly");
-        let functions = functions(&text);
+    check_float_assembly(folder.path(), |set, functions, scalar, registers| {
         for (float, suffix, lanes) in [("f32", "ps", "f32x4"), ("f64", "pd", "f64x2")] {
             for (op, _) in OPS {
                 let name = format!("{op}_{float}");
@@ -527,7 +493,184 @@ fn comparisons_of_floats_are_an_instruction_for_each_register() {
                 assert_eq!(slow, None, "{name} for {set}: {own:#?}");
             }
         }
+    });
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn check_float_assembly(
+    folder: &std::path::Path,
+    check: impl Fn(&str, &[(String, Vec<String>)], &[&str], usize),
+) {
+    // Compiler flags, scalar instructions and the number of registers in a 32-byte vector.
+    let mut builds = vec![(
+        "wasm",
+        [
+            "--target=wasm32-unknown-unknown",
+            "-Ctarget-feature=+simd128",
+        ]
+        .as_slice(),
+        ["f32.", "f64."].as_slice(),
+        2,
+    )];
+    if cfg!(target_arch = "x86_64") {
+        let scalar = ["ucomis", "comis", "vucomis", "vcomis"].as_slice();
+        builds.push(("sse2", &["-Ctarget-cpu=x86-64"], scalar, 2));
+        builds.push(("sse41", &["-Ctarget-feature=+sse4.1"], scalar, 2));
+        builds.push(("avx2", &["-Ctarget-feature=+avx2"], scalar, 1));
+    } else {
+        builds.push(("neon", &[], &["fcmp", "fccmp"], 2));
     }
+    for (set, flags, scalar, registers) in builds {
+        let output = std::process::Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "-O",
+                "--crate-type=lib",
+                "--emit=asm=lib.s",
+            ])
+            .args(flags)
+            .arg("lib.rs")
+            .current_dir(folder)
+            .output()
+            .expect("rustc starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{set}: {errors}");
+        let text = std::fs::read_to_string(folder.join("lib.s")).expect("assembly");
+        let functions = functions(&text);
+        check(set, &functions, scalar, registers);
+    }
+}
+
+/// Exercise EachLane itself. The pinned stdlib also expresses some of these as loops or selects.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn float_operations_stay_in_registers() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut mir = String::new();
+    let mut lib = String::from("mod mir; mod rt; mod simd;\n");
+    let mut entries = Vec::new();
+    for (name, from, to, n, operation) in [
+        ("abs_f32", "f32", "f32", 8, "abs.strict f32 _2"),
+        ("abs_f64", "f64", "f64", 4, "abs.strict f64 _2"),
+        ("min_f32", "f32", "f32", 8, "min.strict f32 _2, _3"),
+        ("max_f32", "f32", "f32", 8, "max.strict f32 _2, _3"),
+        ("min_f64", "f64", "f64", 4, "min.strict f64 _2, _3"),
+        ("max_f64", "f64", "f64", 4, "max.strict f64 _2, _3"),
+        ("from_i8", "i8", "f32", 8, "cast i8 -> f32 _2"),
+        ("from_i16", "i16", "f32", 8, "cast i16 -> f32 _2"),
+        (
+            "from_i32",
+            "i32",
+            "f32",
+            8,
+            "rounding_cast.strict i32 -> f32 _2",
+        ),
+        (
+            "from_u32",
+            "u32",
+            "f32",
+            8,
+            "rounding_cast.strict u32 -> f32 _2",
+        ),
+        ("to_i32", "f32", "i32", 8, "saturating_cast f32 -> i32 _2"),
+        ("to_u32", "f32", "u32", 8, "saturating_cast f32 -> u32 _2"),
+        ("bits", "f32", "u32", 8, "bit_cast f32 -> u32 _2"),
+    ] {
+        entries.push(name.to_owned());
+        mir += &format!(
+            "
+            fn {name}(_0: t0, _1: t0) -> t1 {{
+                hint inline
+                term t0 = [{from}; {n}] term t1 = [{to}; {n}]
+                term t2 = simd [{from}; {n}] term t3 = simd [{to}; {n}]
+                let _2: t2 let _3: t2 let _4: t3 let _5: t1
+                _2 = vector from_array _0
+                _3 = vector from_array _1
+                _4 = vector each_lane {operation}
+                _5 = vector to_array _4
+                return _5
+            }}\n"
+        );
+        lib += &format!(
+            "
+            #[unsafe(no_mangle)]
+            pub unsafe fn {name}(a: [{from}; {n}], b: [{from}; {n}]) -> [{to}; {n}] {{
+                unsafe {{ mir::{name}(a, b) }}
+            }}\n"
+        );
+    }
+    let program = rattle_ir::parse::parse(&mir).unwrap();
+    let text = mir2rs::translate_for_testing(&program, &entries).unwrap();
+    assert!(!text.contains("array::from_fn"), "{text}");
+    for (name, contents) in mir2rs::runtime() {
+        std::fs::write(folder.path().join(name), contents).unwrap();
+    }
+    std::fs::write(folder.path().join("mir.rs"), text).unwrap();
+    std::fs::write(folder.path().join("lib.rs"), lib).unwrap();
+
+    check_float_assembly(folder.path(), |set, functions, scalar, registers| {
+        for name in &entries {
+            let (_, own) = functions
+                .iter()
+                .find(|it| it.0.trim_start_matches('_') == name)
+                .unwrap_or_else(|| panic!("no {name} for {set}"));
+            let packed = |line: &str| {
+                let mut words = line.split_whitespace();
+                let Some(op) = words.next() else { return false };
+                let dest = words.next().unwrap_or_default();
+                match set {
+                    "neon" if name == "bits" => {
+                        return dest.starts_with('q') && matches!(op, "str" | "stp" | "stur");
+                    }
+                    "neon" if !dest.starts_with('v') => return false,
+                    "avx2" if !line.contains("%ymm") => return false,
+                    "sse2" | "sse41" if !line.contains("%xmm") => return false,
+                    _ => {}
+                }
+                let arm = op.split('.').next().unwrap();
+                let x86 = op.trim_start_matches('v');
+                let suffix = if name.ends_with("f64") { "pd" } else { "ps" };
+                match (name.as_str(), set) {
+                    ("bits", "wasm") => op == "v128.store",
+                    ("bits", _) => x86.starts_with("mov"),
+                    ("abs_f32" | "abs_f64", "wasm") => matches!(op, "f32x4.abs" | "f64x2.abs"),
+                    ("abs_f32" | "abs_f64", "neon") => arm == "fabs",
+                    ("abs_f32" | "abs_f64", _) => matches!(x86, "andps" | "andpd" | "pand"),
+                    ("to_i32", "wasm") => op == "i32x4.trunc_sat_f32x4_s",
+                    ("to_u32", "wasm") => op == "i32x4.trunc_sat_f32x4_u",
+                    ("to_i32", "neon") => arm == "fcvtzs",
+                    ("to_u32", "neon") => arm == "fcvtzu",
+                    ("to_i32" | "to_u32", _) => x86 == "cvttps2dq",
+                    ("from_u32", "wasm") => op == "f32x4.convert_i32x4_u",
+                    ("from_u32", "neon") => arm == "ucvtf",
+                    (it, "wasm") if it.starts_with("from_") => op == "f32x4.convert_i32x4_s",
+                    (it, "neon") if it.starts_with("from_") => arm == "scvtf",
+                    (it, _) if it.starts_with("from_") => x86 == "cvtdq2ps",
+                    (_, "wasm") => matches!(op, "f32x4.lt" | "f32x4.gt" | "f64x2.lt" | "f64x2.gt"),
+                    (_, "neon") => arm == "fcmgt",
+                    _ => x86.starts_with("cmp") && x86.ends_with(suffix),
+                }
+            };
+            let ops = || own.iter().filter_map(|it| it.split_whitespace().next());
+            let count = own.iter().filter(|line| packed(line)).count();
+            let needed = if name == "bits" && set == "neon" {
+                1
+            } else {
+                registers
+            };
+            assert!(count >= needed, "{name} for {set}: {own:#?}");
+            let slow = ops().find(|op| {
+                scalar.iter().any(|slow| op.starts_with(slow))
+                    || op.starts_with("call")
+                    || *op == "bl"
+                    || op.contains("ss2")
+                    || op.contains("2ss")
+                    || (op.contains("cmp") && (op.ends_with("ss") || op.ends_with("sd")))
+                    || (name == "bits" && (op.contains("cvt") || op.contains("convert")))
+            });
+            assert_eq!(slow, None, "{name} for {set}: {own:#?}");
+        }
+    });
 }
 
 /// Uniform shifts stay a register operation for both optimizer goals on native SIMD targets.

@@ -72,6 +72,13 @@ impl Number {
         self.int.map(Int::bits)
     }
 
+    fn holds_bits_of(self, format: Format) -> bool {
+        matches!(
+            (self.int, format),
+            (Some(Int::U32), Format::F32) | (Some(Int::U64), Format::F64)
+        )
+    }
+
     /// Whether every number of this type is one of the other, on each target.
     pub fn always_fits(self, other: Number) -> bool {
         let from = self.int.map_or(64, Int::bits);
@@ -322,12 +329,10 @@ pub fn cast(kind: Cast, from: Scalar, to: Scalar, a: &str) -> Result<String> {
         (Cast::Exact | Cast::Rounding, Scalar::Number(_) | Scalar::Float(_), Scalar::Float(_)) => {
             format!("{a} as {ty}")
         }
-        (Cast::Bits, Scalar::Float(_), Scalar::Number(to)) if !to.is_signed && !to.is_word() => {
+        (Cast::Bits, Scalar::Float(format), Scalar::Number(to)) if to.holds_bits_of(format) => {
             format!("{a}.to_bits()")
         }
-        (Cast::Bits, Scalar::Number(from), Scalar::Float(_))
-            if !from.is_signed && !from.is_word() =>
-        {
+        (Cast::Bits, Scalar::Number(from), Scalar::Float(format)) if from.holds_bits_of(format) => {
             format!("{ty}::from_bits({a})")
         }
         _ => {

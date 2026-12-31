@@ -101,6 +101,93 @@ fn a_debug_build_stops_at_what_the_proof_excludes() {
     }
 }
 
+/// Even an unused lane must fit before a float can be converted without saturation.
+#[test]
+fn float_lane_bounds_are_checked_in_debug_and_on_wasm32() {
+    let mut mir = String::new();
+    for (name, op, to) in [
+        ("signed", "cast", "i32"),
+        ("unsigned", "truncating_cast", "u32"),
+    ] {
+        mir += &format!(
+            "
+            fn {name}(_0: t0) -> {to} {{
+                term t0 = [f32; 4] term t1 = simd [f32; 4]
+                term t2 = simd [{to}; 4] term t3 = [{to}; 4]
+                let _1: t1 let _2: t2 let _3: t3 let _4: {to}
+                _1 = vector from_array _0
+                _2 = vector each_lane {op} f32 -> {to} _1
+                _3 = vector to_array _2
+                _4 = extract _3.0.0
+                return _4
+            }}"
+        );
+    }
+    let main = r#"
+        match std::env::args().nth(1).as_deref() {
+            Some("nan") => { mir::signed([0.0, 1.0, f32::NAN, 2.0]); }
+            Some("high") => { mir::signed([0.0, 1.0, 2.0, 2147483648.0]); }
+            Some("low") => { mir::unsigned([0.0, -1.0, 1.0, 2.0]); }
+            None => {
+                assert_eq!(mir::signed([-1.75, -2147483648.0, 0.0, 1.0]), -1);
+                assert_eq!(mir::unsigned([1.75, -0.99, 0.0, 4294967040.0]), 1);
+            }
+            _ => unreachable!(),
+        }
+    "#;
+    let (folder, program) = build(&mir, &["signed", "unsigned"], main);
+    let path = folder.path();
+    succeeds(
+        Command::new("rustc").args([
+            "--edition=2024",
+            "--target=wasm32-wasip1",
+            "-O",
+            "-Ctarget-feature=+simd128",
+            "main.rs",
+        ]),
+        path,
+    );
+    for wasm in [false, true] {
+        let command = || {
+            if wasm {
+                let mut run = Command::new("wasmtime");
+                run.arg("main.wasm");
+                run
+            } else {
+                Command::new(&program)
+            }
+        };
+        let reason = if wasm {
+            "arithmetic that Rattle proved only for 64-bit targets has overflowed"
+        } else {
+            "unsafe precondition"
+        };
+        succeeds(&mut command(), path);
+        for arg in ["nan", "high", "low"] {
+            let result = command().arg(arg).current_dir(path).output().unwrap();
+            let errors = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                !result.status.success() && errors.contains(reason),
+                "{arg}: {errors}"
+            );
+        }
+    }
+}
+
+#[test]
+fn float_bit_casts_require_equal_lane_sizes() {
+    for (from, to) in [("f32", "u64"), ("u32", "f64"), ("i32", "f32")] {
+        let mir = format!(
+            "fn f(_0: t0) -> t1 {{
+            term t0 = simd [{from}; 4] term t1 = simd [{to}; 4]
+            let _1: t1 _1 = vector each_lane bit_cast {from} -> {to} _0 return _1
+        }}"
+        );
+        let why = translate(&mir, &["f".to_owned()]).unwrap_err();
+        assert!(why.contains("no translation for the cast `Bits`"), "{why}");
+    }
+}
+
 #[track_caller]
 fn succeeds(command: &mut Command, folder: &Path) -> String {
     let output = command.current_dir(folder).output().expect("it starts");

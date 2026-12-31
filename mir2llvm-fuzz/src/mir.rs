@@ -1281,11 +1281,32 @@ impl Writer<'_> {
             say!(text, "{it} = vector from_array {own}");
         }
         for _ in 0..self.rng.within(1, 3) {
-            let op = self.rng.pick(&["add", "sub", "mul", "div", "min", "max"]);
-            say!(
-                text,
-                "{one} = vector each_lane {op}.strict {ty} {one}, {two}"
-            );
+            // A single draw per step keeps the subsequent functions of existing seeds stable.
+            let ops = [
+                "add", "sub", "mul", "div", "min", "max", "abs", "i32", "u32",
+            ];
+            match self.rng.pick(if ty == "f32" { &ops } else { &ops[..7] }) {
+                "abs" => {
+                    say!(text, "{one} = vector each_lane abs.strict {ty} {one}");
+                }
+                int @ ("i32" | "u32") => {
+                    let words = self.temporary(&format!("«simd [{int}; {count}]»"));
+                    say!(
+                        text,
+                        "{words} = vector each_lane saturating_cast f32 -> {int} {one}"
+                    );
+                    say!(
+                        text,
+                        "{one} = vector each_lane rounding_cast.strict {int} -> f32 {words}"
+                    );
+                }
+                op => {
+                    say!(
+                        text,
+                        "{one} = vector each_lane {op}.strict {ty} {one}, {two}"
+                    );
+                }
+            }
         }
         if self.rng.one_in(2) {
             // In order, as another order rounds otherwise.
@@ -1295,12 +1316,17 @@ impl Writer<'_> {
             say!(text, "{word} = bit_cast {ty} -> {} {it}", bits.name);
             self.keeps(text, bits.name, &word);
         }
-        let own = self.temporary(&array);
-        say!(text, "{own} = vector to_array {one}");
+        let words = self.temporary(&format!("«simd [{}; {count}]»", bits.name));
+        let own = self.temporary(&format!("«[{}; {count}]»", bits.name));
+        say!(
+            text,
+            "{words} = vector each_lane bit_cast {ty} -> {} {one}",
+            bits.name
+        );
+        say!(text, "{own} = vector to_array {words}");
         for index in 0..count {
-            let (it, word) = (self.temporary(ty), self.temporary(bits.name));
-            say!(text, "{it} = extract {own}.0.{index}");
-            say!(text, "{word} = bit_cast {ty} -> {} {it}", bits.name);
+            let word = self.temporary(bits.name);
+            say!(text, "{word} = extract {own}.0.{index}");
             self.keeps(text, bits.name, &word);
         }
     }

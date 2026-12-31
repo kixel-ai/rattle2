@@ -995,7 +995,8 @@ impl Body<'_, '_, '_> {
                     "simd::zip(SET, simd::Op::Xor, {a}, [!(0 as {ty}); {count}], |a, b| a ^ b)"
                 ))
             }
-            (Rvalue::Unary(op @ Unary::Abs(Mode::Wrapping), _, operand), Scalar::Number(_)) => {
+            (Rvalue::Unary(op @ Unary::Abs(Mode::Wrapping), _, operand), Scalar::Number(_))
+            | (Rvalue::Unary(op @ Unary::Abs(Mode::Strict), _, operand), Scalar::Float(_)) => {
                 let (a, _) = self.lanes_of(operand, count)?;
                 let step = ops::unary(*op, result, "a")?;
                 Some(format!("simd::abs(SET, {a}, |a| {step})"))
@@ -1032,24 +1033,38 @@ impl Body<'_, '_, '_> {
                 if left != result || right != result {
                     return Ok(None);
                 }
-                if matches!(result, Scalar::Float(_)) && matches!(op, Binary::Min | Binary::Max) {
-                    return Ok(None);
-                }
                 let step = ops::binary(*op, left, right, "a", "b")?;
                 Some(format!(
                     "simd::zip(SET, simd::Op::{name}, {a}, {b}, |a, b| {step})"
                 ))
             }
-            (Rvalue::Cast(kind @ (Cast::Exact | Cast::Truncating), _, _, operand), _) => {
+            (Rvalue::Cast(kind, _, _, operand), _) => {
                 let (a, from) = self.lanes_of(operand, count)?;
-                let (Scalar::Number(own), Scalar::Number(to)) = (from, result) else {
-                    return Ok(None);
+                use Scalar::{Float, Number};
+                let helper = match (kind, from, result) {
+                    (Cast::Exact | Cast::Truncating, Number(own), Number(to))
+                        if own.fits_register() && (*kind != Cast::Exact || own.always_fits(to)) =>
+                    {
+                        "cast"
+                    }
+                    (Cast::Bits, Float(_), Number(_)) | (Cast::Bits, Number(_), Float(_)) => "bits",
+                    (Cast::Exact | Cast::Rounding, Number(own), Float(Format::F32))
+                        if matches!(own.bits(), Some(8 | 16 | 32)) =>
+                    {
+                        "cast"
+                    }
+                    (Cast::Saturating, Float(Format::F32), Number(to)) if to.bits() == Some(32) => {
+                        "cast"
+                    }
+                    (Cast::Exact | Cast::Truncating, Float(Format::F32), Number(to))
+                        if to.bits() == Some(32) =>
+                    {
+                        "float_to_int"
+                    }
+                    _ => return Ok(None),
                 };
-                if !own.fits_register() || (*kind == Cast::Exact && !own.always_fits(to)) {
-                    return Ok(None);
-                }
                 let step = ops::cast(*kind, from, result, "a")?;
-                Some(format!("simd::cast(SET, {a}, |a| {step})"))
+                Some(format!("simd::{helper}(SET, {a}, |a| {step})"))
             }
             _ => None,
         })

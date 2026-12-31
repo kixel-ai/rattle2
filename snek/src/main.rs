@@ -667,7 +667,10 @@ impl Host {
         #[cfg(feature = "llvm")]
         let hosted = (hosted_requested
             || hosted_llvm::use_hosted()
-            || manifest.crates().any(|folder| manifest.hosted(folder)))
+            || manifest.crates().any(|folder| {
+                (folder == "rattle/snek_runner" && hosted_llvm::hardware_runner_supported())
+                    || manifest.hosted(folder)
+            }))
         .then(|| {
             hosted_llvm::Builder::new(
                 caches.join("snek").join("hosted"),
@@ -749,12 +752,23 @@ impl Host {
     }
 
     fn hosted_for(&self, folder: &str) -> bool {
-        self.hosted_requested || self.hosted_by_default() || self.manifest.hosted(folder)
+        self.hosted_requested
+            || self.hosted_by_default()
+            || self.manifest.hosted(folder)
+            // The x86-64 native model has no SHA-NI lowering. The compiler
+            // runner is therefore always built by the feature-enabled hosted
+            // backend, while other x86-64 programs retain their verified path.
+            || (folder == "rattle/snek_runner" && hosted_llvm::hardware_runner_supported())
     }
 
     fn hosted_chain(&self, chain: &Chain) -> bool {
         let folder = chain.folders.last().and_then(|it| self.crates().ours(it));
         self.hosted_for(folder.unwrap_or_default())
+    }
+
+    fn is_hardware_runner(&self, chain: &Chain) -> bool {
+        self.declared(chain)
+            .is_some_and(|(folder, _)| folder == "rattle/snek_runner")
     }
 
     /// Whether this host still has the MIR and the lines that Git has the hashes of, which a whole run would leave here.
@@ -797,7 +811,9 @@ impl Host {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.hosted_by_default() {
+        if self.hosted_by_default()
+            || (folder == "rattle/snek_runner" && hosted_llvm::hardware_runner_supported())
+        {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
         Ok((Mode::Linked(foreign), missing))
@@ -1205,7 +1221,7 @@ impl Host {
         let mut hosted = Vec::new();
         for chain in chains {
             let mut use_hosted = self.hosted_chain(chain);
-            if self.tools.native_x64 && use_hosted {
+            if self.tools.native_x64 && use_hosted && !self.is_hardware_runner(chain) {
                 if self.declared(chain).is_some() {
                     ensure!(
                         matches!(mode, Mode::Prove { executable: None }),

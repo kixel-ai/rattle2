@@ -7,8 +7,8 @@ use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, bail, ensure};
 use mir2llvm::hosted::Allocator;
 use mir2llvm::{
-    Binding, CheckedBinding, Facts, Input, JoinedProof, Lto, NativeOptions, NativeTarget, hosted,
-    tools,
+    Binding, CheckedBinding, Facts, Input, JoinedProof, Lto, Machine, NativeOptions, NativeTarget,
+    hosted, tools,
 };
 use rattle_ir::interface::{Interface, Parameter, Signature, Type, declared};
 use rattle_ir::pkg;
@@ -213,10 +213,56 @@ pub(crate) fn host_target() -> Result<NativeTarget> {
     Ok(target)
 }
 
+/// Selects the host's SHA instruction set and refuses a binary that cannot execute it.
+fn host_machine(target: NativeTarget) -> Result<Machine> {
+    let features = match target {
+        NativeTarget::LinuxX64 => {
+            #[cfg(target_arch = "x86_64")]
+            {
+                ensure!(
+                    std::is_x86_feature_detected!("sha"),
+                    "x86-64 host lacks SHA-NI; refusing the hardware-enabled hosted runner"
+                );
+                "+sha"
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                bail!("linux-x64 hosted runner is unsupported on this host")
+            }
+        }
+        NativeTarget::LinuxArm64 | NativeTarget::MacArm64 => {
+            #[cfg(target_arch = "aarch64")]
+            {
+                ensure!(
+                    std::arch::is_aarch64_feature_detected!("sha2"),
+                    "ARM64 host lacks SHA2; refusing the hardware-enabled hosted runner"
+                );
+                "+sha2"
+            }
+            #[cfg(not(target_arch = "aarch64"))]
+            {
+                bail!("ARM64 hosted runner is unsupported on this host")
+            }
+        }
+        _ => bail!(
+            "unsupported hardware-enabled hosted target {}",
+            target.name()
+        ),
+    };
+    Machine::parse(target, "", features).map_err(anyhow::Error::msg)
+}
+
 /// Whether this host uses the hosted backend without an explicit opt-in.
 /// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
-    !crate::is_native()
+    // The native x86-64 model has no SHA-NI lowering. Use the explicitly
+    // feature-enabled hosted backend on supported Linux x86-64 and ARM64
+    // hosts, where `host_machine` can select a SHA instruction set.
+    hardware_runner_supported()
+}
+
+pub(crate) const fn hardware_runner_supported() -> bool {
+    cfg!(all(target_os = "linux", target_arch = "x86_64")) || cfg!(target_arch = "aarch64")
 }
 
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
@@ -271,14 +317,18 @@ pub(crate) fn check_proven(
 /// A content-addressed hosted executable builder.
 pub(crate) struct Builder {
     target: NativeTarget,
+    machine: Machine,
     cache: PathBuf,
     tools: ToolsBundle,
 }
 
 impl Builder {
     pub(crate) fn new(cache: PathBuf, tools: ToolsBundle) -> Result<Self> {
+        let target = host_target()?;
+        let machine = host_machine(target)?;
         Ok(Self {
-            target: host_target()?,
+            target,
+            machine,
             cache,
             tools,
         })
@@ -287,8 +337,10 @@ impl Builder {
     /// One for ARM64 Linux on any host, for tests that compile nothing.
     #[cfg(test)]
     pub(crate) fn of_arm64(cache: PathBuf, tools: ToolsBundle) -> Self {
+        let target = NativeTarget::LinuxArm64;
         Self {
-            target: NativeTarget::LinuxArm64,
+            target,
+            machine: Machine::from(target),
             cache,
             tools,
         }
@@ -336,6 +388,8 @@ impl Builder {
             package,
             entry.as_bytes(),
             self.target.triple().as_bytes(),
+            self.machine.processor().name().as_bytes(),
+            self.machine.processor().features().as_bytes(),
             LLVM_MAJOR.to_string().as_bytes(),
             BACKEND_DIGEST.as_bytes(),
             level.to_string().as_bytes(),
@@ -395,7 +449,7 @@ impl Builder {
                 Some(_) => Facts::ALL,
                 None => Facts::NONE,
             },
-            ..NativeOptions::new(self.target)
+            ..NativeOptions::new(self.machine)
         };
         let input: Input = match proof {
             Some(it) => it.of(&program).into(),

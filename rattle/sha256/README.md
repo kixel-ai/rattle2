@@ -12,7 +12,7 @@
 
 ## Compiler hashing
 
-The fork exposes exact `sha256_rounds` and `sha256_schedule` operations. This crate keeps its scalar loops until a shipped backend enables those operations as hardware instructions. `mir2llvm` can lower them to SHA-NI on x86-64 or SHA2 on ARM64 when the target features are enabled, but the pinned Rattle x86-64-v3 backend and default hosted ARM64 backend do not do so.
+The fork exposes exact `sha256_rounds` and `sha256_schedule` operations. This crate uses them directly, with the proof below establishing equivalence to the FIPS 180-4 specification. The hosted runner selects `+sha` on x86-64 Linux and `+sha2` on ARM64 and refuses to build when the host lacks the selected instruction set. Rattle's native x86-64 backend remains the verified path for programs other than the compiler runner.
 
 On 2026-12-28, the old scalar runner and the runner from this change hashed the same pinned compiler with the same seven saved block-boundary states. Each row has five alternating A/B trials, one warmup per trial, and one measured process invocation from `hyperfine`, gated with `quest gate`. The command checked the runner's `confirm` response and exit status for every trial.
 
@@ -21,4 +21,4 @@ On 2026-12-28, the old scalar runner and the runner from this change hashed the 
 | x86-64 Linux, Intel Core Ultra 7 270K Plus, `sha_ni` present, generic Rattle backend | 69.1 ms (67.0–73.0) | 121.0 ms (119.4–131.8) | 1.75× slower |
 | ARM64 Linux, Neoverse-V3, `sha2` present, generic hosted backend | 83.0 ms (81.8–84.6) | 98.6 ms (98.3–102.9) | 1.19× slower |
 
-These measurements include process startup, the seven-way compiler read, SHA-256, and the runner's sealed response. They are a latency check for the end-to-end runner confirmation path, not a proof or a constant-time result. They are why the scalar implementation remains shipped. The hardware lowering and its parity with the MIR interpreter remain tested by the `mir2llvm` and CI suites, and acceleration remains follow-up work once a shipped backend can select it.
+These measurements include process startup, the seven-way compiler read, SHA-256, and the runner's sealed response. They are a latency check for the end-to-end runner confirmation path, not a proof or a constant-time result. The table is the recorded generic-backend baseline from before the hosted hardware path was selected. The current hardware lowering and its parity with the MIR interpreter remain tested by the `mir2llvm` and CI suites. End-to-end speed depends on the selected host and is reported only from matched A/B runs on that host.

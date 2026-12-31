@@ -28,12 +28,13 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
 }
 
 #[test]
-fn hosted_selection_keeps_x86_native_default() {
-    assert_eq!(use_hosted(), !crate::is_native());
+fn hosted_selection_uses_hardware_backend_by_default() {
+    assert!(use_hosted());
     match NativeTarget::host() {
         Some(NativeTarget::LinuxX64) => {
             assert!(crate::is_native());
             assert_eq!(host_target().unwrap(), NativeTarget::LinuxX64);
+            assert!(host_machine(NativeTarget::LinuxX64).is_ok());
         }
         Some(target @ (NativeTarget::LinuxArm64 | NativeTarget::MacArm64)) => {
             assert!(!crate::is_native());

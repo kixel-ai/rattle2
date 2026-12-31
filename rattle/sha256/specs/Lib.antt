@@ -1,6 +1,7 @@
 -- SHA-256 as FIPS 180-4 has it: words are numbers below 2^32, and a message is a list of bytes.
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian, rotate_right
+from RattleDenotation.Sha256 use add32, round as vector_round, small_sigma0, small_sigma1
 from Rattle.sha256.types use K, State
 from native.List use drop, get_or, length, replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -9,12 +10,18 @@ from std.Path use ◌≡◌
 abbrev pub add : ℕ → ℕ → ℕ
 add a b = (a + b) % 2 ^ 32
 
+abbrev pub state_values : State → List ℕ
+state_values it = [ it.a, it.b, it.c, it.d, it.e, it.f, it.g, it.h ]
+
+abbrev pub state_of : List ℕ → State
+state_of values = record {
+  a = get_or values 0 0; b = get_or values 1 0; c = get_or values 2 0; d = get_or values 3 0;
+  e = get_or values 4 0; f = get_or values 5 0; g = get_or values 6 0; h = get_or values 7 0
+}
+
 -- Section 6.2.2, step 1: the first 16 words are the block's, and each later one is of four before it.
 abbrev pub mix : (two seven fifteen sixteen : ℕ) → ℕ
-mix two seven fifteen sixteen =
-    let first = bit_xor (bit_xor (rotate_right 32 fifteen 7) (rotate_right 32 fifteen 18)) (fifteen / 2 ^ 3) in
-    let second = bit_xor (bit_xor (rotate_right 32 two 17) (rotate_right 32 two 19)) (two / 2 ^ 10) in
-    add (add (add second seven) first) sixteen
+mix two seven fifteen sixteen = add (add (add (small_sigma1 two) seven) (small_sigma0 fifteen)) sixteen
 
 abbrev pub loaded : ℕ → List ℕ → List ℕ
 loaded zero _ = []
@@ -28,18 +35,9 @@ abbrev pub schedule : ℕ → List ℕ → List ℕ
 schedule zero block = loaded 16 block
 schedule (suc n) block = schedule n block ++ [ next_word (schedule n block) n ]
 
--- Step 3.
+-- Step 3. The core SHA-256 denotation defines four rounds at a time.
 abbrev pub round : State → (k word : ℕ) → State
-round it k word =
-    let sum_e = bit_xor (bit_xor (rotate_right 32 it.e 6) (rotate_right 32 it.e 11)) (rotate_right 32 it.e 25) in
-    let choice = bit_xor (bit_and it.e it.f) (bit_and (2 ^ 32 - 1 - it.e) it.g) in
-    let first = add (add (add (add it.h sum_e) choice) k) word in
-    let sum_a = bit_xor (bit_xor (rotate_right 32 it.a 2) (rotate_right 32 it.a 13)) (rotate_right 32 it.a 22) in
-    let majority = bit_xor (bit_xor (bit_and it.a it.b) (bit_and it.a it.c)) (bit_and it.b it.c) in
-    record {
-      a = add first (add sum_a majority); b = it.a; c = it.b; d = it.c;
-      e = add it.d first; f = it.e; g = it.f; h = it.g
-    }
+round it k word = state_of (vector_round (state_values it) (add k word))
 
 abbrev pub rounds : ℕ → List ℕ → State → State
 rounds zero _ it = it

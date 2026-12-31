@@ -1,34 +1,134 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, [], ◌≢◌
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Hashing
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌%◌, ◌^◌
 use Rattle.sha256.crate.needs as needs
-from Rattle.sha256.crate.proofs.Hashing use one_block, one_loaded, one_mixed, one_round, one_zero, finished, hashed, summed
+from Rattle.sha256.crate.proofs.Hashing use four_rounds, four_rounds_at-add, one_block, one_loaded, one_mixed, one_round, one_zero, finished, hashed, summed, summed-values
 from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.sha256.specs use blocks, bytes, compress, loaded, pad, rounds, schedule, sha256
-from native.List use length-set, drop, replicate, set, take, take_of_length-le
-from std.List use append-nil, append_assoc, ◌++◌
+from RattleDenotation.Sha256 use word
+from Rattle.sha256.types use K
+from Rattle.sha256.specs use add, blocks, bytes, compress, loaded, mix, next_word, pad, rounds, schedule, sha256, state_values
+from native.List use drop-drop, drop-set-add, drop-take, drop-append, get_elem?, get_elem?-eq-get_or, get_or, get_or-drop, get_or-set-ne, get_or-set_same, get_or-take, length, length-append, length-drop, length-set, length-take, length-take_of_le, set-eq-take-append-cons-drop, take-add, take-append, take-set, take-take, drop, replicate, set, take, take_of_length-le
+from std.List use List, ◌∷◌, append-nil, append_assoc, ◌++◌, zip_with
+from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub zip_with-four : (f : ℕ → ℕ → ℕ) (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ) → zip_with f [ a0, a1, a2, a3 ] [ b0, b1, b2, b3 ] ≡ [ f a0 b0, f a1 b1, f a2 b2, f a3 b3 ]
+unfolding zip_with
+zip_with-four f a0 a1 a2 a3 b0 b1 b2 b3 = refl
 
 pub compress-rounds-preserved {𝓁} : needs.compress-rounds-preserved-goal {𝓁}
 compress-rounds-preserved known =
-    (known.round-now.ensures.value
-      ∙ one_round known.rounds.t _ _ _ _ known.rounds.invariant.0 known.element-value.is known.element-words.is known.t.is,
-      omega)
-
+    let values : [ word known.from_array-values.result 0, word known.from_array-values.result 1,
+        word known.from_array-values.result 2, word known.from_array-values.result 3 ] ≡ known.from_array-values.result =
+      grind only (known.from_array-values.ensures.value) in
+    let constants : [ word known.from_array-constants.result 0, word known.from_array-constants.result 1,
+        word known.from_array-constants.result 2, word known.from_array-constants.result 3 ] ≡ known.from_array-constants.result =
+      grind only (known.from_array-constants.ensures.value) in
+    let value0 : word known.from_array-values.result 0 ≡ get_or known.schedule-words.result known.rounds.t 0 =
+      grind only (known.from_array-values.ensures.value, known.element-words.is,
+        get_elem?-eq-get_or known.schedule-words.result 0 {n = known.rounds.t} (omega)) in
+    let constant0 : word known.from_array-constants.result 0 ≡ get_or K known.rounds.t 0 =
+      grind only (known.from_array-constants.ensures.value, known.element-value.is,
+        get_elem?-eq-get_or K 0 {n = known.rounds.t} (omega)) in
+    let constant1 : word known.from_array-constants.result 1 ≡ get_or K (known.rounds.t + 1) 0 =
+      grind only (known.from_array-constants.ensures.value, known.element-value-2.is,
+        get_elem?-eq-get_or K 0 {n = known.rounds.t + 1} (omega)) in
+    let constant2 : word known.from_array-constants.result 2 ≡ get_or K (known.rounds.t + 2) 0 =
+      grind only (known.from_array-constants.ensures.value, known.element-value-3.is,
+        get_elem?-eq-get_or K 0 {n = known.rounds.t + 2} (omega)) in
+    let constant3 : word known.from_array-constants.result 3 ≡ get_or K (known.rounds.t + 3) 0 =
+      grind only (known.from_array-constants.ensures.value, known.element-value-4.is,
+        get_elem?-eq-get_or K 0 {n = known.rounds.t + 3} (omega)) in
+    let value1 : word known.from_array-values.result 1 ≡ get_or known.schedule-words.result (known.rounds.t + 1) 0 =
+      grind only (known.from_array-values.ensures.value, known.element-words-2.is,
+        get_elem?-eq-get_or known.schedule-words.result 0 {n = known.rounds.t + 1} (omega)) in
+    let value2 : word known.from_array-values.result 2 ≡ get_or known.schedule-words.result (known.rounds.t + 2) 0 =
+      grind only (known.from_array-values.ensures.value, known.element-words-3.is,
+        get_elem?-eq-get_or known.schedule-words.result 0 {n = known.rounds.t + 2} (omega)) in
+    let value3 : word known.from_array-values.result 3 ≡ get_or known.schedule-words.result (known.rounds.t + 3) 0 =
+      grind only (known.from_array-values.ensures.value, known.element-words-4.is,
+        get_elem?-eq-get_or known.schedule-words.result 0 {n = known.rounds.t + 3} (omega)) in
+    let adds : [ (get_or K known.rounds.t 0 + get_or known.schedule-words.result known.rounds.t 0) % 2 ^ 32,
+        (get_or K (known.rounds.t + 1) 0 + get_or known.schedule-words.result (known.rounds.t + 1) 0) % 2 ^ 32,
+        (get_or K (known.rounds.t + 2) 0 + get_or known.schedule-words.result (known.rounds.t + 2) 0) % 2 ^ 32,
+        (get_or K (known.rounds.t + 3) 0 + get_or known.schedule-words.result (known.rounds.t + 3) 0) % 2 ^ 32 ] ≡ known.add.result =
+      grind only (known.add.ensures.value, values, constants, zip_with-four,
+        known.element-words.is, known.element-words-2.is, known.element-words-3.is, known.element-words-4.is,
+        value0, value1, value2, value3, constant0, constant1, constant2, constant3) in
+    let advanced : RattleDenotation.Sha256.rounds (state_values (rounds known.rounds.t known.schedule-words.result known.args.state)) known.add.result
+        ≡ state_values (rounds known.t.result known.schedule-words.result known.args.state) =
+      let tstep : known.t.result ≡ known.rounds.t + 4 = known.t.is in
+      let vector : RattleDenotation.Sha256.rounds (state_values (rounds known.rounds.t known.schedule-words.result known.args.state)) known.add.result
+          ≡ RattleDenotation.Sha256.rounds (state_values (rounds known.rounds.t known.schedule-words.result known.args.state))
+            [ (get_or K known.rounds.t 0 + get_or known.schedule-words.result known.rounds.t 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 1) 0 + get_or known.schedule-words.result (known.rounds.t + 1) 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 2) 0 + get_or known.schedule-words.result (known.rounds.t + 2) 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 3) 0 + get_or known.schedule-words.result (known.rounds.t + 3) 0) % 2 ^ 32 ] =
+        ap (λ it. RattleDenotation.Sha256.rounds (state_values (rounds known.rounds.t known.schedule-words.result known.args.state)) it) (sym adds) in
+      let explicit : RattleDenotation.Sha256.rounds (state_values (rounds known.rounds.t known.schedule-words.result known.args.state))
+            [ (get_or K known.rounds.t 0 + get_or known.schedule-words.result known.rounds.t 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 1) 0 + get_or known.schedule-words.result (known.rounds.t + 1) 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 2) 0 + get_or known.schedule-words.result (known.rounds.t + 2) 0) % 2 ^ 32,
+              (get_or K (known.rounds.t + 3) 0 + get_or known.schedule-words.result (known.rounds.t + 3) 0) % 2 ^ 32 ]
+          ≡ state_values (rounds (known.rounds.t + 4) known.schedule-words.result known.args.state) =
+        sym (four_rounds_at-add known.rounds.t known.schedule-words.result known.args.state) in
+      vector ∙ explicit ∙ ap (λ n. state_values (rounds n known.schedule-words.result known.args.state)) (sym tstep)
+    in
+    (known.rounds-now.ensures.value
+      ∙ ap (λ it. RattleDenotation.Sha256.rounds it known.add.result) known.rounds.invariant.0
+      ∙ advanced, omega, grind only (known.rounds.invariant.2, known.t.is))
 pub compress-returns {𝓁} : needs.compress-returns-goal {𝓁}
 compress-returns known =
+    let values : [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+        known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] ≡ known.rounds.now =
+      grind only (known.to_array-a.ensures.value,
+        known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is,
+        known.element-value-5.is, known.element-value-6.is, known.element-value-7.is, known.element-value-8.is,
+        known.to_array-a.range-length,
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 0} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 1} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 2} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 3} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 4} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 5} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 6} (omega),
+        get_elem?-eq-get_or known.to_array-a.result 0 {n = 7} (omega)) in
     (λ i. record {
       a = known.wrapping_add.ensures.value i; b = known.wrapping_add-2.ensures.value i;
       c = known.wrapping_add-3.ensures.value i; d = known.wrapping_add-4.ensures.value i;
       e = known.wrapping_add-5.ensures.value i; f = known.wrapping_add-6.ensures.value i;
       g = known.wrapping_add-7.ensures.value i; h = known.wrapping_add-8.ensures.value i
     })
-    ∙ summed known.rounds.t _ _ _ _ known.rounds.invariant.0 omega known.schedule-words.ensures.value
+    ∙ (let bridge : record {
+        a = add known.args.state.a (get_or known.rounds.now 0 0); b = add known.args.state.b (get_or known.rounds.now 1 0);
+        c = add known.args.state.c (get_or known.rounds.now 2 0); d = add known.args.state.d (get_or known.rounds.now 3 0);
+        e = add known.args.state.e (get_or known.rounds.now 4 0); f = add known.args.state.f (get_or known.rounds.now 5 0);
+        g = add known.args.state.g (get_or known.rounds.now 6 0); h = add known.args.state.h (get_or known.rounds.now 7 0)
+      } ≡ record {
+        a = add known.args.state.a (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 0 0);
+        b = add known.args.state.b (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 1 0);
+        c = add known.args.state.c (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 2 0);
+        d = add known.args.state.d (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 3 0);
+        e = add known.args.state.e (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 4 0);
+        f = add known.args.state.f (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 5 0);
+        g = add known.args.state.g (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 6 0);
+        h = add known.args.state.h (get_or [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value,
+          known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value ] 7 0)
+      } =
+      grind only values in
+      sym bridge ∙ summed-values known.rounds.t _ _ _ known.rounds.now known.rounds.invariant.0 (omega known.rounds-test.is) known.schedule-words.ensures.value)
 
 pub schedule-load-preserved {𝓁} : needs.schedule-load-preserved-goal {𝓁}
 schedule-load-preserved known =
@@ -39,12 +139,233 @@ schedule-load-preserved known =
 pub schedule-extend-preserved {𝓁} : needs.schedule-extend-preserved-goal {𝓁}
 schedule-extend-preserved known =
     let n = known.extend.i - 16 in
-    (ap (λ it. take known.i.result (set known.extend.words known.extend.i it)) known.mix-words.ensures.value
-      ∙ one_mixed n known.extend.i _ _ _ _ _ _ _ omega (omega, omega, omega, omega) known.extend.invariant.0 omega
-        known.element-words.is known.element-words-2.is known.element-words-3.is known.element-words-4.is known.i.is
-      ∙ ap (λ n. schedule n known.args.block.now) {x = suc n} {y = known.i.result - 16} omega,
-      omega, omega, length-set _ _ _ ∙ known.ranges-extend.words-length)
-
+    let next : [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value ] ≡ known.to_array-next0.result =
+      grind only (known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is,
+        known.to_array-next0.range-length) in
+    let old : [ known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value,
+        known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+        known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+        known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value ] ≡ known.to_array-w0.result =
+      grind only (known.element-value-5.is, known.element-value-6.is, known.element-value-7.is, known.element-value-8.is,
+        known.element-value-9.is, known.element-value-10.is, known.element-value-11.is, known.element-value-12.is,
+        known.element-value-13.is, known.element-value-14.is, known.element-value-15.is, known.element-value-16.is,
+        known.element-value-17.is, known.element-value-18.is, known.element-value-19.is, known.element-value-20.is,
+        known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is,
+        known.to_array-w0.range-length) in
+    let window : known.extend.window ≡ [ known.element-value-5.value, known.element-value-6.value, known.element-value-7.value, known.element-value-8.value,
+        known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+        known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+        known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value ] =
+      sym known.to_array-w0.ensures.value ∙ sym old in
+    let result : [ known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value ] ≡ known.schedule.result =
+      next ∙ known.to_array-next0.ensures.value in
+    let at : (j : ℕ) → j < 16 → word known.extend.window j ≡ get_or known.extend.words (n + j) 0 =
+      λ j small.
+        ap (λ it. word it j) known.extend.invariant.1
+        ∙ get_or-take 16 (drop n known.extend.words) j 0 small
+        ∙ get_or-drop n known.extend.words j 0 in
+    let first : known.element-value.value ≡ mix (get_or known.extend.words (n + 14) 0) (get_or known.extend.words (n + 9) 0) (get_or known.extend.words (n + 1) 0) (get_or known.extend.words n 0) =
+      ap (λ it. get_or it 0 0) result
+      ∙ ap (λ it. get_or it 0 0) known.schedule.ensures.value
+      ∙ grind only (known.schedule.ensures.value, known.to_array-next0.ensures.value,
+          known.extend.invariant.0, known.extend.invariant.1, at 14 omega, at 9 omega, at 1 omega, at 0 omega,
+          known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is) in
+    let second : known.element-value-2.value ≡ mix (get_or known.extend.words (n + 15) 0) (get_or known.extend.words (n + 10) 0) (get_or known.extend.words (n + 2) 0) (get_or known.extend.words (n + 1) 0) =
+      ap (λ it. get_or it 1 0) result
+      ∙ ap (λ it. get_or it 1 0) known.schedule.ensures.value
+      ∙ grind only (known.schedule.ensures.value, known.to_array-next0.ensures.value,
+          known.extend.invariant.0, known.extend.invariant.1, at 15 omega, at 10 omega, at 2 omega, at 1 omega,
+          known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is) in
+    let third : known.element-value-3.value ≡ mix known.element-value.value (get_or known.extend.words (n + 11) 0) (get_or known.extend.words (n + 3) 0) (get_or known.extend.words (n + 2) 0) =
+      ap (λ it. get_or it 2 0) result
+      ∙ ap (λ it. get_or it 2 0) known.schedule.ensures.value
+      ∙ grind only (known.schedule.ensures.value, known.to_array-next0.ensures.value,
+          known.extend.invariant.0, known.extend.invariant.1, at 11 omega, at 3 omega, at 2 omega,
+          known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is, first) in
+    let fourth : known.element-value-4.value ≡ mix known.element-value-2.value (get_or known.extend.words (n + 12) 0) (get_or known.extend.words (n + 4) 0) (get_or known.extend.words (n + 3) 0) =
+      ap (λ it. get_or it 3 0) result
+      ∙ ap (λ it. get_or it 3 0) known.schedule.ensures.value
+      ∙ grind only (known.schedule.ensures.value, known.to_array-next0.ensures.value,
+          known.extend.invariant.0, known.extend.invariant.1, at 12 omega, at 4 omega, at 3 omega,
+          known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is, second) in
+    let two = get_or known.extend.words (n + 14) 0 in
+    let seven = get_or known.extend.words (n + 9) 0 in
+    let fifteen = get_or known.extend.words (n + 1) 0 in
+    let sixteen = get_or known.extend.words n 0 in
+    let words0 = set known.extend.words known.extend.i known.element-value.value in
+    let words1 = set words0 (known.extend.i + 1) known.element-value-2.value in
+    let words2 = set words1 (known.extend.i + 2) known.element-value-3.value in
+    let words3 = set words2 (known.extend.i + 3) known.element-value-4.value in
+    let one0 : take (known.extend.i + 1) words0 ≡ schedule (n + 1) known.args.block.now =
+      sym (ap (λ value. take (known.extend.i + 1) (set known.extend.words known.extend.i value)) (sym first))
+      ∙ one_mixed n known.extend.i _ _ _ (n + 14) (n + 9) (n + 1) n omega (omega, omega, omega, omega)
+        known.extend.invariant.0 omega
+        (get_elem?-eq-get_or known.extend.words 0 (omega known.extend.invariant.4))
+        (get_elem?-eq-get_or known.extend.words 0 (omega known.extend.invariant.4))
+        (get_elem?-eq-get_or known.extend.words 0 (omega known.extend.invariant.4))
+        (get_elem?-eq-get_or known.extend.words 0 (omega known.extend.invariant.4)) omega
+      ∙ ap (λ n. schedule n known.args.block.now) {x = suc n} {y = n + 1} omega in
+    let words0-old : (j : ℕ) → known.extend.i ≢ j → get_or words0 j 0 ≡ get_or known.extend.words j 0 =
+      λ j different. get_or-set-ne known.extend.words known.extend.i j known.element-value.value 0 different in
+    let words1-old : (j : ℕ) → known.extend.i ≢ j → known.extend.i + 1 ≢ j → get_or words1 j 0 ≡ get_or known.extend.words j 0 =
+      λ j different different1.
+        get_or-set-ne words0 (known.extend.i + 1) j known.element-value-2.value 0 different1
+        ∙ words0-old j different in
+    let words1-at : get_or words1 known.extend.i 0 ≡ known.element-value.value =
+      get_or-set-ne words0 (known.extend.i + 1) known.extend.i known.element-value-2.value 0 omega
+      ∙ get_or-set_same known.extend.words known.extend.i known.element-value.value 0 (omega known.extend.invariant.4) in
+    let words2-old : (j : ℕ) → known.extend.i ≢ j → known.extend.i + 1 ≢ j → known.extend.i + 2 ≢ j → get_or words2 j 0 ≡ get_or known.extend.words j 0 =
+      λ j different different1 different2.
+        get_or-set-ne words1 (known.extend.i + 2) j known.element-value-3.value 0 different2
+        ∙ words1-old j different different1 in
+    let words2-at : get_or words2 (known.extend.i + 1) 0 ≡ known.element-value-2.value =
+      get_or-set-ne words1 (known.extend.i + 2) (known.extend.i + 1) known.element-value-3.value 0 omega
+      ∙ get_or-set_same words0 (known.extend.i + 1) known.element-value-2.value 0 (omega (known.extend.invariant.4, length-set _ _ _)) in
+    let one1 : take (known.extend.i + 2) words1 ≡ schedule (n + 2) known.args.block.now =
+      sym (ap (λ value. take (known.extend.i + 2) (set words0 (known.extend.i + 1) value)) (sym second))
+      ∙ one_mixed (n + 1) (known.extend.i + 1) _ _ words0 (n + 15) (n + 10) (n + 2) (n + 1)
+        omega (omega, omega, omega, omega) one0
+        (omega (known.extend.invariant.4, length-set _ _ _))
+        (get_elem?-eq-get_or words0 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words0-old (n + 15) omega))
+        (get_elem?-eq-get_or words0 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words0-old (n + 10) omega))
+        (get_elem?-eq-get_or words0 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words0-old (n + 2) omega))
+        (get_elem?-eq-get_or words0 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words0-old (n + 1) omega)) omega
+      ∙ ap (λ n. schedule n known.args.block.now) {x = suc (n + 1)} {y = n + 2} omega in
+    let one2 : take (known.extend.i + 3) words2 ≡ schedule (n + 3) known.args.block.now =
+      sym (ap (λ value. take (known.extend.i + 3) (set words1 (known.extend.i + 2) value)) (sym third))
+      ∙ one_mixed (n + 2) (known.extend.i + 2) _ _ words1 (n + 16) (n + 11) (n + 3) (n + 2)
+        omega (omega, omega, omega, omega) one1
+        (omega (known.extend.invariant.4, length-set _ _ _))
+        (ap (λ j. get_elem? words1 j) {x = n + 16} {y = known.extend.i} omega
+          ∙ get_elem?-eq-get_or words1 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some words1-at)
+        (get_elem?-eq-get_or words1 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words1-old (n + 11) omega omega))
+        (get_elem?-eq-get_or words1 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words1-old (n + 3) omega omega))
+        (get_elem?-eq-get_or words1 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words1-old (n + 2) omega omega)) omega
+      ∙ ap (λ n. schedule n known.args.block.now) {x = suc (n + 2)} {y = n + 3} omega in
+    let one3 : take (known.extend.i + 4) words3 ≡ schedule (n + 4) known.args.block.now =
+      sym (ap (λ value. take (known.extend.i + 4) (set words2 (known.extend.i + 3) value)) (sym fourth))
+      ∙ one_mixed (n + 3) (known.extend.i + 3) _ _ words2 (n + 17) (n + 12) (n + 4) (n + 3)
+        omega (omega, omega, omega, omega) one2
+        (omega (known.extend.invariant.4, length-set _ _ _))
+        (ap (λ j. get_elem? words2 j) {x = n + 17} {y = known.extend.i + 1} omega
+          ∙ get_elem?-eq-get_or words2 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some words2-at)
+        (get_elem?-eq-get_or words2 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words2-old (n + 12) omega omega omega))
+        (get_elem?-eq-get_or words2 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words2-old (n + 4) omega omega omega))
+        (get_elem?-eq-get_or words2 0 (omega (known.extend.invariant.4, length-set _ _ _)) ∙ ap some (words2-old (n + 3) omega omega omega)) omega
+      ∙ ap (λ n. schedule n known.args.block.now) {x = suc (n + 3)} {y = n + 4} omega in
+    let final : take known.i.result words3 ≡ schedule (known.i.result - 16) known.args.block.now =
+      ap (λ j. take j words3) known.i.is ∙ one3
+      ∙ ap (λ j. schedule j known.args.block.now) {x = n + 4} {y = known.i.result - 16} (omega known.i.is) in
+    let length3 : length words3 ≡ 64 =
+      length-set words2 (known.extend.i + 3) known.element-value-4.value
+      ∙ length-set words1 (known.extend.i + 2) known.element-value-3.value
+      ∙ length-set words0 (known.extend.i + 1) known.element-value-2.value
+      ∙ length-set known.extend.words known.extend.i known.element-value.value
+      ∙ known.extend.invariant.4 in
+    let new : [ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+        known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+        known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value,
+        known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value ] ≡ known.from_array-window-2.result =
+      grind only (known.element-value.is, known.element-value-2.is, known.element-value-3.is, known.element-value-4.is,
+        known.element-value-9.is, known.element-value-10.is, known.element-value-11.is, known.element-value-12.is,
+        known.element-value-13.is, known.element-value-14.is, known.element-value-15.is, known.element-value-16.is,
+        known.element-value-17.is, known.element-value-18.is, known.element-value-19.is, known.element-value-20.is,
+        known.from_array-window-2.range-length, known.from_array-window-2.ensures.value,
+        known.to_array-_next_w0.ensures.value, known.to_array-_next_w0.range-length,
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 0} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 1} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 2} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 3} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 4} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 5} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 6} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 7} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 8} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 9} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 10} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 11} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 12} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 13} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 14} (omega),
+        get_elem?-eq-get_or known.to_array-_next_w0.result 0 {n = 15} (omega)) in
+    let slice : take 12 (drop 4 (take 16 (drop n known.extend.words))) ≡ take 12 (drop (n + 4) known.extend.words) =
+      ap (λ it. take 12 it) (drop-take 4 16 (drop n known.extend.words))
+      ∙ ap (λ k. take 12 (take k (drop 4 (drop n known.extend.words)))) {x = 16 - 4} {y = 12} omega
+      ∙ grind only (take-take)
+      ∙ ap (λ it. take 12 it) (drop-drop 4 n known.extend.words) in
+    let base : take 12 (drop (n + 4) known.extend.words) ≡
+        [ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+          known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+          known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value ] =
+      sym slice
+      ∙ ap (λ it. take 12 (drop 4 it)) (sym known.extend.invariant.1 ∙ window)
+      ∙ grind in
+    let words0' : words0 ≡ set known.extend.words ((n + 4) + 12) known.element-value.value =
+      ap (λ j. set known.extend.words j known.element-value.value) {x = known.extend.i} {y = (n + 4) + 12} omega in
+    let words1' : words1 ≡ set words0 ((n + 4) + 13) known.element-value-2.value =
+      ap (λ j. set words0 j known.element-value-2.value) {x = known.extend.i + 1} {y = (n + 4) + 13} omega in
+    let words2' : words2 ≡ set words1 ((n + 4) + 14) known.element-value-3.value =
+      ap (λ j. set words1 j known.element-value-3.value) {x = known.extend.i + 2} {y = (n + 4) + 14} omega in
+    let words3' : words3 ≡ set words2 ((n + 4) + 15) known.element-value-4.value =
+      ap (λ j. set words2 j known.element-value-4.value) {x = known.extend.i + 3} {y = (n + 4) + 15} omega in
+    let drop3 : drop (n + 4) words3 ≡ set (drop (n + 4) words2) 15 known.element-value-4.value =
+      ap (λ it. drop (n + 4) it) words3' ∙ drop-set-add (n + 4) words2 15 known.element-value-4.value in
+    let drop2 : drop (n + 4) words2 ≡ set (drop (n + 4) words1) 14 known.element-value-3.value =
+      ap (λ it. drop (n + 4) it) words2' ∙ drop-set-add (n + 4) words1 14 known.element-value-3.value in
+    let drop1 : drop (n + 4) words1 ≡ set (drop (n + 4) words0) 13 known.element-value-2.value =
+      ap (λ it. drop (n + 4) it) words1' ∙ drop-set-add (n + 4) words0 13 known.element-value-2.value in
+    let drop0 : drop (n + 4) words0 ≡ set (drop (n + 4) known.extend.words) 12 known.element-value.value =
+      ap (λ it. drop (n + 4) it) words0' ∙ drop-set-add (n + 4) known.extend.words 12 known.element-value.value in
+    let split : take 16 (drop (n + 4) known.extend.words) ≡
+        take 12 (drop (n + 4) known.extend.words) ++ take 4 (drop 12 (drop (n + 4) known.extend.words)) =
+      ap (λ k. take k (drop (n + 4) known.extend.words)) {x = 16} {y = 12 + 4} omega
+      ∙ take-add 12 4 (drop (n + 4) known.extend.words) in
+    let prefix : take 16 (drop (n + 4) known.extend.words) ≡
+        [ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+          known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+          known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value ]
+          ++ take 4 (drop 12 (drop (n + 4) known.extend.words)) =
+      split ∙ ap (λ it. it ++ take 4 (drop 12 (drop (n + 4) known.extend.words))) base in
+    let set_four : (tail : List ℕ) → length tail ≡ 4 →
+        set (set (set (set ([ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+          known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+          known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value ] ++ tail)
+          12 known.element-value.value) 13 known.element-value-2.value)
+          14 known.element-value-3.value) 15 known.element-value-4.value ≡
+        [ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+          known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+          known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value,
+          known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value ] =
+      λ tail tail_length.
+        grind only (set-eq-take-append-cons-drop, length-append, length-drop, length-take, take-append, drop-append,
+          take_of_length-le, append_assoc, append-nil, tail_length) in
+    let available : 4 ≤ length (drop 12 (drop (n + 4) known.extend.words)) =
+      omega (length-drop (n + 4) known.extend.words, length-drop 12 (drop (n + 4) known.extend.words),
+        known.extend.invariant.2, known.extend.invariant.3, known.extend.invariant.4) in
+    let tail_length : length (take 4 (drop 12 (drop (n + 4) known.extend.words))) ≡ 4 =
+      length-take_of_le 4 (drop 12 (drop (n + 4) known.extend.words)) (omega available) in
+    let shifted : take 16 (drop (n + 4) words3) ≡
+        [ known.element-value-9.value, known.element-value-10.value, known.element-value-11.value, known.element-value-12.value,
+          known.element-value-13.value, known.element-value-14.value, known.element-value-15.value, known.element-value-16.value,
+          known.element-value-17.value, known.element-value-18.value, known.element-value-19.value, known.element-value-20.value,
+          known.element-value.value, known.element-value-2.value, known.element-value-3.value, known.element-value-4.value ] =
+      ap (λ it. take 16 it) drop3
+      ∙ take-set 16 (drop (n + 4) words2) 15 known.element-value-4.value
+      ∙ ap (λ it. set (take 16 it) 15 known.element-value-4.value) drop2
+      ∙ ap (λ it. set it 15 known.element-value-4.value)
+        (take-set 16 (drop (n + 4) words1) 14 known.element-value-3.value)
+      ∙ ap (λ it. set (set (take 16 it) 14 known.element-value-3.value) 15 known.element-value-4.value) drop1
+      ∙ ap (λ it. set (set it 14 known.element-value-3.value) 15 known.element-value-4.value)
+        (take-set 16 (drop (n + 4) words0) 13 known.element-value-2.value)
+      ∙ ap (λ it. set (set (set (take 16 it) 13 known.element-value-2.value) 14 known.element-value-3.value) 15 known.element-value-4.value) drop0
+      ∙ ap (λ it. set (set (set it 13 known.element-value-2.value) 14 known.element-value-3.value) 15 known.element-value-4.value)
+        (take-set 16 (drop (n + 4) known.extend.words) 12 known.element-value.value)
+      ∙ ap (λ it. set (set (set (set it 12 known.element-value.value) 13 known.element-value-2.value) 14 known.element-value-3.value) 15 known.element-value-4.value) prefix
+      ∙ set_four _ tail_length in
+    let new_window : known.from_array-window-2.result ≡ take 16 (drop (known.i.result - 16) words3) =
+      sym new ∙ sym shifted ∙ sym (ap (λ it. take 16 (drop it words3)) (omega known.i.is)) in
+    (final, new_window, omega, omega, length3,
+      grind only (known.extend.invariant.5, known.i.is))
 pub schedule-returns {𝓁} : needs.schedule-returns-goal {𝓁}
 schedule-returns known =
     sym (take_of_length-le known.extend.words {i = 64} omega)

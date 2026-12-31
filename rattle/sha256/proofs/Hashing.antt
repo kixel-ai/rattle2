@@ -2,17 +2,110 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌-◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, written_next
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from Rattle.sha256.specs use blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, sum
+from Rattle.sha256.specs use add, blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, state_of, state_values, sum
+from RattleDenotation.Sha256 use round as vector_round, rounds as vector_rounds
 from Rattle.sha256.types use K, State
 from native.List use drop, get_elem?, get_or, length, replicate, replicate-append-replicate, set, take
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
+pub state_values-round : (it : State) (k word : ℕ)
+    → state_values (round it k word) ≡ vector_round (state_values it) (add k word)
+unfolding state_values state_of round
+state_values-round it k word = grind
+
+pub four_rounds : (state : State) (k0 w0 k1 w1 k2 w2 k3 w3 : ℕ)
+    → state_values (round (round (round (round state k0 w0) k1 w1) k2 w2) k3 w3)
+        ≡ vector_rounds (state_values state) [ add k0 w0, add k1 w1, add k2 w2, add k3 w3 ]
+unfolding vector_rounds
+four_rounds state k0 w0 k1 w1 k2 w2 k3 w3 = grind only state_values-round
 pub read : (list : List ℕ) (i : ℕ) {x : ℕ} → get_elem? list i ≡ some x → x ≡ get_or list i 0
 read [] i is = grind_qf only is
 read (first ∷ rest) zero is = grind_qf only is
 read (first ∷ rest) (suc i) is = read rest i is
+
+
+pub rounds-suc : (t : ℕ) (words : List ℕ) (state : State)
+    → rounds (suc t) words state
+        ≡ round (rounds t words state) (get_or K t 0) (get_or words t 0)
+unfolding rounds
+rounds-suc t words state = refl
+
+pub rounds-suc-at : (t : ℕ) (words : List ℕ) (state : State)
+    → rounds (t + 1) words state
+        ≡ round (rounds t words state) (get_or K t 0) (get_or words t 0)
+rounds-suc-at t words state =
+    ap (λ n. rounds n words state) {x = t + 1} {y = suc t} omega
+    ∙ rounds-suc t words state
+
+pub rounds-four : (t : ℕ) (words : List ℕ) (state : State)
+    → rounds (suc (suc (suc (suc t)))) words state
+        ≡ round (round (round (round (rounds t words state) (get_or K t 0) (get_or words t 0))
+            (get_or K (suc t) 0) (get_or words (suc t) 0))
+            (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0))
+            (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0)
+rounds-four t words state =
+    rounds-suc (suc (suc (suc t))) words state
+    ∙ ap (λ it. round it (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0))
+      (rounds-suc (suc (suc t)) words state)
+    ∙ ap (λ it. round (round it (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0))
+        (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0))
+      (rounds-suc (suc t) words state)
+    ∙ ap (λ it. round (round (round it (get_or K (suc t) 0) (get_or words (suc t) 0))
+        (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0))
+        (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0))
+      (rounds-suc t words state)
+
+pub four_rounds_at : (t : ℕ) (words : List ℕ) (state : State)
+    → state_values (rounds (suc (suc (suc (suc t)))) words state)
+        ≡ vector_rounds (state_values (rounds t words state))
+          [ add (get_or K t 0) (get_or words t 0), add (get_or K (suc t) 0) (get_or words (suc t) 0),
+            add (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0),
+            add (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0) ]
+unfolding rounds
+four_rounds_at t words state =
+    ap state_values (rounds-four t words state)
+    ∙ four_rounds (rounds t words state) (get_or K t 0) (get_or words t 0)
+        (get_or K (suc t) 0) (get_or words (suc t) 0)
+        (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0)
+        (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0)
+
+pub get_or-suc : (list : List ℕ) (i default : ℕ) → get_or list (suc i) default ≡ get_or list (i + 1) default
+get_or-suc list i default = ap (λ n. get_or list n default) omega
+
+pub four_rounds_at-add : (t : ℕ) (words : List ℕ) (state : State)
+    → state_values (rounds (t + 4) words state)
+        ≡ vector_rounds (state_values (rounds t words state))
+          [ add (get_or K t 0) (get_or words t 0), add (get_or K (t + 1) 0) (get_or words (t + 1) 0),
+            add (get_or K (t + 2) 0) (get_or words (t + 2) 0), add (get_or K (t + 3) 0) (get_or words (t + 3) 0) ]
+four_rounds_at-add t words state =
+    ap (λ n. state_values (rounds n words state)) {x = t + 4} {y = suc (suc (suc (suc t)))} omega
+    ∙ ap state_values (rounds-four t words state)
+    ∙ four_rounds (rounds t words state) (get_or K t 0) (get_or words t 0)
+        (get_or K (suc t) 0) (get_or words (suc t) 0)
+        (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0)
+        (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0)
+    ∙ let indices :
+          [ add (get_or K t 0) (get_or words t 0),
+            add (get_or K (suc t) 0) (get_or words (suc t) 0),
+            add (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0),
+            add (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0) ]
+          ≡ [ add (get_or K t 0) (get_or words t 0),
+            add (get_or K (t + 1) 0) (get_or words (t + 1) 0),
+            add (get_or K (t + 2) 0) (get_or words (t + 2) 0),
+            add (get_or K (t + 3) 0) (get_or words (t + 3) 0) ] =
+        grind only (get_or-suc K t 0, get_or-suc words t 0, get_or-suc K (suc t) 0,
+          get_or-suc words (suc t) 0, get_or-suc K (suc (suc t)) 0, get_or-suc words (suc (suc t)) 0) in
+      ap (λ it. vector_rounds (state_values (rounds t words state)) it)
+        {x = [ add (get_or K t 0) (get_or words t 0),
+          add (get_or K (suc t) 0) (get_or words (suc t) 0),
+          add (get_or K (suc (suc t)) 0) (get_or words (suc (suc t)) 0),
+          add (get_or K (suc (suc (suc t))) 0) (get_or words (suc (suc (suc t))) 0) ]}
+        {y = [ add (get_or K t 0) (get_or words t 0),
+          add (get_or K (t + 1) 0) (get_or words (t + 1) 0),
+          add (get_or K (t + 2) 0) (get_or words (t + 2) 0),
+          add (get_or K (t + 3) 0) (get_or words (t + 3) 0) ]} indices
 
 pub one_round : (t after : ℕ) (words : List ℕ) (start now : State) {k word : ℕ}
     → now ≡ rounds t words start
@@ -78,6 +171,24 @@ pub summed : (t : ℕ) (words block : List ℕ) (start now : State)
     → sum start now ≡ compress start block
 summed t words block start now is all words_is =
     ap (sum start) (is ∙ λ i. rounds (all i) (words_is i) start)
+
+pub state_of-values : (it : State) → state_of (state_values it) ≡ it
+state_of-values it = refl
+
+pub summed-values : (t : ℕ) (words block : List ℕ) (start : State) (now : List ℕ)
+    → now ≡ state_values (rounds t words start)
+    → t ≡ 64
+    → words ≡ schedule 48 block
+    → record {
+        a = add start.a (get_or now 0 0); b = add start.b (get_or now 1 0);
+        c = add start.c (get_or now 2 0); d = add start.d (get_or now 3 0);
+        e = add start.e (get_or now 4 0); f = add start.f (get_or now 5 0);
+        g = add start.g (get_or now 6 0); h = add start.h (get_or now 7 0)
+      } ≡ compress start block
+unfolding state_of sum
+summed-values t words block start now is all words_is =
+    summed t words block start (state_of now)
+      (ap state_of is ∙ state_of-values (rounds t words start)) all words_is
 
 -- Zeros that are written one by one.
 pub one_zero : (n after : ℕ) (front list next : List ℕ)

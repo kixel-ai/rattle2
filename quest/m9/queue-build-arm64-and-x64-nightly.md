@@ -22,7 +22,7 @@ Implementation steps:
 1. **Move `queue-build.yml` to `public-linux-arm64`:**
    - Update [`.github/workflows/queue-build.yml:26`](/.github/workflows/queue-build.yml#L26) to `runs-on: [self-hosted, public-linux-arm64]` and update the header comment at [`L3`](/.github/workflows/queue-build.yml#L3). Keep all ref/workflow guards, `id-token: write`, `mbx` checks, `QUEST_GATE_PRIORITY: 1`, and diff-scoped `quest test --tier gate --base "$BASE" --fail-fast` intact.
    - Add `public-linux-arm64` to `self-hosted-runner.labels` in [`.github/actionlint.yaml`](/.github/actionlint.yaml) so `actionlint` accepts the new label.
-   - Check cold full-`prove` wall time on `azure-arm` under load (see [`prove-concurrency-under-quest-workers.md`](/quest/m9/prove-concurrency-under-quest-workers.md), which recorded ~6,384 s at `QUEST_WORKERS=1`) against `queue-build.yml`'s 60-minute `timeout-minutes` budget, raising the timeout (up to the queue's 90-minute ceiling) if needed or noting the bound.
+   - Check cold full-`prove` wall time on `azure-arm` under load with the declared `cpus = 16` and `memory = "45G"` grant against `queue-build.yml`'s 60-minute `timeout-minutes` budget, raising the timeout (up to the queue's 90-minute ceiling) if needed or noting the bound.
 2. **Add `.github/workflows/x86-nightly.yml`:**
    - Follow [`.github/workflows/armv7.yml`](/.github/workflows/armv7.yml)'s read-only structure (`permissions: contents: read`, `workflow_dispatch` + daily `schedule` cron, `concurrency` keyed by event/ref with `cancel-in-progress: false`, `if: github.repository == 'kixel-ai/snek' && github.ref == 'refs/heads/main'`, `runs-on: [self-hosted, public]`, `timeout-minutes: 90`).
    - Run the x86-64-only coverage inside `nix develop --command`:
@@ -38,10 +38,6 @@ Implementation steps:
 ## Closes
 
 - [ci: move queue-build.yml main merge-queue job from x86 public to public-linux-arm64 (azure-arm)](https://github.com/kixel-ai/snek/issues/822)
-
-## Related
-
-- [Dynamically follow live quest worker share in snek prove without changing proven snek_schedule](/quest/m9/prove-concurrency-under-quest-workers.md) - governs cold full-`prove` wall time on `azure-arm` under `QUEST_WORKERS=1` vs `queue-build.yml`'s timeout
 
 ## Hosts
 

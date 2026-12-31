@@ -256,6 +256,8 @@ run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh upload --che
 [tests.prove]
 tier = "gate"
 after = ["snek"]
+cpus = 16
+memory = "45G"
 paths = [
   "ffi/library.toml",
   "flake.lock",

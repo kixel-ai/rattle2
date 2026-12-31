@@ -34,7 +34,7 @@ Implementation steps:
 
 ## Related
 
-- [Complete SHA-256 backend acceleration after fork pin](/quest/m19/adopt-wave1-fork-stdlib.md) - promotes SHA2-accelerated hosted `snek_runner` on ARM64 Linux
+- [Complete SHA-256 backend acceleration after fork pin](/quest/m21/adopt-wave1-fork-stdlib.md) - promotes SHA2-accelerated hosted `snek_runner` on ARM64 Linux
 
 ## Hosts
 

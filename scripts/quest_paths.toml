@@ -42,17 +42,18 @@ files = [
 ]
 
 [prove]
-# The foreign code of `rattle/native_ffi`, the libraries whose glue `snek ffi` writes, as Git only has its hashes, and the pages whose
-# claims `docs/catalog.py` compares with the proofs.
+# The foreign code of `rattle/native_ffi` and the libraries whose glue `snek ffi` writes, as Git only has its hashes.
 files = [
-  "docs/*.md",
   "ffi/library.toml",
   "generated/moq_relay/tests/handoff.txt",
-  "mir2llvm-tv/coverage.toml",
   "native/**",
   "rattle/**",
   "snek-ffi/replay/sessions/library.toml",
 ]
+
+[docs-status]
+# The pages whose `**Proven**` claims `docs/catalog.py --check --status` compares with the proofs.
+files = ["docs/*.md", "mir2llvm-tv/coverage.toml", "rattle/**"]
 
 [standalone]
 files = ["snek/tests/**"]

@@ -635,6 +635,12 @@ impl Host {
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
         let root = selection.root(&caches.join("snek"), is_native(), publish)?;
+        if publish {
+            ensure!(
+                std::env::var_os("SNEK_SEED_CACHE").is_none_or(|it| it.is_empty()),
+                "SNEK_SEED_CACHE refuses --write and --upload"
+            );
+        }
         let store = Store::open(&root, SystemTime::now())?;
         store.toolchain(&pins.commit)?;
         // A run with a cache of its own still uses the toolchain in this one, which a cleanup would else take from it.

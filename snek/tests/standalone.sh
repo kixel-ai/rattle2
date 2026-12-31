@@ -7,6 +7,7 @@
 #
 # SNEK_STANDALONE_PROVE=0 tests a release archive without the proof or web toolchain.
 set -euo pipefail
+unset SNEK_SEED_CACHE
 
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT

@@ -520,3 +520,131 @@ fn a_held_lock_is_free_once_dropped_whoever_has_a_copy() {
     assert!(Held::take(open()).unwrap().is_some());
     drop(copy);
 }
+
+#[test]
+fn seed_cache_serves_verified_hits_without_writing_to_seed() {
+    let seed = TempDir::new().unwrap();
+    let local = TempDir::new().unwrap();
+    let (key, outputs) = kept(seed.path(), &["seeded-a", "seeded-b"]);
+
+    // Make the seed store strictly read-only on Unix to prove no locks, stamps, or writes touch it.
+    #[cfg(unix)]
+    fn set_tree_mode(path: &Path, dir_mode: u32, file_mode: u32) {
+        if path.is_dir() {
+            for entry in fs::read_dir(path).unwrap() {
+                set_tree_mode(&entry.unwrap().path(), dir_mode, file_mode);
+            }
+            set_mode(path, dir_mode).unwrap();
+        } else {
+            set_mode(path, file_mode).unwrap();
+        }
+    }
+    #[cfg(unix)]
+    set_tree_mode(seed.path(), 0o555, 0o444);
+
+    let store = Store::open_with_seed(
+        local.path(),
+        Some(seed.path().to_path_buf()),
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
+    // Importing on hit materializes verified objects and the receipt into local so the native
+    // runner reads them from `local/steps` and subsequent seed pruning cannot break this run.
+    assert!(local.path().join("steps").join(key.to_string()).is_file());
+    for digest in outputs.values() {
+        assert!(
+            local
+                .path()
+                .join("objects")
+                .join(format!("{digest}.zst"))
+                .is_file()
+        );
+    }
+
+    // Delete the entire seed store after lookup to prove local imported copies are self-contained.
+    #[cfg(unix)]
+    set_tree_mode(seed.path(), 0o755, 0o644);
+    fs::remove_dir_all(seed.path()).unwrap();
+
+    assert_eq!(
+        store.look(key, Trust::Stamps),
+        Found::Whole(outputs.clone())
+    );
+    for (path, digest) in &outputs {
+        assert_eq!(
+            format!(
+                "/proofs/{}",
+                fs::read_to_string(store.file(*digest).unwrap()).unwrap()
+            ),
+            *path
+        );
+    }
+    let deps = crate::checked::Dependencies {
+        steps: [key].into(),
+        objects: outputs.values().copied().collect(),
+    };
+    store.verify_pass(&deps).unwrap();
+
+    // New writes land only in local, never recreating seed.
+    let extra_digest = store.add_bytes(b"candidate-only").unwrap();
+    let extra_outputs: Outputs = [("/proofs/candidate-only".to_owned(), extra_digest)].into();
+    let extra_key = Digest::of(b"candidate-key");
+    store
+        .keep(extra_key, "candidate.step", &extra_outputs)
+        .unwrap();
+    assert!(
+        local
+            .path()
+            .join("steps")
+            .join(extra_key.to_string())
+            .is_file()
+    );
+    assert!(!seed.path().exists());
+}
+
+#[test]
+fn damaged_seed_object_is_rejected_and_local_write_replaces_it() {
+    let seed = TempDir::new().unwrap();
+    let local = TempDir::new().unwrap();
+    let (key, outputs) = kept(seed.path(), &["corrupt-me"]);
+    let digest = Digest::of(b"corrupt-me");
+    fs::write(
+        seed.path().join("objects").join(format!("{digest}.zst")),
+        b"not valid zstd",
+    )
+    .unwrap();
+
+    let store = Store::open_with_seed(
+        local.path(),
+        Some(seed.path().to_path_buf()),
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert!(matches!(store.look(key, Trust::Bytes), Found::Damaged(_)));
+    assert!(matches!(store.look(key, Trust::Stamps), Found::Damaged(_)));
+    assert!(!local.path().join("steps").join(key.to_string()).exists());
+    assert!(
+        !local
+            .path()
+            .join("objects")
+            .join(format!("{digest}.zst"))
+            .exists()
+    );
+    assert!(store.file(digest).is_err());
+
+    let deps = crate::checked::Dependencies {
+        steps: [key].into(),
+        objects: [digest].into(),
+    };
+    assert!(store.verify_pass(&deps).is_err());
+
+    // Local recomputation supersedes the damaged seed without mutating seed.
+    store.add_bytes(b"corrupt-me").unwrap();
+    store.keep(key, "recomputed.step", &outputs).unwrap();
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
+    assert_eq!(
+        fs::read(seed.path().join("objects").join(format!("{digest}.zst"))).unwrap(),
+        b"not valid zstd"
+    );
+}

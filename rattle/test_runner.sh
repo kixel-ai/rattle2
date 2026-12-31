@@ -5,6 +5,7 @@
 # planner lie to it about crates that Rattle proves, and compares what it says of every crate here with what the Rust says. Then it
 # runs these with it, such as rattle/test.sh.
 set -euo pipefail
+unset SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
@@ -81,6 +82,27 @@ for publish in "--write" "--write --upload"; do
 	grep -qF 'refusing --write and --upload' "$work/refused"
 done
 SNEK_RUNNER=$(type -P false) XDG_CACHE_HOME=$work/own rattle/snek.sh status snek_key >/dev/null
+# A fresh local cache imports verified receipts from a read-only SNEK_SEED_CACHE through the native runner,
+# for both status and prove, and publishing refuses SNEK_SEED_CACHE.
+seed="${XDG_CACHE_HOME:-$HOME/.cache}/snek"
+mkdir -p "$work/seeded/snek" "$work/seeded-prove/snek"
+for dir in git rattle runners; do
+	ln -s "$seed/$dir" "$work/seeded/snek/$dir"
+	ln -s "$seed/$dir" "$work/seeded-prove/snek/$dir"
+done
+rattle/snek.sh status --json snek_key | jq -S . >"$work/snek_key.json"
+SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded" \
+	rattle/snek.sh status --json snek_key | jq -S . | diff "$work/snek_key.json" -
+[ -n "$(ls "$work/seeded/snek/steps")" ]
+[ -n "$(ls "$work/seeded/snek/objects")" ]
+SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded-prove" \
+	rattle/snek.sh prove snek_key >"$work/seeded_prove.out" 2>"$work/seeded_prove.err"
+if grep -qE '^passed ' "$work/seeded_prove.err"; then exit 1; fi
+[ -n "$(ls "$work/seeded-prove/snek/steps")" ]
+[ -n "$(ls "$work/seeded-prove/snek/objects")" ]
+if SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded" \
+	rattle/snek.sh prove --write snek_key >"$work/refused" 2>&1; then exit 1; fi
+grep -qF 'SNEK_SEED_CACHE refuses --write and --upload' "$work/refused"
 # What the Rust proves here is marked, and the native runner takes none of it.
 XDG_CACHE_HOME=$work/own rattle/snek.sh prove --unsafe-rust-runner snek_key >"$work/marked"
 grep -qF 'unverified (x86-64 rust override)' "$work/marked"

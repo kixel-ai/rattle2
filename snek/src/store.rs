@@ -19,8 +19,9 @@ use sha2::{Digest as _, Sha256};
 use snek::Digest;
 use snek::session::{Found, Outputs};
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -104,6 +105,9 @@ pub enum Trust {
 /// The shared cache, and this run's own folder in it.
 pub struct Store {
     root: PathBuf,
+    /// Optional read-only seed cache (e.g. `SNEK_SEED_CACHE`) consulted only on local misses.
+    /// Never written to, locked, stamped, or pruned; every read is verified against its SHA-256.
+    seed: Option<PathBuf>,
     // After Drop saves seen, fields drop in declaration order. Close the handle before
     // unlinking the lease, then close pins before removing the folder (Windows).
     _lock: (File, tempfile::TempPath),
@@ -185,7 +189,8 @@ impl Store {
                         return Ok(());
                     };
                     if step {
-                        let entry = Entry::parse(key, &fs::read(self.entry(key))?)?;
+                        let bytes = fs::read(self.entry(key))?;
+                        let entry = Entry::parse(key, &bytes)?;
                         ensure!(
                             entry.outputs.values().all(|it| used.objects.contains(it)),
                             "changed step {key}"
@@ -195,7 +200,9 @@ impl Store {
                         let meta = self.object(key).symlink_metadata()?;
                         ensure!(meta.is_file(), "missing object {key}");
                         if self.seen.get(key, Stamp::of(&meta)) != Some(key) {
-                            self.unpack(&self.packed(key)?, key, &mut io::sink())?;
+                            let packed = File::open(self.object(key))
+                                .with_context(|| format!("the cache lacks {key}"))?;
+                            self.unpack(&packed, key, &mut io::sink())?;
                         }
                     }
                 }
@@ -204,7 +211,14 @@ impl Store {
     }
 
     /// Opens the cache in this folder for a run that starts now, and deletes what runs that were killed left.
+    /// Reads `SNEK_SEED_CACHE` as an optional read-only fallback store.
     pub fn open(root: &Path, now: SystemTime) -> Result<Self> {
+        Self::open_with_seed(root, seed_from_env(root), now)
+    }
+
+    /// Opens the cache in `root` with an explicit optional read-only `seed` cache consulted on local misses.
+    pub fn open_with_seed(root: &Path, seed: Option<PathBuf>, now: SystemTime) -> Result<Self> {
+        let seed = seed.filter(|it| it != root && it.is_dir());
         let runs = root.join("runs");
         for folder in ["objects", UNPACKED, UNPACKING, "steps", "roots", "runs"] {
             let folder = root.join(folder);
@@ -227,6 +241,7 @@ impl Store {
         opening.unlock()?;
         Ok(Store {
             root: root.to_owned(),
+            seed,
             _lock: lock.into_parts(),
             pins: Mutex::new(pins),
             scratch,
@@ -249,6 +264,12 @@ impl Store {
         self.root.join("objects").join(format!("{digest}.zst"))
     }
 
+    fn seed_object(&self, digest: Digest) -> Option<PathBuf> {
+        self.seed
+            .as_ref()
+            .map(|seed| seed.join("objects").join(format!("{digest}.zst")))
+    }
+
     /// Where the copy of an object is that all runs link to.
     fn copy(&self, digest: Digest) -> PathBuf {
         self.root.join(UNPACKED).join(digest.to_string())
@@ -256,6 +277,12 @@ impl Store {
 
     fn entry(&self, key: Digest) -> PathBuf {
         self.root.join("steps").join(key.to_string())
+    }
+
+    fn seed_entry(&self, key: Digest) -> Option<PathBuf> {
+        self.seed
+            .as_ref()
+            .map(|seed| seed.join("steps").join(key.to_string()))
     }
 
     /// Adds a file to this run's folder.
@@ -328,7 +355,8 @@ impl Store {
             let lock = open_lock(self.root.join(UNPACKING).join(digest.to_string()))?;
             lock.lock()?;
             if !self.link(digest)? {
-                let packed = self.packed(digest)?;
+                let packed = File::open(self.object(digest))
+                    .with_context(|| format!("the cache lacks {digest}"))?;
                 let mut file = self.temporary()?;
                 self.unpack(&packed, digest, &mut file)?;
                 self.share(digest, &self.place(digest, file)?)?;
@@ -375,10 +403,6 @@ impl Store {
         Ok(())
     }
 
-    fn packed(&self, digest: Digest) -> Result<File> {
-        File::open(self.object(digest)).with_context(|| format!("the cache lacks {digest}"))
-    }
-
     /// Whether the cache has all bytes of this file, as they were: in its copy, or else in the object, which this doesn't
     /// write anywhere.
     fn check(&self, digest: Digest) -> Result<()> {
@@ -393,9 +417,9 @@ impl Store {
         let slot = slot(&self.checked, digest);
         let mut is_whole = slot.lock().unwrap_or_else(PoisonError::into_inner);
         if is_whole.is_none() {
-            let checked = self
-                .packed(digest)
-                .and_then(|it| self.unpack(&it, digest, &mut io::sink()));
+            let packed = File::open(self.object(digest))
+                .with_context(|| format!("the cache lacks {digest}"));
+            let checked = packed.and_then(|it| self.unpack(&it, digest, &mut io::sink()));
             *is_whole = Some(checked.is_ok());
             return checked;
         }
@@ -415,7 +439,8 @@ impl Store {
             let slot = slot(&self.checked, digest);
             let mut is_whole = slot.lock().unwrap_or_else(PoisonError::into_inner);
             if is_whole.is_none() {
-                let packed = self.packed(digest);
+                let packed = File::open(self.object(digest))
+                    .with_context(|| format!("the cache lacks {digest}"));
                 let checked = packed.and_then(|it| self.unpack(&it, digest, &mut io::sink()));
                 *is_whole = Some(checked.is_ok());
             }
@@ -424,6 +449,47 @@ impl Store {
             }
         }
         self.check(digest)
+    }
+
+    /// Verifies an object from `self.seed` and publishes it into `self.root` so both local
+    /// readers and the native runner can read it without depending on the live seed.
+    fn import_seed_object(&self, digest: Digest) -> Result<()> {
+        let slot = slot(&self.checked, digest);
+        let mut is_whole = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if *is_whole == Some(true) && self.object(digest).is_file() {
+            return Ok(());
+        }
+        if let Ok(local) = File::open(self.object(digest))
+            && self.unpack(&local, digest, &mut io::sink()).is_ok()
+        {
+            *is_whole = Some(true);
+            return Ok(());
+        }
+        let seed = self
+            .seed_object(digest)
+            .with_context(|| format!("the cache lacks {digest}"))?;
+        let mut source = File::open(&seed).with_context(|| format!("the cache lacks {digest}"))?;
+        let mut tmp = self.temporary()?;
+        io::copy(&mut source, tmp.as_file_mut())?;
+        drop(source);
+        tmp.as_file_mut().seek(SeekFrom::Start(0))?;
+        unpack(tmp.as_file(), digest, &mut io::sink())?;
+        self.has_grown.store(true, Ordering::Relaxed);
+        let packed = publish(tmp, &self.object(digest))?;
+        self.seen
+            .note(digest, Stamp::of(&packed.metadata()?), digest);
+        *is_whole = Some(true);
+        Ok(())
+    }
+
+    /// Publishes an already-verified seed receipt into `self.root` after all its objects are local.
+    fn import_seed_entry(&self, key: Digest, bytes: &[u8]) -> Result<()> {
+        self.has_grown.store(true, Ordering::Relaxed);
+        let mut tmp = self.temporary()?;
+        tmp.write_all(bytes)?;
+        self.stamp(tmp.as_file());
+        publish(tmp, &self.entry(key))?;
+        Ok(())
     }
 
     /// Writes what an object has, if that has its hash, and notes whether it did.
@@ -457,12 +523,21 @@ impl Store {
 
     /// What a step with this key made, if all of it is still as it was.
     pub fn look(&self, key: Digest, trust: Trust) -> Found {
-        let checked = self.find(key).and_then(|entry| {
-            let Some(entry) = entry else { return Ok(None) };
-            for digest in entry.objects() {
-                match trust {
-                    Trust::Bytes => self.check(digest)?,
-                    Trust::Stamps => self.check_stamp(digest)?,
+        let checked = self.find(key).and_then(|found| {
+            let Some((entry, seed_bytes)) = found else {
+                return Ok(None);
+            };
+            if let Some(bytes) = seed_bytes {
+                for digest in entry.objects() {
+                    self.import_seed_object(digest)?;
+                }
+                self.import_seed_entry(key, &bytes)?;
+            } else {
+                for digest in entry.objects() {
+                    match trust {
+                        Trust::Bytes => self.check(digest)?,
+                        Trust::Stamps => self.check_stamp(digest)?,
+                    }
                 }
             }
             Ok(Some(entry.outputs))
@@ -475,19 +550,33 @@ impl Store {
     }
 
     /// Reads an entry, and pins it with all that it names before a collection can come between.
-    fn find(&self, key: Digest) -> Result<Option<Entry>> {
+    /// When the entry comes from `self.seed`, returns its raw sealed bytes so `look` can import it locally.
+    fn find(&self, key: Digest) -> Result<Option<(Entry, Option<Vec<u8>>)>> {
         let gate = gate(&self.root)?;
         gate.lock_shared()?;
-        let mut file = match for_stamp(&self.entry(key)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            file => file?,
+        let (mut file, from_seed) = match for_stamp(&self.entry(key)) {
+            Ok(file) => (file, false),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let Some(seed) = self.seed_entry(key) else {
+                    return Ok(None);
+                };
+                match File::open(&seed) {
+                    Ok(file) => (file, true),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Err(error) => return Err(error.into()),
         };
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         let entry = Entry::parse(key, &bytes)?;
         self.pin(&gate, entry.objects().into_iter().chain([key]))?;
-        self.stamp(&file);
-        Ok(Some(entry))
+        if !from_seed {
+            self.stamp(&file);
+            return Ok(Some((entry, None)));
+        }
+        Ok(Some((entry, Some(bytes))))
     }
 
     /// Notes that this run used an entry or a copy.
@@ -581,6 +670,29 @@ impl Store {
     pub fn set_root(&self, flake: Digest, root: &str) -> Result<()> {
         self.seal(&self.root.join("roots").join(flake.to_string()), root)
     }
+}
+
+/// Read-only fallback seed store from `SNEK_SEED_CACHE`, ignored when unset, missing,
+/// pointing at an unverified runner's isolated store, or identical to `root`.
+fn seed_from_env(root: &Path) -> Option<PathBuf> {
+    let seed = std::env::var_os("SNEK_SEED_CACHE")
+        .filter(|it| !it.is_empty())
+        .map(PathBuf::from)?;
+    if seed == root || !seed.is_dir() {
+        return None;
+    }
+    if matches!(
+        seed.file_name(),
+        Some(name) if name == OsStr::new("unsafe-rust-runner") || name == OsStr::new("custom-runner")
+    ) {
+        return None;
+    }
+    if let (Ok(a), Ok(b)) = (fs::canonicalize(&seed), fs::canonicalize(root))
+        && a == b
+    {
+        return None;
+    }
+    Some(seed)
 }
 
 /// Windows needs write access to set the time. On Unix the copies are 0555.

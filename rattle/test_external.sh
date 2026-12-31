@@ -2,6 +2,7 @@
 # Proves a crate that uses crates of two other repositories with the pinned Rattle, in a checkout and a cache of its own, and
 # checks what `snek` refuses of them. The repositories are on this host. It needs the toolchain.
 set -euo pipefail
+unset SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

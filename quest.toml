@@ -232,14 +232,10 @@ tier = "gate"
 after = ["snek"]
 paths = [
   ".gitattributes",
-  "README.md",
-  "docs/*.md",
-  "docs/catalog.py",
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",
   "generated/moq_relay/tests/handoff.txt",
-  "mir2llvm-tv/coverage.toml",
   "native/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -263,9 +259,6 @@ if rattle/snek.sh toolchain --can-prove; then
     nix/with-llvm.sh rattle/snek.sh prove --check
     nix/with-llvm.sh rattle/snek.sh prove --tests klaw
   fi
-  # Each `**Proven**` row has to be about a crate that this proved, with exactly the axioms that it took.
-  rattle/snek.sh status --json > .tmp/status.json
-  python3 docs/catalog.py --check --status .tmp/status.json
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
     .tmp/proofs/native_klaw_handoff > .tmp/handoff.txt
@@ -300,6 +293,38 @@ if rattle/snek.sh toolchain --can-prove; then
   rm -f .tmp/proofs/native_klaw_handoff.mir .tmp/proofs/native_klaw_lifecycle.mir
 else
   rattle/snek.sh fetch
+fi
+"""
+
+# Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.
+# Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh`, `klaw`, or `test_runner.sh`.
+[tests.docs-status]
+tier = "gate"
+after = ["snek", "prove"]
+paths = [
+  "README.md",
+  "docs/*.md",
+  "docs/catalog.py",
+  "flake.lock",
+  "flake.nix",
+  "mir2llvm-tv/coverage.toml",
+  "nix/shells/default.nix",
+  "nix/shells/llvm.nix",
+  "nix/with-llvm.sh",
+  "rattle/**",
+]
+cache = false
+run = """
+export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+if rattle/snek.sh toolchain --can-prove; then
+  rattle/snek.sh toolchain
+  if [ "$(uname -m)" = x86_64 ]; then
+    rattle/snek.sh prove --check
+  else
+    nix/with-llvm.sh rattle/snek.sh prove --check
+  fi
+  rattle/snek.sh status --json > .tmp/status.json
+  python3 docs/catalog.py --check --status .tmp/status.json
 fi
 """
 

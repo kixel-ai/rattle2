@@ -13,6 +13,7 @@ fn prune_deletes_and_says_so() {
             .args(words)
             .env("XDG_CACHE_HOME", cache.path())
             .env("SNEK_CACHE_GB", gigabytes)
+            .env_remove("SNEK_SEED_CACHE")
             .output()
             .unwrap()
     };
@@ -62,6 +63,7 @@ fn prune_keeps_the_checkout_pin_without_a_live_proof() {
         .args(["cache", "prune", "--cache-days", "1"])
         .env("XDG_CACHE_HOME", cache.path())
         .env("CARGO_MANIFEST_DIR", checkout.path())
+        .env_remove("SNEK_SEED_CACHE")
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

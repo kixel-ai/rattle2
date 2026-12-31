@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise both roles of a library whose production MIR ships with a program.
 set -euo pipefail
+unset SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 snek=$(realpath "${SNEK_BIN:?set SNEK_BIN to the snek executable}")

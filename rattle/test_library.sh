@@ -2,7 +2,7 @@
 # Tests when `snek` reads all of Rattle's standard library, and when it goes by the stamps of its files, on two small crates in a
 # checkout and a cache of their own. A damaged library must leave nothing that a proof takes. It needs the toolchain.
 set -euo pipefail
-unset SNEK_NO_CACHE
+unset SNEK_NO_CACHE SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

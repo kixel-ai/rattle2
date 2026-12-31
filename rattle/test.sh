@@ -3,7 +3,7 @@
 # all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
 set -euo pipefail
 # `just ci --no-cache` sets it.
-unset SNEK_NO_CACHE
+unset SNEK_NO_CACHE SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 # Elsewhere `mir2llvm` makes the executables, with the LLVM of its shell.

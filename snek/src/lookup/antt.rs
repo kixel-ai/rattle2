@@ -21,13 +21,20 @@ const MARKS: [&str; 7] = [
 #[derive(Debug)]
 pub struct Item {
     pub name: String,
-    pub is_ruleset: bool,
+    pub kind: Kind,
     /// Its signature, or all of a `data`, `record` or `ruleset`.
     pub text: String,
     /// The `mod … where` lines around it that take more than levels.
     pub sections: Vec<String>,
     pub file: PathBuf,
     pub line: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Kind {
+    Signature,
+    Ruleset,
+    Other,
 }
 
 /// A `pub from … use` line.
@@ -111,8 +118,10 @@ impl Index {
             while blocks.pop_if(|it| it.indent >= indent).is_some() {}
             let mut words = line.split_whitespace().peekable();
             let mut is_marked = false;
+            let mut instance = false;
             while let Some(mark) = words.next_if(|it| MARKS.contains(it)) {
                 is_marked |= mark == "pub";
+                instance |= mark == "instance";
             }
             let first = words.next().unwrap_or_default();
             let mut item = vec![line];
@@ -139,8 +148,8 @@ impl Index {
                 }
                 let head = item.join(" ");
                 let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
-                // One without explicit or instance parameters changes nothing for who uses it.
-                let section = head.contains(['(', '⦃']).then_some(head);
+                // Keep typed implicit parameters for goal matching too. A level-only section adds no terms.
+                let section = (head.contains(['(', '⦃']) || head.contains(':')).then_some(head);
                 let next = lines.clone().find_map(|it| indent_of(it.1));
                 if next.is_none_or(|it| it <= indent) {
                     // The whole file is that module.
@@ -177,7 +186,7 @@ impl Index {
                 _ => {
                     let names = [first].into_iter().chain(words);
                     names
-                        .take_while(|it| *it != ":" && !it.starts_with('{'))
+                        .take_while(|it| *it != ":" && !it.starts_with(['{', '(', '⦃']))
                         .collect()
                 }
             };
@@ -188,7 +197,12 @@ impl Index {
             let sections: Vec<_> = sections.cloned().collect();
             owner.items.extend(names.into_iter().map(|name| Item {
                 name: name.to_owned(),
-                is_ruleset: first == "ruleset",
+                kind: match first {
+                    "ruleset" => Kind::Ruleset,
+                    "data" | "record" | "instances" => Kind::Other,
+                    _ if instance => Kind::Other,
+                    _ => Kind::Signature,
+                },
                 text: dedent(text, indent),
                 sections: sections.clone(),
                 file: file.to_owned(),
@@ -199,7 +213,7 @@ impl Index {
                     let line = at.saturating_add(below).saturating_add(1);
                     owner.items.extend(names.into_iter().map(|name| Item {
                         name,
-                        is_ruleset: false,
+                        kind: Kind::Signature,
                         text: text.clone(),
                         sections: sections.clone(),
                         file: file.to_owned(),
@@ -371,7 +385,7 @@ fn passed(line: &str) -> Option<Passed> {
 
 /// The lines with a space for each character of a comment. A name may have `--` inside or at its end, and a comment's stands
 /// alone.
-fn without_comments(text: &str) -> Vec<String> {
+pub(super) fn without_comments(text: &str) -> Vec<String> {
     let mut depth = 0_usize;
     let clean = |line: &str| {
         if depth == 0 && !line.contains("--") && !line.contains("{-") {

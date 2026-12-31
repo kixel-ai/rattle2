@@ -45,6 +45,10 @@ just migrate path/to/rust path/to/new --rust # keep it in Rattle's dialect of Ru
 
 A failed `just check` prints each open goal. The first few have what is known there and the lines that would answer them, cut short for a whole crate and in full with `--only`, and the log that it names has the rest. A prefix that no function has gets those that someone may have meant, from the crate's compiled bodies.
 
+Use `snek lookup --goal -` to paste one AnTT context followed by `⊢` or `|-` and its claim, or the `known.*` lines and `goal NAME, line N : CLAIM` from `snek check`. For a claim alone, try `snek lookup --conclusion '(s t : List A) → length (s ++ t) ≡ length s + length t'`. Either accepts up to 64 KiB and 64 levels of nesting. Add words to filter the lemmas. Exact conclusions after renaming bound variables come first, then similar shapes, then other conclusions with the same head. These suggestions are advisory. Check each application in AnTT.
+
+Lookup JSON results have `schema_version: 1`. The `advisory` field is true for goal and conclusion searches. A search with no matches exits with 1.
+
 `just lookup --rulesets` lists every matching public ruleset unless you supply `--limit COUNT`. With `--json`, each entry in `lemmas` has the declaration in `signature`.
 
 `just lookup` reads the libraries that proofs get, without AnTT. It prints an import only for what a proof can name, so through modules that are all `pub`, and names the sections whose parameters a lemma takes first. `just test-prove` has AnTT take each import that it can print.

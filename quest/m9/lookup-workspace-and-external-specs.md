@@ -4,7 +4,7 @@
 
 Extend [`snek lookup`](/snek/src/lookup.rs) with `--crate <CRATE>` (indexing `<CRATE>` plus its transitive local and blob-verified `[external]` dependencies) and `--workspace` (cross-crate discovery across all local workspace crates and `[external]` deps) over `specs/`, `lemmas/` overlays, and `.rt` contracts, while preserving bare `snek lookup`'s zero-dep AnTT importability invariant, zero surprise network fetches, and canonical pinned `logic`/stdlib import priority.
 
-Non-goals: changing bare `snek lookup` to scan workspace or `[external]` crates by default, emitting crate-private `proofs/` as cross-crate imports, exposing `ForTests.antt`/`ForTests/*` items as normal imports, discovering crates via raw directory globs instead of `Manifest`/`Repo`, or implementing `--goal`/`--conclusion` matching here (handled separately in [`/quest/m9/lookup-goal-and-conclusion-matching.md`](/quest/m9/lookup-goal-and-conclusion-matching.md)).
+Non-goals: changing bare `snek lookup` to scan workspace or `[external]` crates by default, emitting crate-private `proofs/` as cross-crate imports, exposing `ForTests.antt`/`ForTests/*` items as normal imports, discovering crates via raw directory globs instead of `Manifest`/`Repo`, or implementing `--goal`/`--conclusion` matching here.
 
 ## Plan
 
@@ -41,10 +41,6 @@ Implementation steps once `Required` lands:
 ## Closes
 
 - [Improve snek lookup with goal matching and workspace/external spec indexing](https://github.com/kixel-ai/snek/issues/840)
-
-## Related
-
-- [Add advisory --goal and --conclusion matching to snek lookup](/quest/m9/lookup-goal-and-conclusion-matching.md) - sibling `--goal`/`--conclusion` matching quest
 
 ## Hosts
 

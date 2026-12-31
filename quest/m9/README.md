@@ -6,6 +6,8 @@ Turn what is already proven into something other languages can use, and pay back
 
 ## Plan
 
+- Search pinned lemmas by a single AnTT or Rattle goal or by conclusion with [`snek lookup`](/docs/proving.md) (done, [#852](https://github.com/kixel-ai/snek/pull/852)). Candidates are advisory.
+
 - Export the proven authorization and media cores to Rust, TypeScript, Python and C from one package, with real names and documentation, and compare them with `moq/js` in Node and in a browser (done).
 - Give the H.265, AV1 and archive ports the parts that a caller needs to replace the original (done).
 - Keep our remaining ungraduated copies frozen rather than chasing upstream drift or collapsing 40 shadow `parity/*` workspaces (dropped `moq-drift-and-cleanup.md` and `parity-single-pin.md`), and evacuate shadow ports into `moq-dev/moq` and `moq-dev/kodecs` in waves while deleting non-graduating shadow harnesses like `kongest`.

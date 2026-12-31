@@ -277,7 +277,7 @@ enum Task {
         #[arg(long, conflicts_with = "json")]
         raw: bool,
     },
-    /// Find lemmas, specs and contracts of the pinned Rattle's libraries by name, each with the line that imports it
+    /// Find lemmas, specs and contracts by name, or suggest lemmas by goal or conclusion, in the pinned Rattle libraries
     ///
     /// Reads only that checkout, and proves nothing. Exits with 1 if it finds none.
     Lookup(lookup::Lookup),

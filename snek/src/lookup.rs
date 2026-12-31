@@ -1,10 +1,11 @@
-//! `snek lookup`: finds what the libraries of the pinned Rattle have, by name, and says how to import it.
+//! `snek lookup`: finds what the libraries of the pinned Rattle have, by name or conclusion, and says how to import it.
 //!
 //! It reads their sources, and not what AnTT made of them. An import is only printed if every module on its path is `pub`, or
 //! if a module that is passes the name on.
 
 mod antt;
 mod contracts;
+mod goal;
 #[cfg(test)]
 mod test;
 
@@ -28,12 +29,18 @@ const IN_TEXT: usize = 3;
 #[derive(Args)]
 pub struct Lookup {
     /// Match all words, ignoring case and treating `-` and `_` alike. Names rank before modules, then text.
-    /// Without --rulesets, text matches appear only if nothing else fits
-    #[arg(value_name = "WORD", required_unless_present = "rulesets")]
+    /// In word-only searches, text matches appear only if nothing else fits
+    #[arg(value_name = "WORD", required_unless_present_any = ["rulesets", "goal", "conclusion"])]
     words: Vec<String>,
     /// List importable rulesets with their full bodies. Optionally filter by WORDs
     #[arg(long)]
     rulesets: bool,
+    /// Suggest lemmas for one ⊢, |- or Rattle goal block. Use - for stdin. AnTT must check each candidate
+    #[arg(long, value_name = "TEXT|-", conflicts_with_all = ["rulesets", "conclusion"])]
+    goal: Option<String>,
+    /// Suggest lemmas by conclusion, ignoring binder names. WORDs filter candidates
+    #[arg(long, value_name = "PATTERN", conflicts_with = "rulesets")]
+    conclusion: Option<String>,
     /// Print at most this many of each kind (default: 10 each, or all with --rulesets)
     #[arg(long, value_name = "COUNT")]
     limit: Option<usize>,
@@ -77,6 +84,8 @@ impl Folders {
 
 #[derive(Debug, Serialize)]
 struct Found {
+    schema_version: u32,
+    advisory: bool,
     folders: Folders,
     lemmas: Vec<Lemma>,
     contracts: Vec<Contract>,
@@ -115,7 +124,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The first of those that fit best, and how many fit.
-fn best<T>(mut found: Vec<((usize, usize), String, T)>, limit: usize) -> (Vec<T>, usize) {
+fn best<K: Ord, T>(mut found: Vec<((usize, usize), K, T)>, limit: usize) -> (Vec<T>, usize) {
     found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let total = found.len();
     let first = found.into_iter().take(limit).map(|it| it.2).collect();
@@ -138,14 +147,23 @@ fn crates(folder: &Path, proved: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
-fn find(folders: Folders, proved: &Path, logic: &[String], query: &Lookup) -> Result<Found> {
+fn find(
+    folders: Folders,
+    proved: &Path,
+    logic: &[String],
+    query: &Lookup,
+    conclusion: Option<&goal::Conclusion>,
+) -> Result<Found> {
     let words: Vec<String> = query
         .words
         .iter()
         .flat_map(|it| it.split_whitespace())
         .map(plain)
         .collect();
-    ensure!(query.rulesets || !words.is_empty(), "say what to look for");
+    ensure!(
+        query.rulesets || conclusion.is_some() || !words.is_empty(),
+        "say what to look for"
+    );
     let crates = crates(&folders.library, proved)?;
 
     let mut index = antt::Index::default();
@@ -161,10 +179,18 @@ fn find(folders: Folders, proved: &Path, logic: &[String], query: &Lookup) -> Re
     }
     let mut lemmas = Vec::new();
     for (module, it) in index.importable() {
-        if query.rulesets && !it.is_ruleset {
+        if (query.rulesets && it.kind != antt::Kind::Ruleset)
+            || (conclusion.is_some() && it.kind != antt::Kind::Signature)
+        {
             continue;
         }
-        if let Some(rank) = rank(&words, &it.name, module, &it.text) {
+        if let Some(mut rank) = rank(&words, &it.name, module, &it.text) {
+            if let Some(pattern) = conclusion {
+                let Some(score) = pattern.rank(it) else {
+                    continue;
+                };
+                rank = (score, 0);
+            }
             let lemma = Lemma {
                 import: format!("from {module} use {}", it.name),
                 signature: it.text.clone(),
@@ -172,12 +198,12 @@ fn find(folders: Folders, proved: &Path, logic: &[String], query: &Lookup) -> Re
                 file: folders.shown(&it.file),
                 line: it.line,
             };
-            lemmas.push((rank, format!("{module} {}", it.name), lemma));
+            lemmas.push((rank, (module, &it.name, &it.file, it.line), lemma));
         }
     }
 
     let mut contracts = Vec::new();
-    if !query.rulesets {
+    if !query.rulesets && conclusion.is_none() {
         for (name, folder) in &crates {
             for mut it in contracts::read(name, &folder.join("src"))? {
                 let place = format!("{} {}", it.module, it.owner.as_deref().unwrap_or_default());
@@ -201,6 +227,8 @@ fn find(folders: Folders, proved: &Path, logic: &[String], query: &Lookup) -> Re
     let (lemmas, of_lemmas) = best(lemmas, limit);
     let (contracts, of_contracts) = best(contracts, limit);
     Ok(Found {
+        schema_version: 1,
+        advisory: conclusion.is_some(),
         folders,
         lemmas,
         contracts,
@@ -227,6 +255,9 @@ impl Found {
             self.folders.logic.display(),
             self.folders.library.display()
         );
+        if self.advisory {
+            text.push_str("Advisory candidates only. Check each application with AnTT.\n");
+        }
         for it in &self.lemmas {
             text.push_str(&format!("\n{}\n", it.import));
             for section in &it.sections {
@@ -266,6 +297,7 @@ impl Found {
 }
 
 pub fn run(it: &Lookup) -> Result<ExitCode> {
+    let pattern = goal::Conclusion::query(it, std::io::stdin().lock())?;
     let manifest = Repo::find()?.manifest()?;
     let pins = Repo::pins(manifest.root(), &caches()?)?;
     let store = crate::Store::open(&crate::cache()?, std::time::SystemTime::now())?;
@@ -279,7 +311,13 @@ pub fn run(it: &Lookup) -> Result<ExitCode> {
         logic: pins.stdlib.join("logic"),
         library: pins.checkout.join("rattle/library"),
     };
-    let found = find(folders, &pins.stdlib.join("crates"), &logic, it)?;
+    let found = find(
+        folders,
+        &pins.stdlib.join("crates"),
+        &logic,
+        it,
+        pattern.as_ref(),
+    )?;
     if it.json {
         println!("{}", json(&found)?);
     } else {

@@ -192,7 +192,13 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
     let proof = command(exe.as_os_str())
-        .args(["prove", "--unsafe-rust-runner", "snek_runner"])
+        .args([
+            "prove",
+            "--hosted",
+            "--executable",
+            "--unsafe-rust-runner",
+            "snek_runner",
+        ])
         .output()
         .context("couldn't start the Rust bootstrap")?;
     // The goals are on stdout. The private checkout and its logs go away when this returns.

@@ -255,14 +255,7 @@ fn host_machine(target: NativeTarget) -> Result<Machine> {
 /// Whether this host uses the hosted backend without an explicit opt-in.
 /// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
-    // The native x86-64 model has no SHA-NI lowering. Use the explicitly
-    // feature-enabled hosted backend on supported Linux x86-64 and ARM64
-    // hosts, where `host_machine` can select a SHA instruction set.
-    hardware_runner_supported()
-}
-
-pub(crate) const fn hardware_runner_supported() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64")) || cfg!(target_arch = "aarch64")
+    false
 }
 
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.

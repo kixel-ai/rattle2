@@ -9,13 +9,11 @@ repository.workspace = true
 # Keep a Cargo target so `snek test` observes dependency build-script output on
 # targets where this package is build-only.
 
-[dependencies]
+[dev-dependencies]
 moq_auth = { path = "../generated/moq_auth" }
 moq_mux_core = { path = "../generated/moq_mux_core" }
 moq_wire = { path = "../generated/moq_wire" }
 slab = { path = "../generated/slab" }
-
-[dev-dependencies]
 rand = { workspace = true }
 rand_pcg = { workspace = true }
 record = { workspace = true }

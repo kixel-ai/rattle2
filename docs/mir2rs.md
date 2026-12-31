@@ -332,6 +332,7 @@ assert_eq!(message.body, [5, 6, 7]);
 
 - **It has nothing to hide**, so anyone can make one, and each binding can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
+- **An opaque handle implements `Debug` by its exported Rust type name alone.** Its private fields never appear in the formatting, and this Rust-only trait does not add an FFI `debug` method.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct is converted field by field.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](../generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), on each target [below](testing.md#what-is-tested).
@@ -451,6 +452,7 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
 | A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+| An opaque handle's `Debug` output contains only its exported Rust type name | **Tested**: [mir2rs's boundary tests](../mir2rs/tests/refuse.rs) cover aliases, lifetimes and values containing opaque fields. [snek-ffi's collector test](../snek-ffi/src/collect/test.rs) checks that its API is unchanged |
 | An opaque type is `RefUnwindSafe` only if nothing that it owns can change through a `&` | **Tested**: [a walk of its MIR](../rattle-ir/src/unwind.rs), and [rustc takes or refuses each kind](../mir2rs/tests/unwind.rs) |
 
 A panic of Rust's own between two calls can leave a value half changed only if a `&` can change it. So `mir2rs` gives a type with a destructor `RefUnwindSafe`, and `catch_unwind` takes a borrow of one, if no field has any of these, however deep:

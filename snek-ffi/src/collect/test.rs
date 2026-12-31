@@ -3,9 +3,14 @@
 use super::*;
 use std::rc::Rc;
 
-use rattle_ir::{interface::Interface, syntax::Program, types::Types};
+use rattle_ir::{
+    interface::{Form, Interface},
+    surface::Surface,
+    syntax::Program,
+    types::Types,
+};
 use rattle_lower::export::{Crossing, ExportedValue};
-use rattle_lower::safe::{Traits as ValueTraits, Value};
+use rattle_lower::safe::{Kind, Part, Traits as ValueTraits, Value};
 
 const TYPES: &[(&str, &str)] = &[
     ("Page", ""),
@@ -255,6 +260,57 @@ fn added(param: &str, name: &str) -> Vec<String> {
     let api = api_of("", &[param], "()").unwrap_or_else(|error| panic!("{error}"));
     let all = api.all().filter(|it| it.1.path[1] == name);
     all.map(|it| it.1.name().to_string()).collect()
+}
+
+#[test]
+fn a_value_with_an_opaque_field_does_not_gain_ffi_debug() {
+    let mut interface = interface(TYPES);
+    interface.types.get_mut("c::Page").unwrap().implements = vec!["Debug".into()];
+    let collect = |rust_debug| {
+        let program = Program::default();
+        let mut unit = fixture(&program, &interface, TYPES);
+        let page = unit
+            .exports
+            .named
+            .iter_mut()
+            .find(|it| it.path == "c::Page")
+            .unwrap();
+        page.kind = Rc::new(Kind::Value(Value {
+            variants: vec![(
+                String::new(),
+                Form::Named,
+                vec![Part {
+                    name: "mark".into(),
+                    docs: Vec::new(),
+                    surface: Surface::Named {
+                        name: "Mark".into(),
+                        lifetimes: Vec::new(),
+                        is_self: false,
+                        path: "c::Mark".into(),
+                    },
+                    id: unit.program.types.known.u64,
+                }],
+            )],
+            memory: None,
+            traits: ValueTraits {
+                clone: true,
+                debug: false,
+                rust_debug,
+                partial_eq: false,
+                eq: false,
+                hash: false,
+            },
+        }));
+        convert("c", &unit, crate::Caller::C, std::iter::empty()).unwrap()
+    };
+    let old = collect(false);
+    let new = collect(true);
+    assert_eq!(
+        serde_json::to_value(&old).unwrap(),
+        serde_json::to_value(&new).unwrap(),
+        "Rust-only Debug metadata must not alter the FFI API"
+    );
+    assert!(old.all().all(|(_, function)| function.name() != "debug"));
 }
 
 #[track_caller]

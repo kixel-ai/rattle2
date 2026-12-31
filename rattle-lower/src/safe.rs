@@ -59,6 +59,9 @@ pub struct Part {
 pub struct Traits {
     pub clone: bool,
     pub debug: bool,
+    /// Whether Rust can derive `Debug` for translated values. Rattle/FFI `Debug` remains separate
+    /// because its implementation may expose private fields.
+    pub rust_debug: bool,
     pub partial_eq: bool,
     pub eq: bool,
     pub hash: bool,
@@ -68,6 +71,7 @@ impl Traits {
     pub const ALL: Traits = Traits {
         clone: true,
         debug: true,
+        rust_debug: true,
         partial_eq: true,
         eq: true,
         hash: true,
@@ -77,6 +81,7 @@ impl Traits {
         Traits {
             clone: self.clone && other.clone,
             debug: self.debug && other.debug,
+            rust_debug: self.rust_debug && other.rust_debug,
             partial_eq: self.partial_eq && other.partial_eq,
             eq: self.eq && other.eq,
             hash: self.hash && other.hash,
@@ -821,7 +826,10 @@ impl<'p> Builder<'_, 'p> {
                 "Eq" => traits.eq = false,
                 "Hash" => traits.hash = false,
                 "Clone" => traits.clone = false,
-                "Debug" => traits.debug = false,
+                "Debug" => {
+                    traits.debug = false;
+                    traits.rust_debug = false;
+                }
                 _ => return Err(format!("no rule for its `{name}`")),
             }
         }
@@ -1046,6 +1054,7 @@ impl<'p> Builder<'_, 'p> {
         let none = Traits {
             clone: false,
             debug: false,
+            rust_debug: false,
             partial_eq: false,
             eq: false,
             hash: false,
@@ -1066,6 +1075,7 @@ impl<'p> Builder<'_, 'p> {
                         let is_eq = self.is_eq(id)?;
                         Traits {
                             clone: self.is_copy(id)?,
+                            rust_debug: true,
                             partial_eq: is_eq,
                             eq: is_eq,
                             hash: self.is_hash(id)?,

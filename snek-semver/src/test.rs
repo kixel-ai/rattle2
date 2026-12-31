@@ -748,6 +748,157 @@ fn type_fields_and_traits() {
     assert!(r.breaks.iter().any(|x| x.reason.contains("field")));
     assert!(r.breaks.iter().any(|x| x.reason.contains("Clone")));
 }
+
+#[test]
+fn adding_debug_is_additive_for_rust_callers() {
+    let mut old = package();
+    let mut new = package();
+    new.interface.types.insert(
+        "T".into(),
+        Shape {
+            derives: vec!["Debug".into()],
+            ..shape()
+        },
+    );
+    old.interface.types.insert("T".into(), shape());
+    let report = diff(&old, &new);
+    assert!(report.breaks.is_empty());
+    assert_eq!(report.level, Level::None);
+}
+
+#[test]
+fn opaque_debug_changes_do_not_break_rust_callers() {
+    let private = || Field {
+        docs: vec![],
+        is_public: false,
+        name: "hidden".into(),
+        ty: Type::Scalar("u64".into()),
+    };
+    let opaque = |debug: bool| Shape {
+        fields: vec![private()],
+        derives: if debug {
+            vec!["Debug".into()]
+        } else {
+            Vec::new()
+        },
+        implements: if debug {
+            vec!["Debug".into()]
+        } else {
+            Vec::new()
+        },
+        ..shape()
+    };
+    let mut old = package();
+    let mut new = package();
+    old.interface.types.insert("T".into(), opaque(true));
+    new.interface.types.insert("T".into(), opaque(false));
+    let report = diff(&old, &new);
+    assert_eq!(report.level, Level::None);
+
+    for fields in [
+        Vec::new(),
+        vec![Field {
+            docs: vec![],
+            is_public: true,
+            name: "pointer".into(),
+            ty: Type::Pointer {
+                is_mutable: false,
+                target: Box::new(Type::Scalar("u8".into())),
+            },
+        }],
+        vec![Field {
+            docs: vec![],
+            is_public: true,
+            name: "character".into(),
+            ty: Type::Scalar("char".into()),
+        }],
+    ] {
+        let mut old = package();
+        let mut new = package();
+        let opaque = |debug: bool| Shape {
+            fields: fields.clone(),
+            derives: if debug {
+                vec!["Debug".into()]
+            } else {
+                Vec::new()
+            },
+            implements: if debug {
+                vec!["Debug".into()]
+            } else {
+                Vec::new()
+            },
+            ..shape()
+        };
+        old.interface.types.insert("T".into(), opaque(true));
+        new.interface.types.insert("T".into(), opaque(false));
+        assert_eq!(diff(&old, &new).level, Level::None);
+    }
+
+    let mut old = package();
+    let mut new = package();
+    old.interface.types.insert(
+        "T".into(),
+        Shape {
+            derives: vec!["Debug".into()],
+            implements: vec!["Debug".into()],
+            fields: vec![Field {
+                docs: vec![],
+                is_public: true,
+                name: "value".into(),
+                ty: Type::Scalar("u64".into()),
+            }],
+            ..shape()
+        },
+    );
+    new.interface.types.insert(
+        "T".into(),
+        Shape {
+            fields: vec![Field {
+                docs: vec![],
+                is_public: true,
+                name: "value".into(),
+                ty: Type::Scalar("u64".into()),
+            }],
+            ..shape()
+        },
+    );
+    let report = diff(&old, &new);
+    assert!(report.breaks.iter().any(|it| it.reason.contains("Debug")));
+}
+
+#[test]
+fn opaque_enum_debug_changes_do_not_break_rust_callers() {
+    for (has_owns, exposed) in [(true, Vec::new()), (false, vec!["field".into()])] {
+        let opaque = |debug: bool| Shape {
+            derives: if debug {
+                vec!["Debug".into()]
+            } else {
+                Vec::new()
+            },
+            implements: if debug {
+                vec!["Debug".into()]
+            } else {
+                Vec::new()
+            },
+            has_owns,
+            exposed: exposed.clone(),
+            variants: Some(vec![Variant {
+                docs: vec![],
+                fields: vec![],
+                form: Form::Unit,
+                ghosts: vec![],
+                name: "A".into(),
+            }]),
+            ..shape()
+        };
+        let mut old = package();
+        let mut new = package();
+        old.interface.types.insert("E".into(), opaque(true));
+        new.interface.types.insert("E".into(), opaque(false));
+        assert_eq!(diff(&old, &new).level, Level::None);
+    }
+}
+
 #[test]
 fn enum_discriminants_are_from_program() {
     let mut a = package();

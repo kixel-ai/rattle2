@@ -536,6 +536,16 @@ impl<'a> Comparator<'a> {
             }
         }
         for tr in ["Clone", "Debug", "PartialEq", "Eq", "Hash"] {
+            // `mir2rs` gives every opaque Rust handle a type-name-only `Debug`, independent of
+            // Rattle's private implementation. Keep that Rust surface stable when both versions
+            // remain opaque. Foreign callers still use Rattle's `Debug` surface below.
+            if tr == "Debug"
+                && self.callers == Callers::Rust
+                && is_mir2rs_opaque(old)
+                && is_mir2rs_opaque(new)
+            {
+                continue;
+            }
             let a = old.implements.iter().any(|x| x == tr);
             let b = new.implements.iter().any(|x| x == tr);
             if a && !old.has_own(tr) && new.has_own(tr) {
@@ -1072,6 +1082,50 @@ impl<'a> Comparator<'a> {
             }
         }
     }
+}
+
+/// Whether `mir2rs` has to use an opaque wrapper for a shape, from the metadata available to
+/// release comparison. This deliberately mirrors the fail-closed reasons that do not require
+/// inspecting MIR layouts. Unknown layout failures continue through the normal Debug comparison.
+fn is_mir2rs_opaque(shape: &Shape) -> bool {
+    if shape.has_owns || !shape.exposed.is_empty() {
+        return true;
+    }
+    if shape.variants.is_none()
+        && (shape.fields.is_empty() || shape.has_private() || !shape.ghosts.is_empty())
+    {
+        return true;
+    }
+    if !shape.generics.is_empty() || (shape.drop.is_some() && !shape.is_derived_drop) {
+        return true;
+    }
+    fn unsupported(ty: &Type) -> bool {
+        match ty {
+            Type::Reference { .. } | Type::Pointer { .. } | Type::Dyn(_) | Type::Parameter(_) => {
+                true
+            }
+            Type::Array(element, _) | Type::MaybeUninit(element) => unsupported(element),
+            Type::Tuple(parts) => parts.iter().any(unsupported),
+            Type::Named { arguments, .. } => arguments.iter().any(unsupported),
+            Type::Unit | Type::Never | Type::Float(_) | Type::MaybeNan(_) | Type::Number(_) => {
+                false
+            }
+            Type::Scalar(name) => name == "char",
+            Type::Other(_) => true,
+        }
+    }
+    shape.fields.iter().any(|field| unsupported(&field.ty))
+        || shape
+            .variants
+            .iter()
+            .flatten()
+            .any(|variant| !variant.ghosts.is_empty())
+        || shape
+            .variants
+            .iter()
+            .flatten()
+            .flat_map(|variant| &variant.fields)
+            .any(|field| unsupported(&field.ty))
 }
 
 /// Compare the Rust modules that take the place of the crates a proof used, by crate, as `[rs.stand-ins]` has them.

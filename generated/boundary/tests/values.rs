@@ -375,7 +375,7 @@ fn an_error_can_be_an_enum() {
     assert_eq!(refused(b""), Some(NoCode::Length(0)));
     assert_eq!(refused(&[2, 2]), Some(NoCode::Order { low: 2, high: 2 }));
     assert_eq!(refused(&[2, 3]), None);
-    let error = Code::try_from([9, 1]).err().expect("9 is above 1");
+    let error = Code::try_from([9, 1]).expect_err("9 is above 1");
     assert_eq!(format!("{error:?}"), "Order { low: 9, high: 1 }");
 }
 

@@ -958,6 +958,49 @@ fn what_an_opaque_type_compares() {
     assert_eq!(equal(both, "f64", "variant(u8, f64)"), None);
 }
 
+#[test]
+fn opaque_types_debug_by_their_exported_name() {
+    let interface = function("parameter x \"T\" \"c::T\"\nresult \"u32\"")
+        + "public_type c::T {\nlifetime \"'a\"\nderive \"Copy\"\nfield \"value\" \"u8\" private\nsend\nsync\n}\n";
+    let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::T return 0:u32 } type c::T { variant(u8) }";
+    let api =
+        export(&interface, mir, "[rs.types]\n\"c::T\" = \"Alias\"\n").expect("an opaque handle");
+    assert!(
+        api.contains("impl<'a> core::fmt::Debug for Alias<'a>")
+            && api.contains("f.write_str(\"Alias\")"),
+        "{api}"
+    );
+}
+
+#[test]
+fn values_with_opaque_fields_derive_debug_without_leaking_them() {
+    let interface = function("parameter x \"Value\" \"c::Value\"\nresult \"u32\"")
+        + "public_type c::Numbers {\nderive \"Copy\"\nfield \"numbers\" \"(u64, Option<u64>)\" private\nsend\nsync\n}\n"
+        + "public_type c::Text {\ndrop \"c::Text::impl-Drop::drop\"\nfield \"text\" \"String\" private\nfield \"tag\" \"u8\" private\nsend\nsync\n}\n"
+        + "public_type c::Value {\n"
+        + "drop \"c::Value::impl-Drop::drop\"\n"
+        + "field \"numbers\" \"Numbers\" public\nfield \"text\" \"Text\" public\nsend\nsync\n}\n";
+    let mir = format!(
+        "fn c::f(_0: t4) -> u32 {{ {BYTES} term t4 = c::Value return 0:u32 }}\n\
+         fn \"c::Text::impl-Drop::drop\"(_0: non_null) -> unit {{ return 0:unit }}\n\
+         fn \"c::Value::impl-Drop::drop\"(_0: non_null) -> unit {{ return 0:unit }}\n\
+         type c::Value {{ term t0 = c::Numbers term t1 = c::Text variant(t0, t1) }}\n\
+         type c::Numbers {{ term t0 = u64 term t1 = core::option::Option<t0> variant(t0, t1) }}\n\
+         type c::Text {{ term t0 = std::string::String variant(t0, u8) }}\n\
+         type core::option::Option<t0> {{ variant() variant(t0) }}\n\
+         type std::string::String {{ {BYTES} variant(t3) }} {VEC}"
+    );
+    let api = export(&interface, &mir, "").expect("opaque fields in a value");
+    assert!(
+        api.contains("#[derive(Debug)]") || api.contains("Debug, "),
+        "{api}"
+    );
+    assert!(
+        api.contains("core::fmt::Debug for Numbers") && api.contains("core::fmt::Debug for Text"),
+        "{api}"
+    );
+}
+
 /// It has a hash of what its `==` compares, unless the crate writes one for it or for a part.
 #[test]
 fn what_an_opaque_type_hashes() {

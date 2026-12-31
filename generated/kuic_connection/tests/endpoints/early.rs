@@ -62,11 +62,7 @@ pub fn flight(pair: &mut [End; 2], reject: bool) -> u64 {
     }
     assert!(matches!(pair[1].conn.is_connected(), Ok(false)));
     assert_eq!(pair[1].reads.len(), usize::from(!reject));
-    let datagram = pair[1]
-        .conn
-        .receive_datagram()
-        .ok()
-        .expect("connection alive");
+    let datagram = pair[1].conn.receive_datagram().expect("connection alive");
     assert_eq!(datagram, (!reject).then_some(payload));
     pair[1].receive(now, packet);
     assert_eq!(pair[1].reads.len(), usize::from(!reject));

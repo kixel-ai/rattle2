@@ -9,7 +9,7 @@ Non-goals: synthesizing `Hash` for non-scalar opaque types without a translated 
 ## Plan
 
 Decided 2026-12-31 (maintainer, `/quest-import` for [`#821`](https://github.com/kixel-ai/snek/issues/821)):
-- ✅ Sequence translated `PartialEq`/`Eq` for opaque handles after PR `#799` (`rpkg` v3 -> v4) as its own `[M]` quest (while shipping zero-schema-bump `Debug` immediately in [`mir2rs-opaque-debug.md`](/quest/m9/mir2rs-opaque-debug.md)), keeping `PartialEq`, `Eq`, and scalar-only `Hash` strictly separate (rejected: blocking `Debug` behind `rpkg` v4; dropping translated `PartialEq` in favor of manual field accessors).
+- ✅ Sequence translated `PartialEq`/`Eq` for opaque handles after PR `#799` (`rpkg` v3 -> v4) as its own `[M]` quest (while shipping zero-schema-bump `Debug` immediately in [PR #832](https://github.com/kixel-ai/snek/pull/832)), keeping `PartialEq`, `Eq`, and scalar-only `Hash` strictly separate (rejected: blocking `Debug` behind `rpkg` v4; dropping translated `PartialEq` in favor of manual field accessors).
 
 Verified baseline on `main`:
 - [`rattle/mirtext/src/interface.rt:98-101,138-167`](/rattle/mirtext/src/interface.rt#L98-L101) currently collects only `core::convert::From` and `core::convert::fallible::TryFrom` impls into `interface.impls` and roots; `PartialEq::eq` MIR functions are neither rooted nor named in `Interface`.
@@ -45,7 +45,7 @@ Implementation steps:
 
 ## Related
 
-- [Emit type-name Debug impls on mir2rs opaque handles](/quest/m9/mir2rs-opaque-debug.md) - zero-schema-bump `Debug` half of `#821`
+- [PR #832](https://github.com/kixel-ai/snek/pull/832) - zero-schema-bump `Debug` half of `#821`
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - also bumps `.rpkg` `SCHEMA_VERSION`; whichever lands second takes the next version (`v4`/`v5`)
 
 ## Hosts

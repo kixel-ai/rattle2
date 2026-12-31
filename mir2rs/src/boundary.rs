@@ -489,6 +489,10 @@ impl Emitter<'_, '_> {
              pub struct {name}{generics}({inside}{field}, {inside}core::marker::PhantomData<({marker},)>);\n\n",
             inside = self.modules.inside()
         );
+        let _ = write!(
+            text,
+            "impl{generics} core::fmt::Debug for {name}{generics} {{\n    #[inline]\n    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{\n        f.write_str(\"{name}\")\n    }}\n}}\n\n"
+        );
         if let Some(function) = destructor {
             let call = format!("mir::{function}(self.0.get().cast())");
             let _ = write!(
@@ -677,7 +681,7 @@ impl Emitter<'_, '_> {
         for (is_there, name) in [
             (is_copy || value.traits.clone, "Clone"),
             (is_copy, "Copy"),
-            (value.traits.debug, "Debug"),
+            (value.traits.rust_debug, "Debug"),
             (value.traits.partial_eq, "PartialEq"),
             (value.traits.partial_eq && value.traits.eq, "Eq"),
             (

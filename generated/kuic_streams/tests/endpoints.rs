@@ -115,7 +115,6 @@ impl Side {
                     let Some(id) = self
                         .it
                         .open(uni, None, random.below(3) as i64)
-                        .ok()
                         .expect("nothing ended")
                     else {
                         return;
@@ -129,7 +128,7 @@ impl Side {
                 }
             }
             Task::Accept(uni) => {
-                while let Some(id) = self.it.accept(uni).ok().expect("nothing ended") {
+                while let Some(id) = self.it.accept(uni).expect("nothing ended") {
                     self.readers.insert(id.get(), (0, false));
                     self.awake.insert(Task::Read(id.get()));
                     if !uni {
@@ -142,8 +141,7 @@ impl Side {
                 while at < size {
                     let end = size.min(at + 1 + random.below(900) as usize);
                     let bytes: Vec<u8> = (at..end).map(|it| byte(self.side, id, it)).collect();
-                    let Some(count) = self.it.write(varint(id), &bytes).ok().expect("it is open")
-                    else {
+                    let Some(count) = self.it.write(varint(id), &bytes).expect("it is open") else {
                         return;
                     };
                     assert!(count > 0);
@@ -159,11 +157,7 @@ impl Side {
                     return;
                 }
                 loop {
-                    let Some(lease) = self
-                        .it
-                        .lease(varint(id), 1)
-                        .ok()
-                        .expect("the peer finishes it")
+                    let Some(lease) = self.it.lease(varint(id), 1).expect("the peer finishes it")
                     else {
                         return;
                     };
@@ -192,7 +186,7 @@ impl Side {
                 if self.ended.contains(&id) {
                     return;
                 }
-                if let Some(end) = self.it.ended(varint(id)).ok().expect("it is known") {
+                if let Some(end) = self.it.ended(varint(id)).expect("it is known") {
                     assert!(matches!(end, End::Finished));
                     let progress = self.it.progress(varint(id));
                     assert_eq!(progress.acked as usize, self.writers[&id].0);

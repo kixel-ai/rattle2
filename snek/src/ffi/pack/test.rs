@@ -477,6 +477,78 @@ fn wheel_and_sdist_agree() -> Tested {
 }
 
 #[test]
+fn generated_setup_guards_free_threaded_python_versions() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let setup = root.join("setup.py");
+    let setup_source = include_str!("setup.py.in")
+        .replace("@NAME@", "demo")
+        .replace("@VERSION@", "1.0.0");
+    fs::write(&setup, setup_source)?;
+    let harness = r#"
+import pathlib
+import platform
+import sys
+import types
+
+sys.version_info = (int(sys.argv[2]), int(sys.argv[3]), 0)
+sys._is_gil_enabled = lambda: sys.argv[4] == 'true'
+sys.platform = 'linux'
+platform.machine = lambda: 'x86_64'
+target = 'linux-x64'
+root = pathlib.Path(sys.argv[1]).parent
+for abi in ('abi3', 'abi3t'):
+    library = root / 'lib' / abi / target
+    library.mkdir(parents=True, exist_ok=True)
+    (library / 'native.so').write_bytes(abi.encode())
+
+setuptools = types.ModuleType('setuptools')
+setuptools.Distribution = type('Distribution', (), {})
+setuptools.find_packages = lambda: []
+setuptools.setup = lambda **kwargs: None
+sys.modules['setuptools'] = setuptools
+exec(compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], 'exec'), {'__file__': sys.argv[1]})
+"#;
+    let run = |major: u32, minor: u32, gil_enabled: bool| -> std::io::Result<_> {
+        Command::new("python3")
+            .arg("-c")
+            .arg(harness)
+            .arg(&setup)
+            .arg(major.to_string())
+            .arg(minor.to_string())
+            .arg(gil_enabled.to_string())
+            .output()
+    };
+
+    for minor in [13, 14] {
+        let output = run(3, minor, false)?;
+        assert!(
+            !output.status.success(),
+            "Python 3.{minor} accepted free-threaded setup"
+        );
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("free-threaded CPython requires >= 3.15 (abi3t / PEP 803)")
+                && error.contains(&format!("detected Python 3.{minor}")),
+            "{error}"
+        );
+        assert!(!root.join("demo").exists(), "Python 3.{minor} copied abi3t");
+    }
+
+    for (minor, gil_enabled, abi) in [(15, false, "abi3t"), (11, true, "abi3")] {
+        let output = run(3, minor, gil_enabled)?;
+        assert!(
+            output.status.success(),
+            "Python 3.{minor} setup failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::read(root.join("demo/_native.so"))?, abi.as_bytes());
+        fs::remove_dir_all(root.join("demo"))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn npm_packages_have_one_root_and_distinct_names() -> Tested {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

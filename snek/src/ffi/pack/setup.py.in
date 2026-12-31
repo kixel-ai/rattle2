@@ -15,7 +15,13 @@ machine = platform.machine().lower()
 if sys.platform == 'darwin': target = 'mac-arm64' if machine in ('arm64', 'aarch64') else 'mac-x64'
 elif sys.platform == 'win32': target = 'windows-arm64' if machine in ('arm64', 'aarch64') else 'windows-x64'
 else: target = 'linux-arm64' if machine in ('arm64', 'aarch64') else 'linux-x64'
-abi = 'abi3t' if getattr(sys, '_is_gil_enabled', lambda: True)() is False else 'abi3'
+gil_enabled = getattr(sys, '_is_gil_enabled', lambda: True)()
+if gil_enabled is False and sys.version_info < (3, 15):
+    version = f'{sys.version_info[0]}.{sys.version_info[1]}'
+    raise RuntimeError(
+        f'free-threaded CPython requires >= 3.15 (abi3t / PEP 803), detected Python {version}'
+    )
+abi = 'abi3t' if gil_enabled is False else 'abi3'
 source = next((p for p in (root / 'lib' / abi / target).iterdir() if p.suffix in ('.so', '.dylib', '.pyd')), None)
 if source is None: raise RuntimeError(f'no native library for {abi}/{target}')
 package = root / name

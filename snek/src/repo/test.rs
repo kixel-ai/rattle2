@@ -327,6 +327,88 @@ fn the_sources_are_all_that_the_mir_comes_from() {
 }
 
 #[test]
+fn mixed_packages_stage_and_hash_only_rattle_inputs() {
+    let (_folder, repo) = program();
+    let read = |name| {
+        repo.read(&repo.folder(name), Reader::Look(&repo.seen()))
+            .unwrap()
+    };
+    let before = sources_of_p(&repo);
+    for name in ["a", "p"] {
+        let staged = read(name);
+        for bytes in [b"fixture".as_slice(), b"extern \"C\" {}"] {
+            for path in [
+                "LICENSE-MIT",
+                "LICENSE-APACHE",
+                "fuzz/Cargo.toml",
+                "tests/data/sample.h265",
+                "src/fuzz/captures/capture.bin",
+                "src/safe/test/comb.txt",
+                "src/Lib.antt",
+                "specs/lib.rt",
+                "lemmas/notes.txt",
+                "proofs/test.rt",
+                "README.md",
+                "imports.axioms",
+                "foo.c",
+            ] {
+                write(&repo.folder(name).join(path), bytes).unwrap();
+            }
+            assert_eq!(read(name), staged);
+            assert_eq!(sources_of_p(&repo), before);
+        }
+    }
+    for name in ["a", "p"] {
+        for path in [
+            "src/lib.rt",
+            "specs/Lib.antt",
+            "lemmas/sub/L.antt",
+            "proofs/Lib.antt",
+        ] {
+            let file = repo.folder(name).join(path);
+            write(&file, b"first").unwrap();
+            let first = sources_of_p(&repo);
+            write(&file, b"second").unwrap();
+            assert_ne!(sources_of_p(&repo), first, "{name}/{path}");
+            assert_eq!(read(name).files[path], Digest::of(b"second"));
+        }
+    }
+}
+
+#[test]
+fn only_declared_answers_outside_mir_are_inputs_to_the_program() {
+    let (_folder, repo) = program();
+    let root = ROOT.replace(
+        "upstream = {}",
+        &format!(
+            "[upstream.test]\nurl = 'https://example.com/test'\npins.main = '{}'",
+            "a".repeat(40)
+        ),
+    );
+    fs::write(repo.root.join("snek.toml"), root).unwrap();
+    let folder = repo.folder("p");
+    let manifest = fs::read_to_string(folder.join("snek.toml")).unwrap();
+    let staged = || repo.read(&folder, Reader::Look(&repo.seen())).unwrap();
+    let before = staged();
+    for answers in ["mir/cases.txt", "data/answers.txt"] {
+        let config = format!(
+            "{manifest}\n[oracle]\nharness = 'parity/p'\ncheckout = 'test.main'\nanswers = '{answers}'"
+        );
+        fs::write(folder.join("snek.toml"), config).unwrap();
+        for path in ["data/answers.txt", "mir/cases.txt", "stand-ins.axioms"] {
+            let file = folder.join(path);
+            write(&file, b"first").unwrap();
+            let first = sources_of_p(&repo);
+            write(&file, b"second").unwrap();
+            let hashed =
+                path == "stand-ins.axioms" || (path == answers && path == "data/answers.txt");
+            assert_eq!(sources_of_p(&repo) != first, hashed, "{answers}, {path}");
+            assert_eq!(staged(), before);
+        }
+    }
+}
+
+#[test]
 fn for_tests_proofs_are_not_sources() {
     let (_folder, repo) = program();
     let before = sources_of_p(&repo);
@@ -601,11 +683,12 @@ fn a_new_use_below_a_program_makes_its_mir_stale() {
 #[test]
 fn a_source_that_is_gone_is_never_skipped() {
     let (_folder, repo) = program();
+    fs::remove_file(repo.folder("p").join("stand-ins.axioms")).unwrap();
     let manifest = repo.manifest().unwrap();
     let git =
         |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root)).unwrap();
     // The first is read for what the library names, and both for their hashes.
-    for path in ["rattle/a/src/gone.rt", "rattle/p/gone.txt"] {
+    for path in ["rattle/a/src/gone.rt", "rattle/p/stand-ins.axioms"] {
         let path = &repo.root.join(path);
         let before = sources_of_p(&repo);
         fs::write(path, "").unwrap();
@@ -1029,11 +1112,7 @@ fn what_snek_ffi_writes_is_as_good_as_a_file() {
     assert_eq!(sources_of_p(&repo), whole);
     let found = repo.read(&own, Reader::Look(&seen)).unwrap();
     assert_eq!(found.folder, "rattle/p");
-    let own_files = files.keys().filter(|it| !is_of_cargo(it));
-    assert_eq!(
-        found.files.keys().collect::<Vec<_>>(),
-        own_files.collect::<Vec<_>>()
-    );
+    assert_eq!(found.files.keys().collect::<Vec<_>>(), ["src/main.rt"]);
 
     // An edit of what is there is no source of anything, but what `snek ffi` writes is.
     fs::write(place.join("src/main.rt"), "edited").unwrap();

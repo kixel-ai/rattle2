@@ -49,7 +49,7 @@ pub fn read(place: &Place) -> Result<Crate, String> {
             walk(&place.folder, part, &mut found)?;
         }
     }
-    found.retain(|it| !is_of_cargo(it));
+    found.retain(|it| is_rattle_part(it));
     found.sort_by(|a, b| by_folder(a, b));
     let mut texts = Vec::new();
     for path in &found {
@@ -90,11 +90,13 @@ fn by_folder(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// Files of the package of Rust in the same folder, as `is_of_cargo` in `snek/src/repo.rs` has them.
-fn is_of_cargo(path: &str) -> bool {
-    path.ends_with(".rs")
-        || path == "src/generated/snek.toml"
-        || path == "src/generated/manifest.sha256"
+/// Whether a path inside a crate is an input read by Rattle.
+fn is_rattle_part(path: &str) -> bool {
+    (path.starts_with("src/") && path.ends_with(".rt"))
+        || ((path.starts_with("specs/")
+            || path.starts_with("lemmas/")
+            || path.starts_with("proofs/"))
+            && path.ends_with(".antt"))
 }
 
 /// Adds the paths of all files at or below this path. A link could name anything on this host, so it is refused.

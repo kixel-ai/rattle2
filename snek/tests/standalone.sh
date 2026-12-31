@@ -327,6 +327,10 @@ cp .tmp/proofs/doubled.mir "$work/written.mir"
 says 'rattle/doubled: proven'
 grep -qF '{"call":"double","args":[21],"result":"42"}' rattle/doubled/mir/calls.txt || fail "the interpreter recorded no call"
 grep -q '  rattle/record/src/lib.rt$' rattle/doubled/mir/sources.sha256 || fail "the sources lack those of snek"
+# Adding a license and a Rust fixture must leave both the ledger and every proof step reusable.
+mkdir -p rattle/doubled/src/fuzz/captures
+echo license >rattle/doubled/LICENSE-MIT
+printf '\377\000' >rattle/doubled/src/fuzz/captures/frame.bin
 # Hosted and native builds have different helper steps. Count this host's fully cached plan.
 "$snek" prove --check --json doubled >"$work/log" || fail "checking the unchanged proof"
 steps=$(jq -e 'select(.ok and .ran == []) | .reused' "$work/log") || fail "the unchanged proof did not reuse every step"

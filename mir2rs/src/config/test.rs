@@ -94,6 +94,38 @@ fn a_chain_is_below_the_folder_that_the_root_names() {
     assert!(error.contains("unknown field `crates_dir`"), "{error}");
 }
 
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn an_unlisted_source_must_match_its_folder() {
+    let root = tempfile::tempdir().unwrap();
+    for part in ["src", "specs", "lemmas", "proofs"] {
+        let dir = root.path().join(part);
+        let check = || check_new_sources(&dir, part, &[], &BTreeSet::new());
+        let (source, other) = if part == "src" {
+            ("lib.rt", "Lib.antt")
+        } else {
+            ("Lib.antt", "lib.rt")
+        };
+        for text in ["first", "second"] {
+            for path in [
+                other,
+                "fuzz/captures/capture.bin",
+                "safe/test/comb.txt",
+                "generated/lib.rs",
+            ] {
+                write(&dir, path, text);
+            }
+            check().unwrap();
+        }
+        write(&dir, &format!("nested/{source}"), "");
+        let error = check().unwrap_err();
+        assert!(
+            error.contains(source) && error.contains("unlisted source"),
+            "{error}"
+        );
+    }
+}
+
 /// The ledger lacks what only `snek prove --tests` reads, and any other source that it lacks is stale.
 #[test]
 #[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]

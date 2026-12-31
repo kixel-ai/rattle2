@@ -9,7 +9,7 @@ Non-goals: keeping a live compatibility shim for `crates-dir` / `crates_dir` in 
 ## Plan
 
 Decided 2026-12-30 (maintainer, `/quest-import` for [`#761`](https://github.com/kixel-ai/snek/issues/761)):
-- ✅ Use root `snek.toml` `crates = ["rattle/*", "kodecs-*"]` with deterministic `-` -> `_` module-name normalization (refusing collisions fail-closed), real repo-relative checkout paths, explicit Rattle-input allow-list hashing in `mir/sources.sha256` (split into [`allow-list-rattle-inputs-in-sources.md`](/quest/m9/allow-list-rattle-inputs-in-sources.md)), and matching updates to proven `rattle/snek_runner` (rejected: per-crate `name = "..."` with explicit directory list; synthetic `rattle/<module>/...` paths in `mir/sources.sha256`; keeping `moq-dev/kodecs`'s `just/rattle.py` staging workaround).
+- ✅ Use root `snek.toml` `crates = ["rattle/*", "kodecs-*"]` with deterministic `-` -> `_` module-name normalization (refusing collisions fail-closed), real repo-relative checkout paths, explicit Rattle-input allow-list hashing in `mir/sources.sha256` ([#802](https://github.com/kixel-ai/snek/pull/802)), and matching updates to proven `rattle/snek_runner` (rejected: per-crate `name = "..."` with explicit directory list; synthetic `rattle/<module>/...` paths in `mir/sources.sha256`; keeping `moq-dev/kodecs`'s `just/rattle.py` staging workaround).
 
 Verified baseline on `main`:
 - [`snek-manifest/src/lib.rs:65-107`](/snek-manifest/src/lib.rs#L65-L107) defines a single `Root::crates_dir` (`"rattle"`), and [`snek/src/manifest.rs:281-295,409-475`](/snek/src/manifest.rs#L281-L295) requires crate basenames and `[rs].package` names to be raw lowercase/underscore Rust identifiers (`-` is rejected).
@@ -68,10 +68,6 @@ Implementation steps:
    - **Proven (64-bit Rattle MIR):** re-proved `rattle/snek_runner` on `x86_64-linux` (UB-freedom conditional on [`rattle/snek_runner/snek_runner.verdict.axioms`](/rattle/snek_runner/snek_runner.verdict.axioms)) and re-proved all six affected committed programs (`rattle/flate`, `rattle/moq_ietf_session`, `rattle/moq_quic_checks`, `rattle/moq_session`, `rattle/native_relay/shard`, and `rattle/sessions_c`) via `just mir --upload flate moq_ietf_session moq_quic_checks moq_session shard sessions_c`.
    - **Tested only:**
      - Unit and integration tests covering: multi-root discovery (`crates = ["rattle/*", "kodecs-*"]`, exact dirs, nested crates, repo-relative `skipped`, deterministic ordering), invalid pattern refusal (`..`, `**`, multiple `*`, nonexistent exact dir or glob parent, duplicates), hyphenated `-` -> `_` normalization and invalid identifier refusal (leading digit, uppercase, empty segment `-foo`/`foo-`/`foo--bar`, bare `_`, stdlib name), fail-closed collision refusal (`foo-bar` vs `foo_bar`, `kodecs-h265` vs `rattle/kodecs_h265`, local vs `[external]`), real checkout paths in `mir/sources.sha256` and error diagnostics, `snek_runner` parity + tampered-name rejection on hyphenated crates (`rattle/test_runner.sh`), `snek test` on a mixed `rattle/*` + top-level `foo-*` Cargo workspace, `mir2rs::build()` and `snek/tests/consumer.rs` on hyphenated side-by-side packages, `snek ffi` / `snek rs` / `snek-release` on hyphenated crates, historical `Tree::of` `adapt()`, `ffi_publish::check_baseline`, and `external::resolve` on both pinned legacy `crates-dir`/`crates_dir` commits and new multi-root hyphenated commits, `snek/tests/standalone.sh`, and full `just ci`.
-
-## Required
-
-- [Replace deny-list hashing with an explicit Rattle-input allow-list](/quest/m9/allow-list-rattle-inputs-in-sources.md) - settles `is_rattle_part` and allow-list hashing in `snek/src/repo.rs` and `rattle/snek_runner/src/disk.rt` before this PR closes `#761`
 
 ## Closes
 

@@ -264,7 +264,7 @@ cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_di
 - **`verify-package` refuses** Rust that isn't of the committed MIR, a package that lacks the Rust or what was proven (`.rt`, `specs/`, `proofs/`, `mir/rpkg.sha256`, `mir/sources.sha256`), any other file of `mir/`, a changed generated-file checksum, and more than the 10 MiB that crates.io takes. `--offline` binds only Cargo: nothing stops a build script from using the network.
 - **The published Rust is always the one for speed**, as a package can't have both. `opt-level = "s"` still works there, and gives a larger program than in a checkout.
 - **release-plz** needs `materialize` only before `release-plz release`. `release-plz update` and `release-pr` copy the repository without what Git ignores, so to them each package differs from the published one. They then take only the commits since the release's tag, so keep `git_tag_enable` on. We read that in [its source](https://github.com/release-plz/release-plz/blob/d83d34eb6021baaffb11851f20b1a1ad244f39b6/crates/release_plz_core/src/command/update/updater.rs#L734), and didn't run it.
-- **A new version makes no MIR stale.** `sources.sha256` has no `Cargo.toml`, `Cargo.lock` or `.rs` of a crate. It has all else that Git knows there, such as data in `tests/`.
+- **A new version makes no MIR stale.** Cargo metadata, licenses, Rust code and Rust test fixtures can share a crate with Rattle without changing [its MIR inputs](#what-makes-mir-stale).
 
 [A test](../snek/tests/consumer.rs) does all but publish, with a package of each of these. In the checkout and in the package, it gives the answers of Rattle's interpreter on all recorded inputs:
 
@@ -275,7 +275,11 @@ cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_di
 
 ## What makes MIR stale
 
-`mir/sources.sha256` has the hashes of all that a program's MIR and answers come from, the same on every host. `just ci` and `snek fetch` refuse MIR whose sources changed. Besides the files of the program and of what it uses, `stand-ins.axioms` and `imports.axioms` included, that is:
+`mir/sources.sha256` has the hashes of all that a program's MIR and answers come from, the same on every host. `just ci` and `snek fetch` refuse MIR whose sources changed.
+
+Proof steps stage `.rt` files under `src/` and `.antt` files under `specs/`, `lemmas/` and `proofs/`, including subdirectories. The MIR ledger omits test-only proofs and files used only by a dependency's own program. For the program being translated it also hashes `stand-ins.axioms` and the file named by `[oracle].answers` outside `mir/`. The C binding checks `imports.axioms` separately.
+
+The ledger also tracks the settings and tools that produce the MIR and answers.
 
 | Line | What changes it |
 |---|---|

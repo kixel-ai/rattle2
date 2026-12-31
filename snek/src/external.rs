@@ -6,7 +6,7 @@
 //! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
 
 use crate::bundle;
-use crate::repo::{PARTS, Reader, crate_of, is_of_cargo, output};
+use crate::repo::{Reader, crate_of, output};
 use crate::store::set_mode;
 use crate::upstream::{Blobs, git, listed};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -100,13 +100,9 @@ impl Tree {
             let inside = path
                 .strip_prefix(folder)
                 .and_then(|it| it.strip_prefix('/'));
-            let part = inside.and_then(|it| it.split_once('/')).map(|it| it.0);
-            let Some(inside) = inside.filter(|_| part.is_some_and(|it| PARTS.contains(&it))) else {
+            let Some(inside) = inside.filter(|it| snek_manifest::is_rattle_part(it)) else {
                 continue;
             };
-            if is_of_cargo(inside) {
-                continue;
-            }
             // It would be more than a line of `sources.sha256`.
             ensure!(
                 !path.contains('\n'),

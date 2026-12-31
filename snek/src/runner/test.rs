@@ -11,18 +11,21 @@ use tempfile::TempDir;
 const PROVE: Mode = Mode::Prove { executable: None };
 const NEEDS: &str = "the native runner is required";
 
-/// A library that is a program too, and a program that uses it. Rattle needs neither of the spare files, which are of the
-/// library as they are no source.
+/// A library that is a program too, and a program that uses it. No module declares either `spare.rt`, so Rattle needs neither. The
+/// library names its own in a string, so that it is not only of the program.
 fn write(folder: &Path, inner: &str) {
     let auto = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n";
     let files = [
-        ("low/src/lib.rt", "pub mod inner;\n"),
+        (
+            "low/src/lib.rt",
+            "pub mod inner;\npub const SPARE: &str = \"spare.rt\";\n",
+        ),
         ("low/src/inner.rt", inner),
         ("low/src/main.rt", "fn main() -> u8 { 0 }\n"),
-        ("low/src/spare.txt", ""),
+        ("low/src/spare.rt", ""),
         ("low/proofs/Lib.antt", auto),
         ("top/src/main.rt", "fn main() -> u8 { low::inner::two() }\n"),
-        ("top/src/spare.txt", ""),
+        ("top/src/spare.rt", ""),
         ("top/proofs/Lib.antt", auto),
     ];
     for (path, text) in files {
@@ -178,13 +181,13 @@ type Lie = (&'static str, fn(&World, &mut [Crate]));
 fn a_plan_for_other_crates_is_wrong() {
     let lies: [Lie; 5] = [
         ("omits a file of the library", |_, it| {
-            it[0].files.remove("src/spare.txt").expect("a file");
+            it[0].files.remove("src/spare.rt").expect("a file");
         }),
         ("omits a file of the program", |_, it| {
-            it[1].files.remove("src/spare.txt").expect("a file");
+            it[1].files.remove("src/spare.rt").expect("a file");
         }),
         ("says that only the program has a file", |_, it| {
-            assert!(it[0].of_program.insert("src/spare.txt".to_owned()));
+            assert!(it[0].of_program.insert("src/spare.rt".to_owned()));
         }),
         ("swaps a hash of the library", |world, it| {
             let other = world.host.store.add_bytes(b"pub fn two() -> u8 { 3 }\n");

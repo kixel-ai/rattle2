@@ -152,6 +152,8 @@ fn chain(world: &World) -> (String, String) {
             ("rattle/rbsp/README.md", "no part"),
             ("rattle/rbsp/src/lib.rt", "// $Id$\n"),
             ("rattle/rbsp/src/lib.rs", "// of the package of its Rust"),
+            ("rattle/rbsp/src/fuzz/captures/frame.bin", "fixture"),
+            ("rattle/rbsp/proofs/extra.rt", "wrong folder"),
             ("rattle/rbsp/proofs/Lib.antt", "module rbsp"),
             ("rattle/rbsp/proofs/ForTests.antt", "test-only"),
             ("rattle/bits/snek.toml", "deps = [\"base\"]"),

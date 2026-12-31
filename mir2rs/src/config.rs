@@ -10,7 +10,7 @@ use rattle_lower::library::Library;
 use rattle_lower::library::LibraryModules;
 use rattle_lower::stand_ins::{AXIOMS, CONDITIONAL};
 use serde::Deserialize;
-use snek_manifest::{Entry, External, Root};
+use snek_manifest::{Entry, External, Root, is_rattle_part};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -265,7 +265,7 @@ fn read_sources(dir: &Path, name: &str, found: &mut BTreeMap<String, Vec<u8>>) -
         let name = format!("{name}/{own}");
         if entry.file_type().map_err(failed)?.is_dir() {
             read_sources(&path, &name, found)?;
-        } else if name.ends_with(".rt") {
+        } else if is_rattle_part(&name) {
             let bytes = fs::read(&path)
                 .map_err(|error| format!("can't read {}: {error}", path.display()))?;
             found.insert(name, bytes);
@@ -289,10 +289,8 @@ fn check_new_sources(
         let name = format!("{name}/{}", own.to_string_lossy());
         if entry.file_type().map_err(failed)?.is_dir() {
             check_new_sources(&path, &name, listed, of_program)?;
-        } else if matches!(
-            path.extension().and_then(|it| it.to_str()),
-            Some("rt" | "antt")
-        ) && !listed.contains(&path)
+        } else if is_rattle_part(&name)
+            && !listed.contains(&path)
             && !of_program.contains(&path)
             && !modules::is_for_tests(&name)
         {

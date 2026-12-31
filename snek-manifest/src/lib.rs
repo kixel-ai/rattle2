@@ -108,6 +108,15 @@ pub fn crates_dir() -> String {
     "rattle".to_owned()
 }
 
+/// Whether a path inside a crate is an input read by Rattle.
+pub fn is_rattle_part(part: &str) -> bool {
+    (part.starts_with("src/") && part.ends_with(".rt"))
+        || ((part.starts_with("specs/")
+            || part.starts_with("lemmas/")
+            || part.starts_with("proofs/"))
+            && part.ends_with(".antt"))
+}
+
 fn host_only() -> Vec<Runner> {
     [Runner::Host].into()
 }

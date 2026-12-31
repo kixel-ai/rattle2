@@ -9,6 +9,7 @@ use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Host, Manifest, Root, Targets, ToolHost};
 use snek::plan::{Crate, Foreign, Logic, Tools};
+use snek_manifest::is_rattle_part;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -470,7 +471,7 @@ impl Repo {
         if let Some(whole) = written.or_else(|| self.brought(shown)) {
             let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
             for (path, bytes) in whole {
-                if is_of_cargo(path) || !PARTS.iter().any(|it| is_below(path, it)) {
+                if !is_rattle_part(path) {
                     continue;
                 }
                 files.insert(path.to_owned(), reader.add(bytes)?);
@@ -487,7 +488,7 @@ impl Repo {
                 continue;
             }
             walk(folder, part, &mut |path, whole| {
-                if is_of_cargo(path) {
+                if !is_rattle_part(path) {
                     return Ok(());
                 }
                 let digest = if part == "src" {
@@ -920,34 +921,24 @@ impl Sources<'_> {
             }
             owned
         });
+        let answers = manifest.oracle(folder).and_then(|it| it.answers.as_deref());
         let is_source = |own: &str, file: &str| {
             let inside = self.repo.inside(file).unwrap_or(file);
             let part = inside
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
-            if is_of_cargo(part) || is_for_tests(part) {
+            if is_for_tests(part) {
                 return false;
             }
-            // Of a crate below, only what a step sees of a library.
+            // A dependency contributes only what its library sees.
             if own != folder {
                 let of_program = self.of_programs.get(own);
-                return PARTS.iter().any(|it| is_below(part, it))
-                    && !of_program.is_some_and(|it| it.contains(part));
+                return is_rattle_part(part) && !of_program.is_some_and(|it| it.contains(part));
             }
-            // What a crate's proof, inputs and MIR don't come from.
-            let is_other = [
-                "api.json",
-                "snek.toml",
-                // `just record` picks inputs with it.
-                "cases.py",
-                "LICENSE",
-                rattle_lower::binding::AXIOMS,
-                rattle_lower::lines::LINES,
-            ]
-            .contains(&part)
-                || [".md", ".c"].iter().any(|it| part.ends_with(it));
-            !is_other && !is_below(part, "mir")
+            is_rattle_part(part)
+                || part == rattle_lower::stand_ins::AXIOMS
+                || (answers == Some(part) && !is_below(part, "mir"))
         };
         // An edit of the interpreter's changes no file of a program that it never runs.
         let is_run = is_run(manifest, folder);
@@ -977,7 +968,9 @@ impl Sources<'_> {
         let folder = format!("{}/", self.repo.path(folder));
         let mut sources = BTreeMap::new();
         for file in self.files.iter().chain(self.brought.keys()) {
-            let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
+            let own = file
+                .strip_prefix(&folder)
+                .filter(|it| is_rattle_part(it) && is_below(it, "src"));
             if let Some(own) = own {
                 sources.insert(own.to_owned(), self.bytes(file)?);
             }
@@ -1013,19 +1006,6 @@ fn is_run(manifest: &Manifest, folder: &str) -> bool {
 fn is_below(file: &str, folder: &str) -> bool {
     file.strip_prefix(folder)
         .is_some_and(|it| it.starts_with('/'))
-}
-
-/// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
-/// version of that nor `snek rs materialize` makes the MIR stale.
-pub fn is_of_cargo(part: &str) -> bool {
-    part.ends_with(".rs")
-        || [
-            "Cargo.toml",
-            "Cargo.lock",
-            "src/generated/snek.toml",
-            "src/generated/manifest.sha256",
-        ]
-        .contains(&part)
 }
 
 /// What defines the standard library, by the `steps.py` that `snek` brings.

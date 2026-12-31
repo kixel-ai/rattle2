@@ -1,6 +1,6 @@
 name: Queue build
 
-# Runs the gate tests that a queue candidate's changes reach, on the self-hosted x86-64 `public` runners. Only queue.yml calls it.
+# Runs the gate tests that a queue candidate's changes reach, on the self-hosted ARM64 `public-linux-arm64` runners. Only queue.yml calls it.
 # `main`'s copy runs against each candidate's tree, so it uses no local action, which a PR could move or delete.
 on:
   workflow_call:
@@ -22,10 +22,10 @@ jobs:
       github.event_name == 'push' && !github.event.deleted &&
       github.ref_protected &&
       github.ref == 'refs/heads/quest-queue/main/candidate'
-    # Only labels: with `group: public`, a job never reached the group's idle runners.
-    runs-on: [self-hosted, public]
-    # Less than the 90 minutes that the queue waits, so that a hung build fails its candidate.
-    timeout-minutes: 60
+    # Only labels: with a runner group, a job never reached the group's idle runners.
+    runs-on: [self-hosted, public-linux-arm64]
+    # The queue waits 90 minutes, so leave the full budget for a cold ARM64 prove.
+    timeout-minutes: 90
     permissions:
       contents: read
       id-token: write # quest publishes the candidate's passes to the remote task cache

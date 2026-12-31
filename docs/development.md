@@ -38,6 +38,10 @@ just fetch [CRATE]              # download missing MIR for hosts without Rattle 
 just on azure-x64 bootstrap     # run any recipe on a synced copy on another host
 ```
 
+The merge queue runs its gate on the ARM64 `public-linux-arm64` runner. The scheduled
+  [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs on the `public-async` runner and keeps the x86-64-only proving,
+  mir2rs code-generation tests, and AVX2 fallback targets covered on `public-async`.
+
 ### Translation validation
 
 Build the optional CLI in this checkout. The default Cargo, release and Nix packages omit `tv`. The solvers are separate executables. Install Z3 and Bitwuzla on `PATH`, or use the `tv` shell from this checkout.

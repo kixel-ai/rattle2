@@ -1,0 +1,29 @@
+name: x86-64 nightly
+
+# Runs x86-64-only proving, mir2rs code-generation tests, and SIMD targets that the ARM64 merge queue skips.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x86-nightly-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  x86-64:
+    name: x86-64
+    if: github.repository == 'kixel-ai/snek' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, public-async]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run x86-64 proving and mir2rs code-generation tests
+        run: exec nix develop --command quest test --tier gate --all --only prove --only prove-end-to-end --only tools
+      - name: Run x86-64 SIMD targets
+        run: exec nix develop --command rattle/snek.sh test --strict-targets --target avx2 --target no-avx2 --target no-fma

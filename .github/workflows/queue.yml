@@ -15,7 +15,7 @@ permissions:
 jobs:
   build:
     name: Queue build
-    # `main`'s copy, not the candidate's, as the `public` runner group admits only that. So a PR's edit to it runs only once landed.
+    # `main`'s copy, not the candidate's, as the `public-linux-arm64` runner group admits only that. So a PR's edit to it runs only once landed.
     uses: kixel-ai/snek/.github/workflows/queue-build.yml@main # zizmor: ignore[unpinned-uses]
     permissions:
       contents: read

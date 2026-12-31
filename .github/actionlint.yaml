@@ -1,6 +1,8 @@
 self-hosted-runner:
   labels:
     - public
+    - public-async
+    - public-linux-arm64
     - public-aarch32
 # GitHub knows `queue`, and actionlint 1.7.12 doesn't yet.
 paths:

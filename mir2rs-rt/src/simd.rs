@@ -855,6 +855,10 @@ mod arch {
         /// To the left, or by less than nothing to the right.
         #[inline(always)]
         fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self> {
+            if cfg!(miri) {
+                // Miri cannot interpret the `vshlq_*` LLVM intrinsics.
+                return None;
+            }
             // SAFETY: as above.
             Some(unsafe {
                 match kind {
@@ -969,6 +973,10 @@ mod arch {
 
         #[inline(always)]
         fn pack_u8(a: Self, b: Self) -> Option<Self> {
+            if cfg!(miri) {
+                // Miri cannot interpret the `vqmovun_s16` LLVM intrinsic.
+                return None;
+            }
             // SAFETY: as above.
             Some(unsafe {
                 vcombine_u8(
@@ -982,6 +990,10 @@ mod arch {
         /// clear that half of each operand first.
         #[inline(always)]
         fn avg_u8(a: Self, b: Self) -> Option<Self> {
+            if cfg!(miri) {
+                // Miri cannot interpret the `vrhadd_u8` LLVM intrinsic.
+                return None;
+            }
             // SAFETY: as above.
             Some(unsafe {
                 vcombine_u8(

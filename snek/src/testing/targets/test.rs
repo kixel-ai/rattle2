@@ -336,6 +336,7 @@ fn a_word_is_a_target_or_a_group() {
                 "miri-i686",
                 "miri-s390x",
                 "miri-i586",
+                "miri-aarch64",
             ][..],
         ),
         (&["miri-scalar"], &["miri-scalar"]),

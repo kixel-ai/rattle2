@@ -63,9 +63,13 @@ fn main() -> io::Result<()> {
     let out = env::var_os("OUT_DIR").expect("Cargo sets it");
     fs::write(Path::new(&out).join("bundle.rs"), table)?;
 
-    let (digest, read) = translator::digest(root)?;
-    for path in read {
-        println!("cargo::rerun-if-changed={}", path.display());
+    // Without this feature there is no `snek rs`, and such a build doesn't depend on its translator.
+    if env::var_os("CARGO_FEATURE_RS").is_some() {
+        let (digest, read) = translator::digest(root)?;
+        for path in read {
+            println!("cargo::rerun-if-changed={}", path.display());
+        }
+        println!("cargo::rustc-env=SNEK_TRANSLATOR_DIGEST={digest}");
     }
     let (hosted, read) = translator::hosted_digest(root)?;
     for path in read {
@@ -74,7 +78,6 @@ fn main() -> io::Result<()> {
     println!("cargo::rustc-env=SNEK_HOSTED_DIGEST={hosted}");
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=build");
-    println!("cargo::rustc-env=SNEK_TRANSLATOR_DIGEST={digest}");
     for (name, paths) in [
         (
             "SNEK_SANDBOX_DIGEST",

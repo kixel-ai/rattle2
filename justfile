@@ -11,10 +11,15 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "SNEK_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
-# Format all that `just ci` wants formatted, as nix/fmt.nix lists it.
+# Write the lists of files in quest.toml, and format all that `just ci` wants formatted, as nix/fmt.nix lists it.
 [group('core')]
-fix:
+fix: quest-paths
     quest fmt
+
+# Write which files each task of quest.toml reads, from what it runs and scripts/quest_paths.toml.
+[group('core')]
+quest-paths:
+    scripts/quest_paths.py
 
 # Each keeps the names of its recipes, as `import` adds no prefix.
 # Write the generated proven catalog and documentation index.

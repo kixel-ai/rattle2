@@ -101,6 +101,43 @@ fn rattle_interface_breaks_gate_exports_and_note_internal_changes() {
     );
 }
 
+/// The MIR is the same, and only the manifest says that Rust loses a constructor or gets one.
+#[test]
+fn only_a_type_that_leaves_zeroed_is_a_break() {
+    let zeroed = format!("{EXPORTS}zeroed = [\"c::State\"]\n");
+    for (old, new, is_break) in [
+        (zeroed.as_str(), EXPORTS, true),
+        (EXPORTS, zeroed.as_str(), false),
+    ] {
+        let fixture = Fixture::new(
+            "[release]\npolicy = { default = \"additive\" }\n",
+            &[("alpha", "0.1.0", "")],
+        );
+        install_rattle_package(&fixture, "alpha", SAMPLE);
+        let manifest = fixture.root.join("alpha/snek.toml");
+        write(&manifest, old);
+        fixture.commit("feat(alpha): add Rattle package", "");
+        fixture.publish();
+        let snek = fixture.root.join(tool(
+            &fixture,
+            "tools/snek",
+            "#!/bin/sh\nset -eu\nmkdir -p alpha/src/generated\nprintf 'pub fn generated() {}\\n' > alpha/src/generated/lib.rs\n",
+            "@mkdir alpha\\src\\generated\n@echo pub fn generated() {} > alpha\\src\\generated\\lib.rs\n",
+        ));
+        write(&manifest, new);
+        fixture.commit("refactor(alpha): list other types", "");
+        let plan = fixture.run_with(|command| {
+            command.env("SNEK", &snek);
+        });
+        if is_break {
+            let error = plan.unwrap_err();
+            assert!(error.contains("Rattle interface compatibility"), "{error}");
+        } else {
+            expect(&plan.unwrap(), &[("alpha", "0.1.1", "patch")]);
+        }
+    }
+}
+
 #[test]
 fn first_rattle_migration_skips_baseline_and_keeps_rust_checks() {
     let fixture = Fixture::new("", &[("alpha", "0.1.0", "")]);

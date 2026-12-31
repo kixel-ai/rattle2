@@ -8,6 +8,8 @@ exports = [
   "mir2rs_portability::tagged",
   "mir2rs_portability::bytes",
   "mir2rs_portability::exercise",
+  "mir2rs_portability::impl-Bulk::swap",
+  "mir2rs_portability::impl-Bulk::mark",
   "mir2rs_portability::lent::impl-Session::count",
   "mir2rs_portability::lent::impl-Session::receive",
   "mir2rs_portability::lent::impl-Session::seeded",
@@ -19,7 +21,10 @@ exports = [
   "mir2rs_portability::lent::turn",
   "mir2rs_portability::lent::units_number",
 ]
+zeroed = ["mir2rs_portability::Bulk"]
+# Rust makes the calls of `bulk_cases` itself, as a value of that size is too much for its stack.
 interpreted = [
   "mir2rs_portability::exercise",
+  "mir2rs_portability::bulk_cases",
   "mir2rs_portability::lent::lent_cases",
 ]

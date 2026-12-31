@@ -19,6 +19,8 @@ fn a_key_of_another_name_is_refused_at_every_level() {
         "avx2_roots = []",
         "stand_ins = {}",
         "test_32bit = true",
+        "zero = []",
+        "zeroed = \"c::T\"",
         "unknown = 1",
         "[ffi]\nmay_panic = true",
         "[ffi]\nrefused_by_python = []",
@@ -30,10 +32,11 @@ fn a_key_of_another_name_is_refused_at_every_level() {
         assert!(repository(&text).is_err(), "{text}");
     }
     let text = format!(
-        "{ENTRY}avx2 = \"leaves\"\navx2-roots = [\"c::f\"]\ntest-32bit = true\n[rs.stand-ins]\na = \"b\""
+        "{ENTRY}avx2 = \"leaves\"\navx2-roots = [\"c::f\"]\ntest-32bit = true\nzeroed = [\"c::T\"]\n[rs.stand-ins]\na = \"b\""
     );
     let rs = toml::from_str::<Entry>(&text).unwrap().rs.unwrap();
     assert_eq!((rs.avx2, rs.avx2_roots.len()), (Avx2::Leaves, 1));
+    assert_eq!(rs.zeroed, ["c::T"]);
     assert!(rs.test_32bit && rs.stand_ins.contains_key("a"));
 }
 

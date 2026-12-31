@@ -1,6 +1,6 @@
 //! Independent Rust expectations for both pointer widths, scalar alignments and byte orders.
 
-use mir2rs_portability::{Number, Sample, Wide, bytes, replace, tagged};
+use mir2rs_portability::{Bulk, Number, Sample, Wide, bytes, replace, tagged};
 
 #[test]
 fn vectors_keep_their_allocations_and_read_native_slices() {
@@ -57,4 +57,44 @@ fn scalar_and_vector_byte_order() {
     assert_eq!(big, u64::from_be_bytes(input).to_le_bytes());
     assert_eq!(lanes, [4, 3, 2, 1, 8, 7, 6, 5]);
     assert_eq!(read, [0x0403_0201, 0x0807_0605]);
+}
+
+/// The calls of `bulk_cases`, on a value that is zeros in place instead of one that Rattle's interpreter made.
+fn use_bulk(bulk: &mut Bulk, input: &[u8]) -> u64 {
+    let x = input[0];
+    let next = |sum: u64, old: u64| sum.wrapping_mul(31).wrapping_add(old);
+    let mut sum = 0;
+    for _ in 0..65537 {
+        sum = next(sum, bulk.swap(sum ^ u64::from(x)));
+    }
+    sum = next(sum, bulk.swap(7));
+    sum = next(sum, bulk.swap(8));
+    let marks = [bulk.mark(x, 7), bulk.mark(x, 8), bulk.mark(x ^ 1, 9)];
+    let bits = marks.iter().flat_map(|&(a, b)| [a, b]);
+    let marks: u64 = bits.enumerate().map(|(i, it)| u64::from(it) << i).sum();
+    sum.wrapping_mul(64).wrapping_add(marks)
+}
+
+#[test]
+fn zeros_in_place() {
+    const CASES: &str = include_str!("../../../rattle/mir2rs_portability/mir/cases.txt");
+    let run = || {
+        const { assert!(size_of::<Bulk>() > 512 << 10) };
+        record::replay(CASES, "bulk_cases", |input| {
+            let answer = use_bulk(&mut Bulk::zeroed_box(), input);
+            let mut all = Bulk::zeroed_vec(2);
+            assert_eq!((all.len(), all.capacity()), (2, 2));
+            assert_eq!(use_bulk(&mut all[1], input), answer);
+            answer
+        });
+        assert!(Bulk::zeroed_vec(0).is_empty());
+    };
+    // The default stack of a wasm32 program has no room for two of them either.
+    if cfg!(target_family = "wasm") {
+        run();
+        return;
+    }
+    // A worker's stack, half as large as one of them.
+    let worker = std::thread::Builder::new().stack_size(256 << 10);
+    worker.spawn(run).unwrap().join().unwrap();
 }

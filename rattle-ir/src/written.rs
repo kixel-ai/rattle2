@@ -82,6 +82,11 @@ pub fn id_of(types: &mut Types, surface: &Surface) -> Result<Id> {
     Ok(types.intern(ty))
 }
 
+/// Whether the compiler made this type, such as a tuple. The path of any crate's own starts with that crate, also if its name is alike.
+pub fn is_generated(path: &str) -> bool {
+    path.starts_with("generated_") && !path.contains("::")
+}
+
 /// Has the type table name what a signature writes, and each part of it. MIR has just an address for a reference, and may never name
 /// what a function only passes on.
 pub fn intern(types: &mut Types, written: &interface::Type) -> Option<Id> {
@@ -140,9 +145,7 @@ fn tuple(types: &Types, count: usize) -> Option<String> {
     let fields: Vec<Ty> = (0..count).map(Ty::Term).collect();
     let all = types.program.definitions.iter();
     let mut all = all.filter(|(path, it)| {
-        path.starts_with("generated_")
-            && it.generics.parameters == count
-            && it.variants == [fields.clone()]
+        is_generated(path) && it.generics.parameters == count && it.variants == [fields.clone()]
     });
     match (all.next(), all.next()) {
         (Some((path, _)), None) => Some(path.clone()),

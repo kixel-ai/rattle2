@@ -48,12 +48,6 @@ const PROGRAMS: [&str; 4] = ["corpus/join", "interpret", "lines", "mirtext"];
 /// A file's path in the repository of `snek`, and what is in it.
 type Bundled = (&'static str, &'static [u8]);
 
-/// The path of each file.
-#[cfg(test)]
-pub fn names() -> impl Iterator<Item = &'static str> {
-    FILES.iter().map(|it| it.0)
-}
-
 /// This file or those below this folder.
 fn at(path: &str) -> Vec<Bundled> {
     let is_in = |file: &str| {

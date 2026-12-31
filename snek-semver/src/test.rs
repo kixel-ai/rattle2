@@ -16,6 +16,7 @@ fn diff_lists(
         exports,
         refused,
         refused_by_python: &[],
+        zeroed: &[],
     };
     diff_releases(
         Callers::Rust,
@@ -939,6 +940,7 @@ fn what_a_method_is_of_and_what_it_converts_to_are_part_of_its_export() {
             exports: &exports,
             refused: &[],
             refused_by_python: &[],
+            zeroed: &[],
         };
         let report = diff_releases(callers, release(&old), release(new));
         assert_eq!(report.level, level, "{callers:?}");
@@ -966,6 +968,7 @@ fn another_parameter_name_breaks_only_callers_that_say_it() {
         exports: &exports,
         refused: &[],
         refused_by_python: &[],
+        zeroed: &[],
     };
     let diff = |callers| diff_releases(callers, release(&old), release(&new));
     for callers in [Callers::Rust, Callers::Foreign(Arguments::Positional)] {
@@ -1033,6 +1036,7 @@ fn a_function_that_python_lacked_is_gone_for_the_others() {
         exports: &exports,
         refused,
         refused_by_python,
+        zeroed: &[],
     };
     let (all, python) = (release(&exports, &[]), release(&[], &exports));
     let reasons = |old, new| -> Vec<String> {
@@ -1045,4 +1049,32 @@ fn a_function_that_python_lacked_is_gone_for_the_others() {
         ["export was refused by Python"]
     );
     assert!(reasons(all, python).is_empty());
+}
+
+#[test]
+fn zeroed_constructors_are_public_api() {
+    let package = package();
+    let diff = |old: &[&str], new: &[&str]| {
+        let [old, new] =
+            [old, new].map(|all| all.iter().map(|it| it.to_string()).collect::<Vec<_>>());
+        let release = |zeroed| Exported {
+            package: &package,
+            exports: &[],
+            refused: &[],
+            refused_by_python: &[],
+            zeroed,
+        };
+        diff_releases(Callers::Rust, release(&old), release(&new))
+    };
+    assert_eq!(diff(&["c::T"], &["c::T"]).level, Level::None);
+    let added = diff(&[], &["c::T"]);
+    assert_eq!((added.level, added.additions.len()), (Level::Additive, 1));
+    let what = added.additions[0].to_string();
+    assert!(
+        what.contains("c::T") && what.contains("zeroed_box"),
+        "{what}"
+    );
+    let removed = diff(&["c::T", "c::U"], &["c::T"]);
+    assert_eq!((removed.level, removed.breaks.len()), (Level::Breaking, 1));
+    assert_eq!(removed.breaks[0].path, "type c::U");
 }

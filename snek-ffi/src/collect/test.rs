@@ -62,6 +62,7 @@ fn fixture<'a>(
             is_copy: marks.contains("copy"),
             is_eq: marks.contains("eq"),
             is_hash: marks.contains("eq") && !marks.contains("unhashed"),
+            is_zeroed: false,
             is_ref_unwind_safe: marks.contains("copy"),
             compared: Vec::new(),
         });

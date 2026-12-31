@@ -291,3 +291,38 @@ fn the_two_halves_of_bit_strings_meet_at_bit_64() {
         }
     }
 }
+
+#[test]
+#[cfg_attr(target_family = "wasm", ignore = "it has no threads")]
+fn zeros_right_on_the_heap() {
+    #[repr(align(64))]
+    struct Lines([u8; 3 << 18]);
+    struct Nothing;
+
+    // A thread with less room than one value has. Miri sees each byte that nothing wrote.
+    let small = std::thread::Builder::new().stack_size(256 << 10);
+    let run = || {
+        // SAFETY: zeros are numbers, and a value without any byte.
+        unsafe {
+            let mut one = rt::zeroed_box::<Lines>();
+            assert!((&raw const *one).addr().is_multiple_of(64));
+            assert_eq!((one.0[0], one.0[(3 << 18) - 1]), (0, 0));
+            one.0[5] = 1;
+            let mut some = rt::zeroed_vec::<Lines>(2);
+            assert_eq!((some.len(), some.capacity(), some[1].0[7]), (2, 2, 0));
+            some.shrink_to_fit();
+            assert_eq!(rt::zeroed_vec::<u64>(0).capacity(), 0);
+            drop(rt::zeroed_box::<Nothing>());
+            assert_eq!(rt::zeroed_vec::<Nothing>(5).len(), 5);
+        }
+    };
+    small.spawn(run).unwrap().join().unwrap();
+}
+
+#[test]
+#[cfg_attr(target_family = "wasm", ignore = "a panic ends the program")]
+#[should_panic = "capacity overflow"]
+fn more_zeros_than_a_block_can_have() {
+    // SAFETY: zeros are numbers.
+    drop(unsafe { rt::zeroed_vec::<u64>(usize::MAX / 4) });
+}

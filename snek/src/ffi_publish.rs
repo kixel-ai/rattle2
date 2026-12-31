@@ -1294,6 +1294,10 @@ fn archive_at(root: &Path, reference: &str, library: &Path) -> Result<TempDir> {
             continue;
         }
         ensure!(
+            !entry_type.is_hard_link(),
+            "git archive contains unsupported entry {path}"
+        );
+        ensure!(
             entry_type.is_file() || entry_type.is_dir(),
             "git archive contains unsupported entry {path}"
         );
@@ -1307,17 +1311,70 @@ fn archive_at(root: &Path, reference: &str, library: &Path) -> Result<TempDir> {
             entry.unpack(destination)?;
         }
     }
-    // Git may list links before snek.toml. Never extract them, and check
-    // against the baseline's own crates directory before using any of it.
+    // Git may list links before snek.toml. Never extract them. Convert only
+    // historical root keys before the strict manifest reader sees the archive.
+    let settings = temp.path().join("snek.toml");
+    if settings.is_file() {
+        let mut table: toml::Table = toml::from_str(&fs::read_to_string(&settings)?)?;
+        let legacy = table
+            .remove("crates-dir")
+            .or_else(|| table.remove("crates_dir"));
+        let path = if let Some(value) = legacy {
+            Some(
+                value
+                    .as_str()
+                    .context("legacy crates-dir isn't a string")?
+                    .to_owned(),
+            )
+        } else if !table.contains_key("crates") {
+            Some("rattle".to_owned())
+        } else {
+            None
+        };
+        if let Some(path) = path {
+            let pattern = if path == "." {
+                "*".to_owned()
+            } else {
+                format!("{path}/*")
+            };
+            table
+                .entry("crates".to_owned())
+                .or_insert_with(|| toml::Value::Array([pattern.into()].into()));
+            if let Some(skipped) = table.get_mut("skipped").and_then(toml::Value::as_array_mut) {
+                for item in skipped {
+                    if let Some(text) = item.as_str().map(str::to_owned) {
+                        *item = if path == "." || text.starts_with(&format!("{path}/")) {
+                            text.into()
+                        } else {
+                            format!("{path}/{text}").into()
+                        };
+                    }
+                }
+            }
+            fs::write(&settings, toml::to_string(&table)?)?;
+        }
+    }
     let baseline = Repo::at(temp.path().to_owned())?;
     validate_archive_path(&baseline.crates_dir, Path::new("git baseline"))?;
-    let crates = Path::new(&baseline.crates_dir);
     for link in links {
+        let in_crates = baseline.crates.iter().any(|pattern| {
+            let mut candidate = Some(link.as_path());
+            while let Some(path) = candidate {
+                let valid_root = path
+                    .file_name()
+                    .and_then(|it| it.to_str())
+                    .is_some_and(|it| !it.starts_with('.') && it != "target");
+                if valid_root && path.to_str().is_some_and(|path| pattern.matches(path)) {
+                    return true;
+                }
+                candidate = path.parent();
+            }
+            false
+        });
         ensure!(
             link != Path::new("snek.toml")
-                && ![library, crates]
-                    .iter()
-                    .any(|tree| link.starts_with(tree) || tree.starts_with(&link)),
+                && !in_crates
+                && !(link.starts_with(library) || library.starts_with(&link)),
             "git archive contains unsupported symlink {}",
             link.display()
         );
@@ -2917,6 +2974,14 @@ mod test {
                 .symlink_metadata()
                 .is_err()
         );
+        fs::write(root.join("snek.toml"), "crates = [\"foo-*\"]\n").unwrap();
+        add_link("foo-bar/link");
+        let error = archive().unwrap_err().to_string();
+        assert!(
+            error.contains("unsupported symlink foo-bar/link"),
+            "{error}"
+        );
+        fs::remove_file(root.join("foo-bar/link")).unwrap();
         for (directory, link) in [
             ("rattle", "rattle/demo/link"),
             ("rattle", "ffi/link"),
@@ -2924,7 +2989,7 @@ mod test {
         ] {
             fs::write(
                 root.join("snek.toml"),
-                format!("crates-dir = {directory:?}"),
+                format!("crates = [{:?}]", format!("{directory}/*")),
             )
             .unwrap();
             add_link(link);

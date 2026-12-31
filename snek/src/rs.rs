@@ -263,7 +263,7 @@ fn fresh_target(repo: &Repo, manifest: &Manifest, target: &Target) -> Result<()>
     match target {
         Target::Crate { folder } => {
             let relative = folder
-                .strip_prefix(repo.root.join(&repo.crates_dir))
+                .strip_prefix(&repo.root)
                 .context("crate is outside the repository")?;
             let name = relative
                 .to_str()
@@ -317,7 +317,7 @@ fn stage_generated(repo: &Repo, manifest: &Manifest, target: &Target) -> Result<
     let names = match target {
         Target::Crate { folder } => {
             let relative = folder
-                .strip_prefix(repo.root.join(&repo.crates_dir))
+                .strip_prefix(&repo.root)
                 .context("crate is outside the repository")?;
             vec![
                 relative
@@ -392,10 +392,9 @@ fn library_inputs(folder: &Path) -> Result<(Vec<u8>, Vec<LibraryCrate>)> {
         .with_context(|| format!("can't read {}", manifest_path.display()))?;
     let listed: LibraryManifest = toml::from_slice(&library)
         .with_context(|| format!("can't read {}", manifest_path.display()))?;
-    let rattle = rattle_lower::library::config::rattle(folder).map_err(|error| anyhow!(error))?;
     let mut crates = Vec::with_capacity(listed.crates.len());
     for listed in listed.crates {
-        let folder = rattle_lower::library::config::named(&rattle, &listed.name)
+        let folder = rattle_lower::library::config::named(folder, &listed.name)
             .map_err(|error| anyhow!(error))?;
         let manifest_path = folder.join("snek.toml");
         let manifest = fs::read(&manifest_path)

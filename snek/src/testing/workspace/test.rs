@@ -165,6 +165,31 @@ fn a_key_has_each_file_that_a_test_reads() {
 }
 
 #[test]
+fn a_hyphenated_workspace_member_uses_its_crate_folder() {
+    let root: Root = toml::from_str(
+        "targets = [\"host\"]\nrepository = \"a/b\"\ncrates = [\"foo-*\"]\n[rattle]\ncommit = \"0000000000000000000000000000000000000000\"\nhosts = {}\n",
+    )
+    .unwrap();
+    let entry: Entry = toml::from_str("[rs]\nexports = [\"foo_bar::f\"]").unwrap();
+    let manifest = Manifest::new(root, [("foo-bar".to_owned(), entry)].into()).unwrap();
+    let metadata = serde_json::from_str(
+        r#"{"workspace_root":"/w","workspace_members":["foo#1"],"packages":[{"id":"foo#1","name":"foo-bar","version":"0.0.0","manifest_path":"/w/foo-bar/Cargo.toml"}],"resolve":{"nodes":[{"id":"foo#1","features":[],"deps":[]}]}}"#,
+    )
+    .unwrap();
+    let files = [
+        "foo-bar/Cargo.toml",
+        "foo-bar/snek.toml",
+        "foo-bar/src/lib.rs",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    let workspace = Workspace::new(metadata, files, &manifest).unwrap();
+    assert_eq!(workspace.folder("foo-bar").unwrap(), "foo-bar");
+    assert!(workspace.is_generated("foo-bar"));
+}
+
+#[test]
 fn the_runtime_is_tested_by_itself() {
     let workspace = workspace();
     let runtime: Vec<_> = workspace.runtime().collect();

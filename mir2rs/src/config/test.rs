@@ -60,10 +60,20 @@ fn a_package_may_be_beside_its_crate() {
 
 #[test]
 #[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn a_hyphenated_package_may_be_beside_its_crate() {
+    let root = repository();
+    let folder = root.path().join("rattle/foo-bar");
+    write(&folder, "snek.toml", "[rs]\nexports = []\n");
+    write(&folder, "Cargo.toml", "[package]\nname = \"foo-bar\"\n");
+    assert_eq!(find(&folder, "foo-bar").unwrap(), folder);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn a_crate_of_another_package_is_refused() {
     for (package, metadata, why) in [
         ("outer", "", "has no [rs]"),
-        ("absent", "", "absent"),
+        ("absent", "", "no crate named `absent`"),
         (
             "other",
             "[package.metadata]\nrattle = \"plain\"\n",
@@ -76,13 +86,13 @@ fn a_crate_of_another_package_is_refused() {
     }
 }
 
-/// The freshness check looks below the folder that `crates-dir` names, and refuses the key's old name instead of looking in rattle/.
+/// The freshness check looks below the configured crate root and refuses the old key.
 #[test]
 #[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn a_chain_is_below_the_folder_that_the_root_names() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
-    write(root, "snek.toml", "crates-dir = \"proofs/rt\"\n");
+    write(root, "snek.toml", "crates = [\"proofs/rt/*\"]\n");
     write(root, "proofs/rt/leaf/snek.toml", "");
     write(root, "proofs/rt/top/snek.toml", "deps = [\"leaf\"]\n");
     let top = root.join("proofs/rt/top");

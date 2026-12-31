@@ -34,8 +34,23 @@ pub fn hash(path: &str) -> Result<Digest, String> {
 }
 
 /// The name that Rattle has for the crate in this folder.
-pub fn name_of(folder: &str) -> &str {
-    folder.rsplit('/').next().unwrap_or(folder)
+pub fn crate_name(folder: &str) -> Result<Vec<u8>, String> {
+    let raw = folder.rsplit('/').next().unwrap_or(folder);
+    if raw.is_empty() || raw.starts_with('-') || raw.ends_with('-') || raw.contains("--") {
+        return Err(format!("invalid crate name in {folder}"));
+    }
+    let name = raw.replace('-', "_");
+    let bytes = name.as_bytes();
+    let Some(first) = bytes.first() else {
+        return Err(format!("invalid crate name in {folder}"));
+    };
+    if !(*first == b'_' || (*first >= b'a' && *first <= b'z'))
+        || bytes.iter().skip(1).any(|it| !(*it == b'_' || *it >= b'a' && *it <= b'z' || *it >= b'0' && *it <= b'9'))
+        || name == "_"
+    {
+        return Err(format!("invalid crate name in {folder}"));
+    }
+    Ok(bytes.to_vec())
 }
 
 /// Reads a crate, with what the proven checks say of its sources: whether it declares foreign code, and what only its program has.
@@ -68,7 +83,7 @@ pub fn read(place: &Place) -> Result<Crate, String> {
         files.push(File { path: path.into_bytes(), digest: sha256(text), is_of_program });
     }
     Ok(Crate {
-        name: name_of(&place.folder).as_bytes().to_vec(),
+        name: crate_name(&place.folder)?,
         files,
         below: place.below.clone(),
         is_foreign,

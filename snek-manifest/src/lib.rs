@@ -63,10 +63,10 @@ pub enum Runner {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Root<Pin = Option<Rattle>> {
-    /// The folder with the crates.
-    #[serde(default = "crates_dir", rename = "crates-dir")]
-    pub crates_dir: String,
-    /// The folders in that with proofs that `snek` leaves to something else.
+    /// The repository-relative crate roots and patterns.
+    #[serde(default = "crates")]
+    pub crates: Vec<String>,
+    /// Repository-relative folders with proofs that `snek` leaves to something else.
     #[serde(default)]
     pub skipped: BTreeSet<String>,
     /// Where a crate's Rust is tested, unless its own file says.
@@ -104,8 +104,119 @@ pub struct External {
 }
 
 /// The folder with the crates of a repository that says no other.
+pub fn crates() -> Vec<String> {
+    ["rattle/*".to_owned()].into()
+}
+
+/// The historical default directory, retained for command helpers that need a staging base.
 pub fn crates_dir() -> String {
     "rattle".to_owned()
+}
+
+/// A validated repository-relative crate root pattern.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CratePattern {
+    /// One literal directory.
+    Exact(String),
+    /// Direct children of `parent` whose final component starts and ends with these strings.
+    Glob {
+        parent: String,
+        prefix: String,
+        suffix: String,
+    },
+}
+
+impl CratePattern {
+    /// Parse a single root pattern, refusing ambiguous or unsafe syntax.
+    pub fn parse(pattern: &str) -> Result<Self, String> {
+        if pattern.is_empty()
+            || pattern.starts_with('/')
+            || pattern.ends_with('/')
+            || pattern.contains(['\\', ':'])
+            || pattern.chars().any(char::is_whitespace)
+            || pattern.contains("**")
+            || pattern.contains(['?', '[', ']'])
+        {
+            return Err(format!("invalid crate pattern {pattern:?}"));
+        }
+        let parts: Vec<_> = pattern.split('/').collect();
+        if parts
+            .iter()
+            .any(|it| it.is_empty() || *it == "." || *it == ".." || it.starts_with('.'))
+        {
+            return Err(format!("invalid crate pattern {pattern:?}"));
+        }
+        let stars = pattern.matches('*').count();
+        if stars > 1 {
+            return Err(format!(
+                "invalid crate pattern {pattern:?}: more than one `*`"
+            ));
+        }
+        let Some(_) = pattern.find('*') else {
+            return Ok(Self::Exact(pattern.to_owned()));
+        };
+        let last = parts.last().expect("nonempty pattern");
+        if parts[..parts.len() - 1].iter().any(|it| it.contains('*')) {
+            return Err(format!(
+                "invalid crate pattern {pattern:?}: `*` must be final"
+            ));
+        }
+        let parent = parts[..parts.len() - 1].join("/");
+        let (prefix, suffix) = last
+            .split_once('*')
+            .expect("the pattern has one star in its final segment");
+        Ok(Self::Glob {
+            parent,
+            prefix: prefix.to_owned(),
+            suffix: suffix.to_owned(),
+        })
+    }
+
+    /// Whether a direct child name matches this pattern.
+    pub fn matches(&self, path: &str) -> bool {
+        match self {
+            Self::Exact(wanted) => wanted == path,
+            Self::Glob {
+                parent,
+                prefix,
+                suffix,
+            } => {
+                let Some((got_parent, child)) = path.rsplit_once('/') else {
+                    return parent.is_empty() && path.starts_with(prefix) && path.ends_with(suffix);
+                };
+                got_parent == parent && child.starts_with(prefix) && child.ends_with(suffix)
+            }
+        }
+    }
+}
+
+/// Normalize a crate directory's final component to the module name Rattle uses.
+pub fn normalize_name(raw: &str) -> Result<String, String> {
+    let raw = raw.rsplit('/').next().unwrap_or(raw);
+    if raw.is_empty() || raw.split('-').any(str::is_empty) {
+        return Err(format!("invalid crate name {raw:?}"));
+    }
+    let name = raw.replace('-', "_");
+    let mut chars = name.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|it| it == '_' || it.is_ascii_lowercase())
+        && chars.all(|it| it == '_' || it.is_ascii_lowercase() || it.is_ascii_digit());
+    const LIBRARY: [&str; 8] = [
+        "access", "alloc", "arena", "core", "global", "heap", "os", "std",
+    ];
+    if !valid || name == "_" || LIBRARY.iter().any(|it| *it == name) {
+        return Err(format!("invalid crate name {raw:?}"));
+    }
+    Ok(name)
+}
+
+/// Validate a Cargo package name and return its normalized Rattle module name.
+pub fn check_package_name(name: &str) -> Result<String, String> {
+    if name.is_empty() || name.contains('/') {
+        return Err(format!("invalid package name {name:?}"));
+    }
+    normalize_name(name)
 }
 
 /// Whether a path inside a crate is an input read by Rattle.

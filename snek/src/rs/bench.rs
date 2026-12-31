@@ -12,7 +12,7 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 use snek::Digest;
 use snek::bench::{self, Cost};
-use snek::manifest::{self, Manifest, name_of};
+use snek::manifest::{self, Manifest, module_name};
 use snek::session::Found;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -71,7 +71,7 @@ pub struct Report {
 }
 
 /// One `[[bench]]` of a package, and the crates whose ports it runs.
-pub(super) type Targets<'a> = BTreeMap<(&'a str, &'a str), Vec<(&'a str, &'a manifest::Bench)>>;
+pub(super) type Targets<'a> = BTreeMap<(&'a str, &'a str), Vec<(String, &'a manifest::Bench)>>;
 
 /// Those of these crates, or of all without any, and which of them have none.
 pub(super) fn targets<'a>(
@@ -89,11 +89,11 @@ pub(super) fn targets<'a>(
             manifest.path(folder)
         );
         if benches.is_empty() {
-            without.push(name_of(folder).to_owned());
+            without.push(module_name(folder));
         }
         for it in benches {
             let target = targets.entry((&it.package, &it.name)).or_default();
-            target.push((name_of(folder), it));
+            target.push((module_name(folder), it));
         }
     }
     Ok((targets, without))
@@ -113,7 +113,7 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
         for (name, it) in crates {
             let pairs = it.compared(name, words.wall);
             if !pairs.is_empty() {
-                wanted.push((*name, pairs));
+                wanted.push((name.clone(), pairs));
             }
         }
         if wanted.is_empty() {
@@ -126,7 +126,7 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
         for (name, wanted) in &wanted {
             let paired = bench::paired(&here.names, wanted)
                 .with_context(|| format!("the benches of {name}, in {package}"))?;
-            pairs.extend(paired.into_iter().map(|it| (*name, it)));
+            pairs.extend(paired.into_iter().map(|it| (name.clone(), it)));
         }
         let ports = pairs.iter().map(|(_, [port, _])| port);
         let originals = pairs.iter().map(|(_, [_, original])| original);
@@ -150,7 +150,7 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
                 )),
             };
             rows.push(Row {
-                name: name.to_owned(),
+                name,
                 cost: *cost,
                 other: other.map(|(benchmark, cost)| Other {
                     benchmark: benchmark.clone(),
@@ -270,7 +270,7 @@ impl<'a> Base<'a> {
 }
 
 /// The folder in parity/ whose sources a target builds, by what its crates say.
-pub(super) fn harness<'a>(crates: &[(&str, &'a snek::manifest::Bench)]) -> Result<&'a str> {
+pub(super) fn harness<'a, N>(crates: &[(N, &'a snek::manifest::Bench)]) -> Result<&'a str> {
     let mut found = crates.iter().map(|it| it.1.sources());
     let first = found.next().context("a target is of a crate")?;
     ensure!(

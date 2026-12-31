@@ -261,7 +261,7 @@ fn crates_in_another_folder_bring_what_they_use_too() {
     let root = &it.repo.root;
     fs::write(
         root.join("snek.toml"),
-        format!("crates-dir = \"proofs/rt\"\n{ROOT}"),
+        format!("crates = [\"proofs/rt/*\"]\n{ROOT}"),
     )
     .unwrap();
     fs::create_dir(root.join("proofs")).unwrap();
@@ -284,8 +284,8 @@ fn crates_in_another_folder_bring_what_they_use_too() {
     let looked = it.crates().read_all(&chains, Reader::Look(&seen)).unwrap();
     let run = it.crates().read_all(&chains, Reader::Run(&it.store));
     assert_eq!(looked, run.unwrap());
-    let record = &looked[&it.repo.folder("record")];
-    assert_eq!(record.folder, "proofs/rt/record");
+    let record = &looked[&it.repo.folder("rattle/record")];
+    assert_eq!(record.folder, "rattle/record");
     assert!(record.files.contains_key("src/lib.rt"));
     let error = it.crates().chain("plain").unwrap_err().to_string();
     assert_eq!(error, "proofs/rt/plain has no snek.toml");

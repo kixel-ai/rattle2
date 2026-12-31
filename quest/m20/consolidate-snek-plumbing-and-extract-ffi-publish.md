@@ -46,5 +46,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md) - coordinate manifest/repo refactors after PR #825 lands
 - [`/quest/m12/unify-snek-runner-and-retire-rust-decider.md`](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - separate consolidation of proof planning/replay

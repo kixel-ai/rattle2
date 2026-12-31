@@ -1,7 +1,7 @@
 //! Which crates are proved together, from the words of a command and each `snek.toml`.
 
 use crate::external::Externals;
-use crate::repo::{Reader, Repo};
+use crate::repo::{Reader, Repo, manifest_folder};
 use anyhow::{Context, Result, ensure};
 use snek::manifest::Manifest;
 use snek::plan::Crate;
@@ -65,6 +65,8 @@ impl<'a> Crates<'a> {
     }
 
     fn chain_with(&self, folder: &str, chain: Option<Vec<String>>) -> Result<Chain> {
+        let folder = self.manifest.folder(folder).unwrap_or(folder);
+        let chain = chain.or_else(|| self.manifest.chain(folder));
         let chain =
             chain.with_context(|| format!("{} has no snek.toml", self.repo.path(folder)))?;
         let place = |it: &String| match self.externals.place(it) {
@@ -121,10 +123,9 @@ impl<'a> Crates<'a> {
         if let Some(it) = self.externals.at(folder) {
             return Some(it);
         }
-        let inside = folder
-            .strip_prefix(self.repo.root.join(&self.repo.crates_dir))
-            .ok()?;
-        crate::repo::manifest_folder(self.manifest, inside)
+        let inside = folder.strip_prefix(&self.repo.root).ok()?;
+        let inside = inside.to_str()?;
+        manifest_folder(self.manifest, Path::new(inside))
     }
 
     fn read_one(&self, folder: &Path, reader: Reader<'_>) -> Result<Crate> {

@@ -18,7 +18,7 @@ use semver::Version;
 use serde_json::Value;
 use serde_json::json;
 use snek::Digest;
-use snek::manifest::{Manifest, name_of};
+use snek::manifest::Manifest;
 use snek_ffi::Caller;
 use snek_ffi::lock::{self, Lock};
 use std::collections::{BTreeMap, BTreeSet};
@@ -240,7 +240,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         maven_group: group,
         kotlin,
     };
-    build_native(&repo, &package_name, &wanted, commit, &libraries)?;
+    build_native(&repo, &manifest, &package_name, &wanted, commit, &libraries)?;
     let metadata = pack.write(&languages)?;
     fs::write(staged.join("metadata.json"), stamp(&metadata)?)?;
     if output.exists() {
@@ -397,14 +397,22 @@ pub(crate) fn mir_inputs(
     for name in &library.api.crates {
         let folder_name = manifest.folder(name)?;
         let folder = repo.folder(folder_name);
-        add_mir(&mut result, name_of(folder_name), folder)?;
+        add_mir(
+            &mut result,
+            &snek::manifest::module_name(folder_name),
+            folder,
+        )?;
     }
     ensure!(!result.is_empty(), "no API MIR inputs for {}", library.name);
     for language in languages {
         for kind in kinds(*language) {
             let name = format!("{}_{}", library.name, kind.suffix);
             if !result.contains_key(&name) {
-                add_mir(&mut result, &name, repo.root.join(&repo.crates_dir).join(&name))
+                let folder = match manifest.folder(&name) {
+                    Ok(it) => repo.folder(it),
+                    Err(_) => repo.folder(&format!("{}/{}", repo.primary_root()?, name)),
+                };
+                add_mir(&mut result, &name, folder)
                     .with_context(|| format!("need committed MIR for {name}. Run `snek ffi` for that language and `snek prove --write {name}`"))?;
                 glue.insert(name, kind.suffix);
             }
@@ -629,6 +637,7 @@ fn needs(
 /// Builds each library once, and writes beside it of which commit and MIR it is, with the hash of each file.
 fn build_native(
     repo: &Repo,
+    manifest: &Manifest,
     name: &str,
     wanted: &Wanted,
     commit: &str,
@@ -668,11 +677,11 @@ fn build_native(
             .into_iter()
             .map(|(relative, path)| Ok((relative, sha256(&path)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let mir = repo
-            .root
-            .join(&repo.crates_dir)
-            .join(&glue)
-            .join("mir/rpkg.sha256");
+        let mir = match manifest.folder(&glue) {
+            Ok(it) => repo.folder(it),
+            Err(_) => repo.folder(&format!("{}/{}", repo.primary_root()?, glue)),
+        }
+        .join("mir/rpkg.sha256");
         let mir = sha256(&mir)?;
         let text = json!({ "source_commit": commit, "crate": glue, "mir": mir, "files": files });
         fs::write(folder.join("snek-ffi.json"), text.to_string())?;

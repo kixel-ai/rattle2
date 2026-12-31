@@ -64,35 +64,41 @@ fn affected(repo: &Repo, words: &[&str]) -> Vec<String> {
 #[test]
 fn an_edit_brings_each_stale_program_above_it() {
     let (_folder, repo) = checkout();
-    assert_eq!(affected(&repo, &["low"]), ["low"]);
+    assert_eq!(affected(&repo, &["low"]), ["rattle/low"]);
 
     fs::write(repo.root.join("rattle/low/src/lib.rt"), "// new").unwrap();
     // `alone` is stale too, and uses nothing that was named.
     fs::write(repo.root.join("rattle/alone/src/lib.rt"), "// new").unwrap();
-    assert_eq!(affected(&repo, &["low"]), ["low", "inner/deep", "top"]);
+    assert_eq!(
+        affected(&repo, &["low"]),
+        ["rattle/low", "rattle/inner/deep", "rattle/top"]
+    );
     assert_eq!(
         affected(&repo, &["middle"]),
-        ["middle", "inner/deep", "top"]
+        ["rattle/middle", "rattle/inner/deep", "rattle/top"]
     );
     // One that is named comes once, and nothing uses it.
     assert_eq!(
         affected(&repo, &["top", "deep", "top"]),
-        ["top", "inner/deep"]
+        ["rattle/top", "rattle/inner/deep"]
     );
 
     prove(&repo, "top");
-    assert_eq!(affected(&repo, &["low"]), ["low", "inner/deep"]);
+    assert_eq!(
+        affected(&repo, &["low"]),
+        ["rattle/low", "rattle/inner/deep"]
+    );
     prove(&repo, "inner/deep");
-    assert_eq!(affected(&repo, &["low"]), ["low"]);
+    assert_eq!(affected(&repo, &["low"]), ["rattle/low"]);
 }
 
 #[test]
 fn files_of_two_proofs_are_stale() {
     let (_folder, repo) = checkout();
     fs::write(repo.root.join("rattle/top/mir/calls.txt"), "").unwrap();
-    assert_eq!(affected(&repo, &["low"]), ["low", "top"]);
+    assert_eq!(affected(&repo, &["low"]), ["rattle/low", "rattle/top"]);
     fs::remove_dir_all(repo.root.join("rattle/top/mir")).unwrap();
-    assert_eq!(affected(&repo, &["low"]), ["low", "top"]);
+    assert_eq!(affected(&repo, &["low"]), ["rattle/low", "rattle/top"]);
 }
 
 #[test]
@@ -100,7 +106,10 @@ fn a_crate_has_a_name_or_a_path() {
     let (_folder, repo) = checkout();
     let path = repo.root.join("rattle/inner/deep");
     let path = path.to_str().unwrap();
-    assert_eq!(affected(&repo, &["inner/deep", path]), ["inner/deep"]);
+    assert_eq!(
+        affected(&repo, &["inner/deep", path]),
+        ["rattle/inner/deep"]
+    );
     let manifest = repo.manifest().unwrap();
     for unknown in ["no_such", "/tmp"] {
         assert!(folders(&repo, &manifest, &[unknown.to_owned()]).is_err());
@@ -119,10 +128,13 @@ fn what_snek_ffi_writes_comes_after_what_it_is_written_from() {
     fs::create_dir_all(repo.root.join("lib")).unwrap();
     let library = "name = \"lib\"\n[[crates]]\ncrate = \"top\"\n[[crates]]\ncrate = \"plain\"\n";
     fs::write(repo.root.join("lib/library.toml"), library).unwrap();
-    assert_eq!(affected(&repo, &["top"]), ["top", "top_c"]);
-    assert_eq!(affected(&repo, &["alone"]), ["alone", "top_c"]);
-    assert_eq!(affected(&repo, &["middle"]), ["middle"]);
-    assert_eq!(affected(&repo, &["top_c"]), ["top_c"]);
+    assert_eq!(affected(&repo, &["top"]), ["rattle/top", "rattle/top_c"]);
+    assert_eq!(
+        affected(&repo, &["alone"]),
+        ["rattle/alone", "rattle/top_c"]
+    );
+    assert_eq!(affected(&repo, &["middle"]), ["rattle/middle"]);
+    assert_eq!(affected(&repo, &["top_c"]), ["rattle/top_c"]);
 }
 
 #[test]

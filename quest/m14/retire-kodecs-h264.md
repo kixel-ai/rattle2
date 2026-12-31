@@ -9,7 +9,7 @@ Non-goals: modifying `moq-dev/kodecs` itself, retiring `av1_sequence` or `moq_mu
 ## Plan
 
 Decided 2026-12-30 (maintainer, `/quest-plan` 24h PR audit):
-- ✅ Retire `rattle/kodecs_h264`, `rattle/h264_transform`, `generated/{kodecs_h264,h264_transform}`, `parity/kodecs_syntax`, and `[upstream.kodecs]` pins (~8.6k LOC) once [`multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md) allows `[external.kodecs_h264]` to point at `path = "kodecs-h264"`, now that `moq-dev/kodecs#899` and `#900` both landed (rejected: leaving graduated H.264 shadow ports frozen in `snek`).
+- ✅ Retire `rattle/kodecs_h264`, `rattle/h264_transform`, `generated/{kodecs_h264,h264_transform}`, `parity/kodecs_syntax`, and `[upstream.kodecs]` pins (~8.6k LOC) once `multi-root-and-hyphenated-crates.md` allows `[external.kodecs_h264]` to point at `path = "kodecs-h264"`, now that `moq-dev/kodecs#899` and `#900` both landed (rejected: leaving graduated H.264 shadow ports frozen in `snek`).
 
 Verified baseline on `main`:
 - Only one in-tree Rattle crate depends on `kodecs_h264`: [`rattle/mux_size/snek.toml`](/rattle/mux_size/snek.toml) (`use kodecs_h264::sps::SpsMetadata;` at [`rattle/mux_size/src/size.rt:7`](/rattle/mux_size/src/size.rt#L7)). No in-tree Rattle crate depends on `h264_transform`.
@@ -41,10 +41,6 @@ Implementation steps:
 ## Closes
 
 - [Retire kodecs_h264 and h264_transform shadow ports after kodecs-h264 is fully native Rattle](https://github.com/kixel-ai/snek/issues/785)
-
-## Required
-
-- [Support multi-root crates patterns and hyphenated directories](/quest/m9/multi-root-and-hyphenated-crates.md) - lifts `External::check` (`snek/src/manifest.rs:46`) so `[external.kodecs_h264]` and `[external.kodecs_h265]` accept hyphenated paths (`path = "kodecs-h264"`, `path = "kodecs-h265"`)
 
 ## Hosts
 

@@ -7,8 +7,10 @@ targets = ["host", "asan", "wasm32", "armv7"]
 repository = "kixel-ai/snek"
 mir-url = "https://mir.moq.dev"
 
+crates = ["rattle/*"]
+
 # The folders in rattle/ with crates that are proved another way: with programs that others wrote.
-skipped = ["corpus"]
+skipped = ["rattle/corpus"]
 
 # The Rattle that proves all of them, by its commit in https://github.com/kixel-ai/rattle.
 [rattle]

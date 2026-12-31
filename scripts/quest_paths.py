@@ -115,7 +115,9 @@ class Checkout:
         self.folders = {str(up) for it in self.files for up in PurePosixPath(it).parents} - {"."}
         self.pins = tomllib.loads(self.read("snek.toml"))
         # One of these is the older name.
-        self.home = self.pins.get("crates-dir", self.pins.get("crates_dir", "rattle"))
+        legacy = self.pins.get("crates-dir", self.pins.get("crates_dir"))
+        self.patterns = self.pins.get("crates", ["*" if legacy == "." else f"{legacy or 'rattle'}/*"])
+        self.home = legacy or "rattle"
         self.load_cargo()
         self.load_rattle()
 
@@ -336,15 +338,59 @@ class Checkout:
 
     def load_rattle(self):
         self.crates = {}
+        self.crate_modules = {}
         for file in self.files:
-            if file.startswith(f"{self.home}/") and file.endswith("/snek.toml"):
-                self.crates[dirname(file).removeprefix(f"{self.home}/")] = parsed(self.read(file))
+            if not file.endswith("/snek.toml"):
+                continue
+            folder = dirname(file)
+            candidates = [folder]
+            while "/" in candidates[-1]:
+                candidates.append(candidates[-1].rsplit("/", 1)[0])
+            if folder == "snek.toml" or not any(
+                self.crate_pattern_matches(candidate, pattern)
+                for candidate in candidates
+                for pattern in self.patterns
+            ):
+                continue
+            # `parsed` is cached by manifest text. Keep the folder annotation
+            # local because identical manifests can belong to different crates.
+            own = {**parsed(self.read(file)), "_folder": folder}
+            key = folder.removeprefix(f"{self.home}/")
+            module = key.rsplit("/", 1)[-1].replace("-", "_")
+            if module in self.crate_modules and self.crates[self.crate_modules[module]]["_folder"] != folder:
+                raise Refused(f"two crates are named {module}")
+            self.crates[key] = own
+            self.crate_modules[module] = key
         self.libraries = {dirname(it) for it in self.files if it.endswith("/library.toml")}
 
     def folder(self, crate):
-        if crate not in self.crates:
+        own = self.crates.get(crate)
+        if own is None:
+            key = self.crate_modules.get(crate.replace("-", "_"))
+            own = self.crates.get(key)
+        if own is None:
             raise Refused(f"no crate is in {self.home}/{crate}")
-        return f"{self.home}/{crate}"
+        return own["_folder"]
+
+    def own(self, crate):
+        own = self.crates.get(crate)
+        if own is None:
+            own = self.crates.get(self.crate_modules.get(crate.replace("-", "_")))
+        if own is None:
+            raise Refused(f"no crate is in {self.home}/{crate}")
+        return own
+
+    def has_crate(self, crate):
+        return crate in self.crates or crate.replace("-", "_") in self.crate_modules
+
+    @staticmethod
+    def crate_pattern_matches(path, pattern):
+        parent, _, leaf = pattern.rpartition("/")
+        if "*" not in leaf:
+            return path == pattern
+        prefix, suffix = leaf.split("*", 1)
+        got_parent, _, got_leaf = path.rpartition("/")
+        return got_parent == parent and got_leaf.startswith(prefix) and got_leaf.endswith(suffix)
 
     def of_rattle(self, crates, libraries, glue):
         """What it takes to bind and to compile these."""
@@ -366,8 +412,8 @@ class Checkout:
                 continue
             roots.add(crate)
             self.folder(crate)
-            waiting += [f"{crate}_{it}" for it in glue if f"{crate}_{it}" in self.crates]
-            if source := self.crates[crate].get("generated", {}).get("from"):
+            waiting += [f"{crate}_{it}" for it in glue if self.has_crate(f"{crate}_{it}")]
+            if source := self.own(crate).get("generated", {}).get("from"):
                 (libraries.add if source in self.libraries else waiting.append)(source)
         # The hashes that are beside the MIR of a crate are of all files of those that it uses, which `snek` compares.
         return found | {f"{self.folder(it)}/**" for it in self.crates_below(roots)}
@@ -377,11 +423,12 @@ class Checkout:
         while waiting:
             crate = waiting.pop()
             # The pin of one of another repository is in snek.toml.
-            if crate in found or crate not in self.crates and crate in self.pins.get("external", {}):
+            if crate in found or not self.has_crate(crate) and crate in self.pins.get("external", {}):
                 continue
             self.folder(crate)
             found.add(crate)
-            waiting += self.crates[crate].get("deps", []) + self.crates[crate].get("program-deps", [])
+            own = self.own(crate)
+            waiting += own.get("deps", []) + own.get("program-deps", [])
         return found
 
     # ---- Commands

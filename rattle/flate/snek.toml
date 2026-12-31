@@ -1,4 +1,4 @@
-deps = ["flate/flate_deflate", "flate/flate_inflate", "moq_data"]
+deps = ["flate_deflate", "flate_inflate", "moq_data"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

@@ -18,7 +18,7 @@ use crate::{bundle, cache, caches, json, toolchain, upstream};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
-use snek::manifest::{Manifest, name_of};
+use snek::manifest::{Manifest, module_name};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write as _;
@@ -319,7 +319,7 @@ impl Tools {
         let (mut wanted, mut staged) = (BTreeSet::new(), BTreeMap::new());
         for path in files.keys() {
             let found = crate_of(crates.manifest, crates.repo, path)
-                .and_then(|it| Some((it.0, module(name_of(it.0), it.1)?)));
+                .and_then(|it| Some((it.0, module(&module_name(it.0), it.1)?)));
             let Some((krate, module)) = found else {
                 let why = "it isn't in the specs/, lemmas/ or proofs/ of a crate with a snek.toml, so nothing says how its operators bind";
                 refused.insert((*path).clone(), why.to_owned());
@@ -461,19 +461,19 @@ impl Project {
 
     /// Adds the crate of the repository, of another one or of `snek` that this folder stands for.
     fn add(&mut self, repo: &Repo, externals: &Externals, folder: &str) -> Result<()> {
-        let name = name_of(folder);
+        let name = module_name(folder);
         if let Some(place) = externals.place(folder) {
-            return self.add_folder(name, place);
+            return self.add_folder(&name, place);
         }
         let own = repo.folder(folder);
-        match bundle::crate_at(folder) {
+        match bundle::crate_at(folder.strip_prefix("rattle/").unwrap_or(folder)) {
             Some(files) if !own.join("snek.toml").exists() => {
                 let files = files
                     .into_iter()
                     .map(|(path, text)| (path.to_owned(), text.to_vec()));
-                self.add_files(name, files)
+                self.add_files(&name, files)
             }
-            _ => self.add_folder(name, &own),
+            _ => self.add_folder(&name, &own),
         }
     }
 

@@ -36,7 +36,7 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
     };
     let names = |entries| with(&ours, entries);
     let uses = || ("a".to_owned(), own("deps = [\"record\"]"));
-    assert_eq!(names(vec![uses()]).unwrap(), ["a", "record"]);
+    assert_eq!(names(vec![uses()]).unwrap(), ["a", "rattle/record"]);
     assert_eq!(names(vec![("a".to_owned(), own(""))]).unwrap(), ["a"]);
     let both = vec![("record".to_owned(), own("")), uses()];
     assert_eq!(names(both).unwrap(), ["record", "a"]);
@@ -55,7 +55,13 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
     };
     assert_eq!(
         names(vec![glue()]).unwrap(),
-        ["a_c", "ffi_free", "ffi_runtime", "history", "ffi_parked"]
+        [
+            "a_c",
+            "rattle/ffi_free",
+            "rattle/ffi_runtime",
+            "rattle/history",
+            "rattle/ffi_parked"
+        ]
     );
     let history = || ("history".to_owned(), own(""));
     let said = names(vec![history(), glue()]).unwrap_err().to_string();
@@ -69,10 +75,11 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
     whole.iter_mut().for_each(|it| it.1.is_brought = false);
     whole.push(glue());
     assert_eq!(names(whole).unwrap(), [&all[..], &["a_c"]].concat());
-    for taken in ["mirtext", "interpret/a"] {
+    for taken in ["rattle/mirtext", "rattle/interpret/a"] {
         let said = names(vec![(taken.to_owned(), own(""))]).unwrap_err();
         assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");
     }
+    assert!(names(vec![("other/interpret".to_owned(), own(""))]).is_ok());
 }
 
 /// `snek toolchain` reads this checkout before it proves the runner in it.
@@ -82,5 +89,5 @@ fn the_bootstrap_is_a_whole_checkout() {
     bootstrap(folder.path()).unwrap();
     let root = std::fs::canonicalize(folder.path()).unwrap();
     let manifest = Repo::at(root).unwrap().manifest().unwrap();
-    assert!(manifest.crates().any(|it| it == "snek_runner"));
+    assert!(manifest.crates().any(|it| it == "rattle/snek_runner"));
 }

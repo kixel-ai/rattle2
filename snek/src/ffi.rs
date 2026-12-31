@@ -6,7 +6,7 @@ use crate::ffi_publish;
 use crate::repo::{Repo, SOURCES_FILE};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
-use snek::manifest::{Generated, Glue, Manifest, name_of};
+use snek::manifest::{Generated, Glue, Manifest, module_name};
 use snek_ffi::glue;
 use snek_ffi::lock::{self, Lock};
 use snek_ffi::rattle::names::Names;
@@ -280,7 +280,17 @@ pub fn run(task: Task) -> Result<()> {
         }
         match &task.out {
             Some(out) => {
-                let to = out.join(&repo.crates_dir);
+                let parent = manifest
+                    .folder(&own)
+                    .ok()
+                    .and_then(|it| {
+                        Path::new(it)
+                            .parent()
+                            .and_then(Path::to_str)
+                            .map(str::to_owned)
+                    })
+                    .map_or_else(|| repo.primary_root(), Ok)?;
+                let to = out.join(parent);
                 forget(&to, &own, &files)?;
                 write(&to, Ok(files))?;
             }
@@ -349,7 +359,7 @@ fn refuse_polls(manifest: &Manifest, library: &Library) -> Result<()> {
     for (folder, entry) in manifest.entries() {
         let has_poll = entry.ffi.as_ref().is_some_and(|ffi| ffi.poll.is_some());
         let mut crates = library.api.crates.iter();
-        if has_poll && crates.any(|name| name == name_of(folder)) {
+        if has_poll && crates.any(|name| name == &module_name(folder)) {
             bail!("Kotlin poll pair in {folder} needs a standalone binding");
         }
     }
@@ -384,9 +394,19 @@ fn write_glue(
     caller: Caller,
     mut files: Files,
 ) -> Result<()> {
-    let to = repo.root.join(&repo.crates_dir);
-    let Some(it) = manifest.generated(own) else {
-        forget(&to, own, &files)?;
+    let own_name = own.to_owned();
+    let own_folder = manifest.folder(own).ok().map(str::to_owned);
+    let to = own_folder
+        .as_deref()
+        .and_then(|it| Path::new(it).parent().and_then(Path::to_str))
+        .map(|it| repo.root.join(it))
+        .map_or_else(|| repo.primary_root().map(|it| repo.root.join(it)), Ok)?;
+    let Some(own_folder) = own_folder else {
+        forget(&to, &own_name, &files)?;
+        return write(&to, Ok(files));
+    };
+    let Some(it) = manifest.generated(&own_folder) else {
+        forget(&to, &own_name, &files)?;
         return write(&to, Ok(files));
     };
     glue::mark(&mut files, &it.from, caller);
@@ -398,7 +418,32 @@ fn write_glue(
         let files = crates.entry(folder.to_owned()).or_default();
         files.insert(inside.to_owned(), text);
     }
-    for (folder, files) in crates {
+    for (name, files) in crates {
+        let folder = match manifest.folder(&name) {
+            Ok(folder) => folder.to_owned(),
+            Err(_) => {
+                let parent = to
+                    .strip_prefix(&repo.root)
+                    .context("glue folder is outside the repository")?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let folder = if parent.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{parent}/{name}")
+                };
+                let discoverable = manifest.root().crates.iter().any(|pattern| {
+                    snek_manifest::CratePattern::parse(pattern)
+                        .ok()
+                        .is_some_and(|pattern| pattern.matches(&folder))
+                });
+                ensure!(
+                    discoverable,
+                    "generated glue crate `{folder}` is outside the root's `crates` patterns"
+                );
+                folder
+            }
+        };
         repo.set_written(&folder, files)?;
         println!("wrote {}", repo.glue(&folder).display());
     }
@@ -414,16 +459,31 @@ fn differing(
     files: &Files,
 ) -> Result<Vec<String>> {
     let mut files = files.clone();
-    if let Some(it) = manifest.generated(own) {
+    let own_folder = manifest.folder(own)?;
+    if let Some(it) = manifest.generated(own_folder) {
         glue::mark(&mut files, &it.from, caller);
     }
-    let sources = repo.folder(own).join("mir").join(SOURCES_FILE);
+    let sources = repo.folder(own_folder).join("mir").join(SOURCES_FILE);
     let sources = fs::read_to_string(&sources)
         .with_context(|| format!("can't read {}", sources.display()))?;
-    let mut differ = glue::unattested(&files, &sources, &repo.crates_dir);
+    let parent = Path::new(own_folder)
+        .parent()
+        .and_then(Path::to_str)
+        .unwrap_or_default();
+    let mut differ = glue::unattested(&files, &sources, parent);
     let others = files.iter().filter(|it| !glue::is_source(&it.0));
-    let others = others
-        .filter(|(path, text)| fs::read_to_string(repo.folder(path)).ok().as_ref() != Some(text));
+    let others = others.filter(|(path, text)| {
+        let on_disk = path
+            .split_once('/')
+            .and_then(|(name, inside)| {
+                manifest
+                    .folder(name)
+                    .ok()
+                    .map(|it| repo.folder(it).join(inside))
+            })
+            .unwrap_or_else(|| repo.folder(path));
+        fs::read_to_string(on_disk).ok().as_ref() != Some(text)
+    });
     differ.extend(others.map(|it| it.0.clone()));
     Ok(differ.iter().map(|it| repo.path(it)).collect())
 }
@@ -440,14 +500,16 @@ fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
     let brought = tempfile::tempdir()?;
     for it in folders {
         if manifest.outside(&it).is_some() {
-            names.add_outside(name_of(&it));
+            names.add_outside(&module_name(&it));
             continue;
         }
         let folder = match manifest.is_brought(&it) {
-            true => bundle::unpack_crate(&it, brought.path())?,
+            true => {
+                bundle::unpack_crate(it.strip_prefix("rattle/").unwrap_or(&it), brought.path())?
+            }
             false => repo.folder(&it),
         };
-        let added = names.add(name_of(&it), &folder);
+        let added = names.add(&module_name(&it), &folder);
         added.map_err(|it| anyhow!(it))?;
     }
     Ok(names)

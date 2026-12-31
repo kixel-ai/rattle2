@@ -9,10 +9,9 @@ use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Host, Manifest, Root, Targets, ToolHost};
 use snek::plan::{Crate, Foreign, Logic, Tools};
-use snek_manifest::is_rattle_part;
+use snek_manifest::{CratePattern, is_rattle_part};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,7 +28,9 @@ mod test;
 
 pub struct Repo {
     pub root: PathBuf,
-    /// The folder in it with the crates.
+    /// The validated repository-relative roots whose crates are discovered.
+    pub crates: Vec<CratePattern>,
+    /// The first root's directory for legacy command interfaces.
     pub crates_dir: String,
     /// The root's `snek.toml` of an older commit with the keys of now. Its file stays as the commit has it, which its own build reads.
     adapted: Option<toml::Table>,
@@ -89,6 +90,8 @@ pub fn crate_of(
 ) -> Crate {
     Crate {
         folder: folder.to_owned(),
+        name: snek_manifest::normalize_name(folder)
+            .unwrap_or_else(|_| manifest::name_of(folder).to_owned()),
         files,
         below: Vec::new(),
         is_foreign: sources.values().any(|it| may_declare_foreign(it)),
@@ -232,13 +235,30 @@ impl Repo {
     /// The one with this root.
     pub fn at(root: PathBuf) -> Result<Self> {
         let file = root.join("snek.toml");
-        let crates_dir = if file.exists() {
-            read_toml::<snek_manifest::Root>(&file)?.crates_dir
+        let (crates, crates_dir) = if file.exists() {
+            let root: snek_manifest::Root = read_toml(&file)?;
+            let crates_dir = root
+                .crates
+                .first()
+                .and_then(|it| it.strip_suffix("/*"))
+                .unwrap_or("rattle")
+                .to_owned();
+            (
+                root.crates
+                    .into_iter()
+                    .map(|it| CratePattern::parse(&it).map_err(|error| anyhow!(error)))
+                    .collect::<Result<Vec<_>>>()?,
+                crates_dir,
+            )
         } else {
-            manifest::crates_dir()
+            (
+                vec![CratePattern::parse("rattle/*").map_err(|error| anyhow!(error))?],
+                "rattle".to_owned(),
+            )
         };
         Ok(Repo {
             root,
+            crates,
             crates_dir,
             adapted: None,
             written: Mutex::default(),
@@ -247,22 +267,61 @@ impl Repo {
 
     /// The path in the repository of the crate in this folder.
     pub fn path(&self, folder: &str) -> String {
-        [self.crates_dir.as_str(), folder].join("/")
+        self.relative(folder)
     }
 
     /// Where that is on this host.
     pub fn folder(&self, folder: &str) -> PathBuf {
-        self.root.join(&self.crates_dir).join(folder)
+        self.root.join(self.relative(folder))
+    }
+
+    fn relative(&self, folder: &str) -> String {
+        let root = &self.crates_dir;
+        if let Some(name) = folder.strip_prefix("rattle/") {
+            if root == "rattle" || self.root.join(folder).exists() {
+                return folder.to_owned();
+            }
+            let bundled = format!("{root}/{name}");
+            if self.root.join(&bundled).exists() {
+                return bundled;
+            }
+            return folder.to_owned();
+        }
+        if folder == root
+            || folder.starts_with(&format!("{root}/"))
+            || folder.starts_with("external/")
+            || self.root.join(folder).exists()
+        {
+            folder.to_owned()
+        } else {
+            format!("{root}/{folder}")
+        }
+    }
+
+    /// The first root's directory, for tools whose command-line interface still accepts one base.
+    pub fn primary_root(&self) -> Result<String> {
+        self.crates
+            .iter()
+            .find_map(|pattern| match pattern {
+                CratePattern::Glob {
+                    parent,
+                    prefix,
+                    suffix,
+                } if prefix.is_empty() && suffix.is_empty() => Some(parent.clone()),
+                _ => None,
+            })
+            .context("no bare `parent/*` crate root is available for generated glue")
     }
 
     /// Where the user and the runner find what Rattle sees of a crate that Git doesn't have whole.
     pub fn glue(&self, folder: &str) -> PathBuf {
-        self.root.join(GLUE).join(folder)
+        self.root.join(GLUE).join(self.path(folder))
     }
 
     /// Takes this for all that Rattle sees of the crate in this folder, and writes it to [`Repo::glue`] too.
     pub fn set_written(&self, folder: &str, files: Written) -> Result<()> {
-        let place = self.glue(folder);
+        let folder = self.path(folder);
+        let place = self.glue(&folder);
         // Two runs in this checkout that write the same would delete each other's temporary files.
         fs::create_dir_all(place.parent().context("a crate has a folder")?)?;
         let lock = crate::store::open_lock(place.with_extension("lock"))?;
@@ -293,13 +352,14 @@ impl Repo {
 
     /// What this run wrote of the crate in this folder.
     pub fn written(&self, folder: &str) -> Option<Arc<Written>> {
+        let folder = self.path(folder);
         let written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
-        written.get(folder).cloned()
+        written.get(&folder).cloned()
     }
 
     /// The folder of the crate that this path in the repository is about, if it is one of a crate.
     pub fn inside<'a>(&self, path: &'a str) -> Option<&'a str> {
-        path.strip_prefix(&self.crates_dir)?.strip_prefix('/')
+        (!path.is_empty() && !path.starts_with('/')).then_some(path)
     }
 
     /// The pins for this host, for the caches in this folder. One that can't prove reads the libraries of x86-64 Linux, such as for
@@ -410,12 +470,66 @@ impl Repo {
                     && it != "."
                     && it != ".."
                     && !it.contains(['\\', ':']))
-                    && self.root.join(&root.crates_dir).join(skipped).is_dir(),
-                "skipped directory {skipped:?} must exist under {}",
-                root.crates_dir
+                    && self.root.join(skipped).is_dir(),
+                "skipped directory {skipped:?} must exist in the repository"
             );
         }
-        find(self, &root.skipped, "", &mut entries)?;
+        let mut roots = BTreeSet::new();
+        for pattern in &self.crates {
+            match pattern {
+                CratePattern::Exact(path) => {
+                    ensure!(
+                        self.root.join(path).is_dir(),
+                        "crate root {path:?} is not a directory"
+                    );
+                    roots.insert(path.clone());
+                }
+                CratePattern::Glob {
+                    parent,
+                    prefix,
+                    suffix,
+                } => {
+                    let base = self.root.join(parent);
+                    ensure!(
+                        base.is_dir(),
+                        "crate root parent {parent:?} is not a directory"
+                    );
+                    let mut children = fs::read_dir(&base)
+                        .with_context(|| format!("can't read {}", base.display()))?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    children.sort_by_key(|it| it.file_name());
+                    for child in children {
+                        let ty = child.file_type()?;
+                        let name = child.file_name();
+                        let Some(name) = name.to_str() else { continue };
+                        if ty.is_dir()
+                            && !ty.is_symlink()
+                            && !name.starts_with('.')
+                            && name != "target"
+                            && name.starts_with(prefix)
+                            && name.ends_with(suffix)
+                        {
+                            roots.insert(if parent.is_empty() {
+                                name.to_owned()
+                            } else {
+                                format!("{parent}/{name}")
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        let mut visited = BTreeSet::new();
+        for path in roots {
+            if root
+                .skipped
+                .iter()
+                .any(|skip| path == *skip || path.starts_with(&format!("{skip}/")))
+            {
+                continue;
+            }
+            find(self, &root.skipped, &path, &mut visited, &mut entries)?;
+        }
         bundle::complete(&root, &mut entries)?;
         Ok(Manifest::new(root, entries)?)
     }
@@ -519,7 +633,8 @@ impl Repo {
 
     /// The files of the crate at this path, if only `snek` has it. Without a snek.toml, a folder there is no crate.
     fn brought(&self, path: &str) -> Option<Vec<(&'static str, &'static [u8])>> {
-        let files = bundle::crate_at(self.inside(path)?)?;
+        let name = path.strip_prefix("rattle/").unwrap_or(path);
+        let files = bundle::crate_at(name)?;
         (!self.root.join(path).join("snek.toml").exists()).then_some(files)
     }
 
@@ -594,7 +709,8 @@ impl Repo {
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
     pub fn sources(&self) -> Result<Sources<'_>> {
-        let mut files = self.listed(&self.crates_dir)?;
+        let manifest = self.manifest()?;
+        let mut files = self.listed_in(manifest.crates())?;
         // Those of `snek` count, and not what this repository may have in their place.
         files.retain(|it| !self.inside(it).is_some_and(is_printing));
         let brought = bundle::PRINTING.into_iter().flat_map(bundle::ours);
@@ -608,7 +724,7 @@ impl Repo {
             }
         }
         drop(written);
-        for folder in bundle::CRATES.map(|it| self.path(it)) {
+        for folder in bundle::CRATES.map(|it| format!("rattle/{it}")) {
             let Some(own) = self.brought(&folder) else {
                 continue;
             };
@@ -667,7 +783,24 @@ impl Repo {
 
     /// Whether it is a crate of ours, which someone may ask about again, and not a copy with a planted bug.
     pub fn is_ours(&self, folder: &str) -> bool {
-        self.inside(folder).is_some()
+        let path = Path::new(folder);
+        if path.is_absolute() || folder.starts_with("external/") {
+            return false;
+        }
+        let is_crate = self.crates.iter().any(|pattern| {
+            let mut candidate = Some(folder);
+            while let Some(path) = candidate {
+                if pattern.matches(path) {
+                    return true;
+                }
+                candidate = path.rsplit_once('/').map(|(parent, _)| parent);
+            }
+            false
+        });
+        (is_crate && self.root.join(folder).is_dir())
+            || folder
+                .strip_prefix("rattle/")
+                .is_some_and(|name| bundle::CRATES.contains(&name))
     }
 
     /// Replaces that, for a crate of ours.
@@ -732,14 +865,13 @@ impl Tree {
         let mut root: toml::Table = read_toml(&file)?;
         let has_skipped = root.contains_key("skipped");
         adapt(&mut root, read_toml(&repo.root.join("snek.toml"))?)?;
-        let crates = root.get("crates-dir").and_then(toml::Value::as_str);
-        let crates = folder
-            .path()
-            .join(crates.unwrap_or(&manifest::crates_dir()));
         if !has_skipped
             && let Some(skipped) = root.get_mut("skipped").and_then(toml::Value::as_array_mut)
         {
-            skipped.retain(|it| it.as_str().is_some_and(|it| crates.join(it).is_dir()));
+            skipped.retain(|it| {
+                it.as_str()
+                    .is_some_and(|it| folder.path().join(it).is_dir())
+            });
         }
         Ok(Tree {
             commit,
@@ -753,7 +885,18 @@ impl Tree {
         let root: snek_manifest::Root = self.root.clone().try_into()?;
         Ok(Repo {
             root: self.folder.path().to_owned(),
-            crates_dir: root.crates_dir,
+            crates: root
+                .crates
+                .clone()
+                .into_iter()
+                .map(|it| CratePattern::parse(&it).map_err(|error| anyhow!(error)))
+                .collect::<Result<Vec<_>>>()?,
+            crates_dir: root
+                .crates
+                .first()
+                .and_then(|it| it.strip_suffix("/*"))
+                .unwrap_or("rattle")
+                .to_owned(),
             adapted: Some(self.root.clone()),
             written: Mutex::default(),
         })
@@ -762,15 +905,57 @@ impl Tree {
 
 /// Gives the root `snek.toml` of an older commit the keys of now, as nobody can add them there.
 fn adapt(root: &mut toml::Table, now: toml::Table) -> Result<()> {
-    for (old, new) in [("crates_dir", "crates-dir"), ("mir_url", "mir-url")] {
-        if let Some(value) = root.remove(old) {
-            ensure!(!root.contains_key(new), "it has both {old} and {new}");
-            root.insert(new.to_owned(), value);
-        }
+    let mut crate_base = None;
+    if let Some(value) = root
+        .remove("crates-dir")
+        .or_else(|| root.remove("crates_dir"))
+    {
+        ensure!(
+            !root.contains_key("crates"),
+            "it has both a legacy crates key and `crates`"
+        );
+        let path = value.as_str().context("legacy crates-dir isn't a string")?;
+        let pattern = if path == "." {
+            "*".to_owned()
+        } else {
+            format!("{path}/*")
+        };
+        root.insert(
+            "crates".to_owned(),
+            toml::Value::Array([pattern.into()].into()),
+        );
+        crate_base = (path != ".").then(|| path.to_owned());
+    } else if !root.contains_key("crates") {
+        // Before `crates` existed, the only root was the historical `rattle/*`.
+        root.insert(
+            "crates".to_owned(),
+            toml::Value::Array(["rattle/*".to_owned().into()].into()),
+        );
+        crate_base = Some("rattle".to_owned());
+    }
+    if let Some(value) = root.remove("mir_url") {
+        ensure!(
+            !root.contains_key("mir-url"),
+            "it has both mir_url and mir-url"
+        );
+        root.insert("mir-url".to_owned(), value);
     }
     // One from before that key has the folders of now, and nothing said that they are skipped.
-    if let Some(skipped) = now.get("skipped") {
-        root.entry("skipped").or_insert_with(|| skipped.clone());
+    if !root.contains_key("skipped")
+        && let Some(skipped) = now.get("skipped")
+    {
+        root.insert("skipped".to_owned(), skipped.clone());
+    }
+    if let Some(pattern) = crate_base
+        && let Some(skipped) = root.get_mut("skipped").and_then(toml::Value::as_array_mut)
+    {
+        for item in skipped {
+            if let Some(item_text) = item.as_str().map(str::to_owned)
+                && !item_text.starts_with(&format!("{pattern}/"))
+            {
+                *item = format!("{pattern}/{item_text}").into();
+            }
+        }
     }
     // One from before other hosts proved has the pins of x86-64 Linux alone.
     if let Some(rattle) = root.get_mut("rattle").and_then(toml::Value::as_table_mut)
@@ -838,6 +1023,7 @@ impl Sources<'_> {
     /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
     /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
+        let folder = manifest.folder(folder).unwrap_or(folder);
         self.of_with(manifest, folder)
     }
 
@@ -897,9 +1083,17 @@ impl Sources<'_> {
         }
         let owned = self.owned.get_or_insert_with(|| {
             let mut owned = BTreeMap::<_, Vec<_>>::new();
+            let is_bundled = |folder: &str| {
+                folder
+                    .strip_prefix("rattle/")
+                    .is_some_and(|name| bundle::CRATES.contains(&name))
+            };
             for file in self.files.iter().chain(self.brought.keys()) {
                 // Printing tools keep their bundled names even when crates_dir differs.
-                if let Some(tool) = file.strip_prefix("rattle/").filter(|it| is_printing(it)) {
+                if is_printing(file) {
+                    let Some(tool) = file.strip_prefix("rattle/") else {
+                        continue;
+                    };
                     if !tool.split_once('/').is_some_and(|it| is_for_tests(it.1)) {
                         owned.entry(None).or_default().push(file.clone());
                     }
@@ -910,9 +1104,7 @@ impl Sources<'_> {
                 };
                 let folders = Path::new(inside).ancestors().skip(1);
                 let mut folders = folders.filter_map(Path::to_str);
-                if let Some(owner) =
-                    folders.find(|it| manifest.has(it) || bundle::CRATES.contains(it))
-                {
+                if let Some(owner) = folders.find(|it| manifest.has(it) || is_bundled(it)) {
                     owned
                         .entry(Some(owner.to_owned()))
                         .or_default()
@@ -988,6 +1180,9 @@ impl Sources<'_> {
 
 /// Whether this file in the folder of the crates is one of those that print a program, or in its place.
 fn is_printing(inside: &str) -> bool {
+    let Some(inside) = inside.strip_prefix("rattle/") else {
+        return false;
+    };
     let mut names = bundle::PRINTING.iter();
     names.any(|it| inside == *it || is_below(inside, it))
 }
@@ -1019,12 +1214,33 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str, stdlib: Digest)
     // Not the bundle of any host, which is in the keys of its steps. So each host writes the same, and a new bundle of the same
     // library makes no MIR stale.
     let mut parts = vec![manifest.root().rattle.commit.clone(), stdlib.to_string()];
-    for it in chain {
-        parts.push(it.clone());
-        if it == folder {
-            parts.push(chain.join(" "));
+    let module = |it: &str| {
+        if it.starts_with("external/") {
+            it.to_owned()
         } else {
-            parts.push(manifest.library_declared(it).unwrap_or_default().join(" "));
+            snek_manifest::normalize_name(it).unwrap_or_else(|_| it.to_owned())
+        }
+    };
+    for it in chain {
+        parts.push(module(it));
+        if it == folder {
+            parts.push(
+                chain
+                    .iter()
+                    .map(|it| module(it))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+        } else {
+            parts.push(
+                manifest
+                    .library_declared(it)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|it| module(it))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
         }
         parts.extend(manifest.outside(it).map(|it| it.from.place()));
         // No crate can have either name. That of another repository is in the hash of its own `snek.toml`, which only a host that gets
@@ -1064,9 +1280,13 @@ fn find(
     repo: &Repo,
     skipped: &BTreeSet<String>,
     name: &str,
+    visited: &mut BTreeSet<String>,
     found: &mut Vec<(String, Entry)>,
 ) -> Result<()> {
-    let folder = &repo.folder(name);
+    if !visited.insert(name.to_owned()) {
+        return Ok(());
+    }
+    let folder = repo.root.join(name);
     let file = folder.join("snek.toml");
     let is_crate = file.is_file();
     if is_crate {
@@ -1079,12 +1299,19 @@ fn find(
             .any(|it| it.trim() == "# Written by `snek ffi`. Do not edit.");
         if written_by_ffi
             && entry.generated.is_none()
-            && committed_ffi_source(repo, folder)?.is_some()
+            && committed_ffi_source(repo, &folder)?.is_some()
         {
             bail!(
                 "{} is written by `snek ffi` but has no `generated` declaration; add `generated = {{ from = \"...\", lang = \"...\" }}` and delete its committed `.rt`/`.antt` glue",
                 repo.path(name)
             );
+        }
+        if repo.adapted.is_some() {
+            for dep in entry.deps.iter_mut().chain(entry.program_deps.iter_mut()) {
+                if dep.contains('/') {
+                    *dep = snek_manifest::normalize_name(dep).map_err(|error| anyhow!(error))?;
+                }
+            }
         }
         // Leave the archived file in the format its own build scripts read.
         if repo.adapted.is_some()
@@ -1102,7 +1329,7 @@ fn find(
             );
         }
         if entry.generated.is_some()
-            && let Some(path) = committed_ffi_source(repo, folder)?
+            && let Some(path) = committed_ffi_source(repo, &folder)?
         {
             bail!(
                 "{} is generated glue but commits `{}`",
@@ -1124,21 +1351,26 @@ fn find(
         repo.path(name)
     );
     let failed = || format!("can't read {}", folder.display());
-    for entry in fs::read_dir(folder).with_context(failed)? {
+    for entry in fs::read_dir(&folder).with_context(failed)? {
         let entry = entry.with_context(failed)?;
         // No crate is in a part of another, nor in what Cargo built there, which can have a copy of it. A link could lead anywhere.
-        if !entry.file_type().with_context(failed)?.is_dir() {
+        let ty = entry.file_type().with_context(failed)?;
+        if !ty.is_dir() || ty.is_symlink() {
             continue;
         }
         let own = entry.file_name();
-        let is_inside = |it: &str| PARTS.contains(&it) || it == "target";
-        let Some(own) = own.to_str().filter(|it| !(is_crate && is_inside(it))) else {
+        let Some(own) = own.to_str().filter(|it| {
+            !it.starts_with('.') && *it != "target" && !(is_crate && PARTS.contains(it))
+        }) else {
             continue;
         };
         let inside = format!("{name}/{own}");
         let inside = inside.trim_start_matches('/');
-        if !skipped.contains(inside) {
-            find(repo, skipped, inside, found)?;
+        if !skipped
+            .iter()
+            .any(|skip| inside == skip || inside.starts_with(&format!("{skip}/")))
+        {
+            find(repo, skipped, inside, visited, found)?;
         }
     }
     Ok(())
@@ -1543,7 +1775,7 @@ pub fn walk(
                 .to_str()
                 .with_context(|| format!("a name in {} isn't UTF-8", whole.display()))?;
             // Python's own, which no step reads.
-            if OsStr::new(name) != "__pycache__" {
+            if name != "__pycache__" {
                 walk(root, &format!("{path}/{name}"), each)?;
             }
         }

@@ -58,6 +58,10 @@ impl World {
 
     /// A program `p` of ours that uses `rbsp`, with this in the root's file.
     fn ours(&self, external: &str) -> Repo {
+        self.ours_named(external, "rbsp")
+    }
+
+    fn ours_named(&self, external: &str, dependency: &str) -> Repo {
         let root = self.path("ours");
         fs::create_dir_all(&root).unwrap();
         run(&root, &["init", "-q"]);
@@ -69,7 +73,7 @@ impl World {
             ("snek.toml", &*text),
             (
                 "rattle/p/snek.toml",
-                "deps = [\"rbsp\"]\n[rs]\nexports = [\"p::f\"]",
+                &format!("deps = [\"{dependency}\"]\n[rs]\nexports = [\"p::f\"]"),
             ),
             ("rattle/p/src/main.rt", "fn main() {}"),
         ] {
@@ -176,11 +180,14 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
         "external/base",
         "external/bits",
         "external/rbsp",
-        "p",
+        "rattle/p",
     ];
     assert_eq!(manifest.chain("p").unwrap(), all);
-    assert_eq!(manifest.crates().collect::<Vec<_>>(), ["p"]);
-    assert_eq!(manifest.declared("p").unwrap(), ["external/rbsp", "p"]);
+    assert_eq!(manifest.crates().collect::<Vec<_>>(), ["rattle/p"]);
+    assert_eq!(
+        manifest.declared("p").unwrap(),
+        ["external/rbsp", "rattle/p"]
+    );
 
     let store = Store::open(&world.path("store"), SystemTime::now()).unwrap();
     let place = externals.place("external/rbsp").unwrap();
@@ -248,6 +255,25 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
         fs::remove_dir_all(world.path(name)).unwrap();
     }
     world.resolve(&repo).unwrap();
+}
+
+#[test]
+fn a_hyphenated_external_crate_is_normalized() {
+    let world = World::new();
+    let codecs = world.commit(
+        "codecs",
+        &[
+            ("snek.toml", "crates = [\"rattle/*\"]\n"),
+            ("rattle/foo-bar/snek.toml", ""),
+            ("rattle/foo-bar/src/lib.rt", "// foo-bar"),
+        ],
+    );
+    let pin = format!(
+        "[external.foo_bar]\ngit = \"{CODECS}\"\nrev = \"{codecs}\"\npath = \"rattle/foo-bar\"\n"
+    );
+    let repo = world.ours_named(&pin, "foo_bar");
+    let (manifest, _) = world.resolve(&repo).unwrap();
+    assert_eq!(manifest.chain("p").unwrap()[0], "external/foo_bar");
 }
 
 #[test]
@@ -407,7 +433,10 @@ fn a_crate_elsewhere_can_use_what_snek_brings() {
     let file = repo.folder("p/mir").join(SOURCES_FILE);
     let check = |line: &str| {
         let (whole, _) = world.resolve(&repo).unwrap();
-        assert_eq!(whole.chain("p").unwrap(), ["record", "external/rbsp", "p"]);
+        assert_eq!(
+            whole.chain("p").unwrap(),
+            ["rattle/record", "external/rbsp", "rattle/p"]
+        );
         let text = sources(&whole);
         assert!(text.contains(line), "{text}");
         write(&file, text.as_bytes()).unwrap();

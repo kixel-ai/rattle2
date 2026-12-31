@@ -9,6 +9,7 @@ use crate::session::Policy;
 use crate::simulate::{Random, toolchain};
 use rattle_ir::modules;
 use snek::Digest;
+use snek::manifest;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The files of a crate with their texts, by their paths in its folder.
@@ -51,6 +52,7 @@ pub fn seen(folder: &str, files: &Files) -> Crate {
         .filter(|it| it.0.0.starts_with("src/"));
     Crate {
         folder: folder.to_owned(),
+        name: manifest::normalize_name(folder).expect("a crate name"),
         files: files
             .iter()
             .map(|it| (it.0.clone(), Digest::of(it.1)))

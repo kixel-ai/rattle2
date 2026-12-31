@@ -103,12 +103,20 @@ impl Tree {
     pub fn of(host: &Host) -> Result<Self> {
         let (repo, manifest, tools) = (&host.repo, &host.manifest, &host.tools);
         // Steps read what is there, whether Git ignores it or not, and `sources.sha256` has what Git lists.
-        let listed = repo.listed(&repo.crates_dir)?;
+        let listed = repo.listed_in(manifest.crates())?;
         let mut paths = BTreeSet::from(["snek.toml".to_owned()]);
-        walk(&repo.root, &repo.crates_dir, &mut |path, _| {
-            paths.insert(path.to_owned());
-            Ok(())
-        })?;
+        for folder in manifest.crates() {
+            if !repo.folder(folder).is_dir() {
+                continue;
+            }
+            walk(&repo.root, folder, &mut |path, _| {
+                let inside = path.strip_prefix(folder).unwrap_or(path);
+                if !has_ignored_target(inside) {
+                    paths.insert(path.to_owned());
+                }
+                Ok(())
+            })?;
+        }
         // This `snek` writes the rest of them from those and from the MIR that Git has the hashes of.
         paths.extend(glue::read(repo, manifest));
         for foreign in manifest.crates().filter_map(|it| manifest.foreign(it)) {
@@ -205,4 +213,13 @@ impl Tree {
         };
         write(&self.path(folder), &serde_json::to_vec(&marker)?)
     }
+}
+
+fn has_ignored_target(path: &str) -> bool {
+    let path = path.trim_start_matches('/');
+    let is_proof_input = matches!(
+        path.split('/').next(),
+        Some("src" | "specs" | "lemmas" | "proofs" | "mir")
+    );
+    !is_proof_input && path.split('/').any(|part| part == "target")
 }

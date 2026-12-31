@@ -341,10 +341,9 @@ pub fn spoiled_subject(of: &Subject, random: &mut Random) -> (&'static str, Subj
             "a file of the program"
         }
         4 => {
-            one.folder = format!(
-                "rattle/{}",
-                pick(&["std", "d", "A", "", "0", "a", "b", "a-b"], random)
-            );
+            let folder = pick(&["std", "d", "A", "", "0", "a", "b", "a-b"], random);
+            one.folder = format!("rattle/{folder}");
+            one.name = folder.replace('-', "_");
             "another name"
         }
         5 => {

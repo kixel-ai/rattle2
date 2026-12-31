@@ -86,10 +86,16 @@ pub fn unattested(files: &Files, sources: &str, crates_dir: &str) -> Vec<String>
         .filter_map(|it| it.0.split('/').next())
         .collect();
     let mut proven = BTreeSet::new();
+    let prefix = crates_dir.trim_matches('/');
     for line in sources.lines() {
-        let path = line
-            .split_once("  ")
-            .and_then(|it| it.1.strip_prefix(crates_dir)?.strip_prefix('/'));
+        let path = line.split_once("  ").and_then(|it| {
+            let path = it.1;
+            if prefix.is_empty() {
+                Some(path)
+            } else {
+                path.strip_prefix(prefix)?.strip_prefix('/')
+            }
+        });
         if let Some(path) = path.filter(|it| is_source(it))
             && path.split('/').next().is_some_and(|it| crates.contains(it))
         {

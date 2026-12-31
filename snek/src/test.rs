@@ -119,10 +119,15 @@ fn a_library_for_c_is_kept_and_not_run() {
     let own = "c_abi_models".to_owned();
     let rust = programs(&manifest, &[]).unwrap();
     let all = kept(&manifest, &[]).unwrap();
-    assert!(rust.contains(&"spike".to_owned()) && !rust.contains(&own));
-    assert!(rust.iter().all(|it| all.contains(it)) && all.contains(&own));
+    assert!(
+        rust.contains(&"rattle/spike".to_owned())
+            && !rust.contains(&"rattle/c_abi_models".to_owned())
+    );
+    assert!(
+        rust.iter().all(|it| all.contains(it)) && all.contains(&"rattle/c_abi_models".to_owned())
+    );
     let words = [own];
-    assert_eq!(kept(&manifest, &words).unwrap(), words);
+    assert_eq!(kept(&manifest, &words).unwrap(), ["rattle/c_abi_models"]);
     let error = programs(&manifest, &words).unwrap_err().to_string();
     assert!(error.ends_with("whose snek.toml has no [rs]"), "{error}");
 }
@@ -131,6 +136,7 @@ fn a_library_for_c_is_kept_and_not_run() {
 fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs() -> Result<()> {
     let krate = |name: &str, root: &str, below: Vec<String>| Crate {
         folder: format!("rattle/{name}"),
+        name: name.to_owned(),
         files: [(root.to_owned(), snek::Digest::of(b"source"))].into(),
         below,
         is_foreign: true,
@@ -439,6 +445,7 @@ fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
     let file = |text: &str| snek::Digest::of(text.as_bytes());
     let one = Crate {
         folder: "rattle/one".to_owned(),
+        name: "one".to_owned(),
         files: [("src/main.rt".to_owned(), file("main"))].into(),
         below: Vec::new(),
         is_foreign: false,

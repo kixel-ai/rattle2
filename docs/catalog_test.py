@@ -343,8 +343,8 @@ class Catalog(unittest.TestCase):
         self.assertEqual(self.run_on(toml | listed | linked, status=self.standings())[0], "")
 
     def test_skipped_and_model_only_crates(self):
-        self.refuses({"snek.toml": 'skipped = ["deep"]\n'}, "`low`", "skipped")
-        self.assertEqual(self.run_on({"snek.toml": 'skipped = ["dee"]\n'})[0], "")
+        self.refuses({"snek.toml": 'skipped = ["rattle/deep"]\n'}, "`low`", "skipped")
+        self.assertEqual(self.run_on({"snek.toml": 'skipped = ["rattle/dee"]\n'})[0], "")
         model = {"rattle/deep/low/snek.toml": "model-only = true\n"}
         self.refuses(model, "`low`", "model-only")
         self.assertEqual(self.run_on(model | self.page(ROW.replace("**Proven**", "**Proven** of a `model-only` crate")))[0], "")

@@ -258,7 +258,7 @@ for file in proofs/rt/c_abi*/snek.toml; do
 	rm "$file.old"
 done
 git init -q
-printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\ncrates-dir = "proofs/rt"\n' >snek.toml
+printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\ncrates = ["proofs/rt/*"]\n' >snek.toml
 printf 'proofs/rt/** -text\n' >.gitattributes
 run prove --write c_abi_models
 says 'proofs/rt/c_abi_models: conditional'

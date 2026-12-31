@@ -374,8 +374,9 @@ class Repo:
                 if is_proven:
                     self.claims.append((where, about, linked - given))
                     for crate in about:
-                        path = str(Path(self.crates[crate]).relative_to("rattle"))
-                        if any(path == it or path.startswith(it + "/") for it in self.skipped):
+                        folder = self.crates[crate]
+                        path = str(Path(folder).relative_to("rattle"))
+                        if any(folder == it or folder.startswith(it + "/") for it in self.skipped):
                             self.errors.append(f"{where}: `**Proven**` of `{crate}`, which the root snek.toml has as `skipped`")
                         if self.manifests[path].get("model-only") and "model-only" not in line:
                             self.errors.append(f"{where}: `**Proven**` of `{crate}`, and doesn't say that it is `model-only`")

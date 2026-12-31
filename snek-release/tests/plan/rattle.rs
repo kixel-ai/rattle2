@@ -209,7 +209,7 @@ fn release_materializes_standalone_and_nested_rattle_packages() {
     let snek = tool(
         &fixture,
         "tools/snek",
-        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$3\" >> \"$MATERIALIZED_LOG\"\ncase \"$3\" in\n  member) dir=member ;;\n  one|two) dir=rattle/$3 ;;\n  *) exit 1 ;;\nesac\nmkdir -p \"$dir/src/generated\"\nprintf 'pub fn generated() {}\\n' > \"$dir/src/generated/lib.rs\"\n",
+        "#!/bin/sh\nset -eu\nname=$3\ncase \"$3\" in\n  member) dir=member ;;\n  rattle/one|rattle/two) dir=$3; name=${3##*/} ;;\n  *) exit 1 ;;\nesac\nprintf '%s\\n' \"$name\" >> \"$MATERIALIZED_LOG\"\nmkdir -p \"$dir/src/generated\"\nprintf 'pub fn generated() {}\\n' > \"$dir/src/generated/lib.rs\"\n",
         "@echo off\necho %3>>%MATERIALIZED_LOG%\n",
     );
     let plan = fixture

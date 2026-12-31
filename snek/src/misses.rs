@@ -3,6 +3,7 @@
 use crate::report::Outcome;
 use crate::{Chain, Host, drive};
 use anyhow::{Context, Result};
+use snek::manifest::module_name;
 use snek::names::{self, Near};
 use snek::plan::{Kind, Mode, Plan};
 use snek::session::{Policy, Session};
@@ -22,8 +23,8 @@ pub fn explain(host: &Host, chains: &[Chain], outcome: &mut Outcome) {
         let Some(folder) = chain.folders.last() else {
             continue;
         };
-        let name = folder.file_name().and_then(|it| it.to_str());
-        let step = name.map(|it| format!("{it}.trial"));
+        let name = folder.to_str().map(module_name);
+        let step = name.as_deref().map(|it| format!("{it}.trial"));
         let failures = outcome
             .failures
             .iter_mut()

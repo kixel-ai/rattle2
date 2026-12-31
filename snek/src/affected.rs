@@ -79,8 +79,9 @@ pub fn is_stale(
     };
     // Nor does it know which of the crates that `snek` can bring they use, so it takes one that is there whole and as it is now.
     for it in bundle::CRATES {
-        if !outside.is_empty() && !chain.iter().any(|own| own == it) {
-            let lines = sources.below(manifest, it)?;
+        let folder = format!("rattle/{it}");
+        if !outside.is_empty() && !chain.iter().any(|own| own == &folder) {
+            let lines = sources.below(manifest, &folder)?;
             if lines.iter().all(|line| here.contains(&line.as_str())) {
                 here.retain(|line| !lines.iter().any(|it| it == line));
             }
@@ -138,7 +139,7 @@ pub fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
     if by_name.is_err()
         && word.contains(std::path::is_separator)
         && let Ok(path) = fs::canonicalize(word)
-        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?.join(&repo.crates_dir))
+        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?)
         && let Some(folder) = repo::manifest_folder(manifest, inside)
     {
         return Ok(folder.to_owned());

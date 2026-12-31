@@ -412,7 +412,7 @@ fn misplaced(manifest: &Manifest, name: &str, folder: &str) -> Option<String> {
         .find(|(inside, _)| manifest.path(inside) == folder)
     else {
         return Some(format!(
-            "`snek test` can't test `{name}`: {folder}/snek.toml is outside of the root's `crates-dir`, where no key would have \
+            "`snek test` can't test `{name}`: {folder}/snek.toml is outside of the root's `crates` patterns, where no key would have \
              its MIR; move that crate there"
         ));
     };
@@ -420,7 +420,7 @@ fn misplaced(manifest: &Manifest, name: &str, folder: &str) -> Option<String> {
         package if package == name => None,
         package => Some(format!(
             "`snek test` can't test `{name}`: the `[rs]` of {folder}/snek.toml is for the package `{package}`; call the package \
-             that, or name it by `package` in that `[rs]`, where a name has no `-`"
+             that, or name it by `package` in that `[rs]`"
         )),
     }
 }

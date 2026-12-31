@@ -1,5 +1,39 @@
 use super::*;
 
+#[test]
+fn crate_patterns_are_strict_and_deterministic() {
+    assert_eq!(
+        CratePattern::parse("rattle/*").unwrap(),
+        CratePattern::Glob {
+            parent: "rattle".into(),
+            prefix: "".into(),
+            suffix: "".into()
+        }
+    );
+    assert_eq!(
+        CratePattern::parse("kodecs-*").unwrap(),
+        CratePattern::Glob {
+            parent: "".into(),
+            prefix: "kodecs-".into(),
+            suffix: "".into()
+        }
+    );
+    for bad in ["", "../x", "a//b", "a/**", "a/*/*", ".tmp/*", "a/?"] {
+        assert!(CratePattern::parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn names_normalize_hyphens_and_refuse_invalid_identifiers() {
+    assert_eq!(normalize_name("kodecs-h265"), Ok("kodecs_h265".into()));
+    for bad in [
+        "-foo", "foo-", "foo--bar", "1foo", "Foo", "_", "arena", "std",
+    ] {
+        assert!(normalize_name(bad).is_err(), "{bad}");
+    }
+    assert_eq!(check_package_name("kodecs-h265"), Ok("kodecs_h265".into()));
+}
+
 const ENTRY: &str = "[rs]\nexports = [\"c::f\", \"c::g\"]\n";
 
 #[test]

@@ -47,11 +47,17 @@ fn each_names_what_it_is_written_from() {
     let all = among(&manifest, manifest.crates());
     assert_eq!(
         all.iter().collect::<Vec<_>>(),
-        ["f_c", "l_py", "l_pyraw"].iter().collect::<Vec<_>>()
+        ["rattle/f_c", "rattle/l_py", "rattle/l_pyraw"]
+            .iter()
+            .collect::<Vec<_>>()
     );
     for folder in all {
         let it = manifest.generated(folder).unwrap();
-        assert_eq!(given(&repo, &manifest, it).unwrap(), ["f"], "{folder}");
+        assert_eq!(
+            given(&repo, &manifest, it).unwrap(),
+            ["rattle/f"],
+            "{folder}"
+        );
     }
     let read = read(&repo, &manifest);
     assert_eq!(
@@ -82,9 +88,9 @@ fn nothing_is_written_without_the_mir_that_it_is_written_from() {
     // That is no package. All of a library fail together, and none is there.
     let failed = try_write(&repo, &manifest, &all);
     assert_eq!(failed.len(), 3);
-    assert_eq!(failed["l_py"], failed["l_pyraw"]);
+    assert_eq!(failed["rattle/l_py"], failed["rattle/l_pyraw"]);
     assert!(
-        failed["l_py"].contains("rattle/l_py and rattle/l_pyraw"),
+        failed["rattle/l_py"].contains("rattle/l_py and rattle/l_pyraw"),
         "{failed:?}"
     );
     assert!(all.iter().all(|it| repo.written(it).is_none()));

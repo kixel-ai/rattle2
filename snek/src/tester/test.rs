@@ -323,7 +323,7 @@ fn a_layout_that_has_no_test_is_refused_by_name() {
     };
     // `app` has Rust of its own, and nothing below it is elsewhere, so only it is refused.
     fs::write(root.join("app/snek.toml"), "[rs]\nexports = ['p::f']\n").unwrap();
-    let outside = "`app`: app/snek.toml is outside of the root's `crates-dir`";
+    let outside = "`app`: app/snek.toml is outside of the root's `crates` patterns";
     refused(&[], outside);
     refused(&["app"], outside);
     assert_eq!(parts(&["low"]).unwrap(), [of("low")].into());

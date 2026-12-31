@@ -162,6 +162,11 @@ class Lists(unittest.TestCase):
         self.assertNotIn("snek-ffi", more)
         self.assertEqual(gone, {})
 
+    def test_identical_rattle_manifests_keep_their_folders(self):
+        checkout = Edited({})
+        self.assertEqual(checkout.crates["clock"]["_folder"], "rattle/clock")
+        self.assertEqual(checkout.crates["codec"]["_folder"], "rattle/codec")
+
     def test_a_crate_of_a_library(self):
         new = '\n[[crates]]\ncrate = "varint"\nexports = []\n'
         own = ROOT.joinpath("ffi/library.toml").read_text() + new

@@ -17,14 +17,17 @@ fn write(folder: &Path, inner: &str) {
     let auto = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n";
     let files = [
         (
-            "low/src/lib.rt",
+            "lo-w/src/lib.rt",
             "pub mod inner;\npub const SPARE: &str = \"spare.rt\";\n",
         ),
-        ("low/src/inner.rt", inner),
-        ("low/src/main.rt", "fn main() -> u8 { 0 }\n"),
-        ("low/src/spare.rt", ""),
-        ("low/proofs/Lib.antt", auto),
-        ("top/src/main.rt", "fn main() -> u8 { low::inner::two() }\n"),
+        ("lo-w/src/inner.rt", inner),
+        ("lo-w/src/main.rt", "fn main() -> u8 { 0 }\n"),
+        ("lo-w/src/spare.rt", ""),
+        ("lo-w/proofs/Lib.antt", auto),
+        (
+            "top/src/main.rt",
+            "fn main() -> u8 { lo_w::inner::two() }\n",
+        ),
         ("top/src/spare.rt", ""),
         ("top/proofs/Lib.antt", auto),
     ];
@@ -74,9 +77,9 @@ impl World {
             let read = self.host.repo.read(&self.disk.path().join(name), reader);
             read.expect("a crate")
         };
-        let mut crates: Vec<_> = ["low", "top"][..count].iter().map(|it| read(it)).collect();
+        let mut crates: Vec<_> = ["lo-w", "top"][..count].iter().map(|it| read(it)).collect();
         if let Some(top) = crates.get_mut(1) {
-            top.below = vec!["low".to_owned()];
+            top.below = vec!["lo_w".to_owned()];
         }
         crates
     }
@@ -212,6 +215,12 @@ fn a_plan_for_other_crates_is_wrong() {
         assert!(has_passed, "{what}");
         assert_eq!(said, Verdict::Wrong, "{what}");
     }
+    let mut told = world.crates(1);
+    told[0].name = "lo_w_wrong".to_owned();
+    let (plan, asks) = world.plan(&told, &PROVE);
+    let (said, has_passed) = world.says(&plan, &asks, Action::Prove);
+    assert!(has_passed);
+    assert_eq!(said, Verdict::Wrong);
 }
 
 #[test]
@@ -232,10 +241,10 @@ fn a_foreign_declaration_can_not_be_hidden() {
     let world = World::new(inner);
     let mut told = world.crates(1);
     told[0].files.remove("src/main.rt");
-    fs::remove_file(world.disk.path().join("low/src/main.rt")).expect("a file");
+    fs::remove_file(world.disk.path().join("lo-w/src/main.rt")).expect("a file");
     let (plan, asks) = world.plan(&told, &PROVE);
     let (said, _) = world.says(&plan, &asks, Action::Prove);
-    assert_eq!(said, Verdict::Conditional(vec!["low".to_owned()], None));
+    assert_eq!(said, Verdict::Conditional(vec!["lo_w".to_owned()], None));
 
     assert!(told[0].is_foreign);
     told[0].is_foreign = false;

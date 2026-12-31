@@ -351,7 +351,7 @@ impl Library {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
-        let rattle = config::rattle(&here)?;
+        let repository = config::root(&here)?.to_owned();
         let model_only = config::model_only_in(config::root(&here)?)?;
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
@@ -360,7 +360,7 @@ impl Library {
         let mut types: BTreeMap<String, (String, &str)> = BTreeMap::new();
         let mut aliases = Aliases::default();
         for it in &manifest.crates {
-            let folder = config::named(&rattle, &it.of)?;
+            let folder = config::named(&repository, &it.of)?;
             crate_folders.insert(it.of.clone(), folder.clone());
             let (own, _) = config::read_for(&folder, ffi)?;
             aliases = aliases.join(config::aliases(&folder)?)?;
@@ -394,7 +394,7 @@ impl Library {
         for path in paths {
             let name = crate_of(path).to_string();
             if !crate_folders.contains_key(&name)
-                && let Ok(folder) = config::named(&rattle, &name)
+                && let Ok(folder) = config::named(&repository, &name)
             {
                 crate_folders.insert(name, folder);
             }
@@ -668,7 +668,7 @@ pub mod config {
     /// The canonical strict `[rs]` schema shared with the other manifest readers.
     pub type Config = snek_manifest::Rs;
 
-    use snek_manifest::Root;
+    use snek_manifest::{CratePattern, Root, normalize_name};
 
     /// The root of the repository that has this folder, which may be a proven crate's.
     pub fn root(here: &Path) -> Result<&Path> {
@@ -683,15 +683,6 @@ pub mod config {
             }
         }
         Err("no folder above it has the snek.toml of a repository".into())
-    }
-
-    /// The folder of the proven crates in the repository that has this one.
-    pub fn rattle(here: &Path) -> Result<PathBuf> {
-        let root = root(here)?;
-        let config = root.join("snek.toml");
-        let own: Root = toml::from_str(&read(&config)?)
-            .map_err(|error| format!("{}: {error}", config.display()))?;
-        Ok(root.join(own.crates_dir))
     }
 
     /// The `[rs]` of the crate in this folder.
@@ -726,20 +717,119 @@ pub mod config {
         Ok(parse_config(&folder.join("snek.toml"))?.aliases)
     }
 
-    /// The folders of all crates that have a `snek.toml`.
-    fn crates(rattle: &Path) -> Result<Vec<PathBuf>> {
-        let mut found = Vec::new();
-        // The deepest are in a folder of another crate.
-        let mut folders = subfolders(rattle)?;
-        while let Some(folder) = folders.pop() {
-            let config = folder.join("snek.toml");
-            if !config.exists() {
-                continue;
+    fn all_crates(root: &Path, own: &Root) -> Result<Vec<PathBuf>> {
+        let mut roots = std::collections::BTreeSet::new();
+        for pattern in &own.crates {
+            let pattern = CratePattern::parse(pattern).map_err(|error| error.to_string())?;
+            match pattern {
+                CratePattern::Exact(path) => {
+                    let folder = root.join(path);
+                    if !folder.is_dir() {
+                        return Err(format!(
+                            "crate root {} is not a directory",
+                            folder.display()
+                        ));
+                    }
+                    roots.insert(folder);
+                }
+                CratePattern::Glob {
+                    parent,
+                    prefix,
+                    suffix,
+                } => {
+                    let base = root.join(parent);
+                    if !base.is_dir() {
+                        return Err(format!("crate root {} is not a directory", base.display()));
+                    }
+                    for entry in std::fs::read_dir(&base)
+                        .map_err(|error| format!("can't read {}: {error}", base.display()))?
+                    {
+                        let entry = entry.map_err(|error| error.to_string())?;
+                        let ty = entry.file_type().map_err(|error| error.to_string())?;
+                        let name = entry.file_name();
+                        let Some(name) = name.to_str() else { continue };
+                        if ty.is_dir()
+                            && !ty.is_symlink()
+                            && !name.starts_with('.')
+                            && name != "target"
+                            && name.starts_with(&prefix)
+                            && name.ends_with(&suffix)
+                        {
+                            roots.insert(entry.path());
+                        }
+                    }
+                }
             }
-            folders.extend(subfolders(&folder)?);
-            found.push(folder);
+        }
+        let mut found = Vec::new();
+        let mut visited = std::collections::BTreeSet::new();
+        for folder in roots {
+            collect(&folder, root, own, &mut visited, &mut found)?;
+        }
+        let mut names = std::collections::BTreeMap::new();
+        for folder in &found {
+            let relative = folder
+                .strip_prefix(root)
+                .map_err(|_| format!("{} isn't below {}", folder.display(), root.display()))?
+                .to_str()
+                .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?;
+            let name = normalize_name(relative).map_err(|error| format!("{relative}: {error}"))?;
+            if let Some(before) = names.insert(name.clone(), relative.to_owned()) {
+                return Err(format!(
+                    "two crates are named `{name}`: {before} and {relative}"
+                ));
+            }
         }
         Ok(found)
+    }
+
+    fn collect(
+        folder: &Path,
+        root: &Path,
+        own: &Root,
+        visited: &mut std::collections::BTreeSet<PathBuf>,
+        found: &mut Vec<PathBuf>,
+    ) -> Result<()> {
+        if !visited.insert(folder.to_owned()) {
+            return Ok(());
+        }
+        let relative = folder
+            .strip_prefix(root)
+            .map_err(|_| format!("{} isn't below {}", folder.display(), root.display()))?
+            .to_str()
+            .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?
+            .replace('\\', "/");
+        if own
+            .skipped
+            .iter()
+            .any(|skip| relative == *skip || relative.starts_with(&format!("{skip}/")))
+        {
+            return Ok(());
+        }
+        if folder.join("snek.toml").is_file() {
+            found.push(folder.to_owned());
+        }
+        let mut entries = std::fs::read_dir(folder)
+            .map_err(|error| format!("can't read {}: {error}", folder.display()))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let ty = entry.file_type().map_err(|error| error.to_string())?;
+            let name = entry.file_name();
+            if ty.is_dir()
+                && !ty.is_symlink()
+                && name.to_str().is_some_and(|it| {
+                    !it.starts_with('.')
+                        && (it != "target"
+                            && (!matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir")
+                                || folder.join(it).join("snek.toml").is_file()))
+                })
+            {
+                collect(&entry.path(), root, own, visited, found)?;
+            }
+        }
+        Ok(())
     }
 
     /// The crates of the repository around a proven crate's folder whose `snek.toml` says that they are `model-only`. `snek prove`
@@ -767,16 +857,14 @@ pub mod config {
         let config = root.join("snek.toml");
         let own: Root = toml::from_str(&read(&config)?)
             .map_err(|error| format!("{}: {error}", config.display()))?;
-        let rattle = root.join(&own.crates_dir);
         let mut found = Vec::new();
-        for folder in crates(&rattle)? {
-            let is_skipped = |it: &String| folder.starts_with(rattle.join(it));
-            if own.skipped.iter().any(is_skipped) {
-                continue;
-            }
+        for folder in all_crates(root, &own)? {
             if parse_config(&folder.join("snek.toml"))?.model_only {
-                let name = folder.file_name().and_then(|it| it.to_str());
-                found.push(name.ok_or("a crate's folder isn't UTF-8")?.to_owned());
+                let name = folder
+                    .file_name()
+                    .and_then(|it| it.to_str())
+                    .ok_or("a crate's folder isn't UTF-8")?;
+                found.push(normalize_name(name).map_err(|error| error.to_string())?);
             }
         }
         found.sort();
@@ -785,24 +873,21 @@ pub mod config {
 
     /// The folder of the crate of this name, which has to be one of ours.
     pub fn named(rattle: &Path, name: &str) -> Result<PathBuf> {
-        let mut found = crates(rattle)?;
-        found.retain(|it| it.file_name().is_some_and(|it| it == name));
+        let repository = root(rattle)?;
+        let config = repository.join("snek.toml");
+        let own: Root = toml::from_str(&read(&config)?).map_err(|error| error.to_string())?;
+        let wanted = normalize_name(name).map_err(|error| error.to_string())?;
+        let mut found = all_crates(repository, &own)?;
+        found.retain(|it| {
+            it.file_name()
+                .and_then(|it| it.to_str())
+                .and_then(|it| normalize_name(it).ok())
+                .is_some_and(|it| it == wanted)
+        });
         match <[PathBuf; 1]>::try_from(found) {
             Ok([it]) => Ok(it),
             Err(found) => Err(format!("{} crates are called `{name}`", found.len())),
         }
-    }
-
-    fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
-        let failed = |error| format!("can't read {}: {error}", folder.display());
-        let mut found = Vec::new();
-        for entry in std::fs::read_dir(folder).map_err(failed)? {
-            let entry = entry.map_err(failed)?;
-            if entry.file_type().map_err(failed)?.is_dir() {
-                found.push(entry.path());
-            }
-        }
-        Ok(found)
     }
 
     fn parse_config(config: &Path) -> Result<snek_manifest::Entry> {

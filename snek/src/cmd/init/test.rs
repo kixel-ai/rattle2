@@ -34,7 +34,10 @@ fn a_new_folder_becomes_a_repository() {
     let (root, ours) = (manifest.root(), bundle::root().unwrap());
     assert_eq!(root.repository.as_deref(), Some("local/my_codec"));
     assert_eq!(root.mir_url, ours.mir_url);
-    assert_eq!(manifest.chain("my_codec").unwrap(), ["record", "my_codec"]);
+    assert_eq!(
+        manifest.chain("my_codec").unwrap(),
+        ["rattle/record", "rattle/my_codec"]
+    );
     // Git lists them before any commit, so a proof sees them.
     let files: Vec<_> = repo.listed("rattle").unwrap().into_iter().collect();
     let own = [
@@ -199,6 +202,10 @@ fn a_place_where_the_crate_could_not_be_used_is_refused() {
     let mut asked = words(outer.clone());
     asked.name = Some("demo".to_owned());
     init(&asked).unwrap();
+    asked.dir = outer.join("rattle");
+    let refused = init(&asked).unwrap_err().to_string();
+    assert!(refused.contains("each snek.toml is a crate's"), "{refused}");
+    assert!(!asked.dir.join("snek.toml").exists());
     asked.dir = outer.join("rattle/other");
     let refused = init(&asked).unwrap_err().to_string();
     assert!(refused.contains("each snek.toml is a crate's"), "{refused}");

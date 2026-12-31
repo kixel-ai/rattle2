@@ -14,7 +14,7 @@ use snek::Digest;
 use snek::answers;
 use snek::bench::{self, Cost, Measured, Programs};
 use snek::cases;
-use snek::manifest::name_of;
+use snek::manifest::module_name;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
 use snek::session::{Found, Policy};
 use std::collections::BTreeMap;
@@ -229,7 +229,7 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
 
 /// The function that the driver adds to the crate in this folder.
 fn entry(folder: &str) -> String {
-    format!("{}::{}", name_of(folder), bench::ENTRY)
+    format!("{}::{}", module_name(folder), bench::ENTRY)
 }
 
 fn program(host: &Host, folder: &str, native: Digest) -> Result<Program> {
@@ -293,7 +293,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<V
             .get_mut("src/main.rt")
             .context("it has no src/main.rt")?;
         let source = fs::read_to_string(host.store.file(*main)?)?;
-        let source = bench::driver(&source, name_of(folder), entries)
+        let source = bench::driver(&source, &module_name(folder), entries)
             .with_context(|| format!("can't measure {}", host.repo.path(folder)))?;
         *main = host.store.add_bytes(source.as_bytes())?;
         let hosted = host.hosted_for(folder);
@@ -301,7 +301,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<V
         let mut add = |mode| plan.add(&crates, &mode, &host.logic, &host.tools, None);
         if hosted {
             add(Mode::Entry {
-                path: format!("{}::main", name_of(folder)),
+                path: format!("{}::main", module_name(folder)),
             })?;
         } else {
             add(Mode::Unproved)?;
@@ -316,7 +316,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<V
     let find = |folder: &str, kind: Kind| {
         let is_it = |it: &(StepId, &snek::plan::Step)| {
             it.1.kind == kind
-                && it.1.crate_name == name_of(folder)
+                && it.1.crate_name == module_name(folder)
                 && (!host.hosted_for(folder)
                     || kind != Kind::Build
                     || it.1.command.first().map(String::as_str) == Some(snek::plan::HOSTED_BUILD))
@@ -485,7 +485,7 @@ fn measure(
         let own = [(it.native, !it.hosted)];
         let other = it.other.iter().map(|it| (it.program, it.is_native));
         let of = |programs| Programs {
-            crate_name: name_of(&it.folder).to_owned(),
+            crate_name: module_name(&it.folder),
             programs,
             cases: it.cases.clone(),
             lacks: it.other.iter().flat_map(Other::lacks).collect(),
@@ -544,7 +544,7 @@ fn report(
             ensure!(
                 total == Some(&own.total),
                 "the benchmark gives other answers for {path} than Rattle's interpreter, which `snek prove --write {}` asks again",
-                name_of(&program.folder)
+                module_name(&program.folder)
             );
             let other = program.other.as_ref();
             let other = other

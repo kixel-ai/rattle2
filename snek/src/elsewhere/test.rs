@@ -16,7 +16,7 @@ fn a_host_without_rattle_says_which_mir_there_is() {
     output(git.args(["init", "-q"]).current_dir(&repo.root)).unwrap();
     let manifest = repo.manifest().unwrap();
     let mirs = Mirs::new(&repo.root.join("cache"), mir::Kind::Mir);
-    let folders = ["a", "p"].map(str::to_owned);
+    let folders = ["rattle/a", "rattle/p"].map(str::to_owned);
     let said = || of_programs(&repo, &manifest, &folders, &mirs).unwrap();
     assert_eq!(said(), ["rattle/p: Git has no MIR of these sources"]);
 

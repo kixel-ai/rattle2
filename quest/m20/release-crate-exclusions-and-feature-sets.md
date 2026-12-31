@@ -52,7 +52,6 @@ Implementation steps:
 ## Related
 
 - [`moq-dev/kodecs#942`](https://github.com/moq-dev/kodecs/issues/942) - downstream consumer pull unblocked by this quest
-- [Support multi-root crates patterns and hyphenated directories](/quest/m9/multi-root-and-hyphenated-crates.md) - companion blocker for `moq-dev/kodecs` adoption
 
 ## Hosts
 

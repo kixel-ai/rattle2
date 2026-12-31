@@ -9,7 +9,7 @@ Non-goals: changing bare `snek lookup` to scan workspace or `[external]` crates 
 ## Plan
 
 Decided 2026-12-31 (orchestrator triage, `/quest-import` for [`#840`](https://github.com/kixel-ai/snek/issues/840)):
-- ✅ Keep bare `snek lookup` pinned strictly to `logic` + stdlib (preserving [`rattle/test.sh#L593-L606`](/rattle/test.sh#L593-L606)'s >30,000 zero-dep importability check and fast zero-network latency), and add opt-in `--crate <CRATE>` and `--workspace` built on `Manifest`/`Repo` (after multi-root/hyphenated crate normalization in [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md)) and blob-verified `[external]` resolution (rejected: scanning the workspace on bare `snek lookup`; raw filesystem globs for `specs/`/`lemmas/`; letting workspace re-exports override canonical stdlib import paths).
+- ✅ Keep bare `snek lookup` pinned strictly to `logic` + stdlib (preserving [`rattle/test.sh#L593-L606`](/rattle/test.sh#L593-L606)'s >30,000 zero-dep importability check and fast zero-network latency), and add opt-in `--crate <CRATE>` and `--workspace` built on `Manifest`/`Repo` (after multi-root/hyphenated crate normalization in [#825](https://github.com/kixel-ai/snek/pull/825)) and blob-verified `[external]` resolution (rejected: scanning the workspace on bare `snek lookup`; raw filesystem globs for `specs/`/`lemmas/`; letting workspace re-exports override canonical stdlib import paths).
 
 Verified baseline on `main`:
 - [`snek/src/lookup/antt.rs`](/snek/src/lookup/antt.rs#L66-L86) (`Index::add`) walks a single folder rooted at `Lib.antt` without overlaying `lemmas/` at `Lemmas/` or filtering `ForTests`, and [`Index::importable()`](/snek/src/lookup/antt.rs#L267-L292) ranks import paths by `(path != home.0, path.split('.').count(), path.len())`, which lets shorter workspace `pub from ... use` re-exports (such as [`rattle/kuic_connection/specs/Lib.antt#L4`](/rattle/kuic_connection/specs/Lib.antt#L4)) hijack canonical stdlib paths if workspace crates are added naively.
@@ -26,7 +26,7 @@ Implementation steps once `Required` lands:
 2. **Mirror Rattle's exact `specs/` + `lemmas/` overlay in `antt::Index`:**
    - Extend [`snek/src/lookup/antt.rs`](/snek/src/lookup/antt.rs#L66-L86) to index a crate's `specs/` at `Rattle.<crate_name>.specs` and overlay its `lemmas/` directory at `Rattle.<crate_name>.specs.Lemmas` (mirroring [`snek/src/plan.rs#L2318-L2340`](/snek/src/plan.rs#L2318-L2340)).
    - Exclude `ForTests.antt` and `ForTests/*` via `rattle_ir::modules::is_for_tests`, and never emit crate-private `proofs/` as cross-crate imports.
-   - Index each crate's `.rt` contracts via [`snek/src/lookup/contracts.rs`](/snek/src/lookup/contracts.rs) alongside its AnTT specs/lemmas, honoring multi-root `crates = [...]` and `-` -> `_` module normalization from [`/quest/m9/multi-root-and-hyphenated-crates.md`](/quest/m9/multi-root-and-hyphenated-crates.md).
+   - Index each crate's `.rt` contracts via [`snek/src/lookup/contracts.rs`](/snek/src/lookup/contracts.rs) alongside its AnTT specs/lemmas, honoring multi-root `crates = [...]` and `-` -> `_` module normalization from [#825](https://github.com/kixel-ai/snek/pull/825).
 
 3. **Add `--crate <CRATE>` and `--workspace` modes with fail-closed `[external]` reading:**
    - **`--crate <CRATE>`** (mutually exclusive with `--workspace`): resolve `<CRATE>` via `Manifest`/`Repo`, compute its transitive `deps` chain (local workspace crates + pinned `[external]` deps), read external specs/lemmas/`.rt` files through [`snek/src/external.rs`](/snek/src/external.rs#L50-L88) blob-verified reads (failing closed if tampered, missing, or uncached/offline), and guarantee every emitted `from ... use ...` is genuinely importable by `<CRATE>`'s proofs.
@@ -37,10 +37,6 @@ Implementation steps once `Required` lands:
    - Extend [`rattle/test.sh`](/rattle/test.sh#L593-L606) with an AnTT importability test exercising `snek lookup --crate <CRATE>` on a real workspace crate with `specs/`, `lemmas/`, and an `[external]` dependency, verifying AnTT accepts every emitted import while keeping the existing >30,000 zero-dep bare `snek lookup` check green.
    - **Proven / SMT-validated:** unchanged (`snek lookup` discovery is advisory; the AnTT importability test confirms emitted imports typecheck under AnTT for the tested crate).
    - **Tested only:** crate/workspace/`[external]` discovery, overlay indexing, import ranking, CLI/JSON output, `rattle/test.sh`, and `just ci`.
-
-## Required
-
-- [Support multi-root crates patterns and hyphenated directories](/quest/m9/multi-root-and-hyphenated-crates.md) - resolves crates via multi-root `crates = [...]` and `-` -> `_` module normalization (open PR `#825`)
 
 ## Closes
 

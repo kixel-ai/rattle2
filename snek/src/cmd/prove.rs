@@ -1,6 +1,8 @@
 //! The `snek prove` command.
 
 use super::super::*;
+use snek::manifest::CratePattern;
+use snek_manifest::is_rattle_part;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
@@ -39,12 +41,60 @@ pub(crate) fn run(
         hosted,
     )?;
     if write {
-        let files = host.repo.listed(&host.repo.crates_dir)?;
+        let mut files = host.repo.listed_in(host.manifest.crates())?;
+        files.retain(|file| {
+            host.manifest.crates().any(|folder| {
+                let Some(part) = file
+                    .strip_prefix(folder)
+                    .and_then(|it| it.strip_prefix('/'))
+                else {
+                    return false;
+                };
+                is_rattle_part(part)
+                    || part.starts_with("mir/")
+                    || part == rattle_lower::stand_ins::AXIOMS
+                    || host
+                        .manifest
+                        .oracle(folder)
+                        .and_then(|oracle| oracle.answers.as_deref())
+                        == Some(part)
+            })
+        });
         ensure!(
             !files.is_empty(),
             "{} has no files to prove, so its Git attributes cannot be checked",
-            host.repo.crates_dir
+            "configured crate roots"
         );
+        let attributes: Vec<_> = host
+            .repo
+            .crates
+            .iter()
+            .map(|pattern| match pattern {
+                CratePattern::Exact(path) => format!("{path}/**"),
+                CratePattern::Glob {
+                    parent,
+                    prefix,
+                    suffix,
+                } => {
+                    if prefix.is_empty() && suffix.is_empty() {
+                        if parent.is_empty() {
+                            "**".to_owned()
+                        } else {
+                            format!("{parent}/**")
+                        }
+                    } else if parent.is_empty() {
+                        format!("{prefix}*{suffix}/**")
+                    } else {
+                        format!("{parent}/{prefix}*{suffix}/**")
+                    }
+                }
+            })
+            .collect();
+        let attributes = attributes
+            .iter()
+            .map(|it| format!("{it} -text"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let paths: Vec<_> = files.iter().map(String::as_str).collect();
         let said = repo::output(
             std::process::Command::new("git")
@@ -55,9 +105,7 @@ pub(crate) fn run(
         ensure!(
             said.lines().count() == files.len()
                 && said.lines().all(|line| line.ends_with(": unset")),
-            "Git has no `-text` attribute for {}/**. Add `{}/** -text` to .gitattributes before `snek prove --write` so MIR hashes cannot change with Windows line endings",
-            host.repo.crates_dir,
-            host.repo.crates_dir
+            "Git has no `-text` attribute for the configured Rattle inputs. Add these lines to .gitattributes before `snek prove --write` so MIR hashes cannot change with Windows line endings:\n{attributes}"
         );
     }
     let has_out = out.is_some();

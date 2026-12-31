@@ -52,6 +52,8 @@ const FOREIGN_STACK: &str = "1048576";
 pub struct Crate {
     /// Where it is, for people.
     pub folder: String,
+    /// The normalized Rattle module name.
+    pub name: String,
     /// All files that Rattle may see, by their paths in the folder.
     pub files: BTreeMap<String, Digest>,
     /// The names of the crates that it can use, and of all that those use.
@@ -65,7 +67,7 @@ pub struct Crate {
 impl Crate {
     /// The name that Rattle has for it.
     pub fn name(&self) -> &str {
-        manifest::name_of(&self.folder)
+        &self.name
     }
 
     /// The same as only a library, which is all that a crate above it or its tests have of it.
@@ -852,8 +854,8 @@ impl Plan {
         tools: &Tools,
         printing: Option<&Printing>,
     ) -> Result<(), Error> {
+        let name = crates.last().map_or("", Crate::name);
         let folders: Vec<_> = crates.iter().map(|it| it.folder.clone()).collect();
-        let name = folders.last().map_or("", |it| manifest::name_of(it));
         manifest::check_chain(name, &folders)?;
         let last_at = crates.len().saturating_sub(1);
         let crates = crates.iter().enumerate();
@@ -1722,11 +1724,8 @@ impl Plan {
             .ran()
             .map(|(it, name)| (it, name, own.file(&format!("{}.slice", answers::short(it)))))
             .collect();
-        // `print.sh` names each crate by its folder in rattle/.
-        let folders: Vec<_> = crates
-            .iter()
-            .map(|it| it.folder.trim_start_matches("rattle/"))
-            .collect();
+        // `print.sh` names each crate by Rattle's normalized module name.
+        let folders: Vec<_> = crates.iter().map(Crate::name).collect();
         let libraries = folders
             .split_last()
             .map_or(String::new(), |it| it.1.join(" "));
@@ -2028,6 +2027,7 @@ impl Plan {
 
         let harness = Crate {
             folder: format!("{}_harness", last.name()),
+            name: format!("{}_harness", last.name()),
             files: tools
                 .harness
                 .iter()

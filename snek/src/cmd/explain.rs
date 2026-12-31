@@ -1,12 +1,13 @@
 //! The `snek explain` command.
 
 use super::super::*;
+use snek::manifest::module_name;
 
 pub(crate) fn run(chosen: Chosen, target: Option<Target>) -> Result<ExitCode> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
     let folders = manifest.crates().map(|it| repo.path(it));
-    let folders: BTreeMap<_, _> = folders.map(|it| (name_of(&it).to_owned(), it)).collect();
+    let folders: BTreeMap<_, _> = folders.map(|it| (module_name(&it), it)).collect();
     let mut asked = Vec::new();
     for word in &chosen.crates {
         asked.push(if word.contains('/') {

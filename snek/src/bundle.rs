@@ -6,7 +6,7 @@
 
 use crate::repo::write;
 use anyhow::{Context, Result, ensure};
-use snek::manifest::{Entry, Root};
+use snek::manifest::{Entry, Root, normalize_name};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -85,7 +85,7 @@ pub fn bootstrap(to: &Path) -> Result<()> {
     // The root's file names these, which have to be there and hold nothing for the bootstrap.
     let root: snek_manifest::Root = toml::from_str(text("snek.toml")?)?;
     for skipped in &root.skipped {
-        std::fs::create_dir_all(to.join(&root.crates_dir).join(skipped))?;
+        std::fs::create_dir_all(to.join(skipped))?;
     }
     Ok(())
 }
@@ -135,7 +135,10 @@ pub fn crate_at(folder: &str) -> Option<Vec<Bundled>> {
 pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
     for (folder, _) in entries.iter() {
         ensure!(
-            !PROGRAMS.iter().any(|it| Path::new(folder).starts_with(it)),
+            !PROGRAMS.iter().any(|program| {
+                let program = format!("rattle/{program}");
+                folder == program.as_str() || folder.starts_with(&format!("{program}/"))
+            }),
             "no crate can be in the folder `{folder}`, as snek has a program of that name"
         );
     }
@@ -148,7 +151,9 @@ pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
             .chain(&user.program_deps)
             .filter(|it| CRATES.contains(&it.as_str()))
         {
-            let found = entries.iter().find(|it| it.0 == *dep);
+            let found = entries
+                .iter()
+                .find(|it| normalize_name(&it.0).ok().as_deref() == Some(dep.as_str()));
             let is_other =
                 found.is_some_and(|it| !it.1.is_brought) || root.external.contains_key(dep);
             ensure!(
@@ -156,7 +161,7 @@ pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
                 "the `{folder}` of snek uses the `{dep}` of snek, and this repository has another: rename that, or have both"
             );
             if found.is_none() && !is_other {
-                let added = (dep.clone(), entry(dep)?);
+                let added = (format!("{HOME}/{dep}"), entry(dep)?);
                 users.push(added.clone());
                 entries.push(added);
             }
@@ -191,6 +196,7 @@ fn put(path: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Writes the crate in this folder below another, and says where.
 pub fn unpack_crate(folder: &str, to: &Path) -> Result<PathBuf> {
+    let folder = folder.strip_prefix(&format!("{HOME}/")).unwrap_or(folder);
     let path = format!("{HOME}/{folder}");
     unpack(&path, to)?;
     Ok(to.join(path))

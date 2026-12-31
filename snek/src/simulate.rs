@@ -41,6 +41,7 @@ pub fn library(name: &str) -> Crate {
     let files = files.map(|it| (it.to_owned(), file(&format!("{name}/{it}"))));
     Crate {
         folder: format!("rattle/{name}"),
+        name: name.to_owned(),
         files: files.into(),
         below: Vec::new(),
         is_foreign: false,

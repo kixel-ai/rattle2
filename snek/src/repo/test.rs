@@ -170,6 +170,7 @@ fn a_file_replaces_a_link_and_follows_none() {
 const ROOT: &str = r#"
 targets = ["host"]
 repository = "o/r"
+crates = ["rattle/*"]
 upstream = {}
 [rattle]
 commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
@@ -445,7 +446,7 @@ fn a_crate_without_a_manifest_is_noticed() {
     fs::create_dir_all(repo.root.join("rattle/new/proofs")).unwrap();
     let refused = repo.manifest().unwrap_err().to_string();
     assert_eq!(refused, "rattle/new has proofs and no snek.toml");
-    let skips = format!("skipped = [\"new\"]\n{ROOT}");
+    let skips = format!("skipped = [\"rattle/new\"]\n{ROOT}");
     fs::write(repo.root.join("snek.toml"), skips).unwrap();
     repo.manifest().unwrap();
     fs::write(repo.root.join("snek.toml"), ROOT).unwrap();
@@ -538,14 +539,14 @@ fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
     let (_folder, repo) = program();
     write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
     commit(&repo);
-    let skips = format!("skipped = [\"old\"]\n{ROOT}");
+    let skips = format!("skipped = [\"rattle/old\"]\n{ROOT}");
     fs::write(repo.root.join("snek.toml"), skips).unwrap();
     let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
     let there = tree.repo().unwrap().manifest().unwrap();
     assert!(there.crates().eq(repo.manifest().unwrap().crates()));
     // The commit has none of what a later one skips.
     fs::create_dir_all(repo.root.join("rattle/later")).unwrap();
-    let skips = format!("skipped = [\"later\", \"old\"]\n{ROOT}");
+    let skips = format!("skipped = [\"rattle/later\", \"rattle/old\"]\n{ROOT}");
     fs::write(repo.root.join("snek.toml"), skips).unwrap();
     let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
     assert!(tree.repo().unwrap().manifest().is_ok());
@@ -554,8 +555,8 @@ fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
 /// The older `mir2rs` that builds an older commit reads the key of then.
 #[test]
 fn an_older_commit_keeps_its_own_file() {
-    let now = "repository = \"o/r\"\ncrates-dir = \"cores\"\n";
-    let old = now.replace("crates-dir", "crates_dir");
+    let now = "repository = \"o/r\"\ncrates = [\"cores/*\"]\n";
+    let old = now.replace("crates = [\"cores/*\"]", "crates_dir = \"cores\"");
     let (_folder, repo) = another(now, &[("cores/p/snek.toml", "")]);
     let file = repo.root.join("snek.toml");
     let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
@@ -591,7 +592,7 @@ sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa"
     adapt(&mut root, now.clone()).unwrap();
     let there: Root = toml::from_str(&root.to_string()).unwrap();
     assert_eq!(there.mir_url.as_deref(), Some("https://store.test"));
-    assert_eq!(there.crates_dir, "cores");
+    assert_eq!(there.crates, ["cores/*"]);
     let shell =
         |root: &Root| Repo::pins_for(root, Path::new("/c"), "x86_64", "linux").map(|it| it.shell);
     let ours = toml::from_str(ROOT).unwrap();
@@ -608,16 +609,23 @@ fn a_crate_can_be_named_as_a_part() {
     let folder = tempfile::tempdir().unwrap();
     let repo = Repo::at(folder.path().to_owned()).unwrap();
     for (file, text) in [
-        ("group/lemmas/snek.toml", ""),
-        ("group/lemmas/specs/Lib.antt", ""),
-        ("group/lemmas/lemmas/Lib.antt", ""),
+        ("rattle/group/lemmas/snek.toml", ""),
+        ("rattle/group/lemmas/specs/Lib.antt", ""),
+        ("rattle/group/lemmas/lemmas/Lib.antt", ""),
     ] {
         write(&repo.folder(file), text.as_bytes()).unwrap();
     }
     let mut found = Vec::new();
-    find(&repo, &BTreeSet::new(), "", &mut found).unwrap();
+    find(
+        &repo,
+        &BTreeSet::new(),
+        "rattle",
+        &mut BTreeSet::new(),
+        &mut found,
+    )
+    .unwrap();
     let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
-    assert_eq!(names, ["group/lemmas"]);
+    assert_eq!(names, ["rattle/group/lemmas"]);
 }
 
 #[test]
@@ -697,7 +705,7 @@ fn every_oracle_has_its_harness_and_answers() {
             found += 1;
         }
         if let Some(answers) = &oracle.answers {
-            let path = repo.root.join("rattle").join(name).join(answers);
+            let path = repo.root.join(name).join(answers);
             assert!(path.exists(), "{} is missing", path.display());
         }
     }
@@ -886,6 +894,63 @@ fn another(root: &str, files: &[(&str, &str)]) -> (TempDir, Repo) {
     (folder, Repo::at(whole).unwrap())
 }
 
+#[test]
+fn multi_root_discovery_keeps_hyphenated_checkout_paths() {
+    let root = ROOT.replace(
+        "crates = [\"rattle/*\"]",
+        "crates = [\"rattle/*\", \"foo*\"]",
+    );
+    let files = [
+        ("rattle/inner/snek.toml", ""),
+        ("rattle/inner/src/lib.rt", "fn inner() {}"),
+        ("foo-bar/snek.toml", ""),
+        ("foo-bar/src/lib.rt", "fn hyphenated() {}"),
+    ];
+    let (_folder, repo) = another(&root, &files);
+    let manifest = repo.manifest().unwrap();
+    assert_eq!(manifest.folder("foo_bar").unwrap(), "foo-bar");
+    assert_eq!(manifest.path("foo-bar"), "foo-bar");
+    assert!(repo.is_ours("foo-bar"));
+    assert!(
+        repo.sources()
+            .unwrap()
+            .of(&manifest, "foo-bar")
+            .unwrap()
+            .contains("foo-bar/src/lib.rt")
+    );
+}
+
+#[test]
+fn multi_root_refuses_normalized_name_collisions() {
+    let root = ROOT.replace(
+        "crates = [\"rattle/*\"]",
+        "crates = [\"rattle/*\", \"foo*\"]",
+    );
+    let files = [
+        ("rattle/inner/snek.toml", ""),
+        ("foo-bar/snek.toml", ""),
+        ("foo_bar/snek.toml", ""),
+    ];
+    let (_folder, repo) = another(&root, &files);
+    let error = repo.manifest().unwrap_err().to_string();
+    assert!(
+        error.contains("foo-bar") && error.contains("foo_bar"),
+        "{error}"
+    );
+}
+
+#[test]
+fn top_level_interpret_is_kept_as_a_crate_source() {
+    let files = [
+        ("interpret/snek.toml", ""),
+        ("interpret/src/lib.rt", "fn f() {}"),
+    ];
+    let (_folder, repo) = another("repository = \"o/r\"\ncrates = [\"*\"]", &files);
+    let manifest = repo.manifest().unwrap();
+    let sources = repo.sources().unwrap().of(&manifest, "interpret").unwrap();
+    assert!(sources.contains("interpret/src/lib.rt"), "{sources}");
+}
+
 const USES_RECORD: &str = "deps = [\"record\"]\n[rs]\nexports = [\"p::f\"]";
 
 #[test]
@@ -902,7 +967,7 @@ fn another_repository_gets_the_pins_and_the_crates_of_snek() {
     let hosts = |it: &Root| format!("{:?}", it.rattle.hosts);
     assert_eq!(hosts(root), hosts(ours));
     assert_eq!(root.repository.as_deref(), Some("o/r"));
-    assert_eq!(manifest.chain("p").unwrap(), ["record", "p"]);
+    assert_eq!(manifest.chain("p").unwrap(), ["rattle/record", "rattle/p"]);
 
     let store = repo.root.join("cache");
     let store = Store::open(&store, std::time::SystemTime::now()).unwrap();
@@ -957,25 +1022,25 @@ fn the_crates_can_be_in_another_folder() {
         ("proofs/rt/p/src/main.rt", "fn main() {}"),
         ("rattle/print.sh", "of something else"),
     ];
-    let root = "repository = \"o/r\"\ncrates-dir = \"proofs/rt\"";
+    let root = "repository = \"o/r\"\ncrates = [\"proofs/rt/*\"]";
     let (_folder, repo) = another(root, &files);
     let manifest = repo.manifest().unwrap();
     assert_eq!(manifest.path("p"), "proofs/rt/p");
     assert_eq!(
         (repo.path("p"), repo.inside("proofs/rt/p")),
-        ("proofs/rt/p".to_owned(), Some("p"))
+        ("proofs/rt/p".to_owned(), Some("proofs/rt/p"))
     );
     assert!(repo.is_ours("proofs/rt/p") && !repo.is_ours("proofs/rtx/p"));
     let sources = sources_of_p(&repo);
-    for path in ["proofs/rt/p/src/main.rt", "proofs/rt/record/src/lib.rt"] {
+    for path in ["proofs/rt/p/src/main.rt", "rattle/record/src/lib.rt"] {
         assert_eq!(sources.matches(&format!("  {path}\n")).count(), 1, "{path}");
     }
     let other = Digest::of(b"of something else").to_string();
     assert!(!sources.contains(&other));
     for bad in ["..", "/a", "a//b", "a b", ""] {
-        let text = format!("repository = \"o/r\"\ncrates-dir = \"{bad}\"");
+        let text = format!("repository = \"o/r\"\ncrates = [{bad:?}]");
         fs::write(repo.root.join("snek.toml"), text).unwrap();
-        let refused = Repo::at(repo.root.clone()).unwrap().manifest();
+        let refused = Repo::at(repo.root.clone()).and_then(|repo| repo.manifest());
         assert!(refused.is_err(), "{bad}");
     }
 }
@@ -1209,7 +1274,7 @@ fn a_repository_may_only_have_releases() {
     assert_eq!(root.rattle.commit, ours.rattle.commit);
     let hosts = |it: &Root| format!("{:?}", it.rattle.hosts);
     assert_eq!(hosts(root), hosts(ours));
-    assert_eq!(manifest.chain("p").unwrap(), ["record", "p"]);
+    assert_eq!(manifest.chain("p").unwrap(), ["rattle/record", "rattle/p"]);
 
     // Neither a crate's file nor what is no table can have one.
     let crates = repo.folder("p").join("snek.toml");

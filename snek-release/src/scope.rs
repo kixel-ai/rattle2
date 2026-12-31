@@ -135,9 +135,8 @@ fn touched<'a>(
     }
     // Cargo packages what a link in a crate points at, which may be anywhere in the repository, as may be the Rattle crates that
     // generated Rust comes from.
-    let crates_dir = rattle::root_manifest(git_root)?.crates_dir;
     for krate in &workspace.crates {
-        let sources = rattle::dependencies(git_root, &crates_dir, &krate.dir)?;
+        let sources = rattle::dependencies(git_root, &krate.dir)?;
         for target in links(&krate.dir)?.into_iter().chain(sources) {
             if files.iter().any(|f| strip_prefix(f, &target).is_some()) {
                 touched.insert(&krate.name);

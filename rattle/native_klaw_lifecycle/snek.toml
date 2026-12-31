@@ -1,1 +1,1 @@
-deps = ["klaw", "lockdown", "native_relay/shard"]
+deps = ["klaw", "lockdown", "shard"]

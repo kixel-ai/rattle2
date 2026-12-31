@@ -10,7 +10,7 @@ use rattle_lower::library::Library;
 use rattle_lower::library::LibraryModules;
 use rattle_lower::stand_ins::{AXIOMS, CONDITIONAL};
 use serde::Deserialize;
-use snek_manifest::{Entry, External, Root, is_rattle_part};
+use snek_manifest::{CratePattern, Entry, External, Root, is_rattle_part, normalize_name};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ mod test;
 
 type Result<T> = std::result::Result<T, String>;
 
-use rattle_lower::library::config::{of, rattle, root};
+use rattle_lower::library::config::{of, root};
 
 const CARGO: &str = "Cargo.toml";
 
@@ -137,13 +137,43 @@ fn find(here: &Path, package: &str) -> Result<PathBuf> {
     let cargo = here.join(CARGO);
     let own: Cargo =
         toml::from_str(&read(&cargo)?).map_err(|error| format!("{}: {error}", cargo.display()))?;
-    let name = own.package.metadata.rattle;
-    let folder = rattle(here)?.join(name.as_deref().unwrap_or(package));
+    let repository = root(here)?;
+    let root_manifest: Root = manifest(repository)?;
+    let name = own.package.metadata.rattle.as_deref().unwrap_or(package);
     let failed = |error: String| {
         format!(
             "{error}: `package.metadata.rattle` in {} has to name the folder in rattle/ whose [rs] is for `{package}`, if that isn't the package's name",
             cargo.display()
         )
+    };
+    let crates = crate_paths(repository, &root_manifest)?;
+    let folder = if here != repository
+        && here.join("snek.toml").is_file()
+        && crates.values().any(|it| it == here)
+    {
+        here.to_owned()
+    } else {
+        let wanted = normalize_name(name).map_err(|error| format!("{name}: {error}"))?;
+        crates
+            .get(&wanted)
+            .cloned()
+            .or_else(|| {
+                crates
+                    .values()
+                    .find(|path| {
+                        path.strip_prefix(repository)
+                            .ok()
+                            .and_then(|it| it.to_str())
+                            .is_some_and(|it| it.replace('\\', "/") == name)
+                    })
+                    .cloned()
+            })
+            .ok_or_else(|| {
+                failed(format!(
+                    "no crate named `{name}` in {}",
+                    repository.display()
+                ))
+            })?
     };
     let rs = of(&folder).map_err(failed)?;
     let rs = rs.ok_or_else(|| failed(format!("{} has no [rs]", folder.display())))?;
@@ -226,8 +256,8 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
 
 fn local_chain(folder: &Path, repository: &Path) -> Result<Vec<PathBuf>> {
     let root: Root = manifest(repository)?;
-    let crates_root = repository.join(&root.crates_dir);
-    let crates = crate_paths(&crates_root, repository)?;
+    let crates_root = repository.to_owned();
+    let crates = crate_paths(repository, &root)?;
     let names = chain(
         folder,
         &crates_root,
@@ -345,7 +375,7 @@ fn verify_settings(folder: &Path, repository: &Path, sources: &str) -> Result<()
 fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
     let root: Root = manifest(repository)?;
     let rattle = match root.rattle {
-        Some(rattle) => rattle,
+        Some(ref rattle) => rattle.clone(),
         None => toml::from_str::<Root>(include_str!("../../snek.toml"))
             .map_err(|error| error.to_string())?
             .rattle
@@ -356,8 +386,15 @@ fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
         rattle.commit,
         stdlib::digest(include_str!("../../rattle/steps.py"))?,
     ];
-    let crates_root = repository.join(&root.crates_dir);
-    let crates = crate_paths(&crates_root, repository)?;
+    let module = |it: &str| {
+        if it.starts_with("external/") {
+            it.to_owned()
+        } else {
+            snek_manifest::normalize_name(it).unwrap_or_else(|_| it.to_owned())
+        }
+    };
+    let crates_root = repository.to_owned();
+    let crates = crate_paths(repository, &root)?;
     let chain = chain(
         folder,
         &crates_root,
@@ -368,16 +405,24 @@ fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
     )?;
     let own = relative_crate(folder, &crates_root, repository)?;
     for item in &chain {
-        parts.push(item.clone());
+        parts.push(module(item));
         let item_path = crates.get(item);
         let declared = match item_path {
             Some(path) => library_chain(path, &crates_root, &crates, &root.external, repository)?,
             None => vec![item.clone()],
         };
         parts.push(if item == &own {
-            chain.join(" ")
+            chain
+                .iter()
+                .map(|it| module(it))
+                .collect::<Vec<_>>()
+                .join(" ")
         } else {
-            declared.join(" ")
+            declared
+                .iter()
+                .map(|it| module(it))
+                .collect::<Vec<_>>()
+                .join(" ")
         });
         let external_name = item.strip_prefix("external/").unwrap_or(item);
         let outside = root.external.get(external_name);
@@ -413,50 +458,118 @@ fn manifest<T: serde::de::DeserializeOwned>(folder: &Path) -> Result<T> {
     toml::from_str(&read(&path)?).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn crate_paths(root: &Path, repository: &Path) -> Result<BTreeMap<String, PathBuf>> {
+fn crate_paths(repository: &Path, root: &Root) -> Result<BTreeMap<String, PathBuf>> {
     let mut found = BTreeMap::new();
-    collect_crates(root, root, repository, &mut found)?;
+    let mut roots = BTreeSet::new();
+    for pattern in &root.crates {
+        let pattern = CratePattern::parse(pattern).map_err(|error| error.to_string())?;
+        match pattern {
+            CratePattern::Exact(path) => {
+                let folder = repository.join(&path);
+                if !folder.is_dir() {
+                    return Err(format!("crate root {path:?} is not a directory"));
+                }
+                roots.insert(folder);
+            }
+            CratePattern::Glob {
+                parent,
+                prefix,
+                suffix,
+            } => {
+                let base = repository.join(&parent);
+                if !base.is_dir() {
+                    return Err(format!("crate root parent {parent:?} is not a directory"));
+                }
+                for entry in fs::read_dir(&base)
+                    .map_err(|error| format!("can't read {}: {error}", base.display()))?
+                {
+                    let entry = entry.map_err(|error| error.to_string())?;
+                    let ty = entry.file_type().map_err(|error| error.to_string())?;
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else { continue };
+                    if ty.is_dir()
+                        && !ty.is_symlink()
+                        && !name.starts_with('.')
+                        && name != "target"
+                        && name.starts_with(&prefix)
+                        && name.ends_with(&suffix)
+                    {
+                        roots.insert(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    let mut visited = BTreeSet::new();
+    for folder in roots {
+        collect_crates(&folder, repository, &root.skipped, &mut visited, &mut found)?;
+    }
     Ok(found)
 }
 
 fn collect_crates(
     folder: &Path,
-    crates_root: &Path,
     repository: &Path,
+    skipped: &BTreeSet<String>,
+    visited: &mut BTreeSet<PathBuf>,
     found: &mut BTreeMap<String, PathBuf>,
 ) -> Result<()> {
     if !folder.is_dir() {
         return Ok(());
     }
-    if folder.join("snek.toml").is_file() {
-        found.insert(
-            relative_crate(folder, crates_root, repository)?,
-            folder.to_owned(),
-        );
+    if !visited.insert(folder.to_owned()) {
+        return Ok(());
+    }
+    let relative = folder
+        .strip_prefix(repository)
+        .map_err(|_| format!("{} isn't below the repository", folder.display()))?
+        .to_str()
+        .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?
+        .replace('\\', "/");
+    if skipped
+        .iter()
+        .any(|skip| relative == *skip || relative.starts_with(&format!("{skip}/")))
+    {
+        return Ok(());
+    }
+    let is_crate = folder.join("snek.toml").is_file();
+    if is_crate {
+        let name = normalize_name(&relative).map_err(|error| format!("{relative}: {error}"))?;
+        if found.insert(name.clone(), folder.to_owned()).is_some() {
+            return Err(format!("two crates are named `{name}`"));
+        }
     }
     for entry in
         fs::read_dir(folder).map_err(|error| format!("can't read {}: {error}", folder.display()))?
     {
         let entry = entry.map_err(|error| format!("can't read {}: {error}", folder.display()))?;
-        if entry
+        let ty = entry
             .file_type()
-            .map_err(|error| format!("can't read {}: {error}", entry.path().display()))?
-            .is_dir()
+            .map_err(|error| format!("can't read {}: {error}", entry.path().display()))?;
+        let name = entry.file_name();
+        if ty.is_dir()
+            && !ty.is_symlink()
+            && name.to_str().is_some_and(|it| {
+                !it.starts_with('.')
+                    && it != "target"
+                    && !(is_crate && matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir"))
+            })
         {
-            collect_crates(&entry.path(), crates_root, repository, found)?;
+            collect_crates(&entry.path(), repository, skipped, visited, found)?;
         }
     }
     Ok(())
 }
 
 fn relative_crate(folder: &Path, crates_root: &Path, repository: &Path) -> Result<String> {
-    folder
+    let path = folder
         .strip_prefix(crates_root)
         .or_else(|_| folder.strip_prefix(repository))
         .map_err(|_| format!("{} isn't below the repository", folder.display()))?
         .to_str()
         .map(|it| it.replace('\\', "/").trim_matches('/').to_owned())
-        .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))
+        .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?;
+    snek_manifest::normalize_name(&path).map_err(|error| format!("{path}: {error}"))
 }
 
 fn manifest_deps(folder: &Path, include_program: bool) -> Result<Vec<String>> {
@@ -466,6 +579,10 @@ fn manifest_deps(folder: &Path, include_program: bool) -> Result<Vec<String>> {
         deps.extend(entry.program_deps);
     }
     Ok(deps)
+}
+
+fn module_dep(dep: &str) -> String {
+    snek_manifest::normalize_name(dep).unwrap_or_else(|_| dep.to_owned())
 }
 
 fn chain(
@@ -499,6 +616,7 @@ fn walk_chain(
     found: &mut Vec<String>,
 ) -> Result<()> {
     for dep in manifest_deps(folder, include_program)? {
+        let dep = module_dep(&dep);
         if let Some(path) = crates.get(&dep) {
             if !found.contains(&dep) {
                 walk_chain(

@@ -1,1 +1,1 @@
-deps = ["zlib/bytes", "zlib/common", "zlib/format", "zlib/lemmas"]
+deps = ["bytes", "common", "format", "lemmas"]

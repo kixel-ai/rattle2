@@ -51,7 +51,7 @@ pub fn files(folder: &str) -> BTreeMap<String, Vec<u8>> {
     let own = fs::read_to_string(at.join("snek.toml")).expect("a manifest");
     let own: manifest::Entry = toml::from_str(&own).expect("a crate's");
     if own.generated.is_some() {
-        at = root().join(".tmp/ffi-glue").join(folder);
+        at = root().join(".tmp/ffi-glue/rattle").join(folder);
         assert!(at.is_dir(), "`snek fetch` writes {}", at.display());
     }
     let mut files = BTreeMap::new();
@@ -68,6 +68,7 @@ fn crate_in(folder: &str) -> Crate {
     let sources: BTreeMap<_, _> = sources.map(|it| (it.0.clone(), it.1.clone())).collect();
     Crate {
         folder: format!("rattle/{folder}"),
+        name: manifest::normalize_name(folder).expect("a crate name"),
         files: files
             .iter()
             .map(|it| (it.0.clone(), Digest::of(it.1)))

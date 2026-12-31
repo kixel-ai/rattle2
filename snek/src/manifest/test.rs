@@ -171,10 +171,6 @@ fn a_mistake_is_refused_and_named() {
         (&[("arena", "")], Error::BadName("arena".to_owned())),
         (&[("a/A", "")], Error::BadName("A".to_owned())),
         (&[("9a", "")], Error::BadName("9a".to_owned())),
-        (
-            &[("a", "[rs]\npackage = \"a-b\"\nexports = ['p::f']")],
-            Error::BadName("a-b".to_owned()),
-        ),
         (&[("a/x", ""), ("b/x", "")], same("x", "a/x", "b/x")),
         (
             &[
@@ -577,19 +573,16 @@ fn a_crate_of_another_repository_is_none_of_ours() {
 fn program_deps_stop_at_the_library_boundary() {
     let manifest = of(&[
         ("base", ""),
-        ("tools/record", "deps = ['base']\n[oracle]\nharness = 'parity/x'\ncheckout = 'moq.wire'\nanswers = 'cases.txt'"),
-        ("dual", "deps = ['base']\nprogram-deps = ['tools/record']\n[rs]\nexports = ['p::f']\nstand-ins = { record = 'ours::record' }"),
+        ("record", "deps = ['base']\n[oracle]\nharness = 'parity/x'\ncheckout = 'moq.wire'\nanswers = 'cases.txt'"),
+        ("dual", "deps = ['base']\nprogram-deps = ['record']\n[rs]\nexports = ['p::f']\nstand-ins = { record = 'ours::record' }"),
         ("consumer", "deps = ['dual']"),
     ]).unwrap();
-    assert_eq!(
-        manifest.chain("dual").unwrap(),
-        ["base", "tools/record", "dual"]
-    );
+    assert_eq!(manifest.chain("dual").unwrap(), ["base", "record", "dual"]);
     assert_eq!(manifest.below("dual").unwrap(), ["base", "record"]);
     assert_eq!(manifest.library_below("dual").unwrap(), ["base"]);
     assert_eq!(
         manifest.answers("dual").unwrap(),
-        ["rattle/tools/record/cases.txt".to_owned()].into()
+        ["rattle/record/cases.txt".to_owned()].into()
     );
     assert!(manifest.answers("consumer").unwrap().is_empty());
     assert_eq!(

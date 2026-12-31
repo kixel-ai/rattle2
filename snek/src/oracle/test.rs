@@ -169,7 +169,7 @@ fn recording_checks_the_checkout_and_host_before_writing() {
     it.write(
         "snek.toml",
         &format!(
-            "crates-dir = 'proofs/rt'\n{}",
+            "crates = ['proofs/rt/*']\n{}",
             it.read("snek.toml").unwrap()
         ),
     );
@@ -196,7 +196,7 @@ fn recording_checks_the_checkout_and_host_before_writing() {
     );
     it.write(
         "record/choose.py",
-        "import sys\nassert sys.argv[1:] == ['proofs/rt', 'c', 'c', '', 'f']\n",
+        "import sys\nassert sys.argv[1:] == ['proofs/rt/c', 'c', '', 'f']\n",
     );
     record_on(&repo, &[], "x86_64", "linux").unwrap();
 }

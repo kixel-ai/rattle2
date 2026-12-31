@@ -324,8 +324,8 @@ The interpreter costs the most, so each function that it runs is a step of its o
 ```toml
 repository = "moq-dev/kodecs"
 mir-url = "https://mir.moq.dev" # public MIR and line maps
-# crates-dir = "rattle"         # the folder with the crates, each with a snek.toml of its own
-# skipped = ["old"]             # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
+# crates = ["rattle/*"]          # repository-relative crate roots and patterns
+# skipped = ["rattle/old"]       # repository-relative folders with proofs that `snek` leaves alone
 ```
 
 - **Public downloads** use `curl` over HTTPS. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.

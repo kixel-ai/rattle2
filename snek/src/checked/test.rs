@@ -32,6 +32,14 @@ fn checkout() -> TempDir {
 }
 
 #[test]
+fn target_is_excluded_at_any_depth() {
+    assert!(has_ignored_target("/fuzz/target/generated.rt"));
+    assert!(has_ignored_target("/target/generated.rt"));
+    assert!(!has_ignored_target("/src/target/generated.rt"));
+    assert!(!has_ignored_target("/fuzz/generated.rt"));
+}
+
+#[test]
 fn a_pass_counts_only_for_the_same_bytes() {
     let (root, cache) = (checkout(), TempDir::new().unwrap());
     let (root, cache) = (root.path(), cache.path());

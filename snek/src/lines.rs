@@ -13,7 +13,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use rattle_ir::{marks, pkg};
 use rattle_lower::lines::{LINES, Lines};
 use snek::Digest;
-use snek::manifest::name_of;
+use snek::manifest::module_name;
 use snek::plan::{Kind, Mode, Plan};
 use std::collections::BTreeMap;
 use std::fs;
@@ -105,7 +105,7 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let outputs = step.and_then(|it| made.get(&it.0));
     let outputs = outputs.context("a step that passed has an output")?;
     let read = |extension: &str| {
-        let path = format!("proofs/{}.{extension}", name_of(folder));
+        let path = format!("proofs/{}.{extension}", module_name(folder));
         let digest: Digest = *outputs.get(&path).context("it wrote both")?;
         anyhow::Ok(fs::read(host.store.file(digest)?)?)
     };

@@ -69,3 +69,15 @@ fn only_the_very_files_that_were_proven_are_attested() {
     assert_eq!(unattested(&all, &proven, "crates").len(), 2);
     assert_eq!(unattested(&all, "", "rattle").len(), 2);
 }
+
+#[test]
+fn a_root_level_glue_crate_matches_repo_relative_sources() {
+    let all: Files = [
+        ("demo_py/snek.toml", ""),
+        ("demo_py/src/lib.rt", "fn f() {}"),
+    ]
+    .map(|(path, text)| (path.to_owned(), text.to_owned()))
+    .into();
+    let source = format!("{}  demo_py/src/lib.rt\n", hash("fn f() {}"));
+    assert!(unattested(&all, &source, "").is_empty());
+}

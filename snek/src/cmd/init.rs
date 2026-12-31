@@ -163,7 +163,7 @@ fn init(words: &Init) -> Result<Made> {
          repository = \"{repository}\"\n\
          mir-url = \"{mir_url}\"\n\
          # The folder with the crates, each with a snek.toml of its own.\n\
-         crates-dir = \"{crates}\"\n"
+         crates = [\"{crates}/*\"]\n"
     );
     let entry = format!(
         "deps = [\"record\"]\n\
@@ -210,8 +210,30 @@ fn settle(words: &Init, name: &str) -> Result<(String, bool)> {
     let folder = fs::canonicalize(&words.dir)?;
     let above = folder.parent().map(Repo::any_above).transpose()?.flatten();
     if let Some(above) = above {
+        let inside = folder
+            .strip_prefix(&above.root)
+            .ok()
+            .and_then(|it| it.to_str())
+            .map(|it| it.replace(std::path::MAIN_SEPARATOR, "/"));
+        let in_crate_root = inside.as_deref().is_some_and(|inside| {
+            above.crates.iter().any(|pattern| {
+                if let snek_manifest::CratePattern::Glob { parent, .. } = pattern
+                    && parent == inside
+                {
+                    return true;
+                }
+                let mut candidate = Some(inside);
+                while let Some(path) = candidate {
+                    if pattern.matches(path) {
+                        return true;
+                    }
+                    candidate = path.rsplit_once('/').map(|(parent, _)| parent);
+                }
+                false
+            })
+        });
         ensure!(
-            !folder.starts_with(above.root.join(&above.crates_dir)),
+            !in_crate_root,
             "{} is in the folder with the crates of {}, where each snek.toml is a crate's",
             words.dir.display(),
             above.root.display()

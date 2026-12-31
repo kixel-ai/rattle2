@@ -107,7 +107,7 @@ use serde::Serialize;
 use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
-use snek::manifest::{Manifest, name_of};
+use snek::manifest::{Manifest, module_name};
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -585,21 +585,20 @@ struct Host {
 
 /// The root passed to the crate's own bodies step distinguishes a program
 /// from a library even when its foreign contracts preclude a verdict.
-fn proof_program<'a>(plan: &Plan, aim: &'a Aim) -> Option<&'a str> {
+fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
     if !matches!(aim.claim, Claim::Proven { .. } | Claim::Conditional { .. }) {
         return None;
     }
-    let name = name_of(&aim.folder);
     let bodies = aim
         .needs
         .iter()
         .filter_map(|id| plan.step(*id))
-        .find(|step| step.kind == Kind::Bodies && step.crate_name == name)?;
+        .find(|step| step.kind == Kind::Bodies && step.crate_name == module_name(&aim.folder))?;
     bodies
         .command
         .last()?
         .ends_with("/src/main.rt")
-        .then_some(name)
+        .then_some(bodies.crate_name.as_str())
 }
 
 /// Even a proof with no exports invalidates an earlier executable and MIR.
@@ -1329,7 +1328,7 @@ impl Host {
                             "{}/{} has no input of {function}. Give it a line `{short} INPUT miri`, or run `snek record {}` (use --write --bootstrap-cases for the first local MIR)",
                             self.repo.path(folder),
                             cases::PATH,
-                            name_of(folder)
+                            module_name(folder)
                         );
                         // The test that replays these in Miri fails if it gets none.
                         ensure!(
@@ -1337,7 +1336,7 @@ impl Host {
                             "{}/{} has no Miri case of {function}. End a cheap `{short}` line with ` miri`, or run `snek record {}`",
                             self.repo.path(folder),
                             cases::PATH,
-                            name_of(folder)
+                            module_name(folder)
                         );
                         inputs.insert(function.clone(), self.store.add_bytes(own.as_bytes())?);
                     }
@@ -1702,7 +1701,8 @@ impl Host {
         let steps = aim.needs.iter().filter_map(|it| plan.step(*it));
         let bodies = steps.filter(|it| it.kind == Kind::Bodies);
         let used: BTreeSet<_> = bodies.map(|it| it.crate_name.as_str()).collect();
-        let usual = below.iter().map(String::as_str).chain([name_of(folder)]);
+        let name = module_name(folder);
+        let usual = below.iter().map(String::as_str).chain([name.as_str()]);
         usual.collect::<BTreeSet<_>>() == used
     }
 

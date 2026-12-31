@@ -8,7 +8,7 @@ use crate::mir::{self, Mirs};
 use crate::parallel;
 use crate::repo::{PARTS, Repo, Written};
 use anyhow::{Context, Result, bail};
-use snek::manifest::{Generated, Manifest, name_of};
+use snek::manifest::{Generated, Manifest, name_of, normalize_name};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
@@ -142,6 +142,16 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
         )
     };
     let files = files(repo, manifest, it).with_context(failed)?;
+    let on_disk = |path: &str| {
+        path.split_once('/')
+            .and_then(|(folder, inside)| {
+                manifest
+                    .folder(folder)
+                    .ok()
+                    .map(|folder| repo.folder(folder).join(inside))
+            })
+            .unwrap_or_else(|| repo.folder(path))
+    };
     let mut crates = BTreeMap::<&str, Written>::new();
     for (path, text) in &files {
         let (folder, inside) = path.split_once('/').context("a file of no crate")?;
@@ -152,7 +162,7 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
         {
             let own = crates.entry(folder).or_default();
             own.insert(inside.to_owned(), text.clone());
-        } else if fs::read_to_string(repo.folder(path)).ok().as_ref() != Some(text) {
+        } else if fs::read_to_string(on_disk(path)).ok().as_ref() != Some(text) {
             // The rest of `snek` already goes by what Git has.
             // With the crates that it is for, whose MIR may be new too and not uploaded yet.
             let given = given(repo, manifest, it)?;
@@ -167,7 +177,11 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
         }
     }
     for folder in folders {
-        if !crates.contains_key(folder) {
+        let wanted = normalize_name(folder).map_err(|error| anyhow::anyhow!(error))?;
+        if !crates
+            .keys()
+            .any(|it| normalize_name(it).ok().as_deref() == Some(wanted.as_str()))
+        {
             bail!(
                 "`snek ffi {} --lang {}` no longer writes {}, so delete that",
                 it.from,
@@ -177,7 +191,8 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
         }
     }
     for (folder, files) in crates {
-        repo.set_written(folder, files)?;
+        let folder = manifest.folder(folder)?.to_owned();
+        repo.set_written(&folder, files)?;
     }
     Ok(())
 }

@@ -137,7 +137,7 @@ fn record_on(repo: &Repo, names: &[String], arch: &str, os: &str) -> Result<()> 
         }
         if let Some((package, wanted)) = recorded.program {
             let mut choose = Command::new("python3");
-            choose.arg("-I").arg(&chooser).arg(&repo.crates_dir);
+            choose.arg("-I").arg(&chooser);
             choose.args([folder, package]).arg(said.unwrap_or_default());
             choose
                 .args(cases::functions(&wanted))

@@ -61,7 +61,7 @@ pub fn run(words: &Inspect) -> Result<()> {
         upstream::prepare(&host.repo.root, &host.manifest, harness(&crates)?)?;
         let swole = Swole::new(&host.repo.root, package, target, false)?;
         for (name, it) in crates {
-            let ports = paired(&swole.names, &it.compared(name, false))
+            let ports = paired(&swole.names, &it.compared(&name, false))
                 .with_context(|| format!("the benches of {name}, in {package}"))?;
             for [port, _] in ports {
                 if !words.bench.is_empty() && !words.bench.iter().any(|it| port.contains(it)) {

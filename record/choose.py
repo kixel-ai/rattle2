@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""choose.py CRATES_DIR CRATE PACKAGE ANSWERS FUNCTION...
+"""choose.py CRATE PACKAGE ANSWERS FUNCTION...
 
-Picks the cases of CRATES_DIR/CRATE/mir/cases.txt, for `just record`. ANSWERS is a file with what the original answers, with a line
-`FUNCTION INPUT ANSWER` for each input, or empty. CRATES_DIR/CRATE/cases.py prints more inputs, or CRATES_DIR/cases.py if the crate has
+Picks the cases of CRATE/mir/cases.txt, for `just record`. ANSWERS is a file with what the original answers, with a line
+`FUNCTION INPUT ANSWER` for each input, or empty. CRATE/cases.py prints more inputs, or cases.py if the crate has
 neither. Each of those is a line `[FUNCTION] INPUT [keep]`: for all functions without a name, and always picked with `keep`.
 The FUNCTIONs are those that Rattle's interpreter runs.
 
@@ -428,12 +428,11 @@ def choose(work):
     return lines, said
 
 
-def main(crates_dir, crate, package, answers, functions):
+def main(crate, package, answers, functions):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         sys.exit("this runs x86-64 Linux programs, so it needs such a host")
-    crates_dir = REPO / crates_dir
-    crate = crates_dir / crate
-    found = candidates(crates_dir, crate, answers, functions)
+    crate = REPO / crate
+    found = candidates(crate.parent, crate, answers, functions)
     recorded = crate / "mir/cases.txt"
     # The tests of a new crate include it.
     recorded.parent.mkdir(exist_ok=True)
@@ -523,6 +522,6 @@ def main(crates_dir, crate, package, answers, functions):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 6:
+    if len(sys.argv) < 5:
         sys.exit(__doc__)
-    main(*sys.argv[1:5], sys.argv[5:])
+    main(*sys.argv[1:4], sys.argv[4:])

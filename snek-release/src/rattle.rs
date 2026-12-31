@@ -377,8 +377,6 @@ fn restore(folder: &Path, before: Option<&Files>) -> Result<()> {
 /// Materialize Rattle-backed Cargo packages before `cargo package` or `cargo publish`.
 pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materialized> {
     let root = git::toplevel(&workspace.root)?;
-    let root_table = root_manifest(&root)?;
-    let crates_dir = &root_table.crates_dir;
     let mut guard = Materialized { before: Vec::new() };
     for krate in selected {
         for rattle in discover(&krate.dir)? {
@@ -391,15 +389,7 @@ pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materia
                 false => None,
             };
             guard.before.push((generated, before));
-            let base = root.join(crates_dir);
-            let relative = rattle
-                .source
-                .strip_prefix(&base)
-                .or_else(|_| rattle.source.strip_prefix(&root))
-                .context("Rattle source is outside the repository")?;
-            let program = relative
-                .to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/");
+            let program = materialize_name(&root, &rattle.source)?;
             let executable = std::env::var_os("SNEK").unwrap_or_else(|| "snek".into());
             let status = Command::new(executable)
                 .args(["rs", "materialize", &program])
@@ -414,6 +404,17 @@ pub fn materialize(workspace: &Workspace, selected: &[&Crate]) -> Result<Materia
         }
     }
     Ok(guard)
+}
+
+fn materialize_name(root: &Path, source: &Path) -> Result<String> {
+    let relative = source
+        .strip_prefix(root)
+        .context("Rattle source is outside the repository")?;
+    let relative = relative
+        .to_str()
+        .context("Rattle source is not UTF-8")?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    Ok(relative)
 }
 
 /// Pack this program's package and build and test it as someone does who has no `snek`.
@@ -439,8 +440,8 @@ pub fn verify_package(root: &Path, program: &str, cargo_home: Option<&Path>) -> 
 
 /// The folders of the other crates that the MIR of this Cargo package comes from too, which no `Cargo.toml` names. Those that `snek`
 /// brings or that `[external]` pins change with the root's `snek.toml` alone.
-pub fn dependencies(root: &Path, crates_dir: &str, package: &Path) -> Result<BTreeSet<PathBuf>> {
-    let base = root.join(crates_dir);
+pub fn dependencies(root: &Path, package: &Path) -> Result<BTreeSet<PathBuf>> {
+    let root_table = root_manifest(root)?;
     let mut found = BTreeSet::new();
     let mut pending = Vec::new();
     for rattle in discover(package)? {
@@ -448,8 +449,26 @@ pub fn dependencies(root: &Path, crates_dir: &str, package: &Path) -> Result<BTr
             pending.extend(rattle.deps);
         }
     }
+    if pending.is_empty() {
+        return Ok(found);
+    }
+    let crates = local_crates(root, &root_table)?;
     while let Some(dep) = pending.pop() {
-        let folder = base.join(&dep);
+        let dep_name = snek_manifest::normalize_name(&dep).unwrap_or(dep.clone());
+        let folder = crates
+            .get(&dep_name)
+            .cloned()
+            .or_else(|| {
+                root_table.crates.iter().find_map(|text| {
+                    let pattern = snek_manifest::CratePattern::parse(text).ok()?;
+                    let parent = match pattern {
+                        snek_manifest::CratePattern::Glob { parent, .. } => parent,
+                        snek_manifest::CratePattern::Exact(path) => path,
+                    };
+                    Some(root.join(parent).join(&dep_name))
+                })
+            })
+            .unwrap_or_else(|| root.join(&dep_name));
         // One that is gone changed too, and Git has the files of a linked one where they are.
         let real = match crate::workspace::canonicalize(&folder) {
             Ok(real) => real,
@@ -476,9 +495,6 @@ pub fn dependencies(root: &Path, crates_dir: &str, package: &Path) -> Result<BTr
 /// Return the command-line program names represented by the selected Rattle inputs.
 pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String>> {
     let root = git::toplevel(&workspace.root)?;
-    let root_table = root_manifest(&root)?;
-    let crates_dir = &root_table.crates_dir;
-    let base = root.join(crates_dir);
     let mut programs = Vec::new();
     for krate in selected {
         for rattle in discover(&krate.dir)? {
@@ -487,8 +503,7 @@ pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String
             }
             let relative = rattle
                 .source
-                .strip_prefix(&base)
-                .or_else(|_| rattle.source.strip_prefix(&root))
+                .strip_prefix(&root)
                 .context("Rattle source is outside the repository")?;
             programs.push(
                 relative
@@ -500,6 +515,100 @@ pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String
     programs.sort();
     programs.dedup();
     Ok(programs)
+}
+
+fn local_crates(root: &Path, manifest: &snek_manifest::Root) -> Result<BTreeMap<String, PathBuf>> {
+    let mut roots = BTreeSet::new();
+    for pattern in &manifest.crates {
+        let pattern =
+            snek_manifest::CratePattern::parse(pattern).map_err(|error| anyhow::anyhow!(error))?;
+        match pattern {
+            snek_manifest::CratePattern::Exact(path) => {
+                let path = root.join(path);
+                ensure!(
+                    path.is_dir(),
+                    "crate root {} is not a directory",
+                    path.display()
+                );
+                roots.insert(path);
+            }
+            snek_manifest::CratePattern::Glob {
+                parent,
+                prefix,
+                suffix,
+            } => {
+                let base = root.join(parent);
+                let entries = fs::read_dir(&base)
+                    .with_context(|| format!("crate root {} is not a directory", base.display()))?;
+                for entry in entries {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    if entry.file_type()?.is_dir()
+                        && !entry.file_type()?.is_symlink()
+                        && name
+                            .to_str()
+                            .is_some_and(|it| !it.starts_with('.') && it != "target")
+                        && name
+                            .to_str()
+                            .is_some_and(|it| it.starts_with(&prefix) && it.ends_with(&suffix))
+                    {
+                        roots.insert(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    let mut found = BTreeMap::new();
+    fn walk(
+        root: &Path,
+        folder: &Path,
+        skipped: &BTreeSet<String>,
+        visited: &mut BTreeSet<PathBuf>,
+        found: &mut BTreeMap<String, PathBuf>,
+    ) -> Result<()> {
+        if !visited.insert(folder.to_owned()) {
+            return Ok(());
+        }
+        let relative = folder
+            .strip_prefix(root)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        if skipped
+            .iter()
+            .any(|it| relative == *it || relative.starts_with(&format!("{it}/")))
+        {
+            return Ok(());
+        }
+        if folder.join("snek.toml").is_file() {
+            let name =
+                snek_manifest::normalize_name(&relative).map_err(|error| anyhow::anyhow!(error))?;
+            ensure!(
+                found.insert(name.clone(), folder.to_owned()).is_none(),
+                "two crates are named `{name}`"
+            );
+        }
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let file = entry.file_name();
+            if entry.file_type()?.is_dir()
+                && !entry.file_type()?.is_symlink()
+                && file.to_str().is_some_and(|it| {
+                    !it.starts_with('.')
+                        && it != "target"
+                        && (!matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir")
+                            || folder.join(it).join("snek.toml").is_file())
+                })
+            {
+                walk(root, &entry.path(), skipped, visited, found)?;
+            }
+        }
+        Ok(())
+    }
+    let mut visited = BTreeSet::new();
+    for folder in roots {
+        walk(root, &folder, &manifest.skipped, &mut visited, &mut found)?;
+    }
+    Ok(found)
 }
 
 fn to_finding(finding: InterfaceFinding) -> Finding {

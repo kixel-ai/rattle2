@@ -1,6 +1,6 @@
 deps = [
-  "flate/flate_deflate",
-  "flate/flate_inflate",
+  "flate_deflate",
+  "flate_inflate",
   "moq_coding",
   "moq_data",
   "moq_lite",

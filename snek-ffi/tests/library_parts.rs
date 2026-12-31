@@ -10,7 +10,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("a fixture root");
-        fs::write(root.path().join("snek.toml"), "crates-dir = \"rattle\"\n")
+        fs::write(root.path().join("snek.toml"), "crates = [\"rattle/*\"]\n")
             .expect("a root manifest");
         Self { root }
     }

@@ -71,7 +71,7 @@ impl Libraries {
             );
             let glue = format!("{}_{}", pack.name, kind.suffix);
             ensure!(
-                said.glue == glue && pack.mir.get(&glue) == Some(&said.mir),
+                said.glue == glue && pack.mir.all.get(&glue) == Some(&said.mir),
                 "native library {} came from other MIR of {glue}",
                 root.display()
             );

@@ -425,6 +425,11 @@ impl Store {
     }
 }
 
+/// Keeps an `Entry` in MIR while a caller reads it through a borrowed view.
+pub fn borrowed_entry_number(entry: &Entry) -> u64 {
+    entry.number()
+}
+
 /// Fills a store with the bytes. `tests/views.rs` does the same, reads it all through views, and has to get the same.
 pub fn views_cases(bytes: &[u8]) -> u64 {
     let mut store = Store::new();

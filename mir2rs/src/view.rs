@@ -92,11 +92,44 @@ impl Emitter<'_, '_> {
     pub fn find_views(&mut self) -> Result<()> {
         let unit = self.unit;
         for (_, export) in unit.exports.functions() {
-            // `export` says why there is no such type.
-            let Ok(result) = &export.result.written else {
-                continue;
-            };
-            let mut open = vec![result];
+            // `export` says why there is no such type. Inputs are included because a shared,
+            // non-shallow input crosses as its borrowed view instead of being copied into MIR.
+            let receiver = usize::from(export.signature.is_some_and(|it| it.receiver.is_some()));
+            let mut open: Vec<&Surface> = export.result.written.as_ref().ok().into_iter().collect();
+            for parameter in &export.parameters[receiver..] {
+                let Ok(surface) = &parameter.written else {
+                    continue;
+                };
+                let Surface::Reference {
+                    is_mut: false,
+                    target,
+                    ..
+                } = surface
+                else {
+                    continue;
+                };
+                let own = self
+                    .unit
+                    .target(target)
+                    .map_err(|error| format!("can't export {}: {error}", export.path))?;
+                if matches!(&**target, Surface::Named { .. })
+                    && !self
+                        .is_shallow(target, own, false)
+                        .map_err(|error| format!("can't export {}: {error}", export.path))?
+                {
+                    if self
+                        .value(target, own)?
+                        .is_some_and(|value| self.is_enum(&value))
+                    {
+                        return Err(format!(
+                            "can't export {}: a deep borrowed view of enum `{}` isn't supported",
+                            export.path,
+                            surface.rust()
+                        ));
+                    }
+                    open.push(surface);
+                }
+            }
             while let Some(it) = open.pop() {
                 open.extend(it.parts());
                 if let Surface::Reference {
@@ -137,7 +170,7 @@ impl Emitter<'_, '_> {
     }
 
     /// What Rust can see of one of the crate's types, unless it is opaque.
-    fn value(&self, surface: &Surface, id: Id) -> Result<Option<Value>> {
+    pub(crate) fn value(&self, surface: &Surface, id: Id) -> Result<Option<Value>> {
         let Surface::Named { .. } = surface else {
             return Ok(None);
         };
@@ -148,7 +181,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The one variant of a struct has no name.
-    fn is_enum(&self, value: &Value) -> bool {
+    pub(crate) fn is_enum(&self, value: &Value) -> bool {
         value.variants.iter().any(|(name, ..)| !name.is_empty())
     }
 

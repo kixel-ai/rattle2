@@ -4,7 +4,7 @@
 use std::num::NonZero;
 use views::{
     Cut, CutRef, Cutter, Entry, EntryRef, EventRef, Fixed, Item, ItemRef, Level, Name, NameRef,
-    OnlyRef, Reading, Shape, Size, Store, Tile, Weight,
+    OnlyRef, Reading, Shape, Size, Store, Tile, Weight, borrowed_entry_number,
 };
 
 const CASES: &str = include_str!("../../../rattle/views/mir/cases.txt");
@@ -131,6 +131,7 @@ fn own_cases(bytes: &[u8]) -> u64 {
     assert!(store.tile(bytes.len()).is_none());
     let entries: Vec<EntryRef> = (0..).map_while(|at| store.entry(at)).collect();
     for it in &entries {
+        assert_eq!(borrowed_entry_number(*it), it.number());
         number = next(number, entry_number(*it));
         assert_eq!(it.tail(), it.bytes().get(1..).unwrap_or_default());
         number = next(number, hash(it.tail()));

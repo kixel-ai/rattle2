@@ -7,6 +7,7 @@ targets = ["host", "asan", "wasm32", "armv7"]
 no-interp-reason = "The typed API needs a byte-input driver such as views_cases for interpreter replay."
 # What safe Rust can call.
 exports = [
+  "views::borrowed_entry_number",
   "views::views_cases",
   "views::impl-Store::new",
   "views::impl-Store::push",

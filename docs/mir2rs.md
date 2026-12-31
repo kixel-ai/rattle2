@@ -255,7 +255,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A public struct whose fields are all `pub`, with no invariant and no destructor of its own | [A Rust struct](#plain-structs) with the same `pub` fields |
 | Any other public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom`, whose error can be a type of the crate too |
 | `&[T]` and `&mut [T]` of a `Copy` struct or enum that both [lay out in one way](#one-layout) | The same, with no copy |
-| A function that gives `&T` of a public struct or enum | The same if both [lay it out in one way](#one-layout), and otherwise [a view](#borrowed-views), `TRef<'_>`, with no copy. A `&mut T` of the latter is refused |
+| A function that gives `&T` of a public struct or enum, or takes a deep shared `&T` of a struct | The same if both [lay it out in one way](#one-layout), and otherwise [a view](#borrowed-views), `TRef<'_>`, with no copy. A deep shared struct input takes `TRef<'_>` too. A `&mut T` of the latter is refused |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to one type, number or array. One with an invariant is refused |
 | `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
 | `&Option<T>` | [The same](#what-lasts-for-one-call), if MIR can read each `Vec` in it where Rust has it. There is no `&mut Option<T>` |
@@ -299,10 +299,11 @@ let event = session.receive(&message, &mut out)?; // an `Event<'a>` that borrows
 out.clear();                                      // and not from `out`
 ```
 
-- **MIR has a value of its own in place of what Rust lays out in its own way**: what a `&` or `&mut` parameter to a `Vec`, a `String` or a struct or enum without [one layout](#one-layout) leads to, and a `&` to an `Option`. That moves a few words and copies no block. It is gone after the call.
+- **MIR has a value of its own in place of what Rust lays out in its own way**: what a `&mut` parameter to a `Vec`, a `String` or a struct or enum without [one layout](#one-layout) leads to, and a shallow `&` to one. That moves a few words and copies no block. It is gone after the call. A deep shared `&T` uses a borrowed view, which keeps MIR's value in place.
+- **A shared `&Option<T>` gets a value for the call** when `T` can be converted as one value, and that value is gone after the call too. A shared `&Option<Vec<T>>` whose elements each need conversion is refused by name, as is a `&mut` to that `Vec`.
 - **So such a reference can't have a lifetime with a name**, `'static` included, by which a receiver or another argument could keep it. Leave the lifetime out.
 - **A result beside one may borrow from another argument**, as in `receive<'a>(&mut self, data: &'a [u8], out: &mut Vec<u8>) -> Result<Event<'a>, Short>`. Each of its lifetimes needs a name, also that of a type such as `Event`, which has to be one of an argument that MIR has as Rust does, and of no argument that it has only for the call. Otherwise the function is refused.
-- **Refused, by name:** a `&` to something that could change behind it, and a reference to a `Vec` whose elements would each need a conversion, also deep inside a struct. A `Vec` of structs that have a `Vec` themselves is one. Take it by value, or keep it in an owned type of the crate, which can lend [a view](#borrowed-views).
+- **Refused, by name:** a deep shared `&Enum` input, a reference to something that could change behind it, a shared `&Option<Vec<T>>` whose elements each need conversion, and a `&mut` whose `Vec` elements would each need conversion. Keep it in an owned type of the crate, which can lend [a view](#borrowed-views).
 
 ### Numbers and arrays by reference
 
@@ -384,7 +385,7 @@ entry.number();                                   // a `&self` method, on MIR's 
 let own: views::Entry = entry.to_owned();         // only this copies the blocks
 ```
 
-- **When a function lends a `T` that Rust lays out in its own way**, such as by `-> Option<&T>`, Rust gets a `TRef<'_>` instead. It is one address, `Copy`, and lives as long as the `&T` would, as does all that it gives.
+- **When a function lends a `T` that Rust lays out in its own way**, such as by `-> Option<&T>` or by taking a shared `&T`, Rust gets a `TRef<'_>` instead. It is one address, `Copy`, and lives as long as the `&T` would, as does all that it gives. A shallow `T` keeps its ordinary `&T` signature.
 - **Each field is a method** with the field's name, or `field0` and so on for those without one. It gives a number, an `Option` or a tuple by value, and the rest where it is: `&[E]`, `&str`, `&F` of what has [one layout](#one-layout), and an `FRef` of any other struct. An enum without a block is a copy.
 - **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
 - **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.

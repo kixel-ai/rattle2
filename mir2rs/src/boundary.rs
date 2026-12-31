@@ -24,11 +24,16 @@ struct Lent {
     value: String,
     /// What gives it back.
     back: Option<String>,
+    /// A shared input whose value stays in MIR is passed as its borrowed view.
+    view: Option<Surface>,
 }
 
 impl Lent {
     /// Its address, after these statements.
     fn add(self, before: &mut String, after: &mut String) -> String {
+        if self.view.is_some() {
+            return self.value;
+        }
         let _ = write!(before, "let mut {} = {}; ", self.name, self.value);
         *after += &self.back.unwrap_or_default();
         format!("(&raw mut {}).cast::<u8>()", self.name)
@@ -193,7 +198,7 @@ impl Emitter<'_, '_> {
             let receiver = &export.parameters[0];
             let surface = receiver.written.clone()?;
             parameters.push(receiver_text(&surface)?);
-            values.push(match self.lent(&surface, receiver.ty, "self")? {
+            values.push(match self.lent(&surface, receiver.ty, "self", false)? {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, receiver.ty, "self")?,
             });
@@ -206,12 +211,17 @@ impl Emitter<'_, '_> {
             has_callback |= is_callback;
             places.push(format!("{}{name}", if is_callback { "mut " } else { "" }));
             names.push(parameter.name);
+            let lent = self.lent(&surface, id, &name, true)?;
+            let written = lent
+                .as_ref()
+                .and_then(|it| it.view.as_ref())
+                .unwrap_or(&surface);
             parameters.push(format!(
                 "{}: {}",
                 parameter.name,
-                self.modules.rust(&text_of(&surface))?
+                self.modules.rust(&text_of(written))?
             ));
-            values.push(match self.lent(&surface, id, &name)? {
+            values.push(match lent {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, id, &name)?,
             });
@@ -287,10 +297,10 @@ impl Emitter<'_, '_> {
     }
 
     /// Whether a result only borrows what outlives the call, though MIR has a value of its own for one of the arguments.
-    /// [`Self::lent`] takes no such argument by a lifetime with a name, so the lifetime of each is one that nothing else in the
-    /// signature has. Then a result with a name for each of its own can't lead to such a value, by the rules that Rattle
-    /// checked the body with. As nothing here should rest on more than the names, each has to be that of an argument which
-    /// MIR has as Rust does, and of no other.
+    /// [`Self::lent`] takes no such argument by a lifetime with a name, unless the argument is a deep shared reference
+    /// passed as a borrowed view. Then a result with a name for each of its own can't lead to such a value, by the rules
+    /// that Rattle checked the body with. As nothing here should rest on more than the names, each has to be that of an
+    /// argument which MIR has as Rust does, and of no other.
     fn is_apart(&mut self, export: &ExportedFunction, result: &Surface) -> Result<bool> {
         let Some(given) = self.unit.named_lifetimes(result) else {
             return Ok(false);
@@ -309,7 +319,18 @@ impl Emitter<'_, '_> {
             if is_lent && is_method && index == 0 {
                 return Ok(false);
             }
-            let names = match is_lent {
+            let is_view = match &surface {
+                Surface::Reference {
+                    is_mut: false,
+                    target,
+                    ..
+                } if matches!(&**target, Surface::Named { .. }) => {
+                    let own = self.unit.target(target)?;
+                    !self.is_shallow(target, own, false)?
+                }
+                _ => false,
+            };
+            let names = match is_lent && !is_view {
                 true => &mut gone,
                 false => &mut kept,
             };
@@ -321,7 +342,13 @@ impl Emitter<'_, '_> {
     /// What a reference leads to, if Rust lays that out in its own way. MIR then gets a value of its own, and gives it back
     /// if it may have changed. It is gone after the call, so the lifetime mustn't have a name that something longer could
     /// share.
-    fn lent(&mut self, surface: &Surface, id: Id, place: &str) -> Result<Option<Lent>> {
+    fn lent(
+        &mut self,
+        surface: &Surface,
+        id: Id,
+        place: &str,
+        allow_view: bool,
+    ) -> Result<Option<Lent>> {
         let Surface::Reference {
             lifetime,
             is_mut,
@@ -334,12 +361,39 @@ impl Emitter<'_, '_> {
         if !self.is_lent(target, own)? {
             return Ok(None);
         }
+        let is_enum = self
+            .value(target, own)?
+            .is_some_and(|value| self.is_enum(&value));
+        if is_enum
+            && matches!(&**target, Surface::Named { .. })
+            && !self.is_shallow(target, own, false)?
+        {
+            return Err(format!(
+                "a deep borrowed view of enum `{}` isn't supported",
+                surface.rust()
+            ));
+        }
         self.unit.check(surface, id)?;
-        if lifetime.as_ref().is_some_and(|it| it != "'_") {
+        if lifetime.as_ref().is_some_and(|it| it != "'_")
+            && (*is_mut || self.is_shallow(target, own, false)?)
+        {
             return Err(format!(
                 "`{}` could be kept after the call, for which alone MIR has what it leads to",
                 surface.rust()
             ));
+        }
+        if allow_view
+            && !is_mut
+            && matches!(&**target, Surface::Named { .. })
+            && !self.is_shallow(target, own, false)?
+        {
+            let view = view_surface(target, lifetime.as_deref().unwrap_or("'_"))?;
+            return Ok(Some(Lent {
+                name: String::new(),
+                value: format!("{place}.0.as_ptr().cast::<u8>()"),
+                back: None,
+                view: Some(view),
+            }));
         }
         if !self.is_shallow(target, own, false)? {
             return Err(format!(
@@ -368,7 +422,12 @@ impl Emitter<'_, '_> {
             }
             false => None,
         };
-        Ok(Some(Lent { name, value, back }))
+        Ok(Some(Lent {
+            name,
+            value,
+            back,
+            view: None,
+        }))
     }
 
     fn wrapper(&mut self, name: &str, id: Id) -> Result<String> {

@@ -1003,11 +1003,13 @@ fn references_to_structs_that_rust_lays_out_itself() {
         "variant(t7, t3)",
         "would convert every element",
     );
-    refused(
-        "&T",
-        &field("Vec<String>"),
-        "variant(t7, t3)",
-        "would convert every element",
+    let api = takes_struct("&T", &field("Vec<String>"), "variant(t7, t3)")
+        .expect("a borrowed view avoids converting each nested element");
+    assert!(
+        api.contains("x: TRef<'_>")
+            && api.contains("a0.0.as_ptr().cast::<u8>()")
+            && !api.contains("would convert every element"),
+        "{api}"
     );
     refused(
         "&'a T",
@@ -1022,6 +1024,20 @@ fn references_to_structs_that_rust_lays_out_itself() {
         "variant(t6)",
         "would convert every element",
     );
+}
+
+#[test]
+fn deep_borrowed_enum_inputs_are_refused() {
+    let interface = function("parameter x \"&E\" \"c::E\"\nresult \"u32\"")
+        + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" tuple\nfield \"items\" \"Vec<String>\" private\nvariant \"B\" unit\n}\n";
+    let mir = format!(
+        "fn c::f(_0: non_null) -> u32 {{ term t0 = c::E return 0:u32 }}
+         type c::E {{ {BYTES} term t4 = std::string::String term t5 = alloc::vec::Vec<t4, t1, t2> variant(t5) variant() }}
+         type std::string::String {{ {BYTES} variant(t3) }}
+         type core::slice::RefSlice<t0> {{ variant(non_null, usize) }} {VEC}"
+    );
+    let error = export(&interface, &mir, "").expect_err("an enum view is unsupported");
+    assert!(error.contains("deep borrowed view of enum"), "{error}");
 }
 
 /// What Rattle's compiler found of types in `rattle/boundary`, so that each of these is refused for what it really is.
@@ -1781,6 +1797,22 @@ const OUT: &str = "parameter out \"&mut Vec<u8>\" \"alloc::vec::Vec\"\n";
 const KEPT: &str = "could be kept after the call";
 const HELD: &str = "its result could keep a value that MIR only has for the call";
 
+/// A deep `T` whose borrowed input can be the source of a named borrowed result.
+fn deep_borrowed_result(lines: &str, parameters: &str) -> Result<String, String> {
+    let interface = function(lines)
+        + "public_type c::T {\n"
+        + DERIVED
+        + "field \"items\" \"Vec<String>\" public\n}\n";
+    let mir = format!(
+        "fn c::f({parameters}) -> non_null {{ return _0 }}
+         fn c::drop(_0: non_null) -> unit {{ return 0:unit }}
+         type c::T {{ term t0 = std::string::String term t1 = alloc::alloc::Global
+             term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }}
+         type std::string::String {{ {BYTES} variant(t3) }} {VEC}"
+    );
+    export(&interface, &mir, "")
+}
+
 /// Its names say that a result borrows from another argument than the one that MIR only has for the call.
 #[test]
 fn a_result_beside_what_is_lent() {
@@ -1829,6 +1861,19 @@ fn a_result_beside_what_is_lent() {
     ] {
         let error = with_lent(&lines, "_0: t4, _1: non_null", "t7").expect_err(&lines);
         assert!(error.contains(message), "{lines}: {error}");
+    }
+}
+
+#[test]
+fn a_named_result_may_borrow_from_a_deep_view_input() {
+    for parameters in ["_0: non_null", "_0: non_null, _1: non_null"] {
+        let lines = if parameters.contains(",") {
+            "lifetime 'a\nparameter x \"&'a T\" \"c::T\"\nparameter out \"&mut Vec<u8>\" \"alloc::vec::Vec\"\nresult \"&'a u8\""
+        } else {
+            "lifetime 'a\nparameter x \"&'a T\" \"c::T\"\nresult \"&'a u8\""
+        };
+        let api = deep_borrowed_result(lines, parameters).expect("a deep view keeps MIR's value");
+        assert!(api.contains("x: TRef<'a>"), "{api}");
     }
 }
 

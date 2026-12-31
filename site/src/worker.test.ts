@@ -4,7 +4,7 @@ import worker, { type Bucket } from "./worker";
 
 const HASH = "0123456789abcdef".repeat(4);
 const IMMUTABLE = "public, max-age=31536000, immutable";
-const METADATA = "public, max-age=300";
+const METADATA = "no-cache";
 
 // A bucket that has all names, or only these, and says which were read.
 function bucket(name: string, reads: string[], only?: string[]): Bucket {
@@ -43,13 +43,16 @@ const served: [store: string, key: string, cache: string, type: string][] = [
 	["apt", "dists/stable/InRelease", METADATA, "text/plain; charset=utf-8"],
 	["apt", "dists/stable/Release", METADATA, "text/plain; charset=utf-8"],
 	["apt", "dists/stable/Release.gpg", METADATA, "application/pgp-signature"],
+	["apt", `dists/stable/main/binary-amd64/by-hash/SHA256/${HASH}`, IMMUTABLE, "application/octet-stream"],
+	["apt", `dists/stable/main/binary-arm64/by-hash/SHA512/${HASH}${HASH}`, IMMUTABLE, "application/octet-stream"],
 	["apt", "dists/stable/main/binary-arm64/Packages", METADATA, "text/plain; charset=utf-8"],
 	["apt", "dists/stable/main/binary-amd64/Packages.gz", METADATA, "application/gzip"],
 	["apt", "pool/main/s/snek/snek_1.2.3_amd64.deb", IMMUTABLE, "application/vnd.debian.binary-package"],
 	["apt", "snek-keyring.gpg", IMMUTABLE, "application/pgp-keys"],
 	["rpm", "repodata/repomd.xml", METADATA, "application/xml"],
 	["rpm", "repodata/repomd.xml.asc", METADATA, "application/pgp-signature"],
-	["rpm", `repodata/${HASH}-primary.xml.gz`, METADATA, "application/gzip"],
+	["rpm", `repodata/${HASH}-primary.xml.gz`, IMMUTABLE, "application/gzip"],
+	["rpm", "packages/snek-1:1.2.3-1.x86_64.rpm", IMMUTABLE, "application/x-rpm"],
 	["rpm", "packages/snek-1.2.3-1.x86_64.rpm", IMMUTABLE, "application/x-rpm"],
 	["rpm", "snek.repo", "public, max-age=3600", "text/plain; charset=utf-8"],
 	["rpm", "snek-keyring.gpg", IMMUTABLE, "application/pgp-keys"],

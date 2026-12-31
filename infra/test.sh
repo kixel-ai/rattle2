@@ -57,9 +57,12 @@ packages 1.2.4 second
 apt=$tmp/apt
 mkdir -p "$apt/pool"
 infra/apt/publish.sh "$tmp/1.2.3-first" "$apt" >/dev/null
+(cd "$apt" && sha256sum dists/stable/main/*/by-hash/*/* >"$tmp/old-apt")
 infra/apt/publish.sh "$tmp/1.2.4-second" "$apt" >/dev/null
 
+(cd "$apt" && sha256sum --check --quiet "$tmp/old-apt")
 stable=$apt/dists/stable
+grep -qx 'Acquire-By-Hash: yes' "$stable/Release" || fail "Release does not advertise by-hash"
 gpgv --quiet --keyring "$apt/snek-keyring.gpg" --output "$tmp/signed" "$stable/InRelease" 2>"$tmp/log" || fail "InRelease: $(cat "$tmp/log")"
 gpgv --quiet --keyring "$apt/snek-keyring.gpg" "$stable/Release.gpg" "$stable/Release" 2>"$tmp/log" || fail "Release.gpg: $(cat "$tmp/log")"
 cmp "$tmp/signed" "$stable/Release"
@@ -67,8 +70,9 @@ cmp "$tmp/signed" "$stable/Release"
 for arch in amd64 arm64; do
 	index=main/binary-$arch
 	for it in "$index/Packages" "$index/Packages.gz"; do
-		same "the hash of $it" "$(sha256sum <"$stable/$it" | cut -d' ' -f1)" \
-			"$(awk -v it="$it" '/^[A-Z]/ { ours = $1 == "SHA256:" } ours && $3 == it { print $1 }' "$stable/Release")"
+		hash=$(awk -v it="$it" '/^[A-Z]/ { ours = $1 == "SHA256:" } ours && $3 == it { print $1 }' "$stable/Release")
+		same "the hash of $it" "$hash" "$(sha256sum <"$stable/$it" | cut -d' ' -f1)"
+		cmp "$stable/$it" "$stable/$index/by-hash/SHA256/$hash"
 	done
 	gzip -dc "$stable/$index/Packages.gz" | cmp - "$stable/$index/Packages"
 	same "the packages for $arch" "$(
@@ -80,7 +84,8 @@ for arch in amd64 arm64; do
 	(cd "$apt" && awk '$1 == "Filename:" { name = $2 } $1 == "SHA256:" { print $2 "  " name }' "$stable/$index/Packages" | sha256sum --check --quiet)
 done
 
-# As a user does, on a host for each of the two.
+# Force a real by-hash fetch. Falling back to a mutable name must fail.
+rm "$stable"/main/*/Packages{,.gz}
 client() {
 	local arch=$1
 	shift
@@ -109,22 +114,24 @@ rpm=$tmp/rpm
 mkdir -p "$rpm/packages"
 infra/rpm/publish.sh "$tmp/1.2.3-first" "$rpm" >/dev/null
 first=$(state "$rpm/packages")
+(cd "$rpm" && sha256sum repodata/*.xml.gz >"$tmp/old-rpm")
 infra/rpm/publish.sh "$tmp/1.2.4-second" "$rpm" >/dev/null
 same "the packages that were there" "$first" "$(state "$rpm/packages" | grep -F -- -1.2.3-)"
+(cd "$rpm" && sha256sum --check --quiet "$tmp/old-rpm")
 
 gpg --batch --dearmor --output "$tmp/rpm-keyring.gpg" "$rpm/snek-keyring.gpg"
 gpgv --quiet --keyring "$tmp/rpm-keyring.gpg" "$rpm/repodata/repomd.xml.asc" "$rpm/repodata/repomd.xml" 2>"$tmp/log" ||
 	fail "repomd.xml.asc: $(cat "$tmp/log")"
-# The index of each kind has its hash in its name, and the signed file names no other.
-same "the files that repomd.xml names" "$(grep -o 'repodata/[^"]*' "$rpm/repodata/repomd.xml" | LC_ALL=C sort)" \
-	"$(cd "$rpm" && find repodata -name '*.gz' | LC_ALL=C sort)"
-for it in "$rpm"/repodata/*.gz; do
+# The index of each kind has its hash in its name. Older hash-named files remain available for cached clients.
+grep -o 'repodata/[^"]*' "$rpm/repodata/repomd.xml" | while read -r it; do
+	[ -f "$rpm/$it" ] || fail "repomd.xml names missing $it"
 	hash=${it##*/}
-	same "the hash of $it" "${hash%%-*}" "$(sha256sum <"$it" | cut -d' ' -f1)"
+	same "the hash of $it" "${hash%%-*}" "$(sha256sum <"$rpm/$it" | cut -d' ' -f1)"
 	grep -qF "<checksum type=\"sha256\">${hash%%-*}</checksum>" "$rpm/repodata/repomd.xml" || fail "repomd.xml has another hash for $it"
 done
+primary=$(grep -o 'repodata/[^" ]*-primary.xml.gz' "$rpm/repodata/repomd.xml")
 same "the packages" "$(cd "$rpm" && sha256sum packages/*.rpm | awk '{ print $1, $2 }' | LC_ALL=C sort)" \
-	"$(gzip -dc "$rpm"/repodata/*-primary.xml.gz |
+	"$(gzip -dc "$rpm/$primary" |
 		sed -n 's|.*<checksum type="sha256" pkgid="YES">\(.*\)</checksum>.*|\1|p; s|.*<location href="\([^"]*\)".*|\1|p' | paste -d' ' - - | LC_ALL=C sort)"
 same "how many packages there are" 4 "$(find "$rpm/packages" -name '*.rpm' | wc -l)"
 rpmkeys --dbpath "$tmp/rpmkeys" --import "$rpm/snek-keyring.gpg"
@@ -146,6 +153,15 @@ mkdir "$tmp/empty" "$tmp/foreign"
 VERSION=1.2.5 ARCH=386 BINARY_PATH=$tmp/1.2.3-first/snek-x86_64-linux.tar.gz
 export VERSION ARCH BINARY_PATH
 for it in deb rpm; do nfpm package --config packaging/snek/nfpm.yaml --packager "$it" --target "$tmp/foreign/snek.$it" >/dev/null; done
+mkdir "$tmp/foreign-name" "$tmp/bad-version" "$tmp/bad-release"
+export ARCH=amd64
+sed '/^version:/a version_schema: none' packaging/snek/nfpm.yaml >"$tmp/raw.yaml"
+VERSION=1..2 nfpm package --config "$tmp/raw.yaml" --packager deb --target "$tmp/bad-version/snek.deb" >/dev/null
+VERSION=1/2 nfpm package --config "$tmp/raw.yaml" --packager rpm --target "$tmp/bad-version/snek.rpm" >/dev/null
+echo 'release: "../1"' >>"$tmp/raw.yaml"
+nfpm package --config "$tmp/raw.yaml" --packager rpm --target "$tmp/bad-release/snek.rpm" >/dev/null
+sed 's/^name: snek$/name: foreign/' packaging/snek/nfpm.yaml >"$tmp/foreign.yaml"
+for it in deb rpm; do nfpm package --config "$tmp/foreign.yaml" --packager "$it" --target "$tmp/foreign-name/foreign.$it" >/dev/null; done
 both=$(export_keys ours other)
 other=$(export_keys other)
 for it in apt rpm; do
@@ -155,6 +171,14 @@ for it in apt rpm; do
 	before=$(state "$repo")
 	refuses "no .$kind in" "$publish" "$tmp/empty" "$repo"
 	refuses "is for i" "$publish" "$tmp/foreign" "$repo"
+	refuses "'foreign', expected snek" "$publish" "$tmp/foreign-name" "$repo"
+	case $it in
+	apt) refuses "invalid Version" "$publish" "$tmp/bad-version" "$repo" ;;
+	rpm)
+		refuses "invalid VERSION" "$publish" "$tmp/bad-version" "$repo"
+		refuses "invalid RELEASE" "$publish" "$tmp/bad-release" "$repo"
+		;;
+	esac
 	refuses "is published already, with other" "$publish" "$tmp/1.2.3-changed" "$repo"
 	refuses "SIGNING_KEY has to have exactly one secret key" env SIGNING_KEY="$both" "$publish" "$tmp/1.2.4-second" "$repo"
 	refuses "SIGNING_KEY" env SIGNING_KEY= "$publish" "$tmp/1.2.4-second" "$repo"

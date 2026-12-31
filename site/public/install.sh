@@ -52,17 +52,17 @@ detect() {
 	esac
 }
 
-# Sets $fetcher. BusyBox's wget may not check certificates, so it doesn't count.
+# BusyBox wget may skip certificate checks. Wget2 reports success at the redirect limit without headers.
 choose_fetcher() {
 	case $base in
 	file://*) fetcher=copy ;;
 	https://*)
 		if has curl; then
 			fetcher=curl
-		elif has wget && wget --version 2>/dev/null | grep -q 'GNU Wget'; then
+		elif has wget && wget --version 2>/dev/null | grep -q '^GNU Wget 1\.'; then
 			fetcher=wget
 		else
-			die "curl or GNU wget is required"
+			die "curl or GNU wget 1.x is required"
 		fi
 		;;
 	*) die "SNEK_DOWNLOAD_URL must start with https:// or file://, not '$base'" ;;
@@ -74,7 +74,30 @@ fetch() {
 	case $fetcher in
 	copy) cp "${base#file://}/$1" "$work/$1" ;;
 	curl) curl --proto '=https' --tlsv1.2 -fsSL "$base/$1" -o "$work/$1" ;;
-	wget) wget --secure-protocol=TLSv1_2 -q "$base/$1" -O "$work/$1" ;;
+	wget)
+		url=$base/$1
+		headers=$work/headers
+		redirects=0
+		while :; do
+			if wget --secure-protocol=TLSv1_2 --max-redirect=0 --server-response -q "$url" -O "$work/$1" 2>"$headers"; then
+				break
+			fi
+			# Only a redirect response with a single Location can start another request.
+			next=$(awk '
+				$1 ~ /^HTTP\// { status = $2; count = 0 }
+				tolower($1) == "location:" { count++; location = $2 }
+				END { if (status ~ /^30[12378]$/ && count == 1) print location }
+			' "$headers") || die "cannot read wget response"
+			case $next in
+			"") die "cannot download $url" ;;
+			https://*) url=$next ;;
+			*) die "refused non-HTTPS redirect downloading $url" ;;
+			esac
+			# Match Invoke-WebRequest's default limit.
+			redirects=$((redirects + 1))
+			[ "$redirects" -le 5 ] || die "too many redirects downloading $base/$1"
+		done
+		;;
 	esac || die "cannot download $base/$1"
 }
 
@@ -115,6 +138,7 @@ main() {
 		base=$repository/releases/download/snek-v$version
 	fi
 	base=${SNEK_DOWNLOAD_URL:-$base}
+	while [ "${base%/}" != "$base" ]; do base=${base%/}; done
 
 	detect
 	choose_fetcher

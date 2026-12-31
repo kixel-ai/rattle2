@@ -27,13 +27,31 @@ param([string]$Version, [string]$InstallDir)
         try {
             if ($base -like 'file://*') {
                 Copy-Item -LiteralPath ([Uri]$url).LocalPath -Destination $out
-            } elseif ($PSVersionTable.PSVersion.Major -ge 6) {
-                Invoke-WebRequest -Uri $url -OutFile $out -SslProtocol Tls12
-            } else {
-                Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+                return
             }
+            # Stop at every hop. Windows PowerShell reports MaximumRedirectExceeded as
+            # a nonterminating error alongside the response. PS 7 needs SkipHttpErrorCheck too.
+            $options = @{ MaximumRedirection = 0; PassThru = $true; ErrorAction = 'SilentlyContinue' }
+            if ($PSVersionTable.PSVersion.Major -ge 7) {
+                $options.SslProtocol = 'Tls12', 'Tls13'
+                $options.SkipHttpErrorCheck = $true
+            } else {
+                $options.UseBasicParsing = $true
+            }
+            for ($redirect = 0; $redirect -le 5; $redirect++) {
+                $response = Invoke-WebRequest -Uri $url -OutFile $out @options
+                if (-not $response) { throw 'no response' }
+                if ($response.StatusCode -eq 200) { return }
+                if ($response.StatusCode -notin 301,302,303,307,308) { throw "HTTP $($response.StatusCode)" }
+                $locations = @($response.Headers['Location'])
+                if ($locations.Count -ne 1 -or -not $locations[0] -or $locations[0] -notmatch '\Ahttps://') {
+                    throw 'refused non-HTTPS redirect'
+                }
+                $url = $locations[0]
+            }
+            throw 'too many redirects'
         } catch {
-            throw "snek: cannot download ${url}: $($_.Exception.Message) (releases before 0.4.0 have no .zip for Windows)"
+            throw "snek: cannot download ${url}: $_ (releases before 0.4.0 have no .zip for Windows)"
         }
     }
 
@@ -80,6 +98,7 @@ param([string]$Version, [string]$InstallDir)
         throw "snek: invalid version '$Version'; expected X.Y.Z, such as 0.4.0"
     }
     if ($env:SNEK_DOWNLOAD_URL) { $base = $env:SNEK_DOWNLOAD_URL }
+    $base = $base.TrimEnd('/')
     if ($base -notmatch '\A(https|file)://') {
         throw "snek: SNEK_DOWNLOAD_URL must start with https:// or file://, not '$base'"
     }
@@ -94,10 +113,13 @@ param([string]$Version, [string]$InstallDir)
     $archive = 'snek-x86_64-windows.zip'
     $work = Join-Path ([IO.Path]::GetTempPath()) "snek-$([guid]::NewGuid())"
     $staged = $null
-    $protocol = [Net.ServicePointManager]::SecurityProtocol
+    $legacy = $PSVersionTable.PSVersion.Major -lt 7
+    if ($legacy) { $protocol = [Net.ServicePointManager]::SecurityProtocol }
     try {
-        # Only Windows PowerShell reads it. PowerShell 7 has -SslProtocol.
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        # Only Windows PowerShell reads it. PowerShell 7 gets both current TLS versions per request.
+        if ($legacy) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        }
         New-Item -ItemType Directory -Path $work | Out-Null
         Write-Host "snek: downloading $base/$archive"
         Get-SnekFile 'SHA256SUMS'
@@ -130,7 +152,11 @@ param([string]$Version, [string]$InstallDir)
         if ($Version -ne 'latest' -and $installed -cne "snek $Version") {
             throw "snek: asked for snek $Version, but $base has $installed; not installing it"
         }
-        if (Test-Path -LiteralPath $dest) {
+        # Read attributes on the directory entry itself, including dangling links.
+        try { $attributes = [IO.File]::GetAttributes($dest) } catch [IO.FileNotFoundException] { $attributes = $null }
+        if ($null -ne $attributes) {
+            if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "snek: $dest is a reparse point" }
+            if ($attributes -band [IO.FileAttributes]::Directory) { throw "snek: $dest is a directory" }
             # Windows can rename a program that runs, but not delete it. The next install deletes what this one can't.
             [IO.File]::Replace($staged, $dest, (Join-Path $InstallDir ".snek-old-$([guid]::NewGuid()).exe"))
             Get-ChildItem -Force -LiteralPath $InstallDir -Filter '.snek-old-*.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -139,7 +165,7 @@ param([string]$Version, [string]$InstallDir)
         }
         $staged = $null
     } finally {
-        [Net.ServicePointManager]::SecurityProtocol = $protocol
+        if ($legacy) { [Net.ServicePointManager]::SecurityProtocol = $protocol }
         foreach ($it in @($work, $staged)) {
             if ($it -and (Test-Path -LiteralPath $it)) { Remove-Item -Recurse -Force -LiteralPath $it }
         }

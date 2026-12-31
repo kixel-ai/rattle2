@@ -38,10 +38,15 @@ repo=$work/repo
 mkdir -p "$repo/packages"
 rclone copy "$dest/packages" "$repo/packages"
 for rpm in "${rpms[@]}"; do
-	name=$(field "$rpm" NAME)-$(field "$rpm" VERSION)-$(field "$rpm" RELEASE)
+	name=$(field "$rpm" NAME)
+	version=$(field "$rpm" VERSION)
+	release=$(field "$rpm" RELEASE)
+	[ "$name" = snek ] || die "$rpm has NAME '$name', expected snek"
+	version_field "$rpm" VERSION "$version"
+	version_field "$rpm" RELEASE "$release"
 	arch=$(field "$rpm" ARCH)
 	case $arch in x86_64 | aarch64) ;; *) die "$rpm is for $arch, and not for x86_64 or aarch64" ;; esac
-	to=$repo/packages/$name.$arch.rpm
+	to=$repo/packages/$name-$version-$release.$arch.rpm
 	# The hash of the header, which has that of the files. A signature changes neither.
 	hash=$(field "$rpm" SHA256HEADER)
 	[[ $hash =~ ^[0-9a-f]{64}$ ]] || die "$rpm has no SHA-256 of its header"
@@ -50,7 +55,7 @@ for rpm in "${rpms[@]}"; do
 	else
 		cp "$rpm" "$to"
 		rpmsign --addsign --define "_gpg_name $key" \
-			--define "_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file $GNUPGHOME/passphrase" "$to"
+			--define "_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file \"$GNUPGHOME/passphrase\"" "$to"
 	fi
 done
 
@@ -76,6 +81,7 @@ sign --armor --detach-sign --output "$repo/repodata/repomd.xml.asc" "$repo/repod
 
 add "$work/public" "$dest"
 add "$repo/packages" "$dest/packages"
-replace "$repo/repodata" "$dest/repodata" 'repomd.xml*'
+add "$repo/repodata" "$dest/repodata" --exclude 'repomd.xml*'
+rclone copy --checksum --include 'repomd.xml*' "$repo/repodata" "$dest/repodata"
 rclone copyto --checksum "$work/snek.repo" "$dest/snek.repo"
 echo "published ${rpms[*]##*/} to $dest"

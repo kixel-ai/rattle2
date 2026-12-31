@@ -49,13 +49,11 @@ sign() {
 	gpg --batch --yes --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" --local-user "$key" "$@"
 }
 
-# add FOLDER DEST: uploads files whose names keep their bytes forever. It fails, and replaces nothing, if DEST has other bytes for one.
-add() { rclone copy --checksum --immutable "$1" "$2"; }
-
-# replace FOLDER DEST INDEX: makes DEST the same as FOLDER. The files that match INDEX have the hashes of all others, so they come after
-# those, and before what they no longer name is deleted. A client with an INDEX from before, which may be 5 minutes old in a cache, can
-# find other files than it names. It refuses them, and works once it gets the new INDEX.
-replace() {
-	rclone copy --checksum --exclude "$3" "$1" "$2"
-	rclone sync --checksum --delete-after "$1" "$2"
+# Only these ASCII fields can become part of a package filename.
+version_field() {
+	local LC_ALL=C
+	[[ $3 =~ ^[0-9A-Za-z.+~:-]+$ && $3 != *..* ]] || die "$1 has invalid $2 '$3'"
 }
+
+# Copy only new objects. Keep every previous hash so a client holding an older signed index can finish.
+add() { rclone copy --checksum --immutable "$@"; }

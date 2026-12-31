@@ -41,10 +41,18 @@ cp "$RELEASES/${5#https://github.com/kixel-ai/snek/releases/}" "$7"
 FAKE
 cat >"$tmp/wget/wget" <<'FAKE'
 #!/bin/sh
-[ "$1" != --version ] || { echo "GNU Wget 1.25.0" && exit; }
+[ "$1" != --version ] || { echo "GNU Wget ${WGET_VERSION:-1.25.0}" && exit; }
 echo "$*" >>"$LOG"
-[ "$1 $2 $4" = "--secure-protocol=TLSv1_2 -q -O" ] || exit 2
-cp "$RELEASES/${3#https://github.com/kixel-ai/snek/releases/}" "$5"
+[ "$1 $2 $3 $4 $6" = "--secure-protocol=TLSv1_2 --max-redirect=0 --server-response -q -O" ] || exit 2
+case $5 in
+*/redirect-http/*) next=http://example.invalid/file ;;
+*/redirect-https/*) next=https://github.com/kixel-ai/snek/releases/latest/download/${5##*/} ;;
+*/loop/*) next=$5 ;;
+*/missing/*) echo '  HTTP/1.1 404 Not Found' >&2; exit 8 ;;
+*) exec cp "$RELEASES/${5#https://github.com/kixel-ai/snek/releases/}" "$7" ;;
+esac
+printf '  HTTP/1.1 302 Found\n  location: %s\n' "$next" >&2
+exit 8
 FAKE
 cat >"$tmp/busybox/wget" <<'FAKE'
 #!/bin/sh
@@ -281,12 +289,31 @@ suite() {
 	path=$tmp/fake:$tmp/wget:$tmp/tools
 	ok ""
 	installed 1.2.0 x86_64-linux
+	start "wget follows HTTPS redirects and strips a trailing slash"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	ok "SNEK_DOWNLOAD_URL=$github/redirect-https///"
+	fetched "$github/redirect-https/SHA256SUMS"
+	fetched "$github/latest/download/snek-x86_64-linux.tar.gz"
+	installed 1.2.0 x86_64-linux
+	start "wget refuses HTTP redirects"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	refuse "refused non-HTTPS redirect" "SNEK_DOWNLOAD_URL=https://github.com/kixel-ai/snek/releases/redirect-http"
+	[ "$(wc -l <"$tmp/log")" -eq 1 ] || fail "followed the downgrade"
+	start "wget redirect loop"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	refuse "too many redirects" "SNEK_DOWNLOAD_URL=$github/loop"
+	start "wget download error"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	refuse "cannot download" "SNEK_DOWNLOAD_URL=$github/missing"
+	start "Wget2 does not report a redirect failure"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	refuse "curl or GNU wget 1.x is required" "WGET_VERSION=2.2.1"
 	start "BusyBox's wget"
 	path=$tmp/fake:$tmp/busybox:$tmp/tools
-	refuse "curl or GNU wget is required" ""
+	refuse "curl or GNU wget 1.x is required" ""
 	start "no curl or wget"
 	path=$tmp/fake:$tmp/tools
-	refuse "curl or GNU wget is required" ""
+	refuse "curl or GNU wget 1.x is required" ""
 
 	start "--help"
 	ok "" --help

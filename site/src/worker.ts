@@ -23,13 +23,14 @@ interface Rule {
 
 // For names whose bytes never change. The publishing scripts refuse to replace one.
 const IMMUTABLE = "public, max-age=31536000, immutable";
-// For what each release replaces.
-const METADATA = "public, max-age=300";
+// Root metadata is replaced on every publication and must be revalidated before use.
+const METADATA = "no-cache";
 
 const STORES: Record<string, { bucket: "APT" | "RPM" | "MIR"; rules: Rule[] }> = {
 	apt: {
 		bucket: "APT",
 		rules: [
+			{ name: /^dists\/.+\/by-hash\/(?:SHA256\/[0-9a-f]{64}|SHA512\/[0-9a-f]{128})$/, cache: IMMUTABLE, type: "application/octet-stream" },
 			{ name: /^dists\/.+\.gz$/, cache: METADATA, type: "application/gzip" },
 			{ name: /^dists\/.+\.gpg$/, cache: METADATA, type: "application/pgp-signature" },
 			{ name: /^dists\/.+$/, cache: METADATA, type: "text/plain; charset=utf-8" },
@@ -40,7 +41,7 @@ const STORES: Record<string, { bucket: "APT" | "RPM" | "MIR"; rules: Rule[] }> =
 	rpm: {
 		bucket: "RPM",
 		rules: [
-			{ name: /^repodata\/.+\.gz$/, cache: METADATA, type: "application/gzip" },
+			{ name: /^repodata\/[0-9a-f]{64}-.+\.xml\.gz$/, cache: IMMUTABLE, type: "application/gzip" },
 			{ name: /^repodata\/.+\.asc$/, cache: METADATA, type: "application/pgp-signature" },
 			{ name: /^repodata\/.+$/, cache: METADATA, type: "application/xml" },
 			{ name: /^packages\/.+\.rpm$/, cache: IMMUTABLE, type: "application/x-rpm" },
@@ -71,7 +72,7 @@ function decode(path: string): string | undefined {
 	} catch {
 		return undefined;
 	}
-	const valid = key.split("/").every((it) => /^[A-Za-z0-9._+~-]+$/.test(it) && it !== "." && it !== "..");
+	const valid = key.split("/").every((it) => /^[A-Za-z0-9._+~:-]+$/.test(it) && it !== "." && it !== "..");
 	return valid ? key : undefined;
 }
 

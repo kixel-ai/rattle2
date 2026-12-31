@@ -51,14 +51,34 @@ function New-TestRelease([string]$Name, [string]$Version, [int]$Code = 0, [strin
     [IO.File]::WriteAllText((Join-Path $folder 'SHA256SUMS'), "$other  snek-x86_64-linux.tar.gz`n$hash  $archive`n")
 }
 
-# The network, which has only our releases.
+# Both cmdlets return a web response and report the redirect limit on the error stream.
 $fetched = New-Object Collections.ArrayList
-function Invoke-TestRequest([string]$Uri, [string]$OutFile, [string]$SslProtocol, [switch]$UseBasicParsing) {
+function Invoke-TestRequest {
+    [CmdletBinding()]
+    param([string]$Uri, [string]$OutFile, [string[]]$SslProtocol, [switch]$UseBasicParsing,
+        [int]$MaximumRedirection = 5, [switch]$PassThru, [switch]$SkipHttpErrorCheck)
     [void]$fetched.Add($Uri)
-    if ($PSVersionTable.PSVersion.Major -ge 6 -and $SslProtocol -ne 'Tls12') { throw 'allows old TLS' }
-    if ([Net.ServicePointManager]::SecurityProtocol -ne 'Tls12') { throw 'allows old TLS' }
+    if ($MaximumRedirection -ne 0 -or -not $PassThru) { throw 'does not inspect each response' }
+    if ($PSVersionTable.PSVersion.Major -ge 7) {
+        if (-not $SkipHttpErrorCheck -or ($SslProtocol -join ',') -ne 'Tls12,Tls13') { throw 'wrong PS 7 options' }
+    } elseif (-not $UseBasicParsing -or [Net.ServicePointManager]::SecurityProtocol -ne 'Tls12') {
+        throw 'wrong Windows PowerShell options'
+    }
     if (-not $Uri.StartsWith("$github/")) { throw "not a release: $Uri" }
-    Copy-Item -LiteralPath (Join-Path $releases $Uri.Substring($github.Length + 1)) -Destination $OutFile
+    $target = switch -Wildcard ($Uri) {
+        '*/redirect-http/*' { 'http://example.invalid/file' }
+        '*/redirect-https/*' { "$github/latest/download/$($Uri.Split('/')[-1])" }
+        '*/loop/*' { $Uri }
+    }
+    if ($target) {
+        Write-Error 'MaximumRedirectExceeded'
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $target = [string[]]@($target) }
+        return [pscustomobject]@{ StatusCode = 302; Headers = @{ Location = $target } }
+    }
+    $file = Join-Path $releases $Uri.Substring($github.Length + 1)
+    if (-not (Test-Path -LiteralPath $file)) { return [pscustomobject]@{ StatusCode = 404 } }
+    Copy-Item -LiteralPath $file -Destination $OutFile
+    return [pscustomobject]@{ StatusCode = 200 }
 }
 Set-Alias Invoke-WebRequest Invoke-TestRequest
 
@@ -137,6 +157,13 @@ function Assert-Refuses([string]$Pattern, [hashtable]$Arguments = @{}) {
     Assert ($message -like "*$Pattern*") "says '$message', not '$Pattern'"
     Assert ([IO.File]::ReadAllText($dest) -eq 'old') 'replaced the old program'
     Assert ((Get-TestPath) -eq '%SystemRoot%\x;C:\y') 'changed Path'
+    Assert-Clean
+}
+
+function Assert-DestRefuses([string]$Pattern) {
+    $message = 'nothing'
+    try { & ([scriptblock]::Create($source)) 6>$null } catch { $message = "$_" }
+    Assert ($message -like "*$Pattern*") "says '$message', not '$Pattern'"
     Assert-Clean
 }
 
@@ -265,6 +292,32 @@ try {
     Start-Test 'SNEK_DOWNLOAD_URL over http'
     $env:SNEK_DOWNLOAD_URL = 'http://example.com'
     Assert-Refuses 'must start with https://'
+    Start-Test 'HTTPS redirects and trailing slash'
+    $env:SNEK_DOWNLOAD_URL = "$github/redirect-https///"
+    Install
+    Assert ($fetched[0] -eq "$github/redirect-https/SHA256SUMS") "fetched $fetched"
+    Assert-Installed '1.2.0'
+    Start-Test 'HTTP redirect downgrade'
+    $env:SNEK_DOWNLOAD_URL = "$github/redirect-http/"
+    Assert-Refuses 'refused non-HTTPS redirect'
+    Assert ($fetched.Count -eq 1) "followed the downgrade: $fetched"
+    Start-Test 'redirect loop'
+    $env:SNEK_DOWNLOAD_URL = "$github/loop"
+    Assert-Refuses 'too many redirects'
+    Start-Test 'a destination directory'
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    Assert-DestRefuses 'is a directory'
+    Assert ([IO.Directory]::Exists($dest)) 'removed the directory'
+    Start-Test 'a destination reparse point'
+    New-Item -ItemType Directory -Path $bin | Out-Null
+    if ($windows) {
+        # Junctions require no symlink privileges.
+        New-Item -ItemType Junction -Path $dest -Target $releases | Out-Null
+        try { Assert-DestRefuses 'is a reparse point' } finally { [IO.Directory]::Delete($dest) }
+    } else {
+        New-Item -ItemType SymbolicLink -Path $dest -Target (Join-Path $tmp 'missing') | Out-Null
+        Assert-DestRefuses 'is a reparse point'
+    }
 
     if ($windows) {
         Start-Test 'a program that is running'

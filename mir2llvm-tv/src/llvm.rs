@@ -1750,7 +1750,7 @@ fn typed_instruction(
             let size = match typed_type(element_type)? {
                 Ty::Int(8) => 1,
                 Ty::Bytes(size) => size,
-                other => return Err(format!("typed IR GEP element {other:?} has no tv stride")),
+                other => return Err(format!("no rule for steps of {other:?}")),
             };
             let result = register(result, registers);
             let (_, pointer) = typed_value(pointer, registers)?;

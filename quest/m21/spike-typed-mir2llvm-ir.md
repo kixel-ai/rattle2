@@ -34,13 +34,34 @@ Spike plan (time-boxed):
 
 ### Current status
 
-The initial spike landed its pure-Rust AST, canonical attribute handling, a direct MIR-to-AST vertical slice, the typed validator adapter, and cached runtime bitcode. The remaining work stays owned by this quest because the current adapter and direct parity evidence are still a vertical slice.
+This PR completes the tested load/return/GEP vertical slice and the report's
+subprocess/runtime measurements. `mir2llvm-ir` prints the typed syntax used by
+the slice, and `mir2llvm-tv::from_ir` converts that syntax without invoking the
+text parser. The production `spike::impl-Rect::width`,
+`moq_coding::hop::impl-Hop::id`, and nonzero-field fixture run through both
+representations, with equal settled checker verdicts and wrong-module
+refutations. Node pointer-array wrappers remain emitter-only because the
+independent parser still refuses pointer steps. The full migration remains
+NO-GO, and no public wire or API schema changed.
 
-- Extend the adapter and typed emitter together for the instruction families used by the selected `spike` and `moq_wire` subjects, including aggregate and ABI cases.
-- Run the accepted real functions through both the typed adapter and the independent text parser, compare SMT verdicts and negative controls, and record the parser lines that can then be retired.
-- Migrate the remaining `node.rs`, `python.rs`, and `web.rs` helper templates only after each family has direct-adapter and LLVM-verifier evidence.
+Remaining work stays in this quest for a later increment with a real producer
+and parity evidence for each family
 
-The current report in [`docs/mir2llvm-ir-spike.md`](/docs/mir2llvm-ir-spike.md) records the tested slice, the explicit full-migration NO-GO, and the subprocess/libLLVM decision.
+- Extend the adapter and typed emitter together for an accepted aggregate, ABI,
+  arithmetic, cast, or control-flow production function. Keep each family
+  fail-closed and add a direct-versus-text parser parity test, LLVM verifier
+  check, settled SMT verdict comparison, and a wrong-module refutation before
+  retaining it.
+- Migrate the remaining `node.rs`, `python.rs`, and `web.rs` helper templates
+  only after their instruction families have direct-adapter and verifier
+  evidence. Add the JNI pointer-step rule in its owning quest before bringing
+  the Node pointer-array wrapper into the direct adapter.
+- Retire text-parser lines only after the typed path covers every producer that
+  uses them and the real-subject coverage gate records the new boundary.
+
+The report in [`docs/mir2llvm-ir-spike.md`](/docs/mir2llvm-ir-spike.md) records
+the tested slice, the explicit full-migration NO-GO, and the subprocess/libLLVM
+decision.
 
 ## Related
 

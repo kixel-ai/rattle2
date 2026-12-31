@@ -8,17 +8,12 @@ use crate::body;
 use crate::code::{Code, Kind, Scalar, literal, narrowed, word};
 use crate::debug::{Debug, quoted};
 use crate::form::Form;
-use crate::form::Valid;
 use crate::tools::Image;
 use crate::value::{self, Value};
-use crate::{Input, Module, ModuleMeta, Options, Request, Scalarized, symbol};
-use mir2llvm_ir::{
-    Attribute, AttributeSet, BasicBlock, Function as IrFunction, Instruction as IrInstruction,
-    Module as IrModule, Type as IrType, Value as IrValue,
-};
+use crate::{Module, ModuleMeta, Options, Request, Scalarized, symbol};
 use rattle_ir::interface;
 use rattle_ir::layout::Width;
-use rattle_ir::syntax::{Constant, Function, Inline, Operand, Program, Rvalue, Statement};
+use rattle_ir::syntax::{Constant, Function, Inline, Program};
 use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
 use rattle_lower::export::{self, ExportSchema};
 use rattle_lower::lines::{Lines, Written};
@@ -77,8 +72,6 @@ pub struct Emitter<'t> {
     pub uses: RefCell<BTreeSet<Symbol>>,
     /// What says which functions need 64 bits, for a target that has 32.
     wide: Option<Wide<'t>>,
-    /// Whether body lowering may use the typed MIR handoff.
-    allow_typed: bool,
 }
 
 /// Something of ours that code can name.
@@ -183,58 +176,6 @@ pub fn helpers(program: &Program, request: &Request, options: Options) -> Result
     emitter.whole(&exports)
 }
 
-/// Builds the small typed MIR slice without formatting it through the normal
-/// LLVM text emitter. This is used by `mir2llvm-tv` to compare the direct AST
-/// handoff with its independent text parser on a real production function.
-pub fn typed_vertical_slice<'p>(
-    program: impl Into<Input<'p>>,
-    path: &str,
-    options: impl Into<Options>,
-) -> Result<IrModule> {
-    let (program, options) = (program.into(), options.into());
-    let exports = [path.to_owned()];
-    let request = Request {
-        exports: &exports,
-        ..Request::default()
-    };
-    crate::check(program, &request, &options, None)?;
-    let unit = lowered(Types::new(program.program()), &request, None)?;
-    let mut emitter = Emitter::new(&unit, &request, &options, Image::Library);
-    let (id, own) = unit
-        .program
-        .functions()
-        .find(|(_, function)| function.path == path)
-        .ok_or_else(|| format!("lowering did not retain `{path}`"))?;
-    let mono::MonoSignature { parameters, result } =
-        own.signature.as_ref().map_err(Clone::clone)?;
-    let signature = emitter.signature(parameters, *result)?;
-    let name = emitter.internal(id);
-    let function = typed_mir_function(&mut emitter, name, own, &signature)?
-        .ok_or_else(|| format!("`{path}` is outside the typed vertical slice"))?;
-    let target = options.target();
-    let mut module = IrModule::new(target.data_layout(), target.triple());
-    module.attributes.push((0, emitter.attribute_set()));
-    module.functions.push(function);
-    Ok(module)
-}
-
-/// Translates a module through the established text emitter while disabling
-/// the typed MIR body handoff. The output retains the ordinary export wrappers
-/// and all declarations, so consumers can run the normal module checks.
-pub fn translate_text<'p>(
-    program: impl Into<Input<'p>>,
-    request: &Request,
-    options: impl Into<Options>,
-) -> Result<Module> {
-    let (program, options) = (program.into(), options.into());
-    crate::check(program, request, &options, None)?;
-    let unit = lowered(Types::new(program.program()), request, None)?;
-    let mut emitter = Emitter::new(&unit, request, &options, Image::Library);
-    emitter.allow_typed = false;
-    let exports = emitter.exports(request)?;
-    emitter.whole(&exports)
-}
-
 /// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator say that a block is new,
 /// and how large and how aligned it is. They leave out `allockind` and `alloc-family`, which `malloc` has: with those, LLVM takes an
 /// allocation that nothing needs as one that worked and drops it, so a size that no system has would be `Ok`, and not the error that
@@ -319,7 +260,6 @@ impl<'t> Emitter<'t> {
                 Width::Bits32 => Some(Wide::new(unit.program.source)),
                 Width::Bits64 => None,
             },
-            allow_typed: true,
         }
     }
 
@@ -398,14 +338,14 @@ impl<'t> Emitter<'t> {
     }
 
     /// No instruction of MIR unwinds, and neither does the runtime, so nothing here does.
-    fn attribute_set(&self) -> AttributeSet {
-        let mut attributes = AttributeSet::new([Attribute::bare("nounwind")]);
+    fn attributes(&self) -> String {
+        let mut text = "\nattributes #0 = { nounwind".to_string();
         if self.is_helper {
-            attributes.push(Attribute::bare("no-builtins"));
+            text += " \"no-builtins\"";
         }
         if !self.options.target().is_wasm() {
             for it in crate::whole::OPAQUE {
-                attributes.push(Attribute::bare(format!("no-builtin-{it}")));
+                let _ = write!(text, " \"no-builtin-{it}\"");
             }
         }
         for (name, value) in [
@@ -413,30 +353,22 @@ impl<'t> Emitter<'t> {
             ("target-features", self.options.features()),
         ] {
             if !value.is_empty() {
-                attributes.push(Attribute::valued(name, value));
+                let _ = write!(text, " \"{name}\"=\"{value}\"");
             }
         }
         if self.options.is_small() {
-            attributes.push(Attribute::bare("minsize"));
-            attributes.push(Attribute::bare("optsize"));
+            text += " minsize optsize";
         }
         if self.options.is_sanitized() {
-            attributes.push(Attribute::bare("sanitize_address"));
+            text += " sanitize_address";
         }
-        if let (true, Some(it)) = (self.debug.is_some(), self.options.target().native()) {
-            attributes.push(Attribute::bare("uwtable"));
-            if let Some(it) = it.frame_pointer() {
-                attributes.push(Attribute::valued("frame-pointer", it));
+        if let (true, Some(target)) = (self.debug.is_some(), self.options.target().native()) {
+            text += " uwtable";
+            if let Some(frame_pointer) = target.frame_pointer() {
+                let _ = write!(text, " \"frame-pointer\"=\"{frame_pointer}\"");
             }
         }
-        attributes
-    }
-
-    fn attributes(&self) -> String {
-        let mut text = format!(
-            "\n{}\n!0 = !{{}}\n!1 = !{{i8 0, i8 2}}\n",
-            self.attribute_set().render_line(0)
-        );
+        text += " }\n!0 = !{}\n!1 = !{i8 0, i8 2}\n";
         if self.image == Image::Executable {
             text += crate::hosted::EXECUTABLE;
         }
@@ -516,7 +448,6 @@ impl<'t> Emitter<'t> {
     }
 
     fn function_text(&mut self, id: MonoFuncId) -> Result<Definition> {
-        let allow_typed = self.allow_typed;
         let own = &self.unit.program[id];
         let path = own.path;
         self.check_width(path, own.source)?;
@@ -558,10 +489,6 @@ impl<'t> Emitter<'t> {
             FuncKind::Body => self.lines.and_then(|it| it.0.get(path)),
             _ => None,
         };
-        let typed_body = (allow_typed && matches!(own.kind, FuncKind::Body))
-            .then(|| typed_mir_function(self, self.internal(id), own, &signature))
-            .transpose()?
-            .flatten();
         let mut code = self.code(&symbol, path, written);
         let code = match &own.kind {
             FuncKind::Heap(operation) => {
@@ -586,16 +513,11 @@ impl<'t> Emitter<'t> {
                     "no translation for `{it}`, which a module of Rust stands in for"
                 ));
             }
-            FuncKind::Body if typed_body.is_some() => code,
             FuncKind::Body => body::text(self, code, own, written, parameters, result)?,
-        };
-        let after = match typed_body {
-            Some(function) => format!("{head} {}", function.body_to_ll()),
-            None => self.defined(&head, code),
         };
         Ok(Definition {
             before: format!("\n; {path}\ndefine "),
-            after,
+            after: self.defined(&head, code),
         })
     }
 
@@ -1157,365 +1079,6 @@ impl<'t> Emitter<'t> {
             }
             _ => Err(format!("{} has no variant {variant}", self.types.name(ty))),
         }
-    }
-}
-
-/// Emits the smallest real MIR functions through the typed AST. Keeping this
-/// deliberately narrow lets larger bodies stay on the established emitter
-/// until every instruction family has an adapter and verifier parity test.
-fn typed_mir_function(
-    emitter: &mut Emitter<'_>,
-    name: String,
-    own: &mono::MonoFunc<'_>,
-    signature: &Signature,
-) -> Result<Option<IrFunction>> {
-    // This is deliberately a MIR shape check. The previous implementation
-    // scanned `Code::text` for a `ret` line, which made the typed path a
-    // post-hoc text rewrite and lost the source operands. Keep the first
-    // production slice small until each instruction family has independent TV
-    // rules.
-    if emitter.debug.is_some() {
-        return Ok(None);
-    }
-    let statements = match own.source.body.as_ref() {
-        Ok(statements) if !statements.is_empty() => statements,
-        _ => return Ok(None),
-    };
-    own.scope.check_terms()?;
-    let returns = |emitter: &Emitter<'_>, ty| {
-        let signature = own.signature.as_ref();
-        signature.is_ok_and(|it| emitter.are_same(ty, it.result))
-    };
-    if statements.len() == 1
-        && let Statement::Return(Operand::Copy(parameter)) = &statements[0]
-        && !signature.is_result_in_memory
-    {
-        let Some(parameter_id) = own
-            .signature
-            .as_ref()
-            .ok()
-            .and_then(|signature| signature.parameters.get(*parameter))
-        else {
-            return Ok(None);
-        };
-        // The text path names what is wrong with ill-typed MIR.
-        if !returns(emitter, *parameter_id) {
-            return Ok(None);
-        }
-        let Ok(parameter_form) = emitter.form(*parameter_id) else {
-            return Ok(None);
-        };
-        let Some(parameter_text) = parameter_form
-            .registers()
-            .filter(|types| types.len() == 1)
-            .and_then(|types| types.into_iter().next())
-        else {
-            return Ok(None);
-        };
-        let (Some(parameter_type), Some(result_type)) =
-            (typed_type(&parameter_text), typed_type(&signature.result))
-        else {
-            return Ok(None);
-        };
-        if parameter_type != result_type {
-            return Ok(None);
-        }
-        let Ok(mut function) = typed_function_header(name, result_type.clone(), signature) else {
-            return Ok(None);
-        };
-        let mut entry = BasicBlock::new("entry");
-        let Some(parameter_register) = typed_parameter_register(emitter, own, *parameter) else {
-            return Ok(None);
-        };
-        entry.push(IrInstruction::Return(Some(IrValue::register(
-            format!("a{parameter_register}"),
-            result_type,
-        ))));
-        function.blocks.push(entry);
-        return Ok(Some(function));
-    }
-    if statements.len() == 2
-        && let Statement::Assign(
-            result_local,
-            Rvalue::Extract(Operand::Copy(parameter), variant, index),
-        ) = &statements[0]
-        && let Statement::Return(Operand::Copy(return_local)) = &statements[1]
-        && result_local == return_local
-        && !signature.is_result_in_memory
-    {
-        let Some(parameter_id) = own
-            .signature
-            .as_ref()
-            .ok()
-            .and_then(|signature| signature.parameters.get(*parameter))
-        else {
-            return Ok(None);
-        };
-        let source_type = *parameter_id;
-        let Ok(parts) = emitter.parts(source_type, *variant) else {
-            return Ok(None);
-        };
-        let Some((field_type, field_offset)) = parts.get(*index) else {
-            return Ok(None);
-        };
-        let Ok(source_form) = emitter.form(source_type) else {
-            return Ok(None);
-        };
-        let Some(field_register) = source_form
-            .leaves
-            .as_ref()
-            .and_then(|leaves| leaves.iter().position(|leaf| leaf.offset == field_offset))
-        else {
-            return Ok(None);
-        };
-        let Some(local_type) = own
-            .scope
-            .locals
-            .get(*result_local)
-            .and_then(|type_id| type_id.clone().ok())
-        else {
-            return Ok(None);
-        };
-        if !emitter.are_same(field_type, local_type) || !returns(emitter, local_type) {
-            return Ok(None);
-        }
-        let Ok(form) = emitter.form(local_type) else {
-            return Ok(None);
-        };
-        if form
-            .leaves
-            .as_ref()
-            .is_some_and(|leaves| leaves.iter().any(|leaf| leaf.valid != Valid::Any))
-        {
-            return Ok(None);
-        }
-        let Some(field_text) = form
-            .registers()
-            .filter(|types| types.len() == 1)
-            .and_then(|types| types.into_iter().next())
-        else {
-            return Ok(None);
-        };
-        let Some(result_type) = typed_type(&field_text) else {
-            return Ok(None);
-        };
-        let Some(signature_type) = typed_type(&signature.result) else {
-            return Ok(None);
-        };
-        if signature_type != result_type {
-            return Ok(None);
-        }
-        let Ok(mut function) = typed_function_header(name, result_type.clone(), signature) else {
-            return Ok(None);
-        };
-        let Some(parameter_register) = typed_parameter_register(emitter, own, *parameter) else {
-            return Ok(None);
-        };
-        let mut entry = BasicBlock::new("entry");
-        entry.push(IrInstruction::Return(Some(IrValue::register(
-            format!("a{}", parameter_register + field_register),
-            result_type,
-        ))));
-        function.blocks.push(entry);
-        return Ok(Some(function));
-    }
-    if statements.len() != 2 {
-        return Ok(None);
-    }
-    let Statement::Assign(result_local, Rvalue::Load(place)) = &statements[0] else {
-        return Ok(None);
-    };
-    let Statement::Return(Operand::Copy(return_local)) = &statements[1] else {
-        return Ok(None);
-    };
-    if result_local != return_local || signature.is_result_in_memory {
-        return Ok(None);
-    }
-    let Some(result_type) = typed_type(&signature.result) else {
-        return Ok(None);
-    };
-    // MIR booleans are stored as bytes. The established emitter loads i8 and
-    // truncates to i1, while the first typed instruction family has no cast
-    // instruction yet.
-    if result_type == IrType::Integer(1) {
-        return Ok(None);
-    }
-
-    let Operand::Copy(parameter) = place.pointer else {
-        return Ok(None);
-    };
-    let Some(pointer_id) = own
-        .signature
-        .as_ref()
-        .ok()
-        .and_then(|signature| signature.parameters.get(parameter))
-    else {
-        return Ok(None);
-    };
-    let Ok(pointer_form) = emitter.form(*pointer_id) else {
-        return Ok(None);
-    };
-    let Some(pointer_text) = pointer_form
-        .registers()
-        .filter(|types| types.len() == 1)
-        .and_then(|types| types.into_iter().next())
-    else {
-        return Ok(None);
-    };
-    let Some(pointer_type) = typed_type(&pointer_text) else {
-        return Ok(None);
-    };
-    if pointer_type != IrType::Pointer {
-        return Ok(None);
-    }
-    let Ok(mut current) = emitter.types.resolve(place.ty, &own.scope.environment) else {
-        return Ok(None);
-    };
-    let mut offset = 0;
-    let mut unaligned = false;
-    for projection in &place.projections {
-        match projection {
-            rattle_ir::syntax::Projection::Field(variant, index) => {
-                let Ok(parts) = emitter.parts(current, *variant) else {
-                    return Ok(None);
-                };
-                let Some((field, field_offset)) = parts.get(*index) else {
-                    return Ok(None);
-                };
-                current = field;
-                offset += field_offset;
-            }
-            rattle_ir::syntax::Projection::Unaligned => unaligned = true,
-            _ => return Ok(None),
-        }
-    }
-    let Some(local_type) = own
-        .scope
-        .locals
-        .get(*result_local)
-        .and_then(|type_id| type_id.clone().ok())
-    else {
-        return Ok(None);
-    };
-    if !emitter.are_same(current, local_type) || !returns(emitter, local_type) {
-        return Ok(None);
-    }
-    let Ok(form) = emitter.form(local_type) else {
-        return Ok(None);
-    };
-    if form
-        .leaves
-        .as_ref()
-        .is_some_and(|leaves| leaves.iter().any(|leaf| leaf.valid != Valid::Any))
-    {
-        return Ok(None);
-    }
-    let Some(local_text) = form
-        .registers()
-        .and_then(|types| (types.len() == 1).then(|| types[0].clone()))
-    else {
-        return Ok(None);
-    };
-    let Some(local_type) = typed_type(&local_text) else {
-        return Ok(None);
-    };
-    if local_type != result_type {
-        return Ok(None);
-    }
-    let Ok(layout) = emitter.layout(current) else {
-        return Ok(None);
-    };
-    let align = layout.align;
-    let Ok(mut function) = typed_function_header(name, result_type.clone(), signature) else {
-        return Ok(None);
-    };
-    let mut entry = BasicBlock::new("entry");
-    let Some(parameter_register) = typed_parameter_register(emitter, own, parameter) else {
-        return Ok(None);
-    };
-    let pointer = IrValue::register(format!("a{parameter_register}"), IrType::Pointer);
-    let pointer = if offset == 0 {
-        pointer
-    } else {
-        let offset = IrValue::integer(IrType::Integer(64), u128::from(offset))?;
-        let result = "field_ptr";
-        entry.push(IrInstruction::GetElementPtr {
-            result: result.into(),
-            element_type: IrType::Integer(8),
-            pointer,
-            indices: vec![offset],
-        });
-        IrValue::register(result, IrType::Pointer)
-    };
-    entry.push(IrInstruction::Load {
-        result: "loaded".into(),
-        ty: result_type.clone(),
-        pointer,
-        align: if unaligned { 1 } else { align },
-    });
-    entry.push(IrInstruction::Return(Some(IrValue::register(
-        "loaded",
-        result_type,
-    ))));
-    function.blocks.push(entry);
-    Ok(Some(function))
-}
-
-fn typed_function_header(
-    name: String,
-    result_type: IrType,
-    signature: &Signature,
-) -> Result<IrFunction> {
-    let parameters = signature
-        .parameters
-        .iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            Some(mir2llvm_ir::Parameter {
-                ty: typed_type(parameter)?,
-                name: format!("a{index}"),
-                attributes: Vec::new(),
-            })
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| "typed MIR parameter has an unsupported LLVM type".to_string())?;
-    let mut function = IrFunction::new(name, result_type);
-    function.linkage = mir2llvm_ir::Linkage::Internal;
-    function.parameters = parameters;
-    function.is_fast = true;
-    function.attributes.push("#0".into());
-    Ok(function)
-}
-
-/// Returns the first LLVM register occupied by a MIR parameter. MIR local
-/// numbers count source locals, while LLVM flattens register-passed aggregates
-/// and gives memory-passed values one pointer register. A large result pointer
-/// occupies the first register before all parameters.
-fn typed_parameter_register(
-    emitter: &mut Emitter<'_>,
-    own: &mono::MonoFunc<'_>,
-    parameter: usize,
-) -> Option<usize> {
-    let signature = own.signature.as_ref().ok()?;
-    let mut next = usize::from(emitter.form(signature.result).ok()?.registers().is_none());
-    for index in 0..parameter {
-        let ty = signature.parameters.get(index)?;
-        let count = emitter.form(*ty).ok()?.registers().map_or(1, |it| it.len());
-        next += count;
-    }
-    Some(next)
-}
-
-fn typed_type(text: &str) -> Option<IrType> {
-    match text {
-        "void" => Some(IrType::Void),
-        "ptr" => Some(IrType::Pointer),
-        "float" => Some(IrType::Float),
-        "double" => Some(IrType::Double),
-        text => text
-            .strip_prefix('i')
-            .and_then(|bits| bits.parse().ok())
-            .and_then(|bits| IrType::integer(bits).ok()),
     }
 }
 

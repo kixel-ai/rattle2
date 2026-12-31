@@ -704,7 +704,6 @@ name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "jni-sys",
- "mir2llvm-ir",
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
@@ -728,15 +727,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "mir2llvm-ir"
-version = "0.0.0"
-
-[[package]]
 name = "mir2llvm-tv"
 version = "0.0.0"
 dependencies = [
  "mir2llvm",
- "mir2llvm-ir",
  "rattle-fixtures",
  "rattle-ir",
  "rattle-lower",

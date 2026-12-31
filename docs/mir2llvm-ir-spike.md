@@ -1,11 +1,13 @@
 # mir2llvm-ir spike report
 
+**Revert status (2026-12-31).** The spike implementation introduced by [#694](https://github.com/kixel-ai/snek/pull/694) and [#807](https://github.com/kixel-ai/snek/pull/807) was removed after the **Full migration: NO-GO** verdict. This report preserves its measurements and validation boundary. The final spike implementation is available at commit `ae5a4411d` for historical comparison.
+
 This is a tested implementation spike. Rattle's proof boundary is unchanged. The
 new AST printer, typed adapter, runtime bitcode cache, LLVM verifier runs and
 timings below are tested artifacts. They are not proof of LLVM lowering or of
 the cache's performance on every crate.
 
-## Delivered slice
+## Delivered slice (historical)
 
 - 'mir2llvm-ir' is a dependency-free Rust crate with typed LLVM scalar,
   aggregate and pointer types, values, linkage, function parameters, basic
@@ -158,3 +160,7 @@ parallel process startup from optimization is unavailable on this host.
 - **Tested only:** typed AST construction and printing, direct adapter
   conversion, LLVM verifier acceptance, runtime bitcode caching and the
   measurements above.
+
+## Revert
+
+The spike reached a **Full migration: NO-GO** verdict and its implementation was removed from the toolchain. The empirical measurements and verification boundary above remain the record for future work. The reverted implementation is available in commit `ae5a4411d` (the final spike update). No typed AST, direct `mir2llvm-tv::llvm::from_ir` adapter, or `runtime.bc` cache remains in the build path.

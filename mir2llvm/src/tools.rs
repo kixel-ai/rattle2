@@ -281,13 +281,6 @@ fn plain() -> Command {
     Command::new(std::env::var_os(PLAIN_CLANG).unwrap_or("clang".into()))
 }
 
-/// Identifies the compiler that produced a cached runtime artifact.
-pub(crate) fn clang_identity(target: Target, limit: Duration) -> Result<String> {
-    let mut clang = bare_clang(target);
-    clang.arg("--version");
-    run_within(&mut clang, limit)
-}
-
 /// `opt` with these passes, from one file to another.
 pub fn passes(names: &str, from: &Path, to: &Path) -> Command {
     let mut opt = command("opt");
@@ -295,14 +288,6 @@ pub fn passes(names: &str, from: &Path, to: &Path) -> Command {
         .arg(from)
         .arg("-o")
         .arg(to);
-    opt
-}
-
-/// Converts already-verified textual IR into bitcode without running an
-/// optimization pipeline. The caller chooses any later `opt` pipeline.
-pub fn bitcode(from: &Path, to: &Path) -> Command {
-    let mut opt = command("opt");
-    opt.arg(from).arg("-o").arg(to);
     opt
 }
 

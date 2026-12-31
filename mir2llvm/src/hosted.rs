@@ -158,35 +158,21 @@ pub fn objects_with_lto(
     if units.iter().any(|it| it.needs_wide) {
         modules.push(crate::wide(options)?);
     }
-    // `folder` is a per-build directory. Keep the checked runtime in a private
-    // per-user cache so a temporary build folder cannot expose a shared object
-    // to another user of the host.
-    let runtime_cache = runtime_cache(folder)?;
-    let key = whole::runtime_key(options, Image::Executable, limit)?;
-    let source = runtime_cache.join(format!("{key}.c"));
-    let runtime = runtime_cache.join(format!("{key}.ll"));
-    let runtime_bc = runtime_cache.join(format!("{key}.bc"));
-    whole::runtime_bitcode(
-        &source,
-        options,
-        Image::Executable,
-        &key,
-        &runtime,
-        &runtime_bc,
+    let source = folder.join("runtime.c");
+    let runtime = folder.join("runtime.ll");
+    run_within(
+        &mut whole::runtime(&source, options, Image::Executable, &runtime)?,
         limit,
     )?;
+    whole::settle(&runtime)?;
     if lto == Lto::Thin {
         let mut parts = crate::units::bitcode(&modules, folder, level, options, jobs, limit)?;
-        let runtime_thinlto = folder.join("runtime.thinlto.bc");
+        let runtime_bc = runtime.with_extension("bc");
         run_within(
-            &mut tools::thinlto_passes(
-                &tools::pipeline(level, options),
-                &runtime_bc,
-                &runtime_thinlto,
-            ),
+            &mut tools::thinlto_passes(&tools::pipeline(level, options), &runtime, &runtime_bc),
             limit,
         )?;
-        parts.push(runtime_thinlto);
+        parts.push(runtime_bc);
         let object = folder.join("program.o");
         return whole::thinlto(&parts, options.target(), jobs.get(), level, &object, limit);
     }
@@ -195,7 +181,7 @@ pub fn objects_with_lto(
         for (index, it) in modules.iter().enumerate() {
             parts.push(save(folder.join(format!("unit{index}.ll")), &it.text)?);
         }
-        parts.push(runtime_bc.clone());
+        parts.push(runtime);
         let module = whole::link(&parts, ENTRIES.into_iter(), level, folder, limit)?;
         let object = folder.join("program.o");
         run_within(&mut tools::llc(&module, level, &object), limit)?;
@@ -203,47 +189,9 @@ pub fn objects_with_lto(
     }
     let mut objects = crate::units::independent(&modules, folder, level, options, jobs, limit)?;
     let object = folder.join("runtime.o");
-    run_within(&mut tools::llc(&runtime_bc, level, &object), limit)?;
+    run_within(&mut tools::llc(&runtime, level, &object), limit)?;
     objects.push(object);
     Ok(objects)
-}
-
-fn runtime_cache(folder: &Path) -> Result<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .filter(|path| !path.is_empty())
-                .map(|home| PathBuf::from(home).join(".cache"))
-        });
-    let Some(base) = base else {
-        return Ok(folder.join(".mir2llvm-runtime"));
-    };
-    let cache = base.join("snek/mir2llvm-runtime");
-    if std::fs::create_dir_all(&cache).is_err() {
-        return Ok(folder.join(".mir2llvm-runtime"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&cache)
-            .map_err(|error| format!("{}: {error}", cache.display()))?
-            .permissions();
-        if permissions.mode() & 0o077 != 0 {
-            permissions.set_mode(0o700);
-            std::fs::set_permissions(&cache, permissions)
-                .map_err(|error| format!("{}: {error}", cache.display()))?;
-        }
-        let mode = std::fs::metadata(&cache)
-            .map_err(|error| format!("{}: {error}", cache.display()))?
-            .permissions()
-            .mode();
-        if mode & 0o077 != 0 {
-            return Err(format!("runtime cache {} is not private", cache.display()));
-        }
-    }
-    Ok(cache)
 }
 
 /// The same hosted translation with explicit interface and foreign-function metadata.

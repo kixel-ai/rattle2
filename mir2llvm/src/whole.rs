@@ -5,8 +5,6 @@
 
 use crate::tools::{self, Image, run_within, save};
 use crate::{NativeOptions, NativeTarget, RUNTIME};
-use mir2llvm_ir::AttributeSet;
-use snek_manifest::Digest;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,8 +14,6 @@ use std::time::Duration;
 /// `nobuiltin`, which it stays where LLVM inlines it. LLVM inlines such a function only into one with the same attributes, so ours have
 /// them too.
 pub(crate) const OPAQUE: [&str; 4] = ["malloc", "calloc", "realloc", "free"];
-const RUNTIME_CACHE_VERSION: &[u8] =
-    b"mir2llvm-runtime-v3; clang=c23,-O2,-Wall,-Wextra,-Werror,-nostdlibinc,-fPIC; settle=attributes-balanced-source-v1";
 
 /// Writes the runtime here, and gives what compiles it to IR, as text for [`settle`].
 pub(crate) fn runtime(
@@ -36,145 +32,6 @@ pub(crate) fn runtime(
         &OPAQUE,
         output,
     ))
-}
-
-/// Returns the content key for a runtime artifact. It includes the compiler
-/// identity so an LLVM upgrade cannot reuse an older bitcode module.
-pub(crate) fn runtime_key(
-    options: &NativeOptions,
-    image: Image,
-    limit: Duration,
-) -> Result<String, String> {
-    let flags = [
-        u8::from(options.is_sanitized),
-        u8::from(image == Image::Executable),
-    ];
-    let target = options.target();
-    let processor = options.machine.processor();
-    let features = processor.features();
-    let clang = tools::clang_identity(target.into(), limit)?;
-    let own: [&[u8]; 7] = [
-        RUNTIME.as_bytes(),
-        RUNTIME_CACHE_VERSION,
-        target.triple().as_bytes(),
-        processor.name().as_bytes(),
-        features.as_bytes(),
-        &flags,
-        clang.as_bytes(),
-    ];
-    let parts = own.into_iter().chain(OPAQUE.map(str::as_bytes));
-    Ok(Digest::of_parts(parts).to_string())
-}
-
-fn file_hash(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Digest::of(&bytes).to_string())
-}
-
-/// Builds the runtime's bitcode beside its checked textual form. The stamp
-/// binds the key and both output hashes, and each output is published by a
-/// same-directory rename after both checks succeed.
-pub(crate) fn runtime_bitcode(
-    source: &Path,
-    options: &NativeOptions,
-    image: Image,
-    key: &str,
-    text_output: &Path,
-    bitcode_output: &Path,
-    limit: Duration,
-) -> Result<(), String> {
-    let parent = bitcode_output
-        .parent()
-        .ok_or_else(|| format!("{} has no parent", bitcode_output.display()))?;
-    std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
-    if let Some(parent) = source.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("{}: {error}", parent.display()))?;
-    }
-    let stamp = bitcode_output.with_extension("bc.stamp");
-    if let (Ok(stamp_text), true, true) = (
-        std::fs::read_to_string(&stamp),
-        text_output.is_file(),
-        bitcode_output.is_file(),
-    ) {
-        let text = std::fs::read_to_string(text_output)
-            .map_err(|error| format!("{}: {error}", text_output.display()))?;
-        check_opaque(&text)?;
-        let expected = format!(
-            "{key}\n{}\n{}\n",
-            file_hash(text_output)?,
-            file_hash(bitcode_output)?
-        );
-        if stamp_text == expected {
-            return Ok(());
-        }
-    }
-    let token = format!(
-        "{}.{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos()
-    );
-    // Keep the real suffix on staged inputs. Clang uses it to select the
-    // language, and a name such as `runtime.c.tmp-123` is treated as a linker
-    // input under `-Werror`.
-    let temporary_source = temporary_path(source, &token);
-    let temporary_text = temporary_path(text_output, &token);
-    let temporary_bitcode = temporary_path(bitcode_output, &token);
-    let temporary_stamp = temporary_path(&stamp, &token);
-    let result = (|| {
-        tools::run_within(
-            &mut runtime(&temporary_source, options, image, &temporary_text)?,
-            limit,
-        )?;
-        settle(&temporary_text)?;
-        tools::run_within(
-            &mut tools::bitcode(&temporary_text, &temporary_bitcode),
-            limit,
-        )?;
-        let expected = format!(
-            "{key}\n{}\n{}\n",
-            file_hash(&temporary_text)?,
-            file_hash(&temporary_bitcode)?
-        );
-        std::fs::rename(&temporary_text, text_output)
-            .map_err(|error| format!("{}: {error}", text_output.display()))?;
-        std::fs::rename(&temporary_bitcode, bitcode_output)
-            .map_err(|error| format!("{}: {error}", bitcode_output.display()))?;
-        std::fs::rename(&temporary_source, source)
-            .map_err(|error| format!("{}: {error}", source.display()))?;
-        std::fs::write(&temporary_stamp, expected)
-            .map_err(|error| format!("{}: {error}", temporary_stamp.display()))?;
-        std::fs::rename(&temporary_stamp, &stamp)
-            .map_err(|error| format!("{}: {error}", stamp.display()))?;
-        Ok(())
-    })();
-    for path in [
-        &temporary_source,
-        &temporary_text,
-        &temporary_bitcode,
-        &temporary_stamp,
-    ] {
-        let _ = std::fs::remove_file(path);
-    }
-    result
-}
-
-fn temporary_path(path: &Path, token: &str) -> PathBuf {
-    let Some(name) = path.file_name().and_then(|it| it.to_str()) else {
-        return path.with_file_name(format!(".tmp-{token}"));
-    };
-    match (
-        path.file_stem().and_then(|it| it.to_str()),
-        path.extension().and_then(|it| it.to_str()),
-    ) {
-        (Some(stem), Some(extension)) => {
-            path.with_file_name(format!("{stem}.tmp-{token}.{extension}"))
-        }
-        _ => path.with_file_name(format!("{name}.tmp-{token}")),
-    }
 }
 
 /// Has the runtime be for the same processor as a module of ours that names none. `clang` takes a newer one for most targets, and LLVM
@@ -202,17 +59,17 @@ fn check_opaque(text: &str) -> Result<(), String> {
 fn without_processor(text: &str) -> Result<String, String> {
     let mut plain = String::new();
     for line in text.lines() {
-        if line.starts_with("source_filename = ") {
-            // Clang records the staged absolute path. A fixed witness keeps
-            // cache bytes and verifier diagnostics independent of the
-            // temporary worktree and publication token.
-            plain.push_str("source_filename = \"runtime.c\"");
-        } else if line.starts_with("attributes #") {
-            let (id, attributes) = AttributeSet::parse_line(line)?;
-            plain.push_str(&attributes.without_processor().render_line(id));
-        } else {
-            plain.push_str(line);
+        let mut line = line.to_string();
+        if line.starts_with("attributes #") {
+            for name in ["target-cpu", "target-features", "tune-cpu"] {
+                let start = format!(" \"{name}\"=\"");
+                if let Some((before, rest)) = line.split_once(&start) {
+                    let (_, after) = rest.split_once('"').ok_or("an attribute has no end")?;
+                    line = format!("{before}{after}");
+                }
+            }
         }
+        plain += &line;
         plain.push('\n');
     }
     Ok(plain)

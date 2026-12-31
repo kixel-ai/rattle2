@@ -41,7 +41,6 @@ inputs = [
   "*/Cargo.toml",
   "Cargo.*",
   "generated/*/Cargo.toml",
-  "mir2llvm-ir/src/**",
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
   "nix/fmt.nix",
@@ -426,11 +425,8 @@ paths = [
   "kuic_buffer/src/**",
   "mir2llvm-fuzz/**/*.rs",
   "mir2llvm-fuzz/src/**",
-  "mir2llvm-ir/**/*.rs",
   "mir2llvm-tv/**/*.rs",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "mir2llvm-tv/tests/fixtures/storage_compare.mir",
   "mir2llvm-tv/tests/fixtures/storage_indices.mir",
   "mir2llvm/**/*.rs",
@@ -562,10 +558,7 @@ paths = [
   "flake.nix",
   "generated/*/Cargo.toml",
   "mir2llvm-fuzz/**",
-  "mir2llvm-ir/src/**",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
   "mir2rs-rt/src/rt.rs",
@@ -578,7 +571,6 @@ paths = [
   "rattle-ir/fixtures/Cargo.toml",
   "rattle-ir/src/**",
   "rattle-lower/src/**",
-  "rattle/spike/mir/shown.mir",
   "rattle/steps.py",
   "record/marks/Cargo.toml",
   "rust-toolchain.toml",
@@ -608,8 +600,6 @@ paths = [
   "mir2llvm-fuzz/run.sh",
   "mir2llvm-fuzz/src/**",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "mir2llvm/examples/**",
   "mir2llvm/tests/kit/caller.rs",
   "mir2llvm/tests/kit/cases.rs",
@@ -637,7 +627,6 @@ paths = [
   "rattle/helpers.sh",
   "rattle/sandbox.sh",
   "rattle/snek.sh",
-  "rattle/spike/mir/shown.mir",
 ]
 run = '''
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-fuzz-rt"
@@ -658,8 +647,6 @@ paths = [
   "flake.nix",
   "mir2llvm-fuzz/src/rng.rs",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "mir2llvm/examples/**",
   "mir2llvm/tests/kit/caller.rs",
   "mir2llvm/tests/kit/cases.rs",
@@ -694,7 +681,6 @@ paths = [
   "rattle/mir2llvm_wide/**",
   "rattle/sandbox.sh",
   "rattle/snek.sh",
-  "rattle/spike/mir/shown.mir",
   "snek-ffi-fuzz/**",
   "snek-ffi/**",
 ]
@@ -757,7 +743,6 @@ tier = "gate"
 paths = [
   "ffi/api.json",
   "ffi/library.toml",
-  "mir2llvm-ir/**",
   "mir2llvm/tests/bits.mir",
   "mir2llvm/tests/kit/bits_main.in",
   "mir2llvm/tests/shims/example.json",
@@ -806,7 +791,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2llvm-ir -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-manifest -p snek-release -p snek-semver -p snek-ts'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p record -p snek -p snek-manifest -p snek-release -p snek-semver -p snek-ts'
 
 # `snek fmt` with the formatters of the pinned bundle, on copies of three of our crates among others. Hosts without a bundle have none.
 [tests.fmt]
@@ -1080,8 +1065,6 @@ paths = [
   "flake.nix",
   "mir2llvm-tv/coverage.toml",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "mir2llvm/tests/local.mir",
   "mir2llvm/tests/pointers.mir",
   "mir2llvm/tests/small.mir",
@@ -1610,8 +1593,6 @@ paths = [
   "flake.lock",
   "flake.nix",
   "mir2llvm-tv/src/**",
-  "mir2llvm-tv/tests/fixtures/moq_wire_hop_id.mir",
-  "mir2llvm-tv/tests/fixtures/nonzero_field.mir",
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
   "rattle/spike/**",

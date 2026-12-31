@@ -19,9 +19,6 @@ type Result<T> = std::result::Result<T, String>;
 /// The manifest of a library of several crates, in a folder of its own.
 pub const MANIFEST: &str = "library.toml";
 
-/// The crates that come with Rattle, whose proofs are its own.
-pub const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
-
 /// What the crate that a library is has of its own, beside its modules.
 const TAKEN: [&str; 4] = ["api", "mir", "rt", "simd"];
 

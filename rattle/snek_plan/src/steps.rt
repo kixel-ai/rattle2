@@ -73,7 +73,8 @@ pub const GLOBAL: [u8; 6] = *b"global";
 pub const ALLOC: [u8; 5] = *b"alloc";
 pub const HEAP: [u8; 4] = *b"heap";
 pub const STD: [u8; 3] = *b"std";
-pub const ALL_OF_LIBRARY: [u8; 36] = *b"core,os,access,global,alloc,heap,std";
+pub const ARENA: [u8; 5] = *b"arena";
+pub const ALL_OF_LIBRARY: [u8; 42] = *b"core,os,access,global,alloc,heap,std,arena";
 
 /// The file of a crate's proof that ends in this.
 pub fn in_proofs(name: &[u8], end: &[u8]) -> Vec<u8>
@@ -156,6 +157,7 @@ pub fn library(draft: &mut Draft, with: &[u8], end: &[u8])
     option(draft, with, &in_library(&ALLOC, end));
     option(draft, with, &in_library(&HEAP, end));
     option(draft, with, &in_library(&STD, end));
+    option(draft, with, &in_library(&ARENA, end));
 }
 
 fn library_theorems(draft: &mut Draft)
@@ -168,6 +170,7 @@ fn library_theorems(draft: &mut Draft)
     draft.say(&in_library(&ALLOC, &DOT_THEOREM));
     draft.say(&in_library(&HEAP, &DOT_THEOREM));
     draft.say(&in_library(&STD, &DOT_THEOREM));
+    draft.say(&in_library(&ARENA, &DOT_THEOREM));
 }
 
 /// The logic that a step may import.
@@ -187,6 +190,7 @@ fn interfaces(draft: &mut Draft, it: &Crate, made: &[Planned], with: &[u8], end:
 {
     option(draft, with, &in_library(&CORE, end));
     option(draft, with, &in_library(&STD, end));
+    option(draft, with, &in_library(&ARENA, end));
     for other in made {
         if is_one_of(&it.below, &other.name) {
             let path = in_proofs(&other.stem, end);

@@ -16,7 +16,13 @@ pub struct Subject {
     pub refused: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 9] = [
+pub const SUBJECTS: [Subject; 10] = [
+    Subject {
+        name: "mir2rs_portability",
+        is_optimized: true,
+        tests: &["interpreter", "layout"],
+        refused: &[],
+    },
     Subject {
         name: "spike",
         is_optimized: true,

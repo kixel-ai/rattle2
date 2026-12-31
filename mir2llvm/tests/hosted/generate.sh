@@ -10,10 +10,10 @@ for tool in mirtext corpus interpret; do
 done
 # shellcheck disable=SC2016 # The sandbox script expands its own paths.
 rattle/sandbox.sh --offline --read-proofs --ro-bind "$PWD/$fixture" /fixture bash -euc '
-	/stdlib/rattle bodies --output /tmp/hosted.rtb --crate-name hosted --library-crates core,os,access,heap,global,alloc,std \
-		--interface /stdlib/crates/core.rti --interface /stdlib/crates/std.rti \
-		--codegen-interface /stdlib/crates/core.rtc --codegen-interface /stdlib/crates/std.rtc /fixture/src/main.rt
-	/proofs/join /tmp/all hosted /stdlib/crates/{core,os,access,heap,global,alloc,std}.rtb /tmp/hosted.rtb
+	/stdlib/rattle bodies --output /tmp/hosted.rtb --crate-name hosted --library-crates core,os,access,global,alloc,heap,std,arena \
+		--interface /stdlib/crates/core.rti --interface /stdlib/crates/std.rti --interface /stdlib/crates/arena.rti \
+		--codegen-interface /stdlib/crates/core.rtc --codegen-interface /stdlib/crates/std.rtc --codegen-interface /stdlib/crates/arena.rtc /fixture/src/main.rt
+	/proofs/join /tmp/all hosted /stdlib/crates/{core,os,access,global,alloc,heap,std,arena}.rtb /tmp/hosted.rtb
 	/proofs/mirtext slice /tmp/all hosted::threaded /tmp/slice
 	printed=$(/proofs/interpret /tmp/slice hosted::threaded)
 	[[ $printed == "$(< /fixture/expected.txt)" ]] || { echo "interpreter printed: $printed" >&2; exit 1; }

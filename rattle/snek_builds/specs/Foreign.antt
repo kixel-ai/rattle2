@@ -15,7 +15,7 @@ from Rattle.snek_plan.specs.Steps use
     in_library, in_proofs, links, named, nothing, option, read, root, say, sources, start, starts_verdict, write
 from Rattle.snek_plan.types use
     crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft, steps-ACCESS as ACCESS,
-    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-CORE as CORE, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
+    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-ARENA as ARENA, steps-CORE as CORE, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
     steps-IN_CRATES as IN_CRATES, steps-OS as OS, steps-Planned as Planned, steps-RTB as RTB, steps-SLASH as SLASH, steps-STD as STD
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, ltb, ◌%◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -56,7 +56,8 @@ library_bodies it =
     let d = say (in_library GLOBAL RTB) c in
     let e = say (in_library ALLOC RTB) d in
     let f = say (in_library HEAP RTB) e in
-    say (in_library STD RTB) f
+    let g = say (in_library STD RTB) f in
+    say (in_library ARENA RTB) g
 
 abbrev pub opens_object : Crate → Draft
 opens_object one =

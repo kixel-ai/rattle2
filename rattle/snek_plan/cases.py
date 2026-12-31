@@ -8,7 +8,7 @@ import random
 
 random.seed(1)
 
-LIBRARY = ["core", "os", "access", "global", "alloc", "heap", "std"]
+LIBRARY = ["core", "os", "access", "global", "alloc", "heap", "std", "arena"]
 
 
 def number(it):
@@ -86,7 +86,7 @@ class Plan:
             return [f"proofs/{it}{end}" for it in one.below]
 
         def told(option, end):
-            return each(option, [f"stdlib/crates/{it}{end}" for it in ("core", "std")] + below(end))
+            return each(option, [f"stdlib/crates/{it}{end}" for it in ("core", "std", "arena")] + below(end))
 
         def out(*ends):
             return [f"proofs/{one.name}{it}" for it in ends]
@@ -154,7 +154,7 @@ def spoil(plan, chain, needs):
     elif kind == 3:
         one.is_foreign = True
     elif kind == 4:
-        one.name = random.choice(["std", "c1", "C", "", "c/", "0c"])
+        one.name = random.choice(["std", "arena", "c1", "C", "", "c/", "0c"])
     elif kind == 5 and one.below:
         one.below.pop()
     elif kind == 6:

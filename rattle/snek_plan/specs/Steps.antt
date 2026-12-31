@@ -25,7 +25,7 @@ from Rattle.snek_plan.types use
     steps-MAIN_ROOT as MAIN_ROOT, steps-THREADS as THREADS, steps-CRATES_LOGIC as CRATES_LOGIC,
     steps-CRATES_HASHES as CRATES_HASHES, steps-LINUX_LOGIC as LINUX_LOGIC, steps-LINUX_HASHES as LINUX_HASHES,
     steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS, steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC,
-    steps-HEAP as HEAP, steps-STD as STD, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, Executable, Fast, Impls, Lemmas, Mir, Proofs, Specs, Src
+    steps-HEAP as HEAP, steps-STD as STD, steps-ARENA as ARENA, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, Executable, Fast, Impls, Lemmas, Mir, Proofs, Specs, Src
 use Rattle.snek_plan.types as types
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌&&◌
 from native.List use drop, length
@@ -85,7 +85,8 @@ library before end it =
     let d = option before (in_library GLOBAL end) c in
     let e = option before (in_library ALLOC end) d in
     let f = option before (in_library HEAP end) e in
-    option before (in_library STD end) f
+    let g = option before (in_library STD end) f in
+    option before (in_library ARENA end) g
 
 abbrev pub library_theorems : Draft → Draft
 library_theorems it =
@@ -95,7 +96,8 @@ library_theorems it =
     let d = say (in_library GLOBAL DOT_THEOREM) c in
     let e = say (in_library ALLOC DOT_THEOREM) d in
     let f = say (in_library HEAP DOT_THEOREM) e in
-    say (in_library STD DOT_THEOREM) f
+    let g = say (in_library STD DOT_THEOREM) f in
+    say (in_library ARENA DOT_THEOREM) g
 
 abbrev pub libraries : List Text → Draft → Draft
 libraries [] it = it
@@ -114,7 +116,8 @@ each_interface below before end (first ∷ rest) it =
 
 abbrev pub interfaces : List Text → Text → Text → List Planned → Draft → Draft
 interfaces below before end made it =
-    each_interface below before end made (option before (in_library STD end) (option before (in_library CORE end) it))
+    each_interface below before end made
+      (option before (in_library ARENA end) (option before (in_library STD end) (option before (in_library CORE end) it)))
 
 abbrev pub sources : List Text → List Planned → Draft → Draft
 sources below made it = interfaces below AN_CODEGEN_INTERFACE RTC made (interfaces below AN_INTERFACE RTI made it)

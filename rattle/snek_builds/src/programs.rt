@@ -1,6 +1,6 @@
 //! The steps that compile a program with no proof, and those that print or run what was proven.
 
-use crate::words::{all, chosen, in_order, join, rattle, read_all, read_step, say_all, short};
+use crate::words::{all, chosen, in_order, join, library_crates, rattle, read_all, read_step, say_all, short};
 use snek_key::request::Digest;
 use snek_ledger::command::RATTLE;
 use snek_ledger::ledger::{Source, copy};
@@ -86,21 +86,20 @@ pub fn build(crates: &[Crate]) -> Draft {
         return Draft::new();
     };
     let mut draft = rattle(b"build", &in_proofs(&last.name, b"-unproved"));
-    say_all(
-        &mut draft,
-        &[b"--unproved", b"-O3", b"--crate-name", &last.name, b"--library-crates", b"core,os,access,heap,global,alloc,std"],
-    );
+    say_all(&mut draft, &[b"--unproved", b"-O3", b"--crate-name", &last.name]);
+    library_crates(&mut draft);
     in_the_library(&mut draft, b"core", b"");
     in_the_library(&mut draft, b"os", b",core");
     in_the_library(&mut draft, b"access", b",core,os");
-    in_the_library(&mut draft, b"heap", b",core,access,os");
     in_the_library(&mut draft, b"global", b",core");
     in_the_library(&mut draft, b"alloc", b",core,global");
+    in_the_library(&mut draft, b"heap", b",core,access,os");
     in_the_library(&mut draft, b"std", b",core,access,alloc,global,heap,os");
+    in_the_library(&mut draft, b"arena", b",core");
     'crates: for i in 0..crates.len() {
         let it = &crates[i];
         let is_last = i + 1 == crates.len();
-        let mut word = all(&[&it.name, b"=", &root_of(it, is_last), b",core,std"]);
+        let mut word = all(&[&it.name, b"=", &root_of(it, is_last), b",core,std,arena"]);
         'below: for name in &it.below {
             word.push(b',');
             word.extend_from_copies(name);

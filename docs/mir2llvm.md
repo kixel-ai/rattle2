@@ -27,7 +27,7 @@
 
 | | How we know |
 |---|---|
-| The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
+| The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire`, `moq_track` and `mir2rs_portability` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](../mir2llvm/src/runtime.c), 309 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](../rattle/c_abi/README.md#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone | **Tested** on iOS 27.2.1 on a physical iPhone 12, with the runtime, random C ABI, `c_abi`, `wide`, `moq_wire`, `moq_track` and backtrace suites |

@@ -92,6 +92,10 @@ fn a_stand_in_that_replaces_the_wrong_thing() {
         library(&rs, Some(FILE), INTERFACE, MIR, "")
     };
     refuses(of("core = \"real::d\""), "`core`, which comes with Rattle");
+    refuses(
+        of("arena = \"real::d\""),
+        "`arena`, which comes with Rattle",
+    );
     refuses(of("std = \"real::d\""), "`std`, which comes with Rattle");
     refuses(of("c = \"real::d\""), "`c`, which is the crate itself");
     refuses(

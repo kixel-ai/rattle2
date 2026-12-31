@@ -9,7 +9,7 @@
 
 use crate::binding::{CheckedBinding, add_contract, check_contract_axioms};
 use crate::export::ExportSchema;
-use crate::library::{LIBRARY, crate_of, short};
+use crate::library::{crate_of, short};
 use crate::mono::{ExternPolicy, FuncKind, LoweredUnit, Request, lower};
 use rattle_ir::interface::Interface;
 use rattle_ir::pkg::Package;
@@ -35,7 +35,7 @@ const HEAD: &str = "the translation to Rust holds only if the module in the plac
 /// Refuses an entry that could replace what the translation itself relies on, or whose module is no path of Rust.
 pub fn check(root: &str, stand_ins: &BTreeMap<String, String>) -> Result<()> {
     for (of, module) in stand_ins {
-        if LIBRARY.contains(&of.as_str()) {
+        if rattle_ir::stdlib::names().contains(&of.as_str()) {
             return Err(format!(
                 "nothing can stand in for `{of}`, which comes with Rattle"
             ));

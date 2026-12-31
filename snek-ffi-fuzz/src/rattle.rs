@@ -3,6 +3,7 @@
 
 use crate::Error;
 use rattle_ir::pkg::{Package, UnverifiedPackage};
+use rattle_ir::stdlib;
 use snek_manifest::Entry;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,8 +11,6 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-/// The crates of the standard library, each after those that it uses.
-const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
 /// Far more than any of these tools takes on one crate.
 const LIMIT: Duration = Duration::from_secs(300);
 /// The function of a generated crate that makes every call and prints it.
@@ -89,7 +88,7 @@ impl Rattle {
         let mut rattle = Command::new(self.library.join("rattle"));
         rattle.arg(task).args(["--crate-name", name]);
         rattle.arg("--output").arg(output);
-        let standard = ["core", "std"].map(|it| self.standard(it));
+        let standard = stdlib::IMPLICIT.map(|it| self.standard(it));
         for it in standard.iter().chain(below) {
             rattle.arg("--interface").arg(it.with_extension("rti"));
             rattle
@@ -215,7 +214,7 @@ impl Rattle {
         run(self.compiler("expand", name, &expansion, &stems).arg(&root))?;
         let mut join = Command::new(self.tools.join("join"));
         join.arg(&whole).arg(name);
-        join.args(LIBRARY.map(|it| self.standard(it).with_extension("rtb")));
+        join.args(stdlib::names().map(|it| self.standard(it).with_extension("rtb")));
         join.args(stems.iter().map(|it| it.with_extension("rtb")));
         run(join.arg(&mir))?;
         let mut pack = Command::new(self.tools.join("mirtext"));

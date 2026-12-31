@@ -15,7 +15,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use rattle_ir::modules::is_for_tests;
-use rattle_ir::stdlib::LIBRARY;
+use rattle_ir::stdlib::{IMPLICIT, LIBRARY, names as library};
 
 #[cfg(test)]
 mod test;
@@ -568,25 +568,6 @@ impl Planned {
     fn file(&self, extension: &str) -> String {
         format!("proofs/{}.{extension}", self.stem)
     }
-}
-
-/// The crates of the standard library, each after those that it uses.
-fn library() -> Vec<&'static str> {
-    fn visit(name: &'static str, found: &mut Vec<&'static str>) {
-        let deps = LIBRARY
-            .iter()
-            .find(|it| it.0 == name)
-            .map_or(&[][..], |it| it.1);
-        for dep in deps {
-            visit(dep, found);
-        }
-        if !found.contains(&name) {
-            found.push(name);
-        }
-    }
-    let mut found = Vec::new();
-    visit("std", &mut found);
-    found
 }
 
 fn in_library(name: &str, extension: &str) -> String {
@@ -2211,7 +2192,7 @@ impl Plan {
     fn build(&mut self, crates: &[Crate], last: &Crate) {
         let stem = format!("{}-unproved", last.name());
         let output = format!("proofs/{stem}");
-        let library = LIBRARY.map(|it| it.0).join(",");
+        let library = library().join(",");
         let mut command = words([RATTLE, "build", "--output", &output, "--unproved"]);
         command.push("-O3".to_owned());
         command.extend(self.o3_diagnostics());
@@ -2239,7 +2220,7 @@ impl Plan {
                     Role::Library
                 },
             );
-            let known = ["core", "std"]
+            let known = IMPLICIT
                 .into_iter()
                 .chain(it.below.iter().map(String::as_str));
             let known: Vec<_> = known.collect();
@@ -2281,10 +2262,7 @@ fn root_of(it: &Crate, role: Role) -> String {
 /// The crates that Rattle resolves names in, and those whose layouts it needs.
 fn source_words(draft: &mut Draft, below: &[Planned]) {
     for (option, extension) in [("--interface", "rti"), ("--codegen-interface", "rtc")] {
-        draft.add(each(
-            option,
-            ["core", "std"].map(|it| in_library(it, extension)),
-        ));
+        draft.add(each(option, IMPLICIT.map(|it| in_library(it, extension))));
         for it in below {
             draft
                 .add(vec![option.to_owned(), it.file(extension)])

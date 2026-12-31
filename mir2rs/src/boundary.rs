@@ -6,7 +6,6 @@ use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
 use crate::view::{VIEW, view_name, view_surface};
 use rattle_lower::export::ExportedFunction;
-use rattle_lower::library::LIBRARY;
 use rattle_lower::mono::{Dispatch, Purpose};
 use rattle_lower::safe::{Conversion, Inspect, Kind, Part, Value};
 use rattle_lower::stand_ins::CONDITIONAL;
@@ -1066,7 +1065,7 @@ impl Emitter<'_, '_> {
             );
         }
         for name in crates {
-            if LIBRARY.contains(&name) || self.stand_ins.contains_key(name) {
+            if rattle_ir::stdlib::names().contains(&name) || self.stand_ins.contains_key(name) {
                 continue;
             }
             let Some(targets) = self.interface.targets.get(name) else {

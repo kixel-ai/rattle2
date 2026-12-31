@@ -47,6 +47,7 @@ impl Catalog {
         let mut crates = section(text, CRATES)?;
         // It is the library's too, and has nothing to list.
         crates.insert("global".into());
+        crates.insert("arena".into());
         Ok(Catalog {
             crates,
             wide: section(text, WIDE)?,

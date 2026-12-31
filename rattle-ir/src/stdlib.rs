@@ -11,16 +11,25 @@ mod test;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The crates of the standard library, each with those that it uses.
-pub const LIBRARY: [(&str, &[&str]); 7] = [
+/// The standard library in the dependency order used by the proven planner.
+pub const LIBRARY: [(&str, &[&str]); 8] = [
     ("core", &[]),
     ("os", &["core"]),
     ("access", &["core", "os"]),
-    ("heap", &["core", "access", "os"]),
     ("global", &["core"]),
     ("alloc", &["core", "global"]),
+    ("heap", &["core", "access", "os"]),
     ("std", &["core", "access", "alloc", "global", "heap", "os"]),
+    ("arena", &["core"]),
 ];
+
+/// The crates visible to every user crate without a manifest dependency.
+pub const IMPLICIT: [&str; 3] = ["core", "std", "arena"];
+
+/// Every bundled crate, including those that are not dependencies of `std`.
+pub fn names() -> [&'static str; LIBRARY.len()] {
+    LIBRARY.map(|(name, _)| name)
+}
 
 /// The function of `rattle/steps.py` that makes all of it.
 const MAKES: &str = "make_stdlib";

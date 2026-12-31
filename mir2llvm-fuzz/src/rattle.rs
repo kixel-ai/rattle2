@@ -3,12 +3,11 @@
 use crate::backend::{Inputs, RUNS, Result, execute, hex};
 use crate::check::{Failure, Wrong};
 use crate::rt::ENTRY;
+use rattle_ir::stdlib;
 use rattle_ir::syntax::Program;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The crates of the standard library, each after those that it uses.
-const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
 const INTERPRETER: &str = "Rattle's interpreter";
 
 pub struct Rattle {
@@ -66,7 +65,7 @@ impl Rattle {
         let mut rattle = Command::new(self.library.join("rattle"));
         rattle.arg("mir").arg("--output").arg(&mir);
         rattle.args(["--crate-name", "fuzz"]);
-        for name in ["core", "std"] {
+        for name in stdlib::IMPLICIT {
             rattle
                 .arg("--interface")
                 .arg(crates.join(format!("{name}.rti")));
@@ -76,7 +75,7 @@ impl Rattle {
         output(rattle.arg(source))?;
         let mut join = Command::new(self.tools.join("join"));
         join.arg(&whole).arg("fuzz");
-        join.args(LIBRARY.map(|it| crates.join(format!("{it}.rtb"))));
+        join.args(stdlib::names().map(|it| crates.join(format!("{it}.rtb"))));
         output(join.arg(mir))?;
         Ok(whole)
     }

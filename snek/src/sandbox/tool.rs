@@ -49,7 +49,11 @@ fn visit(
     words.push(format!("{krate}={}", rest.join(",")));
     Ok(())
 }
-const LIBRARY: &str = "core,os,access,heap,global,alloc,std";
+
+fn library() -> String {
+    rattle_ir::stdlib::names().join(",")
+}
+
 fn sources(work: &Work<'_>, tool: &str) -> Result<Vec<String>> {
     let labels = &[
         "compiler/backend/codegen",
@@ -69,7 +73,7 @@ fn sources(work: &Work<'_>, tool: &str) -> Result<Vec<String>> {
     let roots: &[&str] = if marks { &["compiler/driver"] } else { labels };
     let mut words = Vec::new();
     let mut seen = BTreeSet::new();
-    for &root in roots.iter().chain(["library/std"].iter()) {
+    for &root in roots.iter().chain(["library/std", "library/arena"].iter()) {
         visit(work, root, marks, &mut seen, &mut words)?;
     }
     let uses = if marks {
@@ -82,7 +86,10 @@ fn sources(work: &Work<'_>, tool: &str) -> Result<Vec<String>> {
             .join(",")
     };
     let folder = if tool == "join" { "corpus/join" } else { tool };
-    words.push(format!("{tool}=ours/{folder}/src/main.rt,core,std,{uses}"));
+    let implicit = rattle_ir::stdlib::IMPLICIT.join(",");
+    words.push(format!(
+        "{tool}=ours/{folder}/src/main.rt,{implicit},{uses}"
+    ));
     Ok(words)
 }
 
@@ -98,7 +105,7 @@ pub(super) fn build(work: &Work<'_>, tool: &str, text: &mut String) -> Result<u8
         "--crate-name",
         tool,
         "--library-crates",
-        LIBRARY,
+        &library(),
     ])
     .args(words);
     finish(process::output(&mut cmd)?, text)
@@ -120,6 +127,7 @@ pub(super) fn hosted(
         "unsupported hosted helper {tool}"
     );
     let mut join = work.executable("proofs/join")?;
+    let library = library();
     join.args(["tmp/whole", tool]);
     for source in sources(work, tool)? {
         let (name, rest) = source.split_once('=').context("invalid helper crate")?;
@@ -139,7 +147,7 @@ pub(super) fn hosted(
             cmd.args([
                 step,
                 "--library-crates",
-                LIBRARY,
+                &library,
                 "--crate-name",
                 name,
                 "--output",

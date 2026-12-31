@@ -187,6 +187,46 @@ fn compare(
 }
 
 #[test]
+fn arena_cannot_be_a_user_crate_even_when_the_plan_matches() {
+    let mut plan = Plan::new();
+    let crates = [library("guest")];
+    plan.add(&crates, &PROVE, &simulate::logic(), &tools(), None)
+        .unwrap();
+    let aim = &plan.aims()[0];
+    let mut world = World::default();
+    let session = world.run(&plan, Policy::Afresh, 1, &mut Random(1));
+    let proven = settle(&session, aim).unwrap();
+    assert!(matches!(proven, Standing::Proven(_)));
+    let mut transcript = Transcript::new(&plan, &toolchain());
+    for (id, _, outputs) in &world.told {
+        transcript.tells(*id, &Told::Passed(outputs.clone().unwrap()));
+    }
+    transcript.bytes.push(6);
+    tells(&mut transcript, &subject(&crates, aim));
+    transcript.aim(aim);
+    let check = |bytes: &[u8], expected: &Standing| {
+        let out = snek_plan::replay(bytes);
+        let mut answers = Answers {
+            left: &out,
+            plan: &plan,
+        };
+        for _ in &world.told {
+            assert_eq!(answers.byte(), 1);
+        }
+        assert!(answers.agrees(expected, false));
+        assert!(answers.left.is_empty());
+    };
+    check(&transcript.bytes, &proven);
+    // Rename the crate in both the claim and every command and path, preserving length prefixes.
+    for start in 0..transcript.bytes.len() {
+        if transcript.bytes[start..].starts_with(b"guest") {
+            transcript.bytes[start..start + 5].copy_from_slice(b"arena");
+        }
+    }
+    check(&transcript.bytes, &Standing::rejected());
+}
+
+#[test]
 fn proven_is_said_only_of_the_plan_for_these_crates() {
     let plans = plans();
     let mut random = Random(1);

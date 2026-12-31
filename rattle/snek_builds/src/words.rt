@@ -5,7 +5,7 @@ use snek_ledger::command::RATTLE;
 use snek_ledger::ledger::{Source, copy};
 use snek_plan::crates::File;
 use snek_plan::draft::Draft;
-use snek_plan::steps::{ACCESS, ALL_OF_LIBRARY, ALLOC, CORE, GLOBAL, HEAP, OS, STD, in_library, option};
+use snek_plan::steps::{ALL_OF_LIBRARY, option};
 
 /// Where a step has the result of linking the foreign code.
 pub const IMAGE: [u8; 5] = *b"image";
@@ -131,8 +131,8 @@ fn digits(more: usize, number: u64, out: &mut Vec<u8>)
 }
 
 /// The crates of the standard library, each after those that it uses.
-pub fn in_order() -> [&'static [u8]; 7] {
-    [b"core", b"os", b"access", b"global", b"alloc", b"heap", b"std"]
+pub fn in_order() -> [&'static [u8]; 8] {
+    [b"core", b"os", b"access", b"global", b"alloc", b"heap", b"std", b"arena"]
 }
 
 /// Names the crates that Rattle takes for its own.

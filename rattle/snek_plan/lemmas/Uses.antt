@@ -10,7 +10,7 @@ from Rattle.snek_plan.specs.Steps use
     bodies, common, contracts, contracts_below, each_contracts, each_interface, in_library, in_proofs, interface, interfaces, library, logic, name, name_specs,
     opens_bodies, opens_contracts, opens_interface, opens_theorem, opens_typing, option, own_contracts, read, root, say, see, see_specs, sources, theorem, typing
 from Rattle.snek_plan.types use
-    Proofs, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft, steps-Planned as Planned, steps-CORE as CORE, steps-STD as STD,
+    Proofs, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft, steps-Planned as Planned, steps-CORE as CORE, steps-STD as STD, steps-ARENA as ARENA,
     steps-CRATES_HASHES as CRATES_HASHES, steps-CRATES_LOGIC as CRATES_LOGIC, steps-DOT_BELOW as DOT_BELOW,
     steps-DOT_CONTRACTS as DOT_CONTRACTS, steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-DOT_THEOREM as DOT_THEOREM, steps-RTC as RTC,
     steps-RTI as RTI
@@ -56,7 +56,8 @@ each_contracts_used below beside (first ∷ rest) it = go (each_contracts_used b
 interfaces_used : (below : List Text) (before end : Text) (made : List Planned) (it : Draft)
     → interfaces below before end (used below made) it ≡ interfaces below before end made it
 interfaces_used below before end made it =
-    each_interface_used below before end made (option before (in_library STD end) (option before (in_library CORE end) it))
+    each_interface_used below before end made
+      (option before (in_library ARENA end) (option before (in_library STD end) (option before (in_library CORE end) it)))
 
 sources_used : (below : List Text) (made : List Planned) (it : Draft) → sources below (used below made) it ≡ sources below made it
 sources_used below made it =

@@ -597,6 +597,9 @@ tier = "gate"
 phase = "fast"
 after = ["snek"]
 paths = [
+  "COPYRIGHT",
+  "LICENSE-APACHE",
+  "LICENSE-MIT",
   "flake.lock",
   "flake.nix",
   "mir2llvm-fuzz/run.sh",
@@ -645,6 +648,9 @@ fi
 tier = "gate"
 after = ["snek"]
 paths = [
+  "COPYRIGHT",
+  "LICENSE-APACHE",
+  "LICENSE-MIT",
   "flake.lock",
   "flake.nix",
   "mir2llvm-fuzz/src/rng.rs",
@@ -880,6 +886,7 @@ paths = [
   "generated/h264_transform/tests/**",
   "generated/mir2llvm_wasm_rt/tests/**",
   "generated/mir2llvm_wide/tests/**",
+  "generated/mir2rs_portability/tests/**",
   "generated/moq_track/tests/**",
   "generated/moq_wire/tests/**",
   "generated/spike/tests/**",
@@ -918,6 +925,7 @@ paths = [
   "rattle/lent_raw/**",
   "rattle/mir2llvm_wasm_rt/**",
   "rattle/mir2llvm_wide/**",
+  "rattle/mir2rs_portability/**",
   "rattle/moq_coding/**",
   "rattle/moq_framing/**",
   "rattle/moq_ietf/**",

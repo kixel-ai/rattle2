@@ -85,11 +85,9 @@ fn what_is_proven_changes_it_and_a_tool_does_not() {
         before
     );
 
-    let global = "    add(\"global\", \"core\")\n";
-    let arena = format!("{global}    add(\"arena\", \"core\", depth=1)\n");
     let hashes = [
         before.clone(),
-        edited(global, &arena),
+        edited("    add(\"arena\", \"core\", depth=1)\n", ""),
         edited(
             "add(\"heap\", \"core access os\", depth=4",
             "add(\"heap\", \"core access os\", depth=5",
@@ -106,7 +104,7 @@ fn what_is_proven_changes_it_and_a_tool_does_not() {
 
     // What a proof finds of the library is in the plan of its steps too.
     let mut library = LIBRARY.to_vec();
-    library.push(("arena", &["core"]));
+    library.retain(|(name, _)| *name != "arena");
     assert_ne!(of(ours(), &library).unwrap(), before);
     let mut library = LIBRARY.to_vec();
     library[1].1 = &[];

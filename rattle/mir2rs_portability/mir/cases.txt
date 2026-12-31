@@ -1,3 +1,7 @@
+arenas 00 0 miri
+arenas 01 1 miri
+arenas fe 254 miri
+arenas ff 255 miri
 exercise 00 289649897254555933 miri
 exercise 01 3111691325544484 miri
 exercise fe 18161626338071156955 miri

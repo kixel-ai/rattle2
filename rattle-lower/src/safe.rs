@@ -17,9 +17,6 @@ use std::rc::Rc;
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
 
-/// The crates that come with Rattle. It proves them for 64 bits.
-const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
-
 const LINEAR: &str = "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`";
 
 /// What a public type of the crate is in Rust.
@@ -954,7 +951,7 @@ impl<'p> Builder<'_, 'p> {
         !ty.path()
             .is_some_and(|it| self.interface.types.contains_key(it))
             && !self.source.modules.iter().any(|it| it.of == of)
-            && !LIBRARY.contains(&of)
+            && !rattle_ir::stdlib::names().contains(&of)
             && self
                 .types
                 .program

@@ -13,7 +13,7 @@ from Rattle.snek_plan.specs.Steps use bodies, contracts, interface, made_by, the
 from Rattle.snek_plan.types use
     Executable, Fast, Mir, covers-Subject as Subject, memo-Known as Known, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
     steps-Making as Making, steps-Planned as Planned, steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS,
-    steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD
+    steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD, steps-ARENA as ARENA
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, eqb, true, ◌&&◌, ◌||◌
 from native.List use length
 from std.List use List, [], ◌∷◌
@@ -111,7 +111,7 @@ IsName name = (letter : ℕ) → Has name letter → is_letter letter ≡ true
 abbrev pub is_of_library : Text → Bool
 is_of_library name =
     is_same name CORE || is_same name OS || is_same name ACCESS || is_same name GLOBAL || is_same name ALLOC || is_same name HEAP
-    || is_same name STD
+    || is_same name STD || is_same name ARENA
 
 -- Among the first `count` crates, one has this name, or none has.
 abbrev pub IsSomebody : List Crate → ℕ → Text → Type 0

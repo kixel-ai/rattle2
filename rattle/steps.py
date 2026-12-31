@@ -80,6 +80,7 @@ def standard_library(source):
     unproved = ["error-unproved", "object-unproved", "rc-object-counts-unproved", "string-unproved"]
     unproved += ["sync-arc-object-counts-unproved"]
     add("std", "core access alloc global heap os", depth=9, const_eval=True, unproved=unproved)
+    add("arena", "core", depth=1)
     return crates
 
 
@@ -230,6 +231,11 @@ def copy_licenses():
                 shutil.copyfile(Path(folder) / file, to / file)
     # The call table is from the model of x86.
     shutil.copyfile(CALL_TABLE / "HEADERS", STDLIB / "licenses/call-table")
+    # library/arena/src/lib.rt links into this tree in the pinned checkout.
+    rust = STDLIB / "licenses/rust"
+    rust.mkdir()
+    for file in ["COPYRIGHT", "LICENSE-APACHE", "LICENSE-MIT"]:
+        shutil.copyfile(Path("library/third_party/rust") / file, rust / file)
 
 
 def check_logic():

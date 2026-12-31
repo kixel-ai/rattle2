@@ -263,7 +263,7 @@ def with_rattle(crate, folder):
         root = "main" if it == folders[-1] else "lib"
         below = [name.name for name in crates_below(it.name, program_deps=it.name == crate)[:-1]] if it != folders[-1] else [i.name for i in folders[:-1]]
         binds += ["--ro-bind", it, f"/crates/{it.name}"]
-        words.append(",".join([f"{it.name}=/crates/{it.name}/src/{root}.rt", "core", "std", *below]))
+        words.append(",".join([f"{it.name}=/crates/{it.name}/src/{root}.rt", "core", "std", "arena", *below]))
     build = ["/stdlib/rattle", "build", "--output", "/proofs/rattle", "--unproved", "-O3", "--crate-name", folders[-1].name]
     return sandbox("--proofs-in", folder, *binds), [*build, "--library-crates", ",".join(LIBRARY), *words]
 
@@ -273,10 +273,11 @@ LIBRARY = {
     "core": [],
     "os": ["core"],
     "access": ["core", "os"],
-    "heap": ["core", "access", "os"],
     "global": ["core"],
     "alloc": ["core", "global"],
+    "heap": ["core", "access", "os"],
     "std": ["core", "access", "alloc", "global", "heap", "os"],
+    "arena": ["core"],
 }
 
 
@@ -297,7 +298,7 @@ def package(crate, folder):
     folders = sources(crate)
     binds, script = [], []
     library = [f"--library-crates {','.join(LIBRARY)}"]
-    known = [f"/stdlib/crates/{it}" for it in ("core", "std")]
+    known = [f"/stdlib/crates/{it}" for it in ("core", "std", "arena")]
     for it in folders:
         root = "main" if it == folders[-1] else "lib"
         # A crate's name as Rattle has it, which is also its file's.

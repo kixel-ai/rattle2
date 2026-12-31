@@ -4,7 +4,40 @@
 
 pub mod lent;
 
+use arena::{Arena, Bump, local};
+use std::alloc::Global;
 use std::simd::{ToBytes, u8x8, u32x2};
+
+/// The shared allocator allows fallible growth here. The local vector already has its buffer.
+fn transfer(shared: &mut Vec<u8, &Bump>, local: &mut Vec<u8, &local::Bump>, byte: u8) -> u64
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let Ok(()) = shared.try_push(byte) else { return 256 };
+    let Some(value) = shared.pop() else { return 257 };
+    let Ok(()) = local.push_within_capacity(value) else { return 258 };
+    let Some(result) = local.pop() else { return 259 };
+    result as u64
+}
+
+/// Exhaust both arenas before reusing them. The shared cursor is a pointer-sized atomic.
+pub fn arenas(input: &[u8]) -> u64 {
+    let byte = match input { &[x, ..] => x, _ => 0 };
+    let Ok(mut shared) = Arena::new_in(16, Global) else { return 260 };
+    let Ok(mut local) = local::Arena::new_in(16, Global) else { return 261 };
+    {
+        let Ok(_full) = Arena::new_in(16, &*shared) else { return 262 };
+        let Ok(_other) = local::Arena::new_in(16, &*local) else { return 263 };
+        let Err(_) = Box::try_new_in(byte, &*shared) else { return 264 };
+        let Err(_) = Box::try_new_in(byte, &*local) else { return 265 };
+    }
+    shared.reset();
+    local.reset();
+    let mut from = Vec::new_in(&*shared);
+    let mut to = Vec::new_in(&*local);
+    let Ok(()) = from.try_reserve(1) else { return 266 };
+    let Ok(()) = to.try_reserve(1) else { return 267 };
+    transfer(&mut from, &mut to, byte)
+}
 
 /// The bool gives Option<Sample> a niche.
 #[derive(Clone, Copy)]
@@ -163,5 +196,5 @@ pub fn exercise(input: &[u8]) -> u64 {
 }
 
 fn main() -> u8 {
-    if exercise(&[1]) ^ lent::lent_cases(&[1]) == 0 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
+    if exercise(&[1]) ^ lent::lent_cases(&[1]) == 0 || arenas(&[1]) != 1 || bulk_cases(&[1]) == 0 { 1 } else { 0 }
 }

@@ -168,6 +168,7 @@ fn a_mistake_is_refused_and_named() {
     let rs = "[rs]\nexports = ['p::f']";
     for (entries, expected) in [
         (&[("std", "")][..], Error::BadName("std".to_owned())),
+        (&[("arena", "")], Error::BadName("arena".to_owned())),
         (&[("a/A", "")], Error::BadName("A".to_owned())),
         (&[("9a", "")], Error::BadName("9a".to_owned())),
         (
@@ -498,6 +499,7 @@ fn a_crate_of_another_repository_is_pinned_by_its_commit() {
         ("rbsp", "https://a:b@c.d/e", REV, "rattle/rbsp", "plain URL"),
         ("rbsp", "https://-a/b", REV, "rattle/rbsp", "plain URL"),
         ("std", git, REV, "rattle/std", "can't be the name"),
+        ("arena", git, REV, "rattle/arena", "can't be the name"),
     ] {
         let error = new(with(name, git, rev, path)).unwrap_err().to_string();
         assert!(error.contains(expected), "{git} {rev} {path}: {error}");

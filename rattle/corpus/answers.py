@@ -24,7 +24,7 @@ from helpers import check_native
 
 RATTLE = "/stdlib/rattle"
 # The crates of the bundle, which has their interfaces.
-BUNDLED = ["core", "os", "access", "heap", "global", "alloc", "std"]
+BUNDLED = ["core", "os", "access", "global", "alloc", "heap", "std", "arena"]
 OUT = Path("/tmp/out")
 THIRD_PARTY = Path("/third_party")
 # The interpreter's choices, such as addresses and the threads' schedule. A program whose answer depends on them has

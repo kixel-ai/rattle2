@@ -191,6 +191,7 @@ files = [
   "generated/mir2llvm_wide/tests/**",
   "generated/moq_track/tests/**",
   "generated/moq_wire/tests/**",
+  "generated/mir2rs_portability/tests/**",
   "generated/spike/tests/**",
   "generated/varint/tests/**",
   "generated/wire_simd/tests/**",

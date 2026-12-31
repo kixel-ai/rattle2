@@ -31,7 +31,7 @@ const MARK: u64 = 1 << 63;
 const MARKS_END: u64 = MARK + (1 << 60);
 
 /// The crates that may use what is only for the standard library.
-const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
+const LIBRARY: [&str; 8] = ["core", "os", "access", "heap", "global", "alloc", "std", "arena"];
 
 const USAGE: &str = "usage: lines MIR LINES (CRATE ROOT)...";
 

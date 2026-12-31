@@ -284,9 +284,6 @@ impl Surface {
 
 // ---- Reading one
 
-/// The crates of Rattle's library, of whose types only the ones with a rule here can cross.
-const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
-
 const ELEMENTS: &str =
     "the elements behind a reference have to be numbers, `bool`, arrays or a `Copy` struct";
 
@@ -397,7 +394,7 @@ fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
                 (DYN | MUT_DYN, _) => return Err("a callback is inside another type".into()),
                 _ => {
                     let of = path.split("::").next().unwrap_or_default();
-                    if LIBRARY.contains(&of) || path.starts_with('#') {
+                    if crate::stdlib::names().contains(&of) || path.starts_with('#') {
                         return Err(format!(
                             "`{path}` isn't the name of a public type of the crate"
                         ));

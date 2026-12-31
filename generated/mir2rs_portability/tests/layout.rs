@@ -3,6 +3,13 @@
 use mir2rs_portability::{Bulk, Number, Sample, Wide, bytes, replace, tagged};
 
 #[test]
+fn both_arenas_exhaust_reset_and_return_the_byte() {
+    for byte in [0, 1, 254, 255] {
+        assert_eq!(mir2rs_portability::arenas(&[byte]), u64::from(byte));
+    }
+}
+
+#[test]
 fn vectors_keep_their_allocations_and_read_native_slices() {
     let a = vec![0, 5];
     let b = vec![0.0, 7.0];

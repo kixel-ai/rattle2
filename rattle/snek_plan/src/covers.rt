@@ -4,7 +4,7 @@ use crate::crates::{Crate, Logic, is_one_of, is_same, stem};
 use crate::draft::Draft;
 use crate::memo::{Checked, is_logic};
 use crate::steps::{
-    ACCESS, ALLOC, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, in_proofs, made_by, theorem, theorem_of_program, typing,
+    ACCESS, ALLOC, ARENA, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, in_proofs, made_by, theorem, theorem_of_program, typing,
     verdict,
 };
 use core::cmp::Ordering;
@@ -459,6 +459,7 @@ fn is_of_library(name: &[u8]) -> bool
         || name == ALLOC.as_slice()
         || name == HEAP.as_slice()
         || name == STD.as_slice()
+        || name == ARENA.as_slice()
 }
 
 /// Whether a crate can have this name. So no path or list that has it can be read in another way.

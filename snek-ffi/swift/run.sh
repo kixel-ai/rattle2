@@ -26,6 +26,14 @@ for name in slab moq_wire kept; do
 	source=$dir/swift/$name.swift
 	if [ "$(uname)" = Darwin ]; then
 		swiftc "${flags[@]}" -target "$(uname -m)-apple-macosx12.3" -I "$dir/swift" -typecheck "$source"
+		if ios_sdk=$(env -u DEVELOPER_DIR -u SDKROOT /usr/bin/xcrun --sdk iphoneos --show-sdk-path 2>/dev/null); then
+			swiftc "${flags[@]}" -target arm64-apple-ios16.0 -sdk "$ios_sdk" -I "$dir/swift" -typecheck "$source"
+		elif [ "$(env -u DEVELOPER_DIR -u SDKROOT /usr/bin/xcode-select -p 2>/dev/null || true)" = "/Library/Developer/CommandLineTools" ]; then
+			echo "skipping iOS 16 typecheck: /usr/bin/xcrun --sdk iphoneos --show-sdk-path found no iPhoneOS SDK in Command Line Tools" >&2
+		else
+			echo "/usr/bin/xcrun --sdk iphoneos --show-sdk-path found no iPhoneOS SDK in the selected full Xcode installation" >&2
+			exit 1
+		fi
 	fi
 	for mode in address thread; do
 		if [ "$mode" = thread ]; then

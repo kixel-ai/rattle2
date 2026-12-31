@@ -1,4 +1,106 @@
 use super::*;
+use crate::ir::{Access, Api, Function, Object, Receiver, Type};
+
+fn move_failure_library() -> crate::Library {
+    crate::Library {
+        name: "c".into(),
+        api: Api {
+            objects: vec![Object {
+                path: vec!["c".into(), "Page".into()],
+                docs: String::new(),
+                form: crate::ir::Form::Hidden,
+                sync: false,
+                lifetimes: 0,
+                methods: vec![Function {
+                    path: vec!["c".into(), "Page".into(), "fail".into()],
+                    docs: String::new(),
+                    receiver: Some(Receiver::Owned),
+                    params: Vec::new(),
+                    ok: Type::Unit,
+                    err: None,
+                    holds: false,
+                    rebuilds: false,
+                    total: true,
+                    no_foreign_callback: true,
+                    no_block: true,
+                    loans: vec![None],
+                    access: Access::Call,
+                }],
+            }],
+            crates: vec!["c".into()],
+            ..Api::default()
+        },
+        sources: Default::default(),
+    }
+}
+
+#[test]
+fn emits_per_type_move_failure_without_generic_runtime_class() {
+    let source = &files(&move_failure_library()).unwrap()[0].1;
+    assert!(source.contains("public final class PageMoveFailure"));
+    assert!(!source.contains("MoveFailure<"));
+    assert!(source.contains("throw PageMoveFailure("));
+}
+
+#[test]
+fn refuses_move_failure_name_collisions() {
+    let mut library = move_failure_library();
+    library.api.records.push(crate::ir::Record {
+        path: vec!["c".into(), "PageMoveFailure".into()],
+        docs: String::new(),
+        fields: Vec::new(),
+        tuple: false,
+        methods: Vec::new(),
+        opaque: Some(crate::ir::Opaque { size: 1, align: 1 }),
+    });
+    let error = files(&library).unwrap_err();
+    assert_eq!(error, "two declarations of `PageMoveFailure` in Swift");
+}
+
+#[test]
+fn refuses_move_failure_function_collisions() {
+    let mut library = move_failure_library();
+    library.api.functions.push(crate::ir::Function {
+        path: vec!["c".into(), "PageMoveFailure".into()],
+        docs: String::new(),
+        receiver: None,
+        params: Vec::new(),
+        ok: Type::Unit,
+        err: None,
+        holds: false,
+        rebuilds: false,
+        total: true,
+        no_foreign_callback: true,
+        no_block: true,
+        loans: vec![None],
+        access: Access::Call,
+    });
+    let error = files(&library).unwrap_err();
+    assert_eq!(error, "two declarations of `PageMoveFailure` in Swift");
+}
+
+#[test]
+fn omits_move_failure_for_plain_calls() {
+    let mut library = move_failure_library();
+    library.api.objects[0].methods[0].receiver = Some(Receiver::Ref);
+    library.api.functions.push(crate::ir::Function {
+        path: vec!["c".into(), "plain".into()],
+        docs: String::new(),
+        receiver: None,
+        params: Vec::new(),
+        ok: Type::Unit,
+        err: None,
+        holds: false,
+        rebuilds: false,
+        total: true,
+        no_foreign_callback: true,
+        no_block: true,
+        loans: vec![None],
+        access: Access::Call,
+    });
+    let source = &files(&library).unwrap()[0].1;
+    assert!(!source.contains("MoveFailure"));
+}
 
 #[test]
 fn refuses_unsupported_fields_by_name() {

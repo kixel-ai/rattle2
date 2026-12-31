@@ -360,7 +360,7 @@ impl Language for Swift<'_> {
         text.line("    fatalError(\"nothing refused this\")");
         if is_consumed {
             let ty = self.names.ty(&it.ty)?;
-            text.line(format!("}} catch let failure as MoveFailure<{ty}> {{"));
+            text.line(format!("}} catch let failure as {ty}MoveFailure {{"));
             text.line(format!(
                 "    guard case BindingError.status({status}) = failure.reason else {{ fatalError(\"\\(failure.reason)\") }}"
             ));

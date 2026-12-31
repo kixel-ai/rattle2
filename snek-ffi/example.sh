@@ -5,7 +5,7 @@
 # one path for it, so only one run builds at a time.
 set -euo pipefail
 
-name=$1 out=$(realpath "$2")
+name=$1 out=$(realpath "$(dirname "$2")")/$(basename "$2")
 case $name in
 replay) program=${SNEK_FFI_REPLAY:-} ;;
 bind) program=${SNEK_FFI_BIND:-} ;;

@@ -96,7 +96,7 @@ final class Box<T: ~Copyable & Sendable>: Sendable {
         do {
             _ = try kept.take()!.titled(SnekStringRef([0xff].span))
             fatalError("text that isn't UTF-8")
-        } catch let failure as MoveFailure<Page> {
+        } catch let failure as PageMoveFailure {
             guard case BindingError.invalidUTF8 = failure.reason else { fatalError("\(failure.reason)") }
             kept = failure.recover()
         }

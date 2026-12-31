@@ -45,7 +45,7 @@ func end(_ bytes: Int, _ success: Bool) async throws -> End {
         do {
             _ = try await routed_async(whole, true)
             fatalError("moved a borrowed page")
-        } catch let failure as MoveFailure<Page> {
+        } catch let failure as PageMoveFailure {
             back = failure.recover()
         }
         _ = try sum(reader)

@@ -203,6 +203,21 @@ impl Names<'_> {
         ] {
             claim(name.into())?;
         }
+        let failures = api
+            .all()
+            .map(|(owner, f)| self.move_failure(owner.as_ref(), f))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<BTreeSet<_>>();
+        for name in &failures {
+            claim(format!("{name}MoveFailure"))?;
+        }
+        for name in failures {
+            *out += &format!(
+                "\npublic final class {name}MoveFailure: Swift.Error, @unchecked Sendable {{\n    /// A `BindingError`, as any other call throws.\n    public let reason: any Swift.Error\n    private let lock = NSLock()\n    private var value: {name}?\n    fileprivate init(_ reason: any Swift.Error, _ value: consuming {name}) {{\n        self.reason = reason\n        self.value = consume value\n    }}\n    public func recover() -> {name}? {{\n        lock.lock()\n        defer {{ lock.unlock() }}\n        return value.take()\n    }}\n}}\n"
+            );
+        }
         for (i, r) in api.records.iter().enumerate() {
             let name = named(&r.path);
             claim(name.clone())?;
@@ -422,7 +437,7 @@ impl Names<'_> {
             args.push("&task".into());
             let why = match &moved {
                 Some((v, ty)) => {
-                    format!("MoveFailure<{ty}>(BindingError.status(status), consume {v})")
+                    format!("{ty}MoveFailure(BindingError.status(status), consume {v})")
                 }
                 None => "BindingError.status(status)".into(),
             };
@@ -588,7 +603,7 @@ public struct {name}: ~Copyable{send} {{
         Ok(())
     }
 
-    /// The argument whose owner Swift itself ends. A single unconditional move has one owner to return on refusal, in a `MoveFailure`.
+    /// The argument whose owner Swift itself ends. A single unconditional move has one owner to return on refusal, in a per-type failure.
     /// Conditional extraction and multi-owner moves must remain retryable as a group, so they only empty their handles.
     pub fn consumes(self, f: &Function, owner: Option<&Type>) -> Option<Arg> {
         let own = f.receiver.zip(owner);
@@ -600,6 +615,37 @@ public struct {name}: ~Copyable{send} {{
         match (moves.next(), moves.next()) {
             (Some(it), None) if !matches!(f.access, Access::Take(Some(_))) => Some(it),
             _ => None,
+        }
+    }
+
+    fn move_failure(self, owner: Option<&Type>, f: &Function) -> Result<Option<String>> {
+        let Some(at) = self.consumes(f, owner) else {
+            return Ok(None);
+        };
+        let receiver = f.receiver.zip(owner).map(|(r, t)| r.of(self.0.api, t));
+        let mut all = Vec::new();
+        if let Some(t) = &receiver {
+            all.push((Arg::Receiver, t));
+        }
+        all.extend(
+            f.params
+                .iter()
+                .enumerate()
+                .map(|(n, p)| (Arg::Param(n), &p.ty)),
+        );
+        let (_, t) = all
+            .into_iter()
+            .find(|(arg, _)| *arg == at)
+            .ok_or("Swift needs what a call moves")?;
+        let sig = self.0.sig(f, owner);
+        let has_views = sig
+            .params
+            .iter()
+            .any(|(_, ty)| matches!(ty, Ty::Ref(i) if self.span(*i)));
+        if sig.has_status() || has_views {
+            Ok(Some(self.ty(t)?))
+        } else {
+            Ok(None)
         }
     }
 
@@ -834,7 +880,7 @@ public struct {name}: ~Copyable{send} {{
             && has_views
         {
             body += &format!(
-                "    let made = Swift.Result {{ {call} }}\n    if case .failure(let why) = made {{ throw MoveFailure<{ty}>(why, consume {v}) }}\n"
+                "    let made = Swift.Result {{ {call} }}\n    if case .failure(let why) = made {{ throw {ty}MoveFailure(why, consume {v}) }}\n"
             );
             call = "try made.get()".into();
         }
@@ -851,7 +897,7 @@ public struct {name}: ~Copyable{send} {{
         if status {
             if let Some((v, ty)) = &moved {
                 body += &format!(
-                    "    if status != 0 {{ throw MoveFailure<{ty}>(BindingError.status(status), consume {v}) }}\n"
+                    "    if status != 0 {{ throw {ty}MoveFailure(BindingError.status(status), consume {v}) }}\n"
                 );
             } else {
                 body += "    try check(status)\n";

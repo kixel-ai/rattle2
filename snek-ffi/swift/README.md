@@ -21,7 +21,7 @@ if pushed, let chunk = try cache.asRef().chunk(group, 0) {
 
 - A handle is a noncopyable struct. A call that always moves one value consumes
   its handle, so Swift refuses a later use. If the library refuses that call, or
-  its text isn't UTF-8, it throws a `MoveFailure<T>`. `recover()` gives the handle
+  its text isn't UTF-8, it throws a per-type `<Type>MoveFailure`. `recover()` gives the handle
   back once, and `reason` is the `BindingError` that another call would throw. A call
   that moves several values, or moves one only on a match as an enum's `into_*`
   does, borrows the handles and empties them. A later use of an empty one throws,

@@ -96,7 +96,8 @@ fi
 all=()
 ! wants go || all+=(go)
 for it in "${crates[@]}" async handles messages; do ! wants "$it" || all+=("$it.c" "$it.cpp"); done
-for it in "${all[@]}"; do
+# Bash 3.2 treats an empty array as unset under `set -u`.
+for it in ${all[@]+"${all[@]}"}; do
 	case $it in
 	go) go & ;;
 	async.* | handles.* | messages.*) "${it%.*}" "$it" & ;;

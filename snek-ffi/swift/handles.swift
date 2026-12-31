@@ -46,7 +46,7 @@ func drop(_ value: consuming Cache) {}
             do {
                 try store.release(pending.take()!)
                 fatalError("released a piece under a shared hold")
-            } catch let failure as MoveFailure<SliceRef> {
+            } catch let failure as SliceRefMoveFailure {
                 pending = failure.recover()
                 precondition(failure.recover() == nil)
             }

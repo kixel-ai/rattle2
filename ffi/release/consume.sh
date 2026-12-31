@@ -26,6 +26,10 @@ Linux-x86_64) target=linux-x64 ;;
 *) echo "no consumer for this host" >&2 && exit 1 ;;
 esac
 packed=${PACKED:-$work/packed}
+packed_slab=${PACKED_SLAB:-$work/packed-slab}
+if [ -n "${PACKED:-}" ] && [[ " ${names[*]} " = *" swift "* ]]; then
+	packed_slab=${PACKED_SLAB:?PACKED_SLAB is required with PACKED when consuming Swift}
+fi
 if [ -z "${PACKED:-}" ]; then
 	(
 		# Pack the working files, including uncommitted edits, without changing the caller's index.
@@ -42,12 +46,19 @@ if [ -z "${PACKED:-}" ]; then
 		# Quest already fetched the MIR and generated glue in the original checkout.
 		if [ -n "$status" ] || [ -z "${QUEST_TIER:-}" ]; then
 			rattle/snek.sh fetch moq_wire moq_wire_c moq_wire_kt moq_wire_node moq_wire_py
+			if [[ " ${names[*]} " = *" swift "* ]]; then
+				rattle/snek.sh fetch slab slab_c
+			fi
 		fi
 		pack=(rattle/snek.sh ffi pack moq_wire)
 		if [[ " ${names[*]} " = *" kotlin "* ]]; then
 			pack=(nix develop .#kotlin --command "${pack[@]}")
 		fi
 		"${pack[@]}" --lang "$(IFS=, && echo "${names[*]}")" --target "$target" --out "$packed" >/dev/null
+		if [[ " ${names[*]} " = *" swift "* ]]; then
+			mkdir -p "$packed_slab"
+			"${pack[@]/moq_wire/slab}" --lang swift --target "$target" --out "$packed_slab" >/dev/null
+		fi
 	)
 fi
 packed=$(realpath "$packed")
@@ -289,7 +300,8 @@ use_swift() {
 	[ "$(uname)" = Darwin ] || { echo "Swift needs a Mac" >&2 && return 1; }
 	mkdir -p client/Sources/calls
 	/usr/bin/unzip -q "$packed"/moq_wire-*.xcframework.zip -d moq_wire
-	(cd "$repo" && "$writer" --swift rattle/moq_wire) | sed 's/\bBindings\b/moq_wire/g' >client/Sources/calls/calls.swift
+	/usr/bin/unzip -q "$packed_slab"/slab-*.xcframework.zip -d slab
+	(cd "$repo" && "$writer" --swift rattle/moq_wire) | sed 's/Bindings/moq_wire/g' >client/Sources/calls/calls.swift
 	cat >client/Package.swift <<-'END'
 		// swift-tools-version: 6.2
 		import PackageDescription
@@ -305,6 +317,28 @@ use_swift() {
 	# Xcode's own tools: Nix's variables name an SDK without Swift.
 	env -i HOME="$work" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$work" ${XCODE:+DEVELOPER_DIR="$XCODE"} \
 		/usr/bin/swift run --disable-sandbox calls
+	mkdir -p ../smoke/Sources/smoke
+	cat >../smoke/Package.swift <<-'END'
+		// swift-tools-version: 6.0
+		import PackageDescription
+
+		let package = Package(
+		    name: "smoke",
+		    platforms: [.macOS("12.3"), .iOS(.v16)],
+		    dependencies: [
+		        .package(path: "../moq_wire"),
+		        .package(path: "../slab"),
+		    ],
+		    targets: [.executableTarget(name: "smoke", dependencies: ["moq_wire", "slab"])]
+		)
+	END
+	cat >../smoke/Sources/smoke/main.swift <<-'END'
+		import moq_wire
+		import slab
+		print("SwiftPM bindings loaded")
+	END
+	env -i HOME="$work" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$work" ${XCODE:+DEVELOPER_DIR="$XCODE"} \
+		/usr/bin/swift build --package-path ../smoke --disable-sandbox
 }
 
 jobs=() failed=0

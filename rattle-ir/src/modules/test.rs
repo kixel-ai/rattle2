@@ -141,6 +141,26 @@ fn a_declaration_without_a_body_is_seen() {
 }
 
 #[test]
+fn ant_comments_are_only_comments_inside_specification_clauses() {
+    let with_quote = b"fn f() requires { -- \"\n } extern \"C\" {}";
+    assert!(declares_foreign(with_quote));
+    assert!(needs_image(with_quote));
+
+    let nested = b"fn f() ensures { {- \" {- nested -} -} } extern \"C\" {}";
+    assert!(declares_foreign(nested));
+    assert!(needs_image(nested));
+
+    let normal_rust = b"fn f() { if neg {-x} else {x} } extern \"C\" {}";
+    assert!(declares_foreign(normal_rust));
+    assert!(needs_image(normal_rust));
+
+    let clause_word_in_rust =
+        b"struct Rule { requires: bool } impl Rule { fn f(neg: bool, x: i32) -> i32 { if neg {-x} else {x} } } extern \"C\" {}";
+    assert!(declares_foreign(clause_word_in_rust));
+    assert!(needs_image(clause_word_in_rust));
+}
+
+#[test]
 fn for_tests_paths_match_rattle() {
     for (path, expected) in [
         ("proofs/ForTests.antt", true),

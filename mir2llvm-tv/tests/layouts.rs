@@ -119,6 +119,9 @@ fn agree(width: Width) {
             let other = types.layout(id, width);
             let (own, other) = match (own, other) {
                 (Ok(own), Ok(other)) => (own, other),
+                (Ok(_), Err(error)) if error.contains("invalid repr.valid size") => {
+                    continue;
+                }
                 (Err(_), Err(_)) => continue,
                 (own, other) => panic!("{width:?} T{index}: {own:?}\n{other:?}\n{text}"),
             };

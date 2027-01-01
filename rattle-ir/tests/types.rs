@@ -105,15 +105,51 @@ fn only_a_whole_word_is_another_in_rattle() {
     let mut types = Types::new(&program);
     for (path, expected) in [
         ("foo::disize", "foo::disize"),
+        ("foo-usize", "foo-usize"),
         ("foo::usize_of::isizes", "foo::usize_of::isizes"),
         ("c::impl-Step-for-usize", "c::impl-Step-for-u64"),
-        ("usize::é::isize", "u64::é::i64"),
-        ("<isize>", "<i64>"),
+        ("usize::é::isize", "usize::é::isize"),
+        ("<isize>", "<isize>"),
     ] {
         for make in [Type::Named, Type::Witness] {
             let id = types.intern(make(path.into(), Vec::new()));
             let same = types.in_rattle(id);
             assert_eq!(*types.get(same), make(expected.into(), Vec::new()));
         }
+    }
+}
+
+#[test]
+fn refuses_invalid_layout_repr_and_discriminants() {
+    for (mir, message) in [
+        (
+            "type c::Z { variant() align 9223372036854775808 } fn c::f() -> u32 { return 0:u32 }",
+            "alignment",
+        ),
+        (
+            "type c::Tag { variant() variant() discriminants [0, 256] tag u8 } fn c::f() -> u32 { return 0:u32 }",
+            "discriminant",
+        ),
+        (
+            "type c::Zero { variant() valid 0 0 } fn c::f() -> u32 { return 0:u32 }",
+            "repr.valid",
+        ),
+        (
+            "type c::Three { variant(u8, u8, u8) valid 0 1 } fn c::f() -> u32 { return 0:u32 }",
+            "repr.valid",
+        ),
+        (
+            "type c::Wide { variant(u8) align 16 valid 0 1 } fn c::f() -> u32 { return 0:u32 }",
+            "repr.valid",
+        ),
+    ] {
+        let program = program(mir);
+        let mut types = Types::new(&program);
+        let id = types.intern(Type::Named(
+            mir.split_whitespace().nth(1).unwrap().into(),
+            Vec::new(),
+        ));
+        let error = types.layout(id, Width::Bits64).expect_err("invalid layout");
+        assert!(error.contains(message), "{error}");
     }
 }

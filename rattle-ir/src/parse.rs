@@ -324,7 +324,8 @@ impl Parser {
             }
             repr.orders.push(order);
         }
-        if self.takes("discriminants") {
+        let has_discriminants = self.takes("discriminants");
+        if has_discriminants {
             self.expect("[")?;
             repr.discriminants = self.list("]", |it| {
                 let is_negative = it.takes("-");
@@ -334,6 +335,9 @@ impl Parser {
                     .parse()
                     .map_err(|_| it.error(&format!("`{number}` isn't a discriminant")))
             })?;
+            if repr.discriminants.len() != variants.len() {
+                return Err(self.error("there isn't one discriminant per variant"));
+            }
         }
         if self.takes("tag") {
             let word = self.next()?;

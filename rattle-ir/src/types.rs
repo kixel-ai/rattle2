@@ -103,8 +103,8 @@ impl Ty {
 fn passes_on(function: &Function, method: &str) -> bool {
     let Ok(
         [
-            Statement::Assign(_, Rvalue::StaticPointer(_)),
-            Statement::Assign(_, Rvalue::AddressOf(_)),
+            Statement::Assign(pointer, Rvalue::StaticPointer(_)),
+            Statement::Assign(address, Rvalue::AddressOf(place)),
             Statement::Call(given, Callee::Function(path, _, _), arguments),
             Statement::Return(result),
         ],
@@ -117,8 +117,14 @@ fn passes_on(function: &Function, method: &str) -> bool {
         Operand::Constant(_, ty) => *ty == Ty::Unit,
     };
     let mut own = arguments.iter().skip(1).enumerate();
+    let address_of_pointer = place.pointer == Operand::Copy(*pointer)
+        && pointer != address
+        && place.projections.is_empty();
+    let first_argument = arguments.first() == Some(&Operand::Copy(*address));
     path == method
         && gives_it
+        && address_of_pointer
+        && first_argument
         && arguments.len() == function.parameters + 1
         && own.all(|(index, it)| matches!(it, Operand::Copy(local) if *local == index))
 }
@@ -128,21 +134,10 @@ pub type Environment = Vec<Result<Id>>;
 
 /// A path with `u64` for each `usize` in it and `i64` for each `isize`, but not for a part of a longer name.
 fn path_in_rattle(path: &str) -> String {
-    let mut out = String::new();
-    let mut rest = path;
-    while !rest.is_empty() {
-        let is_word = |it: char| it.is_alphanumeric() || it == '_';
-        let end = rest.find(|it| !is_word(it)).unwrap_or(rest.len());
-        out += match &rest[..end] {
-            "usize" => "u64",
-            "isize" => "i64",
-            word => word,
-        };
-        let next = rest[end..].find(is_word).map_or(rest.len(), |it| end + it);
-        out += &rest[end..next];
-        rest = &rest[next..];
-    }
-    out
+    path.replace("impl-usize", "impl-u64")
+        .replace("impl-isize", "impl-i64")
+        .replace("-for-usize", "-for-u64")
+        .replace("-for-isize", "-for-i64")
 }
 
 /// Where a witness's constant is.
@@ -471,8 +466,13 @@ impl<'p> Types<'p> {
         let environment = self
             .instantiate(&it.generics, &arguments, depth)
             .map_err(|error| format!("the impl {name}: {error}"))?;
+        let transient = environment
+            .iter()
+            .any(|it| matches!(it, Err(error) if error.contains("nests too deeply")));
         let environment = Rc::new(environment);
-        self.environments.insert(witness, environment.clone());
+        if !transient {
+            self.environments.insert(witness, environment.clone());
+        }
         Ok((it, environment))
     }
 

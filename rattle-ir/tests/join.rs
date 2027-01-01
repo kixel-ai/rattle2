@@ -61,6 +61,15 @@ fn takes_the_first_of_two_that_nothing_tells_apart() {
     assert_eq!(joined(right).map(|it| it.len()), Ok(4));
 }
 
+#[test]
+fn untranslated_functions_still_have_to_have_the_same_signature() {
+    let right = "fn a::vector(_0: u64) -> u64 { _0 = an unknown statement return _0 }";
+    assert_eq!(
+        joined(right),
+        Err("a::vector isn't the same in both programs".into())
+    );
+}
+
 /// Which public items two interfaces have together, or why they aren't of one program.
 fn joined_interfaces(right: &str) -> Result<(usize, usize, usize), String> {
     let left = "crate a\npublic_fn a::f {\nresult \"u32\"\n}\npublic_type a::T {\nsend\n}\npublic_impl a \"From<u8>\" for \"T\"\n";
@@ -84,6 +93,16 @@ fn public_items_join_as_the_program_does() {
         let error = format!("{name} isn't the same in both programs");
         assert_eq!(joined_interfaces(right), Err(error), "{right}");
     }
+}
+
+#[test]
+fn conflicting_conversion_methods_do_not_join() {
+    let right = "public_impl a \"From<u8>\" for \"a::T\" \"different::from\"\n";
+    let error = joined_interfaces(right).expect_err("conflicting conversion");
+    assert!(
+        error.contains("conflicting From implementations"),
+        "{error}"
+    );
 }
 
 /// Each program names a static of its own for Rattle's heap, and the joined one keeps the first.

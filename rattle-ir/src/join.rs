@@ -6,7 +6,23 @@ use crate::types::Types;
 use std::collections::BTreeMap;
 
 /// The allocator of a program calls that of its own crate, so these name it.
-const OWN: &str = "global::extern-";
+const HEAP_FORWARDERS: [&str; 4] = [
+    "global::extern-allocate",
+    "global::extern-allocate_zeroed",
+    "global::extern-reallocate",
+    "global::extern-deallocate",
+];
+
+fn is_conversion(name: &str) -> bool {
+    name == "From" || name == "TryFrom" || name.ends_with("::From") || name.ends_with("::TryFrom")
+}
+
+fn same_signature(a: &crate::syntax::Function, b: &crate::syntax::Function) -> bool {
+    a.generics == b.generics
+        && a.locals == b.locals
+        && a.parameters == b.parameters
+        && a.result == b.result
+}
 
 fn add<T>(
     all: &mut BTreeMap<String, T>,
@@ -37,7 +53,9 @@ impl Program {
         }
         add(&mut self.functions, more.functions, |name, a, b| {
             // One without a translation only says where in the text that is, and whatever reaches it is refused.
-            a == b || name.starts_with(OWN) || a.body.is_err() && b.body.is_err()
+            a == b
+                || HEAP_FORWARDERS.contains(&name)
+                || a.body.is_err() && b.body.is_err() && same_signature(a, b)
         })?;
         add(&mut self.definitions, more.definitions, |_, a, b| a == b)?;
         add(&mut self.impls, more.impls, |_, a, b| a == b)?;
@@ -67,7 +85,19 @@ impl Interface {
         add(&mut self.imports, more.imports, |_, a, b| a == b)?;
         add(&mut self.types, more.types, |_, a, b| a == b)?;
         for it in more.impls {
-            if !self.impls.contains(&it) {
+            if let Some(existing) = self.impls.iter().find(|existing| {
+                (existing.trait_name == it.trait_name
+                    || is_conversion(&existing.trait_name) && is_conversion(&it.trait_name))
+                    && existing.arguments == it.arguments
+                    && existing.ty == it.ty
+            }) {
+                if existing != &it {
+                    return Err(format!(
+                        "the programs have conflicting {} implementations for {:?}",
+                        it.trait_name, it.ty
+                    ));
+                }
+            } else {
                 self.impls.push(it);
             }
         }

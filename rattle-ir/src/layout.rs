@@ -172,7 +172,7 @@ struct Case {
 }
 
 impl Case {
-    fn new(repr: &Repr, index: usize, fields: Vec<Rc<Layout>>) -> Case {
+    fn new(repr: &Repr, index: usize, fields: Vec<Rc<Layout>>) -> Result<Case> {
         let given = repr.orders.get(index).filter(|it| !it.is_empty());
         let mut case = Case {
             index,
@@ -186,33 +186,48 @@ impl Case {
             size: 0,
             niche: Niche::default(),
         };
-        let (offsets, end) = case.place(0);
-        case.size = end.next_multiple_of(case.align);
-        let niches: Vec<Niche> = case
+        let (offsets, end) = case.place(0)?;
+        case.size = end
+            .checked_next_multiple_of(case.align)
+            .filter(|&size| size <= MAX_BYTES)
+            .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?;
+        let niches: Result<Vec<Niche>> = case
             .fields
             .iter()
             .zip(offsets)
-            .map(|(field, offset)| Niche {
-                start: offset + field.niche.start,
-                ..field.niche
+            .map(|(field, offset)| {
+                Ok(Niche {
+                    start: offset
+                        .checked_add(field.niche.start)
+                        .filter(|&start| start <= MAX_BYTES)
+                        .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?,
+                    ..field.niche
+                })
             })
             .collect();
+        let niches = niches?;
         case.niche = best_niche(case.size, &niches);
-        case
+        Ok(case)
     }
 
     /// Each field's offset by its number, and where the last one ends.
-    fn place(&self, start: u64) -> (Vec<u64>, u64) {
+    fn place(&self, start: u64) -> Result<(Vec<u64>, u64)> {
         let mut offsets = vec![0; self.fields.len()];
         let mut end = start;
         // Without fields, nothing ends anywhere.
         let mut last = 0;
         for &index in &self.order {
-            offsets[index] = end.next_multiple_of(self.fields[index].align);
-            end = offsets[index] + self.fields[index].size;
+            offsets[index] = end
+                .checked_next_multiple_of(self.fields[index].align)
+                .filter(|&offset| offset <= MAX_BYTES)
+                .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?;
+            end = offsets[index]
+                .checked_add(self.fields[index].size)
+                .filter(|&end| end <= MAX_BYTES)
+                .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?;
             last = end;
         }
-        (offsets, last)
+        Ok((offsets, last))
     }
 
     fn has_no_values(&self) -> bool {
@@ -301,7 +316,12 @@ fn tag_size(cases: &[Case], discriminants: &[i64], abi: Abi) -> u64 {
     }
 }
 
-fn with_tag_in_front(cases: &[Case], size: Option<u64>, cases_align: u64, abi: Abi) -> Plan {
+fn with_tag_in_front(
+    cases: &[Case],
+    size: Option<u64>,
+    cases_align: u64,
+    abi: Abi,
+) -> Result<Plan> {
     let discriminants: Vec<i64> = cases
         .iter()
         .filter(|it| !it.has_no_values())
@@ -310,11 +330,19 @@ fn with_tag_in_front(cases: &[Case], size: Option<u64>, cases_align: u64, abi: A
     let size = size.unwrap_or_else(|| tag_size(cases, &discriminants, abi));
     let align = abi.int_align(size).max(cases_align);
     let number = |it: i64| (it as i128).rem_euclid(numbers(size) as i128) as u128;
-    let end = cases.iter().map(|it| it.place(size).1).fold(size, u64::max);
+    let end = cases
+        .iter()
+        .map(|it| it.place(size).map(|(_, end)| end))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .fold(size, u64::max);
     let used: Vec<u128> = discriminants.iter().map(|&it| number(it)).collect();
     let (first, count) = longest_gap(numbers(size), &used);
-    Plan {
-        size: end.next_multiple_of(align),
+    Ok(Plan {
+        size: end
+            .checked_next_multiple_of(align)
+            .filter(|&size| size <= MAX_BYTES)
+            .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?,
         align,
         starts: vec![size; cases.len()],
         tag: (0, size),
@@ -329,13 +357,16 @@ fn with_tag_in_front(cases: &[Case], size: Option<u64>, cases_align: u64, abi: A
             first,
             count,
         },
-    }
+    })
 }
 
 /// The tag is in the largest variant's niche, and every other variant goes before or after it.
-fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Option<Plan> {
+fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Result<Option<Plan>> {
     let all: Vec<usize> = (0..cases.len()).collect();
-    let host = &cases[last_best(&all, |it| cases[it].size.into())?];
+    let Some(host_index) = last_best(&all, |it| cases[it].size.into()) else {
+        return Ok(None);
+    };
+    let host = &cases[host_index];
     let gap = host.niche;
     let guests = || {
         let present = cases.iter().filter(|it| it.is_present());
@@ -344,26 +375,41 @@ fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Option<Plan> {
     let lowest = guests().min().unwrap_or(cases.len()).min(cases.len());
     let wanted = (guests().max().unwrap_or(0) + 1).saturating_sub(lowest);
     if wanted as u128 > gap.count {
-        return None;
+        return Ok(None);
     }
     let left = gap.count - wanted as u128;
     let at_end = takes_the_end(gap, wanted as u128);
     let first_tag = gap.first + if at_end { left } else { 0 };
-    let size = host.size.next_multiple_of(cases_align);
-    let start = |case: &Case| {
+    let size = host
+        .size
+        .checked_next_multiple_of(cases_align)
+        .filter(|&size| size <= MAX_BYTES)
+        .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?;
+    let start = |case: &Case| -> Result<u64> {
         if case.index == host.index || case.size <= gap.start {
-            0
+            Ok(0)
         } else {
-            (gap.start + gap.size).next_multiple_of(case.align)
+            gap.start
+                .checked_add(gap.size)
+                .and_then(|start| start.checked_next_multiple_of(case.align))
+                .filter(|&start| start <= MAX_BYTES)
+                .ok_or_else(|| "type layout exceeds the maximum size".to_owned())
         }
     };
-    if cases.iter().any(|it| start(it) + it.size > size) {
-        return None;
+    let starts: Vec<u64> = cases.iter().map(start).collect::<Result<_>>()?;
+    for (it, &start) in cases.iter().zip(&starts) {
+        let end = start
+            .checked_add(it.size)
+            .filter(|&end| end <= MAX_BYTES)
+            .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?;
+        if end > size {
+            return Ok(None);
+        }
     }
-    Some(Plan {
+    Ok(Some(Plan {
         size,
         align: cases_align,
-        starts: cases.iter().map(start).collect(),
+        starts,
         tag: (gap.start, gap.size),
         tags: cases
             .iter()
@@ -375,14 +421,14 @@ fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Option<Plan> {
             .collect(),
         untagged: Some(host.index),
         niche: Niche {
-            first: gap.first + if at_end { 0 } else { wanted as u128 },
+            first: (gap.first + if at_end { 0 } else { wanted as u128 }) % numbers(gap.size),
             count: left,
             ..gap
         },
-    })
+    }))
 }
 
-fn plan(repr: &Repr, cases: &[Case], abi: Abi) -> Plan {
+fn plan(repr: &Repr, cases: &[Case], abi: Abi) -> Result<Plan> {
     let cases_align = cases.iter().map(|it| it.align).fold(1, u64::max);
     if let Some(tag) = repr.tag {
         return with_tag_in_front(cases, Some(u64::from(tag.bits()) / 8), cases_align, abi);
@@ -391,25 +437,28 @@ fn plan(repr: &Repr, cases: &[Case], abi: Abi) -> Plan {
     let only = present.next();
     if present.next().is_none() {
         let size = cases.iter().map(|it| it.size).max().unwrap_or(0);
-        return Plan {
-            size: size.next_multiple_of(cases_align),
+        return Ok(Plan {
+            size: size
+                .checked_next_multiple_of(cases_align)
+                .filter(|&size| size <= MAX_BYTES)
+                .ok_or_else(|| "type layout exceeds the maximum size".to_owned())?,
             align: cases_align,
             starts: vec![0; cases.len()],
             tag: (0, 0),
             tags: vec![None; cases.len()],
             untagged: only.map(|it| it.index),
             niche: only.map_or(Niche::default(), |it| it.niche),
-        };
+        });
     }
-    let plain = with_tag_in_front(cases, None, cases_align, abi);
-    match with_tag_in_niche(cases, cases_align) {
+    let plain = with_tag_in_front(cases, None, cases_align, abi)?;
+    match with_tag_in_niche(cases, cases_align)? {
         Some(other)
             if other.size < plain.size
                 || other.size == plain.size && plain.niche.count < other.niche.count =>
         {
-            other
+            Ok(other)
         }
-        _ => plain,
+        _ => Ok(plain),
     }
 }
 
@@ -442,9 +491,15 @@ impl Types<'_> {
             }
             Type::Array(element, len) => {
                 let element = self.layout_within(element, abi, depth + 1)?;
-                let size = element.size.checked_mul(len);
+                let size = element
+                    .size
+                    .checked_mul(len)
+                    .filter(|&size| size <= MAX_BYTES)
+                    .ok_or_else(|| {
+                        format!("no translation for a type as large as {}", self.name(id))
+                    })?;
                 Layout {
-                    size: size.unwrap_or(u64::MAX),
+                    size,
                     is_inhabited: len == 0 || element.is_inhabited,
                     niche: if len == 0 {
                         Niche::default()
@@ -508,7 +563,7 @@ impl Types<'_> {
         let variants = self.variants(name, arguments)?;
         let definition = &self.program.definitions[name];
         let repr = &definition.repr;
-        if !repr.align.is_power_of_two() {
+        if repr.align == 0 || !repr.align.is_power_of_two() || repr.align > MAX_BYTES {
             return Err(format!("the type {name} has the alignment {}", repr.align));
         }
         if let Some(tag) = repr.tag
@@ -522,9 +577,30 @@ impl Types<'_> {
                 .iter()
                 .map(|&it| self.layout_within(it, abi, depth + 1))
                 .collect();
-            cases.push(Case::new(repr, index, fields?));
+            cases.push(Case::new(repr, index, fields?)?);
         }
-        let plan = plan(repr, &cases, abi);
+        if !repr.discriminants.is_empty() && repr.discriminants.len() != variants.len() {
+            return Err(format!(
+                "the type {name} has the wrong number of discriminants"
+            ));
+        }
+        if let Some(tag) = repr.tag {
+            let bits = tag.bits();
+            let fits = |&value: &i64| {
+                if tag.is_signed() {
+                    let value = i128::from(value);
+                    value >= -(1i128 << (bits - 1)) && value < (1i128 << (bits - 1))
+                } else {
+                    value >= 0 && i128::from(value) < (1i128 << bits)
+                }
+            };
+            if repr.discriminants.iter().any(|value| !fits(value)) {
+                return Err(format!(
+                    "the type {name} has a discriminant outside its tag"
+                ));
+            }
+        }
+        let plan = plan(repr, &cases, abi)?;
         let mut used: Vec<u128> = plan.tags.iter().flatten().copied().collect();
         used.sort();
         if used.windows(2).any(|it| it[0] == it[1]) {
@@ -532,7 +608,10 @@ impl Types<'_> {
         }
         let mut niche = plan.niche;
         if let Some((first, last)) = repr.valid {
-            let count = numbers(plan.size.min(8));
+            if plan.size == 0 || !plan.size.is_power_of_two() || plan.size > 8 {
+                return Err(format!("the type {name} has an invalid repr.valid size"));
+            }
+            let count = numbers(plan.size);
             let past = (u128::from(last) + 1).min(count);
             let first = u128::from(first);
             if plan.size > 8 || first >= past {
@@ -556,11 +635,27 @@ impl Types<'_> {
             offsets: cases
                 .iter()
                 .zip(&plan.starts)
-                .map(|(case, &start)| case.place(start).0)
-                .collect(),
+                .map(|(case, &start)| case.place(start).map(|(offsets, _)| offsets))
+                .collect::<Result<Vec<_>>>()?,
             tag: plan.tag,
             tags: plan.tags,
             untagged: plan.untagged,
         })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn refuses_checked_offset_overflow_after_many_fields() {
+        let field = Rc::new(Layout::scalar(MAX_BYTES));
+        let fields = vec![field; 1 << 18];
+        let repr = Repr {
+            align: 1,
+            ..Repr::default()
+        };
+        assert!(Case::new(&repr, 0, fields).is_err());
     }
 }

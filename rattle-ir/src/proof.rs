@@ -111,7 +111,10 @@ fn ensure_siblings(path: &Path, written: &BTreeMap<String, String>) -> Result<()
 }
 
 pub fn is_hash(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|it| it.is_ascii_digit() || (b'a'..=b'f').contains(&it))
 }
 
 /// The SHA-256 of a text, in hexadecimal digits.
@@ -179,4 +182,15 @@ pub fn load(folder: &Path) -> Result<VerifiedPackage> {
 /// The text of a file, or why there is none.
 pub fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).map_err(|error| format!("can't read {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod test {
+    use super::is_hash;
+
+    #[test]
+    fn hashes_require_lowercase_hex() {
+        assert!(is_hash(&"0123456789abcdef".repeat(4)));
+        assert!(!is_hash(&"0123456789ABCDEF".repeat(4)));
+    }
 }

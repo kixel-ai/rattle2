@@ -41,5 +41,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m9/fix-rattle-ir-layout-overflow-and-unwind-soundness.md`](/quest/m9/fix-rattle-ir-layout-overflow-and-unwind-soundness.md) - sibling `rattle-ir` soundness fixes
 - [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md) - sibling `mirtext` completeness fix

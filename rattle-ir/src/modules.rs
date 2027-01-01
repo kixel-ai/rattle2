@@ -109,8 +109,7 @@ impl Place {
     }
 }
 
-/// A text without its comments, which can name any file. A line's end stays, and so does the last byte of a `*/`, as no word goes on
-/// after a comment.
+/// A text without its Rust comments, matching Rattle's module scanner. Line endings remain, and other bytes outside comments are copied unchanged.
 fn code(text: &[u8]) -> Vec<u8> {
     let (mut out, mut place, mut rest) = (Vec::new(), Place::Plain, text);
     while let Some((first, after)) = rest.split_first() {
@@ -119,6 +118,100 @@ fn code(text: &[u8]) -> Vec<u8> {
             out.push(*first);
         }
         rest = after;
+    }
+    out
+}
+
+/// A text without Rust and AnTT comments for scanning foreign declarations. AnTT comments are recognized only after a clause keyword. Line ends and a separating space stay so adjacent words do not join.
+fn code_with_clauses(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut place = Place::Plain;
+    let mut at = 0;
+    let mut clause_depth = 0usize;
+    let mut antt_line = false;
+    let mut antt_block = 0usize;
+    let mut word = Vec::new();
+    let mut clause_candidate = 0u8;
+    while at < text.len() {
+        let first = text[at];
+        let after = &text[at + 1..];
+        if antt_line {
+            if first == b'\n' {
+                out.push(first);
+                antt_line = false;
+            }
+            at += 1;
+            continue;
+        }
+        if antt_block != 0 {
+            if text[at..].starts_with(b"{-") {
+                antt_block += 1;
+                at += 2;
+            } else if text[at..].starts_with(b"-}") {
+                antt_block -= 1;
+                at += 2;
+            } else {
+                if first == b'\n' {
+                    out.push(first);
+                }
+                at += 1;
+            }
+            continue;
+        }
+        let plain = matches!(place, Place::Plain);
+        if plain && clause_depth != 0 {
+            if text[at..].starts_with(b"--") {
+                antt_line = true;
+                at += 2;
+                continue;
+            }
+            if text[at..].starts_with(b"{-") {
+                antt_block = 1;
+                at += 2;
+                continue;
+            }
+        }
+        if plain {
+            if first.is_ascii_alphanumeric() || first == b'_' {
+                word.push(first);
+            } else {
+                if !word.is_empty() {
+                    let is_clause = matches!(
+                        word.as_slice(),
+                        b"requires" | b"ensures" | b"invariant" | b"decreases"
+                    );
+                    clause_candidate = match clause_candidate {
+                        1 | 2 => 3,
+                        _ if is_clause => 1,
+                        _ => 0,
+                    };
+                    word.clear();
+                }
+                let rust_comment = first == b'/' && matches!(after.first(), Some(b'/' | b'*'));
+                if first == b'{' && clause_candidate != 0 {
+                    clause_depth = 1;
+                    clause_candidate = 0;
+                } else if clause_depth != 0 && first == b'{' {
+                    clause_depth += 1;
+                } else if clause_depth != 0 && first == b'}' {
+                    clause_depth -= 1;
+                } else if first == b'*' && clause_candidate == 1 {
+                    clause_candidate = 2;
+                } else if !first.is_ascii_whitespace() && !rust_comment {
+                    clause_candidate = 0;
+                }
+            }
+        }
+        let previous = place;
+        place = place.next(first, after);
+        if !place.is_comment() {
+            out.push(if matches!(previous, Place::Second(0)) {
+                b' '
+            } else {
+                first
+            });
+        }
+        at += 1;
     }
     out
 }
@@ -168,10 +261,14 @@ pub fn needs_image(source: &[u8]) -> bool {
 }
 
 /// The first token after each keyword. Keep the ABI literal intact, including when comments precede it.
-fn externs(source: &[u8]) -> impl Iterator<Item = &[u8]> {
+fn externs(source: &[u8]) -> impl Iterator<Item = Vec<u8>> {
+    let source = code_with_clauses(source);
+    let mut found = Vec::new();
     let mut place = Place::Plain;
-    source.iter().enumerate().filter_map(move |(i, &byte)| {
-        let after = source.get(i.saturating_add(1)..)?;
+    for (i, &byte) in source.iter().enumerate() {
+        let Some(after) = source.get(i.saturating_add(1)..) else {
+            continue;
+        };
         let plain = matches!(place, Place::Plain);
         place = place.next(byte, after);
         if !plain
@@ -180,11 +277,13 @@ fn externs(source: &[u8]) -> impl Iterator<Item = &[u8]> {
                 .and_then(|i| source.get(i))
                 .is_some_and(|b| is_letter(*b))
         {
-            return None;
+            continue;
         }
-        let mut rest = after.strip_prefix(b"xtern")?;
+        let Some(mut rest) = after.strip_prefix(b"xtern") else {
+            continue;
+        };
         if rest.first().is_some_and(|b| is_letter(*b)) {
-            return None;
+            continue;
         }
         let mut at = Place::Plain;
         while let Some((&first, tail)) = rest.split_first() {
@@ -195,6 +294,7 @@ fn externs(source: &[u8]) -> impl Iterator<Item = &[u8]> {
             at = next;
             rest = tail;
         }
-        Some(rest)
-    })
+        found.push(rest.to_vec());
+    }
+    found.into_iter()
 }

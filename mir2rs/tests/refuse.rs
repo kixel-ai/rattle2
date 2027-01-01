@@ -1072,6 +1072,105 @@ fn references_to_structs_that_rust_lays_out_itself() {
     );
 }
 
+const STRICT: &str = "no-boundary-alloc = true\n";
+const STRINGS: &str = "term t0 = std::string::String term t1 = alloc::alloc::Global
+    term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2>";
+
+#[track_caller]
+fn refuses_copy(interface: &str, mir: &str, details: &[&str]) {
+    export(interface, mir, "").expect("by-value conversion is opt-in strict");
+    let error = export(interface, mir, STRICT).expect_err("allocating boundary conversion");
+    for part in details.iter().copied().chain([
+        "no-boundary-alloc",
+        "String",
+        "opaque",
+        "#[repr(C)]",
+        "TRef",
+    ]) {
+        assert!(error.contains(part), "missing {part}: {error}");
+    }
+}
+
+#[test]
+fn no_boundary_alloc_checks_both_directions() {
+    let types = format!("type std::string::String {{ {BYTES} variant(t3) }} {VEC}");
+    refuses_copy(
+        &function("parameter list \"Vec<String>\"\nresult \"u32\""),
+        &format!("fn c::f(_0: t3) -> u32 {{ {STRINGS} return 0:u32 }} {types}"),
+        &["c::f", "parameter `list`", "vec_incoming"],
+    );
+    refuses_copy(
+        &function("result \"Vec<String>\""),
+        &format!("fn c::f() -> t3 {{ {STRINGS} let _0: t3 return _0 }} {types}"),
+        &["c::f", "return", "vec_outgoing"],
+    );
+    export(
+        &function("parameter bytes \"Vec<u8>\"\nresult \"Vec<u8>\""),
+        &format!("fn c::f(_0: t3) -> t3 {{ {BYTES} return _0 }} {VEC}"),
+        STRICT,
+    )
+    .expect("exact Vec transfers its allocation");
+    export(
+        &(function("parameter handle \"T\" \"c::T\"\nresult \"T\" \"c::T\"")
+          + "public_type c::T {\ndrop \"c::T::impl-Drop::drop\"\nfield \"items\" \"Vec<String>\" private\n}\n"),
+        &format!("fn c::f(_0: t0) -> t0 {{ term t0 = c::T return _0 }}
+        fn \"c::T::impl-Drop::drop\"(_0: non_null) -> unit {{ return 0:unit }}
+        type c::T {{ {STRINGS} variant(t3) }} {types}"),
+        STRICT,
+    ).expect("opaque handle keeps MIR ownership");
+}
+
+#[test]
+fn no_boundary_alloc_follows_value_fields_and_impls_but_not_views() {
+    let structure =
+        format!("public_type c::T {{\n{DERIVED}field \"items\" \"Vec<String>\" public\n}}\n");
+    let types = format!(
+        "type c::T {{ {STRINGS} variant(t3) }}
+        type std::string::String {{ {BYTES} variant(t3) }} {VEC}"
+    );
+    refuses_copy(
+        &(function("parameter x \"T\" \"c::T\"\nresult \"u32\"") + &structure),
+        &format!("fn c::f(_0: t0) -> u32 {{ term t0 = c::T return 0:u32 }} {types}"),
+        &["c::f", "parameter `x`", "T.items", "vec_incoming"],
+    );
+    let result = "type core::result::Result<t0, t1> { variant(t0) variant(t1) }";
+    refuses_copy(
+        &(function("result \"Result<E, u8>\"") + &structure
+          + "public_type c::E {\ndrop \"c::E::impl-Drop::drop\"\nsend\nsync\nenum\nvariant \"Data\" named\nfield \"entry\" \"T\" private\nvariant \"None\" unit\n}\n"),
+        &format!("fn c::f() -> t2 {{ term t0 = c::E term t1 = u8 term t2 = core::result::Result<t0, t1> let _0: t2 return _0 }}
+        type c::E {{ term t0 = c::T variant(t0) variant() }} {result} {types}"),
+        &["c::f", "return", "E::Data.entry", "T.items", "vec_outgoing"],
+    );
+
+    let interface = function("parameter x \"&T\" \"c::T\"\nresult \"u32\"") + &structure;
+    let mir = format!("fn c::f(_0: non_null) -> u32 {{ return 0:u32 }} {types}");
+    let api = export(&interface, &mir, STRICT).expect("borrowed view");
+    assert!(
+        api.contains("pub struct TRef") && api.contains("pub fn try_to_owned"),
+        "{api}"
+    );
+    assert!(
+        !api.contains("T__into_mir") && !api.contains("T__from_mir"),
+        "{api}"
+    );
+    refuses_copy(
+        &format!("{interface}public_impl c \"From<u32>\" for \"T\"\n"),
+        &format!(
+            "{mir} fn \"c::impl-From-for-T::from\"(_0: u32) -> t0 {{ term t0 = c::T let _1: t0 return _1 }}"
+        ),
+        &["impl From", "return", "T.items", "vec_outgoing"],
+    );
+    refuses_copy(
+        &format!(
+            "{interface}public_impl c \"TryFrom<Vec<String>>\" for \"T\" \"c::impl-TryFrom-for-T::try_from\" error \"u8\"\n"
+        ),
+        &format!(
+            "{mir} {result} fn \"c::impl-TryFrom-for-T::try_from\"(_0: t3) -> t6 {{ {STRINGS} term t4 = c::T term t5 = u8 term t6 = core::result::Result<t4, t5> let _1: t6 return _1 }}"
+        ),
+        &["impl TryFrom", "parameter", "vec_incoming"],
+    );
+}
+
 #[test]
 fn deep_borrowed_enum_inputs_are_refused() {
     let interface = function("parameter x \"&E\" \"c::E\"\nresult \"u32\"")
@@ -2526,6 +2625,12 @@ fn views_that_rust_cannot_have() {
         ),
         (
             LENDS,
+            &LENT.replace("\"b\"", "\"try_to_owned\""),
+            own,
+            "a method of the view are both called try_to_owned",
+        ),
+        (
+            LENDS,
             &format!("{LENT}\nfield \"c\" \"TRef\" public"),
             "term t7 = c::TRef variant(t3, t5, t7)",
             "is called TRef",
@@ -2693,6 +2798,8 @@ fn zeros_of_plain_data() {
     for part in [
         "pub fn zeroed_box() -> std::boxed::Box<Self>",
         "pub fn zeroed_vec(len: usize) -> std::vec::Vec<Self>",
+        "pub fn try_zeroed_box() -> std::result::Result<std::boxed::Box<Self>, std::collections::TryReserveError>",
+        "pub fn try_zeroed_vec(len: usize) -> std::result::Result<std::vec::Vec<Self>, std::collections::TryReserveError>",
         "as it has no invariant",
     ] {
         assert!(api.contains(part), "{part}: {api}");
@@ -2885,14 +2992,71 @@ fn a_manifest_that_asks_for_zeros_of_what_is_not_there() {
     let mir = mir.replace("c::f(", "\"c::impl-S::zeroed_box\"(");
     let folder = tempfile::tempdir().expect("a folder");
     let manifest = "[rs]\nexports = [\"c::impl-S::zeroed_box\"]\nzeroed = [\"c::S\"]\n";
-    std::fs::write(folder.path().join("snek.toml"), manifest).expect("a file");
-    let package = rattle_fixtures::package("c", &interface, &mir).expect("a package");
+    for name in [
+        "zeroed_box",
+        "zeroed_vec",
+        "try_zeroed_box",
+        "try_zeroed_vec",
+    ] {
+        let rename = |text: &str| text.replace("zeroed_box", name);
+        std::fs::write(folder.path().join("snek.toml"), rename(manifest)).expect("a file");
+        let package =
+            rattle_fixtures::package("c", &rename(&interface), &rename(&mir)).expect("a package");
+        let library = rattle_lower::library::Library::for_testing(
+            folder.path(),
+            rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+            None,
+        );
+        let error = mir2rs::files(&library.expect("a library"), mir2rs::Goal::Speed)
+            .expect_err("two methods of one name");
+        assert!(error.contains(&format!("a `{name}` of its own")), "{error}");
+    }
+}
+
+#[test]
+fn no_boundary_alloc_allows_the_views_fixture() {
+    let source = std::path::Path::new("../rattle/views");
+    let package = rattle_ir::proof::load(source).expect("views MIR");
+    let text = std::fs::read_to_string(source.join("snek.toml")).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("snek.toml"),
+        text.replace("[rs]\n", &format!("[rs]\n{STRICT}")),
+    )
+    .unwrap();
     let library = rattle_lower::library::Library::for_testing(
         folder.path(),
-        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package.into_package()),
         None,
+    )
+    .unwrap();
+    let files =
+        mir2rs::files(&library, mir2rs::Goal::Speed).expect("Entry only crosses by reference");
+    let (_, api) = files.iter().find(|(name, _)| *name == "api.rs").unwrap();
+    assert!(api.contains("pub struct EntryRef"));
+    assert!(!api.contains("Entry__into_mir") && !api.contains("Entry__from_mir"));
+}
+
+#[test]
+fn no_boundary_alloc_checks_callback_arguments() {
+    let interface = function("parameter visit \"&mut (dyn FnMut(Vec<String>) + Unconditional)\"");
+    let mir = format!(
+        "fn c::f(_0: t5) -> unit {{ {STRINGS} term t4 = unit term t5 = core::object::MutDyn<t4>
+             term t6 = generated_1<t3>
+             let _1: t3 let _2: t6 let _3: non_null let _4: non_null let _5: unit
+             _2 = construct t6.0(_1) _3 = extract _0.0.0 _4 = extract _0.0.1
+             _5 = call method table(_4).2.{FN_MUT}.0(_3, _2) return 0:unit }}
+         type core::object::MutDyn<t0> {{ variant(non_null, non_null) }}
+         type generated_1<t0> {{ variant(t0) }} type std::string::String {{ {BYTES} variant(t3) }} {VEC}"
     );
-    let error = mir2rs::files(&library.expect("a library"), mir2rs::Goal::Speed)
-        .expect_err("two methods of one name");
-    assert!(error.contains("a `zeroed_box` of its own"), "{error}");
+    refuses_copy(
+        &interface,
+        &mir,
+        &[
+            "c::f",
+            "parameter `visit`",
+            "callback argument 0",
+            "vec_outgoing",
+        ],
+    );
 }

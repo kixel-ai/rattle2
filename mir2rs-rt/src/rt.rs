@@ -6,6 +6,7 @@
 
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
+use std::collections::TryReserveError;
 
 // ---- Facts that Rattle proved
 
@@ -1073,6 +1074,55 @@ pub unsafe fn zeroed_vec<T>(len: usize) -> Vec<T> {
     unsafe { Vec::from_raw_parts(zeroed_block(len), len, len) }
 }
 
+/// A zero-filled box without aborting when its allocation cannot be made.
+///
+/// # Safety
+/// Zeros have to be a value of this type.
+#[inline]
+pub unsafe fn try_zeroed_box<T>() -> Result<Box<T>, TryReserveError> {
+    // SAFETY: the caller promises that zero is valid.
+    let one = unsafe { try_zeroed_vec::<T>(1)? };
+    // Only an allocation with exactly this layout can be freed by Box. Check before
+    // transferring ownership, even if a future Vec over-reserves on an exact request.
+    assert!(size_of::<T>() == 0 || one.capacity() == 1);
+    let mut one = core::mem::ManuallyDrop::new(one);
+    // SAFETY: one initialized T with Box's layout, or a suitably aligned dangling ZST.
+    unsafe { Ok(Box::from_raw(one.as_mut_ptr())) }
+}
+
+/// As `try_zeroed_box`, for a vector. Layout overflow fails before any write.
+///
+/// # Safety
+/// Zeros have to be a value of this type.
+#[inline]
+pub unsafe fn try_zeroed_vec<T>(len: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut items = Vec::<T>::new();
+    items.try_reserve_exact(len)?;
+    // SAFETY: the reservation covers len elements and the caller permits zero bits.
+    unsafe {
+        items.as_mut_ptr().write_bytes(0, len);
+        items.set_len(len);
+    }
+    Ok(items)
+}
+
+/// The generated Clone of an exact element never needs another block.
+#[inline]
+pub fn try_vec_clone<T: Clone>(items: &[T]) -> Result<Vec<T>, TryReserveError> {
+    let mut result = Vec::new();
+    result.try_reserve_exact(items.len())?;
+    result.extend_from_slice(items);
+    Ok(result)
+}
+
+#[inline]
+pub fn try_string(text: &str) -> Result<String, TryReserveError> {
+    let mut result = String::new();
+    result.try_reserve_exact(text.len())?;
+    result.push_str(text);
+    Ok(result)
+}
+
 /// A list that MIR keeps, whose items Rust has in another way. Each is read where it is, when it is asked for.
 pub struct Items<'a, T> {
     start: *const u8,
@@ -1122,6 +1172,33 @@ impl<T> Items<'_, T> {
     #[inline]
     pub fn array<const N: usize>(self) -> [T; N] {
         core::array::from_fn(|index| self.get(index).unwrap_or_else(|| abort()))
+    }
+
+    /// Reserve before converting the first element. Vec drops the prefix on failure.
+    #[inline]
+    pub fn try_collect_vec<U>(
+        self,
+        copy: impl Fn(T) -> Result<U, TryReserveError>,
+    ) -> Result<Vec<U>, TryReserveError> {
+        let mut result = Vec::new();
+        result.try_reserve_exact(self.len)?;
+        for item in self {
+            result.push(copy(item)?);
+        }
+        Ok(result)
+    }
+
+    /// Stable fallible array map. Each filled slot owns its value until all succeed.
+    #[inline]
+    pub fn try_array<U, const N: usize>(
+        self,
+        copy: impl Fn(T) -> Result<U, TryReserveError>,
+    ) -> Result<[U; N], TryReserveError> {
+        let mut slots = [const { None }; N];
+        for (slot, item) in slots.iter_mut().zip(self) {
+            *slot = Some(copy(item)?);
+        }
+        Ok(slots.map(|item| item.unwrap_or_else(|| abort())))
     }
 
     /// Goes past some of those that are left.

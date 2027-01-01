@@ -397,6 +397,11 @@ fn zeros_right_on_the_heap() {
             assert_eq!((some.len(), some.capacity(), some[1].0[7]), (2, 2, 0));
             some.shrink_to_fit();
             assert_eq!(rt::zeroed_vec::<u64>(0).capacity(), 0);
+            drop(rt::try_zeroed_box::<Nothing>().unwrap());
+            assert_eq!(rt::try_zeroed_vec::<Nothing>(5).unwrap().len(), 5);
+            let one = rt::try_zeroed_box::<Lines>().unwrap();
+            assert!((&raw const *one).addr().is_multiple_of(64));
+            assert_eq!(one.0[(3 << 18) - 1], 0);
             drop(rt::zeroed_box::<Nothing>());
             assert_eq!(rt::zeroed_vec::<Nothing>(5).len(), 5);
         }

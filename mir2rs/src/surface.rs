@@ -1,5 +1,6 @@
 //! How a value of each type in a signature crosses between safe Rust and MIR.
 
+use crate::boundary::Direction;
 use crate::emit::{Emitter, number};
 use crate::types::{Id, Type};
 use rattle_ir::interface::NON_ZERO;
@@ -98,6 +99,17 @@ impl Emitter<'_, '_> {
         Ok([self.ty(id)?, self.ty(header)?, self.ty(global)?])
     }
 
+    fn check_vec_copy(&self, element: &Surface, own: Id, converter: &str) -> Result<()> {
+        if self.no_boundary_alloc {
+            return Err(format!(
+                "`[rs] no-boundary-alloc` forbids {converter} copying `Vec<{}>` (non-exact element `{}`). Use an opaque handle, an exact `#[repr(C)]` element or a borrowed `TRef<'_>` view",
+                element.rust(),
+                self.types.name(own)
+            ));
+        }
+        Ok(())
+    }
+
     /// MIR's `Vec` for one of Rust's, which this takes.
     fn vec_incoming(&mut self, element: &Surface, id: Id, value: &str) -> Result<String> {
         let own = self.argument(id, 0)?;
@@ -106,6 +118,8 @@ impl Emitter<'_, '_> {
         let (item, items) = match is_exact {
             true => (self.modules.rust(element)?, value.to_string()),
             false => {
+                self.check_vec_copy(element, own, "vec_incoming")?;
+
                 let it = self.incoming(element, own, "it")?;
                 let items = format!("{value}.into_iter().map(|it| {it}).collect::<Vec<_>>()");
                 (self.ty(own)?, items)
@@ -130,6 +144,8 @@ impl Emitter<'_, '_> {
         let (ty, rest) = match self.unit.is_exact(element, own)? {
             true => (self.modules.rust(element)?, String::new()),
             false => {
+                self.check_vec_copy(element, own, "vec_outgoing")?;
+
                 let value = self.outgoing(element, own, "it")?;
                 let rest = format!(".into_iter().map(|it| {value}).collect::<Vec<_>>()");
                 (self.ty(own)?, rest)
@@ -241,7 +257,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { .. } => {
                 if self.is_value(id) {
-                    let name = self.converter_of(id, "into_mir")?;
+                    let name = self.value_converter(id, Direction::IntoMir)?;
                     return Ok(format!("{name}({place})"));
                 }
                 match self.unit.is_copy(id)? {
@@ -453,7 +469,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { .. } => {
                 if self.is_value(id) {
-                    let name = self.converter_of(id, "from_mir")?;
+                    let name = self.value_converter(id, Direction::FromMir)?;
                     return Ok(format!("{name}({value})"));
                 }
                 let name = self.modules.named(&self.path_of(id)?)?;

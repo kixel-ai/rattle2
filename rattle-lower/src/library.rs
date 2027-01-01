@@ -315,6 +315,7 @@ impl Library {
                 has_all_exports: exports
                     .is_none_or(|exports| own.exports.iter().all(|it| exports.contains(it))),
                 zeroed: own.zeroed,
+                no_boundary_alloc: own.no_boundary_alloc,
             }),
             stand_ins: own.stand_ins,
             model_only,
@@ -532,6 +533,7 @@ fn modules(
                 zeroed: config
                     .as_ref()
                     .map_or_else(Vec::new, |it| it.zeroed.clone()),
+                no_boundary_alloc: config.as_ref().is_some_and(|it| it.no_boundary_alloc),
             },
         });
     }
@@ -630,6 +632,8 @@ pub struct Module {
     pub avx2_roots: Vec<String>,
     /// The types that safe Rust can make of zeros.
     pub zeroed: Vec<String>,
+    /// Whether hidden allocating boundary conversions are refused for this module.
+    pub no_boundary_alloc: bool,
     /// Whether nothing of the crate's `[rs] exports` was left out. Otherwise a type of [`Self::zeroed`] may not be here.
     pub has_all_exports: bool,
 }

@@ -430,23 +430,30 @@ impl Emitter<'_, '_> {
     }
 
     /// Rust's own value for what [`Self::seen`] gives, which copies each block.
-    fn owned(&mut self, surface: &Surface, id: Id, seen: &str) -> Result<String> {
+    fn owned(&mut self, surface: &Surface, id: Id, seen: &str, fallible: bool) -> Result<String> {
         let is_exact = self.unit.is_exact(surface, id)?;
         Ok(match surface {
             Surface::Named { .. } | Surface::Array { .. } if is_exact => {
                 format!("Clone::clone({seen})")
             }
             Surface::Named { .. } => match self.views.contains(&id) {
+                true if fallible => format!("{seen}.try_to_owned()?"),
                 true => format!("{seen}.to_owned()"),
                 false => seen.to_string(),
             },
+            Surface::String if fallible => format!("rt::try_string({seen})?"),
             Surface::String => format!("String::from({seen})"),
             Surface::Vec(element) => {
                 let own = self.argument(id, 0)?;
                 match self.unit.is_exact(element, own)? {
+                    true if fallible => format!("rt::try_vec_clone({seen})?"),
                     true => format!("{seen}.to_vec()"),
+                    false if fallible => {
+                        let item = self.owned(element, own, "it", true)?;
+                        format!("{seen}.try_collect_vec(|it| Ok({item}))?")
+                    }
                     false => {
-                        let item = self.owned(element, own, "it")?;
+                        let item = self.owned(element, own, "it", false)?;
                         format!("{seen}.map(|it| {item}).collect()")
                     }
                 }
@@ -455,26 +462,30 @@ impl Emitter<'_, '_> {
                 let [(element, own)] = &self.parts(surface, id)?[..] else {
                     return Err(format!("{} isn't an array", self.types.name(id)));
                 };
-                let item = self.owned(element, *own, "it")?;
-                format!("{seen}.array::<{len}>().map(|it| {item})")
+                let item = self.owned(element, *own, "it", fallible)?;
+                if fallible {
+                    format!("{seen}.try_array::<_, {len}>(|it| Ok({item}))?")
+                } else {
+                    format!("{seen}.array::<{len}>().map(|it| {item})")
+                }
             }
             Surface::Tuple(_) => {
                 let mut fields = Vec::new();
                 for (index, (surface, own)) in self.parts(surface, id)?.iter().enumerate() {
-                    fields.push(self.owned(surface, *own, &format!("all.{index}"))?);
+                    fields.push(self.owned(surface, *own, &format!("all.{index}"), fallible)?);
                 }
                 format!("{{ let all = {seen}; ({}) }}", fields.join(", "))
             }
             Surface::Option(inner) => {
                 let own = self.argument(id, 0)?;
-                let inner = self.owned(inner, own, "it")?;
-                format!("{seen}.map(|it| {inner})")
+                let inner = self.owned(inner, own, "it", fallible)?;
+                format!("match {seen} {{ None => None, Some(it) => Some({inner}) }}")
             }
             Surface::Result(ok, err) => {
                 let (own_ok, own_err) = (self.argument(id, 0)?, self.argument(id, 1)?);
-                let ok = self.owned(ok, own_ok, "it")?;
-                let err = self.owned(err, own_err, "it")?;
-                format!("{seen}.map(|it| {ok}).map_err(|it| {err})")
+                let ok = self.owned(ok, own_ok, "it", fallible)?;
+                let err = self.owned(err, own_err, "it", fallible)?;
+                format!("match {seen} {{ Ok(it) => Ok({ok}), Err(it) => Err({err}) }}")
             }
             _ => seen.to_string(),
         })
@@ -506,8 +517,10 @@ impl Emitter<'_, '_> {
 
         if self.is_enum(value) {
             let mut is_copy = true;
-            let (mut declared, mut arms, mut owned) = (String::new(), String::new(), String::new());
+            let (mut declared, mut arms, mut owned, mut tried) =
+                (String::new(), String::new(), String::new(), String::new());
             for (index, (variant, form, parts)) in value.variants.iter().enumerate() {
+                let mut fallible = Vec::new();
                 let (mut types, mut values, mut copies) = (Vec::new(), Vec::new(), Vec::new());
                 for (at, part) in parts.iter().enumerate() {
                     let refused = |error| refused(variant, part, error);
@@ -516,13 +529,20 @@ impl Emitter<'_, '_> {
                     types.push(ty);
                     values.push(value);
                     is_copy &= self.is_seen_copy(&part.surface, part.id)?;
-                    let copy = self.owned(&part.surface, part.id, &format!("f{at}"));
-                    copies.push(copy.map_err(refused)?);
+                    let field = format!("f{at}");
+                    copies.push(
+                        self.owned(&part.surface, part.id, &field, false)
+                            .map_err(refused)?,
+                    );
+                    fallible.push(
+                        self.owned(&part.surface, part.id, &field, true)
+                            .map_err(refused)?,
+                    );
                 }
                 if let Some(variants) = &shape.variants {
                     declared += &docs(&variants[index].docs, "    ");
                 }
-                let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
+                let names: Vec<String> = (0..parts.len()).map(|it| format!("f{it}")).collect();
                 let own =
                     |of: &str, values| whole(&format!("{of}::{variant}"), *form, parts, values);
                 let _ = writeln!(declared, "    {},", whole(variant, *form, parts, types));
@@ -530,8 +550,14 @@ impl Emitter<'_, '_> {
                 let _ = writeln!(
                     owned,
                     "            {} => {},",
-                    own(&view, names),
+                    own(&view, names.clone()),
                     own(name, copies)
+                );
+                let _ = writeln!(
+                    tried,
+                    "            {} => Ok({}),",
+                    own(&view, names),
+                    own(name, fallible)
                 );
             }
             let derived = if is_copy {
@@ -556,7 +582,7 @@ impl Emitter<'_, '_> {
                 let _ = write!(
                     text,
                     "impl{generics} {view}{generics} {{\n    /// Copies it all, with a new block for each `Vec` and `String`.\n    \
-                     pub fn to_owned(self) -> {name}{own} {{\n        match self {{\n{owned}        }}\n    }}\n}}\n\n"
+                     pub fn to_owned(self) -> {name}{own} {{\n        match self {{\n{owned}        }}\n    }}\n\n    /// Copies it all while returning allocation failure instead of aborting.\n    pub fn try_to_owned(self) -> std::result::Result<{name}{own}, std::collections::TryReserveError> {{\n        match self {{\n{tried}        }}\n    }}\n}}\n\n"
                 );
             }
             return Ok(text);
@@ -565,14 +591,20 @@ impl Emitter<'_, '_> {
         let [(_, form, parts)] = &value.variants[..] else {
             return Err("it isn't one struct".into());
         };
-        let mut names: BTreeSet<String> = BTreeSet::from(["to_owned".to_string()]);
+        let mut names: BTreeSet<String> =
+            BTreeSet::from(["to_owned".to_string(), "try_to_owned".to_string()]);
         let unit = self.unit;
         for (_, export) in unit.exports.functions() {
             if self.view_of(export)? == Some(id) {
-                names.insert(crate::emit::short(&export.path));
+                let method = crate::emit::short(&export.path);
+                if !names.insert(method.clone()) {
+                    return Err(format!(
+                        "its method `{method}` conflicts with the view's own method"
+                    ));
+                }
             }
         }
-        let (mut getters, mut copies) = (String::new(), Vec::new());
+        let (mut getters, mut copies, mut tried) = (String::new(), Vec::new(), Vec::new());
         for (at, part) in parts.iter().enumerate() {
             let getter = match form {
                 Form::Tuple => format!("field{at}"),
@@ -587,8 +619,11 @@ impl Emitter<'_, '_> {
             let place = format!("(&raw const (*at).f{at})");
             let seen = self.seen(&part.surface, part.id, &place);
             let (ty, value) = seen.map_err(|it| refused("", part, it))?;
-            let copy = self.owned(&part.surface, part.id, &format!("self.{getter}()"));
+            let field = format!("self.{getter}()");
+            let copy = self.owned(&part.surface, part.id, &field, false);
             copies.push(copy.map_err(|it| refused("", part, it))?);
+            let tried_copy = self.owned(&part.surface, part.id, &field, true);
+            tried.push(tried_copy.map_err(|it| refused("", part, it))?);
             let _ = write!(
                 getters,
                 "{}    #[inline]\n    pub fn {getter}(self) -> {ty} {{\n        \
@@ -602,6 +637,11 @@ impl Emitter<'_, '_> {
                 getters,
                 "    /// Copies it all, with a new block for each `Vec` and `String`.\n    pub fn to_owned(self) -> {name}{own} {{\n        {}\n    }}\n",
                 whole(name, *form, parts, copies)
+            );
+            let _ = write!(
+                getters,
+                "    /// Copies it all while returning allocation failure instead of aborting.\n    pub fn try_to_owned(self) -> std::result::Result<{name}{own}, std::collections::TryReserveError> {{\n        Ok({})\n    }}\n",
+                whole(name, *form, parts, tried)
             );
         }
         let mut text = format!(

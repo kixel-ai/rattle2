@@ -17,6 +17,12 @@ type Result<T> = std::result::Result<T, String>;
 
 const LINEAR: &str = "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`";
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Direction {
+    IntoMir,
+    FromMir,
+}
+
 /// A value that MIR only has for one call.
 struct Lent {
     name: String,
@@ -68,6 +74,7 @@ impl Emitter<'_, '_> {
         for (_, export) in self.unit.exports.functions() {
             let at = self.modules.index(&export.module)?;
             self.modules.at = at;
+            self.no_boundary_alloc = self.modules.all[at].no_boundary_alloc;
             let path = &export.path;
             let owner = export.signature.and_then(|it| it.owner.as_ref());
             // Two types may each have a method of this name.
@@ -94,6 +101,7 @@ impl Emitter<'_, '_> {
         for it in &self.unit.exports.named {
             let (name, id, at) = (&it.name, it.ty, self.modules.index(&it.module)?);
             self.modules.at = at;
+            self.no_boundary_alloc = self.modules.all[at].no_boundary_alloc;
             if TAKEN_TYPES.contains(&name.as_str()) || !names[at].insert(name.clone()) {
                 let of = self.modules.of(at);
                 return Err(format!("can't export a type{of} that is called {name}"));
@@ -103,7 +111,12 @@ impl Emitter<'_, '_> {
                 .map_err(|error| format!("can't export the type {name}: {error}"))?;
             self.modules.texts[at] += &text;
             if it.is_zeroed {
-                for method in ["zeroed_box", "zeroed_vec"] {
+                for method in [
+                    "zeroed_box",
+                    "zeroed_vec",
+                    "try_zeroed_box",
+                    "try_zeroed_vec",
+                ] {
                     if !names[at].insert(format!("{}::{method}", it.path)) {
                         return Err(format!(
                             "can't make {} of zeros: it exports a `{method}` of its own",
@@ -135,6 +148,7 @@ impl Emitter<'_, '_> {
             let wrapped = self.unit.exports.named_type(id)?;
             let (name, at) = (&wrapped.name, self.modules.index(&wrapped.module)?);
             self.modules.at = at;
+            self.no_boundary_alloc = self.modules.all[at].no_boundary_alloc;
             let text = self
                 .shared_text(name, id)
                 .map_err(|error| format!("can't lend the type {name}: {error}"))?;
@@ -199,7 +213,9 @@ impl Emitter<'_, '_> {
             parameters.push(receiver_text(&surface)?);
             values.push(match self.lent(&surface, receiver.ty, "self", false)? {
                 Some(it) => it.add(&mut before, &mut after),
-                None => self.incoming(&surface, receiver.ty, "self")?,
+                None => self
+                    .incoming(&surface, receiver.ty, "self")
+                    .map_err(|error| format!("receiver: {error}"))?,
             });
         }
         for (index, parameter) in export.parameters[receiver_count..].iter().enumerate() {
@@ -222,7 +238,9 @@ impl Emitter<'_, '_> {
             ));
             values.push(match lent {
                 Some(it) => it.add(&mut before, &mut after),
-                None => self.incoming(&surface, id, &name)?,
+                None => self
+                    .incoming(&surface, id, &name)
+                    .map_err(|error| format!("parameter `{}`: {error}", parameter.name))?,
             });
         }
         let result = export.result.written.clone()?;
@@ -234,10 +252,13 @@ impl Emitter<'_, '_> {
             .ok_or_else(|| format!("{path} wasn't lowered"))?;
         let call = self.export_call(id, &values.join(", "), has_callback);
         let value = match before.is_empty() {
-            true => self.outgoing(&result, own_result, &call)?,
+            true => self
+                .outgoing(&result, own_result, &call)
+                .map_err(|error| format!("return: {error}"))?,
             false => format!(
                 "{before}let result = {call}; {after}{}",
-                self.outgoing(&result, own_result, "result")?
+                self.outgoing(&result, own_result, "result")
+                    .map_err(|error| format!("return: {error}"))?
             ),
         };
         let binding = match names.is_empty() {
@@ -459,7 +480,7 @@ impl Emitter<'_, '_> {
         let generics = lifetimes(&shape.lifetimes);
         let origin = match named.is_zeroed {
             true => {
-                "Only translated code makes one, or `zeroed_box` and `zeroed_vec` do of zeros, as it has no invariant"
+                "Only translated code or the zeroed constructors make one, as it has no invariant"
             }
             false => "Only translated code makes one, so it has the invariant that Rattle proved",
         };
@@ -593,47 +614,18 @@ impl Emitter<'_, '_> {
         let tag = value.memory.as_ref().and_then(|it| it.tag);
         let has_numbers =
             is_enum && numbers.len() == value.variants.len() && (is_fieldless || tag.is_some());
-        let is_struct = self.is_struct(id)?;
-
-        let (mut declared, mut into, mut from) = (String::new(), String::new(), String::new());
+        let mut declared = String::new();
         let mut checked = Vec::new();
         for (index, (variant, form, parts)) in value.variants.iter().enumerate() {
-            let refused = |part: &Part, error: String| {
-                format!("its field `{variant}.{}`: {error}", part.name)
-            };
-            let (mut types, mut incoming, mut outgoing) = (Vec::new(), Vec::new(), Vec::new());
-            for (at, part) in parts.iter().enumerate() {
-                let (surface, own) = (&part.surface, part.id);
-                types.push(self.modules.rust(surface)?);
-                let value = self.incoming(surface, own, &format!("f{at}"));
-                incoming.push(value.map_err(|it| refused(part, it))?);
-                let value = match is_struct {
-                    true => self.outgoing(surface, own, &format!("it.f{at}")),
-                    false => self.payload(surface, id, own, (index, at)),
-                };
-                outgoing.push(value.map_err(|it| refused(part, it))?);
-            }
-            let rust = match is_enum {
-                true => format!("{name}::{variant}"),
-                false => name.to_string(),
-            };
+            let types = parts
+                .iter()
+                .map(|part| self.modules.rust(&part.surface))
+                .collect::<Result<Vec<_>>>()?;
             let order = match &value.memory {
                 Some(it) => it.orders[index].clone(),
                 None => (0..parts.len()).collect(),
             };
             checked.push(order.iter().map(|&at| (at, types[at].clone())).collect());
-            let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
-            let value_of_mir = self.construct(id, index, &incoming)?;
-            let _ = writeln!(
-                into,
-                "        {} => {value_of_mir},",
-                whole(&rust, *form, parts, names)
-            );
-            let _ = writeln!(
-                from,
-                "        {index} => {},",
-                whole(&rust, *form, parts, outgoing)
-            );
             if let Some(variants) = &shape.variants {
                 let number = match has_numbers {
                     true => format!(" = {}", numbers[index]),
@@ -678,7 +670,6 @@ impl Emitter<'_, '_> {
         }
 
         let generics = lifetimes(&shape.lifetimes);
-        let ty = self.ty(id)?;
         let mut derived = Vec::new();
         let is_copy = self.unit.is_copy(id)?;
         for (is_there, name) in [
@@ -713,10 +704,6 @@ impl Emitter<'_, '_> {
             (false, Form::Tuple) => format!("pub struct {name}{generics}(\n{declared});"),
             (false, _) => format!("pub struct {name}{generics} {{\n{declared}}}"),
         };
-        let variant = match is_struct {
-            true => "0",
-            false => "rt::Enum::variant_of(&it)",
-        };
         let docs = docs(&shape.docs, "");
         let mut declaration = format!(
             "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attribute}{attributes}{declaration}\n\n"
@@ -724,17 +711,91 @@ impl Emitter<'_, '_> {
         if value.memory.is_some() {
             declaration = self.layout_check(name, id, value, &checked, declaration)?;
         }
-        Ok(format!(
-            "{declaration}\
-             /// # Safety\n/// Only MIR may have the result, which owns what this did.\n#[inline]\n\
-             {inside}unsafe fn {into_mir}{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
-             /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\
-             {inside}unsafe fn {from_mir}{generics}(it: mir::{ty}) -> {name}{generics} {{\n    match {variant} {{\n{from}        \
-             _ => rt::unreachable(),\n    }}\n}}\n\n",
-            inside = self.modules.inside(),
-            into_mir = self.converter(name, "into_mir"),
-            from_mir = self.converter(name, "from_mir"),
-        ))
+        Ok(declaration)
+    }
+
+    /// Follow the actual calls from exports, impls, shared inputs and view getters. A reference
+    /// alone needs neither direction. Keep the caller's policy while writing in the type's module.
+    pub(crate) fn value_converter(&mut self, id: Id, direction: Direction) -> Result<String> {
+        let how = match direction {
+            Direction::IntoMir => "into_mir",
+            Direction::FromMir => "from_mir",
+        };
+        let call = self.converter_of(id, how)?;
+        let previous = self.converters.get(&(id, direction)).copied();
+        if previous.is_some_and(|strict| strict || !self.no_boundary_alloc) {
+            return Ok(call);
+        }
+        // A later strict caller must check a converter already emitted for a permissive module.
+        self.converters
+            .insert((id, direction), self.no_boundary_alloc);
+        let named = self.unit.exports.named_type(id)?;
+        let Kind::Value(value) = &*named.kind else {
+            return Err(format!("{} is opaque", named.path));
+        };
+        let home = self.modules.index(&named.module)?;
+        let caller = std::mem::replace(&mut self.modules.at, home);
+        let name = &named.name;
+        let is_struct = self.is_struct(id)?;
+        let mut arms = String::new();
+        for (index, (variant, form, parts)) in value.variants.iter().enumerate() {
+            let rust = if variant.is_empty() {
+                name.clone()
+            } else {
+                format!("{name}::{variant}")
+            };
+            let mut fields = Vec::new();
+            for (at, part) in parts.iter().enumerate() {
+                let field = match direction {
+                    Direction::IntoMir => self.incoming(&part.surface, part.id, &format!("f{at}")),
+                    Direction::FromMir if is_struct => {
+                        self.outgoing(&part.surface, part.id, &format!("it.f{at}"))
+                    }
+                    Direction::FromMir => self.payload(&part.surface, id, part.id, (index, at)),
+                };
+                fields.push(field.map_err(|e| format!("field `{rust}.{}`: {e}", part.name))?);
+            }
+            let (pattern, expression) = match direction {
+                Direction::IntoMir => {
+                    let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
+                    (
+                        whole(&rust, *form, parts, names),
+                        self.construct(id, index, &fields)?,
+                    )
+                }
+                Direction::FromMir => (index.to_string(), whole(&rust, *form, parts, fields)),
+            };
+            let _ = writeln!(arms, "        {pattern} => {expression},");
+        }
+        if previous.is_none() {
+            let generics = lifetimes(&named.shape.lifetimes);
+            let rust = format!("{name}{generics}");
+            let mir = format!("mir::{}", self.ty(id)?);
+            let (from, to, matched) = match direction {
+                Direction::IntoMir => (rust, mir, "it"),
+                Direction::FromMir => {
+                    arms += "        _ => rt::unreachable(),\n";
+                    (
+                        mir,
+                        rust,
+                        if is_struct {
+                            "0"
+                        } else {
+                            "rt::Enum::variant_of(&it)"
+                        },
+                    )
+                }
+            };
+            let inside = self.modules.inside();
+            let function = self.converter(name, how);
+            let _ = writeln!(
+                self.modules.texts[home],
+                "/// # Safety\n/// Transfer ownership once between Rust and MIR using the matching representation.\n#[inline]\n\
+                 {inside}unsafe fn {function}{generics}(it: {from}) -> {to} {{\n    match {matched} {{\n{arms}    }}\n}}\n"
+            );
+        }
+        self.modules.at = caller;
+        Ok(call)
     }
 
     /// Stops the build unless a type has its [`Memory`](rattle_lower::safe::Memory). `fields` has the number and the Rust type of
@@ -872,7 +933,9 @@ impl Emitter<'_, '_> {
         names.retain(|it| !interface::is_elided(it) && *it != "'static");
         let generics = lifetimes(&names.into_iter().map(str::to_owned).collect::<Vec<_>>());
 
-        let argument = self.incoming(from, parameter, "value")?;
+        let argument = self
+            .incoming(from, parameter, "value")
+            .map_err(|e| format!("impl {trait_name} {path} parameter 'value': {e}"))?;
         let name = self.function(path, &[])?;
         let call = format!("mir::{name}({argument})");
         let (given, error_line) = match &conversion.error {
@@ -885,7 +948,9 @@ impl Emitter<'_, '_> {
                 )
             }
         };
-        let value = self.outgoing(&given, result, &call)?;
+        let value = self
+            .outgoing(&given, result, &call)
+            .map_err(|e| format!("impl {trait_name} {path} return: {e}"))?;
         Ok(format!(
             "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    #[inline]\n    fn {method}(value: {}) -> {} {{\n        \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n        unsafe {{ {value} }}\n    }}\n}}\n\n",
@@ -978,12 +1043,33 @@ impl Emitter<'_, '_> {
             if !is_same {
                 continue;
             }
+            // One table can serve multiple modules. Honor every strict user of this callback,
+            // even when the first export to register the table allowed allocating conversions.
+            let mut origin = None;
+            for (_, export) in self.unit.exports.functions() {
+                let at = self.modules.index(&export.module)?;
+                if self.modules.all[at].no_boundary_alloc
+                    && let Some(parameter) = export.parameters.iter().find(
+                        |it| matches!(&it.written, Ok(Surface::Callback(own)) if *own == callback),
+                    )
+                {
+                    origin = Some(format!("{} parameter `{}`", export.path, parameter.name));
+                    break;
+                }
+            }
+            self.no_boundary_alloc = origin.is_some();
+            let origin = origin.as_deref().unwrap_or("external");
             let mut arguments = Vec::new();
             for (at, (surface, &field)) in callback.parameters.iter().zip(&fields).enumerate() {
                 let value = format!("a1.f{at}");
-                arguments.push(self.outgoing(surface, field, &value)?);
+                arguments.push(
+                    self.outgoing(surface, field, &value)
+                        .map_err(|e| format!("{origin} callback argument {at}: {e}"))?,
+                );
             }
-            let result = self.incoming(&callback.result, method.result, "result")?;
+            let result = self
+                .incoming(&callback.result, method.result, "result")
+                .map_err(|e| format!("{origin} callback return: {e}"))?;
             let [tuple, given] = [self.ty(tuple)?, self.ty(method.result)?];
             self.modules.callers.insert(
                 index,
@@ -1010,6 +1096,8 @@ impl Emitter<'_, '_> {
 
     /// The Rust that takes the place of a function of a crate that only stands in for a Rust one.
     pub fn stand_in(&mut self, name: &str, path: &str, module: &str) -> Result<String> {
+        // Libraries with stand-ins have exactly one module.
+        self.no_boundary_alloc = self.modules.all[0].no_boundary_alloc;
         let (own, own_result) = self.signature(path, &[])?;
         let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
         for (index, &id) in own.iter().enumerate() {
@@ -1141,7 +1229,15 @@ fn zeroed_text(name: &str) -> String {
          /// `len` of zeros, made in place on the heap, so no stack has to hold one.\n    #[inline]\n    \
          pub fn zeroed_vec(len: usize) -> std::vec::Vec<Self> {{\n        \
          // SAFETY: as for `zeroed_box`.\n        \
-         unsafe {{ rt::zeroed_vec(len) }}\n    }}\n}}\n\n"
+         unsafe {{ rt::zeroed_vec(len) }}\n    }}\n\n    \
+         /// One of zeros, made in place on the heap without aborting on allocation failure.\n    #[inline]\n    \
+         pub fn try_zeroed_box() -> std::result::Result<std::boxed::Box<Self>, std::collections::TryReserveError> {{\n        \
+         // SAFETY: as for `zeroed_box`.\n        \
+         unsafe {{ rt::try_zeroed_box() }}\n    }}\n\n    \
+         /// `len` zeros, made in place on the heap without aborting on allocation failure.\n    #[inline]\n    \
+         pub fn try_zeroed_vec(len: usize) -> std::result::Result<std::vec::Vec<Self>, std::collections::TryReserveError> {{\n        \
+         // SAFETY: as for `zeroed_box`.\n        \
+         unsafe {{ rt::try_zeroed_vec(len) }}\n    }}\n}}\n\n"
     )
 }
 

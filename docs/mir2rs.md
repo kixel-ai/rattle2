@@ -343,22 +343,25 @@ Rattle **proved** the MIR behind these functions, for any value of these types. 
 [rs]
 exports = ["codec::impl-State::init", "codec::impl-Path::adapt"]
 zeroed = ["codec::State", "codec::Path"]
+no-boundary-alloc = true
 ```
 
 ```rust
 let mut state = codec::State::zeroed_box(); // a `Box<State>`, and never a `State` on the stack
 state.init(48_000);                         // proven code sets what isn't zero
 let paths = codec::Path::zeroed_vec(8);     // a `Vec<Path>`, by one allocation
+let state = codec::State::try_zeroed_box()?; // returns TryReserveError on OOM
+let paths = codec::Path::try_zeroed_vec(8)?; // also fallible
 ```
 
-A `new()` gives its value by the stack, which a debug build copies more than once. That is too much for a state of hundreds of KiB on a worker's thread, and a template of it in a `static` makes a wasm32 binary as much larger. For each exported type in `zeroed`, `mir2rs` writes these two constructors instead. They ask the allocator for zeros, and abort or panic as `Vec` does if there is no room.
+A `new()` gives its value by the stack, which a debug build copies more than once. That is too much for a state of hundreds of KiB on a worker's thread, and a template of it in a `static` makes a wasm32 binary as much larger. For each exported type in `zeroed`, `mir2rs` writes these constructors instead. Use `try_zeroed_box` and `try_zeroed_vec` to get `Err(std::collections::TryReserveError)` on allocation failure or capacity overflow. The original constructors can abort on allocation failure or panic on overflow. All four explicitly request heap storage and remain available with `no-boundary-alloc`.
 
 - **Only a type that zeros are surely a value of can be there.** It is a `Copy` struct, and each field is an integer, a float, a `bool`, or an array, a tuple or such a struct of these. MIR says so of private fields too, with each generic argument filled in.
 - **Refused, by the path of the field:** a `NonZero`, any enum, `Option` among them, a pointer, a reference, a vector register, a cell, and a type with a lifetime or a destructor of its own. `#[derive(Drop)]` is fine, as it does nothing in a `Copy` struct.
 - **Nor can a type or any part of it have an invariant**, a `ghost` field or an `Owns` of its own, even one that zeros would keep, or a number that the compiler knows isn't zero. Nothing here proves that they do.
 - **A struct inside it has to be `pub`, in a `pub` module**, since a package has the invariants of public types only.
 - **A type isn't there unasked**, as its private fields may mean something that no invariant says. By naming it, the crate says that zeros are fine.
-- `snek release` takes the loss of either constructor for a breaking change.
+- `snek release` treats removing a type from `zeroed` as a breaking change.
 
 The check and the constructors are **tested** only: [what is refused](../mir2rs/tests/refuse.rs), and [a value of over 512 KiB](../generated/mir2rs_portability/tests/layout.rs) on a thread with a stack of 256 KiB, without optimizations.
 
@@ -385,7 +388,8 @@ let entry: views::EntryRef<'_> = store.entry(0)?; // the address of MIR's `Entry
 entry.bytes();                                    // `&[u8]`, MIR's block
 entry.items().get(3)?.name();                     // `&str`, of one item
 entry.number();                                   // a `&self` method, on MIR's own value
-let own: views::Entry = entry.to_owned();         // only this copies the blocks
+let own: views::Entry = entry.to_owned();         // explicitly copy the blocks
+let own: views::Entry = entry.try_to_owned()?;    // fallible copy, with partial values dropped
 ```
 
 - **When a function lends a `T` that Rust lays out in its own way**, such as by `-> Option<&T>` or by taking a shared `&T`, Rust gets a `TRef<'_>` instead. It is one address, `Copy`, and lives as long as the `&T` would, as does all that it gives. A shallow `T` keeps its ordinary `&T` signature.
@@ -393,10 +397,24 @@ let own: views::Entry = entry.to_owned();         // only this copies the blocks
 - **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
 - **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.
 - **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#what-lasts-for-one-call) and its result borrows nothing.
-- **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`.
+- **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`. `try_to_owned` performs the
+  same copy with `try_reserve_exact` for every `Vec` and `String`, returning
+  `std::collections::TryReserveError` while dropping any elements already built.
+- **Set `[rs] no-boundary-alloc = true` to refuse hidden vector copies.** By default, moving a
+  `Vec<T>` across the boundary can allocate another block when the element layouts differ.
+  With this flag, translation fails by export or `From`/`TryFrom` impl, parameter or return,
+  field and element, even inside an enum or a `Result`. Use an opaque handle, a borrowed
+  `TRef<'_>`, or an exact element such as `u8` or a layout-checked `#[repr(C)]` struct.
+  Exact vectors transfer their existing blocks. A type used only by reference needs no
+  by-value converter. The flag leaves explicit copies and allocations inside MIR unchanged.
 - **Refused, by name:** a `&mut T` of such a type, a view of a field that is a `&mut [T]`, a field with the name of a method, and a `&'a self` whose `'a` is also the type's.
 
-Rattle's proof ends at its MIR. That a view reads the right place is **tested**: [safe Rust reads each field](../generated/views/tests/views.rs) of [`views`](../rattle/views) and gets what Rattle's interpreter got, also on wasm32, with AddressSanitizer, and in Miri for x86-64, i686 and big-endian s390x.
+Rattle's `fallible_allocations` proofs cover 64-bit MIR only. The Rust translation, runtime,
+refusals and fallible helpers are **tested only**. The [view](../generated/views/tests/oom.rs)
+and [zeroed constructor](../generated/mir2rs_portability/tests/oom.rs) tests fail each allocation
+in turn and check that partial results are freed on native Rust, wasm32 and Miri.
+
+That a view reads the right place is **tested**: [safe Rust reads each field](../generated/views/tests/views.rs) of [`views`](../rattle/views) and gets what Rattle's interpreter got, also on wasm32, with AddressSanitizer, and in Miri for x86-64, i686 and big-endian s390x.
 
 ### Types of other crates
 

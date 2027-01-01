@@ -44,6 +44,9 @@ pub struct Emitter<'t, 'p> {
     entries: &'t [String],
     /// The names of all public items and exports, one of which may be what a conversion would be called.
     public: BTreeSet<String>,
+    /// Whether the export or impl requesting a converter forbids allocations, even in another module.
+    pub(crate) converters: HashMap<(Id, crate::boundary::Direction), bool>,
+    pub(crate) no_boundary_alloc: bool,
     named: HashMap<Id, String>,
     seen_types: HashSet<Id>,
     non_zero_checks: HashMap<Id, Option<String>>,
@@ -114,6 +117,8 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         views: BTreeSet::new(),
         entries: request.entries,
         public,
+        no_boundary_alloc: false,
+        converters: HashMap::new(),
         named: HashMap::new(),
         seen_types: HashSet::new(),
         non_zero_checks: HashMap::new(),

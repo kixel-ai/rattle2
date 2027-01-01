@@ -545,6 +545,9 @@ pub struct Rs {
     /// The exported types, by MIR path, that safe Rust can make in place on the heap, of zeros.
     #[serde(default)]
     pub zeroed: Vec<String>,
+    /// Refuse generated boundary conversions that allocate hidden `Vec` or `String` storage.
+    #[serde(default)]
+    pub no_boundary_alloc: bool,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Targets>,
     /// Whether this crate's tests also run on 32-bit targets.

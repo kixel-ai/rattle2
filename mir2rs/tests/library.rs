@@ -514,3 +514,35 @@ fn a_part_of_one_crate_keeps_the_names_of_the_rest() {
         "{error}"
     );
 }
+
+#[test]
+fn a_shared_converter_keeps_the_exporting_modules_policy() {
+    let repo = Repo::new();
+    let crates = format!("{BOTH}{EDGE}");
+    let declare = |name: &str, strict: bool| {
+        repo.proven(
+            name,
+            &format!("exports = [\"{name}::take\"]\nno-boundary-alloc = {strict}\n"),
+            &format!("public_fn {name}::take {{\nparameter it \"List\" \"d::List\"\nresult \"u32\"\n}}\n
+                public_type d::List {{\ndrop \"d::List::impl-Drop::drop\"\nsend\nsync\nfield \"items\" \"Vec<String>\" public\n}}\n"),
+            &format!("fn {name}::take(_0: t0) -> u32 {{ term t0 = d::List return 0:u32 }}
+                type d::List {{ term t0 = std::string::String term t1 = alloc::alloc::Global
+                    term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }}
+                type std::string::String {{ term t0 = u8 term t1 = alloc::alloc::Global
+                    term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }}
+                type alloc::vec::Vec<t0, t1, t2> {{ term t3 = alloc::vec::Header<t0> variant(t3, t1) }}
+                type alloc::vec::Header<t0> {{ variant(non_null, usize, usize) }}
+                type alloc::alloc::Global {{ variant() }}"),
+        );
+    };
+    declare("a", false);
+    declare("b", false);
+    let api = repo.api(&crates).unwrap();
+    assert_eq!(api.matches("fn List__into_mir").count(), 1);
+    assert!(!api.contains("List__from_mir"));
+    declare("b", true);
+    repo.refuses(
+        &crates,
+        "b::take: parameter `it`: field `List.items`: `[rs] no-boundary-alloc`",
+    );
+}

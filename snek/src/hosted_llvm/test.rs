@@ -464,6 +464,7 @@ fn a_builder_takes_only_its_own_target() {
             Allocator::System,
             NonZeroUsize::MIN,
             NativeTarget::LinuxX64.into(),
+            None,
         )
         .unwrap_err();
     assert!(

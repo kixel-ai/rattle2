@@ -49,14 +49,16 @@ else
 	link=()
 fi
 cc -shared -fPIC snek-ffi/python/allocations.c "${link[@]}" -o "$out/allocations.so"
-run+=(ASAN_OPTIONS=detect_leaks=1 "ALLOCATIONS=$out/allocations.so")
+run+=("ALLOCATIONS=$out/allocations.so")
 
 # With MALLOC=pymalloc, Python's own small objects take no `malloc`, so that each of those is Rust's, as is so without a GIL. But no
-# leak is found then, as AddressSanitizer doesn't see what those objects point to.
+# leak is found then, as AddressSanitizer doesn't see what those objects point to. What mypy itself leaks is not at issue.
+# `strip_env=0` is for a Python that starts another one: a Mac's runtime would otherwise remove itself from what that one inherits.
 python() {
-	local run=("${run[@]}") version=$1 abi=abi3 malloc=("PYTHONMALLOC=${MALLOC:-malloc}")
+	local run=("${run[@]}") version=$1 abi=abi3 leaks=1 malloc=("PYTHONMALLOC=${MALLOC:-malloc}")
 	[ "$version" != free-threaded ] || abi=abi3t malloc=()
-	[ -z "${MALLOC:-}" ] && [ "$version" != oldest ] || run+=(ASAN_OPTIONS=detect_leaks=0)
+	[ -z "${MALLOC:-}" ] && [[ "$version" != @(oldest|typed) ]] || leaks=0
+	run+=("ASAN_OPTIONS=detect_leaks=$leaks:strip_env=0")
 	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
 }
 # Of a crate, with `python` for each argument by its place, or `python_names`.
@@ -101,8 +103,6 @@ for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 
 typed() {
 	MYPYPATH=$out/abi3:snek-ffi/python "$pythons/typed/bin/mypy" --strict --cache-dir "$out/mypy" "$out"/replay/*.py
-	# What mypy itself leaks is not at issue. This CPython starts another one, for which a Mac's runtime would remove itself.
-	run+=(ASAN_OPTIONS=detect_leaks=0:strip_env=0)
 	local all=()
 	for it in "${crates[@]}" "${others[@]}"; do all+=("$(name "$it")"); done
 	python typed -m mypy.stubtest "${all[@]}"

@@ -4,6 +4,7 @@ import asyncio
 import atexit
 import concurrent.futures
 import contextlib
+import ctypes
 import faulthandler
 import gc
 import os
@@ -16,6 +17,10 @@ import time
 # Python runs the last hook first, so what a test adds here comes after that of the library.
 at_last = []
 atexit.register(lambda: [it() for it in at_last])
+
+# What `test.sh` builds needs AddressSanitizer from the start, in a worker too. Say so by name rather than abort in `waits`.
+if os.environ.get("SANITIZE") and not hasattr(ctypes.CDLL(None), "__asan_init"):
+    sys.exit(f"SANITIZE is set, but {sys.executable} started without AddressSanitizer's runtime: {sys.argv}")
 
 import waits  # noqa: E402
 
@@ -394,16 +399,19 @@ def forks_while_running():
 
 def alone(name):
     # What a fork leaves as it is, its AddressSanitizer would call lost.
-    leaks = {} if name.startswith("ends") else {"ASAN_OPTIONS": "detect_leaks=0"}
+    env = dict(os.environ)
+    if not name.startswith("ends"):
+        # The last of an option is the one that counts.
+        env["ASAN_OPTIONS"] = ":".join(filter(None, [env.get("ASAN_OPTIONS"), "detect_leaks=0"]))
     command = [sys.executable, "-W", "ignore::DeprecationWarning", __file__, "--worker", name]
     # Allow one more LIMIT for native stacks and reaping after the test fails.
     arm(2 * LIMIT)
     if sys.platform == "linux":
         import watchdog
 
-        watchdog.run(command, os.environ | leaks, LIMIT, f"{HARNESS} {KIND} {name}")
+        watchdog.run(command, env, LIMIT, f"{HARNESS} {KIND} {name}")
     else:
-        subprocess.run(command, env=os.environ | leaks, timeout=LIMIT, check=True)
+        subprocess.run(command, env=env, timeout=LIMIT, check=True)
 
 
 if __name__ == "__main__":

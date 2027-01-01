@@ -1078,7 +1078,9 @@ pub fn repository(text: &str) -> Result<Option<Root>, toml::de::Error> {
         }
         Err(error) => match toml::from_str::<Entry>(text) {
             Ok(_) => Ok(None),
-            Err(_) => Err(error),
+            Err(entry) => Err(toml::de::Error::custom(format!(
+                "invalid crate manifest: {entry}\ninvalid repository manifest: {error}"
+            ))),
         },
     }
 }

@@ -968,7 +968,7 @@ impl Plan {
                 );
                 return Ok(());
             }
-            Mode::Unproved if !self.hosted_foreign => {
+            Mode::Unproved if !self.hosted => {
                 self.build(&crates, last);
                 return Ok(());
             }

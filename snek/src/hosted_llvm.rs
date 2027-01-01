@@ -244,6 +244,12 @@ impl HostedInputs {
         }
         let metadata = fs::symlink_metadata(path)?;
         if metadata.file_type().is_symlink() {
+            parts.push(path.to_string_lossy().as_bytes().to_vec());
+            let target = fs::read_link(path)?;
+            parts.push(target.to_string_lossy().as_bytes().to_vec());
+            if let Ok(bytes) = fs::read(path) {
+                parts.push(bytes);
+            }
             return Ok(());
         }
         if metadata.is_dir() {

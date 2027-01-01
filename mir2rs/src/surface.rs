@@ -286,18 +286,8 @@ impl Emitter<'_, '_> {
         matches!(self.types.get(id), Type::Named(path, _) if path == NON_ZERO)
     }
 
-    /// This value, whose number at `field` becomes that of the `NonZero` type `id`. Rattle proves for 64 bits alone that it
-    /// isn't zero. Wrapping arithmetic can give zero on 32, and MIR may write the `NonZero` where Rust reads it without a
-    /// conversion, so 32 bits check it here.
-    pub fn checked_non_zero(&mut self, id: Id, value: &str, field: &str) -> Result<String> {
-        self.non_zero(id)?;
-        Ok(format!(
-            "{{ let it = {value}; rt::non_zero(it, it.{field} != 0) }}"
-        ))
-    }
-
     /// The type within MIR's `NonZero`, which has just the number.
-    fn non_zero(&mut self, id: Id) -> Result<Id> {
+    pub fn non_zero(&mut self, id: Id) -> Result<Id> {
         let inner = self.only_field(id)?;
         let number = self.only_field(inner)?;
         match number == self.argument(id, 0)? {

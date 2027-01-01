@@ -7,6 +7,91 @@ use core::mem::size_of;
 use std::time::{Duration, Instant};
 
 #[test]
+fn allocations_preserve_alignment_and_contents_across_resizes() {
+    let block = rt::allocate(8, 16, true);
+    assert!(!block.is_null() && block.addr().is_multiple_of(16));
+    // SAFETY: each operation uses the live block and its current layout.
+    unsafe {
+        assert_eq!(block.cast::<u64>().read(), 0);
+        block.write(42);
+        assert!(rt::reallocate(block, 8, usize::MAX, 16).is_null());
+        let large = rt::reallocate(block, 8, 32, 16);
+        assert!(!large.is_null() && large.addr().is_multiple_of(16));
+        assert_eq!(large.read(), 42);
+        let empty = rt::reallocate(large, 32, 0, 16);
+        assert_eq!(empty.addr(), 16);
+        let small = rt::reallocate(empty, 0, 1, 16);
+        assert!(!small.is_null());
+        small.write(7);
+        rt::deallocate(small, 1, 16);
+        rt::deallocate(rt::allocate(0, 16, false), 0, 16);
+    }
+}
+
+#[test]
+fn vec_parts_transfer_ownership_and_items_use_the_source_stride() {
+    unsafe fn read(start: *const u8) -> u32 {
+        // SAFETY: the iterator visits elements of the u16 vector below.
+        u32::from(unsafe { start.cast::<u16>().read() })
+    }
+    let mut values = Vec::with_capacity(8);
+    values.extend([1u16, 500, 3, 4]);
+    let cap = values.capacity();
+    let (start, capacity, len) = rt::vec_parts(values);
+    assert_eq!((capacity, len), (cap, 4));
+    // SAFETY: ownership is returned exactly once with the original type and layout.
+    let values = unsafe { Vec::from_raw_parts(start.cast::<u16>(), len, capacity) };
+    // SAFETY: values is live and unchanged throughout the iteration.
+    let mut items = unsafe { rt::Items::new(values.as_ptr(), len, read) };
+    assert_eq!(items.array(), [1, 500, 3, 4]);
+    assert_eq!(items.next_back(), Some(4));
+    assert_eq!(items.nth(1), Some(500));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items.next(), Some(3));
+    assert!(items.is_empty());
+    assert_eq!(items.next_back(), None);
+    assert_eq!(items.nth(usize::MAX), None);
+}
+
+#[test]
+fn unaligned_tags_change_only_the_requested_bytes() {
+    for size in [1, 2, 4, 8] {
+        let mut words = [u64::MAX; 2];
+        let start = words.as_mut_ptr().cast::<u8>();
+        let tag = 0x0123_4567_89ab_cdef;
+        // SAFETY: even the widest tag and the adjacent bytes fit in the initialized array.
+        unsafe {
+            rt::put_tag(start, 1, size, tag, false);
+            let mask = u64::MAX >> (64 - size * 8);
+            assert_eq!(rt::tag(start, 1, size, false), tag & mask);
+            assert_eq!(start.read(), 255);
+            assert_eq!(start.add(1 + size).read(), 255);
+        }
+    }
+}
+
+#[test]
+fn no_unwind_returns_the_owned_result() {
+    assert_eq!(rt::no_unwind(|| String::from("ok")), "ok");
+}
+
+#[test]
+#[cfg(all(unix, not(miri), panic = "unwind"))]
+fn no_unwind_aborts_on_panic() {
+    use std::os::unix::process::ExitStatusExt;
+    const CHILD: &str = "MIR2RS_PANIC_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        rt::no_unwind(|| panic!("cannot unwind through MIR"));
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "test::no_unwind_aborts_on_panic"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.signal(), Some(6), "{output:?}");
+}
+
+#[test]
 fn pointer_provenance_survives_a_blob_copy() {
     #[derive(Clone, Copy)]
     #[repr(C, align(32))]

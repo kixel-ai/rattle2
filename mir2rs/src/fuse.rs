@@ -24,13 +24,8 @@ enum Action {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Argument {
     Local(usize),
-    Constant(u128),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Splat {
-    Local(usize),
-    Constant(u128),
+    // A term number in the callee may mean something else in its caller.
+    Constant(u128, Id),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,15 +65,11 @@ impl Steps {
     }
 
     /// Whether this step puts one scalar value in every lane.
-    pub fn splat(step: &Step) -> Option<Splat> {
+    pub fn splat(step: &Step) -> Option<Argument> {
         if !matches!(step.action, Action::Same) {
             return None;
         }
-        match step.arguments.as_slice() {
-            [Argument::Local(local)] => Some(Splat::Local(*local)),
-            [Argument::Constant(value)] => Some(Splat::Constant(*value)),
-            _ => None,
-        }
+        step.arguments.first().copied()
     }
 
     /// The wrapping shift represented by this step and its resolved operands, if any.
@@ -124,7 +115,9 @@ impl Steps {
     /// The other argument of such a step, if one is this number.
     fn with(&self, of: Argument, op: Binary, ty: Id, number: u128) -> Option<Argument> {
         match self.binary(of, op, ty)? {
-            [it, Argument::Constant(own)] | [Argument::Constant(own), it] if own == number => {
+            [it, Argument::Constant(own, _)] | [Argument::Constant(own, _), it]
+                if own == number =>
+            {
                 Some(it)
             }
             _ => None,
@@ -150,14 +143,14 @@ impl Steps {
                 .or((kind == Cast::Saturating).then_some(of))?;
             return match source {
                 Argument::Local(it) => Some(Fused::PackU8(it)),
-                Argument::Constant(_) => None,
+                Argument::Constant(..) => None,
             };
         }
         if from != word {
             return None;
         }
         // The amount has to be on the right.
-        let [sum, Argument::Constant(1)] = self.binary(of, Binary::Shr(Mode::Wrapping), word)?
+        let [sum, Argument::Constant(1, _)] = self.binary(of, Binary::Shr(Mode::Wrapping), word)?
         else {
             return None;
         };
@@ -168,7 +161,9 @@ impl Steps {
             (None, Some([a, b])) => [left, a, b],
             _ => return None,
         };
-        let one = terms.iter().position(|it| *it == Argument::Constant(1))?;
+        let one = terms
+            .iter()
+            .position(|it| matches!(it, Argument::Constant(1, _)))?;
         let widened = |argument| {
             let Argument::Local(local) = argument else {
                 return None;
@@ -216,17 +211,18 @@ impl Reader<'_, '_> {
         scope: &Scope,
         depth: usize,
     ) -> Option<Step> {
+        let argument = |operand| self.argument(operand, scope);
         match statement {
             Statement::Assign(_, Rvalue::Operand(operand))
             | Statement::Vector(_, Vector::EachLane(Rvalue::Operand(operand))) => Some(Step {
                 action: Action::Same,
-                arguments: vec![argument(operand)],
+                arguments: vec![argument(operand)?],
             }),
             Statement::Vector(_, Vector::EachLane(Rvalue::Binary(op, ty, a, b))) => {
                 let ty = self.program.types.resolve(*ty, &scope.environment).ok()?;
                 Some(Step {
                     action: Action::Binary(*op, ty),
-                    arguments: vec![argument(a), argument(b)],
+                    arguments: vec![argument(a)?, argument(b)?],
                 })
             }
             Statement::Vector(_, Vector::EachLane(Rvalue::Cast(kind, from, to, operand))) => {
@@ -234,7 +230,7 @@ impl Reader<'_, '_> {
                 let to = self.program.types.resolve(*to, &scope.environment).ok()?;
                 Some(Step {
                     action: Action::Cast(*kind, from, to),
-                    arguments: vec![argument(operand)],
+                    arguments: vec![argument(operand)?],
                 })
             }
             Statement::Call(local, callee, operands) => {
@@ -249,7 +245,7 @@ impl Reader<'_, '_> {
                 let mut step = self.only_step(&self.program[id], result, depth - 1)?;
                 for it in &mut step.arguments {
                     if let Argument::Local(parameter) = *it {
-                        *it = argument(operands.get(parameter)?);
+                        *it = argument(operands.get(parameter)?)?;
                     }
                 }
                 Some(step)
@@ -293,10 +289,10 @@ impl Reader<'_, '_> {
             }
             steps.assign(*local, Some(step));
         }
-        let returned = argument(returned);
+        let returned = self.argument(returned, &own.scope)?;
         let whole = match returned {
             Argument::Local(local) => steps.0.remove(&local),
-            Argument::Constant(_) => None,
+            Argument::Constant(..) => None,
         };
         let whole = whole.unwrap_or(Step {
             action: Action::Same,
@@ -305,15 +301,18 @@ impl Reader<'_, '_> {
         // Another local has what another step gave.
         let is_known = |it: &Argument| match it {
             Argument::Local(local) => *local < function.parameters,
-            Argument::Constant(_) => true,
+            Argument::Constant(..) => true,
         };
         whole.arguments.iter().all(is_known).then_some(whole)
     }
-}
 
-fn argument(operand: &Operand) -> Argument {
-    match *operand {
-        Operand::Copy(local) => Argument::Local(local),
-        Operand::Constant(bits, _) => Argument::Constant(bits),
+    fn argument(&self, operand: &Operand, scope: &Scope) -> Option<Argument> {
+        Some(match *operand {
+            Operand::Copy(local) => Argument::Local(local),
+            Operand::Constant(bits, ty) => Argument::Constant(
+                bits,
+                self.program.types.resolve(ty, &scope.environment).ok()?,
+            ),
+        })
     }
 }

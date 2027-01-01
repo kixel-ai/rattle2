@@ -46,6 +46,7 @@ pub struct Emitter<'t, 'p> {
     public: BTreeSet<String>,
     named: HashMap<Id, String>,
     seen_types: HashSet<Id>,
+    non_zero_checks: HashMap<Id, Option<String>>,
     addressed: BTreeSet<MonoFuncId>,
     calls: Vec<Item>,
     callback_dispatches: BTreeSet<DispatchId>,
@@ -115,6 +116,7 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         public,
         named: HashMap::new(),
         seen_types: HashSet::new(),
+        non_zero_checks: HashMap::new(),
         addressed: BTreeSet::new(),
         calls: Vec::new(),
         callback_dispatches: unit.callback_dispatches()?,
@@ -155,10 +157,11 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         items.push((item, written));
     }
     emitter.outline(&mut items)?;
+    let mut addressed = BTreeSet::new();
     for id in std::mem::take(&mut emitter.addressed) {
-        emitter
-            .roots
-            .insert(Item::Function(emitter.sharing.function(id)));
+        let item = Item::Function(emitter.sharing.function(id));
+        emitter.roots.insert(item);
+        addressed.insert(item);
         let it = emitter.addressed_text(id)?;
         emitter.definitions.push(it);
     }
@@ -198,6 +201,7 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
         items,
         emitter.roots,
         emitter.clones,
+        addressed,
     )?;
     Ok(Output { library, mir, map })
 }
@@ -381,7 +385,8 @@ impl Emitter<'_, '_> {
                 self.clones.extend(&picks);
                 self.picks = picks;
                 self.calls.clear();
-                written.picked = Some(self.item(*item)?.text);
+                let picked = self.item(*item)?;
+                written.picked = Some((picked.text, picked.lines));
             }
         }
         self.picks.clear();
@@ -886,6 +891,109 @@ impl Emitter<'_, '_> {
         })
     }
 
+    /// Check MIR's plain integer storage before it can alias a live Rust NonZero.
+    /// A projected store checks only the part being written: siblings may be uninitialized.
+    pub fn check_non_zero_fields(
+        &mut self,
+        id: Id,
+        value: String,
+        projected: bool,
+    ) -> Result<String> {
+        let check = if projected {
+            let field = match self.types.get(id) {
+                Type::Usize | Type::Isize | Type::Int(_) => "it",
+                Type::Named(..) if self.is_struct(id)? => "it.f0",
+                _ => {
+                    return Err(format!(
+                        "unsupported field of NonZero: {}",
+                        self.types.name(id)
+                    ));
+                }
+            };
+            format!("rt::non_zero({field} != 0);")
+        } else if let Some(check) = self.non_zero_check(id)? {
+            format!("{check}(&it);")
+        } else {
+            return Ok(value);
+        };
+        Ok(format!(
+            "{{ let it = {value}; #[cfg(target_pointer_width = \"32\")] {{ {check} }} it }}"
+        ))
+    }
+
+    /// One helper per type, even for deeply nested products with repeated fields.
+    /// Only the active variant of an enum has initialized fields. Pointers and
+    /// MaybeUninit storage contain no live fields to visit.
+    fn non_zero_check(&mut self, id: Id) -> Result<Option<String>> {
+        if let Some(check) = self.non_zero_checks.get(&id) {
+            return Ok(check.clone());
+        }
+        let body = match *self.types.get(id) {
+            Type::Named(..) if self.is_non_zero(id) => {
+                self.non_zero(id)?;
+                "rt::non_zero(it.f0.f0 != 0);".into()
+            }
+            Type::Named(..) if self.unit.non_zero_word(id)? => "rt::non_zero(it.f0 != 0);".into(),
+            Type::Array(element, _) | Type::Simd(element, _) => {
+                match self.non_zero_check(element)? {
+                    Some(check) => {
+                        let array = if matches!(self.types.get(id), Type::Array(..)) {
+                            "it"
+                        } else {
+                            "&it.0"
+                        };
+                        format!("for field in {array} {{ {check}(field); }}")
+                    }
+                    None => String::new(),
+                }
+            }
+            Type::Named(..) => {
+                let is_struct = self.is_struct(id)?;
+                let layouts = self.layouts(id)?;
+                let mut body = String::new();
+                for (variant, fields) in self.types.variants(id)?.iter().enumerate() {
+                    let mut checks = String::new();
+                    for (index, &field) in fields.iter().enumerate() {
+                        let Some(check) = self.non_zero_check(field)? else {
+                            continue;
+                        };
+                        if is_struct {
+                            let _ = write!(checks, "{check}(&it.f{index}); ");
+                        } else {
+                            let offset =
+                                number(layouts.each_ref().map(|it| it.offsets[variant][index]));
+                            let _ =
+                                write!(checks, "{check}(&rt::field(it, {variant}, {offset})); ");
+                        }
+                    }
+                    if is_struct {
+                        body = checks;
+                    } else if !checks.is_empty() {
+                        let _ = write!(body, "{variant} => {{ {checks} }}, ");
+                    }
+                }
+                if !is_struct && !body.is_empty() {
+                    body = format!("match rt::Enum::variant_of(it) {{ {body}_ => {{}} }}");
+                }
+                body
+            }
+            _ => String::new(),
+        };
+        let check = if body.is_empty() {
+            None
+        } else {
+            let name = self.numbered(format!("check_non_zero_{}", id.index()));
+            let ty = self.ty(id)?;
+            self.definitions.push(Written {
+                text: format!("#[cfg(target_pointer_width = \"32\")]\nunsafe fn {name}(it: &{ty}) {{ {body} }}\n"),
+                ..Written::default()
+            });
+            Some(name)
+        };
+        self.non_zero_checks.insert(id, check.clone());
+        Ok(check)
+    }
+
     // ---- Types
 
     /// Whether a type is a Rust struct, and not bytes that an enum's tag is somewhere in.
@@ -1065,7 +1173,7 @@ pub fn number([narrow4, narrow8, wide]: [u64; 3]) -> String {
     }
 }
 
-fn by_layout([narrow4, narrow8, wide]: [String; 3]) -> String {
+pub(crate) fn by_layout([narrow4, narrow8, wide]: [String; 3]) -> String {
     if narrow4 == narrow8 && narrow8 == wide {
         return wide;
     }

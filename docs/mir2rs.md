@@ -220,7 +220,7 @@ The generated crate selects a layout at compile time. Rust must give `u64` and `
 - The pinned compiler accepts only `x86_64-linux` in `#![targets(...)]`. Such a crate requires 64-bit little-endian. The translator refuses unknown targets. A nonzero offset into a static requires its original layout.
 - Enum tags, niches and transmutes use native byte order. Rattle's byte conversion routines handle the requested byte order, including when the [scalar SIMD path](../mir2rs-rt/src/simd.rs) runs on big-endian targets.
 
-Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and big-endian execution are [tested](testing.md#which-tests-run-on-32-bits). Until [32-bit core and alloc proofs](https://github.com/kixel-ai/rattle/issues/11) are available, 32-bit `.strict` arithmetic checks for overflow and aborts on failure. Reaching an `unreachable` edge also aborts there, as does making a `NonZero` of zero, so one that MIR writes in place, as through a `&mut [NonZero<usize>; 2]` or in a `Vec` of them, is checked too. That is where MIR constructs one, or transmutes to one by itself: nothing checks a zero that unsafe Rattle writes through a pointer to another type. A `usize` or `isize` literal or switch key outside the target’s range stops compilation. These target rules apply to `mir2rs` only.
+Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and big-endian execution are [tested](testing.md#which-tests-run-on-32-bits). Until [32-bit core and alloc proofs](https://github.com/kixel-ai/rattle/issues/11) are available, 32-bit `.strict` arithmetic checks for overflow and aborts on failure. Reaching an `unreachable` edge also aborts there, as does making a `NonZero` of zero, so one that MIR writes in place, as through a `&mut [NonZero<usize>; 2]` or in a `Vec` of them, is checked too. The checks cover construction, transmutes into aggregates and typed stores, including stores to the integer field. They follow arrays and the active variant of each enum. A bulk byte operation or a write through an unrelated pointer type carries no destination type from which to find a `NonZero`. A `usize` or `isize` literal or switch key outside the target’s range stops compilation. These target rules apply to `mir2rs` only.
 
 ### Size
 
@@ -372,6 +372,8 @@ A `&T`, a `&mut T`, a `&[T]` or a `Vec<T>` needs no conversion if the Rust refer
 | A struct of these | `#[repr(C)]`, with the fields in Rattle's order | It has fields without names in another order, or two with a destructor |
 | An enum of these | `#[repr(u8)]` or that of another integer, with MIR's numbers for its variants. Each variant is then a `#[repr(C)]` struct that starts with the tag | As above, or Rattle has the tag in a niche, such as that of a `bool`, or it isn't one integer on each target, as before a `u64` |
 | A type whose fields are private | A `#[repr(transparent)]` one around MIR's | |
+
+For each exact enum, rustc computes the discriminants again from the same variant declarations without their payloads. A constant assertion compares each one with MIR's tag for that target.
 
 It isn't `#[repr(C, u8)]`, which would put the fields of all variants behind the largest alignment. **An enum that needs one layout can have a `#[repr(u8)]` in Rattle**, which keeps its tag in front. Any other `Option`, a `Result`, a tuple, a `Vec` or a `String` has no layout that Rust promises, and `mir2rs` never reads one as MIR's.
 

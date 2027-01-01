@@ -67,7 +67,15 @@ pub fn packaged(made: Made, translator: &str) -> Result<Files> {
 /// Return the Cargo package that ships this Rattle source folder.
 fn layout(folder: &Path) -> Result<(PathBuf, PathBuf)> {
     for package in folder.ancestors() {
-        if package.join("Cargo.toml").is_file() {
+        let path = package.join("Cargo.toml");
+        if path.is_file() {
+            let manifest: toml::Table = toml::from_str(&fs::read_to_string(&path)?)
+                .with_context(|| format!("can't parse {}", path.display()))?;
+            ensure!(
+                manifest.get("package").is_some_and(toml::Value::is_table),
+                "{} has no [package] table",
+                path.display()
+            );
             return Ok((package.to_path_buf(), folder.to_path_buf()));
         }
     }
@@ -246,29 +254,30 @@ fn check_generated(generated: &Path, files: Option<&Files>) -> Result<()> {
             );
         }
     }
-    let actual: BTreeMap<_, _> = fs::read_dir(generated)
-        .with_context(|| format!("can't read {}", generated.display()))?
-        .map(|entry| {
-            let entry = entry?;
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|name| anyhow::anyhow!("{name:?} isn't UTF-8"))?;
-            Ok::<_, anyhow::Error>((name, entry.path()))
-        })
-        .collect::<Result<_>>()?;
-    let names: BTreeSet<_> = actual
-        .keys()
-        .filter(|name| name.ends_with(".rs") || name.as_str() == "snek.toml")
-        .cloned()
-        .collect();
+    let mut names = BTreeSet::new();
+    for entry in fs::read_dir(generated)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|name| anyhow::anyhow!("{name:?} isn't UTF-8"))?;
+        ensure!(
+            entry.file_type()?.is_file()
+                && (name.ends_with(".rs") || matches!(name.as_str(), "snek.toml" | MANIFEST)),
+            "unexpected entry in generated files: {}",
+            entry.path().display()
+        );
+        if name != MANIFEST {
+            names.insert(name);
+        }
+    }
     ensure!(
         names == expected.keys().cloned().collect(),
         "{} doesn't list exactly the generated Rust and snek.toml files",
         generated.join(MANIFEST).display()
     );
     for name in names {
-        let bytes = fs::read(actual.get(&name).context("generated file disappeared")?)?;
+        let bytes = fs::read(generated.join(&name))?;
         let expected = expected.get(&name).context("generated file disappeared")?;
         ensure!(
             Digest::of(&bytes) == *expected,
@@ -358,6 +367,44 @@ fn run(command: &mut Command) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workspace_root_alone_does_not_own_a_package() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("Cargo.toml"), "[workspace]\n").unwrap();
+        let error = layout(&root.path().join("codec")).unwrap_err();
+        assert!(error.to_string().contains("no [package]"), "{error}");
+    }
+
+    #[test]
+    fn verify_rejects_extra_files_and_directories_before_packaging() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("Cargo.toml"),
+            "[package]\nname = \"codec\"\n",
+        )
+        .unwrap();
+        let files = vec![
+            (ROOT.to_owned(), String::new()),
+            ("snek.toml".to_owned(), String::new()),
+            (
+                MANIFEST.to_owned(),
+                format!("{0}  lib.rs\n{0}  snek.toml\n", Digest::of(b"")),
+            ),
+        ];
+        let out = materialize(root.path(), &files).unwrap();
+        check_generated(&out, Some(&files)).unwrap();
+        let stray = out.join("extra");
+        fs::write(&stray, "").unwrap();
+        let rejected = || {
+            let error = verify(root.path(), &files).unwrap_err();
+            assert!(error.to_string().contains("extra"), "{error}");
+        };
+        rejected();
+        fs::remove_file(&stray).unwrap();
+        fs::create_dir(&stray).unwrap();
+        rejected();
+    }
 
     #[test]
     fn nested_rattle_package_gets_its_own_generated_directory() {

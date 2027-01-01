@@ -629,20 +629,14 @@ pub unsafe fn non_null_field(it: *mut u8) -> *mut u8 {
     it
 }
 
-/// What becomes a `NonZero`. Rattle proves for 64 bits that it isn't zero, and other targets abort if it is.
-///
-/// # Safety
-/// `is_proved` has to be true on a 64-bit target.
+/// Wrapping arithmetic can give zero on 32 bits even when Rattle excluded it on 64.
+#[cfg(target_pointer_width = "32")]
 #[inline(always)]
-pub unsafe fn non_zero<T>(it: T, is_proved: bool) -> T {
-    #[cfg(target_pointer_width = "64")]
-    let _ = is_proved;
-    #[cfg(not(target_pointer_width = "64"))]
-    if !is_proved {
-        // SAFETY: this aborts there.
+pub fn non_zero(valid: bool) {
+    if !valid {
+        // SAFETY: this aborts on 32-bit targets.
         unsafe { unreachable() }
     }
-    it
 }
 
 /// Where a `u128`, or an array of them, lies in memory. Rattle aligns one to 16 bytes on each target, and Rust to 8 on
@@ -729,6 +723,28 @@ pub type Blob<const ALIGN: usize, const COUNT: usize, const HAS_POINTER: bool> =
 pub struct TwoBytes(MaybeUninit<u8>, MaybeUninit<u8>);
 
 // These read and write through `*`, since a debug build checks its alignment, and not that of `ptr::read`.
+
+// Stable Rust only allows `as` on a fieldless enum. Give rustc the very same sequence
+// of variants and discriminants without their payloads so it also computes implicit
+// tags for us. This needs no dummy values of opaque or NonZero payload types.
+macro_rules! checked_enum {
+    (
+        $(#[$attr:meta])* pub enum $name:ident $(<$($life:lifetime),+>)? {
+            $($(#[$doc:meta])* $variant:ident $(($($tuple:tt)*))? $({$($fields:tt)*})? $(= $number:expr)?,)+
+        }
+        $repr:ident { $($case:ident = $expected:expr,)+ }
+    ) => {
+        $(#[$attr])* pub enum $name $(<$($life),+>)? {
+            $($(#[$doc])* $variant $(($($tuple)*))? $({$($fields)*})? $(= $number)?,)+
+        }
+        const _: () = {
+            #[repr($repr)]
+            enum Tags { $($variant $(= $number)?,)+ }
+            $(assert!(Tags::$case as $repr == $expected as $repr);)+
+        };
+    };
+}
+pub(crate) use checked_enum;
 
 pub trait Enum: Copy {
     /// Which variant is at this address.
@@ -1234,8 +1250,8 @@ pub mod sleepers {
     const FUTEX: c_long = 240;
 
     /// Only threads of this process share the word.
-    const WAIT_PRIVATE: c_int = 128;
-    const WAKE_PRIVATE: c_int = 129;
+    const WAIT_PRIVATE: c_long = 128;
+    const WAKE_PRIVATE: c_long = 129;
 
     /// The kernel's `timespec` for this call, whose fields are 32 bits wide on 32-bit ARM whatever the C library has.
     #[repr(C)]
@@ -1260,14 +1276,35 @@ pub mod sleepers {
         let timeout: *const Timespec = timeout.as_ref().map_or(core::ptr::null(), |it| it);
         // Each error is a reason to look at the word again: it changed, the time is up, or a signal came.
         // SAFETY: the caller promises the word, and the timeout is null or outlives the call.
-        unsafe { syscall(FUTEX, word, WAIT_PRIVATE, expected, timeout) };
+        // libc may consume all six arguments as machine words even when the kernel ignores some.
+        unsafe {
+            syscall(
+                FUTEX,
+                word,
+                WAIT_PRIVATE,
+                expected as c_long,
+                timeout,
+                0 as c_long,
+                0 as c_long,
+            )
+        };
     }
 
     /// Gives how many it woke.
     pub fn wake(word: *mut u32, count: u32) -> c_long {
         let count = c_int::try_from(count).unwrap_or(c_int::MAX);
         // SAFETY: for a private futex the kernel only compares the address.
-        unsafe { syscall(FUTEX, word, WAKE_PRIVATE, count) }
+        unsafe {
+            syscall(
+                FUTEX,
+                word,
+                WAKE_PRIVATE,
+                count as c_long,
+                0 as c_long,
+                0 as c_long,
+                0 as c_long,
+            )
+        }
     }
 }
 

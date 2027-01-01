@@ -1,6 +1,6 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
-use crate::emit::{Emitter, number, short};
+use crate::emit::{Emitter, by_layout, number, short};
 use crate::interface::{self, Form, Interface, Variance};
 use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
@@ -409,7 +409,10 @@ impl Emitter<'_, '_> {
         }
         // Nothing unwinds between the two, so nobody sees the place without its value.
         let value = match is_mut {
-            true => self.incoming(target, own, &format!("core::ptr::read({place})"))?,
+            true => {
+                let converted = self.incoming(target, own, "taken")?;
+                format!("{{ let taken = core::ptr::read({place}); {converted} }}")
+            }
             // Others may still read what this leads to, so nothing may own it or say that it is alone.
             false => self.incoming_shared(target, own, place)?,
         };
@@ -661,7 +664,7 @@ impl Emitter<'_, '_> {
                     let docs = docs(&part.docs, "        ");
                     let _ = writeln!(declared, "{docs}        {name}{ty},");
                 }
-                let _ = writeln!(declared, "    {end},");
+                let _ = writeln!(declared, "    {end}{number},");
                 continue;
             }
             for at in order {
@@ -697,7 +700,6 @@ impl Emitter<'_, '_> {
             [] => String::new(),
             _ => format!("#[derive({})]\n", derived.join(", ")),
         };
-        let mut check = String::new();
         if value.memory.is_some() {
             let align = self.unit.program.source.definitions[&path].repr.align;
             let mut repr = vec![tag.unwrap_or("C").to_string()];
@@ -705,7 +707,6 @@ impl Emitter<'_, '_> {
                 repr.push(format!("align({align})"));
             }
             attributes += &format!("#[repr({})]\n", repr.join(", "));
-            check = self.layout_check(name, id, value, &checked)?;
         }
         let declaration = match (is_enum, value.variants[0].1) {
             (true, _) => format!("pub enum {name}{generics} {{\n{declared}}}"),
@@ -717,8 +718,14 @@ impl Emitter<'_, '_> {
             false => "rt::Enum::variant_of(&it)",
         };
         let docs = docs(&shape.docs, "");
+        let mut declaration = format!(
+            "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attribute}{attributes}{declaration}\n\n"
+        );
+        if value.memory.is_some() {
+            declaration = self.layout_check(name, id, value, &checked, declaration)?;
+        }
         Ok(format!(
-            "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attribute}{attributes}{declaration}\n\n{check}\
+            "{declaration}\
              /// # Safety\n/// Only MIR may have the result, which owns what this did.\n#[inline]\n\
              {inside}unsafe fn {into_mir}{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
              /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\
@@ -738,6 +745,7 @@ impl Emitter<'_, '_> {
         id: Id,
         value: &Value,
         fields: &[Vec<(usize, String)>],
+        mut declaration: String,
     ) -> Result<String> {
         let own = &self.unit.exports.named_type(id)?.shape.lifetimes;
         let generics = lifetimes(own);
@@ -749,6 +757,19 @@ impl Emitter<'_, '_> {
             number(layouts.each_ref().map(|it| it.align))
         );
         let tag = value.memory.as_ref().and_then(|it| it.tag);
+        if let Some(tag) = tag {
+            let mut tags = String::new();
+            for (index, (variant, ..)) in value.variants.iter().enumerate() {
+                let mut expected = [String::new(), String::new(), String::new()];
+                for (number, layout) in expected.iter_mut().zip(&layouts) {
+                    let bits = layout.tags[index]
+                        .ok_or_else(|| format!("{name}::{variant} has no tag"))?;
+                    *number = format!("{bits}u64");
+                }
+                let _ = writeln!(tags, "    {variant} = {},", by_layout(expected));
+            }
+            declaration = format!("rt::checked_enum! {{\n{declaration}{tag} {{\n{tags}}}\n}}\n\n");
+        }
         for (index, all) in fields.iter().enumerate() {
             let mut of = format!("{name}{fixed}");
             if let Some(tag) = tag {
@@ -779,7 +800,7 @@ impl Emitter<'_, '_> {
                 );
             }
         }
-        Ok(check + "};\n\n")
+        Ok(declaration + &check + "};\n\n")
     }
 
     /// What makes MIR's value from a `&` of a type of [`Self::value_text`], which Rust keeps.

@@ -100,7 +100,9 @@ pub fn build() -> ExitCode {
             println!("cargo::rerun-if-changed={}", axioms.display());
         }
         // The package isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
-        println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
+        for name in ["XDG_CACHE_HOME", "HOME", "LOCALAPPDATA"] {
+            println!("cargo::rerun-if-env-changed={name}");
+        }
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
             Some("s" | "z") => Goal::Size,
@@ -593,7 +595,7 @@ fn chain(
     repository: &Path,
     include_program: bool,
 ) -> Result<Vec<String>> {
-    let mut found = Vec::new();
+    let mut walk = Walk::default();
     walk_chain(
         folder,
         crates_root,
@@ -601,9 +603,15 @@ fn chain(
         external,
         repository,
         include_program,
-        &mut found,
+        &mut walk,
     )?;
-    Ok(found)
+    Ok(walk.found)
+}
+
+#[derive(Default)]
+struct Walk {
+    active: BTreeSet<String>,
+    found: Vec<String>,
 }
 
 fn walk_chain(
@@ -613,35 +621,29 @@ fn walk_chain(
     external: &BTreeMap<String, External>,
     repository: &Path,
     include_program: bool,
-    found: &mut Vec<String>,
+    walk: &mut Walk,
 ) -> Result<()> {
+    let own = relative_crate(folder, crates_root, repository)?;
+    if !walk.active.insert(own.clone()) {
+        return Err(format!("dependency cycle through `{own}`"));
+    }
     for dep in manifest_deps(folder, include_program)? {
         let dep = module_dep(&dep);
         if let Some(path) = crates.get(&dep) {
-            if !found.contains(&dep) {
-                walk_chain(
-                    path,
-                    crates_root,
-                    crates,
-                    external,
-                    repository,
-                    false,
-                    found,
-                )?;
+            if !walk.found.contains(&dep) {
+                walk_chain(path, crates_root, crates, external, repository, false, walk)?;
             }
         } else if external.contains_key(&dep) {
             let dep = format!("external/{dep}");
-            if !found.contains(&dep) {
-                found.push(dep);
+            if !walk.found.contains(&dep) {
+                walk.found.push(dep);
             }
-        } else if BUNDLED_CRATES.contains(&dep.as_str()) && !found.contains(&dep) {
-            found.push(dep);
+        } else if BUNDLED_CRATES.contains(&dep.as_str()) && !walk.found.contains(&dep) {
+            walk.found.push(dep);
         }
     }
-    let own = relative_crate(folder, crates_root, repository)?;
-    if !found.contains(&own) {
-        found.push(own);
-    }
+    walk.active.remove(&own);
+    walk.found.push(own);
     Ok(())
 }
 

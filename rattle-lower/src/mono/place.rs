@@ -2,12 +2,15 @@
 //! The type they start from matters only where an index steps by whole values.
 
 use super::{LoweredUnit, Scope};
+use rattle_ir::interface::NON_ZERO;
 use rattle_ir::layout::Abi;
 use rattle_ir::syntax::{Operand, Place, Projection};
 use rattle_ir::types::{Id, Result, Type};
 
 pub struct Address<'p> {
     pub ty: Id,
+    /// A field projection entered a NonZero, possibly all the way down to its integer.
+    pub inside_non_zero: bool,
     pub unaligned: bool,
     pub steps: Vec<Step<'p>>,
 }
@@ -23,6 +26,7 @@ impl LoweredUnit<'_> {
         let mut ty = types.resolve(place.ty, &scope.environment)?;
         let mut steps = Vec::new();
         let mut unaligned = false;
+        let mut inside_non_zero = false;
         let mut offset = [0u64; 3];
         let flush = |steps: &mut Vec<_>, offset: &mut [u64; 3]| {
             if *offset != [0; 3] {
@@ -44,7 +48,8 @@ impl LoweredUnit<'_> {
                             }
                             element
                         }
-                        Type::Named(..) => {
+                        Type::Named(ref path, _) => {
+                            inside_non_zero |= path == NON_ZERO || self.non_zero_word(ty)?;
                             let field = types
                                 .variants(ty)?
                                 .get(*variant)
@@ -75,8 +80,32 @@ impl LoweredUnit<'_> {
         flush(&mut steps, &mut offset);
         Ok(Address {
             ty,
+            inside_non_zero,
             unaligned,
             steps,
         })
+    }
+
+    /// Also recognize the inner newtype when a place names it directly.
+    pub fn non_zero_word(&self, id: Id) -> Result<bool> {
+        let types = &self.program.types;
+        let Type::Named(path, _) = types.get(id) else {
+            return Ok(false);
+        };
+        let definition = self
+            .program
+            .source
+            .definitions
+            .get(path)
+            .ok_or_else(|| format!("no definition of {path}"))?;
+        if !definition.repr.valid.is_some_and(|(first, _)| first != 0) {
+            return Ok(false);
+        }
+        let [fields] = types.variants(id)? else {
+            return Ok(false);
+        };
+        Ok(
+            matches!(fields.as_slice(), [field] if matches!(types.get(*field), Type::Usize | Type::Isize)),
+        )
     }
 }

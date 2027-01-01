@@ -53,6 +53,12 @@ fn leaf_dispatch_keeps_the_caller_and_the_check_out_of_the_copy() {
     assert!(!file(&files, "api.rs").contains("pick!"));
     let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
     assert!(own.contains("crate::mir::pick!(f1_g(_0))"), "{own}");
+    let map = mir2rs::Map::parse(file(&files, mir2rs::MAP)).unwrap();
+    let picked = own
+        .lines()
+        .position(|line| line.contains("pick!(f1_g("))
+        .unwrap();
+    assert_eq!(map.at(picked + 1), [("c::f", Some(0))]);
     assert!(!copy.contains("c::f") && !copy.contains("pick!"), "{copy}");
     assert!(
         copy.contains("#[target_feature(enable = \"avx2,fma\")]\npub unsafe fn f1_g("),
@@ -204,6 +210,35 @@ fn a_copy_has_all_that_it_calls() {
     ] {
         let expected = format!("{attribute}pub unsafe fn {name}(");
         assert!(copy.contains(&expected), "{expected} isn't in {copy}");
+    }
+}
+
+#[test]
+fn recursive_and_address_taken_helpers_need_their_own_features() {
+    let mir = "
+        fn c::f(_0: f64) -> f64 {
+            let _1: f64 let _2: raw_pointer
+            _2 = function_pointer c::taken
+            _1 = call c::taken(_0)
+            _1 = call c::direct(_1)
+            _1 = call c::first(_1)
+            return _1
+        }
+        fn c::taken(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, _0 return _1 }
+        fn c::direct(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = call c::direct(_0) return _1 }
+        fn c::first(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = call c::second(_0) return _1 }
+        fn c::second(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, _0 _1 = call c::first(_1) return _1 }";
+    let files = crate_of(FLOATS, mir, true).unwrap();
+    let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
+    for name in ["taken", "direct", "first", "second"] {
+        let doc = format!("/// `c::{name}`\n");
+        assert!(own.contains(&format!("{doc}#[inline(always)]")), "{own}");
+        assert!(
+            copy.contains(&format!(
+                "{doc}#[target_feature(enable = \"avx2,fma\")]\n#[inline]\n"
+            )),
+            "{copy}"
+        );
     }
 }
 

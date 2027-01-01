@@ -41,6 +41,8 @@ Cargo's `[package.metadata.snek]` accepts `role = "tool"`, `inputs` and `targets
 
 ## Which tests run on 32 bits
 
+With no filters, `just miri` first builds [temporary Rust programs](../mir2rs/tests/runs.rs) and runs them under `-Zmiri-strict-provenance` on both pointer widths. These include deliberately overflowing `NonZero` inputs that must stop on i686 before Rust reads an invalid value.
+
 `just miri` also runs the following cached checks. Run just these with `just test --target miri-i686,miri-s390x,miri-i586,miri-aarch64`. They stay out of the default `just ci` run and require no cross-target hardware or QEMU.
 
 | Miri target | Tests | Required compile errors |

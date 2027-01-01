@@ -1,7 +1,7 @@
 //! Writes a function's body as Rust. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
 use crate::emit::{Emitter, number};
-use crate::fuse::{Argument, Fused, Reader, Splat, Steps};
+use crate::fuse::{Argument, Fused, Reader, Steps};
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
 use crate::types::{Id, Result, Type, lookup};
@@ -51,7 +51,7 @@ struct Body<'e, 't, 'p> {
     /// What gave the locals here their values.
     steps: Steps,
     /// Vector locals that are known to contain one scalar in every lane.
-    splats: HashMap<usize, Splat>,
+    splats: HashMap<usize, Argument>,
     numbers: HashMap<*const Statement, usize>,
     /// The number of the one that it writes.
     statement: Option<usize>,
@@ -96,6 +96,7 @@ fn has_any_order(op: Binary) -> bool {
 struct Address {
     pointer: String,
     ty: Id,
+    inside_non_zero: bool,
     is_unaligned: bool,
 }
 
@@ -267,7 +268,7 @@ impl Body<'_, '_, '_> {
     fn invalidate_splats(&mut self, written: &BTreeSet<usize>) {
         self.splats.retain(|local, splat| {
             !written.contains(local)
-                && !matches!(splat, Splat::Local(source) if written.contains(source))
+                && !matches!(splat, Argument::Local(source) if written.contains(source))
         });
     }
 
@@ -354,7 +355,7 @@ impl Body<'_, '_, '_> {
         if let Some(local) = written_any {
             self.splats.remove(&local);
             self.splats
-                .retain(|_, splat| !matches!(splat, Splat::Local(source) if *source == local));
+                .retain(|_, splat| !matches!(splat, Argument::Local(source) if *source == local));
         }
         // Unknown calls cannot be tracked as steps, but they still invalidate the local they write.
         let written = match statement {
@@ -434,25 +435,28 @@ impl Body<'_, '_, '_> {
         let Type::Simd(lane, count) = *self.emitter.types.get(own) else {
             return Ok(false);
         };
-        let Some(number) = (match self.emitter.types.get(lane) {
-            Type::Int(number) => Some(*number),
-            _ => None,
-        }) else {
+        let Ok(result @ Scalar::Number(_)) = self.registers_hold(lane) else {
             return Ok(false);
         };
-        if self.registers_hold(lane).is_err() {
-            return Ok(false);
-        }
-        let [a, b] = arguments.map(|argument| match argument {
-            Argument::Local(local) => Operand::Copy(local),
-            Argument::Constant(bits) => Operand::Constant(bits, Ty::Int(number)),
-        });
-        let ((a_lanes, left), (_, right)) = (self.lanes_of(&a, count)?, self.lanes_of(&b, count)?);
-        if left != self.scalar(lane)? || left != right || !matches!(left, Scalar::Number(_)) {
+        let [a, b] = arguments;
+        let (a_lanes, left) = match a {
+            Argument::Local(local) => self.lanes_of(&Operand::Copy(local), count)?,
+            Argument::Constant(bits, ty) => (
+                format!("[{}; {count}]", self.emitter.scalar(bits, ty)?),
+                self.scalar(ty)?,
+            ),
+        };
+        if left != result {
             return Ok(false);
         }
         let is_left = matches!(op, Binary::Shl(_));
-        let Some((amount, _)) = self.scalar_shift_amount(&b, count)? else {
+        let amount = match b {
+            Argument::Local(local) => self.scalar_shift_amount(&Operand::Copy(local), count)?,
+            Argument::Constant(bits, ty) => {
+                Some((self.emitter.scalar(bits, ty)?, self.scalar(ty)?))
+            }
+        };
+        let Some((amount, right)) = amount else {
             return Ok(false);
         };
         let step = ops::binary(op, left, right, "a", &amount)?;
@@ -474,6 +478,9 @@ impl Body<'_, '_, '_> {
                 let place = self.place(place)?;
                 let (value, ty) = self.operand(operand)?;
                 self.same(ty, place.ty)?;
+                let value =
+                    self.emitter
+                        .check_non_zero_fields(place.ty, value, place.inside_non_zero)?;
                 let method = if place.is_unaligned {
                     "write_unaligned"
                 } else {
@@ -949,16 +956,17 @@ impl Body<'_, '_, '_> {
                     return Ok(None);
                 };
                 match splat {
-                    Splat::Local(source) => {
+                    Argument::Local(source) => {
                         let (value, found) = self.operand(&Operand::Copy(source))?;
                         if found != lane {
                             return Ok(None);
                         }
                         Ok(Some((value, self.scalar(found)?)))
                     }
-                    Splat::Constant(bits) => {
-                        let value = self.emitter.scalar(bits, lane)?;
-                        Ok(Some((value, self.scalar(lane)?)))
+                    Argument::Constant(bits, ty) => {
+                        self.same(ty, lane)?;
+                        let value = self.emitter.scalar(bits, ty)?;
+                        Ok(Some((value, self.scalar(ty)?)))
                     }
                 }
             }
@@ -966,15 +974,15 @@ impl Body<'_, '_, '_> {
         }
     }
 
-    fn known_splat(&self, splat: Splat) -> Option<Splat> {
+    fn known_splat(&self, splat: Argument) -> Option<Argument> {
         match splat {
-            Splat::Constant(_) => Some(splat),
-            Splat::Local(source)
+            Argument::Constant(..) => Some(splat),
+            Argument::Local(source)
                 if !matches!(self.emitter.types.get(self.locals[source]), Type::Simd(..)) =>
             {
                 Some(splat)
             }
-            Splat::Local(source) => self
+            Argument::Local(source) => self
                 .splats
                 .get(&source)
                 .copied()
@@ -1092,13 +1100,20 @@ impl Body<'_, '_, '_> {
         if self.registers_hold(lane).is_err() {
             return Ok(None);
         }
+        let same_operand = a == b;
         let ((a, left), (b, right)) = (self.lanes_of(a, count)?, self.lanes_of(b, count)?);
-        match left {
-            Scalar::Number(it) if left == right && it.fits_register() => {
-                Ok(Some((name, a, b, ops::binary(*op, left, right, "a", "b")?)))
-            }
-            _ => Ok(None),
+        let supported = match left {
+            // Comparing a float with itself tests for NaN or has a constant answer.
+            // Keep that visible to LLVM so an inlined maximum with a constant
+            // bound loses the NaN test. An x86 comparison intrinsic hides it.
+            Scalar::Float(_) => !same_operand,
+            Scalar::Number(it) => it.fits_register(),
+            _ => false,
+        };
+        if !supported || left != right {
+            return Ok(None);
         }
+        Ok(Some((name, a, b, ops::binary(*op, left, right, "a", "b")?)))
     }
 
     // ---- What code a call runs
@@ -1273,12 +1288,11 @@ impl Body<'_, '_, '_> {
                         false => value,
                     });
                 }
-                if self.emitter.is_non_zero(ty)
-                    && let [inner] = &mut values[..]
-                {
-                    *inner = self.emitter.checked_non_zero(ty, inner, "f0")?;
+                let mut value = self.emitter.construct(ty, *variant, &values)?;
+                if self.emitter.is_non_zero(ty) {
+                    value = self.emitter.check_non_zero_fields(ty, value, false)?;
                 }
-                (self.emitter.construct(ty, *variant, &values)?, ty)
+                (value, ty)
             }
             Rvalue::Extract(operand, variant, index) => {
                 let (value, ty) = self.operand(operand)?;
@@ -1476,6 +1490,7 @@ impl Body<'_, '_, '_> {
         let mut at = Address {
             pointer,
             ty: plan.ty,
+            inside_non_zero: plan.inside_non_zero,
             is_unaligned: plan.unaligned,
         };
         for step in plan.steps {
@@ -1563,7 +1578,12 @@ impl Body<'_, '_, '_> {
             (
                 Intrinsic::OverflowingAdd | Intrinsic::OverflowingSub | Intrinsic::OverflowingMul,
                 [a, b, carry @ ..],
-            ) if carry.len() < 2 && found[0] == found[1] => {
+            ) if carry.len() < 2
+                && found[0] == found[1]
+                && found
+                    .get(2)
+                    .is_none_or(|&ty| ty == self.emitter.types.known.bool) =>
+            {
                 let it = number_of(found.first())?;
                 let name = match intrinsic {
                     Intrinsic::OverflowingAdd => "add",
@@ -1574,7 +1594,9 @@ impl Body<'_, '_, '_> {
                 let value = ops::overflowing(name, it, a, b, carry.first().copied());
                 self.pair(&named, value)?
             }
-            (Intrinsic::WideningMul, [a, b, more @ ..]) if matches!(more.len(), 0 | 2) => {
+            (Intrinsic::WideningMul, [a, b, more @ ..])
+                if matches!(more.len(), 0 | 2) && found.iter().all(|&ty| ty == found[0]) =>
+            {
                 let it = number_of(found.first())?;
                 let more: Vec<String> = more.iter().map(|it| it.to_string()).collect();
                 let value = ops::widening(it, a, b, &more)?;
@@ -1636,10 +1658,7 @@ impl Body<'_, '_, '_> {
                 } else {
                     format!("rt::transmute_or_abort::<{from}, {to}>({value})")
                 };
-                let call = match self.emitter.is_non_zero(named[1]) {
-                    true => self.emitter.checked_non_zero(named[1], &call, "f0.f0")?,
-                    false => call,
-                };
+                let call = self.emitter.check_non_zero_fields(named[1], call, false)?;
                 (call, named[1])
             }
             // Only a hint.

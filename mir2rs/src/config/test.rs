@@ -106,6 +106,29 @@ fn a_chain_is_below_the_folder_that_the_root_names() {
 
 #[test]
 #[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn cycles_are_errors_but_a_shared_dependency_is_visited_once() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    write(root, "snek.toml", "crates = [\"rattle/*\"]\n");
+    write(root, "rattle/top/snek.toml", "deps = [\"mid\", \"leaf\"]\n");
+    write(root, "rattle/mid/snek.toml", "deps = [\"leaf\"]\n");
+    let top = root.join("rattle/top");
+    write(root, "rattle/leaf/snek.toml", "");
+    assert_eq!(
+        local_chain(&top, root).unwrap(),
+        [
+            root.join("rattle/leaf"),
+            root.join("rattle/mid"),
+            top.clone()
+        ]
+    );
+    write(root, "rattle/leaf/snek.toml", "deps = [\"mid\"]\n");
+    let error = local_chain(&top, root).unwrap_err();
+    assert!(error.contains("dependency cycle through `mid`"), "{error}");
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
 fn an_unlisted_source_must_match_its_folder() {
     let root = tempfile::tempdir().unwrap();
     for part in ["src", "specs", "lemmas", "proofs"] {

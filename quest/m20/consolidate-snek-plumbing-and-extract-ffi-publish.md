@@ -38,7 +38,6 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 ## Required
 
 - [`/quest/m12/harden-snek-runner-process-and-sealing.md`](/quest/m12/harden-snek-runner-process-and-sealing.md) - fixes runner process and sealing paths before moving related orchestration helpers
-- [`/quest/m9/fix-mir2rs-enum-discriminants-32bit-nonzero-and-rt-ub.md`](/quest/m9/fix-mir2rs-enum-discriminants-32bit-nonzero-and-rt-ub.md) - fixes `mir2rs` runtime and enum paths before consolidating shared helpers
 - [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md) - fixes FFI packing and generated binding paths before extracting `ffi_publish.rs`
 - [`/quest/m12/harden-seed-cache-and-plan-test-claims.md`](/quest/m12/harden-seed-cache-and-plan-test-claims.md) - fixes `Repo::listed_in` `git` sanitization before unifying the `git` helpers
 - [`/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md`](/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md) - fixes `external.rs`/`toolchain.rs` freeze/thaw and `snek/src/` concurrency bugs before refactoring those helpers

@@ -315,6 +315,13 @@ fn check_32_bit_targets(path: &Path) {
 #[test]
 #[ignore = "nix develop .#nightly --command quest gate cargo test -p mir2rs --test runs strict_provenance_on_both_pointer_widths -- --ignored"]
 fn strict_provenance_on_both_pointer_widths() {
+    let miri = |target: &str| {
+        let mut command = Command::new("cargo");
+        command
+            .args(["miri", "run", "--offline", "--target", target])
+            .env("MIRIFLAGS", "-Zmiri-strict-provenance");
+        command
+    };
     let (folder, _) = width_fixture();
     let path = folder.path();
     std::fs::write(
@@ -335,12 +342,7 @@ path = "main.rs"
         "i686-unknown-linux-gnu",
         "s390x-unknown-linux-gnu",
     ] {
-        succeeds(
-            Command::new("cargo")
-                .args(["miri", "run", "--offline", "--target", target])
-                .env("MIRIFLAGS", "-Zmiri-strict-provenance"),
-            path,
-        );
+        succeeds(&mut miri(target), path);
     }
     let zero = nonzero_fixture();
     std::fs::copy(path.join("Cargo.toml"), zero.path().join("Cargo.toml")).unwrap();
@@ -349,40 +351,95 @@ path = "main.rs"
         ("i686-unknown-linux-gnu", false),
     ] {
         for export in NONZERO {
-            let mut run = Command::new("cargo");
-            run.current_dir(zero.path()).args([
-                "miri",
-                "run",
-                "--offline",
-                "--target",
-                target,
-                "--",
-                export,
-            ]);
+            let mut run = miri(target);
+            run.current_dir(zero.path()).args(["--", export]);
             gives_no_zero(&mut run, is_wide);
         }
     }
     let (offsets, _) = offset_fixture();
     std::fs::copy(path.join("Cargo.toml"), offsets.path().join("Cargo.toml")).unwrap();
-    let mut run = Command::new("cargo");
-    run.current_dir(offsets.path())
-        .args(["miri", "run", "--offline", "--target"]);
-    let output = run.arg("i686-unknown-linux-gnu").output().unwrap();
+    let output = miri("i686-unknown-linux-gnu")
+        .current_dir(offsets.path())
+        .output()
+        .unwrap();
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(
         !output.status.success() && errors.contains("four-byte u64 alignment"),
         "{errors}"
     );
-    succeeds(
-        Command::new("cargo").args([
-            "miri",
-            "run",
-            "--offline",
-            "--target",
-            "s390x-unknown-linux-gnu",
-        ]),
-        offsets.path(),
-    );
+    succeeds(&mut miri("s390x-unknown-linux-gnu"), offsets.path());
+}
+
+#[test]
+fn documented_enum_fields_keep_their_discriminants() {
+    let interface = r#"public_fn c::round_trip {
+parameter value "E" "c::E"
+result "E" "c::E"
+}
+public_type c::E {
+derive "Copy"
+enum
+variant "First" named
+field "n" "u8" private
+doc A named field.
+variant "Second" tuple
+field "0" "u8" private
+doc A tuple field.
+send
+sync
+}
+"#;
+    let mir = "type c::E { variant(u8) variant(u8) discriminants [10, 20] }
+        fn c::round_trip(_0: t0) -> t0 { term t0 = c::E return _0 }";
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    std::fs::write(
+        path.join("snek.toml"),
+        "[rs]\nexports = [\"c::round_trip\"]\n",
+    )
+    .unwrap();
+    let package = rattle_fixtures::package("c", interface, mir).unwrap();
+    let library = rattle_lower::library::Library::for_testing(
+        path,
+        rattle_ir::pkg::UnverifiedPackage::for_testing(package),
+        None,
+    )
+    .unwrap();
+    for (name, mut text) in mir2rs::files(&library, mir2rs::Goal::Speed).unwrap() {
+        if name == "lib.rs" {
+            text += r#"
+fn main() {
+    for (v, expected) in [(E::First { n: 3 }, 10), (E::Second(5), 20)] {
+        let result = round_trip(v);
+        // SAFETY: the first byte of a repr(u8) enum is its discriminant.
+        assert_eq!(unsafe { (&raw const result).cast::<u8>().read() }, expected);
+    }
+}
+"#;
+        }
+        std::fs::write(path.join(name), text).unwrap();
+    }
+    let compile = || {
+        let mut cmd = Command::new("rustc");
+        cmd.current_dir(path)
+            .args(["--edition=2024", "lib.rs", "-o", "check"]);
+        cmd
+    };
+    succeeds(&mut compile(), path);
+    succeeds(&mut Command::new(path.join("check")), path);
+
+    let api = path.join("api.rs");
+    let text = std::fs::read_to_string(&api).unwrap();
+    assert!(text.contains("#[repr(u8)]"));
+    for number in [10, 20] {
+        std::fs::write(&api, text.replacen(&format!(" = {number},"), ",", 1)).unwrap();
+        let output = compile().output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains("E0080"),
+            "{error}"
+        );
+    }
 }
 
 /// The locals that `mir2rs` starts as zeros, in a function that begins with these statements. rustc refuses to build a
@@ -1178,6 +1235,67 @@ fn a_mean_of_bytes_is_one_step() {
 }
 
 #[test]
+fn shift_wrappers_keep_the_constant_type_of_the_amount() {
+    let mir = "
+        fn shift(_0: t0) -> t0 {
+            term t0 = simd [u8; 16] let _1: t0
+            _1 = vector each_lane shl.wrapping u8 _0, 256:u32 return _1
+        }
+        fn wrapped(_0: t0) -> t0 {
+            term t0 = simd [u8; 16] let _1: t0
+            _1 = call shift(_0) return _1
+        }";
+    let text = translate(mir, &["wrapped".into()]).unwrap();
+    assert!(
+        text.contains("simd::shift_scalar(SET, true, _0.0, 256u32"),
+        "{text}"
+    );
+    run(
+        mir,
+        &["wrapped"],
+        "assert_eq!(mir::wrapped(mir::V0([7; 16])).0, [7; 16]);",
+    );
+}
+
+#[test]
+fn float_comparisons_use_registers_and_obey_nan_semantics() {
+    let mir = "
+        fn mask(_0: t0, _1: t0) -> t3 {
+            term t0 = [f32; 4] term t1 = simd [f32; 4]
+            term t2 = simd [i32; 4] term t3 = [i32; 4]
+            let _2: t1 let _3: t1 let _4: t2 let _5: t3
+            _2 = vector from_array _0 _3 = vector from_array _1
+            _4 = vector all_ones_if le f32 _2, _3
+            _5 = vector to_array _4 return _5
+        }";
+    let text = translate(mir, &["mask".into()]).unwrap();
+    assert!(text.contains("simd::zip(SET, simd::Op::Le"), "{text}");
+    run(
+        mir,
+        &["mask"],
+        "assert_eq!(mir::mask([f32::NAN, -0.0, 2.0, -1.0], [0.0; 4]), [0, -1, 0, -1]);",
+    );
+}
+
+#[test]
+fn arithmetic_rejects_mistyped_carries_and_products() {
+    for (name, operands, result) in [
+        ("overflowing_add", "1:u8, 2:u8, 1:u8", "bool"),
+        ("overflowing_sub", "1:u8, 2:u8, 0:u16", "bool"),
+        ("widening_mul", "1:u8, 2:i8", "u8"),
+        ("widening_mul", "1:u8, 2:u8, 3:u8, 4:u16", "u8"),
+    ] {
+        let mir = format!(
+            "type Pair {{ variant(u8, {result}) }}
+            fn bad() -> t0 {{ term t0 = Pair let _0: t0
+                _0 = intrinsic {name}<t0>({operands}) return _0 }}"
+        );
+        let error = translate(&mir, &["bad".into()]).unwrap_err();
+        assert!(error.contains("has other operands"), "{error}");
+    }
+}
+
+#[test]
 fn uniform_shifts_use_scalar_runtime_path() {
     let mir = r#"
         fn f(_0: t0, _1: u16) -> t0 {
@@ -1457,8 +1575,21 @@ fn narrow_unreachable_aborts_even_without_debug_checks() {
 }
 
 /// Each way that a `NonZero` can get to Rust: by value, in a list or a struct that MIR writes in place, and from bits.
-const NONZERO: [&str; 9] = [
-    "one", "two", "array", "slice", "given", "vec", "held", "exact", "bits",
+const NONZERO: [&str; 14] = [
+    "one",
+    "two",
+    "array",
+    "slice",
+    "given",
+    "vec",
+    "held",
+    "exact",
+    "bits",
+    "container",
+    "field",
+    "raw",
+    "nested",
+    "signed",
 ];
 
 /// The square of 2^16 is 2^32, which is zero in 32 bits.
@@ -1511,6 +1642,51 @@ fn nonzero_fixture() -> tempfile::TempDir {
             _2 = mul.wrapping usize _0, _0 _3 = intrinsic transmute<t0, t2>(_2)
             store *(_1: t5)[0:usize] = _3 return 0:unit
         }
+        fn c::container(_0: usize) -> t6 { TERMS
+            let _1: usize let _2: t6
+            _1 = mul.wrapping usize _0, _0
+            _2 = intrinsic transmute<t0, t6>(_1) return _2
+        }
+        fn c::field(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: usize _2 = mul.wrapping usize _0, _0
+            store *(_1: t6).0.0.0.0.0.0 = _2 return 0:unit
+        }
+        fn c::plain(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: usize _2 = mul.wrapping usize _0, _0
+            store *(_1: usize) = _2 return 0:unit
+        }
+        fn c::raw(_0: usize, _1: non_null) -> unit { TERMS
+            let _2: usize let _3: non_null let _4: t6
+            _2 = mul.wrapping usize _0, _0
+            with_storage _3: usize {
+                store *(_3: usize) = _2
+                _4 = load *(_3: t6)
+                store *(_1: t6) = _4
+            }
+            return 0:unit
+        }
+        fn c::nested(_0: usize) -> usize { TERMS
+            term t11 = [t10; 1] term t12 = c::Choice<t11>
+            term t13 = generated_pair<t0, t0> term t14 = [t13; 1] term t15 = c::Choice<t14>
+            let _1: usize let _2: t13 let _3: t14 let _4: t15 let _5: t12
+            _1 = mul.wrapping usize _0, _0
+            _4 = construct t15.0(0:usize)
+            _5 = intrinsic transmute<t15, t12>(_4)
+            _2 = construct t13.0(_1, 0:usize) _3 = construct t14.0(_2)
+            _4 = construct t15.1(_3)
+            _5 = intrinsic transmute<t15, t12>(_4)
+            return _1
+        }
+        fn c::signed(_0: usize) -> usize { TERMS
+            term t11 = isize term t12 = impl "core::num::nonzero::impl-Integer-for-isize"
+            term t13 = core::num::nonzero::NonZero<t11, t12> term t14 = [t13; 1]
+            let _1: usize let _2: t14 _1 = mul.wrapping usize _0, _0
+            _2 = intrinsic transmute<t0, t14>(_1) return _1
+        }
+        type c::Choice<t0> { variant(usize) variant(t0) tag u8 }
+        type core::num::nonzero::InnerIsize { variant(isize) valid 1 18446744073709551615 }
+        impl "core::num::nonzero::impl-Integer-for-isize" { trait core::num::nonzero::Integer
+            term t0 = isize term t1 = core::num::nonzero::InnerIsize part t0 part t1 }
         type generated_pair<t0, t1> { variant(t0, t1) }
         type c::Held { term t0 = usize term t1 = impl "core::num::nonzero::impl-Integer-for-usize"
             term t2 = core::num::nonzero::NonZero<t0, t1> variant(t2) }
@@ -1528,6 +1704,7 @@ fn nonzero_fixture() -> tempfile::TempDir {
     let mut interface = "public_type c::Held {\nderive \"Copy\"\nfield \"it\" \"core::num::nonzero::NonZero<usize>\" public\nsend\nsync\n}\n"
         .to_string();
     for (name, more) in [
+        ("plain", "parameter to \"&mut usize\"".into()),
         ("one", format!("result \"NonZero<usize>\" {path}")),
         ("two", format!("result \"(NonZero<usize>, usize)\" {path}")),
         (
@@ -1552,6 +1729,11 @@ fn nonzero_fixture() -> tempfile::TempDir {
         ),
         ("held", "result \"Held\" \"c::Held\"".into()),
         ("exact", "parameter to \"&mut Held\" \"c::Held\"".into()),
+        ("container", "result \"Held\" \"c::Held\"".into()),
+        ("field", "parameter to \"&mut Held\" \"c::Held\"".into()),
+        ("raw", "parameter to \"&mut Held\" \"c::Held\"".into()),
+        ("nested", "result \"usize\"".into()),
+        ("signed", "result \"usize\"".into()),
         (
             "bits",
             format!("parameter to \"&mut [NonZero<usize>; 1]\" {path}"),
@@ -1563,7 +1745,10 @@ fn nonzero_fixture() -> tempfile::TempDir {
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    let exports = NONZERO.map(|it| format!("c::{it}"));
+    let exports: Vec<_> = std::iter::once("plain")
+        .chain(NONZERO)
+        .map(|it| format!("c::{it}"))
+        .collect();
     write("snek.toml", &format!("[rs]\nexports = {exports:?}\n"));
     let package = rattle_fixtures::package("c", &interface, &mir).expect("a package");
     let files = mir2rs::files(
@@ -1590,9 +1775,16 @@ fn squared(how: &str, side: usize) -> core::num::NonZero<usize> {
         \"given\" => return given(side, &mut list)[0],
         \"vec\" => return vec(side, vec![seven])[0],
         \"held\" => return held(side).it,
-        \"exact\" => {
+        \"container\" => return container(side).it,
+        \"nested\" => return core::num::NonZero::new(nested(side)).unwrap(),
+        \"signed\" => return core::num::NonZero::new(signed(side)).unwrap(),
+        \"exact\" | \"field\" | \"raw\" => {
             let mut it = Held { it: seven };
-            exact(side, &mut it);
+            match how {
+                \"exact\" => exact(side, &mut it),
+                \"field\" => field(side, &mut it),
+                _ => raw(side, &mut it),
+            }
             return it.it;
         }
         \"bits\" => bits(side, &mut list),
@@ -1603,6 +1795,10 @@ fn squared(how: &str, side: usize) -> core::num::NonZero<usize> {
 
 fn main() {
     let how = std::env::args().nth(1).unwrap();
+    // The same projected address and value as field(), without the NonZero invariant.
+    let mut plain_word = 7;
+    plain(0, &mut plain_word);
+    assert_eq!(plain_word, 0);
     assert_eq!(squared(&how, 3).get(), 9);
     println!(\"fits\");
     println!(\"{}\", squared(&how, 1 << 16));
@@ -1623,7 +1819,7 @@ fn gives_no_zero(run: &mut Command, is_wide: bool) {
     let errors = String::from_utf8_lossy(&output.stderr);
     let printed = String::from_utf8_lossy(&output.stdout);
     if is_wide {
-        assert!(output.status.success(), "{errors}");
+        assert!(output.status.success(), "{run:?}: {output:?}");
         assert_eq!(printed, "fits\n4294967296\n");
         return;
     }

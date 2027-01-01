@@ -3,7 +3,7 @@
 use crate::map::Map;
 use crate::types::Result;
 use rattle_lower::mono::Item;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Before what only targets of one pointer size have.
 const NARROW: &str = "#[cfg(target_pointer_width = \"32\")]\n";
@@ -60,7 +60,7 @@ pub struct Written {
     pub doc: String,
     pub text: String,
     /// Where the ordinary body calls through `pick!` but a copy calls directly.
-    pub picked: Option<String>,
+    pub picked: Option<(String, Vec<Option<usize>>)>,
     pub attributes: String,
     pub alias: Option<(Item, String, String)>,
     pub paths: Vec<String>,
@@ -75,6 +75,7 @@ pub fn write(
     items: Vec<(Item, Written)>,
     roots: BTreeSet<Item>,
     entries: BTreeSet<Item>,
+    addressed: BTreeSet<Item>,
 ) -> Result<(String, Map)> {
     let mut output = Output {
         line: check.lines().count() + 1,
@@ -82,7 +83,7 @@ pub fn write(
         map: Map::default(),
     };
     for it in &definitions {
-        output.add(it, &it.attributes, &it.text);
+        output.add(it, &it.attributes, &it.text, &it.lines);
     }
     // Fusion can replace a call with a vector operation. Only keep bodies that the Rust code still uses.
     let found: HashMap<_, _> = items.iter().map(|(id, it)| (*id, it)).collect();
@@ -94,27 +95,77 @@ pub fn write(
         if let Some((_, first, own)) = &it.alias {
             output.push(&format!("{NARROW}pub use self::{first} as {own};\n{WIDE}"));
         }
-        output.add(it, &it.attributes, it.picked.as_deref().unwrap_or(&it.text));
+        match &it.picked {
+            Some((text, lines)) => output.add(it, &it.attributes, text, lines),
+            None => output.add(it, &it.attributes, &it.text, &it.lines),
+        }
     }
     if !entries.is_empty() {
         let chosen = reachable(&found, &entries, false)?;
+        let recursive = recursive(&found, &chosen);
         output.push(PICK);
         for (id, it) in &items {
             if !chosen.contains(id) {
                 continue;
             }
-            // rustc refuses inline(always) beside target_feature. A helper with it is compiled as
-            // part of its caller, which already has the features. Only entries must stand alone.
+            // rustc refuses inline(always) beside target_feature. Only helpers guaranteed
+            // to inline can inherit the features of every caller.
             let attr = match it.attributes.strip_prefix(INLINE_ALWAYS) {
+                Some(rest) if recursive.contains(id) || addressed.contains(id) => {
+                    format!("{AVX2}#[inline]\n{rest}")
+                }
                 Some(_) if !entries.contains(id) => it.attributes.clone(),
                 Some(rest) => format!("{AVX2}{rest}"),
                 None => format!("{AVX2}{}", it.attributes),
             };
-            output.add(it, &attr, &it.text);
+            output.add(it, &attr, &it.text, &it.lines);
         }
         output.push("}\n");
     }
     Ok((output.text, output.map))
+}
+
+/// Kosaraju's two passes over the post-fusion calls. A component is recursive iff it
+/// has more than one member or its only member calls itself.
+fn recursive(items: &HashMap<Item, &Written>, chosen: &BTreeSet<Item>) -> HashSet<Item> {
+    let mut callers = HashMap::<Item, Vec<Item>>::new();
+    let mut order = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack = Vec::new();
+    for &root in chosen {
+        stack.push((root, false));
+        while let Some((id, done)) = stack.pop() {
+            if done {
+                order.push(id);
+            } else if seen.insert(id) {
+                stack.push((id, true));
+                for &callee in &items[&id].calls {
+                    callers.entry(callee).or_default().push(id);
+                    stack.push((callee, false));
+                }
+            }
+        }
+    }
+    let mut recursive = HashSet::new();
+    for root in order.into_iter().rev() {
+        if !seen.remove(&root) {
+            continue;
+        }
+        let mut component = vec![root];
+        let mut at = 0;
+        while let Some(id) = component.get(at) {
+            for &caller in callers.get(id).into_iter().flatten() {
+                if seen.remove(&caller) {
+                    component.push(caller);
+                }
+            }
+            at += 1;
+        }
+        if component.len() > 1 || items[&root].calls.contains(&root) {
+            recursive.extend(component);
+        }
+    }
+    recursive
 }
 
 /// The ordinary set must include both pointer widths. AVX2 copies are only for x86-64.
@@ -152,13 +203,13 @@ impl Output {
         self.text.push_str(text);
     }
 
-    fn add(&mut self, it: &Written, attributes: &str, text: &str) {
+    fn add(&mut self, it: &Written, attributes: &str, text: &str, statements: &[Option<usize>]) {
         self.push(&it.doc);
         let first = self.line;
         self.push(attributes);
         if !it.paths.is_empty() {
             let mut lines = vec![None; self.line - first];
-            lines.extend(&it.lines);
+            lines.extend(statements);
             lines.resize(self.line - first + text.lines().count(), None);
             for path in &it.paths {
                 self.map.add(path, first, &lines);

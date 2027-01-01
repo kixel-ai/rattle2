@@ -197,6 +197,11 @@ impl Storage {
             Type::Named(path, _) => {
                 let layouts = unit.layouts.all(id).ok()?;
                 self.has_pointer(unit, id).ok()?;
+                // Storage equality propagates through aggregates to the keys of stores and
+                // transmutes. A plain integer wrapper must never supply a checked one's body.
+                if path == NON_ZERO || unit.non_zero_word(id).ok()? {
+                    return Some(Shape::Unique(id));
+                }
                 let repr = &unit.program.source.definitions.get(path)?.repr;
                 let fields = types.variants(id).ok()?;
                 let representation = if fields.len() == 1 && repr.tag.is_none() {
@@ -277,7 +282,7 @@ enum Op<'a> {
     Unaligned,
     NonNull,
     NonNullField(usize),
-    /// What this makes is a `NonZero`, which `mir2rs` checks on 32 bits.
+    /// The address leads into a NonZero whose type the projection erased.
     NonZero,
     Query,
     Number(u64),
@@ -425,6 +430,9 @@ impl<'a> Key<'a> {
             });
         }
         if !address_only {
+            if address.inside_non_zero {
+                self.ops.push(Op::NonZero);
+            }
             if address.unaligned {
                 self.ops.push(Op::Unaligned);
             }
@@ -459,10 +467,7 @@ impl<'a> Key<'a> {
                 let types = &self.unit.program.types;
                 let id = types.resolve(*ty, &scope.environment)?;
                 match types.get(id) {
-                    Type::Named(path, _) => {
-                        if path == NON_ZERO {
-                            self.ops.push(Op::NonZero);
-                        }
+                    Type::Named(..) => {
                         for (at, &field) in types
                             .variants(id)?
                             .get(*i)
@@ -528,16 +533,6 @@ impl<'a> Key<'a> {
             Rvalue::Intrinsic(it, types, _) => {
                 for &ty in types {
                     self.ty(scope, ty)?;
-                }
-                let made = match (it, &types[..]) {
-                    (Intrinsic::Transmute, &[_, to]) => {
-                        let types = &self.unit.program.types;
-                        Some(types.get(types.resolve(to, &scope.environment)?))
-                    }
-                    _ => None,
-                };
-                if matches!(made, Some(Type::Named(path, _)) if path == NON_ZERO) {
-                    self.ops.push(Op::NonZero);
                 }
                 Op::Intrinsic(it)
             }

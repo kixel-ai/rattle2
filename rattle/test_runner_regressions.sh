@@ -30,12 +30,13 @@ cc -std=c23 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanit
 	-o "$work/process_test" rattle/snek_runner/process_test.c
 "$work/process_test"
 
-if [ "$(uname -m)" = aarch64 ]; then
-	XDG_CACHE_HOME="$cache" SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved" SNEK_WORKER="$SNEK_BIN" \
-		cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek runner:: -- --ignored
-else
+(
+	if [ "$(uname -m)" = aarch64 ]; then
+		export SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved"
+	fi
 	XDG_CACHE_HOME="$cache" SNEK_WORKER="$(realpath "$SNEK_BIN")" \
-		cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup}" -p snek --bin snek runner:: -- --ignored
-fi
-SNEK_BIN="$SNEK_BIN" rattle/test_for_tests.sh
+		cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup/ffi}" -p snek --bin snek \
+		--no-default-features --features ffi,llvm runner:: -- --ignored
+)
+rattle/test_for_tests.sh
 rattle/test_library.sh

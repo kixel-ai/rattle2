@@ -9,8 +9,12 @@ import unittest
 from functools import cache
 from pathlib import Path
 
-import quest_paths
-from quest_paths import Checkout, Refused, covers, files_of, generate, least
+if __package__:
+    from . import quest_paths
+    from .quest_paths import Checkout, Refused, covers, files_of, generate, least
+else:
+    import quest_paths
+    from quest_paths import Checkout, Refused, covers, files_of, generate, least
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,7 +51,7 @@ class Edited(Checkout):
     def lists(self):
         text = generate(self, self.read("quest.toml"), self.extra)
         tasks = tomllib.loads(text)
-        found = {name: set(it.get("paths", [])) for name, it in tasks["tests"].items()}
+        found = {name: set(it.get("paths", [])) | set(it.get("inputs", [])) for name, it in tasks["tests"].items()}
         return text, found | {name: set(it.get("inputs", [])) for name, it in tasks["setup"].items()}
 
 
@@ -136,6 +140,58 @@ class Lists(unittest.TestCase):
                     del extra["quoted"], extra["forwards"]
                     self.assertEqual(generate(of, without, extra), text)
         self.assertGreater(count, 100)
+
+    def test_setup_scope(self):
+        text, paths = self.now
+        tasks = tomllib.loads(text)
+        steps = tasks["setup"] | tasks["tests"]
+
+        def inherits(name, step):
+            return name == step or any(inherits(it, step) for it in steps[name].get("after", []))
+
+        def reads(name, file):
+            return any(inherits(name, it) and any(covers(p, file) for p in patterns) for it, patterns in paths.items())
+
+        for name, task in tasks["tests"].items():
+            consumes = "SNEK_FFI_REPLAY=" in task["run"] or "SNEK_FFI_BIND=" in task["run"]
+            self.assertEqual(inherits(name, "ffi-examples"), consumes, name)
+        for file in ("snek-ffi/examples/bind.rs", "snek-ffi/examples/replay/main.rs", "snek-ffi/replay/by_language.rs"):
+            for name in ("ffi-examples", "clippy", "snek-ffi-python", "snek-ffi-c"):
+                self.assertTrue(reads(name, file), (name, file))
+            for name in ("mir", "prove", "runner-regressions", "prove-end-to-end", "tools", "mir2llvm-tv", "crates",
+                         "snek-ffi-javascript", "ffi", "ffi-release-reproduce", "snek-ffi-fuzz"):
+                self.assertFalse(reads(name, file), (name, file))
+        self.assertTrue(reads("snek-ffi-fuzz", "snek-ffi/examples/replay/c.rs"))
+        for name in ("mir", "prove", "uploaded", "runner-regressions", "docs-status", "fmt", "mir2llvm-tv"):
+            for file in ("mir2rs/src/lib.rs", "snek-release/src/lib.rs"):
+                self.assertFalse(reads(name, file), (name, file))
+                self.assertTrue(reads("crates", file))
+            for file in ("snek-ffi/src/lib.rs", "snek-ffi/include/snek/std.h", "snek-ffi/include/snek/std.hpp"):
+                self.assertTrue(reads(name, file), (name, file))
+
+    def test_clippy_workspace(self):
+        text, _ = self.now
+        lint = tomllib.loads(text)["tests"]["clippy"]
+        self.assertEqual(lint["workspace"], "cargo")
+        self.assertIn("**/*clippy.toml", lint["inputs"])
+        # Quest treats paths in other packages as belonging to their owners, even for a Rust include.
+        self.assertIn("mir2llvm-fuzz/src/rng.rs", lint["inputs"])
+        source = "snek-ffi-fuzz/src/main.rs"
+        extra = '\nconst IT: &str = include_str!("../../snek-release/src/lib.rs");\n'
+        changed, _ = Edited({source: text_of(source) + extra}).lists()
+        self.assertIn("snek-release/src/lib.rs", tomllib.loads(changed)["tests"]["clippy"]["inputs"])
+        for wrong in ("--workspace", "-p snek", "$QUEST_CARGO_PACKAGES -p snek"):
+            self.refuses(edit("quest.toml", "$QUEST_CARGO_PACKAGES", wrong), "unsupported workspace")
+        self.refuses(edit("quest.toml", '[tests.tools]', '[tests.tools]\nworkspace = "cargo"'), "unsupported workspace")
+        self.refuses(edit("quest.toml", 'workspace = "cargo"', 'workspace = "cargo"\nexclude_units = ["snek"]'), "unsupported workspace")
+
+    def test_supplied_binary_only_skips_guarded_builds(self):
+        checkout = Edited({})
+        for script in ("rattle/test_runner.sh", "rattle/test_runner_regressions.sh"):
+            commands, _ = checkout.commands(f"SNEK_BIN=/tmp/snek {script}")
+            self.assertNotIn("cargo build", commands)
+        commands, _ = checkout.commands("SNEK_BIN=/tmp/snek rattle/test.sh")
+        self.assertIn("cargo build -q -p snek", commands)
 
     def test_a_dependency_of_cargo(self):
         """`snek-ts` gets one more, so each task that builds it does."""
@@ -356,7 +412,7 @@ class Lists(unittest.TestCase):
         self.assertIn("rattle/varint/**", Edited(of("js varint --out .tmp/js") | glue).lists()[1]["other"])
 
     def test_what_nothing_can_follow_is_refused(self):
-        clippy = "cargo clippy --workspace --all-targets"
+        clippy = "cargo clippy $QUEST_CARGO_PACKAGES --all-targets"
         for new, wanted in [
             ("cargo clippy --all-targets", "names no package"),
             ("cargo +nightly clippy --workspace", "doesn't say its command first"),
@@ -368,7 +424,8 @@ class Lists(unittest.TestCase):
             ("nix develop .#gone --command cargo clippy --workspace", "has the output `gone`"),
             ('cargo clippy --manifest-path "$it/Cargo.toml"', "which isn't a file here"),
         ]:
-            self.refuses(edit("quest.toml", clippy, new), wanted)
+            own = edit("quest.toml", clippy, new)["quest.toml"].replace('workspace = "cargo"\n', "")
+            self.refuses({"quest.toml": own}, wanted)
         self.refuses(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["gone", '), "no crate is in rattle/gone")
         own = ROOT.joinpath(quest_paths.EXTRA).read_text()
         for more, wanted in [

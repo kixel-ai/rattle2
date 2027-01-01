@@ -59,9 +59,6 @@ files = ["docs/*.md", "mir2llvm-tv/coverage.toml", "rattle/**"]
 files = ["snek/tests/**"]
 glue = []
 
-[clippy]
-files = ["**/*clippy.toml"]
-
 [mir2llvm-fuzz-rt]
 # `stage.sh` hashes some of these to see whether an ARM64 bundle has the same tools.
 files = [
@@ -88,7 +85,9 @@ files = [
   "rattle/mirtext/**",
   "rattle/sandbox.sh",
   "rattle/steps.py",
-  "snek-ffi/**",
+  "snek-ffi/go/**",
+  "snek-ffi/python/**",
+  "snek-ffi/replay/test.h",
 ]
 # What the generated crates and their glue use.
 crates = [
@@ -123,6 +122,8 @@ files = [
 glue = []
 
 [tools]
+# Keep the explicit -p selection. Quest hashes entire dependency folders for Cargo units (including
+# snek-ffi/examples for snek), and a miss reruns the selected batch under unified features.
 # The tests of publishing also hash the sources of the crates that they pack. Those are in the `mir/sources.sha256` of each, and `prove`
 # fails if that is stale.
 files = [
@@ -277,12 +278,12 @@ files = ["snek-ffi/**", "stand-ins/**"]
 glue = ["kt"]
 
 [snek-ffi-javascript]
-files = ["mir2llvm/tests/*.mjs", "snek-ffi/**", "stand-ins/**"]
+files = ["mir2llvm/tests/*.mjs", "snek-ffi/javascript/**", "stand-ins/**"]
 libraries = ["snek-ffi/javascript/tasks"]
 glue = ["node"]
 
 [ffi-release-reproduce]
-files = ["ffi/release/**", "nix/pythons.nix", "snek-ffi/**", "stand-ins/**"]
+files = ["ffi/release/**", "nix/pythons.nix", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi-release-consume]
@@ -296,7 +297,7 @@ files = [
 glue = ["c", "kt", "node", "py"]
 
 [ffi]
-files = ["ffi/**", "snek-ffi/**"]
+files = ["ffi/**"]
 glue = ["py"]
 
 [runner-regressions]

@@ -118,6 +118,7 @@ class Checkout:
         listed = self.output("git", "ls-files", "-z", "-co", "--exclude-standard").split("\0")
         self.files = {it for it in listed if it and self.root.joinpath(it).is_file()}
         self.rust = [it for it in self.files if it.endswith((".rs", ".rt"))]
+        self.scripts = {it for it in self.files if it.endswith((".js", ".mjs", ".mts", ".ts"))}
         self.folders = {str(up) for it in self.files for up in PurePosixPath(it).parents} - {"."}
         self.pins = tomllib.loads(self.read("snek.toml"))
         # One of these is the older name.
@@ -326,8 +327,7 @@ class Checkout:
         """These, and what their JavaScript and TypeScript import by a path."""
         found = set(patterns)
         any_of = re.compile("|".join(files_of(it).pattern for it in patterns))
-        scripts = {it for it in self.files if it.endswith((".js", ".mjs", ".mts", ".ts"))}
-        waiting = [it for it in scripts if any_of.fullmatch(it)]
+        waiting = [it for it in self.scripts if any_of.fullmatch(it)]
         seen = set(waiting)
         while waiting:
             file = waiting.pop()
@@ -336,7 +336,7 @@ class Checkout:
                 # One that isn't there is written before it runs, or nothing could run this.
                 if path in self.files:
                     found.add(path)
-                    if path in scripts - seen:
+                    if path in self.scripts - seen:
                         seen.add(path)
                         waiting.append(path)
         return found
@@ -366,11 +366,7 @@ class Checkout:
         for name in below:
             found |= self.sources(name)
         if "mir2rs" in below and "snek" in below:
-            # The key of `snek rs` has a hash of all these.
-            listed = re.search(r"const TRANSLATOR_CRATES: [^=]*= \[(.*?)\];", self.read("snek/build/translator.rs"), re.S)
-            if not listed:
-                raise Refused("snek/build/translator.rs has no list TRANSLATOR_CRATES")
-            found |= {f"{it}/src/**" for it in re.findall(r'"([^"]+)"', listed[1])}
+            found |= self.translator_sources()
         # Those of all are shorter, and stay as they are when there is one more.
         generated = {name for name, it in self.packages.items() if it["folder"].startswith("generated/")}
         if generated <= below:
@@ -379,6 +375,27 @@ class Checkout:
             if generated <= {name for name, its, *_ in roots if its == mode}:
                 found.add(f"generated/{below}")
         return self.with_included(found) | self.manifests
+
+    def translator_sources(self):
+        # The key of `snek rs` has a hash of all these.
+        listed = re.search(r"const TRANSLATOR_CRATES: [^=]*= \[(.*?)\];", self.read("snek/build/translator.rs"), re.S)
+        if not listed:
+            raise Refused("snek/build/translator.rs has no list TRANSLATOR_CRATES")
+        return {f"{it}/src/**" for it in re.findall(r'"([^"]+)"', listed[1])}
+
+    def clippy_inputs(self):
+        """Quest scopes paths in member directories to their owners. Cross-member includes must reach the reader too."""
+        # snek/build.rs hashes these even when they are not Cargo dependencies.
+        shared = self.translator_sources() | {"**/*clippy.toml"}
+        for name, package in self.packages.items():
+            folder = package["folder"]
+            own = self.sources(name) | {f"{folder}/**/*.rs"}
+            for it in self.with_imported(self.with_included(own)):
+                # Paths outside the workspace already reach every unit. Use the nearest owner for nested packages.
+                owner = next((str(p) for p in PurePosixPath(it).parents if str(p) in self.at), None)
+                if owner and owner != folder:
+                    shared.add(it)
+        return shared
 
     # ---- Rattle
 
@@ -491,9 +508,13 @@ class Checkout:
                     named.add(token)
                     if token.endswith((".sh", ".py")) and token != SNEK:
                         script = uncommented(self.read(token))
-                        # They only build `snek` if they aren't given one.
+                        # Only drop the fallback build in the branch guarded by the supplied binary.
                         if "SNEK_BIN=" in run:
-                            script = re.sub(r"\bcargo build -q -p snek\n", "\n", script)
+                            script = re.sub(
+                                r'(?m)^(if \[ -z "\$\{SNEK_BIN:-\}" \]; then\n|snek=\$\{SNEK_BIN:-\}\nif \[ -z "\$snek" \]; then\n)'
+                                r'\s*cargo build -q (?:--target-dir "\$\{CARGO_TARGET_DIR:-\$PWD/\.tmp/targets/setup\}" )?-p snek(?: --bin snek)?\n',
+                                r"\1", script,
+                            )
                         waiting.append(re.sub(r"\bcargo\b", "", script) if token in self.forwards else script)
         return "\n".join(texts), named
 
@@ -796,11 +817,21 @@ def generate(checkout, text, extra, whole=None):
         raise Refused(f"{EXTRA} has [{min(stale)}], which is no task of quest.toml")
     if stale := set(wrappers) - set(tests):
         raise Refused(f"{EXTRA} allows a cached wrapper for missing test {min(stale)}")
-    reads = {
-        name: derived(checkout, name, it["run"], extra.get(name, {}), given,
-                      cached=name in tests and it.get("cache") is not False, wrapper_ok=bool(wrappers.get(name)))
-        for name, it in both.items()
-    }
+    reads, shared = {}, {}
+    for name, task in both.items():
+        run, more = task["run"], extra.get(name, {})
+        if "workspace" in task:
+            # Only a full all-targets lint has a known mapping to Quest units. Reject partial selections.
+            lint = r'(?:CARGO_TARGET_DIR="[^"]+" )?cargo clippy \$QUEST_CARGO_PACKAGES --all-targets -- -D warnings'
+            if (name not in tests or task["workspace"] != "cargo" or set(task) & {"exclude_units", "unit_inputs", "unit_after"}
+                    or set(more) - {"files"} or not re.fullmatch(lint, run)):
+                raise Refused(f"[{name}] unsupported workspace command or selection")
+            run = run.replace("$QUEST_CARGO_PACKAGES", "--workspace")
+            shared[name] = checkout.clippy_inputs() | set(more.get("files", []))
+        reads[name] = derived(checkout, name, run, more, given,
+                              cached=name in tests and task.get("cache") is not False, wrapper_ok=bool(wrappers.get(name)))
+        if name in shared:
+            reads[name] |= shared[name]
 
     @cache
     def before(name):
@@ -832,10 +863,13 @@ def generate(checkout, text, extra, whole=None):
                     raise Refused(f"[{head[1]}.{name}] excludes {it}, but reads {min(hidden)}")
             if name in tests and not least(reads[name], before(name)):
                 raise Refused(f"[tests.{name}] reads nothing that its setup steps don't")
-            array = written(key, least(reads[name], before(name)))
+            common = shared.get(name, set())
+            array = written(key, least(reads[name], before(name) | common))
+            if name in shared:
+                array += written("inputs", least(common, before(name)))
             found = ARRAY.search(part)
             if found:
-                part = part[: found.start()] + array + part[found.end() :]
+                part = part[: found.start()] + array + ARRAY.sub("", part[found.end() :])
             else:
                 lines = part.splitlines(keepends=True)
                 at = next(i for i, it in enumerate(lines) if it.startswith("run ="))
@@ -870,11 +904,11 @@ def main(arguments, root):
         had, has = {}, {}
     for head in had:
         kind, name = head.strip("[]").split(".")
-        key = {"setup": "inputs", "tests": "paths"}[kind]
-        old, new = (set(it[head][kind][name].get(key, [])) for it in (had, has))
-        for sign, ones in (("lacks", new - old), ("needs no", old - new)):
-            for it in sorted(ones):
-                print(f"quest.toml: {head} {sign} {it}", file=sys.stderr)
+        for key in ("paths", "inputs"):
+            old, new = (set(it[head][kind][name].get(key, [])) for it in (had, has))
+            for sign, ones in (("lacks", new - old), ("needs no", old - new)):
+                for it in sorted(ones):
+                    print(f"quest.toml: {head} {key} {sign} {it}", file=sys.stderr)
     print("Run `just fix` (or `just quest-paths`) to regenerate quest.toml", file=sys.stderr)
     return 1
 

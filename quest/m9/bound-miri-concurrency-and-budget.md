@@ -4,12 +4,12 @@
 
 Bound `snek test --target miri` and `just miri` concurrency to one memory- and CPU-aware interpreter budget without multiplying across Miri target lanes, fragmenting `~/.cache/snek/tests` pass keys, or reducing Miri test or target coverage.
 
-Non-goals: hardcoding `test-threads` in [`.config/nextest.toml`](/.config/nextest.toml) (which bottlenecks 128-core Azure hosts, still multiplies across `target_lanes`, and hashes into `Passes.miri` via `miri::version`), dropping any Miri target or test filter, or editing [`quest.toml`](/quest.toml) / [`scripts/quest_paths.py`](/scripts/quest_paths.py) (handled independently in [`quest-toml-task-budgets-and-cache-scope.md`](/quest/m9/quest-toml-task-budgets-and-cache-scope.md)).
+Non-goals: hardcoding `test-threads` in [`.config/nextest.toml`](/.config/nextest.toml) (which bottlenecks 128-core Azure hosts, still multiplies across `target_lanes`, and hashes into `Passes.miri` via `miri::version`), dropping any Miri target or test filter, or editing [`quest.toml`](/quest.toml) / [`scripts/quest_paths.py`](/scripts/quest_paths.py) (handled independently in [PR #893](https://github.com/kixel-ai/snek/pull/893)).
 
 ## Plan
 
 Decided 2026-12-31 (orchestrator, `/quest-import` for [`#882`](https://github.com/kixel-ai/snek/issues/882)):
-- ✅ Split `#882` into two independently landable `[S]` quests — this Miri concurrency/budget quest (`snek/src/tester/*`, `snek/src/jobs.rs`, `snek/src/heavy.rs`, `just/test.just`) and [`quest-toml-task-budgets-and-cache-scope.md`](/quest/m9/quest-toml-task-budgets-and-cache-scope.md) (`quest.toml`, `scripts/quest_paths.py`) — so each lands independently around different open PRs (`#860`/`#858` vs `#871`), and compute a dynamic CPU+RAM Miri budget injected at exec time rather than hardcoding `test-threads = 4` in `.config/nextest.toml` (rejected: bundling both scopes into one PR blocked on three overlapping PRs; hardcoding `test-threads = 4` in `.config/nextest.toml`, which hurts 128-core Azure hosts, still multiplies by `target_lanes`, and hashes into `Passes.miri`).
+- ✅ Split `#882` into two independently landable `[S]` quests — this Miri concurrency/budget quest (`snek/src/tester/*`, `snek/src/jobs.rs`, `snek/src/heavy.rs`, `just/test.just`) and [PR #893](https://github.com/kixel-ai/snek/pull/893) (`quest.toml`, `scripts/quest_paths.py`) — so each lands independently around different open PRs (`#860`/`#858` vs `#871`), and compute a dynamic CPU+RAM Miri budget injected at exec time rather than hardcoding `test-threads = 4` in `.config/nextest.toml` (rejected: bundling both scopes into one PR blocked on three overlapping PRs; hardcoding `test-threads = 4` in `.config/nextest.toml`, which hurts 128-core Azure hosts, still multiplies by `target_lanes`, and hashes into `Passes.miri`).
 
 Verified baseline on `main`:
 - [`snek/src/testing/targets.rs:402-443`](/snek/src/testing/targets.rs#L402-L443): `--target miri` selects 6 targets (`miri`, `miri-scalar`, `miri-i686`, `miri-s390x`, `miri-i586`, `miri-aarch64`), of which 5 (`miri`, `miri-scalar`, `miri-i686`, `miri-s390x`, `miri-aarch64`) execute `miri::interpret` while `miri-i586` runs refusal checks only (`cargo miri test --no-run`).
@@ -46,10 +46,13 @@ Implementation steps:
    - **Proven (64-bit Rattle MIR) / SMT-validated (`mir2llvm-tv`):** unchanged (no `.rt`, `.antt`, MIR, or `mir2llvm` edits).
    - **Tested only:** `cargo test -p snek tester::` (and `jobs::` / `heavy::`) covering CPU+RAM+cgroup v2 `memory.max` budget sizing (plus verifying `HeavySlots::host_slots` remains host-sized and unaffected by cgroup `memory.max`), fail-closed `SNEK_MIRI_JOBS` / `SNEK_JOBS` validation, `active_miri_lanes × per_lane_test_threads <= miri_budget`, `cli::run_cargo` default `--test-threads` injection and explicit-flag passthrough, `passes::settings` ignoring `NEXTEST_TEST_THREADS`, and `~/.cache/snek/tests` pass-key invariance across worker counts; plus a live `just miri -E 'package(slab)'` run confirming bounded concurrent `miri` child count matching the `quest gate` reservation, and `just ci`.
 
+## Closes
+
+- [perf: bound miri concurrency and adopt quest task-cache to cut 2,029 CPU-h/7d gate burn](https://github.com/kixel-ai/snek/issues/882)
+
 ## Related
 
-- [perf: bound miri concurrency and adopt quest task-cache to cut 2,029 CPU-h/7d gate burn](https://github.com/kixel-ai/snek/issues/882) - parent issue (closed by `quest-toml-task-budgets-and-cache-scope.md`)
-- [Declare quest.toml task resource budgets and narrow setup cache blast radius](/quest/m9/quest-toml-task-budgets-and-cache-scope.md) - sibling `#882` quest for `quest.toml` and `scripts/quest_paths.py`
+- [PR #893](https://github.com/kixel-ai/snek/pull/893) - sibling `#882` quest for `quest.toml` and `scripts/quest_paths.py`
 - [Scale prover --threads from host and quest budget without fragmenting cache keys](/quest/m9/scale-prover-threads-from-host-budget.md) - related host/cgroup budget and cache-key-invariance work in `snek/src/jobs.rs` and `snek/src/heavy.rs`
 - [PR #860](https://github.com/kixel-ai/snek/pull/860) - overlapping edits in `snek/src/tester/{miri,passes,process,scratch}.rs` and `snek/src/heavy.rs`
 - [PR #858](https://github.com/kixel-ai/snek/pull/858) - overlapping edits in `just/test.just`

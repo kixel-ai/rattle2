@@ -2,17 +2,17 @@
 
 ## Goal
 
-Cut ~60% of always-loaded prose from [`/AGENTS.md`](/AGENTS.md) (~687 words → ~270 words) by deleting rules enforced mechanically by CI guards ([`/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md`](/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md)), deduplicating global rules and stateful roadmap/CLI trivia, retaining only non-mechanizable engineering principles backed by recent PR reviews and transcripts, and cleaning minor stale items in [`/.agents/skills/rattle/`](/.agents/skills/rattle/SKILL.md) and [`/.agents/skills/antt/`](/.agents/skills/antt/SKILL.md).
+Cut ~60% of always-loaded prose from [`/AGENTS.md`](/AGENTS.md) (~687 words → ~270 words) by deleting rules enforced mechanically by CI guards ([#871](https://github.com/kixel-ai/snek/pull/871)), deduplicating global rules and stateful roadmap/CLI trivia, retaining only non-mechanizable engineering principles backed by recent PR reviews and transcripts, and cleaning minor stale items in [`/.agents/skills/rattle/`](/.agents/skills/rattle/SKILL.md) and [`/.agents/skills/antt/`](/.agents/skills/antt/SKILL.md).
 
 Non-goals: keeping or adding prose rules for checks that CI enforces mechanically (shadow ports, `#![dialect(Rust)]`, `quest.toml` paths/caching/schema, `docs/catalog.py` links/marks), rewriting the core content of `rattle/SKILL.md` or `antt/SKILL.md` (transcripts confirm agents actively load and follow them), modifying `.claude/skills/quest-*` stubs managed by `quest`, or trimming non-rule docs.
 
 ## Plan
 
 Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction to replace prose with mechanical guards):
-- ✅ Gate this quest on [`/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md`](/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md) so prose rules are deleted from `AGENTS.md` only after their mechanical guards are live, and keep only genuinely non-mechanizable engineering principles in `AGENTS.md` (rejected: adding prose `quest.toml`/`catalog.py`/`dialect(Rust)` rules to `AGENTS.md`; editing `AGENTS.md` inline without maintainer agreement).
+- ✅ Gate this quest on [#871](https://github.com/kixel-ai/snek/pull/871) so prose rules are deleted from `AGENTS.md` only after their mechanical guards are live, and keep only genuinely non-mechanizable engineering principles in `AGENTS.md` (rejected: adding prose `quest.toml`/`catalog.py`/`dialect(Rust)` rules to `AGENTS.md`; editing `AGENTS.md` inline without maintainer agreement).
 
 1. **Delete from [`/AGENTS.md`](/AGENTS.md) (now mechanically guarded, global-duplicated, or stateful):**
-   - **Mechanically guarded rules (delete once `enforce-repo-hygiene-and-quest-toml-guards` lands):** verbose `No new shadow ports in snek` prose (`line 30`, keeping one short sentence for arbitrary unprefixed names no prefix/oracle check can catch), verbose `Catalog & links` prose (`line 32`, keeping a brief `<!-- proven -->` + `just docs` marker reminder so agents know the syntax before hitting `[tests.docs]`, and keeping `**Proven**` tier discipline), and any prose rules for `#![dialect(Rust)]` or `quest.toml` `paths`/`cache`/`flake.lock` schema.
+   - **Mechanically guarded rules:** verbose `No new shadow ports in snek` prose (`line 30`, keeping one short sentence for arbitrary unprefixed names no prefix/oracle check can catch), verbose `Catalog & links` prose (`line 32`, keeping a brief `<!-- proven -->` + `just docs` marker reminder so agents know the syntax before hitting `[tests.docs]`, and keeping `**Proven**` tier discipline), and any prose rules for `#![dialect(Rust)]` or `quest.toml` `paths`/`cache`/`flake.lock` schema.
    - **Global-rule duplicates (`lines 8, 10`):** generic rewrite/no-compat-shim and LLM-first boilerplate already in global `AGENTS.md` (retain only the repo-specific delta: explicit FFI conversion/copy costs, `--json` diagnostics, and filing breaking-change issues on `moq-dev/moq`, `moq-dev/kodecs`, `moq-dev/metrics`).
    - **Stateful roadmap & CLI trivia (`lines 9, 13-17, 23`):** hardcoded `quest/m19/`, `3237c149`, and the 5-item current fork bottleneck list; recipe enumerations in `# Architecture` (which already drifted by omitting PR `#672`'s opt-in x86-64 hosted LLVM path); and the Rattle loop bullet already duplicated in `rattle/SKILL.md`.
    - **105 KB upfront reading mandate (`line 21`):** transcripts show `.rt`-editing agents load `rattle/SKILL.md` and `antt/SKILL.md` and skip `rattle/GUIDE.md` and `references/features.md`; trigger only the two skills (which route to `GUIDE.md` and `references/` on demand).
@@ -30,10 +30,6 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction t
    - Update stale `rattle2` wording in [`/.agents/skills/rattle/NOTICE`](/.agents/skills/rattle/NOTICE), [`/.agents/skills/antt/NOTICE`](/.agents/skills/antt/NOTICE), [`/.agents/skills/rattle/references/errors.md`](/.agents/skills/rattle/references/errors.md), and [`/.agents/skills/rattle/references/large.md`](/.agents/skills/rattle/references/large.md) (keeping attribution and Apache-2.0 notices intact).
    - Confirm `.claude/skills/rattle` and `.claude/skills/antt` symlinks stay valid.
 4. **Verify (tested only):** Run `just docs`, `just fix`, and `just ci`.
-
-## Required
-
-- [Replace prose repo-hygiene and quest.toml rules with mechanical CI guards](/quest/m9/enforce-repo-hygiene-and-quest-toml-guards.md) - mechanical guards must be live before deleting the corresponding prose rules from `AGENTS.md`
 
 ## Waiting
 

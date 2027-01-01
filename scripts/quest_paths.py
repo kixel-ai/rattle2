@@ -36,6 +36,11 @@ EXTRA = "scripts/quest_paths.toml"
 SNEK = "rattle/snek.sh"
 MODES = {"build": "build", "check": "build", "run": "build", "clippy": "clippy", "test": "test", "nextest": "test"}
 EXTRA_KEYS = {"crates", "except", "files", "glue", "libraries", "names", "packages", "unlisted"}
+PORT = re.compile(
+    r"rattle/(?:(?:moq|kuic|kodecs|webrtc|session|track|mux|origin|ietf|jitter|av1|archive|relay|route|auth)_"
+    r"|hls|qmux|h264|h265|aac|opus)[^/]*"
+)
+RUST_DIALECT = re.compile(r"#\s*!\s*\[\s*dialect\s*\(\s*Rust\s*\)\s*\]")
 
 
 class Refused(Exception):
@@ -142,6 +147,32 @@ class Checkout:
         """The files that a task reads and that this pattern leaves out. Only a README may be, unless the task reads it by its name."""
         left = [it for it in self.files if files_of(exclude).fullmatch(it) and (it in reads or not it.endswith("/README.md"))]
         return [it for it in left if any(files_of(own).fullmatch(it) for own in reads)]
+
+    def check_frozen(self, frozen):
+        """Compare each signal separately so a port can't acquire another exemption."""
+        upstream = self.pins.get("upstream", {})
+        shadows = set(parsed(self.read("mir2llvm-tv/coverage.toml")).get("shadow-exempt", []))
+        if missing := shadows - self.folders:
+            raise Refused(f"shadow-exempt names a missing folder: {min(missing)}")
+        actual = {
+            "upstream": set(upstream),
+            "pins": {f"{name}.{pin}" for name, repo in upstream.items() for pin in repo.get("pins", {})},
+            "oracle": {
+                dirname(it) for it in self.files
+                if it.startswith("rattle/") and it.endswith("/snek.toml") and "oracle" in parsed(self.read(it))
+            },
+            "parity": {it for it in self.folders if dirname(it) == "parity"},
+            "ports": {it for it in self.folders if PORT.fullmatch(it)} | shadows,
+            "rust-dialect": {it for it in self.files if it.endswith(".rt") and RUST_DIALECT.search(self.read(it))},
+        }
+        if unknown := set(frozen) - set(actual):
+            raise Refused(f"unknown [frozen] key {min(unknown)} in {EXTRA}")
+        for key, found in actual.items():
+            allowed = set(frozen.get(key, []))
+            if new := found - allowed:
+                raise Refused(f"new {key} entry {min(new)} is forbidden")
+            if stale := allowed - found:
+                raise Refused(f"remove stale frozen.{key} entry {min(stale)} from {EXTRA}")
 
     # ---- Cargo
 
@@ -631,9 +662,30 @@ def operands(text):
     return re.findall(r"""(?:\bsnek|\bsnek\.sh|\bSNEK_BIN\}?)["']*[ \t]+([a-z]+)\b([^\n;|&]*)""", text)
 
 
-def derived(checkout, name, run, extra, given):
+HOST_STATE = re.compile(
+    # Shell commands (including cargo run -p snek -- prove) and Python argument lists.
+    r"""(?:\bsnek(?:\.sh)?|\bSNEK_BIN\}?)["']*(?:\s+|,\s*)(?:--\s+)?["']?(?:prove|cache)\b"""
+    r"""|rattle/snek\.sh["']*(?:\s+|,\s*)["']?(?:toolchain|fetch|upload)\b"""
+    r"|rattle/test_runner\.sh\b"
+    r"|runner::[^\n;|&]*--ignored\b|(?:~|\bHOME\}?)/\.cache\}?/snek\b|XDG_CACHE_HOME\}?/snek\b"
+)
+
+
+def check_cache(name, text, wrapper_ok):
+    if hit := HOST_STATE.search(text):
+        reason = hit[0]
+    elif SNEK in text and not wrapper_ok:
+        reason = SNEK
+    else:
+        return
+    raise Refused(f"[tests.{name}] needs cache = false because it uses {reason}")
+
+
+def derived(checkout, name, run, extra, given, *, cached=False, wrapper_ok=False):
     """All that a task reads, or nothing if quest.toml has its list by hand."""
     text, named = checkout.commands(run)
+    if cached:
+        check_cache(name, text, wrapper_ok)
     uses_snek = SNEK in named or "SNEK_BIN" in text or re.search(r"/debug/snek\b", text)
     if not uses_snek and not re.search(r"\bcargo\s", text):
         if extra:
@@ -729,6 +781,8 @@ def generate(checkout, text, extra, whole=None):
     if left := re.search(r"(?m)^<{7}.*\n(.*)", without):
         raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
     tasks = tomllib.loads(without)
+    checkout.check_frozen(extra.pop("frozen", {}))
+    wrappers = extra.pop("cached-wrappers", {})
     given = {"words": set(extra.pop("words", [])), "packages": extra.pop("packages", {})}
     for name, owns in given["packages"].items():
         if name not in checkout.packages:
@@ -740,7 +794,13 @@ def generate(checkout, text, extra, whole=None):
     both = setups | tests
     if stale := set(extra) - set(both):
         raise Refused(f"{EXTRA} has [{min(stale)}], which is no task of quest.toml")
-    reads = {name: derived(checkout, name, it["run"], extra.get(name, {}), given) for name, it in both.items()}
+    if stale := set(wrappers) - set(tests):
+        raise Refused(f"{EXTRA} allows a cached wrapper for missing test {min(stale)}")
+    reads = {
+        name: derived(checkout, name, it["run"], extra.get(name, {}), given,
+                      cached=name in tests and it.get("cache") is not False, wrapper_ok=bool(wrappers.get(name)))
+        for name, it in both.items()
+    }
 
     @cache
     def before(name):
@@ -815,7 +875,7 @@ def main(arguments, root):
         for sign, ones in (("lacks", new - old), ("needs no", old - new)):
             for it in sorted(ones):
                 print(f"quest.toml: {head} {sign} {it}", file=sys.stderr)
-    print("`just quest-paths` writes the lists of quest.toml", file=sys.stderr)
+    print("Run `just fix` (or `just quest-paths`) to regenerate quest.toml", file=sys.stderr)
     return 1
 
 

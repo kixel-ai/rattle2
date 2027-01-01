@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -53,7 +54,10 @@ STAND_INS = "stand-ins.axioms"
 NUMBERS = """zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
 twenty""".split()
 # The counts that a page has to state, each as a pattern with a group per number, and the method of Repo that counts them.
+SITE_COUNTS = r"\bin (\S+) crates on native targets and (\S+) of those crates on wasm32\b"
 COUNTS = (
+    ("site/public/llms.txt", SITE_COUNTS, "site_crates"),
+    ("site/public/index.html", SITE_COUNTS, "site_crates"),
     (
         "docs/mir2llvm.md",
         r"\*\*(\S+) crates and (\S+) \[MIR files\]\([^)]*\) pass on every native target, and (\S+) of those crates and the files on wasm32\.\*\*"
@@ -65,7 +69,7 @@ COUNTS = (
     ("docs/mir2llvm.md", r"^\| Covered \| (\S+) \|", "covered_crates"),
     ("docs/mir2llvm.md", r"^\| `excluded` \| (\S+) \|", "excluded_crates"),
     ("docs/mir2llvm.md", r"^\| `shadow-exempt` \| (\S+) \|", "shadow_crates"),
-    ("docs/development.md", r"\bacross (\S+) crates and (\S+) MIR fixtures, and [\d,]+ on wasm32 across (\S+) of those crates\b", "validated"),
+    ("docs/development.md", r"\bfor (\S+) crates and (\S+) MIR fixtures on native targets and for (\S+) of those crates\b", "validated"),
     ("docs/mir2llvm.md", r"^\| `linux-x64` including C and JNI bindings\b[^|]* \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "native_exceptions"),
     ("docs/mir2llvm.md", r"^\| `wasm32` including web wrappers \| [\d,]+ \| ([\d,]+) \| ([\d,]+) \|$", "wasm32_exceptions"),
 )
@@ -483,6 +487,10 @@ class Repo:
     def validated(self):
         return self.covered()[:3]
 
+    def site_crates(self):
+        native, _, wasm32, _ = self.covered()
+        return native, wasm32
+
     def covered_crates(self):
         return self.covered()[:1]
 
@@ -609,6 +617,13 @@ class Repo:
         parts[2] = "\n" + "\n".join(self.table()) + "\n"
         return "".join(parts)
 
+    def check_untracked(self):
+        paths = [":(glob)docs/*.md", ":(glob)rattle/**/README.md", ":(glob)quest/**/*.md"]
+        command = ["git", "ls-files", "-z", "--others", "--exclude-standard", "--", *paths]
+        for path in subprocess.check_output(command, cwd=self.root, text=True).split("\0"):
+            if path:
+                self.errors.append(f"untracked page: run `git add -- {shlex.quote(path)}` then run `just docs`")
+
     def check_links(self, readme, catalog):
         """Each link of each page of ours, with README.md as it will be, and those of the website to our files."""
         pages = {it: self.text(it) for it in self.files if it.endswith(".md") and not FOREIGN.match(it)}
@@ -637,6 +652,8 @@ class Repo:
 
 def main(root, check, status=None):
     repo = Repo(root)
+    if check:
+        repo.check_untracked()
     readme = repo.readme()
     catalog = repo.catalog()
     repo.check_links(readme, catalog)

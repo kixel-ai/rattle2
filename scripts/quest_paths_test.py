@@ -426,6 +426,57 @@ class Lists(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "there is no task lnt"):
             every("lnt")
 
+    def test_new_shadow_signals(self):
+        for change, wanted in [
+            ({"snek.toml": text_of("snek.toml") + "\n[upstream.extra]\n"}, "new upstream entry extra"),
+            (edit("snek.toml", "[upstream.moq.pins]", '[upstream.moq.pins]\nnew = "abc"'), "new pins entry moq.new"),
+            ({"rattle/clock/snek.toml": "[oracle]\n"}, "new oracle entry rattle/clock"),
+            (edit("mir2llvm-tv/coverage.toml", "shadow-exempt = [", 'shadow-exempt = ["rattle/clock",'), "new ports entry rattle/clock"),
+        ]:
+            self.refuses(change, wanted)
+        checkout = Edited({})
+        for path in ["parity/new", "rattle/moq_extra", "rattle/hls", "rattle/qmux2", "rattle/h265_extra", "rattle/opus"]:
+            with self.subTest(path=path), self.assertRaisesRegex(Refused, path):
+                checkout.folders.add(path)
+                checkout.check_frozen(checkout.extra["frozen"])
+            checkout.folders.remove(path)
+
+    def test_graduation_requires_pruning(self):
+        checkout = Edited({})
+        frozen = checkout.extra["frozen"]
+        for key, values in frozen.items():
+            with self.subTest(key=key), self.assertRaisesRegex(Refused, f"stale frozen.{key} entry gone"):
+                checkout.check_frozen(frozen | {key: [*values, "gone"]})
+        missing = Edited({"mir2llvm-tv/coverage.toml": 'shadow-exempt = ["rattle/gone"]'})
+        with self.assertRaisesRegex(Refused, "missing folder: rattle/gone"):
+            missing.check_frozen(frozen)
+
+    def test_rust_dialect(self):
+        for marker in ("#![dialect(Rust)]", "#! [ dialect ( Rust ) ]"):
+            self.refuses({"rattle/clock/src/lib.rt": marker}, "new rust-dialect entry rattle/clock/src/lib.rt")
+        self.refuses({"rattle/lines/src/main.rt": "// removed"}, "stale frozen.rust-dialect entry rattle/lines/src/main.rt")
+
+    def test_host_state_requires_uncached_tests(self):
+        checkout = Edited({})
+        for command in [
+            "snek prove --check", 'snek "prove"', "rattle/snek.sh pins", "rattle/test_runner.sh",
+            "cargo run -p snek -- prove",
+            "cargo test -p snek runner:: -- --ignored", "ls ~/.cache/snek", 'ls "$HOME/.cache/snek"',
+        ]:
+            with self.subTest(command=command), self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
+                task = f"[tests.other]\nrun = '{command}'\n"
+                generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+        # Even a task allowed to translate with snek.sh cannot use proofs in a nested script.
+        for command in ("rattle/snek.sh prove --check", "rattle/snek.sh fetch", "rattle/snek.sh toolchain"):
+            self.refuses({"snek-ffi/programs.sh": command}, "[tests.snek-ffi-c] needs cache = false")
+        script = {"rattle/test_on.sh": "python3 rattle/steps.py", "rattle/steps.py": 'subprocess.run(["snek", "prove"])'}
+        self.refuses(script, "[tests.remote-sync] needs cache = false")
+        task = '[tests.other]\ncache = true\nrun = "snek prove"\n'
+        with self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
+            generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+        uncached = task.replace("true", "false")
+        self.assertEqual(generate(checkout, uncached, {"frozen": checkout.extra["frozen"]}), uncached)
+
     def test_the_command(self):
         """It fails without a line, says which, and then writes it."""
         with tempfile.TemporaryDirectory() as folder:
@@ -441,6 +492,7 @@ class Lists(unittest.TestCase):
             done = run("--check")
             self.assertEqual(done.returncode, 1)
             self.assertIn("lacks rattle/slab_store/**", done.stderr)
+            self.assertIn("Run `just fix` (or `just quest-paths`) to regenerate quest.toml", done.stderr)
             self.assertEqual(run().returncode, 0)
             self.assertEqual(file.read_text(), text)
 

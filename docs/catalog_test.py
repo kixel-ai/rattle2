@@ -38,7 +38,9 @@ class Catalog(unittest.TestCase):
                     file.write_text(text)
             subprocess.run(["git", "-C", folder, "add", "-A"], check=True)
             for path, text in untracked.items():
-                Path(folder, path).write_text(text)
+                file = Path(folder, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
             if status is not None:
                 Path(folder, "status.json").write_text(status if isinstance(status, str) else json.dumps(status))
             said = StringIO()
@@ -87,6 +89,17 @@ class Catalog(unittest.TestCase):
     def test_files_that_git_does_not_track(self):
         same = self.run_on({})
         self.assertEqual(self.run_on({}, untracked={"docs/new.md": "# New\n", "rattle/a/it.axioms": ""}), same)
+
+    def test_check_requires_adding_new_pages(self):
+        _, readme, generated = self.run_on({})
+        changes = {"README.md": readme, "docs/catalog.md": generated, ".gitignore": "docs/ignored.md\n"}
+        other = {"docs/ignored.md": "", "docs/nested/other.md": "", "rattle/a/a.md": "", "quest/todo.txt": ""}
+        self.assertEqual(self.run_on(changes, check=True, untracked=other)[0], "")
+        for page in ("docs/new.md", "rattle/deep/low/README.md", "quest/new.md", "quest/m9/new.md"):
+            with self.subTest(page=page):
+                said, _, _ = self.run_on(changes, check=True, untracked={page: "# New\n"})
+                self.assertIn(f"git add -- {page}", said)
+                self.assertIn("then run `just docs`", said)
 
     def test_a_proof_that_takes_axioms(self):
         given = {"rattle/a/it.axioms": ""}
@@ -284,10 +297,11 @@ class Catalog(unittest.TestCase):
 
     def test_links_of_the_website(self):
         blob, raw = "https://github.com/kixel-ai/snek/blob/main", "https://raw.githubusercontent.com/kixel-ai/snek/main"
+        counts = "\nSMT checks IR in 0 crates on native targets and 0 of those crates on wasm32."
         good = f'<a href="{blob}/rattle/a/README.md#a">a</a> <a href="https://github.com/kixel-ai/snek">all</a>'
-        self.assertEqual(self.run_on({"site/public/index.html": good})[0], "")
-        self.refuses({"site/public/index.html": f'<a href="{blob}/rattle/b/README.md">b</a>'}, "index.html:1", "no such file")
-        self.refuses({"site/public/llms.txt": f"\n- [a]({raw}/rattle/a/README.md#b)"}, "llms.txt:2", "no such heading")
+        self.assertEqual(self.run_on({"site/public/index.html": good + counts})[0], "")
+        self.refuses({"site/public/index.html": f'<a href="{blob}/rattle/b/README.md">b</a>' + counts}, "index.html:1", "no such file")
+        self.refuses({"site/public/llms.txt": f"\n- [a]({raw}/rattle/a/README.md#b)" + counts}, "llms.txt:2", "no such heading")
 
     def test_generated_catalog_links_are_checked_from_docs(self):
         said, _, _ = self.run_on(
@@ -345,7 +359,7 @@ class Catalog(unittest.TestCase):
             "Each is in exactly one place. Of 8 crates:\n\n| Covered | 3 | a |\n| `excluded` | 2 | b |\n| `shadow-exempt` | 3 | c |\n\n"
             "**`just ci` validates 1 crates and one files for wasm32**\n"
         )
-        development = "# Development\n\nIt validates 9 items across 3 crates and one MIR fixtures, and 8 on wasm32 across 1 of those crates.\n"
+        development = "# Development\n\nIt validates IR for 3 crates and one MIR fixtures on native targets and for 1 of those crates.\n"
         page = llvm + development
 
         def given(old="", new=""):
@@ -370,8 +384,16 @@ class Catalog(unittest.TestCase):
         self.refuses(given("| `excluded` | 2 |", "| `excluded` | 3 |"), "docs/mir2llvm.md:11", "excluded_crates")
         self.refuses(given("| `shadow-exempt` | 3 |", "| `shadow-exempt` | 2 |"), "docs/mir2llvm.md:12", "shadow_crates")
         self.refuses(given("validates 1 crates", "validates 2 crates"), "docs/mir2llvm.md:14", "covered_wasm32")
-        self.refuses(given("across 1 of", "across 2 of"), "docs/development.md:3", "validated")
+        self.refuses(given("for 1 of", "for 2 of"), "docs/development.md:3", "validated")
         self.refuses(given("Three crates", "Three things"), "doesn't state its covered counts")
+
+        for path in ("site/public/llms.txt", "site/public/index.html"):
+            with self.subTest(path=path):
+                line = "SMT checks IR in 3 crates on native targets and 1 of those crates on wasm32."
+                self.assertEqual(self.run_on(given() | {path: line})[0], "")
+                self.refuses(given() | {path: line.replace("3 crates", "sixteen crates")}, path, "sixteen, 1", "3, 1")
+                self.refuses(given() | {path: line.replace("1 of", "2 of")}, path, "3, 2", "3, 1")
+                self.refuses(given() | {path: "sixteen crates"}, path, "doesn't state its site_crates counts")
 
     def test_numbers(self):
         self.assertEqual([catalog.number(it) for it in ("0", "56,586", "Sixteen", "twenty", "5,65", "some")], [0, 56586, 16, 20, None, None])

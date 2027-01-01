@@ -132,6 +132,13 @@ scripts/quest_paths.py --check
 python3 scripts/quest_paths_test.py
 """
 
+# Check against the Quest pinned by flake.lock even when the host runs a newer version.
+[tests.quest-schema]
+tier = "gate"
+phase = "fast"
+paths = ["quest.toml", "flake.lock", "flake.nix"]
+run = 'nix build --no-link ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).quest"'
+
 [tests.remote-sync]
 tier = "gate"
 phase = "fast"
@@ -320,9 +327,10 @@ fi
 """
 
 # Self-contained Linux regressions do not read host proof receipts. They use the runner built by the proof setup, so stale
-# runner binaries cannot be tested silently. The task remains cacheable because its inputs are mechanically derived.
+# runner binaries cannot be tested silently.
 [tests.runner-regressions]
 tier = "gate"
+cache = false
 after = ["prove", "snek"]
 paths = [
   ".gitattributes",
@@ -353,6 +361,8 @@ paths = [
   "nix/shells/llvm.nix",
   "nix/with-llvm.sh",
   "rattle/**",
+  "site/public/index.html",
+  "site/public/llms.txt",
 ]
 cache = false
 run = """
@@ -594,6 +604,7 @@ nix develop .#tv --command nix/with-llvm.sh bash -ec '
 # Random Rattle through its own compiler and interpreter too, and the extremes of MIR's float operators through that interpreter. ARM64 macOS proves, but only Linux has the `bwrap` that this stages with.
 [tests.mir2llvm-fuzz-rt]
 tier = "gate"
+cache = false
 phase = "fast"
 after = ["snek"]
 paths = [
@@ -647,6 +658,7 @@ fi
 # Random APIs of Rattle, called by every language that `snek ffi` and `snek js` write bindings for. Fixed seeds, so that a failure is of the change. First it has to find the bugs that its own tests put into a binding. `just fuzz-ffi` runs other seeds.
 [tests.snek-ffi-fuzz]
 tier = "gate"
+cache = false
 after = ["snek"]
 paths = [
   "COPYRIGHT",
@@ -716,6 +728,7 @@ fi
 # nothing proven. ARM64 macOS proves, but only Linux has the `bwrap` that this runs their programs with.
 [tests.prove-end-to-end]
 tier = "gate"
+cache = false
 # The inputs of `snek` are in this key, with all that is bundled in it and what its runner is made of. `prove` has set that up.
 after = ["prove", "snek"]
 paths = [
@@ -2088,6 +2101,7 @@ snek-ffi/javascript/test.sh
 # That two checkouts give the same bytes of each package of `slab`, for every target.
 [tests.ffi-release-reproduce]
 tier = "gate"
+cache = false
 paths = [
   "ffi/release/**",
   "flake.lock",
@@ -2119,6 +2133,7 @@ ffi/release/reproduce.sh slab --lang python,swift,kotlin,c,cpp,go,node,web
 # Install each package of `moq_wire` for this host, and use it with nothing of this checkout.
 [tests.ffi-release-consume]
 tier = "gate"
+cache = false
 paths = [
   "ffi/api.json",
   "ffi/library.toml",

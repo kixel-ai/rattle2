@@ -231,6 +231,8 @@ impl Library<'_> {
                 platform,
                 version,
                 version,
+                "-exported_symbols_list",
+                "public",
             ]);
             ld
         } else {
@@ -244,20 +246,59 @@ impl Library<'_> {
         // Rust's std carries bitcode even in native archives. cgo rejects
         // archives containing LTO sections. The linked machine code is final.
         let mut filter = tools::command("llvm-objcopy");
-        filter.arg("--keep-global-symbols=public");
         if target.is_apple() {
+            // ld -r makes unlisted symbols local with N_PEXT set. ld64
+            // resolves __eh_frame's personality by name even in the same
+            // object. Restore N_EXT for it alone, retaining N_PEXT and
+            // giving each library its own name so two drivers can coexist.
             filter.args([
+                "--globalize-symbol=_rust_eh_personality",
+                &format!(
+                    "--redefine-sym=_rust_eh_personality={}",
+                    self.apple_personality()
+                ),
                 "--remove-section=__LLVM,__bitcode",
                 "--remove-section=__LLVM,__cmdline",
             ]);
         } else {
-            filter.args(["--remove-section=.llvmbc", "--remove-section=.llvmcmd"]);
+            filter.args([
+                "--keep-global-symbols=public",
+                "--remove-section=.llvmbc",
+                "--remove-section=.llvmcmd",
+            ]);
         }
         if !options.has_debug {
             filter.arg("--strip-debug");
         }
         run(filter.arg("combined.o").arg(&output))?;
         Ok(output)
+    }
+
+    fn apple_personality(&self) -> String {
+        format!("___rust_eh_personality.{}", self.name)
+    }
+
+    /// llvm-nm counts private externs in --extern-only. Require the exact
+    /// visibility of both the personality (if present) and every public name.
+    pub(super) fn check_apple_object(&self, object: &Path) -> Result<()> {
+        let symbols = run_within(
+            tools::command("llvm-nm")
+                .args(["--defined-only", "--extern-only", "--format=darwin"])
+                .arg(object),
+            self.limit,
+        )?;
+        let personality = format!(") private external {}", self.apple_personality());
+        let mut exports = std::collections::BTreeSet::new();
+        for line in symbols.lines() {
+            if line.ends_with(&personality) {
+                continue;
+            }
+            let (_, name) = line
+                .split_once(") external _")
+                .ok_or_else(|| format!("unexpected Mach-O definition in filtered.o: {line}"))?;
+            exports.insert(name.to_owned());
+        }
+        self.check_names(exports)
     }
 
     /// Replace only each staticlib's Rust LTO object. Keep any native
@@ -343,9 +384,8 @@ impl Library<'_> {
             if options.is_sanitized {
                 link.arg("-fsanitize=address");
             }
-            link.arg("work/whole.o")
-                .args(&drivers.archives)
-                .args(["-o", &file]);
+            // Exercise the archive's unwind relocations even for cross builds.
+            link.args(["work/filtered.o", "-o", &file]);
             file
         } else {
             let file = format!("lib{name}.so");

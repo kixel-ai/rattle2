@@ -294,9 +294,23 @@ impl Library<'_> {
             }
             self.check_calls(options, &undefined, false)?;
             let filtered = self.combine(options, &work, &drivers)?;
-            self.check_names(names(&filtered, "--defined-only")?)?;
+            if target.is_apple() {
+                self.check_apple_object(&filtered)?;
+            } else {
+                self.check_names(names(&filtered, "--defined-only")?)?;
+            }
+            let references = names(&filtered, "--undefined-only")?;
+            if let Some(name) = references.iter().find(|name| {
+                matches!(
+                    name.as_str(),
+                    "rust_eh_personality" | "_rust_eh_personality"
+                ) || name.starts_with("__rust_")
+            }) {
+                return Err(format!(
+                    "undefined Rust runtime symbol in filtered.o: {name}"
+                ));
+            }
             let filtered = if target.is_windows() {
-                let references = names(&filtered, "--undefined-only")?;
                 self.coff_archive(&work, &drivers, !references.is_disjoint(&supplied))?
             } else {
                 filtered

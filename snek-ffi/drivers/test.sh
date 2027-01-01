@@ -56,10 +56,26 @@ git clone -q --shared --no-checkout . "$work/repo"
 			echo "accepted an unresolved driver symbol for $lang" >&2
 			exit 1
 		fi
-		grep -i 'undefined.*courier_missing' "$work/missing.log" || {
+		# ld64 lists undefined names on separate lines below the architecture.
+		if [[ "$host" == mac-* ]]; then
+			grep -F 'Undefined symbols for architecture' "$work/missing.log" &&
+				grep -F '"_courier_missing", referenced from:' "$work/missing.log"
+		else
+			grep -i 'undefined.*courier_missing' "$work/missing.log"
+		fi || {
 			cat "$work/missing.log" >&2; exit 1
 		}
 	done
+	# Reject missing runtime symbols in the static object before the SDK link.
+	sed -i 's/courier_missing/__rust_courier_missing/g' rattle/courier/driver.rs
+	if rattle/snek.sh c courier_c >"$work/runtime.log" 2>&1; then
+		echo "accepted a missing Rust runtime symbol" >&2
+		exit 1
+	fi
+	grep -F 'undefined Rust runtime symbol in filtered.o: __rust_courier_missing' "$work/runtime.log" || {
+		cat "$work/runtime.log" >&2; exit 1
+	}
+	git restore rattle/courier/driver.rs
 	git checkout -q --detach "$commit"
 	[ "$host" = linux-x64 ] || exit 0
 

@@ -37,12 +37,17 @@ pub use moq_track::{
     Taken, Track,
 };
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, Waker};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// A reader of one track. Give it back with [`Tracks::close_reader`], also once its track is closed. If it is only dropped,
 /// its place, what it has on record and its last [`Waker`] stay until the [`Tracks`] end.
+/// Other [`Tracks`] see it as closed and cannot change it.
 pub struct Reader {
     id: moq_track::Reader,
+    owner: u64,
     /// Which of the wakers is its.
     waker: usize,
 }
@@ -72,6 +77,7 @@ pub enum Step {
 
 /// The engine, and the tasks that wait for it. Those that still do are woken when it is dropped.
 pub struct Tracks {
+    id: u64,
     engine: Engine,
     wakers: Vec<Option<Waker>>,
     free: Vec<usize>,
@@ -80,6 +86,10 @@ pub struct Tracks {
 impl Tracks {
     pub fn new(config: Config) -> Self {
         Self {
+            // Exhaustion must never give a new engine an old reader's identity.
+            id: NEXT_ID
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .unwrap_or_else(|_| std::process::abort()),
             engine: Engine::new(config),
             wakers: Vec::new(),
             free: Vec::new(),
@@ -112,21 +122,32 @@ impl Tracks {
             self.wakers.push(None);
             self.wakers.len().saturating_sub(1)
         });
-        Some(Reader { id, waker })
+        Some(Reader {
+            id,
+            owner: self.id,
+            waker,
+        })
     }
 
-    /// Ends a reader.
-    pub fn close_reader(&mut self, reader: Reader) {
+    /// Ends a reader. Returns a foreign reader unchanged so its owner can close it.
+    pub fn close_reader(&mut self, reader: Reader) -> Option<Reader> {
+        if !self.owns(&reader) {
+            return Some(reader);
+        }
         self.engine.close_reader(reader.id);
-        self.wake();
         if let Some(waker) = self.wakers.get_mut(reader.waker) {
             *waker = None;
             self.free.push(reader.waker);
         }
+        self.wake();
+        None
     }
 
     /// What the reader gets next.
     pub fn poll(&mut self, reader: &Reader, context: &mut Context<'_>) -> Poll<Step> {
+        if !self.owns(reader) {
+            return Poll::Ready(Step::End(Ended::Closed));
+        }
         let step = match self.engine.poll(reader.id, reader.waker as u64) {
             moq_track::Step::Wait => {
                 match self.wakers.get_mut(reader.waker) {
@@ -154,23 +175,35 @@ impl Tracks {
 
     /// The bytes of the chunk that `poll` gave last.
     pub fn bytes(&self, reader: &Reader) -> Option<&[u8]> {
+        if !self.owns(reader) {
+            return None;
+        }
         self.engine.bytes(reader.id)
     }
 
     /// The time of the frame that the last chunk is of, if it came with one.
     pub fn time(&self, reader: &Reader) -> Option<u64> {
+        if !self.owns(reader) {
+            return None;
+        }
         self.engine.time(reader.id)
     }
 
     /// From now on the reader stays with a group for this long once a later one came: so many ticks, and while the media is
     /// less than so far past it.
     pub fn set_budget(&mut self, reader: &Reader, budget: Moment) {
+        if !self.owns(reader) {
+            return;
+        }
         self.engine.set_budget(reader.id, budget);
         self.wake();
     }
 
     /// The reader stops before this group. One that it is in, it still reads to the end.
     pub fn set_end(&mut self, reader: &Reader, end: u64) {
+        if !self.owns(reader) {
+            return;
+        }
         self.engine.set_end(reader.id, end);
         self.wake();
     }
@@ -178,13 +211,23 @@ impl Tracks {
     /// What the reader wants the track's publisher to send, or nothing if it takes what is there. [`Event::Asked`] says that
     /// [`Commands::demand`] changed.
     pub fn ask(&mut self, reader: &Reader, range: Option<Range>) {
+        if !self.owns(reader) {
+            return;
+        }
         self.engine.ask(reader.id, range);
         self.wake();
     }
 
     /// Bills a reader for what it has on record elsewhere. False if there is no room for more.
     pub fn record(&mut self, reader: &Reader, bytes: u64) -> bool {
+        if !self.owns(reader) {
+            return false;
+        }
         self.engine.record(reader.id, bytes)
+    }
+
+    fn owns(&self, reader: &Reader) -> bool {
+        reader.owner == self.id
     }
 
     fn wake(&mut self) {

@@ -112,7 +112,7 @@ fn configs(
 
 /// One side of a handshake.
 pub struct Session {
-    /// None once it failed.
+    /// Released on failure and on server confirmation.
     tls: Option<Connection>,
     flight: Vec<u8>,
     keys: Level,
@@ -123,6 +123,8 @@ pub struct Session {
     early_taken: bool,
     /// Kept from a server's TLS, which goes once it is confirmed.
     protocol: Vec<u8>,
+    peer_params: Option<Vec<u8>>,
+    early_data: Option<bool>,
 }
 
 /// Keys waiting to be moved out exactly once. A key update only replaces packet keys.
@@ -151,6 +153,8 @@ impl Session {
             confirmed: false,
             early_taken: false,
             protocol: Vec::new(),
+            peer_params: None,
+            early_data: None,
         }
     }
 
@@ -227,9 +231,14 @@ impl Session {
     }
 
     pub fn has_params(&self) -> bool {
+        self.params().is_some()
+    }
+
+    fn params(&self) -> Option<&[u8]> {
         self.tls
             .as_ref()
-            .is_some_and(|tls| tls.quic_transport_parameters().is_some())
+            .and_then(|tls| tls.quic_transport_parameters())
+            .or(self.peer_params.as_deref())
     }
 
     /// Only clients need to keep reading TLS tickets after confirmation.
@@ -238,6 +247,8 @@ impl Session {
             return false;
         }
         if matches!(self.tls, Some(Connection::Server(_))) {
+            self.peer_params = self.params().map(<[u8]>::to_vec);
+            self.early_data = self.early_data_accepted();
             self.protocol = self.protocol().to_vec();
             self.tls = None;
             self.flight.clear();
@@ -261,6 +272,9 @@ impl Session {
     /// as it takes the ClientHello's transport parameters, which are there
     /// even if that has neither SNI nor ALPN.
     pub fn early_data_accepted(&self) -> Option<bool> {
+        if self.confirmed {
+            return self.early_data;
+        }
         match self.tls.as_ref()? {
             Connection::Client(client) if self.is_done() => Some(client.is_early_data_accepted()),
             Connection::Server(server) if self.has_params() => {
@@ -332,10 +346,7 @@ impl Session {
 
     /// The transport parameters that the peer sent, or none yet.
     pub fn peer_params(&self) -> &[u8] {
-        self.tls
-            .as_ref()
-            .and_then(|tls| tls.quic_transport_parameters())
-            .unwrap_or_default()
+        self.params().unwrap_or_default()
     }
 }
 

@@ -2,6 +2,10 @@
 //! answers. An answer with `oracle` after it is the original's, which Rattle's interpreter gave too. The others are only the
 //! interpreter's. Miri runs only those with `miri` at the end, as it hasn't the time for all.
 
+#[cfg(any(test, mir2rs_choosing))]
+#[path = "counters.rs"]
+pub(crate) mod counters;
+
 #[cfg(mir2rs_choosing)]
 #[path = "choosing.rs"]
 mod choosing;

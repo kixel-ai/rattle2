@@ -79,3 +79,11 @@ fn queue_between_threads() {
         }
     });
 }
+
+#[test]
+fn oversized_rooms_are_capped() {
+    for room in [usize::MAX >> 1, usize::MAX] {
+        let (sender, _) = queue::<u8>(room);
+        assert_eq!(sender.ring.slots.len(), 65_536);
+    }
+}

@@ -33,9 +33,9 @@ union address {
 	struct sockaddr_in6 v6;
 };
 
-// Room for a TOS or a traffic class, and for a segment's size.
+// Room for both IP_TOS and IPV6_TCLASS on a dual-stack socket, plus UDP_GRO.
 union control {
-	char bytes[2 * CMSG_SPACE(sizeof(int))];
+	char bytes[3 * CMSG_SPACE(sizeof(int))];
 	struct cmsghdr align;
 };
 
@@ -99,6 +99,8 @@ int32_t snek_udp_send(int32_t socket, bool is_v6, const struct entry *entries, s
 	struct iovec pieces[BATCH];
 	union address addresses[BATCH];
 	union control controls[BATCH];
+	bool got_peer = false;
+	bool connected_v4 = !is_v6;
 	if (count > BATCH) {
 		count = BATCH;
 	}
@@ -113,12 +115,27 @@ int32_t snek_udp_send(int32_t socket, bool is_v6, const struct entry *entries, s
 		if (it->port != 0) {
 			message->msg_name = &addresses[i];
 			message->msg_namelen = write_address(it, is_v6, &addresses[i]);
+		} else if (is_v6 && !got_peer) {
+			// The entry's address is unused. Look up the connected peer once per batch.
+			union address peer = {0};
+			socklen_t peer_len = sizeof(peer);
+			if (getpeername(socket, (struct sockaddr *)&peer, &peer_len) != 0) {
+				// Preserve the prefix that sendmmsg can still send.
+				if (i == 0) {
+					return -errno;
+				}
+				count = i;
+				break;
+			}
+			connected_v4 = peer.v4.sin_family == AF_INET ||
+				       (peer.v6.sin6_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&peer.v6.sin6_addr));
+			got_peer = true;
 		}
 		// Linux takes an IPv4 packet's bits from IP_TOS, on an IPv6 socket too.
 		int ecn = (int)it->ecn;
 		// The kernel copies the padding after each value too.
 		memset(&controls[i], 0, sizeof(controls[i]));
-		bool is_v4 = !is_v6 || memcmp(it->address, mapped, 12) == 0;
+		bool is_v4 = it->port == 0 ? connected_v4 : !is_v6 || memcmp(it->address, mapped, 12) == 0;
 		size_t used = is_v4 ? put(&controls[i], 0, IPPROTO_IP, IP_TOS, &ecn, sizeof(ecn))
 				    : put(&controls[i], 0, IPPROTO_IPV6, IPV6_TCLASS, &ecn, sizeof(ecn));
 		if (it->segment != 0 && it->segment < it->len) {
@@ -139,6 +156,11 @@ static bool holds(const struct cmsghdr *it, size_t size) {
 // Takes the ECN bits and the segments' size from what came with a message, and skips a value that is too short.
 // Only the tests call it from outside.
 void snek_udp_read_control(struct entry *it, struct msghdr *message) {
+	// Without the segment size a GRO run could be mistaken for one datagram.
+	if (message->msg_flags & MSG_CTRUNC) {
+		it->len = 0;
+		return;
+	}
 	for (struct cmsghdr *at = CMSG_FIRSTHDR(message); at != NULL; at = CMSG_NXTHDR(message, at)) {
 		if (at->cmsg_level == IPPROTO_IP && at->cmsg_type == IP_TOS && holds(at, 1)) {
 			it->ecn = *CMSG_DATA(at) & ECN;
@@ -146,17 +168,25 @@ void snek_udp_read_control(struct entry *it, struct msghdr *message) {
 			int class;
 			memcpy(&class, CMSG_DATA(at), sizeof(class));
 			it->ecn = (uint32_t)class & ECN;
-		} else if (at->cmsg_level == IPPROTO_UDP && at->cmsg_type == UDP_GRO && holds(at, sizeof(int))) {
+		} else if (at->cmsg_level == IPPROTO_UDP && at->cmsg_type == UDP_GRO) {
+			if (!holds(at, sizeof(int))) {
+				it->len = 0;
+				continue;
+			}
 			// Linux gives an `int` here (`udp_cmsg_recv`), though it takes a `uint16_t` for UDP_SEGMENT.
 			int size;
 			memcpy(&size, CMSG_DATA(at), sizeof(size));
+			if (size < 0 || size > UINT16_MAX) {
+				it->len = 0;
+				continue;
+			}
 			it->segment = (uint16_t)size;
 		}
 	}
 }
 
 // Fills the first entries, each up to its `len`, with what has already come. An entry that is too short for a datagram
-// loses its end, and says so with a `len` of 0.
+// loses its end, and says so with a `len` of 0. Missing or invalid segment metadata also gives 0.
 int32_t snek_udp_receive(int32_t socket, struct entry *entries, size_t count, uint8_t *bytes, size_t length) {
 	struct mmsghdr messages[BATCH];
 	struct iovec pieces[BATCH];

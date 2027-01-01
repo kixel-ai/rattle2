@@ -1,15 +1,15 @@
 //! How a worker sleeps until another has something for it. A relay's event loop would wait for its sockets too, with an
 //! eventfd in place of this.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering, fence};
+use std::sync::{Mutex, PoisonError};
 use std::thread::Thread;
 use std::time::Duration;
 
 #[derive(Default)]
 pub(crate) struct Bell {
     is_asleep: AtomicBool,
-    sleeper: OnceLock<Thread>,
+    sleeper: Mutex<Option<Thread>>,
 }
 
 impl Bell {
@@ -19,15 +19,20 @@ impl Bell {
         fence(Ordering::SeqCst);
         if self.is_asleep.load(Ordering::Relaxed)
             && self.is_asleep.swap(false, Ordering::AcqRel)
-            && let Some(sleeper) = self.sleeper.get()
+            && let Some(sleeper) = self
+                .sleeper
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
         {
             sleeper.unpark();
         }
     }
 
-    /// Sleeps until a ring, or for `most`, unless there is something to do by now. Only one thread may call it.
+    /// Sleeps until a ring, or for `most`, unless there is something to do by now. Only one thread may call it at a time.
     pub fn sleep(&self, most: Duration, is_idle: impl FnOnce() -> bool) {
-        self.sleeper.get_or_init(std::thread::current);
+        // A Worker can move between waits. Publish the new thread before advertising sleep.
+        *self.sleeper.lock().unwrap_or_else(PoisonError::into_inner) = Some(std::thread::current());
         self.is_asleep.store(true, Ordering::Release);
         fence(Ordering::SeqCst);
         if is_idle() {
@@ -37,3 +42,6 @@ impl Bell {
         self.is_asleep.store(false, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+mod test;

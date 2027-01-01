@@ -1,6 +1,6 @@
 //! The C, on real sockets.
 
-use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::os::fd::{AsRawFd, IntoRawFd, RawFd};
 use std::os::unix::net::UnixDatagram;
 
@@ -513,7 +513,7 @@ type Control<'a> = (i32, i32, &'a [u8]);
 
 /// What the C reads from control messages. All bytes that no value has are ones, so one
 /// that is read past its end shows.
-fn read_control(messages: &[Control]) -> (u32, u16) {
+fn parse_control(messages: &[Control], flags: i32) -> Entry {
     let mut control = [u64::MAX; 16];
     let mut used = 0;
     for &(level, kind, value) in messages {
@@ -535,9 +535,18 @@ fn read_control(messages: &[Control]) -> (u32, u16) {
     let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
     message.msg_control = control.as_mut_ptr().cast();
     message.msg_controllen = used as _;
-    let mut entry = Entry::default();
+    message.msg_flags = flags;
+    let mut entry = Entry {
+        len: 2400,
+        ..Entry::default()
+    };
     // SAFETY: both outlive the call, and the control messages are within the array.
     unsafe { c::snek_udp_read_control(&raw mut entry, &raw mut message) };
+    entry
+}
+
+fn read_control(messages: &[Control]) -> (u32, u16) {
+    let entry = parse_control(messages, 0);
     (entry.ecn, entry.segment)
 }
 
@@ -554,18 +563,28 @@ fn control_messages() {
         (libc::IPPROTO_UDP, libc::UDP_GRO, value)
     }
     let (two, size) = (2i32.to_ne_bytes(), 1200i32.to_ne_bytes());
+    let negative = (-1i32).to_ne_bytes();
+    let too_large = (u16::MAX as i32 + 1).to_ne_bytes();
 
     assert_eq!(read_control(&[]), (0, 0));
     assert_eq!(read_control(&[tos(&[0xfe])]), (2, 0));
     assert_eq!(read_control(&[class(&two)]), (2, 0));
     assert_eq!(read_control(&[gro(&size)]), (0, 1200));
+    assert_eq!(parse_control(&[gro(&size)], 0).len, 2400);
+    assert_eq!(parse_control(&[gro(&size)], libc::MSG_CTRUNC).len, 0);
+    assert_eq!(parse_control(&[gro(&negative)], 0).len, 0);
+    assert_eq!(parse_control(&[gro(&too_large)], 0).len, 0);
+    for boundary in [0, u16::MAX] {
+        let entry = parse_control(&[gro(&i32::from(boundary).to_ne_bytes())], 0);
+        assert_eq!((entry.len, entry.segment), (2400, boundary));
+    }
     assert_eq!(read_control(&[gro(&size), tos(&[1])]), (1, 1200));
     assert_eq!(read_control(&[class(&two), gro(&size)]), (2, 1200));
 
     assert_eq!(read_control(&[tos(&[])]), (0, 0));
     for len in 0..4 {
         assert_eq!(read_control(&[class(&two[..len])]), (0, 0), "{len}");
-        assert_eq!(read_control(&[gro(&size[..len])]), (0, 0), "{len}");
+        assert_eq!(parse_control(&[gro(&size[..len])], 0).len, 0, "{len}");
         // The next one still counts.
         let both = [gro(&size[..len]), tos(&[3])];
         assert_eq!(read_control(&both), (3, 0), "{len}");
@@ -575,6 +594,43 @@ fn control_messages() {
         read_control(&[(libc::SOL_SOCKET, libc::UDP_GRO, &size)]),
         (0, 0)
     );
+}
+
+#[test]
+fn connected_mapped_ipv4_uses_ipv4_ecn() {
+    let to = UdpSocket::bind("[::]:0").expect("a port");
+    let from = UdpSocket::bind("[::]:0").expect("a port");
+    assert_eq!(udp::setup(to.as_raw_fd(), true, false), 0);
+    assert_eq!(udp::setup(from.as_raw_fd(), true, false), 0);
+    let port = to.local_addr().expect("bound").port();
+
+    let entry = Entry {
+        len: 1,
+        port: 0,
+        ecn: 3,
+        ..Entry::default()
+    };
+    // A missing peer in the second entry still lets the first datagram through.
+    let explicit = Entry {
+        address: MAPPED,
+        port,
+        ecn: 1,
+        ..entry
+    };
+    assert_eq!(
+        udp::send(from.as_raw_fd(), true, &[explicit, entry], b"x"),
+        1
+    );
+    wait(&to);
+    assert_eq!(to.recv(&mut [0]).expect("first datagram"), 1);
+    from.connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port))
+        .expect("connect");
+    assert_eq!(udp::send(from.as_raw_fd(), true, &[entry], b"x"), 1);
+    wait(&to);
+    let mut bytes = zeros(8);
+    let mut entries = row(1, 8, [0; 16], 0);
+    assert_eq!(udp::receive(to.as_raw_fd(), &mut entries, &mut bytes), 1);
+    assert_eq!(entries[0].ecn, 3);
 }
 
 /// No bytes may be a null pointer in C, and then only an empty datagram fits.

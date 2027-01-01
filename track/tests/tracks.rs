@@ -196,6 +196,59 @@ fn the_last_waker_counts() {
 }
 
 #[test]
+fn closing_reader_does_not_wake_it() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let reader = tracks
+        .open_reader(track, None, u64::MAX, u64::MAX)
+        .expect("room");
+    let task = Arc::new(Task::default());
+    let waker = Waker::from(task.clone());
+    assert!(
+        tracks
+            .poll(&reader, &mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    assert!(tracks.close_reader(reader).is_none());
+    assert_eq!(task.woken.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_foreign_reader_cannot_free_a_waker_slot() {
+    let (mut first, first_track) = open(Config::new(1 << 20));
+    let first_reader = first
+        .open_reader(first_track, None, u64::MAX, u64::MAX)
+        .expect("room");
+    let (mut second, second_track) = open(Config::new(1 << 20));
+    let second_reader = second
+        .open_reader(second_track, None, u64::MAX, u64::MAX)
+        .expect("room");
+    let task = Arc::new(Task::default());
+    let waker = Waker::from(task.clone());
+    assert!(
+        second
+            .poll(&second_reader, &mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    assert_eq!(
+        second.poll(&first_reader, &mut Context::from_waker(Waker::noop())),
+        Poll::Ready(Step::End(Ended::Closed))
+    );
+    assert!(!second.record(&first_reader, 1));
+    second.set_end(&first_reader, 0);
+    let returned = second.close_reader(first_reader).expect("foreign reader");
+    assert!(first.close_reader(returned).is_none());
+    let mut another = Viewer::new(&mut second, second_track, None, u64::MAX);
+    assert_eq!(another.poll(&mut second), None);
+    publish(&mut second, second_track, 0, b"wake");
+    assert!(another.is_woken());
+    assert_eq!(task.woken.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        second.poll(&second_reader, &mut Context::from_waker(&waker)),
+        Poll::Ready(Step::Group(0))
+    );
+}
+
+#[test]
 fn an_evicted_group_is_asked_for_once() {
     let (mut tracks, track) = open(Config::new(1 << 20));
     for key in 0..3 {
@@ -563,7 +616,7 @@ fn a_publisher_hears_what_its_readers_ask_for() {
     assert_eq!(commands.demand(track), Some(vec![range]));
     assert_eq!(commands.demand(track), None);
     drop(commands);
-    tracks.close_reader(viewer.reader);
+    assert!(tracks.close_reader(viewer.reader).is_none());
     assert_eq!(tracks.commands().demand(track), Some(vec![]));
 }
 

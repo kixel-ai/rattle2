@@ -139,3 +139,33 @@ fn workers_on_threads() {
         }
     }
 }
+
+#[test]
+fn a_worker_can_move_between_waits() {
+    let mut workers = mesh(2, Config::default());
+    let mut waiting = workers.pop().expect("a worker");
+    let mut publishing = workers.pop().expect("a worker");
+    assert_eq!(waiting.engine.track(0), Some(0));
+    assert_eq!(publishing.engine.track(0), Some(0));
+    waiting.engine.open(0).expect("a reader");
+    assert!(waiting.pump());
+    assert!(publishing.pump());
+    waiting.wait(Duration::ZERO);
+
+    let (started, ready) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        started.send(()).expect("the test is listening");
+        loop {
+            waiting.wait(Duration::from_secs(30));
+            if waiting.pump() {
+                break;
+            }
+        }
+        let reader = waiting.engine.poll().expect("a published group");
+        assert_eq!(waiting.engine.bytes(reader), Some(&b"wake"[..]));
+    });
+    ready.recv().expect("the moved worker started");
+    assert_eq!(publishing.engine.publish(0, b"wake"), Some(0));
+    assert!(publishing.pump());
+    handle.join().expect("the moved worker did not panic");
+}

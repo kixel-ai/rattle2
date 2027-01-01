@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::slice;
+use std::sync::atomic::Ordering;
 
 /// The file with the inputs, each a number and hexadecimal on a line.
 const INPUTS: &str = "RECORD_INPUTS";
@@ -13,7 +13,6 @@ const COUNTS: &str = "RECORD_COUNTS";
 const CHECKS: &str = "RECORD_CHECKS";
 
 unsafe extern "C" {
-    fn __llvm_profile_reset_counters();
     fn __llvm_profile_begin_counters() -> *const u64;
     fn __llvm_profile_end_counters() -> *const u64;
     fn __llvm_profile_write_file() -> i32;
@@ -35,24 +34,26 @@ pub fn measure(run: impl Fn(&[u8]) -> u64) -> bool {
     }
     let counts = File::options().append(true).create(true).open(counts);
     let mut counts = BufWriter::new(counts.expect("a file for the counts"));
-    let mut own = Vec::new();
+    // SAFETY: LLVM provides the aligned, process-lifetime counter section. Rust's
+    // coverage instrumentation increments its 64-bit counters atomically.
+    let all = unsafe {
+        super::counters::range(
+            __llvm_profile_begin_counters(),
+            __llvm_profile_end_counters(),
+        )
+    };
+    let mut own = Vec::with_capacity(all.len());
     for (index, line) in inputs.lines().enumerate() {
         let (number, hex) = line.split_once(' ').expect("a number and an input");
         let number: u32 = number.parse().expect("a number");
         let input = super::bytes(hex);
-        // SAFETY: the counters are the program's own, and another thread that still runs only adds to them.
-        unsafe { __llvm_profile_reset_counters() };
+        // Another instrumented thread can still be adding to these counters.
+        for counter in all {
+            counter.store(0, Ordering::Relaxed);
+        }
         let answer = run(&input);
-        // SAFETY: the runtime of LLVM's profiles says where they start and end, and they are there as long as the program.
-        let all = unsafe {
-            let (start, end) = (
-                __llvm_profile_begin_counters(),
-                __llvm_profile_end_counters(),
-            );
-            slice::from_raw_parts(start, end.offset_from(start) as usize)
-        };
         own.clear();
-        own.extend_from_slice(all);
+        own.extend(all.iter().map(|counter| counter.load(Ordering::Relaxed)));
         if index == 0 && is_checked {
             // SAFETY: as before. The profile is of this input and of the few lines since, and nothing writes over it.
             unsafe {

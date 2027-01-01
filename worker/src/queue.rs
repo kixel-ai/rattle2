@@ -41,9 +41,11 @@ pub struct Receiver<T> {
     put: usize,
 }
 
-/// A queue with room for `room` items, rounded up to a power of two.
+const MAX_ROOM: usize = 1 << 16;
+
+/// A queue with room for `room` items, rounded up to a power of two and capped at 2^16.
 pub fn queue<T: Default + Send>(room: usize) -> (Sender<T>, Receiver<T>) {
-    let room = room.max(1).next_power_of_two();
+    let room = room.clamp(1, MAX_ROOM).next_power_of_two();
     let ring = Arc::new(Ring {
         slots: (0..room).map(|_| UnsafeCell::default()).collect(),
         taken: Apart(AtomicUsize::new(0)),

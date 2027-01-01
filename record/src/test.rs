@@ -40,3 +40,24 @@ fn a_function_without_a_case_fails() {
 fn a_case_that_no_test_replays_fails() {
     has_only(CASES, &["f"]);
 }
+
+#[test]
+fn profile_counters_can_be_absent_or_updated() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let counters = [AtomicU64::new(3), AtomicU64::new(7)];
+    let bounds = counters.as_ptr_range();
+    let start = bounds.start.cast();
+    // SAFETY: the empty ranges use no memory. The other range is the live atomic array above.
+    let all = unsafe {
+        assert!(cases::counters::range(std::ptr::null(), std::ptr::null()).is_empty());
+        assert!(cases::counters::range(start, start).is_empty());
+        cases::counters::range(start, bounds.end.cast())
+    };
+    assert_eq!(all.len(), 2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| counters[1].fetch_add(1, Ordering::Relaxed));
+        assert!(matches!(all[1].load(Ordering::Relaxed), 7 | 8));
+    });
+    assert_eq!(all[0].load(Ordering::Relaxed), 3);
+    assert_eq!(all[1].load(Ordering::Relaxed), 8);
+}

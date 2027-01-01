@@ -230,6 +230,26 @@ fn both_sides_agree_on_a_protocol() {
 }
 
 #[test]
+fn confirmation_keeps_empty_params_and_the_early_data_decision() {
+    let identity = Identity::resumable();
+    for resumed in [false, true] {
+        let mut client = Session::client(&identity, b"");
+        let mut server = Session::server(&identity, b"server");
+        assert!(!server.has_params());
+        let mut keys = (SAME_KEYS, SAME_KEYS);
+        for _ in 0..3 {
+            assert!(pass(&mut client, &mut keys.0, &mut server));
+            assert!(pass(&mut server, &mut keys.1, &mut client));
+        }
+        assert_eq!(server.early_data_accepted(), Some(resumed));
+        assert!(server.confirm());
+        assert!(server.has_params());
+        assert!(server.peer_params().is_empty());
+        assert_eq!(server.early_data_accepted(), Some(resumed));
+    }
+}
+
+#[test]
 fn a_confirmed_server_rejects_later_reads() {
     let identity = Identity::new();
     let (mut client, mut server) = (
@@ -242,8 +262,13 @@ fn a_confirmed_server_rejects_later_reads() {
         assert!(pass(&mut server, &mut keys.1, &mut client));
     }
     assert!(server.is_done());
+    assert!(server.has_params());
+    assert_eq!(server.early_data_accepted(), Some(false));
     assert!(server.confirm());
     assert!(server.live());
+    assert!(server.has_params());
+    assert_eq!(server.peer_params(), b"client");
+    assert_eq!(server.early_data_accepted(), Some(false));
     assert_eq!(server.read_hs(DATA_KEYS, &[]), 0x10a);
     assert!(!server.live());
 }

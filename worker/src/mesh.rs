@@ -14,7 +14,7 @@ pub struct Config {
     pub slab: u32,
     /// The most slabs a worker allocates.
     pub slabs: u32,
-    /// How many messages fit in the queue from one worker to another, rounded up to a power of two.
+    /// How many messages fit in the queue from one worker to another, rounded up to a power of two and capped at 65,536.
     pub room: usize,
 }
 

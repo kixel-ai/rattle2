@@ -6,12 +6,45 @@ use std::rc::Rc;
 /// The most bytes that one term has.
 pub const MOST: u64 = 16;
 
+/// A pointer is based on this origin only on paths where `valid` holds.
+/// In particular, changing its address never changes either term.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Provenance {
+    pub origin: T,
+    pub valid: T,
+}
+
+impl Provenance {
+    pub fn new(terms: &mut Terms, origin: T) -> Self {
+        Self {
+            origin,
+            valid: terms.bit(true),
+        }
+    }
+
+    pub fn pick(terms: &mut Terms, condition: T, a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        let (origin, valid) = match (a, b) {
+            (Some(a), Some(b)) => (
+                terms.pick(condition, a.origin, b.origin),
+                terms.pick(condition, a.valid, b.valid),
+            ),
+            (Some(a), None) => (a.origin, terms.and(condition, a.valid)),
+            (None, Some(b)) => {
+                let opposite = terms.not(condition);
+                (b.origin, terms.and(opposite, b.valid))
+            }
+            (None, None) => return None,
+        };
+        Some(Self { origin, valid })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Piece {
     Term(T),
     /// A spilled pointer whose provenance differs from its address. Equal
     /// addresses in two slots need not have the same provenance.
-    Pointer(T, Option<T>),
+    Pointer(T, Option<Provenance>),
     /// Bytes of a space, from an address and an offset.
     Slice(Space, T, i64),
     /// This byte in each.
@@ -127,32 +160,63 @@ impl Rope {
         bytes
     }
 
-    /// Offsets and sizes of stored pointers without provenance.
-    pub fn missing_origins(&self) -> impl Iterator<Item = (u64, u64)> {
+    /// Only pointers with explicit metadata need special handling at joins.
+    pub fn pointers(&self) -> impl Iterator<Item = (u64, u64, T, Option<Provenance>)> {
         let mut at = 0;
         self.pieces.iter().filter_map(move |&(len, ref piece)| {
             let start = at;
             at += len;
-            matches!(piece, Piece::Pointer(_, None)).then_some((start, len))
+            match piece {
+                Piece::Pointer(address, provenance) => Some((start, len, *address, *provenance)),
+                _ => None,
+            }
         })
     }
 
-    /// A fresh value for a join must still lack provenance wherever one
-    /// predecessor stored a pointer without it.
-    pub fn keep_missing_origins(&mut self, terms: &mut Terms, before: &Rope) -> Result<(), String> {
-        for (at, len) in before.missing_origins() {
-            let bytes = self.part(terms, at, len)?;
-            if !bytes.is_hole() {
-                let (address, holes) = bytes.whole(terms)?;
-                if !holes.is_empty() {
-                    return Err("joining a partially initialized pointer".into());
-                }
-                let mut pointer = Rope::new();
-                pointer.push(len, Piece::Pointer(address, None));
-                self.write(terms, at, &pointer)?;
-            }
+    pub fn has_pointer_cycle(&self) -> bool {
+        self.pieces
+            .iter()
+            .any(|(_, piece)| matches!(piece, Piece::Cycle(unit) if unit.has_pointers()))
+    }
+
+    fn has_pointers(&self) -> bool {
+        self.pointers().next().is_some() || self.has_pointer_cycle()
+    }
+
+    pub fn provenance(&self, terms: &mut Terms, address: T) -> Option<Provenance> {
+        match self.pieces() {
+            [(_, Piece::Pointer(_, origin))] => *origin,
+            _ if self.has_pointers() => None,
+            _ => Some(Provenance::new(terms, address)),
         }
-        Ok(())
+    }
+
+    pub fn pointer_at(
+        &self,
+        terms: &mut Terms,
+        at: u64,
+        len: u64,
+    ) -> Result<(T, Option<Provenance>), String> {
+        let bytes = self.part(terms, at, len)?;
+        let (address, holes) = bytes.whole(terms)?;
+        if !holes.is_empty() {
+            if bytes.is_hole() {
+                return Ok((address, None));
+            }
+            return Err("joining a partially initialized pointer".into());
+        }
+        Ok((address, bytes.provenance(terms, address)))
+    }
+
+    pub fn push_pointer(&mut self, terms: &Terms, address: T, provenance: Option<Provenance>) {
+        if provenance.is_some_and(|p| p.origin == address && terms.is_true(p.valid)) {
+            self.push_term(terms, address);
+        } else {
+            self.push(
+                u64::from(terms.width(address) / 8),
+                Piece::Pointer(address, provenance),
+            );
+        }
     }
 
     /// The bytes from `start` on.
@@ -202,7 +266,11 @@ impl Rope {
                     let inside = at % size;
                     if inside == 0 && end - at >= size {
                         let whole = (end - at) / size * size;
-                        self.push(whole, piece.clone());
+                        if whole == size {
+                            self.append(unit);
+                        } else {
+                            self.push(whole, piece.clone());
+                        }
                         at += whole;
                     } else {
                         let count = (size - inside).min(end - at);
@@ -324,17 +392,13 @@ impl Rope {
                 } else {
                     let (x, y) = (own.whole(terms)?.0, other.whole(terms)?.0);
                     let it = terms.pick(condition, x, y);
-                    match (own.pieces(), other.pieces()) {
-                        ([(_, Piece::Pointer(_, Some(a)))], [(_, Piece::Pointer(_, Some(b)))]) => {
-                            found.push(
-                                count,
-                                Piece::Pointer(it, Some(terms.pick(condition, *a, *b))),
-                            );
-                        }
-                        ([(_, Piece::Pointer(..))], _) | (_, [(_, Piece::Pointer(..))]) => {
-                            found.push(count, Piece::Pointer(it, None));
-                        }
-                        _ => found.push_term(terms, it),
+                    if own.has_pointers() || other.has_pointers() {
+                        let a = own.provenance(terms, x);
+                        let b = other.provenance(terms, y);
+                        let provenance = Provenance::pick(terms, condition, a, b);
+                        found.push_pointer(terms, it, provenance);
+                    } else {
+                        found.push_term(terms, it);
                     }
                 }
                 at += count;

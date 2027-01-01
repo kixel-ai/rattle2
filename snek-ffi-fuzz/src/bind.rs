@@ -244,11 +244,10 @@ pub fn web(
     std::fs::create_dir_all(work)?;
     Built::new(&source, Features::default(), Level::Speed, work)?.write(out)?;
     if let Some(tamper) = tamper {
-        for name in ["index.mjs", "index.json"] {
-            let mut text = std::fs::read_to_string(out.join(name))?;
-            tamper(&format!("web/{name}"), &mut text);
-            write(&out.join(name), &text)?;
-        }
+        let binding = out.join("index.mjs");
+        let mut text = std::fs::read_to_string(&binding)?;
+        tamper("web/index.mjs", &mut text);
+        write(&binding, &text)?;
     }
     Ok(())
 }

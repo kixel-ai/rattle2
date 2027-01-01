@@ -1,0 +1,12 @@
+-- Shipped code uses no heap, makes no system call, waits for and wakes nobody, and never panics.
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, no_more, unrestricted
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", no_more),
+  -- Only `--tests` compiles these, and an `assert!` may panic.
+  ("test", unrestricted),
+]

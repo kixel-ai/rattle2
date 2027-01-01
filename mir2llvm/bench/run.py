@@ -68,6 +68,8 @@ CASES = {
 }
 KINDS = {"llvm -Oz": ("llvm", "-Oz"), "llvm -O3": ("llvm", "-O3")}
 TIMED = list(KINDS)
+# What a page loads of a package.
+LOADED = ("index.wasm", "index.mjs", "shared.mjs")
 WIRE = "moq_wire::messages::"
 PACKAGES = {
     "moq_auth": ("moq_auth", []),
@@ -126,9 +128,13 @@ def wire_sizes():
         folder = OUT / f"wire-{name}"
         flags = [flag for it in exports for flag in ("--export", f"moq_wire::messages::{it}")]
         run(example("web"), folder, "rattle/moq_wire", *( ["--size"] if exports else []), *flags, cwd=REPO)
-        files = [folder / file for file in ("index.wasm", "index.mjs", "index.json", "shared.mjs")]
+        files = [folder / file for file in LOADED]
         sizes[name] = {"wasm": gzipped(files[0]), "runtime": gzipped(*files)}
     return sizes
+
+def described(folder):
+    """What the module says of itself, in its last section."""
+    return json.loads((folder / "index.wasm").read_bytes().rpartition(b"snek.index")[2])
 
 def package_sizes(name):
     crate, exports = PACKAGES[name]
@@ -141,8 +147,8 @@ def package_sizes(name):
         llvm_package(crate, folders[f"llvm {level}"], level, exports)
     found = {}
     for kind, it in folders.items():
-        files = [it / file for file in ("index.wasm", "index.mjs", "index.json", "shared.mjs")]
-        found[kind] = {"folder": str(it), "exports": len(json.loads((it / "index.json").read_text())["functions"]), "wasm": gzipped(files[0]), "runtime": gzipped(*files)}
+        files = [it / file for file in LOADED]
+        found[kind] = {"folder": str(it), "exports": len(described(it)["functions"]), "wasm": gzipped(files[0]), "runtime": gzipped(*files)}
     return found
 
 def rust(crate, profile):

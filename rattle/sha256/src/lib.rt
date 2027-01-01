@@ -2,7 +2,10 @@
 #![total]
 #![never_panics]
 
-use core::slice::copy_chunk_at;
+#[cfg(test)]
+mod test;
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
@@ -27,30 +30,31 @@ pub struct State {
     pub h: u32,
 }
 
-/// Takes the whole message, to pad it in place.
-pub fn sha256(message: Vec<u8>) -> [u8; 32]
-    ensures { result ≡ specs.sha256 message }
+/// Reads the message where it is. Its padding goes into one or two blocks on the stack.
+pub fn sha256(message: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.sha256 message.now }
 {
     let length = message.len();
-    let mut padded = message;
-    padded.push(0x80);
-    let zeros = (119 - length % 64) % 64;
-    let mut written = 0;
-    'pad: while written < zeros {
-        padded.push(0);
-        written += 1;
-    }
-    padded.extend_from_copies(&(length as u64).wrapping_mul(8).to_be_bytes());
-
+    let bits = (length as u64).wrapping_mul(8).to_be_bytes();
+    let count = length / 64;
     let mut state = initial();
-    let count = padded.len() / 64;
     let mut n = 0;
     'blocks: while n < count {
-        let block: [u8; 64] = copy_chunk_at(&padded, 64 * n);
+        let block: [u8; 64] = copy_chunk_at(message, 64 * n);
         state = compress(state, &block);
         n += 1;
     }
-    bytes(state)
+
+    let used = length % 64;
+    let mut block = [0_u8; 64];
+    block.split_at_mut(used).0.copy_from_slice(message.split_at(length - used).1);
+    block[used] = 0x80;
+    if used >= 56 {
+        state = compress(state, &block);
+        block = [0_u8; 64];
+    }
+    *chunk_at_mut(&mut block, 56) = bits;
+    bytes(compress(state, &block))
 }
 
 /// The starting state for a run of whole blocks.

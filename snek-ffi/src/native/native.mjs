@@ -1,6 +1,6 @@
 // The API over native functions, which take and give raw values: `native.rs` says what those are. Only a token of this module leads to
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
-import { arrayOf, bind, bufferOf, check, decode, isKind, lengthOf, numbersOf, offsetOf, regions } from "./shared.mjs";
+import { arrayOf, bind, bufferOf, check, decode, isKind, lengthOf, numbersOf, offsetOf } from "./shared.mjs";
 
 export function bindNative(native, { contract, functions, types, bindings }) {
 	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
@@ -352,4 +352,110 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 		copyBytes,
 	});
 	return { ...api, borrowBytes, call, make, split, duplicate, copyIn, copyOut, copyBytes, copyInto, ...tree };
+}
+
+// Byte ranges of a memory with `base` bytes that are not the host's, a `buffer`, and `grow(bytes)` for at least that many more.
+function regions(memory, base = 0) {
+	const ranges = new WeakMap();
+	const temporary = new Set();
+	let reserved = base;
+	let scratch = base;
+	let explicitEnd = base;
+	// Growing or reusing the memory during `fill` would lose what its callback writes.
+	let filling = false;
+	const idle = () => { if (filling) throw new TypeError("re-entrant call during a region fill"); };
+
+	function region(offset, length, isTemporary = false) {
+		idle();
+		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
+			throw new RangeError("invalid byte range");
+		const at = base + offset;
+		if (at < scratch && !isTemporary) throw new RangeError("region overlaps allocator-managed memory");
+		const end = at + length;
+		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
+		const more = end - memory.buffer.byteLength;
+		if (more > 0) memory.grow(more);
+		const token = {
+			at,
+			length,
+			write(source, offset = 0) {
+				idle();
+				const range = ranges.get(token);
+				if (!range) throw new TypeError("expired region");
+				if (!Number.isSafeInteger(offset) || offset < 0 || offset > length) throw new RangeError("invalid byte offset");
+				if (!(source instanceof Uint8Array)) source = Uint8Array.from(source, (it) => check({ integer: [8, false] }, it) && it);
+				if (ranges.get(token) !== range) throw new TypeError("expired region");
+				if (source.byteLength > length - offset) throw new RangeError("too many bytes");
+				new Uint8Array(memory.buffer, at + offset, source.byteLength).set(source);
+			},
+			readBytes() {
+				const range = ranges.get(token);
+				if (!range) throw new TypeError("expired region");
+				return new Uint8Array(memory.buffer, at, length).slice();
+			},
+			fill(run) {
+				idle();
+				const range = ranges.get(token);
+				if (!range) throw new TypeError("expired region");
+				if (typeof run !== "function") throw new TypeError("expected fill callback");
+				filling = true;
+				try {
+					const result = run(new Uint8Array(memory.buffer, at, length));
+					if (typeof result?.then === "function") throw new TypeError("a region fill can't wait");
+					return result;
+				} finally {
+					filling = false;
+				}
+			},
+		};
+		Object.freeze(token);
+		ranges.set(token, { at, end, length });
+		if (isTemporary) temporary.add(token);
+		else explicitEnd = Math.max(explicitEnd, end);
+		return token;
+	}
+
+	function reserve(length) {
+		idle();
+		if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("invalid reserved length");
+		if (temporary.size) throw new TypeError("cannot reserve while a temporary copy is live");
+		const at = Math.max(reserved, scratch, Math.ceil(explicitEnd / 16) * 16);
+		const end = at + length;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const token = region(at - base, length);
+		scratch = reserved = Math.ceil(end / 16) * 16;
+		return token;
+	}
+
+	function copy(bytes) {
+		idle();
+		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+		// Growing the memory may detach what the bytes are of.
+		const source = bytes.slice();
+		const at = Math.max(scratch, Math.ceil(explicitEnd / 16) * 16);
+		const end = at + source.byteLength;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const target = region(at - base, source.byteLength, true);
+		scratch = Math.ceil(end / 16) * 16;
+		target.write(source);
+		return target;
+	}
+
+	function end() {
+		idle();
+		for (const token of temporary) ranges.delete(token);
+		temporary.clear();
+		scratch = reserved;
+	}
+
+	return {
+		range(token) {
+			idle();
+			const range = ranges.get(token);
+			if (!range) throw new TypeError("expected a region from this instance");
+			return range;
+		},
+		highWater() { return Math.max(reserved, scratch, explicitEnd); },
+		api: { region: (offset, length) => region(offset, length), reserve, copy, end },
+	};
 }

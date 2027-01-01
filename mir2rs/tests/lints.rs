@@ -7,7 +7,7 @@ const RUST: &str = "rust-version = \"1.91\"\n";
 
 /// Runs Clippy on the Rust of this crate, as a package with nothing else.
 #[track_caller]
-fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str) {
+fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str, refused: bool) {
     let package = tempfile::tempdir().expect("a folder");
     let source = package.path().join("src");
     std::fs::create_dir(&source).expect("a folder");
@@ -18,6 +18,7 @@ fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str) {
     std::fs::write(
         package.path().join("build.rs"),
         r#"fn main() {
+            println!("cargo::rustc-check-cfg=cfg(mir2rs_wasm_simd128_lshr_ok)");
             println!("cargo::rustc-check-cfg=cfg(mir2rs_scalar)");
             println!("cargo::rustc-check-cfg=cfg(mir2rs_test_sets)");
         }"#,
@@ -36,6 +37,14 @@ fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str) {
         .output()
         .expect("it starts");
     let errors = String::from_utf8_lossy(&output.stderr);
+    if refused {
+        assert!(
+            !output.status.success()
+                && errors.contains("https://github.com/kixel-ai/snek/issues/887"),
+            "{errors}"
+        );
+        return;
+    }
     assert!(output.status.success(), "{name}: {errors}");
     assert!(!errors.contains("current MSRV"), "{name}: {errors}");
 }
@@ -43,15 +52,29 @@ fn lint(name: &str, rust: &str, arguments: &[&str], flags: &str) {
 /// The first has a second copy for AVX2, whose `cfg`s no other crate has.
 #[test]
 fn a_crate_for_rust_1_91_has_no_warnings() {
-    lint("wire_simd", RUST, &[], "");
-    lint("slab", RUST, &[], "");
+    lint("wire_simd", RUST, &[], "", false);
+    lint("slab", RUST, &[], "", false);
     // Clippy then asks for what only its own Rust has.
-    lint("slab", "", &[], "");
+    lint("slab", "", &[], "", false);
 }
 
 /// A part of `simd.rs` is only for this.
 #[test]
 fn a_crate_for_wasm32_has_no_warnings() {
     let target = ["--target", "wasm32-unknown-unknown"];
-    lint("wire_simd", RUST, &target, "-Ctarget-feature=+simd128");
+    lint(
+        "wire_simd",
+        RUST,
+        &target,
+        "-Ctarget-feature=+simd128",
+        true,
+    );
+    // #887: Clippy only. Keep linting the wasm intrinsics against the MSRV without running any code.
+    lint(
+        "wire_simd",
+        RUST,
+        &target,
+        "-Ctarget-feature=+simd128 --cfg mir2rs_wasm_simd128_lshr_ok",
+        false,
+    );
 }

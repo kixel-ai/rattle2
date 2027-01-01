@@ -3,14 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use length, take, ◌-◌, ◌++◌, ◌≡◌, ◌≤◌, ◌∷◌, []
 from Rattle.sha256.crate.given use compress-given, schedule-given, sha256-given
-from Rattle.sha256.specs use blocks, loaded, rounds, schedule as scheduled
-from native.List use replicate
+from Rattle.sha256.specs use blocks, loaded, pad, rounds, schedule as scheduled
 
 abbrev pub sha256 {𝓁} : sha256-given {𝓁, _}
 sha256 = record {
-  pad = λ now. (now.padded ≡ now.args.message ++ [ 0x80 ] ++ replicate now.written 0) × (now.written ≤ now.zeros);
-  pad-measure = λ now. now.zeros - now.written;
-  blocks = λ now. (now.state ≡ blocks now.n now.padded) × (now.n ≤ now.count);
+  blocks = λ now. (now.state ≡ blocks now.n (pad now.message.now)) × (now.n ≤ now.count);
   blocks-measure = λ now. now.count - now.n;
 }
 

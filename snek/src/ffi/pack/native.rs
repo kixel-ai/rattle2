@@ -55,7 +55,6 @@ pub(super) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
 impl Libraries {
     pub(super) fn verify(pack: &Pack, languages: &[Language]) -> Result<Self> {
         let mut libraries = BTreeMap::new();
-        let mut coff_tools = None;
         for kind in languages.iter().copied().flat_map(kinds) {
             if libraries.contains_key(kind.folder) {
                 continue;
@@ -119,14 +118,6 @@ impl Libraries {
                     && (kind.suffix == "c" || !archive)
                 {
                     let target = NativeTarget::named(target).map_err(anyhow::Error::msg)?;
-                    // A driverless foreign DLL can be built without the COFF inspector.
-                    // Acquire it once for verification and keep its bundle leased throughout.
-                    if target.is_windows() && !archive && coff_tools.is_none() {
-                        let settings = super::Repo::find()?.settings()?;
-                        let tools = super::ToolsBundle::of(Some(&settings), crate::cache()?);
-                        tools.ready(&["llvm-readobj"])?;
-                        coff_tools = Some(tools);
-                    }
                     check_exports(target, &path, &required, run_tool)?;
                 }
                 entries.insert(relative, bytes);

@@ -48,6 +48,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(mir2rs_choosing)",
   "cfg(mir2rs_scalar)",
   "cfg(mir2rs_test_sets)",
+  "cfg(mir2rs_wasm_simd128_lshr_ok)",
 ] }
 
 [workspace.lints.clippy]

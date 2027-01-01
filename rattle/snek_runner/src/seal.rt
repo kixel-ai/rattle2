@@ -70,7 +70,7 @@ impl Sealed {
     }
 
     pub fn digest(&self) -> Digest {
-        sha256(frame(&[
+        sha256(&frame(&[
             LAYOUT.as_bytes().to_vec(),
             self.commit.as_bytes().to_vec(),
             self.source.to_vec(),

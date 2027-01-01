@@ -141,7 +141,9 @@ Coverage `unreached` entries use the complete LLVM symbol from report column fou
 
 `--report FILE` writes tab-separated rows. What isn't validated has a line for each goal that is refuted or that no solver settles in time, and for what stopped the walk, with MIR's function and the number of its statement, LLVM's block and instruction, and the line of Rattle where the crate has a `lines.sha256` and this host its lines. A mismatch that already stops the walk while it learns which `alloca` is whose stands alone, as no goal is known by then. `--dump-smt FOLDER` writes each of those goals to a file, which `z3 FILE` or `bitwuzla --lang smt2 -m FILE` answers again. These messages are **tested** and prove nothing.
 
-**How it goes through a loop.** `mir2llvm` keeps MIR's blocks and loops, so both sides go through one function at once and stop at the top of each loop. There, every local that a round changes, the `alloca` for it, and all shared memory get new unknowns, after a check that both sides have the same on the way in. One round has to end with the same again. That is an induction over the rounds, for which nobody writes an invariant, and it needs three things to be sound:
+**When a pointer may be used.** The validator tracks the origin of a pointer separately from its address, including when LLVM spills it to an `alloca`. At a join the same choice of predecessor determines the pointer, its origin, whether that origin is valid, and any scalar guard. A load, store, copy or atomic must have a valid origin on every path that reaches it. For example, testing for a nonzero address suffices after choosing between a valid pointer and null. It fails if the other choice adds one to null or converts an unexposed nonzero integer to a pointer. The [controls](../mir2llvm-tv/tests/controls.rs) exercise both cases.
+
+**How it goes through a loop.** `mir2llvm` keeps MIR's blocks and loops, so both sides go through one function at once and stop at the top of each loop. There, every local that a round changes, the `alloca` for it, and all shared memory get new unknowns, after a check that both sides have the same on the way in. The validator checks each pointer slot's origin and validity condition on entry and on every way back. For a nullable slot it can require a valid origin whenever the incoming address is nonzero. One round has to end with the same guarantees again. That is an induction over the rounds, for which nobody writes an invariant, and it needs three things to be sound:
 
 - A first pass guesses which `alloca` is for which local and what a round writes. The second pass takes nothing of it on trust: a wrong guess is a goal that fails.
 - Shared memory has a version, and both sides have the same one. It changes at each write, call and atomic, which have to match first, so what is read after is the same for both only at the same address.
@@ -532,7 +534,7 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 
 **This is the backend of `snek js`**, as we recommended and [the maintainer accepted](https://github.com/kixel-ai/snek/pull/558#issuecomment-8133626148). `Target::Wasm32` writes the same MIR for `wasm32-unknown-unknown`, with a linear memory and an allocator of its own, and on MoQ's cores [it is smaller and faster at once](#beside-mir2rs):
 
-- **23% to 56% fewer gzipped bytes** for a package of the same exports, with all of its JavaScript, at `-Oz`.
+- **24% to 56% fewer gzipped bytes** for a package of the same exports, with all of its JavaScript, at `-Oz`.
 - **1.6 to 5.1 times as fast** on the recorded cases of MoQ's five larger cores at `-Oz`, and 2.5 to 8.4 at `-O3`, which is as fast as `mir2rs` through `rustc`.
 - **It takes what the former WebAssembly GC backend refuses:** `HashMap`, `dyn`, function pointers and all operators on `i128` and `u128` but casts from floats. Nothing has to infer what a pointer leads to, or replace a function of Rattle's library.
 - **It refuses a `#[non_exhaustive]` type whose fields or variants it exposes.** An opaque handle can carry the attribute.
@@ -624,22 +626,24 @@ By the name of the construct, and of the function that has it:
 
 ### Beside `mir2rs`
 
-`just web-bench` measures all of this, and stops if an answer isn't Rattle's interpreter's. The size table below uses the pinned ARM64 Linux measurements for `mir2llvm` (with the Rattle runtime steps) and `mir2rs`. A merged-head rerun on x86-64 Linux reproduced the current `mir2llvm` size columns, including 37,218 / 50,526 for `moq_auth` at `-Oz` and 84,995 / 103,073 for `moq_wire` at `-Oz`. The timing tables and the former backend's sizes come from an earlier x86-64 Linux run with a load of 39 to 67 on 64 threads, when `mir2llvm` used the C runtime. On that shared host differences below a quarter say little.
+`just web-bench` measures all of this, and stops if an answer isn't Rattle's interpreter's. The package sizes are of x86-64 Linux with LLVM 23.1.6, Binaryen 133 and gzip 1.15, on 2027-01-01. The sizes of the modules below them are the pinned ARM64 Linux measurements for `mir2llvm` (with the Rattle runtime steps) and `mir2rs`. The timing tables and the former backend's sizes come from an earlier x86-64 Linux run with a load of 39 to 67 on 64 threads, when `mir2llvm` used the C runtime. On that shared host differences below a quarter say little.
 
-**Whole packages of the exports that `snek js` gives by default**, `gzip -9` of the Wasm, and of all four files that a page loads. The former WebAssembly GC backend has one kind, which `wasm-opt -O3` made:
+**Whole packages of the exports that `snek js` gives by default**, `gzip -9` of the Wasm, and of all three files that a page loads. The former WebAssembly GC backend has one kind, which `wasm-opt -O3` made. Its packages had a fourth file, whose JSON is now only in the Wasm:
 
 | | Exports | the former WebAssembly GC backend | `mir2llvm -Oz` | `mir2llvm -O3` | Smaller at `-Oz` |
 |---|---:|---:|---:|---:|---:|
-| `moq_auth` | 41 | 55,153 / 65,466 | 37,218 / 50,526 | 48,693 / 62,001 | 23% |
-| `moq_wire` | 24, and 10 for the former | 129,748 / 145,483 | 84,995 / 103,073 | 113,683 / 131,761 | 29%, with 14 more exports |
-| `moq_wire`, read only | 1 | 55,354 / 67,693 | 34,078 / 48,859 | 44,783 / 59,564 | 28% |
-| `moq_wire`, read and write only | 2 | 75,490 / 88,009 | 44,332 / 59,261 | 61,041 / 75,970 | 33% |
-| `moq_wire`, per-message read and write | 14 | — | 26,486 / 39,906 | 33,360 / 46,780 | — |
-| `moq_route` | 55 | 627,815 / 639,271 | 268,173 / 282,431 | 568,184 / 582,442 | 56% |
-| `moq_track` | 73 | 165,355 / 176,014 | 99,048 / 112,680 | 146,918 / 160,550 | 36% |
-| `qmux` | 52 | 149,936 / 160,473 | 82,828 / 96,346 | 115,480 / 128,998 | 40% |
+| `moq_auth` | 41 | 55,153 / 65,466 | 39,848 / 49,852 | 50,933 / 60,937 | 24% |
+| `moq_wire` | 24, and 10 for the former | 129,748 / 145,483 | 93,300 / 103,304 | 121,954 / 131,958 | 29%, with 14 more exports |
+| `moq_wire`, read only | 1 | 55,354 / 67,693 | 38,971 / 48,975 | 49,749 / 59,753 | 28% |
+| `moq_wire`, read and write only | 2 | 75,490 / 88,009 | 48,846 / 58,850 | 66,227 / 76,231 | 33% |
+| `moq_wire`, per-message read and write | 14 | — | 29,754 / 39,758 | 36,694 / 46,698 | — |
+| `moq_route` | 55 | 627,815 / 639,271 | 272,170 / 282,174 | 571,886 / 581,890 | 56% |
+| `moq_track` | 73 | 165,355 / 176,014 | 102,741 / 112,745 | 150,325 / 160,329 | 36% |
+| `qmux` | 52 | 149,936 / 160,473 | 86,266 / 96,270 | 118,705 / 128,709 | 40% |
 
-The `moq_wire` package with only its generic `read` and `write` exports is 44,332 bytes of Wasm and 59,261 bytes with the four files that a page loads, gzipped for wasm32 at `-Oz`. That is above [#173](https://github.com/kixel-ai/snek/issues/173)'s 40 kB lite-07 target. The package therefore also exports additive `read_*` and `write_*` entrypoints for GROUP, DATAGRAM, SETUP, ANNOUNCE, SUBSCRIBE, TRACKS and GOAWAY. Those fourteen per-message exports measure 26,486 bytes of Wasm and 39,906 bytes with the four files. The generic exports remain for compatibility.
+The `moq_wire` package with only its generic `read` and `write` exports is 48,846 bytes of Wasm and 58,850 bytes with the three files that a page loads, gzipped for wasm32 at `-Oz`. That is above [#173](https://github.com/kixel-ai/snek/issues/173)'s 40 kB (40,960 bytes) lite-07 target. The package therefore also exports additive `read_*` and `write_*` entrypoints for GROUP, DATAGRAM, SETUP, ANNOUNCE, SUBSCRIBE, TRACKS and GOAWAY. Those fourteen per-message exports measure 29,754 bytes of Wasm, 8,298 of `index.mjs` and 1,706 of `shared.mjs`, 39,758 bytes in all. The generic exports remain for compatibility.
+
+**`just ci` fails if those fourteen exceed the target.** [`messages_fit_their_budget`](../mir2llvm/tests/web.rs) builds that package, prints the size of each file, and refuses one that it doesn't know. Another test has it refuse the package of the generic exports. The JavaScript ships [without its indentation and the comments on lines of their own](../snek-ts/src/lib.rs), which needs no other tool. Names and line breaks stay, so an error's stack is readable, and a test has Bun's parser compare it with its source.
 
 **Modules of only the recorded cases**, `-Oz` / `-O3`, with the JavaScript that lends a slice. That is 820 bytes, but the former backend's column was measured with an earlier 415. This is the only comparison with `mir2rs`, which has no JavaScript for objects:
 

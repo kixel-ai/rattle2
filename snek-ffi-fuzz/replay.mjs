@@ -6,13 +6,11 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { described } from "../snek-ffi/javascript/replay.mjs";
 import { replay } from "../mir2llvm/tests/replay.mjs";
-import { Web } from "../mir2llvm/tests/shared.mjs";
+import { Web, describe } from "../mir2llvm/tests/shared.mjs";
 
 const [kind, folder, file] = process.argv.slice(2);
 const module = await import(pathToFileURL(`${folder}/index.mjs`));
-const json = readFileSync(`${folder}/index.json`, "utf8");
-const table = JSON.parse(json);
-const api = kind === "node" ? await module.load() : await module.instantiate(readFileSync(`${folder}/index.wasm`), json);
+const api = await module.load();
 
 // What the error of each has to say, so that a call refused for another reason is a failure.
 const WHY = {
@@ -24,7 +22,8 @@ const WHY = {
 	tag: "wrong variant or arity",
 };
 
-const description = kind === "node" ? described(table) : table;
+const description = kind === "node" ? described(JSON.parse(readFileSync(`${folder}/index.json`, "utf8"))) :
+	await describe(readFileSync(`${folder}/index.wasm`));
 const values = new Web(api, description);
 const objects = values.objects;
 const functions = new Map(description.functions.map((it) => [it.call, it]));

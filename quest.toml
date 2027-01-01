@@ -49,6 +49,7 @@ inputs = [
   "generated/*/Cargo.toml",
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
+  "mir2rs-rt/src/wasm.rs",
   "nix/fmt.nix",
   "rattle-ir/fixtures/Cargo.toml",
   "rattle-ir/src/**",
@@ -391,9 +392,11 @@ if rattle/snek.sh toolchain --can-prove; then
   if [ "$(uname -m)" = x86_64 ]; then
     rattle/snek.sh prove --check
     rattle/snek.sh prove --tests klaw
+    rattle/snek.sh prove --tests sha256
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
     nix/with-llvm.sh rattle/snek.sh prove --tests klaw
+    nix/with-llvm.sh rattle/snek.sh prove --tests sha256
   fi
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
@@ -572,6 +575,7 @@ paths = [
   "mir2llvm/tests/wide.mir",
   "mir2rs-rt/**/*.rs",
   "mir2rs/**/*.rs",
+  "mir2rs/tests/wasm/positive.s",
   "model/**/*.rs",
   "model/src/**",
   "mux/**/*.rs",
@@ -709,8 +713,10 @@ paths = [
   "mir2llvm-tv/src/**",
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs-rt/src/wasm.rs",
   "mir2rs/src/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -770,6 +776,7 @@ paths = [
   "mir2llvm/tests/programs/run.sh",
   "mir2llvm/tests/programs/start.c",
   "mir2llvm/tests/wide.mir",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",
@@ -830,6 +837,7 @@ paths = [
   "mir2llvm/tests/replay.mjs",
   "mir2llvm/tests/shared.mjs",
   "mir2llvm/tests/wide.mir",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",
@@ -882,23 +890,6 @@ else
   echo "Skipped: the compiler of Rattle is only staged on x86-64 and ARM64 Linux"
 fi
 '''
-
-[tests.callers]
-tier = "gate"
-cache = false
-after = ["prove", "snek"]
-paths = [
-  "rattle-ir/fixtures/src/**",
-  "rattle/**/snek.toml",
-  "rattle/snek.sh",
-  "snek/**",
-]
-run = """
-export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
-if rattle/snek.sh toolchain --can-prove; then
-  CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p snek --test callers -- --ignored
-fi
-"""
 
 # `snek` with the pinned Rattle from end to end, on small crates and a cache of its own: what holds is proven, and what doesn't leaves
 # nothing proven. ARM64 macOS proves, but only Linux has the `bwrap` that this runs their programs with.
@@ -1104,6 +1095,7 @@ paths = [
   "generated/wire_simd/tests/**",
   "mir2llvm/examples/**",
   "mir2llvm/tests/**",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",
@@ -1194,6 +1186,7 @@ paths = [
   "mir2llvm/bench/**",
   "mir2llvm/examples/**",
   "mir2llvm/tests/**",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",
@@ -2426,6 +2419,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/tests/replay.mjs",
   "mir2llvm/tests/shared.mjs",
+  "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",

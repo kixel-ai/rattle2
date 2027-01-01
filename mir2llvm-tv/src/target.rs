@@ -4,7 +4,7 @@ use crate::llvm::{
     Argument, Cast, Compare, CompareFloats, Floating, Instruction, Integer, Line, Operand, Ty,
     own_align, stored_bytes,
 };
-use crate::rope::{Piece, Rope};
+use crate::rope::{Piece, Provenance, Rope};
 use crate::term::{Arithmetic, Count, Float, Op, T, signed};
 use crate::walk::{Private, Reg, State, Step, Stop, Walk, failed};
 
@@ -42,7 +42,10 @@ impl<'p> Walk<'_, 'p> {
             }
             Operand::Global(name, offset) => {
                 let it = self.m.named(name)?;
-                Reg::Pointer(self.m.terms.plus(it, *offset), Some(it))
+                Reg::Pointer(
+                    self.m.terms.plus(it, *offset),
+                    Some(Provenance::new(&mut self.m.terms, it)),
+                )
             }
             Operand::Number(value) if *ty == Ty::Pointer => {
                 Reg::Pointer(self.m.terms.constant(*value, self.m.terms.word()), None)
@@ -76,7 +79,10 @@ impl<'p> Walk<'_, 'p> {
             return it;
         };
         match state.objects.get(*index).and_then(|it| it.bound) {
-            Some(address) => Reg::Pointer(self.m.terms.plus(address, *offset), Some(address)),
+            Some(address) => Reg::Pointer(
+                self.m.terms.plus(address, *offset),
+                Some(Provenance::new(&mut self.m.terms, address)),
+            ),
             None => it,
         }
     }
@@ -211,6 +217,25 @@ impl<'p> Walk<'_, 'p> {
         Ok(None)
     }
 
+    /// A valid address alone cannot authorize a memory access. The learning
+    /// pass may not have paired the pointer's spill slot yet.
+    pub fn dereference(
+        &mut self,
+        state: &State,
+        provenance: Option<Provenance>,
+        verb: &str,
+    ) -> Step<Option<T>> {
+        let why = || format!("LLVM {verb} through a pointer without provenance");
+        match provenance {
+            Some(p) => {
+                self.must(state, p.valid, &why);
+                Ok(Some(p.origin))
+            }
+            None if self.is_learning => Ok(None),
+            None => failed(why()),
+        }
+    }
+
     /// What a store or a copy writes to the shared memory.
     pub fn write(&mut self, state: &mut State, line: &Line) -> Step<Write> {
         match &line.does {
@@ -221,14 +246,10 @@ impl<'p> Walk<'_, 'p> {
                 order: None,
             } => {
                 let destination = self.operand(state, &Ty::Pointer, to)?;
-                let Reg::Pointer(to, Some(origin)) = destination else {
-                    return match destination {
-                        Reg::Pointer(_, None) => {
-                            failed("LLVM stores through a pointer without provenance")
-                        }
-                        _ => failed("LLVM stores to no address"),
-                    };
+                let Reg::Pointer(to, provenance) = destination else {
+                    return failed("LLVM stores to no address");
                 };
+                let origin = self.dereference(state, provenance, "stores")?;
                 let it = self.operand(state, ty, value)?;
                 let bytes = self.bytes_of(ty, &it)?;
                 if bytes
@@ -239,7 +260,7 @@ impl<'p> Walk<'_, 'p> {
                     return Err("writing bits that fill no byte".into());
                 }
                 let align = align.map_or_else(|| own_align(ty, self.m.llvm.target), Ok)?;
-                self.reaches(state, to, bytes.len(), align, true, Some(origin))?;
+                self.reaches(state, to, bytes.len(), align, true, origin)?;
                 Ok(Write { to, bytes })
             }
             Instruction::Call {
@@ -249,14 +270,10 @@ impl<'p> Walk<'_, 'p> {
                 ..
             } if WRITERS.iter().any(|it| self.writer(it) == *name) => {
                 let destination = self.operand(state, &Ty::Pointer, &arguments[0].value.1)?;
-                let Reg::Pointer(to, Some(origin)) = destination else {
-                    return match destination {
-                        Reg::Pointer(_, None) => {
-                            failed("LLVM writes through a pointer without provenance")
-                        }
-                        _ => failed("LLVM writes to no address"),
-                    };
+                let Reg::Pointer(to, provenance) = destination else {
+                    return failed("LLVM writes to no address");
                 };
+                let origin = self.dereference(state, provenance, "writes")?;
                 let size = arguments.get(2).ok_or("a call that writes no bytes")?;
                 let size = self.number(state, &size.value.0, &size.value.1)?;
                 let Some(size) = self.m.terms.known(size).map(|it| it as u64) else {
@@ -278,7 +295,7 @@ impl<'p> Walk<'_, 'p> {
                         "`memcpy` between places that don't overlap".into()
                     });
                 }
-                self.reaches(state, to, size, arguments[0].align, true, Some(origin))?;
+                self.reaches(state, to, size, arguments[0].align, true, origin)?;
                 Ok(Write { to, bytes })
             }
             _ => failed("LLVM doesn't write where MIR does"),
@@ -307,11 +324,11 @@ impl<'p> Walk<'_, 'p> {
     fn copied(&mut self, state: &mut State, from: &Argument, size: u64) -> Step<Rope> {
         match self.operand(state, &Ty::Pointer, &from.value.1)? {
             Reg::Private(it) => self.read_private(state, &it, size, from.align),
-            Reg::Pointer(it, Some(origin)) => {
+            Reg::Pointer(it, provenance) => {
+                let origin = self.dereference(state, provenance, "copies")?;
                 self.is_set(state, it)?;
-                self.read(state, it, size, from.align, Some(origin))
+                self.read(state, it, size, from.align, origin)
             }
-            Reg::Pointer(_, None) => failed("LLVM copies through a pointer without provenance"),
             _ => failed("LLVM copies from no address"),
         }
     }
@@ -387,12 +404,10 @@ impl<'p> Walk<'_, 'p> {
                 let align = align.map_or_else(|| own_align(ty, self.m.llvm.target), Ok)?;
                 let bytes = match self.operand(state, &Ty::Pointer, from)? {
                     Reg::Private(it) => self.read_private(state, &it, size, align)?,
-                    Reg::Pointer(it, Some(origin)) => {
+                    Reg::Pointer(it, provenance) => {
+                        let origin = self.dereference(state, provenance, "loads")?;
                         self.is_set(state, it)?;
-                        self.read(state, it, size, align, Some(origin))?
-                    }
-                    Reg::Pointer(_, None) => {
-                        return failed("LLVM loads through a pointer without provenance");
+                        self.read(state, it, size, align, origin)?
                     }
                     _ => return failed("LLVM loads from no address"),
                 };
@@ -411,7 +426,7 @@ impl<'p> Walk<'_, 'p> {
             } => {
                 let destination = self.operand(state, &Ty::Pointer, to)?;
                 let Reg::Private(to) = destination else {
-                    if matches!(destination, Reg::Pointer(_, None)) {
+                    if !self.is_learning && matches!(destination, Reg::Pointer(_, None)) {
                         return failed("LLVM stores through a pointer without provenance");
                     }
                     return Ok(false);
@@ -953,10 +968,7 @@ impl<'p> Walk<'_, 'p> {
             (Reg::Term(a), Reg::Term(b)) => Reg::Term(self.m.terms.pick(condition, a, b)),
             (Reg::Pointer(a, x), Reg::Pointer(b, y)) => {
                 let address = self.m.terms.pick(condition, a, b);
-                let origin = match (x, y) {
-                    (Some(x), Some(y)) => Some(self.m.terms.pick(condition, x, y)),
-                    _ => None,
-                };
+                let origin = Provenance::pick(&mut self.m.terms, condition, x, y);
                 Reg::Pointer(address, origin)
             }
             (Reg::Private(a), Reg::Private(b)) => {
@@ -1071,10 +1083,13 @@ impl<'p> Walk<'_, 'p> {
                 return Ok(true);
             }
             "memcmp" | "mir2llvm_compare_bytes" => {
-                let mut all = vec![self.m.in_space(state.space)];
-                for it in arguments {
-                    all.push(self.number(state, &it.value.0, &it.value.1)?);
-                }
+                let [left, right, count] = arguments else {
+                    return failed("a comparison without two pointers and a length");
+                };
+                let size = self.number(state, &count.value.0, &count.value.1)?;
+                let a = self.run_pointer(state, left, size, None)?;
+                let b = self.run_pointer(state, right, size, None)?;
+                let all = vec![self.m.in_space(state.space), a, b, size];
                 // C's own takes no null pointer, also for no bytes. We never call it for none.
                 if first == "memcmp" {
                     for (it, what) in [
@@ -1088,8 +1103,6 @@ impl<'p> Walk<'_, 'p> {
                         self.must(state, goal, &|| what.into());
                     }
                 }
-                self.reads_run(state, all[1], all[3])?;
-                self.reads_run(state, all[2], all[3])?;
                 let it = self
                     .m
                     .terms
@@ -1428,26 +1441,56 @@ impl<'p> Walk<'_, 'p> {
         Ok(true)
     }
 
-    /// `memcmp` reads runs whose length is a number of the program's.
-    fn reads_run(&mut self, state: &State, address: T, size: T) -> Step<()> {
-        let is_known = state
-            .regions
-            .iter()
-            .any(|it| it.address == address && it.size == size);
-        if is_known || self.is_learning {
-            return Ok(());
+    /// A bulk operation may have a dynamic length. An empty run needs
+    /// no provenance. For a comparison find a matching MIR read, while
+    /// a copy or fill has a specific MIR operand for each run.
+    pub(super) fn run_pointer(
+        &mut self,
+        state: &mut State,
+        argument: &Argument,
+        size: T,
+        expected: Option<T>,
+    ) -> Step<T> {
+        let Reg::Pointer(address, provenance) =
+            self.operand(state, &Ty::Pointer, &argument.value.1)?
+        else {
+            return failed("a run of bytes without a pointer");
+        };
+        self.is_set(state, address)?;
+        if self.is_learning {
+            return Ok(address);
         }
-        let mut goal = self.m.terms.bit(false);
-        for it in state.regions.clone() {
-            let same = self.m.terms.equal(address, it.address);
-            let fits = self.m.terms.at_most(false, size, it.size);
-            let both = self.m.terms.and(same, fits);
-            goal = self.m.terms.or(goal, both);
-        }
+        let terms = &mut self.m.terms;
+        let zero = terms.zero();
+        let empty = terms.equal(size, zero);
+        let goal = if let Some(p) = provenance {
+            let origin = terms.split_address(p.origin).0;
+            let allowed = if let Some(own) = expected {
+                terms.origin_matches(own, origin, true)
+            } else {
+                let mut any = terms.bit(false);
+                for region in state.regions.iter().rev() {
+                    let same = terms.equal(address, region.address);
+                    let fits = terms.at_most(false, size, region.size);
+                    let both = terms.and(same, fits);
+                    let matches = terms.origin_matches(region.address, origin, true);
+                    let allowed = terms.and(both, matches);
+                    any = terms.or(any, allowed);
+                    if terms.is_true(any) {
+                        break;
+                    }
+                }
+                any
+            };
+            let valid = terms.and(p.valid, allowed);
+            terms.or(empty, valid)
+        } else {
+            empty
+        };
         self.must(state, goal, &|| {
-            "LLVM compares bytes that MIR doesn't".into()
+            "LLVM accesses bytes through a pointer without matching provenance".into()
         });
-        Ok(())
+        Ok(address)
     }
 
     // ---- A loop that fills an array

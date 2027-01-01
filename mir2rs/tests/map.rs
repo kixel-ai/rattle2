@@ -38,11 +38,21 @@ fn c::entry(_0: u32) -> u32 {
     let _2: u32
     let _3: u32
     let _4: u32
+    let _5: unit
+    _5 = 0:unit
+    _5 = call c::effect(_5)
+    _5 = _5
     _1 = call c::add(_0, 5:u32)
     _2 = call c::twin(_1, 6:u32)
     _3 = call c::generic<t0>(_2)
     _4 = call c::generic<t1>(_3)
     return _4
+}
+
+fn c::effect(_0: unit) -> unit {
+    let _1: unit
+    _1 = intrinsic spin_loop()
+    return _1
 }
 ";
 
@@ -99,6 +109,28 @@ fn a_line_is_from_the_statement_that_it_was_made_of() {
 }
 
 #[test]
+fn compact_bodies_keep_effects_and_original_statement_numbers() {
+    let (rust, map) = translated();
+    for line in rust
+        .lines()
+        .skip_while(|line| !line.starts_with("pub unsafe fn "))
+    {
+        assert!(
+            !line.is_empty() && line == line.trim_start() && !line.starts_with("///"),
+            "{line:?}"
+        );
+    }
+    assert!(
+        !rust.contains("_5") && !rust.contains("let mut _1: ();"),
+        "{rust}"
+    );
+    assert_eq!(at(&rust, &map, "_effect(());"), [("c::entry", Some(1))]);
+    assert_eq!(at(&rust, &map, "_add(_0,"), [("c::entry", Some(3))]);
+    assert_eq!(at(&rust, &map, "spin_loop();"), [("c::effect", Some(0))]);
+    assert_eq!(at(&rust, &map, "return ();"), [("c::effect", Some(1))]);
+}
+
+#[test]
 fn a_line_of_two_functions_that_are_one_names_both() {
     let (rust, map) = translated();
     let both = at(&rust, &map, "wrapping_add");
@@ -147,7 +179,7 @@ fn a_statement_has_the_mark_before_it() {
 fn a_function_with_another_text_has_no_marks() {
     let marks = marks(&marked().replace("41:u32", "40:u32"), MIR);
     let left: Vec<_> = marks.keys().collect();
-    assert_eq!(left, ["c::add", "c::entry", "c::twin"]);
+    assert_eq!(left, ["c::add", "c::effect", "c::entry", "c::twin"]);
 }
 
 #[test]

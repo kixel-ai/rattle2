@@ -45,7 +45,6 @@ struct Body<'e, 't, 'p> {
     /// a function where this lacks one.
     read_early: BTreeSet<usize>,
     text: String,
-    depth: usize,
     /// Within `each_lane`, how many lanes there are. A vector then stands for its lane `i`.
     lanes: Option<u64>,
     /// What gave the locals here their values.
@@ -120,7 +119,6 @@ pub fn text<'t, 'p>(
         assigned: Some((0..function.parameters).collect()),
         read_early: BTreeSet::new(),
         text: String::new(),
-        depth: 1,
         lanes: None,
         steps: Steps::default(),
         splats: HashMap::new(),
@@ -216,14 +214,13 @@ impl Body<'_, '_, '_> {
     fn declarations(&mut self, locals: std::ops::Range<usize>) -> Result<String> {
         let mut text = String::new();
         for index in locals {
-            if self.used.remove(&index) {
+            if self.used.remove(&index) && self.locals[index] != self.unit() {
                 let ty = self.emitter.ty(self.locals[index])?;
-                let indent = "    ".repeat(self.depth);
                 let initial = match self.read_early.remove(&index) {
                     true => " = rt::zeroed()",
                     false => "",
                 };
-                let _ = writeln!(text, "{indent}let mut _{index}: {ty}{initial};");
+                let _ = writeln!(text, "let mut _{index}: {ty}{initial};");
             }
         }
         Ok(text)
@@ -232,20 +229,17 @@ impl Body<'_, '_, '_> {
     fn line(&mut self, text: &str) {
         self.lines.push(self.statement);
         self.lines.extend(text.matches('\n').map(|_| None));
-        self.text += &"    ".repeat(self.depth);
         self.text += text;
         self.text += "\n";
     }
 
     fn inner(&mut self, statements: &[Statement]) -> Result<()> {
-        self.depth += 1;
         // Another branch may have come before this one in the text, but not as it runs.
         self.steps.clear();
         let outer_splats = self.splats.clone();
         let written = written_locals(statements);
         self.invalidate_splats(&written);
         self.statements(statements)?;
-        self.depth -= 1;
         // A branch or a block may not run, so values discovered only inside it cannot be assumed afterwards. A loop uses
         // `inner_loop` below when an outer, loop-hoisted splat is deliberately useful inside its body.
         self.invalidate_splats(&written);
@@ -255,12 +249,10 @@ impl Body<'_, '_, '_> {
     }
 
     fn inner_loop(&mut self, statements: &[Statement]) -> Result<()> {
-        self.depth += 1;
         self.steps.clear();
         let written = written_locals(statements);
         self.invalidate_splats(&written);
         self.statements(statements)?;
-        self.depth -= 1;
         self.invalidate_splats(&written);
         Ok(())
     }
@@ -322,13 +314,20 @@ impl Body<'_, '_, '_> {
     }
 
     fn set(&mut self, local: usize, value: &str) {
+        if self.locals[local] == self.unit() {
+            // Unit carries no information, but evaluating its producer can have effects.
+            if value != "()" {
+                self.line(&format!("{value};"));
+            }
+            return;
+        }
         self.line(&format!("_{local} = {value};"));
         if let Some(assigned) = &mut self.assigned {
             assigned.insert(local);
         }
     }
 
-    fn unit(&mut self) -> Id {
+    fn unit(&self) -> Id {
         self.emitter.types.known.unit
     }
 
@@ -517,15 +516,16 @@ impl Body<'_, '_, '_> {
             Statement::Storage(local, ty, body) => {
                 let ty = self.resolve(*ty)?;
                 let ty = self.emitter.stored(ty)?;
-                self.local(*local)?;
                 self.line("{");
-                self.depth += 1;
                 self.line(&format!(
                     "let mut storage = core::mem::MaybeUninit::<{ty}>::uninit();"
                 ));
-                self.set(*local, "(&raw mut storage).cast::<u8>()");
+                self.assign(
+                    *local,
+                    "(&raw mut storage).cast::<u8>()",
+                    self.emitter.types.known.pointer,
+                )?;
                 self.statements(body)?;
-                self.depth -= 1;
                 self.line("}");
             }
             Statement::WithWitness(opened) => self.with_witness(opened)?,
@@ -562,7 +562,6 @@ impl Body<'_, '_, '_> {
                     _ => return Err("a switch isn't on an integer".into()),
                 };
                 self.line(&format!("match {value} {{"));
-                self.depth += 1;
                 let before = self.assigned.clone();
                 let mut after = None;
                 for (keys, body) in arms {
@@ -576,7 +575,6 @@ impl Body<'_, '_, '_> {
                 self.inner(otherwise)?;
                 self.assigned = join(after, self.assigned.take());
                 self.line("}");
-                self.depth -= 1;
                 self.line("}");
             }
             Statement::Block(body) => self.scope(false, body)?,
@@ -656,7 +654,6 @@ impl Body<'_, '_, '_> {
         let outer = self.mono;
         let outer_locals = self.locals.len();
         self.line(&format!("match rt::table({table}).id {{"));
-        self.depth += 1;
         let entry = self.assigned.clone();
         let mut after = None;
         for arm in outer.arms(opened)? {
@@ -667,9 +664,7 @@ impl Body<'_, '_, '_> {
             let start = self.lines.len();
             let before = std::mem::take(&mut self.text);
             self.inner(&opened.body)?;
-            self.depth += 1;
             let declarations = self.declarations(outer_locals..self.locals.len())?;
-            self.depth -= 1;
             let body = std::mem::replace(&mut self.text, before);
             self.lines
                 .splice(start..start, declarations.lines().map(|_| None));
@@ -687,7 +682,6 @@ impl Body<'_, '_, '_> {
         self.assigned = after;
         // Only a table created by this program can reach here.
         self.line("_ => rt::abort(),");
-        self.depth -= 1;
         self.line("}");
         Ok(())
     }
@@ -1171,6 +1165,9 @@ impl Body<'_, '_, '_> {
         match *operand {
             Operand::Copy(local) => {
                 let ty = self.local(local)?;
+                if ty == self.unit() {
+                    return Ok(("()".into(), ty));
+                }
                 if self
                     .assigned
                     .as_ref()
@@ -1352,13 +1349,11 @@ impl Body<'_, '_, '_> {
             Rvalue::SizeOf(ty) | Rvalue::AlignOf(ty) => {
                 let ty = self.resolve(*ty)?;
                 let is_size = matches!(rvalue, Rvalue::SizeOf(_));
-                self.emitter.layouts(ty)?;
-                let asks = if is_size {
-                    format!("size_of::<{}>()", self.emitter.ty(ty)?)
-                } else {
-                    format!("align_of::<{}>()", self.emitter.stored(ty)?)
-                };
-                (asks, usize)
+                let values = self
+                    .emitter
+                    .layouts(ty)?
+                    .map(|it| if is_size { it.size } else { it.align });
+                (number(values), usize)
             }
             Rvalue::SizeFrom(generic) => (self.table_field(generic, "size")?, usize),
             Rvalue::AlignFrom(generic) => (self.table_field(generic, "align")?, usize),

@@ -225,20 +225,22 @@ Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and bi
 
 ### Size
 
-What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
+Private `mir.rs` keeps one statement per line for `snek rs inspect`. It omits indentation and the list of every generic instance that shares a body. `mir.map` records the MIR paths. Unit locals carry no data, so calls that produce them run as statements. Size and alignment queries use constants selected for the [target layout](#target-layouts).
 
-| | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
-|---|---|---|---|
-| [`moq_wire`](../rattle/moq_wire/README.md#wire-codecs) | 449,104 and 157,326 | 411,603 and 145,351 | 1,099,175 and 278,737 |
-| [`moq_route`](../rattle/moq_route/README.md#routes) | 1,192,263 and 369,617 | 831,062 and 249,822 | 941,583 and 344,548 |
-| [`rangemap`](../rattle/rangemap/README.md#ranges) | 88,794 and 23,336 | 47,095 and 15,836 | 68,955 and 19,337 |
-| [`wait`](../rattle/wait/README.md#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,597 | 15,989 and 6,042 |
-| [`slab`](../rattle/slab/README.md#slabs), its store | 6,647 and 3,016 | 6,639 and 3,023 | 2,909 and 1,286 |
+What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, measured by `just size` with rustc 1.100.1.
 
-At `"s"`, `moq_wire` went from 501,300 to 466,063, `moq_route` from 1,310,905 to 1,001,784, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes. What `moq_route` was before is a port of an older `kixel-net`, which these two changes took to 763,378.
+| | Translated | Gzipped | Original | Gzipped |
+|---|---:|---:|---:|---:|
+| [`moq_wire`](../rattle/moq_wire/README.md#wire-codecs) | 437,378 | 153,659 | 1,095,234 | 277,630 |
+| [`moq_route`](../rattle/moq_route/README.md#routes) | 835,290 | 256,713 | 941,460 | 344,662 |
+| [`rangemap`](../rattle/rangemap/README.md#ranges) | 48,384 | 16,299 | 68,955 | 19,337 |
+| [`wait`](../rattle/wait/README.md#waiting-in-rust), with a channel | 8,004 | 3,630 | 15,989 | 6,038 |
+| [`slab`](../rattle/slab/README.md#slabs), its store | 7,268 | 3,315 | 2,909 | 1,286 |
+
+At `"s"`, the translations of `moq_wire`, `moq_route` and `rangemap` add 483,832, 1,001,521 and 53,746 bytes. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
 
 - **Instances can share storage types and functions at any optimization level.** [`rattle-lower`](../rattle-lower/src/mono/share.rs) compares storage fields, resolved operations and all three layouts before emitting Rust. It splits groups with different callees until the groups stop changing, including recursive calls. Bodies that take function or table addresses, compare types, dispatch through tables or open witnesses stay separate. Each addressed instance keeps its own out-of-line entry, which both the ordinary and AVX2 sets use.
-- **Functions that ask for the size or alignment of different types with equal layouts are written once for 32-bit targets only.** There the others are aliases of the first. 64-bit targets keep one for each type, as sharing them made two of `moq_route`'s ARM64 benchmarks up to 1.2% slower.
+- **32-bit builds can alias functions that ask about different types when the answer varies by ABI but matches across the two types on every ABI.** Queries that give one constant on every target keep their separate type keys. [Sharing those too](https://github.com/kixel-ai/snek/pull/966) saved 2,394 bytes in `moq_route` at `"z"` but added 179 in `wait`, 54 in `slab` and 79 in `moq_wire`. On 64-bit targets, sharing them slowed `moq_route`'s `moved` benchmark by 1.6% on ARM64, so these targets keep one function per type.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
 
 A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.

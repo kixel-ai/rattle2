@@ -150,7 +150,7 @@ pub enum Mode {
     /// Prove a program with foreign code where its image can't be linked: the theorem and the types of each crate under the foreign
     /// contracts, and no verdict.
     HostedLinked {
-        /// How to compile it, if an executable was explicitly requested. Only `snek_runner` can be.
+        /// How to compile it, if an executable was explicitly requested and its manifest has hosted foreign inputs.
         executable: Option<Level>,
     },
     /// Add the last one to its image, which is the result of that link.
@@ -488,6 +488,8 @@ pub struct Plan {
     hosted_allocator: String,
     hosted_allocator_digest: String,
     hosted_cgus: usize,
+    /// Digest of the manifest-driven hosted foreign inputs for the next executable step.
+    hosted_foreign_digest: String,
     /// Extra diagnostics for native x86-64 O3 commands.
     o3_notes: bool,
     /// Refuse the native O3 fallback path.
@@ -689,6 +691,7 @@ impl Default for Plan {
             hosted_allocator: "system".into(),
             hosted_allocator_digest: String::new(),
             hosted_cgus: 1,
+            hosted_foreign_digest: String::new(),
             o3_notes: false,
             o3_no_fallback: false,
         }
@@ -719,6 +722,11 @@ impl Plan {
         self.hosted_allocator_digest = allocator_digest.into();
         self.hosted_cgus = cgus.max(1);
         self
+    }
+
+    /// Sets the hosted foreign-input digest for subsequently emitted executable steps.
+    pub fn hosted_foreign_digest(&mut self, digest: impl Into<String>) {
+        self.hosted_foreign_digest = digest.into();
     }
 
     /// Adds the native O3 diagnostic options to verdict and unproved build steps.
@@ -779,6 +787,9 @@ impl Plan {
         command.push(cgus.to_string());
         if !digest.is_empty() {
             command.extend(words(["--allocator-digest", digest]));
+        }
+        if standalone && !self.hosted_foreign_digest.is_empty() {
+            command.extend(words(["--foreign-digest", &self.hosted_foreign_digest]));
         }
         command
     }
@@ -916,7 +927,7 @@ impl Plan {
         let is_refused = match mode {
             Mode::Foreign | Mode::Linked(_) | Mode::Joined { .. } => true,
             // Only its process imports have a hosted C runtime.
-            Mode::HostedLinked { executable } => executable.is_some() && name != "snek_runner",
+            Mode::HostedLinked { executable } => executable.is_some(),
             _ => false,
         };
         if self.hosted && is_refused {

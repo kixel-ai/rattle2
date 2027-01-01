@@ -110,6 +110,7 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
                 Lto::None,
                 Allocator::System,
                 NonZeroUsize::MIN,
+                None,
             )
             .unwrap()
     };
@@ -172,6 +173,7 @@ fn builder_matches_the_hosted_reference_fixture() {
             Lto::None,
             Allocator::System,
             NonZeroUsize::MIN,
+            None,
         )
         .unwrap();
     let work = tempfile::tempdir().unwrap();
@@ -256,6 +258,26 @@ fn runner_fixture() -> Program {
     .unwrap()
 }
 
+fn add_test_imports(program: &mut Program, interface: &mut Interface) -> Result<CheckedBinding> {
+    let imports = [
+        ("snek_runner::foreign::link", "snek_runner_link"),
+        ("snek_runner::foreign::spawn", "snek_runner_spawn"),
+        ("snek_runner::foreign::spawn_at", "snek_runner_spawn_at"),
+        ("snek_runner::foreign::thaw", "snek_runner_thaw"),
+        ("snek_runner::foreign::wait", "snek_runner_wait"),
+        ("snek_runner::foreign::wait_at", "snek_runner_wait_at"),
+    ]
+    .into_iter()
+    .map(|(path, symbol)| (path.to_owned(), symbol.to_owned()))
+    .collect();
+    add_hosted_imports(
+        program,
+        interface,
+        &imports,
+        include_str!("../../../rattle/snek_runner/imports.axioms"),
+    )
+}
+
 #[test]
 fn snek_runner_imports_supply_mir2llvm_signatures() {
     let mut interface = Interface::default();
@@ -270,12 +292,12 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
     };
     args.swap(1, 2);
     assert!(
-        add_snek_runner_imports(&mut wrong, &mut interface)
+        add_test_imports(&mut wrong, &mut interface)
             .unwrap_err()
             .to_string()
             .contains("unsupported foreign call")
     );
-    let binding = add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    let binding = add_test_imports(&mut program, &mut interface).unwrap();
     let request = mir2llvm::Request {
         interface: Some(&interface),
         binding: Some(&binding),
@@ -296,22 +318,18 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
 fn snek_runner_imports_refuse_a_changed_mir_signature() {
     let mut interface = Interface::default();
     let mut program = runner_fixture();
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    add_test_imports(&mut program, &mut interface).unwrap();
     program
         .functions
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I64);
-    let error = add_snek_runner_imports(&mut program, &mut interface).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("snek_runner::foreign::extern-wait")
-    );
+    let error = add_test_imports(&mut program, &mut interface).unwrap_err();
+    assert!(error.to_string().contains("snek_runner::foreign::wait"));
     program
         .functions
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I32);
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    add_test_imports(&mut program, &mut interface).unwrap();
 }

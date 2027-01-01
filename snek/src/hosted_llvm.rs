@@ -14,9 +14,12 @@ use mir2llvm::{
 use rattle_ir::interface::{Interface, Parameter, Signature, Type, declared};
 use rattle_ir::pkg;
 use rattle_ir::syntax::{Callee, Operand, Program, Statement};
-use rattle_ir::types::Types;
+use rattle_ir::types::{Type as MirType, Types};
 use snek::Digest;
+use snek_manifest::Hosted;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -28,10 +31,9 @@ pub(crate) const BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
 // As in mir2llvm/examples/hosted.rs, allow whole compiler helpers to finish.
 const LIMIT: Duration = Duration::MAX;
 
-/// Joined bodies contain a forwarding function and an unresolved item ID
-/// for each C import. Give only the pinned runner's calls the names
-/// expected by the foreign import lowering. Their types come from the MIR.
-fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<()> {
+/// Joined bodies contain a forwarding function and an unresolved item ID for each C import.
+/// Give the unresolved call the declared item name expected by the foreign lowering.
+fn name_hosted_import(program: &mut Program, path: &str) -> Result<()> {
     let name = declared(path);
     if program.functions.contains_key(&name) {
         return Ok(());
@@ -50,7 +52,7 @@ fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<(
         bail!("unsupported foreign wrapper for {path}")
     };
     ensure!(
-        callee == item
+        callee.starts_with('#')
             && generics.is_empty()
             && dst == result
             && *dst == wrapper.parameters
@@ -67,110 +69,81 @@ fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<(
     Ok(())
 }
 
-/// Why `process.c` keeps each contract that the hosted runner takes as given of it.
-const IMPORTS: &str = include_str!("hosted_llvm/imports.axioms");
+fn interface_type(
+    types: &Types<'_>,
+    id: rattle_ir::types::Id,
+    lifetimes: &mut Vec<String>,
+    lifetime: Option<usize>,
+) -> Result<Type> {
+    Ok(match types.get(id) {
+        MirType::Unit => Type::Unit,
+        MirType::Bool => Type::Scalar("bool".into()),
+        MirType::Usize => Type::Scalar("usize".into()),
+        MirType::Isize => Type::Scalar("isize".into()),
+        MirType::Int(int) => Type::Scalar(int.rust().into()),
+        MirType::Float(format) => Type::Float(*format),
+        MirType::MaybeNan(format) => Type::MaybeNan(*format),
+        MirType::Named(path, arguments) => {
+            let arguments = arguments
+                .iter()
+                .map(|it| interface_type(types, *it, lifetimes, None))
+                .collect::<Result<Vec<_>>>()?;
+            let lifetime = if path == rattle_ir::interface::SLICE {
+                let index = lifetime.context("slice parameter has no lifetime index")?;
+                let name = format!("'_{index}");
+                lifetimes.push(name.clone());
+                vec![name]
+            } else {
+                Vec::new()
+            };
+            Type::Named {
+                arguments,
+                lifetimes: lifetime,
+                path: path.clone(),
+            }
+        }
+        MirType::Array(inner, length) => Type::Array(
+            Box::new(interface_type(types, *inner, lifetimes, None)?),
+            Box::new(Type::Number(*length)),
+        ),
+        MirType::MaybeUninit(inner) => {
+            Type::MaybeUninit(Box::new(interface_type(types, *inner, lifetimes, None)?))
+        }
+        MirType::RawPointer | MirType::NonNull | MirType::Simd(..) | MirType::Witness(..) => {
+            bail!("unsupported hosted foreign ABI type {}", types.name(id))
+        }
+        MirType::Const(number) => Type::Number(*number),
+    })
+}
 
-/// Adds the C ABI declarations that `mirtext` intentionally leaves out of a package's
-/// `extern "Rattle"` imports. `mir2llvm` still needs their source signatures to lower
-/// calls, while the binding that this gives supplies the symbols that the linker resolves.
-fn add_snek_runner_imports(
+/// Adds explicit hosted foreign declarations to a joined package. The wrapper's MIR supplies
+/// the ABI, while the manifest supplies only the symbol mapping and its committed axioms.
+fn add_hosted_imports(
     program: &mut Program,
     interface: &mut Interface,
+    imports: &BTreeMap<String, String>,
+    axioms: &str,
 ) -> Result<CheckedBinding> {
-    // process.c takes byte slices (pointer and length), then i32s, and returns i32.
-    // Check the pinned compiler's item IDs and MIR types before binding each symbol.
-    let descriptors: &[&str] = &["output", "errors", "cores"];
-    let words: &[&str] = &["words"];
-    let imports = [
-        (
-            "snek_runner::foreign::spawn",
-            "#15d65fc119ea594f",
-            "snek_runner_spawn",
-            words,
-            descriptors,
-        ),
-        (
-            "snek_runner::foreign::wait",
-            "#b7e8b68afa995919",
-            "snek_runner_wait",
-            &[],
-            &["process"],
-        ),
-        (
-            "snek_runner::foreign::spawn_at",
-            "#2010d9442e58e40d",
-            "snek_runner_spawn_at",
-            &["words", "cwd"],
-            descriptors,
-        ),
-        (
-            "snek_runner::foreign::wait_at",
-            "#751afd0782b2bf9f",
-            "snek_runner_wait_at",
-            &[],
-            &["process"],
-        ),
-        (
-            "snek_runner::foreign::link",
-            "#b4800ec154c93d90",
-            "snek_runner_link",
-            &["from", "to"],
-            &[],
-        ),
-        (
-            "snek_runner::foreign::thaw",
-            "#d550ec30fcf660",
-            "snek_runner_thaw",
-            &["cwd"],
-            &[],
-        ),
-    ];
     let mut binding = Binding::default();
-    for (path, item, symbol, slices, ints) in imports {
-        name_runner_import(program, path, item)?;
+    for (path, symbol) in imports {
+        name_hosted_import(program, path)?;
         let import = declared(path);
         let mut types = Types::new(program);
         let (found, result) = types
             .signature(&import, &[])
             .map_err(|error| anyhow::anyhow!("can't read the {import} MIR signature: {error}"))?;
-        let names = slices.iter().chain(ints);
-        ensure!(
-            found.len() == names.clone().count(),
-            "wrong parameter count in {import} for the hosted snek_runner ABI"
-        );
-        ensure!(
-            types.name(result) == "i32",
-            "the {import} MIR result has type {}, but the hosted C ABI has i32",
-            types.name(result)
-        );
-
-        let mut parameters = Vec::new();
         let mut lifetimes = Vec::new();
-        for (at, (&name, ty)) in names.zip(found).enumerate() {
-            let (expected, parameter) = if at < slices.len() {
-                let lifetime = format!("'_{at}");
-                lifetimes.push(lifetime.clone());
-                (
-                    "core::slice::RefSlice<u8>",
-                    Type::Named {
-                        arguments: vec![Type::Scalar("u8".to_owned())],
-                        lifetimes: vec![lifetime],
-                        path: rattle_ir::interface::SLICE.to_owned(),
-                    },
-                )
-            } else {
-                ("i32", Type::Scalar("i32".to_owned()))
-            };
-            ensure!(
-                types.name(ty) == expected,
-                "the {import} MIR parameter {at} has type {}, but the hosted C ABI has {expected}",
-                types.name(ty)
-            );
-            parameters.push(Parameter {
-                name: name.to_owned(),
-                ty: parameter,
-            });
-        }
+        let parameters = found
+            .iter()
+            .enumerate()
+            .map(|(index, ty)| {
+                Ok(Parameter {
+                    name: format!("_{index}"),
+                    ty: interface_type(&types, *ty, &mut lifetimes, Some(index))?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let result = interface_type(&types, result, &mut lifetimes, None)?;
         let expected = Signature {
             clauses: Vec::new(),
             docs: Vec::new(),
@@ -181,22 +154,25 @@ fn add_snek_runner_imports(
             owner: None,
             parameters,
             receiver: None,
-            result: Type::Scalar("i32".to_owned()),
+            result,
             source: Vec::new(),
         };
         if let Some(found) = interface.imports.get(path) {
             ensure!(
                 found == &expected,
-                "the {path} declaration differs from the hosted snek_runner ABI"
+                "the {path} declaration differs from the hosted foreign ABI"
             );
         } else {
             interface.imports.insert(path.to_owned(), expected);
         }
-        binding.imports.insert(path.into(), symbol.into());
+        binding.imports.insert(path.clone(), symbol.clone());
     }
     binding
-        .verify_text(IMPORTS, program, interface)
-        .map_err(|it| anyhow::anyhow!("hosted_llvm/imports.axioms: {it}"))
+        .check_facade(interface)
+        .map_err(|it| anyhow::anyhow!("hosted foreign imports: {it}"))?;
+    binding
+        .verify_text(axioms, program, interface)
+        .map_err(|it| anyhow::anyhow!("hosted imports.axioms: {it}"))
 }
 
 /// The target for which this process can execute a hosted Rattle program.
@@ -217,6 +193,81 @@ pub(crate) fn host_target() -> Result<NativeTarget> {
 /// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
+}
+
+/// Resolved, content-addressed inputs for one manifest's hosted foreign link.
+#[derive(Clone, Debug)]
+pub(crate) struct HostedInputs {
+    pub root: PathBuf,
+    pub imports: BTreeMap<String, String>,
+    pub axioms: Vec<u8>,
+    pub c_sources: Vec<PathBuf>,
+    pub drivers: BTreeSet<PathBuf>,
+    pub libraries: Vec<String>,
+    pub flags: Vec<String>,
+}
+
+impl HostedInputs {
+    /// Resolve a manifest table while refusing paths outside the checkout.
+    pub(crate) fn read(root: &Path, folder: &str, hosted: &Hosted) -> Result<Self> {
+        let below = |relative: &str| {
+            let root_path = root.join(relative);
+            let path = if root_path.exists() {
+                root_path
+            } else {
+                root.join(folder).join(relative)
+            };
+            let path = path
+                .canonicalize()
+                .with_context(|| format!("can't read {relative}"))?;
+            ensure!(
+                path.starts_with(root),
+                "hosted foreign path escapes the checkout: {relative}"
+            );
+            Ok::<_, anyhow::Error>(path)
+        };
+        let axioms = fs::read(below(&hosted.axioms)?)
+            .with_context(|| format!("can't read hosted imports axioms {}", hosted.axioms))?;
+        let c_sources = hosted
+            .c
+            .iter()
+            .map(|it| below(it))
+            .collect::<Result<Vec<_>>>()?;
+        let drivers = hosted
+            .drivers
+            .iter()
+            .map(|it| below(it))
+            .collect::<Result<BTreeSet<_>>>()?;
+        Ok(Self {
+            root: root.to_owned(),
+            imports: hosted.imports.clone(),
+            axioms,
+            c_sources,
+            drivers,
+            libraries: hosted.libraries.clone(),
+            flags: hosted.flags.clone(),
+        })
+    }
+
+    pub(crate) fn digest(&self) -> Result<Digest> {
+        let mut parts: Vec<Vec<u8>> = vec![self.axioms.clone()];
+        for path in &self.c_sources {
+            parts.push(path.to_string_lossy().as_bytes().to_vec());
+            parts.push(fs::read(path)?);
+        }
+        for path in &self.drivers {
+            parts.push(path.to_string_lossy().as_bytes().to_vec());
+            parts.push(fs::read(path)?);
+        }
+        for (path, symbol) in &self.imports {
+            parts.push(path.as_bytes().to_vec());
+            parts.push(symbol.as_bytes().to_vec());
+        }
+        for value in self.libraries.iter().chain(&self.flags) {
+            parts.push(value.as_bytes().to_vec());
+        }
+        Ok(Digest::of_parts(parts.iter().map(Vec::as_slice)))
+    }
 }
 
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
@@ -362,6 +413,7 @@ impl Builder {
         lto: Lto,
         allocator: Allocator,
         count: NonZeroUsize,
+        foreign: Option<&HostedInputs>,
     ) -> Result<PathBuf> {
         let allocator_bytes = allocator
             .object_path()
@@ -372,33 +424,57 @@ impl Builder {
         if allocator != Allocator::System && allocator_bytes.is_empty() {
             bail!("the {} allocator object is empty", allocator.name());
         }
-        let process_source: &[u8] = if entry.starts_with("snek_runner::") {
-            include_bytes!("../../rattle/snek_runner/process.c").as_slice()
-        } else {
-            &[]
-        };
+        let foreign_sources = foreign
+            .map(|it| {
+                it.c_sources
+                    .iter()
+                    .map(fs::read)
+                    .collect::<io::Result<Vec<_>>>()
+            })
+            .transpose()?;
+        let mut foreign_key = Vec::new();
+        if let Some(it) = foreign {
+            foreign_key.push(it.axioms.clone());
+            foreign_key.extend(foreign_sources.iter().flatten().cloned());
+            for (path, symbol) in &it.imports {
+                foreign_key.push(path.as_bytes().to_vec());
+                foreign_key.push(symbol.as_bytes().to_vec());
+            }
+            for value in it.libraries.iter().chain(&it.flags) {
+                foreign_key.push(value.as_bytes().to_vec());
+            }
+            for path in &it.drivers {
+                foreign_key.push(path.to_string_lossy().as_bytes().to_vec());
+                foreign_key.push(fs::read(path)?);
+            }
+        }
         let lto_name: &[u8] = match lto {
             Lto::None => b"lto-none",
             Lto::Thin => b"lto-thin",
         };
-        let key = Digest::of_parts([
+        let versions = self.versions(lto)?;
+        let level_name = level.to_string();
+        let count_name = count.get().to_string();
+        let proven_name = [proof.is_some() as u8];
+        let mut key_parts: Vec<&[u8]> = vec![
             b"snek hosted mir2llvm v4",
             package,
             entry.as_bytes(),
             self.target.triple().as_bytes(),
-            self.versions(lto)?.as_bytes(),
+            versions.as_bytes(),
             BACKEND_DIGEST.as_bytes(),
-            level.to_string().as_bytes(),
+            level_name.as_bytes(),
             lto_name,
-            count.get().to_string().as_bytes(),
+            count_name.as_bytes(),
             allocator.name().as_bytes(),
             allocator_bytes.as_slice(),
-            &[proof.is_some() as u8],
+            &proven_name,
             mir2llvm::RUNTIME.as_bytes(),
             hosted::HEADER.as_bytes(),
             hosted::RUNTIME.as_bytes(),
-            process_source,
-        ]);
+        ];
+        key_parts.extend(foreign_key.iter().map(Vec::as_slice));
+        let key = Digest::of_parts(key_parts);
         let name = key.to_string();
         self.cache.uses("hosted", &name, key)?;
         let folder = self.cache.cache_root().join("hosted").join(name);
@@ -413,8 +489,8 @@ impl Builder {
         // Accept both formats while keeping the format-specific readers strict.
         let (mut program, mut interface) = match pkg::Package::read(package) {
             Ok(package) => (package.program, Some(package.interface)),
-            Err(error) if entry.starts_with("snek_runner::") => {
-                bail!("snek_runner hosted package is not a full mirtext package: {error}")
+            Err(error) if foreign.is_some() => {
+                bail!("hosted foreign package is not a full mirtext package: {error}")
             }
             Err(_) => (
                 pkg::program(package)
@@ -423,12 +499,14 @@ impl Builder {
                 None,
             ),
         };
-        let binding = if entry.starts_with("snek_runner::") {
-            Some(add_snek_runner_imports(
+        let binding = if let Some(foreign) = foreign {
+            Some(add_hosted_imports(
                 &mut program,
                 interface
                     .as_mut()
-                    .context("snek_runner hosted package has no interface")?,
+                    .context("hosted foreign package has no interface")?,
+                &foreign.imports,
+                str::from_utf8(&foreign.axioms).context("hosted imports.axioms is not UTF-8")?,
             )?)
         } else {
             None
@@ -464,21 +542,48 @@ impl Builder {
             Ok(object)
         };
         let hosted_o = compile_c(&hosted::save_runtime(work).map_err(|it| anyhow::anyhow!(it))?)?;
-        let process_o = if entry.starts_with("snek_runner::") {
-            let text = include_str!("../../rattle/snek_runner/process.c");
-            let source = tools::save(work.join("snek_runner_process.c"), text);
-            Some(compile_c(&source.map_err(|it| anyhow::anyhow!(it))?)?)
-        } else {
-            None
-        };
+        let foreign_o = foreign
+            .map(|it| {
+                it.c_sources
+                    .iter()
+                    .enumerate()
+                    .map(|(index, source)| {
+                        let output = work.join(format!("foreign{index}.c"));
+                        fs::copy(source, &output)?;
+                        compile_c(&output)
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
         let mut link = tools::clang(self.target).map_err(anyhow::Error::msg)?;
         if !self.target.is_apple() {
             // What the objects are for. On a Mac every executable is that.
             link.arg("-pie");
         }
         link.args(["-pthread", "-lm"]).args(&objects).arg(&hosted_o);
-        if let Some(process_o) = &process_o {
-            link.arg(process_o);
+        link.args(&foreign_o);
+        if let Some(foreign) = foreign {
+            let library = mir2llvm::library::Library {
+                name: "hosted",
+                modules: Vec::new(),
+                sources: Vec::new(),
+                drivers: foreign.drivers.clone(),
+                exports: BTreeSet::new(),
+                host: BTreeSet::new(),
+                may_take: BTreeSet::new(),
+                dlls: BTreeMap::new(),
+                root: &foreign.root,
+                level,
+                limit: LIMIT,
+            };
+            let drivers = library
+                .compile_drivers(self.target)
+                .map_err(|it| anyhow::anyhow!(it))?;
+            link.args(&drivers.archives)
+                .args(&drivers.search)
+                .args(&drivers.flags);
+            link.args(&foreign.libraries).args(&foreign.flags);
         }
         if let Some(allocator) = allocator.object_path() {
             link.arg(allocator);

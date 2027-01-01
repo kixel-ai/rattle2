@@ -26,11 +26,7 @@ pub fn hosted_digest(root: &Path) -> io::Result<(String, Vec<PathBuf>)> {
     let (digest, mut read) = digest_crates(root, &HOSTED_CRATES)?;
     let mut hasher = Sha256::new();
     hasher.update(digest.as_bytes());
-    for name in [
-        "snek/src/hosted_llvm.rs",
-        "snek/src/hosted_llvm/imports.axioms",
-        "rattle/snek_runner/process.c",
-    ] {
+    for name in ["snek/src/hosted_llvm.rs"] {
         let path = root.join(name);
         let bytes = fs::read(&path)?;
         hasher.update((name.len() as u64).to_le_bytes());

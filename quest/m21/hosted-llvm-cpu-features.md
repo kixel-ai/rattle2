@@ -4,7 +4,7 @@
 
 Let hosted `mir2llvm` executable builds (`snek` and `mir2llvm/examples/hosted.rs`) explicitly select typed ISA feature sets over the target baseline CPU (including x86-64 `+sha` / SHA-NI and ARM64 `+sha2` / ARMv8 SHA-2) via `mir2llvm::Machine::parse`, include those choices in the hosted cache key and plan config, emit a fail-closed startup CPU-feature guard in [`mir2llvm/src/hosted.c`](/mir2llvm/src/hosted.c) covering every enabled extension above baseline so binaries compiled for optional features print a clear diagnostic and exit non-zero instead of crashing with `SIGILL` on older CPUs, and measure before/after SHA-256 throughput on `x86_64` and `aarch64`.
 
-Non-goals: linking declared `[foreign]` code in hosted executables (tracked separately in [`/quest/m21/hosted-llvm-foreign-linking.md`](/quest/m21/hosted-llvm-foreign-linking.md), which owns `## Closes` for `#869`), full runtime multi-versioning (`ifunc` / leaf-outlined dispatch, deferred until pulled), or adopting SHA-NI in Rattle's verified native x86-64 backend (declined in [`kixel-ai/rattle#212`](https://github.com/kixel-ai/rattle/issues/212)).
+Non-goals: full runtime multi-versioning (`ifunc` / leaf-outlined dispatch, deferred until pulled), or adopting SHA-NI in Rattle's verified native x86-64 backend (declined in [`kixel-ai/rattle#212`](https://github.com/kixel-ai/rattle/issues/212)).
 
 ## Plan
 
@@ -43,9 +43,12 @@ Implementation steps:
 
 ## Related
 
-- [Let hosted mir2llvm executables use CPU features (SHA-NI, ARMv8 SHA-2) and link [foreign] code](https://github.com/kixel-ai/snek/issues/869) - parent issue (`## Closes` owned by `hosted-llvm-foreign-linking.md`)
-- [Support declared [foreign] linking and conditional axioms in hosted mir2llvm builds](/quest/m21/hosted-llvm-foreign-linking.md) - sibling quest closing `#869`
+- [Let hosted mir2llvm executables use CPU features (SHA-NI, ARMv8 SHA-2) and link [foreign] code](https://github.com/kixel-ai/snek/issues/869) - parent issue
 - [Complete SHA-256 backend acceleration after fork pin](/quest/m21/adopt-wave1-fork-stdlib.md) - `snek_runner` SHA-256 adoption quest
+
+## Closes
+
+- [Let hosted mir2llvm executables use CPU features (SHA-NI, ARMv8 SHA-2) and link [foreign] code](https://github.com/kixel-ai/snek/issues/869)
 
 ## Hosts
 

@@ -770,6 +770,7 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
             sources: sources.iter().map(|it| (*it).to_owned()).collect(),
             axioms: "p.axioms".to_owned(),
             stack: 1,
+            hosted: None,
         };
         repo.foreign("p", &declared, &store, Reader::Run(&store))
     };

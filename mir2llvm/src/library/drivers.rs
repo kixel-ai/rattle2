@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Default)]
-pub(super) struct Drivers {
+pub struct Drivers {
     pub archives: Vec<PathBuf>,
-    bitcode: Vec<PathBuf>,
-    flags: Vec<String>,
-    search: Vec<String>,
+    pub(crate) bitcode: Vec<PathBuf>,
+    pub flags: Vec<String>,
+    pub search: Vec<String>,
 }
 
 impl NativeTarget {
@@ -73,9 +73,10 @@ impl NativeTarget {
 }
 
 impl Library<'_> {
-    pub(super) fn compile_drivers(&self, target: NativeTarget) -> Result<Drivers> {
+    pub fn compile_drivers(&self, target: NativeTarget) -> Result<Drivers> {
         let mut drivers = Drivers::default();
         for relative in &self.drivers {
+            let relative = relative.strip_prefix(self.root).unwrap_or(relative);
             let manifest = self
                 .root
                 .join(relative)

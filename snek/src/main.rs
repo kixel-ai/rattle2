@@ -688,7 +688,12 @@ impl Host {
         #[cfg(feature = "llvm")]
         let hosted = (hosted_requested
             || hosted_llvm::use_hosted()
-            || manifest.crates().any(|folder| manifest.hosted(folder)))
+            || manifest.crates().any(|folder| {
+                manifest.hosted(folder)
+                    || manifest
+                        .foreign(folder)
+                        .is_some_and(|it| it.hosted.is_some())
+            }))
         .then(|| {
             hosted_llvm::Builder::new(
                 caches.join("snek").join("hosted"),
@@ -770,7 +775,13 @@ impl Host {
     }
 
     fn hosted_for(&self, folder: &str) -> bool {
-        self.hosted_requested || self.hosted_by_default() || self.manifest.hosted(folder)
+        self.hosted_requested
+            || self.hosted_by_default()
+            || self.manifest.hosted(folder)
+            || self
+                .manifest
+                .foreign(folder)
+                .is_some_and(|foreign| foreign.hosted.is_some())
     }
 
     fn hosted_chain(&self, chain: &Chain) -> bool {
@@ -818,7 +829,7 @@ impl Host {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.hosted_by_default() {
+        if self.hosted_requested || self.hosted_by_default() || it.hosted.is_some() {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
         Ok((Mode::Linked(foreign), missing))
@@ -1227,7 +1238,10 @@ impl Host {
         for chain in chains {
             let mut use_hosted = self.hosted_chain(chain);
             if self.tools.native_x64 && use_hosted {
-                if self.declared(chain).is_some() {
+                if self
+                    .declared(chain)
+                    .is_some_and(|(_, foreign)| foreign.hosted.is_none())
+                {
                     ensure!(
                         matches!(mode, Mode::Prove { executable: None }),
                         "--hosted cannot link a [foreign] image on x86-64 Linux"
@@ -1410,12 +1424,20 @@ impl Host {
                 _ => mode.clone(),
             };
             if let (Mode::HostedLinked { .. }, Some(last)) = (&own, crates.last()) {
-                foreign_image_unchecked = true;
-                let why =
-                    "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
+                let hosted_axioms = self
+                    .declared(chain)
+                    .and_then(|(_, foreign)| foreign.hosted.as_ref())
+                    .map(|hosted| format!("{}/{}", last.folder, hosted.axioms));
+                if hosted_axioms.is_none() {
+                    foreign_image_unchecked = true;
+                }
+                let why = hosted_axioms.map_or_else(
+                    || "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n".to_owned(),
+                    |path| format!("verified hosted foreign imports axioms: {path}\n"),
+                );
                 notes.push(Note {
                     step: last.name().to_owned(),
-                    text: why.to_owned(),
+                    text: why,
                 });
             }
             if matches!(own, Mode::Prove { .. })
@@ -1424,6 +1446,22 @@ impl Host {
             {
                 return Err(Undeclared(why).into());
             }
+            #[cfg(feature = "llvm")]
+            let foreign_digest = self
+                .declared(chain)
+                .and_then(|(folder, foreign)| {
+                    foreign.hosted.as_ref().map(|hosted| {
+                        hosted_llvm::HostedInputs::read(&self.repo.root, folder, hosted)
+                    })
+                })
+                .transpose()?
+                .map(|it| it.digest())
+                .transpose()?
+                .map(|it| it.to_string())
+                .unwrap_or_default();
+            #[cfg(not(feature = "llvm"))]
+            let foreign_digest = String::new();
+            plan.hosted_foreign_digest(foreign_digest);
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
         }

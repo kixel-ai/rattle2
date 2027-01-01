@@ -199,7 +199,10 @@ fn prove(host: &Host, folder: &str) -> Result<Proof> {
     };
     let mut proof = Proof::default();
     if let Some(foreign) = host.manifest.foreign(folder) {
-        let list = PathBuf::from(folder).join(&foreign.axioms);
+        let list = foreign.hosted.as_ref().map_or_else(
+            || PathBuf::from(folder).join(&foreign.axioms),
+            |hosted| PathBuf::from(folder).join(&hosted.axioms),
+        );
         ensure!(
             host.repo.root.join(&list).is_file(),
             "missing {}",

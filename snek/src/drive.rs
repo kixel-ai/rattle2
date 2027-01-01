@@ -370,6 +370,7 @@ fn try_execute(
             let mut allocator = Allocator::System;
             let mut count = std::num::NonZeroUsize::MIN;
             let mut allocator_digest = None;
+            let mut foreign_digest = None;
             let mut words = rest.iter();
             while let Some(word) = words.next() {
                 match word.as_str() {
@@ -399,6 +400,14 @@ fn try_execute(
                             words
                                 .next()
                                 .context("--allocator-digest needs a value")?
+                                .to_owned(),
+                        );
+                    }
+                    "--foreign-digest" => {
+                        foreign_digest = Some(
+                            words
+                                .next()
+                                .context("--foreign-digest needs a value")?
                                 .to_owned(),
                         );
                     }
@@ -445,8 +454,42 @@ fn try_execute(
                 bail!("a hosted build needs exactly one MIR package to compile")
             };
             let package = read(package)?;
+            let hosted_foreign = {
+                let module = entry.split("::").next().unwrap_or(entry);
+                let manifest = context.repo.manifest()?;
+                manifest
+                    .foreign(module)
+                    .and_then(|foreign| foreign.hosted.as_ref())
+                    .map(|foreign| {
+                        hosted_llvm::HostedInputs::read(
+                            &context.repo.root,
+                            manifest.folder(module).unwrap_or(module),
+                            foreign,
+                        )
+                    })
+                    .transpose()?
+            };
+            if let Some(expected) = foreign_digest {
+                let actual = hosted_foreign
+                    .as_ref()
+                    .context("--foreign-digest has no [foreign.hosted] inputs")?
+                    .digest()?
+                    .to_string();
+                ensure!(
+                    actual == expected,
+                    "hosted foreign inputs changed; rebuild the plan"
+                );
+            }
             let executable = hosted.build_with(
-                &package, entry, level, is_fresh, proof, lto, allocator, count,
+                &package,
+                entry,
+                level,
+                is_fresh,
+                proof,
+                lto,
+                allocator,
+                count,
+                hosted_foreign.as_ref(),
             )?;
             let bytes = fs::read(executable)?;
             let digest = context.store.add_bytes(&bytes)?;

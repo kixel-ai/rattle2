@@ -564,10 +564,15 @@ fn materialize(
         }
         fs::write(target.join("snek.toml"), toml::to_string(&entry)?)?;
         let axioms = manifest.foreign(folder).map(|it| it.axioms.as_str());
+        let hosted_axioms = manifest
+            .foreign(folder)
+            .and_then(|it| it.hosted.as_ref())
+            .map(|it| it.axioms.as_str());
         for part in PARTS
             .into_iter()
             .chain(["imports.axioms", "stand-ins.axioms"])
             .chain(axioms)
+            .chain(hosted_axioms)
         {
             if !source.join(part).try_exists()? {
                 continue;

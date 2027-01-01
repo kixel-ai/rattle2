@@ -12,8 +12,8 @@ use core::fmt;
 use rattle_ir::stdlib::LIBRARY;
 pub use snek_manifest::{
     Avx2, Bench, Binaries, Bundle, C, CratePattern, Entry, External, Ffi, Foreign, Generated, Glue,
-    Host, Js, Oracle, Rattle, Rs, Runner, Targets, ToolHost, Tools, Upstream, check_package_name,
-    crates, crates_dir, normalize_name,
+    Host, Hosted, Js, Oracle, Rattle, Rs, Runner, Targets, ToolHost, Tools, Upstream,
+    check_package_name, crates, crates_dir, normalize_name,
 };
 pub type Root = snek_manifest::Root<Rattle>;
 
@@ -382,8 +382,47 @@ trait CheckForeign {
 }
 impl CheckForeign for Foreign {
     fn check(&self, folder: &str) -> Result<(), Error> {
-        let mut paths = self.sources.iter().chain([&self.image, &self.axioms]);
-        paths.try_for_each(|it| check_path(folder, it))
+        let paths = self.sources.iter().chain([&self.image, &self.axioms]);
+        paths.clone().try_for_each(|it| check_path(folder, it))?;
+        if let Some(hosted) = &self.hosted {
+            hosted
+                .c
+                .iter()
+                .chain(&hosted.drivers)
+                .chain([&hosted.axioms])
+                .try_for_each(|it| check_path(folder, it))?;
+            if hosted.imports.is_empty() {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] needs nonempty imports".to_owned(),
+                ));
+            }
+            if hosted.c.is_empty() && hosted.drivers.is_empty() {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] needs c or drivers".to_owned(),
+                ));
+            }
+            let valid_symbol = |symbol: &str| {
+                let mut chars = symbol.bytes();
+                chars
+                    .next()
+                    .is_some_and(|it| it == b'_' || it.is_ascii_alphabetic())
+                    && chars.all(|it| it == b'_' || it.is_ascii_alphanumeric())
+            };
+            if hosted
+                .imports
+                .keys()
+                .any(|it| it.is_empty() || it.contains(['\n', '\0']))
+                || hosted.imports.values().any(|it| !valid_symbol(it))
+            {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] has an invalid import or symbol".to_owned(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -560,7 +599,7 @@ impl Manifest {
             }
             if let Some(foreign) = &entry.foreign {
                 foreign.check(folder)?;
-                if entry.hosted {
+                if entry.hosted && foreign.hosted.is_none() {
                     return Err(Error::HostedForeign(folder.clone()));
                 }
                 if entry.rs.is_some() {

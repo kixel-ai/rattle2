@@ -2392,6 +2392,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {
+            if words.miri_budget {
+                let budget = jobs::miri()?;
+                println!("{} {}", budget.interpreters, budget.mib);
+                return Ok(ExitCode::SUCCESS);
+            }
             let (host, rustc) = words.check()?;
             let interpreted = if words.is_interpreted() {
                 interpret(&words, limits)?
@@ -2513,6 +2518,15 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         };
+    }
+    #[cfg(all(unix, feature = "rs"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|it| it == heavy::ENTER)
+    {
+        let Err(error) = heavy::enter(std::env::args_os().skip(2));
+        eprintln!("error: snek {}: {error:#}", heavy::ENTER);
+        return ExitCode::from(2);
     }
     #[cfg(target_os = "macos")]
     if let Err(error) = checked::open_own() {

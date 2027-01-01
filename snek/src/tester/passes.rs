@@ -311,6 +311,7 @@ pub fn settings(environment: &Environment, root: &Path) -> Vec<Vec<u8>> {
         "CARGO_TARGET_DIR",
         "CARGO_BUILD_TARGET_DIR",
         "CARGO_BUILD_JOBS",
+        "NEXTEST_TEST_THREADS",
         "RUST_BACKTRACE",
     ];
     let mut found = Vec::new();

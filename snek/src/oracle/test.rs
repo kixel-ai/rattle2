@@ -33,6 +33,16 @@ fn compare(repo: &Repo, crates: &[&str], count: Option<u64>) -> Result<()> {
 }
 
 #[test]
+fn recording_creates_the_missing_harness_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let new = root.path().join(".tmp/harness/crate.answers");
+    let mut command = Command::new("git");
+    command.arg("--version");
+    write_whole(command, &new).unwrap();
+    assert!(fs::read_to_string(new).unwrap().starts_with("git version"));
+}
+
+#[test]
 fn a_harness_is_told_the_crate_and_the_count() {
     let script = "echo \"$@\" >>said && test -e .tmp/c/moq/a.rs";
     let (it, repo) = fixture("count = 7", script);

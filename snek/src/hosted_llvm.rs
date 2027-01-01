@@ -3,6 +3,7 @@
 //! Rattle's proof ends at MIR. The lowering, LLVM code generation and C hosted runtime are tested
 //! at their call sites and are deliberately kept out of the proof claims.
 
+use crate::store::Store;
 use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, bail, ensure};
 use mir2llvm::hosted::Allocator;
@@ -18,11 +19,10 @@ use snek::Digest;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::{env, str};
 
-/// The LLVM major version used by this repository's `mir2llvm` tests and Nix shell.
-pub(crate) const LLVM_MAJOR: u32 = tools::LLVM;
 /// Digest of the lowering and emission sources embedded by `snek`'s build script.
 pub(crate) const BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
 // As in mir2llvm/examples/hosted.rs, allow whole compiler helpers to finish.
@@ -271,16 +271,23 @@ pub(crate) fn check_proven(
 /// A content-addressed hosted executable builder.
 pub(crate) struct Builder {
     target: NativeTarget,
-    cache: PathBuf,
+    cache: Store,
     tools: ToolsBundle,
+    versions: OnceLock<Result<Digest, String>>,
+    thin_versions: OnceLock<Result<Digest, String>>,
 }
 
 impl Builder {
     pub(crate) fn new(cache: PathBuf, tools: ToolsBundle) -> Result<Self> {
         Ok(Self {
             target: host_target()?,
-            cache,
+            cache: Store::open(
+                cache.parent().context("hosted cache has no parent")?,
+                std::time::SystemTime::now(),
+            )?,
             tools,
+            versions: OnceLock::new(),
+            thin_versions: OnceLock::new(),
         })
     }
 
@@ -289,9 +296,52 @@ impl Builder {
     pub(crate) fn of_arm64(cache: PathBuf, tools: ToolsBundle) -> Self {
         Self {
             target: NativeTarget::LinuxArm64,
-            cache,
+            cache: Store::open(cache.parent().unwrap(), std::time::SystemTime::now()).unwrap(),
             tools,
+            versions: OnceLock::new(),
+            thin_versions: OnceLock::new(),
         }
+    }
+
+    /// Fingerprint the commands selected by ToolsBundle, including a Nix
+    /// wrapper and the freestanding compiler when they differ.
+    pub(crate) fn versions(&self, lto: Lto) -> Result<Digest> {
+        let versions = match lto {
+            Lto::None => &self.versions,
+            Lto::Thin => &self.thin_versions,
+        };
+        let probed = versions
+            .get_or_init(|| self.probe(lto).map_err(|error| format!("{error:#}")))
+            .as_ref()
+            .copied()
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        // A later ThinLTO request may have selected the pinned bundle for
+        // all tools, including a previously probed non-LTO build.
+        Ok(self.tools.selected_digest().unwrap_or(probed))
+    }
+
+    fn probe(&self, lto: Lto) -> Result<Digest> {
+        let names = needs(self.target, lto);
+        self.tools.ready(&names)?;
+        if let Some(digest) = self.tools.selected_digest() {
+            return Ok(digest);
+        }
+        let mut parts = Vec::new();
+        for name in names {
+            let mut command = if name == tools::PLAIN_CLANG {
+                tools::plain_clang(self.target)
+            } else {
+                tools::command(name)
+            };
+            let output = command.arg("--version").output()?;
+            ensure!(
+                output.status.success(),
+                "{name} --version failed: {}",
+                output.status
+            );
+            parts.extend([name.as_bytes().to_vec(), output.stdout, output.stderr]);
+        }
+        Ok(Digest::of_parts(parts.iter().map(Vec::as_slice)))
     }
 
     /// Compiles a hosted package with explicit codegen and allocator choices.
@@ -332,11 +382,11 @@ impl Builder {
             Lto::Thin => b"lto-thin",
         };
         let key = Digest::of_parts([
-            b"snek hosted mir2llvm v3",
+            b"snek hosted mir2llvm v4",
             package,
             entry.as_bytes(),
             self.target.triple().as_bytes(),
-            LLVM_MAJOR.to_string().as_bytes(),
+            self.versions(lto)?.as_bytes(),
             BACKEND_DIGEST.as_bytes(),
             level.to_string().as_bytes(),
             lto_name,
@@ -349,16 +399,14 @@ impl Builder {
             hosted::RUNTIME.as_bytes(),
             process_source,
         ]);
-        let folder = self.cache.join(key.to_string());
+        let name = key.to_string();
+        self.cache.uses("hosted", &name, key)?;
+        let folder = self.cache.cache_root().join("hosted").join(name);
         let executable = folder.join("program");
         if !force && executable.is_file() {
             return Ok(executable);
         }
-        self.tools.ready(&needs(self.target, lto))?;
-        fs::create_dir_all(&self.cache)?;
-        let temporary = tempfile::Builder::new()
-            .prefix(".hosted-")
-            .tempdir_in(&self.cache)?;
+        let temporary = tempfile::tempdir_in(self.cache.scratch())?;
         let work = temporary.path();
         // `snek`'s verdict step emits the ordinary `mirtext program` JSON. Helper rebuild
         // packages may use `rattle/hosted` JSON because they cross an `extern "Rust"` boundary.
@@ -438,15 +486,11 @@ impl Builder {
         link.arg("-o").arg(work.join("program"));
         tools::run_within(&mut link, LIMIT).map_err(|it| with_hint(self.target, it))?;
         fs::create_dir_all(&folder)?;
-        let temporary = folder.join(format!(".program.{}.tmp", std::process::id()));
-        if temporary.exists() {
-            fs::remove_file(&temporary)?;
-        }
+        // Use a distinct name even across threads. Close the writable
+        // descriptor before publishing an executable (ETXTBSY on Linux).
+        let temporary = tempfile::NamedTempFile::new_in(&folder)?.into_temp_path();
         fs::rename(work.join("program"), &temporary)?;
-        if let Err(error) = fs::rename(&temporary, &executable) {
-            let _ = fs::remove_file(&temporary);
-            return Err(error.into());
-        }
+        temporary.persist(&executable)?;
         Ok(executable)
     }
 }

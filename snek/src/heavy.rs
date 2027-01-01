@@ -110,6 +110,16 @@ impl HeavySlots {
         Ok(None)
     }
 
+    pub fn cancel_on_drop(&self) -> impl Drop + '_ {
+        struct Cancel<'a>(&'a HeavySlots);
+        impl Drop for Cancel<'_> {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        Cancel(self)
+    }
+
     pub fn cancel(&self) {
         self.inner.canceled.store(true, Ordering::Release);
         let _wake = self
@@ -183,19 +193,23 @@ fn host_memory_gib() -> Option<u64> {
 
 #[cfg(unix)]
 fn try_lock(file: &File) -> Result<bool> {
-    // SAFETY: flock only reads the valid descriptor and does not retain a pointer.
-    let result = unsafe {
-        libc::flock(
-            std::os::fd::AsRawFd::as_raw_fd(file),
-            libc::LOCK_EX | libc::LOCK_NB,
-        )
-    };
-    if result == 0 {
-        Ok(true)
-    } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::EWOULDBLOCK) {
-        Ok(false)
-    } else {
-        Err(std::io::Error::last_os_error().into())
+    loop {
+        // SAFETY: flock only reads the valid descriptor and does not retain a pointer.
+        let result = unsafe {
+            libc::flock(
+                std::os::fd::AsRawFd::as_raw_fd(file),
+                libc::LOCK_EX | libc::LOCK_NB,
+            )
+        };
+        if result == 0 {
+            return Ok(true);
+        }
+        let error = std::io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EWOULDBLOCK) => return Ok(false),
+            _ => return Err(error.into()),
+        }
     }
 }
 
@@ -276,6 +290,30 @@ mod test {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(own.try_acquire().unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn early_error_cancels_before_the_scope_joins_blocked_steps() {
+        let cache = tempfile::tempdir().unwrap();
+        let _held = pool(cache.path()).acquire().unwrap();
+        let other = pool(cache.path());
+        let result = std::thread::scope(|scope| -> Result<()> {
+            let _cancel = other.cancel_on_drop();
+            let (ready, started) = std::sync::mpsc::sync_channel(0);
+            let other = &other;
+            scope.spawn(move || {
+                assert!(other.try_acquire().unwrap().is_none());
+                ready.send(()).unwrap();
+                assert!(other.acquire().is_err());
+            });
+            started.recv()?;
+            bail!("library confirmation failed")
+        });
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "library confirmation failed"
+        );
     }
 
     #[test]

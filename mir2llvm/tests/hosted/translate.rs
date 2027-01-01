@@ -25,6 +25,36 @@ fn library(mir: &str) -> Result<String, String> {
 }
 
 #[test]
+fn hosted_debug_and_pie_share_one_module_flags_list() {
+    let mir = parse(&program("")).unwrap();
+    let options = NativeOptions {
+        has_debug: true,
+        ..NativeOptions::new(NativeTarget::MacArm64)
+    };
+    let text = hosted::translate(&mir, "test::main", &options)
+        .unwrap()
+        .text;
+    let mut lists = text
+        .lines()
+        .filter(|line| line.starts_with("!llvm.module.flags = "));
+    let flags = lists.next().unwrap();
+    assert!(lists.next().is_none());
+    for name in [
+        "PIC Level",
+        "PIE Level",
+        "Dwarf Version",
+        "Debug Info Version",
+    ] {
+        let definition = text.lines().find(|it| it.contains(name)).unwrap();
+        let id = definition.split_once(" = ").unwrap().0;
+        assert!(
+            flags.split(['{', '}', ',', ' ']).any(|it| it == id),
+            "{flags} lacks {id}"
+        );
+    }
+}
+
+#[test]
 fn carryless_multiply_uses_llvm_feature_names() {
     let mir =
         parse("fn test::main() -> u8 { let _0: u8 _0 = carryless_mul u8 3:u8, 5:u8 return _0 }")

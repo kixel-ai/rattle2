@@ -7,6 +7,28 @@ use std::process::Command;
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn a_concurrent_pack_cannot_replace_an_explicit_output() {
+    let folder = tempfile::tempdir().unwrap();
+    let output = folder.path().join("out");
+    let pack = |name: &str| {
+        let staging = tempfile::tempdir_in(folder.path()).unwrap();
+        let staged = staging.path().join("packed");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("file"), name).unwrap();
+        super::publish(&staged, &output, false)
+    };
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| pack("left"));
+        let ours = pack("right");
+        assert_ne!(ours.is_ok(), other.join().unwrap().is_ok());
+        let expected = if ours.is_ok() { "right" } else { "left" };
+        assert_eq!(fs::read_to_string(output.join("file")).unwrap(), expected);
+        assert!(super::publish(&folder.path().join("missing"), &output, true).is_err());
+        assert_eq!(fs::read_to_string(output.join("file")).unwrap(), expected);
+    });
+}
+
+#[test]
 fn only_a_new_series_is_incompatible() -> Tested {
     for (old, new, expected) in [
         ("0.2.3", "0.3.0", true),

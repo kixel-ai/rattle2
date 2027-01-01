@@ -9,6 +9,9 @@ use sha2::{Digest as _, Sha256};
 use std::fs;
 use std::time::SystemTime;
 
+#[cfg(test)]
+mod test;
+
 /// The runner uses the same number of readers for the compiler as for the crates.
 const READERS: usize = 8;
 
@@ -89,6 +92,13 @@ pub(super) fn find(
 }
 
 fn loaded(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
+    fs::create_dir_all(dir.parent().context("a runner lives in the cache")?)?;
+    let lock = crate::store::open_lock(dir.with_extension("lock"))?;
+    lock.lock_shared()?;
+    loaded_locked(dir, to)
+}
+
+fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
     let program = dir.join("snek_runner");
     // Verify the copy that will actually run. A concurrent setup may replace the one in the cache.
     if let Some(to) = to {
@@ -163,7 +173,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     fs::create_dir_all(parent)?;
     let lock = crate::store::open_lock(dir.with_extension("lock"))?;
     lock.lock()?;
-    if loaded(&dir, None).is_ok() {
+    if loaded_locked(&dir, None).is_ok() {
         return Ok(());
     }
     eprintln!("proving the native snek runner with Rust");
@@ -212,7 +222,10 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     crate::repo::write(&installed.path().join("states"), &hints)?;
     fs::rename(program, installed.path().join("snek_runner"))?;
     crate::repo::write(&installed.path().join("sha256"), seal.as_bytes())?;
-    let installed = installed.keep();
+    publish(installed, &dir)
+}
+
+fn publish(installed: tempfile::TempDir, dir: &Path) -> Result<()> {
     // Publish the complete directory in one rename. Keep a damaged previous
     // install aside until the replacement is visible, and restore it if the
     // second rename fails.
@@ -221,11 +234,11 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         fs::remove_dir_all(&old)?;
     }
     if dir.exists() {
-        fs::rename(&dir, &old)?;
+        fs::rename(dir, &old)?;
     }
-    if let Err(error) = fs::rename(&installed, &dir) {
+    if let Err(error) = fs::rename(installed.path(), dir) {
         if old.exists() {
-            let _ = fs::rename(&old, &dir);
+            fs::rename(&old, dir).context("can't restore the previous runner")?;
         }
         return Err(error.into());
     }

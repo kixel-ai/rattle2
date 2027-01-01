@@ -38,7 +38,6 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 ## Required
 
 - [`/quest/m12/harden-snek-runner-process-and-sealing.md`](/quest/m12/harden-snek-runner-process-and-sealing.md) - fixes runner process and sealing paths before moving related orchestration helpers
-- [`/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md`](/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md) - fixes `external.rs`/`toolchain.rs` freeze/thaw and `snek/src/` concurrency bugs before refactoring those helpers
 
 ## Related
 

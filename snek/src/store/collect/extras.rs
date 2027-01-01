@@ -95,14 +95,22 @@ impl Extras {
                 }
             }
         }
-        for (path, meta) in entries(&root.join("hosted"))? {
-            if meta.is_dir() && is_old(meta.modified()?, limits, now) {
-                scan.dirs.push(Candidate {
-                    path,
-                    version: Version::of(&meta)?,
-                    pin: None,
-                    count: true,
-                });
+        for (name, length) in [("hosted", 64), ("git", 40)] {
+            for (path, meta) in entries(&root.join(name))? {
+                let Some(id) = path.file_name().and_then(|it| it.to_str()) else {
+                    continue;
+                };
+                if meta.is_dir()
+                    && id.len() == length
+                    && id.bytes().all(|it| it.is_ascii_hexdigit())
+                {
+                    let key = if name == "git" {
+                        crate::external::commit_key(id)
+                    } else {
+                        id.parse()?
+                    };
+                    scan.tool(path, key, limits, now)?;
+                }
             }
         }
         for folder in RELEASES {

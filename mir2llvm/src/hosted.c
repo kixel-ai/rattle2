@@ -17,6 +17,12 @@
 #include "hosted.h"
 #pragma GCC diagnostic error "-Wmissing-prototypes"
 
+// The hosted ABI passes Linux's AT_FDCWD in an unsigned 32-bit slot.
+// Reject every other negative descriptor before a host can reinterpret it.
+static bool invalid_directory(unsigned fd) {
+  return fd > INT_MAX && fd != (unsigned)-100;
+}
+
 #ifdef __APPLE__
 #include <dirent.h>
 #include <stdio.h>
@@ -97,7 +103,7 @@ static long result(long value) { return value == -1 ? -linux_errno(errno) : valu
 // Only Linux's -100 selects the working directory. A Linux -2 is an invalid fd.
 static int directory(unsigned fd) {
   if (fd == (unsigned)-100) return AT_FDCWD;
-  return fd > INT_MAX ? -1 : (int)fd;
+  return (int)fd;
 }
 
 static int open_flags(unsigned flags) {
@@ -122,6 +128,7 @@ static int open_flags(unsigned flags) {
 }
 
 long mir2llvm_sys_openat(unsigned dir, const char *path, unsigned flags, unsigned mode, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   int host = open_flags(flags);
   if (host == -1) return -EINVAL;
@@ -133,6 +140,7 @@ long mir2llvm_sys_openat(unsigned dir, const char *path, unsigned flags, unsigne
 }
 
 long mir2llvm_sys_unlinkat(unsigned dir, const char *path, unsigned flags, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   if (flags & ~0x200u) return -EINVAL;
   if (unlinkat(directory(dir), path, flags ? AT_REMOVEDIR : 0) == 0) return 0;
@@ -150,6 +158,7 @@ long mir2llvm_sys_unlinkat(unsigned dir, const char *path, unsigned flags, size_
 
 long mir2llvm_sys_renameat2(unsigned old_dir, const char *old_path, unsigned new_dir, const char *new_path,
                            unsigned flags, size_t old_size, size_t new_size) {
+  if (invalid_directory(old_dir) || invalid_directory(new_dir)) return -EBADF;
   (void)old_size, (void)new_size;
   int from = directory(old_dir), to = directory(new_dir);
   if (!flags) return result(renameat(from, old_path, to, new_path));
@@ -163,6 +172,8 @@ struct stream {
   int fd;
   DIR *dir;
   struct dirent *pending;
+  // telldir may already be one record ahead due to pending lookahead.
+  long position;
   struct stream *next;
 };
 static struct stream *streams;
@@ -213,12 +224,14 @@ static long read_directory(int fd, unsigned char *buffer, unsigned size) {
     memcpy(record + 19, entry->d_name, entry->d_namlen);
     memset(record + 19 + entry->d_namlen, 0, length - 19 - entry->d_namlen);
     used += length;
+    s->position = next;
     s->pending = NULL;
   } while (used < size);
   return used;
 }
 
 long mir2llvm_sys_getdents64(unsigned fd, void *buffer, unsigned size) {
+  if (fd > INT_MAX) return -EBADF;
   pthread_mutex_lock(&stream_lock);
   long count = read_directory(fd, buffer, size);
   pthread_mutex_unlock(&stream_lock);
@@ -226,6 +239,7 @@ long mir2llvm_sys_getdents64(unsigned fd, void *buffer, unsigned size) {
 }
 
 long mir2llvm_sys_close(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
   pthread_mutex_lock(&stream_lock);
   struct stream **link = find_stream(fd);
   struct stream *s = *link;
@@ -237,6 +251,7 @@ long mir2llvm_sys_close(unsigned fd) {
 }
 
 long mir2llvm_sys_lseek(unsigned fd, size_t offset, unsigned origin) {
+  if (fd > INT_MAX) return -EBADF;
   pthread_mutex_lock(&stream_lock);
   struct stream *s = *find_stream(fd);
   long position;
@@ -246,11 +261,15 @@ long mir2llvm_sys_lseek(unsigned fd, size_t offset, unsigned origin) {
     if (origin == 3) host_origin = SEEK_DATA;
     if (origin == 4) host_origin = SEEK_HOLE;
     position = result(lseek(fd, (off_t)offset, host_origin));
+  } else if (origin == SEEK_CUR && !offset) {
+    // Directory cookies are opaque. A position query must neither seek
+    // past a pending entry nor consume another telldir cookie.
+    position = s->position;
   } else if (origin == SEEK_SET && offset <= LONG_MAX) {
     if (!offset) rewinddir(s->dir);
     else seekdir(s->dir, offset - 1);
     s->pending = NULL;
-    position = offset;
+    position = s->position = offset;
   } else {
     position = -EINVAL;
   }
@@ -258,9 +277,18 @@ long mir2llvm_sys_lseek(unsigned fd, size_t offset, unsigned origin) {
   return position;
 }
 
-long mir2llvm_sys_fdatasync(unsigned fd) { return result(fsync(fd)); }
-long mir2llvm_sys_fsync(unsigned fd) { return result(fsync(fd)); }
-long mir2llvm_sys_ftruncate(unsigned fd, size_t size) { return result(ftruncate(fd, size)); }
+long mir2llvm_sys_fdatasync(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(fsync(fd));
+}
+long mir2llvm_sys_fsync(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(fsync(fd));
+}
+long mir2llvm_sys_ftruncate(unsigned fd, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(ftruncate(fd, size));
+}
 long mir2llvm_sys_mkdir(const char *path, unsigned mode, size_t path_size) {
   (void)path_size;
   return result(mkdir(path, mode));
@@ -272,15 +300,19 @@ static const size_t max_rw = 0x7ffff000;
 static size_t io_size(size_t size) { return size < max_rw ? size : max_rw; }
 
 long mir2llvm_sys_pread64(unsigned fd, void *buffer, size_t size, size_t offset) {
+  if (fd > INT_MAX) return -EBADF;
   return result(pread(fd, buffer, io_size(size), offset));
 }
 long mir2llvm_sys_pwrite64(unsigned fd, const void *buffer, size_t size, size_t offset) {
+  if (fd > INT_MAX) return -EBADF;
   return result(pwrite(fd, buffer, io_size(size), offset));
 }
 long mir2llvm_sys_read(unsigned fd, void *buffer, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(read(fd, buffer, io_size(size)));
 }
 long mir2llvm_sys_write(unsigned fd, const void *buffer, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(write(fd, buffer, io_size(size)));
 }
 
@@ -306,9 +338,11 @@ static long vector_io(bool writing, unsigned fd, const struct iovec *vectors, si
   return result(writing ? writev(fd, vectors, count) : readv(fd, vectors, count));
 }
 long mir2llvm_sys_readv(unsigned fd, void *buffers, size_t count) {
+  if (fd > INT_MAX) return -EBADF;
   return vector_io(false, fd, buffers, count);
 }
 long mir2llvm_sys_writev(unsigned fd, const void *buffers, size_t count) {
+  if (fd > INT_MAX) return -EBADF;
   return vector_io(true, fd, buffers, count);
 }
 long mir2llvm_sys_report(const void *message, size_t size) { return mir2llvm_sys_write(STDERR_FILENO, message, size); }
@@ -393,6 +427,7 @@ static struct statx_time timestamp(struct timespec t) {
 }
 
 long mir2llvm_sys_statx(unsigned dir, const char *path, unsigned flags, unsigned mask, void *out, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   if (mask & 0x80000000u) return -EINVAL; // STATX__RESERVED
   struct stat s;
@@ -433,18 +468,23 @@ long mir2llvm_sys_socketpair(unsigned domain, unsigned type, unsigned protocol, 
   return result(syscall(SYS_socketpair, domain, type, protocol, fds));
 }
 long mir2llvm_sys_bind(unsigned fd, const void *address, unsigned length) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_bind, fd, address, length));
 }
 long mir2llvm_sys_setsockopt_reuseaddr(unsigned fd, unsigned level, unsigned option, const void *value, unsigned length) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_setsockopt, fd, level, option, value, length));
 }
 long mir2llvm_sys_setsockopt_nodelay(unsigned fd, unsigned level, unsigned option, const void *value, unsigned length) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_setsockopt, fd, level, option, value, length));
 }
 long mir2llvm_sys_sendmsg(unsigned fd, const void *header, unsigned flags) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_sendmsg, fd, header, flags));
 }
 long mir2llvm_sys_recvmsg(unsigned fd, void *header, unsigned flags) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_recvmsg, fd, header, flags));
 }
 long mir2llvm_sys_prctl_set_no_new_privs(unsigned option, size_t arg2, size_t arg3, size_t arg4, size_t arg5) {
@@ -457,16 +497,28 @@ long mir2llvm_sys_prctl_set_no_new_privs(unsigned option, size_t arg2, size_t ar
 long mir2llvm_sys_clock_gettime(unsigned clock, void *time) {
   return result(syscall(SYS_clock_gettime, clock, time));
 }
-long mir2llvm_sys_close(unsigned fd) { return result(syscall(SYS_close, fd)); }
-long mir2llvm_sys_fdatasync(unsigned fd) { return result(syscall(SYS_fdatasync, fd)); }
-long mir2llvm_sys_fsync(unsigned fd) { return result(syscall(SYS_fsync, fd)); }
+long mir2llvm_sys_close(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(syscall(SYS_close, fd));
+}
+long mir2llvm_sys_fdatasync(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(syscall(SYS_fdatasync, fd));
+}
+long mir2llvm_sys_fsync(unsigned fd) {
+  if (fd > INT_MAX) return -EBADF;
+  return result(syscall(SYS_fsync, fd));
+}
 long mir2llvm_sys_ftruncate(unsigned fd, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_ftruncate, fd, size));
 }
 long mir2llvm_sys_getdents64(unsigned fd, void *buffer, unsigned size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_getdents64, fd, buffer, size));
 }
 long mir2llvm_sys_lseek(unsigned fd, size_t offset, unsigned origin) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_lseek, fd, offset, origin));
 }
 long mir2llvm_sys_mkdir(const char *path, unsigned mode, size_t path_size) {
@@ -484,19 +536,24 @@ long mir2llvm_sys_pipe2(void *fds, unsigned flags) {
   return result(syscall(SYS_pipe2, fds, flags));
 }
 long mir2llvm_sys_pread64(unsigned fd, void *buffer, size_t size, size_t offset) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_pread64, fd, buffer, size, offset));
 }
 long mir2llvm_sys_pwrite64(unsigned fd, const void *buffer, size_t size, size_t offset) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_pwrite64, fd, buffer, size, offset));
 }
 long mir2llvm_sys_read(unsigned fd, void *buffer, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_read, fd, buffer, size));
 }
 long mir2llvm_sys_readv(unsigned fd, void *buffers, size_t count) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_readv, fd, buffers, count));
 }
 long mir2llvm_sys_renameat2(unsigned old_dir, const char *old_path, unsigned new_dir, const char *new_path,
                           unsigned flags, size_t old_size, size_t new_size) {
+  if (invalid_directory(old_dir) || invalid_directory(new_dir)) return -EBADF;
   (void)old_size, (void)new_size;
   return result(syscall(SYS_renameat2, old_dir, old_path, new_dir, new_path, flags));
 }
@@ -508,17 +565,21 @@ long mir2llvm_sys_sched_getaffinity(unsigned pid, unsigned size, void *mask) {
 }
 // statx has the same layout on both targets.
 long mir2llvm_sys_statx(unsigned dir, const char *path, unsigned flags, unsigned mask, void *out, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   return result(syscall(SYS_statx, dir, path, flags, mask, out));
 }
 long mir2llvm_sys_unlinkat(unsigned dir, const char *path, unsigned flags, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   return result(syscall(SYS_unlinkat, dir, path, flags));
 }
 long mir2llvm_sys_write(unsigned fd, const void *buffer, size_t size) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_write, fd, buffer, size));
 }
 long mir2llvm_sys_writev(unsigned fd, const void *buffers, size_t count) {
+  if (fd > INT_MAX) return -EBADF;
   return result(syscall(SYS_writev, fd, buffers, count));
 }
 
@@ -534,6 +595,7 @@ static unsigned open_flags(unsigned flags) {
 }
 
 long mir2llvm_sys_openat(unsigned dir, const char *path, unsigned flags, unsigned mode, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   return result(syscall(SYS_openat, dir, path, open_flags(flags), mode));
 }
@@ -574,6 +636,7 @@ static long pack_stat(void *out, const struct stat *s) {
 }
 
 long mir2llvm_sys_fstat(unsigned fd, void *out) {
+  if (fd > INT_MAX) return -EBADF;
   struct stat s;
   return fstat(fd, &s) == -1 ? result(-1) : pack_stat(out, &s);
 }
@@ -583,6 +646,7 @@ long mir2llvm_sys_lstat(const char *path, void *out, size_t path_size) {
   return lstat(path, &s) == -1 ? result(-1) : pack_stat(out, &s);
 }
 long mir2llvm_sys_newfstatat(unsigned dir, const char *path, void *out, unsigned flags, size_t path_size) {
+  if (invalid_directory(dir)) return -EBADF;
   (void)path_size;
   struct stat s;
   return status_at(dir, path, &s, flags) == -1 ? result(-1) : pack_stat(out, &s);

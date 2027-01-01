@@ -9,16 +9,11 @@ key=${url%%\?*}
 key=${key##*/}
 is_head=0
 upload=""
-out=/dev/null
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--head) is_head=1 ;;
 	--upload-file)
 		upload=$2
-		shift
-		;;
-	--output)
-		out=$2
 		shift
 		;;
 	--config)
@@ -39,10 +34,11 @@ if [ -n "$upload" ]; then
 elif [ "$is_head" = 1 ]; then
 	if [ -f "$dir/$key" ]; then printf 200; else printf 404; fi
 else
+	# GET streams the body to stdout and uses %{stderr}%{http_code}.
 	if [ ! -f "$dir/$key" ]; then
-		printf 404
+		printf 404 >&2
 	else
-		if [ "$out" != /dev/null ]; then cp "$dir/$key" "$out"; fi
-		printf 200
+		cat "$dir/$key"
+		printf 200 >&2
 	fi
 fi

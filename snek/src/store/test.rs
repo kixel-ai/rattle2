@@ -39,6 +39,26 @@ fn another_run_finds_the_same_bytes() {
     assert!(store.file(Digest::of(b"another")).is_err());
 }
 
+#[test]
+fn hosted_reuse_checks_versions_but_offline_status_needs_no_tools() {
+    let root = TempDir::new().unwrap();
+    let store = open(root.path());
+    let outputs: Outputs = [("program".to_owned(), store.add_bytes(b"code").unwrap())].into();
+    let key = Digest::of(b"build");
+    let llvm = |version: &[u8]| Receipt {
+        key,
+        llvm: Some(Digest::of(version)),
+    };
+    store.keep(llvm(b"23.1"), "a.build", &outputs).unwrap();
+    assert_eq!(
+        store.look(llvm(b"23.1"), Trust::Bytes),
+        Found::Whole(outputs.clone())
+    );
+    assert_eq!(store.look(llvm(b"23.2"), Trust::Bytes), Found::Nothing);
+    assert_eq!(store.look(key, Trust::Bytes), Found::Nothing);
+    assert_eq!(store.look(key, Trust::Stamps), Found::Whole(outputs));
+}
+
 /// The native runner looks up a step's own key alone.
 #[test]
 fn an_isolated_receipt_is_no_receipt_of_the_step() {
@@ -670,6 +690,7 @@ fn a_seeded_run_keeps_only_what_ran() {
     assert!(store.keep_ran(ran).is_err());
     let text = serde_json::to_string(&Entry {
         key: ran,
+        llvm: None,
         step: "a.step".to_owned(),
         outputs: outputs.clone(),
     })

@@ -96,6 +96,20 @@ fn shared_objects_transfer_once() {
 }
 
 #[test]
+fn decoded_limit_checks_eof_including_following_frames() {
+    let bytes = b"1234";
+    let digest = Digest::of(bytes);
+    let mut packed = zstd::encode_all(&bytes[..], 1).unwrap();
+    decode(&packed[..], digest, std::io::sink(), 4).unwrap();
+    packed.extend(zstd::encode_all(&b"x"[..], 1).unwrap());
+    let mut out = Vec::new();
+    let error = decode(&packed[..], digest, &mut out, 4).unwrap_err();
+    assert!(error.to_string().contains("exceeds 4"), "{error}");
+    assert_eq!(out, bytes);
+    assert!(decode(&packed[..packed.len() - 1], digest, std::io::sink(), 4).is_err());
+}
+
+#[test]
 fn a_changed_byte_is_refused() {
     let ([first, _], named, folder) = hosts(&["p"]);
     let asset = folder.path().join("asset.rpkg.zst");

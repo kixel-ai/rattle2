@@ -14,7 +14,7 @@ use snek::Digest;
 use snek::manifest::Root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -201,6 +201,10 @@ impl Mirs {
 
     /// Adds a program's.
     pub fn add(&self, bytes: &[u8]) -> Result<Digest> {
+        ensure!(
+            bytes.len() as u64 <= MAX_DECODED,
+            "object exceeds {MAX_DECODED} decoded bytes"
+        );
         let digest = Digest::of(bytes);
         if !self.renew(digest) {
             let packed = match self.kind {
@@ -239,13 +243,29 @@ impl<'a> Releases<'a> {
     }
 }
 
+// On mini the largest cached .rpkg.zst (c03e49b3, 1,517,229 bytes)
+// expanded to 18,766,116 bytes. Give each of the 16 parallel transfers
+// up to 256 MiB of decoded output, at most 4 GiB of staged data per batch.
+const MAX_DECODED: u64 = 1 << 28;
+
+fn decode(packed: impl Read, digest: Digest, out: impl Write, limit: u64) -> Result<()> {
+    let mut hashing = Hashing::new(out);
+    let mut decoder = zstd::Decoder::new(packed)?;
+    copy(&mut decoder.by_ref().take(limit), &mut hashing)?;
+    // Probe past the exact boundary. A truncated or concatenated frame
+    // cannot pass by hashing only a prefix with the expected digest.
+    ensure!(
+        decoder.read(&mut [0])? == 0,
+        "zstd object exceeds {limit} decoded bytes"
+    );
+    let found = hashing.digest();
+    ensure!(found == digest, "expected SHA-256 {digest}, got {found}");
+    Ok(())
+}
+
 fn unpack(packed: &[u8], digest: Digest) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    copy(&mut zstd::Decoder::new(packed)?, &mut bytes)?;
-    ensure!(
-        Digest::of(&bytes) == digest,
-        "it has other bytes than its name says"
-    );
+    decode(packed, digest, &mut bytes, MAX_DECODED)?;
     Ok(bytes)
 }
 
@@ -285,14 +305,7 @@ fn each_object(wanted: &Named, run: impl Fn(Digest) -> Result<bool> + Sync) -> R
 
 /// Stream through EOF so a truncated frame fails even if its decoded prefix has the expected digest.
 fn verify(path: &Path, digest: Digest, out: impl Write) -> Result<()> {
-    let mut hashing = Hashing::new(out);
-    copy(
-        &mut zstd::Decoder::new(fs::File::open(path)?)?,
-        &mut hashing,
-    )?;
-    let found = hashing.digest();
-    ensure!(found == digest, "expected SHA-256 {digest}, got {found}");
-    Ok(())
+    decode(fs::File::open(path)?, digest, out, MAX_DECODED)
 }
 
 impl Releases<'_> {

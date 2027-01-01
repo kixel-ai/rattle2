@@ -71,11 +71,27 @@ impl<T: Write> Write for Hashing<T> {
     }
 }
 
+/// The plan key stays available to offline status. Executing a hosted
+/// build also requires a match on the selected LLVM programs.
+#[derive(Clone, Copy)]
+pub struct Receipt {
+    pub key: Digest,
+    pub llvm: Option<Digest>,
+}
+
+impl From<Digest> for Receipt {
+    fn from(key: Digest) -> Self {
+        Self { key, llvm: None }
+    }
+}
+
 /// What a step made, by its key.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     key: Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    llvm: Option<Digest>,
     step: String,
     outputs: Outputs,
 }
@@ -172,7 +188,7 @@ impl Store {
     }
 
     /// Pins what is in this folder by this name, and stamps that it was used now.
-    fn uses(&self, folder: &str, name: &str, key: Digest) -> Result<()> {
+    pub(crate) fn uses(&self, folder: &str, name: &str, key: Digest) -> Result<()> {
         let gate = gate(&self.root)?;
         gate.lock_shared()?;
         self.pin(&gate, [key])?;
@@ -573,11 +589,15 @@ impl Store {
     }
 
     /// What a step with this key made, if all of it is still as it was.
-    pub fn look(&self, key: Digest, trust: Trust) -> Found {
+    pub fn look(&self, receipt: impl Into<Receipt>, trust: Trust) -> Found {
+        let Receipt { key, llvm } = receipt.into();
         let checked = self.find(key).and_then(|found| {
             let Some((entry, bytes, from_seed)) = found else {
                 return Ok(None);
             };
+            if trust == Trust::Bytes && entry.llvm != llvm {
+                return Ok(None);
+            }
             for digest in entry.objects() {
                 match trust {
                     _ if from_seed => self.import_seed_object(digest)?,
@@ -659,11 +679,13 @@ impl Store {
     }
 
     /// Keeps what a step made, all of which is in this run's folder.
-    pub fn keep(&self, key: Digest, step: &str, outputs: &Outputs) -> Result<()> {
+    pub fn keep(&self, receipt: impl Into<Receipt>, step: &str, outputs: &Outputs) -> Result<()> {
+        let Receipt { key, llvm } = receipt.into();
         let digests: Vec<_> = outputs.values().copied().collect();
         self.pack(key, &digests)?;
         let entry = serde_json::to_string(&Entry {
             key,
+            llvm,
             step: step.to_owned(),
             outputs: outputs.clone(),
         })?;
@@ -862,12 +884,29 @@ pub fn open_lock(path: impl AsRef<Path>) -> Result<File> {
         .with_context(|| format!("can't open {}", path.display()))
 }
 
+/// Serialize replacement of an output directory on a stable inode outside
+/// the tree being renamed. Unix can lock its parent without leaving a file.
+#[cfg(any(feature = "rs", feature = "ffi"))]
+pub(crate) fn output_lock(path: &Path) -> Result<Held> {
+    #[cfg(unix)]
+    let file = {
+        let parent = path.parent().context("output has no parent")?;
+        File::open(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })?
+    };
+    #[cfg(not(unix))]
+    let file = open_lock(path.with_added_extension("snek-lock"))?;
+    Ok(Held::lock(file)?)
+}
+
 /// A file that this has locked alone, and unlocks before it closes. A process that another thread starts has a copy of each open file
 /// until it runs its program, and closing ours alone would leave the lock to that copy.
 pub struct Held(File);
 
 impl Held {
-    #[cfg(unix)]
     pub(crate) fn lock(file: File) -> io::Result<Self> {
         file.lock()?;
         Ok(Self(file))

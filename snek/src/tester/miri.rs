@@ -2,7 +2,6 @@
 
 use super::attempt::{Tester, tail};
 use super::process::{Environment, Processes, command};
-use crate::unix::Signal;
 use anyhow::{Context, Result, ensure};
 use snek::testing::targets::{Target, Tool};
 use snek::testing::verdict::{Ended, of_report};
@@ -87,7 +86,7 @@ pub fn interpret(
         .arg(folder);
     tester.choose(&mut command, target, names)?;
     // nextest has its tests in process groups of their own, and ends them when it is asked to end.
-    let done = tester.processes.run_until(command, false, Signal::TERM)?;
+    let done = tester.processes.run(command, false)?;
     let report = reports.join("default-miri/junit.xml");
     // 100 says that a test failed.
     ensure!(

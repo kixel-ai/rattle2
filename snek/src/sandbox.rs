@@ -171,6 +171,10 @@ impl Sandbox {
         let worker = std::env::var_os("SNEK_WORKER")
             .map(PathBuf::from)
             .unwrap_or(worker);
+        // Hash the same inode runner::Program copies even across a rebuild.
+        #[cfg(all(target_os = "linux", not(test)))]
+        let worker_hash = hash(&File::open("/proc/self/exe")?)?;
+        #[cfg(not(all(target_os = "linux", not(test))))]
         let worker_hash = hash(&File::open(&worker)?)?;
         // Foreign image scripts may invoke either compiler. Probe them only
         // when this repository has an image plan, so ordinary proof and test

@@ -9,7 +9,7 @@ use crate::repo::{Repo, place};
 #[cfg(feature = "llvm")]
 use crate::sandbox::Done;
 use crate::sandbox::Sandbox;
-use crate::store::{Store, Trust, copy};
+use crate::store::{Receipt, Store, Trust, copy};
 use crate::toolchain::Library;
 #[cfg(feature = "llvm")]
 use anyhow::{Context, ensure};
@@ -69,7 +69,7 @@ pub struct Printed {
 
 enum Event {
     Found(StepId, Found),
-    Ended(StepId, Ended, String, u8),
+    Ended(StepId, Digest, Ended, String, u8),
 }
 
 #[derive(Clone)]
@@ -81,7 +81,6 @@ struct ExecutionContext<'a> {
     trials: Digest,
     #[cfg(feature = "llvm")]
     hosted: Option<&'a Builder>,
-    is_isolated: bool,
     heavy: Result<HeavySlots, String>,
 }
 
@@ -105,6 +104,40 @@ pub fn run(
         Policy::OnlyLook => Trust::Stamps,
         _ => Trust::Bytes,
     };
+    // Select the largest required tool set first. If the ThinLTO linker
+    // requires a bundle, its clang applies to ordinary builds as well.
+    #[cfg(feature = "llvm")]
+    let versions = if trust == Trust::Bytes && plan.needs_hosted_driver() {
+        let builder = hosted.context("hosted build needs the mir2llvm backend")?;
+        let mut versions = BTreeMap::new();
+        let builds = || {
+            plan.steps().filter(|(_, step)| {
+                step.kind == Kind::Build
+                    && step.command.first().map(String::as_str) == Some(snek::plan::HOSTED_BUILD)
+            })
+        };
+        for mode in [Lto::Thin, Lto::None] {
+            for (id, step) in builds() {
+                let thin = step
+                    .command
+                    .windows(2)
+                    .any(|pair| pair == ["--lto", "thin"]);
+                if thin == (mode == Lto::Thin) {
+                    versions.insert(id, builder.versions(mode)?);
+                }
+            }
+        }
+        versions
+    } else {
+        BTreeMap::new()
+    };
+    let receipt = |_id: StepId, key| Receipt {
+        key,
+        #[cfg(feature = "llvm")]
+        llvm: versions.get(&_id).copied(),
+        #[cfg(not(feature = "llvm"))]
+        llvm: None,
+    };
     let (asker, asked) = mpsc::channel::<(StepId, Digest)>();
     let asked = Mutex::new(asked);
 
@@ -116,10 +149,11 @@ pub fn run(
         trials: session.toolchain().trials(),
         #[cfg(feature = "llvm")]
         hosted,
-        is_isolated,
         heavy: HeavySlots::new(store.cache_root(), JOBS).map_err(|it| format!("{it:#}")),
     };
     thread::scope(|scope| -> Result<()> {
+        // Drop inside the scope, before joining any blocked slot acquirers.
+        let _cancel = context.heavy.as_ref().ok().map(HeavySlots::cancel_on_drop);
         let stall = crate::stall::Stall::new();
         let _stall_guard = stall.spawn(scope, "driver", std::process::id(), None);
         // The threads that look steps up end when this does.
@@ -131,9 +165,9 @@ pub fn run(
                 let next = || asked.lock().unwrap_or_else(PoisonError::into_inner).recv();
                 while let Ok((id, key)) = next() {
                     // Nobody listens only if the main thread panicked.
-                    let mut found = store.look(key, trust);
+                    let mut found = store.look(receipt(id, key), trust);
                     if is_isolated && !matches!(found, Found::Whole(_)) {
-                        let own = store.look(Store::isolated(key), trust);
+                        let own = store.look(receipt(id, Store::isolated(key)), trust);
                         // Without one of its own, a damaged receipt still says why the step runs again.
                         if own != Found::Nothing {
                             found = own;
@@ -178,7 +212,7 @@ pub fn run(
                         ),
                     };
                     stall.end(stall_id);
-                    let _ = sender.send(Event::Ended(id, ended, text, status));
+                    let _ = sender.send(Event::Ended(id, resolved.key, ended, text, status));
                 });
             }
             if busy == 0 {
@@ -190,7 +224,20 @@ pub fn run(
             busy = busy.saturating_sub(1);
             match event {
                 Event::Found(id, found) => session.found(id, found),
-                Event::Ended(id, ended, text, status) => {
+                Event::Ended(id, key, ended, text, status) => {
+                    // Only the coordinator publishes receipts. Once it fails,
+                    // no still-running worker can commit a late result.
+                    if let Ended::Passed(outputs) = &ended
+                        && let Some(step) = plan.step(id)
+                        && step.kind.is_reusable()
+                    {
+                        let key = if is_isolated {
+                            Store::isolated(key)
+                        } else {
+                            key
+                        };
+                        store.keep(receipt(id, key), &step.name(), outputs)?;
+                    }
                     printed.texts.insert(id, text);
                     if matches!(ended, Ended::Refused) {
                         printed.statuses.insert(id, status);
@@ -430,12 +477,6 @@ fn try_execute(
     if let (Some(path), Some(kept)) = (kept_at, done.kept) {
         pack(&path, &mut kept.reopen()?)?;
     }
-    if done.status == 0 && step.kind.is_reusable() {
-        let key = match context.is_isolated {
-            true => Store::isolated(resolved.key),
-            false => resolved.key,
-        };
-        context.store.keep(key, &step.name(), &done.outputs)?;
-    }
+
     Ok((done.status, done.outputs, done.text))
 }

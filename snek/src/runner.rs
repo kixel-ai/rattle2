@@ -280,19 +280,14 @@ struct Started {
 
 impl Drop for Started {
     fn drop(&mut self) {
-        // Reap first when it has already exited. Signalling a reaped PID can
-        // hit an unrelated process after the kernel reuses that number.
-        match self.child.try_wait() {
-            Ok(Some(_)) => self.group.reaped(),
-            Ok(None) | Err(_) => {
-                // Kill the owned group before waiting so descendants cannot
-                // outlive the leader, then disarm only after it is reaped.
-                self.group.kill();
-                if self.child.wait().is_ok() {
-                    self.group.reaped();
-                }
-            }
-        }
+        crate::sandbox::process::end(&mut self.child, &mut self.group);
+    }
+}
+
+impl Started {
+    /// Waits until it ends by itself. Nothing else may reap it, as its group is killed while its PID is still its own.
+    fn wait(&mut self) -> Result<std::process::ExitStatus> {
+        crate::sandbox::process::wait(&mut self.child, &mut self.group)
     }
 }
 
@@ -388,9 +383,7 @@ impl Program {
         write(child.child.stdin.as_mut().context("no stdin")?, &request)?;
         let (tag, mut answer) = receive(child.child.stdout.as_mut().context("no stdout")?)?;
         ensure!(
-            tag == TOOLCHAIN
-                && answer.digest()? == toolchain.sandbox
-                && child.child.wait()?.success(),
+            tag == TOOLCHAIN && answer.digest()? == toolchain.sandbox && child.wait()?.success(),
             "the runner could not confirm the toolchain"
         );
         Ok(())
@@ -635,8 +628,7 @@ impl Runner<'_> {
         // An error drops the child, which may wait for an answer. What it failed for itself, it has printed by then.
         let (mut told, verdicts) =
             self.talk(&mut child.child, session, toolchain, &request, &mut record)?;
-        let status = child.child.wait()?;
-        child.group.reaped();
+        let status = child.wait()?;
         // A wrong plan ends it with 2, and `refuse_wrong` says which claim that is about.
         ensure!(
             status.success() || verdicts.0.contains(&Verdict::Wrong),

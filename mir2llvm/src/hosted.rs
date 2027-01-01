@@ -120,7 +120,6 @@ pub fn translate_units<'p>(
 /// Says that a module is part of a position-independent executable, as `clang -fPIE` does. LLVM then reaches a thread's own data
 /// without a call or a load. Such a module can't be part of a library.
 pub(crate) const EXECUTABLE: &str = "\
-!llvm.module.flags = !{!2, !3}
 !2 = !{i32 8, !\"PIC Level\", i32 2}
 !3 = !{i32 7, !\"PIE Level\", i32 2}
 ";

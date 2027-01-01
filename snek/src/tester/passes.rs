@@ -228,34 +228,44 @@ impl Passes {
     /// Whether this passed, which keeps the pass for another month.
     pub fn has(&self, key: Digest) -> bool {
         let path = self.path(key);
-        if self.is_off || !path.exists() {
+        if self.is_off {
             return false;
         }
+        let Ok(_lock) = self.lock() else {
+            return false;
+        };
         if let Ok(it) = fs::File::options().append(true).open(path) {
-            // One that someone deletes right now is no loss.
             let _ = it.set_modified(SystemTime::now());
+            return true;
         }
-        true
+        false
     }
 
     pub fn record(&self, key: Digest, what: &str) -> Result<()> {
         if self.is_off {
             return Ok(());
         }
+        let _lock = self.lock()?;
+        crate::repo::write(&self.path(key), format!("{what}\n").as_bytes())
+    }
+
+    fn lock(&self) -> Result<crate::store::Held> {
         fs::create_dir_all(&self.folder)?;
-        // The name is the key, so whoever writes it writes the same.
-        Ok(fs::write(self.path(key), format!("{what}\n"))?)
+        Ok(crate::store::Held::lock(fs::File::open(&self.folder)?)?)
     }
 
     /// Removes what nobody asked for in a month, at most once a day.
     pub fn forget(&self) {
+        let Ok(_lock) = self.lock() else {
+            return;
+        };
         let stamp = self.folder.join(FORGET_STAMP);
         let recent = fs::metadata(&stamp)
             .and_then(|it| it.modified())
             .ok()
             .and_then(|it| it.elapsed().ok())
             .is_some_and(|it| it < FORGET_EVERY);
-        if recent || fs::create_dir_all(&self.folder).is_err() || fs::write(&stamp, []).is_err() {
+        if recent || fs::write(&stamp, []).is_err() {
             return;
         }
         for entry in fs::read_dir(&self.folder).into_iter().flatten().flatten() {

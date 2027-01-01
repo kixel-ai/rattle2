@@ -272,6 +272,7 @@ impl Work {
 
 /// Has a new file hold what the command prints.
 fn write_whole(mut command: Command, new: &Path) -> Result<()> {
+    fs::create_dir_all(new.parent().context("oracle output has no parent")?)?;
     let status = command.stdout(Stdio::from(File::create(new)?)).status();
     let status = status.with_context(|| format!("can't start {command:?}"))?;
     ensure!(

@@ -218,6 +218,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
 fn write_output(out: &Path, files: &cache::Files) -> Result<()> {
     let parent = out.parent().context("an output folder has no parent")?;
     fs::create_dir_all(parent)?;
+    let _lock = crate::store::output_lock(out)?;
     const OWNED: [&str; 6] = ["api.rs", "lib.rs", "mir.rs", "mir.map", "rt.rs", "simd.rs"];
     if out.exists() {
         ensure!(out.is_dir(), "{} is not an output folder", out.display());

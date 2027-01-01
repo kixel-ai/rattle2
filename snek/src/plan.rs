@@ -472,7 +472,7 @@ pub struct Printing {
 }
 
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -672,6 +672,25 @@ impl Draft {
             outputs,
             has_checkout: false,
             kept: None,
+        }
+    }
+}
+
+impl Default for Plan {
+    fn default() -> Self {
+        Self {
+            steps: Vec::new(),
+            index: BTreeMap::new(),
+            aims: Vec::new(),
+            newest: 0,
+            exports: Vec::new(),
+            libraries: BTreeMap::new(),
+            hosted: false,
+            hosted_allocator: "system".into(),
+            hosted_allocator_digest: String::new(),
+            hosted_cgus: 1,
+            o3_notes: false,
+            o3_no_fallback: false,
         }
     }
 }

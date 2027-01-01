@@ -843,6 +843,7 @@ fn a_writer_that_ended_during_collection_can_name_an_old_object() {
     // The native runner publishes its own receipt after Store::pack.
     let entry = Entry {
         key,
+        llvm: None,
         step: "new".into(),
         outputs: [("out".into(), object)].into(),
     };

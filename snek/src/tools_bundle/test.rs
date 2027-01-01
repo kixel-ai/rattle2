@@ -203,6 +203,8 @@ mod alone {
     fn an_empty_path_gets_verifies_and_runs_the_bundle() {
         if let Some((bundle, cache)) = told() {
             bundle.ready(&mir2llvm::web::TOOLS).unwrap();
+            let error = bundle.ready(&["missing-new-tool"]).unwrap_err();
+            assert!(error.to_string().contains("missing-new-tool"));
             let bin = cache
                 .join("tools")
                 .join(std::env::var(SHA256).unwrap())

@@ -32,8 +32,11 @@ impl Scratch {
         for old in fs::read_dir(&parent)? {
             let old = old?.path();
             // One that was killed leaves its own, without its lock.
-            if File::open(&old)?.try_lock().is_ok() {
-                remove(&old);
+            match File::open(&old) {
+                Ok(file) if file.try_lock().is_ok() => remove(&old),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
             }
         }
         let folder = tempfile::tempdir_in(&parent)?.keep();

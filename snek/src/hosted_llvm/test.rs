@@ -84,7 +84,7 @@ fn a_host_without_c_is_told_what_to_install() {
 fn builder(cache: &Path) -> Builder {
     let root = toml::from_str("[tools.hosts]\n[rattle]\ncommit = \"\"\nhosts = {}").unwrap();
     let tools = ToolsBundle::of(Some(&root), cache.join("snek"));
-    Builder::new(cache.to_owned(), tools).unwrap()
+    Builder::new(cache.join("hosted"), tools).unwrap()
 }
 
 #[cfg(any(
@@ -99,19 +99,51 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
         eprintln!("skipping hosted compilation fixture without LLVM: {error:#}");
         return;
     }
-    let executable = builder
-        .build_with(
-            FIXTURE,
-            "fixture::main",
-            2,
-            true,
-            None,
-            Lto::None,
-            Allocator::System,
-            NonZeroUsize::MIN,
-        )
+    let build = |force| {
+        builder
+            .build_with(
+                FIXTURE,
+                "fixture::main",
+                2,
+                force,
+                None,
+                Lto::None,
+                Allocator::System,
+                NonZeroUsize::MIN,
+            )
+            .unwrap()
+    };
+    let executable = std::thread::scope(|scope| {
+        let other = scope.spawn(|| build(true));
+        let executable = build(true);
+        assert_eq!(other.join().unwrap(), executable);
+        executable
+    });
+    let stamp = executable.parent().unwrap().with_extension("used");
+    fs::File::open(&stamp)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
-    let output = Command::new(executable).output().unwrap();
+    assert_eq!(build(false), executable);
+    assert!(stamp.metadata().unwrap().modified().unwrap() > std::time::UNIX_EPOCH);
+    let prune = || {
+        crate::store::collect(
+            cache.path(),
+            crate::store::Limits {
+                age: Duration::ZERO,
+                size: 0,
+            },
+            std::time::SystemTime::now() + Duration::from_secs(1),
+            false,
+        )
+        .unwrap()
+    };
+    prune();
+    assert!(executable.is_file());
+    let output = Command::new(&executable).output().unwrap();
+    drop(builder);
+    prune();
+    assert!(!executable.exists());
     assert!(output.status.success(), "{output:?}");
 }
 

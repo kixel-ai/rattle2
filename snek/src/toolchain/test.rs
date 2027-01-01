@@ -56,6 +56,29 @@ fn what_another_run_put_in_place_stays() {
     assert!(settle(&ours, &folder.path().join("none")).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn partial_freeze_failure_leaves_the_staging_tree_removable() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work.partial");
+    let locked = work.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    let frozen = work.join("frozen");
+    fs::create_dir_all(&frozen).unwrap();
+    fs::write(frozen.join("file"), b"bytes").unwrap();
+    freeze_root(&frozen).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    // A privileged account can still enumerate a mode-000 directory.
+    if fs::read_dir(&locked).is_ok() {
+        thaw(&work).unwrap();
+    } else {
+        assert!(settle(&work, &root.path().join("installed")).is_err());
+        assert_ne!(frozen.metadata().unwrap().permissions().mode() & 0o200, 0);
+    }
+    fs::remove_dir_all(work).unwrap();
+}
+
 #[test]
 fn a_bundle_that_is_here_needs_the_pinned_compiler() {
     let folder = tempfile::tempdir().unwrap();

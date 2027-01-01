@@ -63,6 +63,9 @@ impl Cache {
     pub fn put(&self, key: Digest, files: &Files) -> Result<()> {
         let failed = || format!("can't write to {}", self.root.display());
         fs::create_dir_all(&self.root).with_context(failed)?;
+        // A collector can evict even brand-new entries under size pressure.
+        // A single short publication lock also serializes damaged replacements.
+        let _lock = self.lock()?;
         let new = tempfile::tempdir_in(&self.root).with_context(failed)?;
         let mut sums = String::new();
         for (name, text) in files {
@@ -80,6 +83,11 @@ impl Cache {
         Ok(())
     }
 
+    fn lock(&self) -> Result<crate::store::Held> {
+        let file = crate::store::open_lock(self.root.with_extension("lock"))?;
+        Ok(crate::store::Held::lock(file)?)
+    }
+
     #[cfg(feature = "rs")]
     pub fn tidy(&self, limits: Limits) -> Result<()> {
         if self.root.is_dir() {
@@ -92,14 +100,16 @@ impl Cache {
     /// Deletes what nobody used for too long, and then what was used longest ago, until the rest fits. Whoever reads an entry
     /// meanwhile finds it damaged.
     pub fn collect(&self, limits: Limits, now: SystemTime, is_dry: bool) -> Result<Collected> {
+        if !self.root.try_exists()? {
+            return Ok(Collected::default());
+        }
+        let _lock = self.lock()?;
         let mut found = Vec::new();
-        if self.root.exists() {
-            for entry in fs::read_dir(&self.root)? {
-                let folder = entry?.path();
-                // Another run may delete it first.
-                if let Ok(it) = measure(&folder) {
-                    found.push((it, folder));
-                }
+        for entry in fs::read_dir(&self.root)? {
+            let folder = entry?.path();
+            // Another run may delete it first.
+            if let Ok(it) = measure(&folder) {
+                found.push((it, folder));
             }
         }
         found.sort_by_key(|((at, ..), _)| std::cmp::Reverse(*at));

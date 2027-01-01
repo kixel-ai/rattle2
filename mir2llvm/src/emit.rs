@@ -391,10 +391,19 @@ impl<'t> Emitter<'t> {
             }
         }
         text += " }\n!0 = !{}\n!1 = !{i8 0, i8 2}\n";
+        let mut flags = Vec::new();
         if self.image == Image::Executable {
             text += crate::hosted::EXECUTABLE;
+            flags.extend([2, 3]);
         }
-        text.extend(self.debug.iter().map(Debug::text));
+        if let Some(debug) = &self.debug {
+            text += &debug.text();
+            flags.extend(debug.flags());
+        }
+        if !flags.is_empty() {
+            let nodes = flags.iter().map(|id| format!("!{id}")).collect::<Vec<_>>();
+            let _ = writeln!(text, "!llvm.module.flags = !{{{}}}", nodes.join(", "));
+        }
         text
     }
 

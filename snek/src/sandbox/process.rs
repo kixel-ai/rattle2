@@ -9,13 +9,48 @@ use std::{
     io::{self, Read},
     process::{Child, Command, Output, Stdio},
     sync::atomic::{AtomicBool, Ordering},
-    sync::{Mutex, OnceLock, PoisonError},
+    sync::{Condvar, Mutex, MutexGuard, PoisonError},
     thread,
 };
 
 // The normal worker gives each child its own process group. A native runner
 // already owns the group, so its children are tracked by PID instead.
-static ACTIVE: Mutex<BTreeSet<(i32, bool)>> = Mutex::new(BTreeSet::new());
+struct Active {
+    groups: BTreeSet<(i32, bool)>,
+    stopping: bool,
+    #[cfg(all(unix, feature = "rs"))]
+    clean: Vec<std::sync::Weak<dyn Fn() + Send + Sync>>,
+}
+
+static ACTIVE: Mutex<Active> = Mutex::new(Active {
+    groups: BTreeSet::new(),
+    stopping: false,
+    #[cfg(all(unix, feature = "rs"))]
+    clean: Vec::new(),
+});
+static ENDED: Condvar = Condvar::new();
+
+fn active() -> MutexGuard<'static, Active> {
+    ACTIVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// Once a signal owns shutdown, neither start new children nor return an
+// interrupted command's result (which could exit before scratch cleanup).
+fn unless_stopping(state: MutexGuard<'_, Active>) -> MutexGuard<'_, Active> {
+    ENDED
+        .wait_while(state, |it| it.stopping)
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(all(unix, feature = "rs"))]
+pub fn on_signal(clean: &std::sync::Arc<dyn Fn() + Send + Sync>) -> Result<()> {
+    watch()?;
+    let mut state = unless_stopping(active());
+    state.clean.retain(|it| it.strong_count() != 0);
+    state.clean.push(std::sync::Arc::downgrade(clean));
+    Ok(())
+}
+
 static INHERIT_GROUP: AtomicBool = AtomicBool::new(false);
 
 /// Native `snek_runner` already put this worker in the runner's process group.
@@ -39,29 +74,69 @@ fn inherited_process_group() -> bool {
 
 #[cfg(unix)]
 fn watch() -> Result<()> {
+    use std::sync::OnceLock;
     static WATCH: OnceLock<io::Result<()>> = OnceLock::new();
     WATCH
         .get_or_init(|| {
-            let mut signals =
-                signal_hook::iterator::Signals::new(signal_hook::consts::TERM_SIGNALS)?;
-            thread::spawn(move || {
-                if let Some(signal) = signals.forever().next() {
-                    let groups = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-                    for &(id, inherited) in groups.iter() {
-                        let _ = if inherited {
-                            kill_inherited(id)
-                        } else {
-                            kill_process_group(id, Signal::KILL)
-                        };
-                    }
-                    std::process::exit(128_i32.saturating_add(signal));
+            let mut watched = vec![libc::SIGINT, libc::SIGTERM, libc::SIGQUIT];
+            // nohup sets SIG_IGN before exec. Preserve that disposition.
+            let mut action = std::mem::MaybeUninit::<libc::sigaction>::uninit();
+            // SAFETY: a null new action queries the disposition. On success
+            // sigaction initialized the old action passed by pointer.
+            unsafe {
+                if libc::sigaction(libc::SIGHUP, std::ptr::null(), action.as_mut_ptr()) != 0 {
+                    return Err(io::Error::last_os_error());
                 }
-            });
+                if action.assume_init().sa_sigaction != libc::SIG_IGN {
+                    watched.push(libc::SIGHUP);
+                }
+            }
+            let mut signals = signal_hook::iterator::Signals::new(watched)?;
+            thread::Builder::new()
+                .name("snek-signals".into())
+                .spawn(move || {
+                    if let Some(signal) = signals.forever().next() {
+                        stop(Signal(signal));
+                    }
+                })?;
             Ok(())
         })
         .as_ref()
         .copied()
         .map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+#[cfg(unix)]
+fn stop(signal: Signal) -> ! {
+    // Give nextest a chance to stop its own groups. Bound both the grace
+    // period and reaping after KILL, independently of pipe EOF.
+    const GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+    let mut state = active();
+    state.stopping = true;
+    for send in [signal, Signal::KILL] {
+        for &(id, inherited) in &state.groups {
+            let _ = if inherited {
+                signal_inherited(id, send)
+            } else {
+                kill_process_group(id, send)
+            };
+        }
+        state = ENDED
+            .wait_timeout_while(state, GRACE, |it| !it.groups.is_empty())
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        if state.groups.is_empty() {
+            break;
+        }
+    }
+    #[cfg(feature = "rs")]
+    let clean = std::mem::take(&mut state.clean);
+    drop(state);
+    #[cfg(feature = "rs")]
+    for f in clean.into_iter().filter_map(|it| it.upgrade()) {
+        f();
+    }
+    std::process::exit(128_i32.saturating_add(signal.as_raw()));
 }
 
 pub struct Group {
@@ -78,10 +153,17 @@ impl Group {
     /// it may already belong to an unrelated process.
     pub fn reaped(&mut self) {
         if self.armed {
-            let mut groups = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-            groups.remove(&(self.id, self.inherited));
-            self.armed = false;
+            self.remove(active());
         }
+    }
+
+    fn remove(&mut self, mut state: MutexGuard<'_, Active>) {
+        state.groups.remove(&(self.id, self.inherited));
+        self.armed = false;
+        ENDED.notify_all();
+        // The condvar releases the lock. Shutdown sees the removal above
+        // before this owner can return and race the cleanup callbacks.
+        drop(unless_stopping(state));
     }
 
     /// Kill the owned group while the leader is still running. The caller
@@ -92,8 +174,8 @@ impl Group {
             // The native runner owns the inherited group. Killing it here
             // would also kill the worker and runner, so stop this child's tree
             // instead. The lock keeps a child that starts now from passing for an orphan.
-            let groups = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-            kill_inherited(self.id).and_then(|()| kill_orphans(&groups))
+            let state = active();
+            signal_inherited(self.id, Signal::KILL).and_then(|()| kill_orphans(&state.groups))
         } else {
             kill_process_group(self.id, Signal::KILL)
         };
@@ -133,14 +215,14 @@ unsafe extern "system" {
 }
 
 #[cfg(unix)]
-fn kill_inherited(pid: i32) -> std::io::Result<()> {
+fn signal_inherited(pid: i32, signal: Signal) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
-        kill_process_tree(pid, Signal::KILL)
+        kill_process_tree(pid, signal)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        crate::unix::kill_process(pid, Signal::KILL)
+        crate::unix::kill_process(pid, signal)
     }
 }
 
@@ -212,7 +294,7 @@ pub fn spawn(cmd: &mut Command) -> Result<(Child, Group)> {
             }
         }
     }
-    let mut groups = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = unless_stopping(active());
     let child = cmd
         .spawn()
         .with_context(|| format!("can't start {:?}", cmd.get_program()))?;
@@ -226,7 +308,7 @@ pub fn spawn(cmd: &mut Command) -> Result<(Child, Group)> {
         use std::os::windows::io::AsRawHandle;
         child.as_raw_handle() as isize
     };
-    groups.insert((id, inherited));
+    state.groups.insert((id, inherited));
     Ok((
         child,
         Group {
@@ -257,9 +339,21 @@ pub(super) fn test_output_with_limit(
 }
 
 fn capture(cmd: &mut Command, limit: Option<std::time::Duration>) -> Result<Output> {
-    let (mut child, mut group) = spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
-    let mut out = child.stdout.take().context("no stdout")?;
-    let mut err = child.stderr.take().context("no stderr")?;
+    let (mut child, group) = spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let out = child.stdout.take().context("no stdout")?;
+    let err = child.stderr.take().context("no stderr")?;
+    drain(child, group, out, err, limit)
+}
+
+/// Wait for the leader concurrently with both readers. Kill descendants while
+/// the zombie still reserves its PID, before waiting for either pipe's EOF.
+pub(crate) fn drain(
+    mut child: Child,
+    mut group: Group,
+    mut out: impl Read + Send,
+    mut err: impl Read + Send,
+    limit: Option<std::time::Duration>,
+) -> Result<Output> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     let status = thread::scope(|scope| -> Result<std::process::ExitStatus> {
@@ -269,6 +363,10 @@ fn capture(cmd: &mut Command, limit: Option<std::time::Duration>) -> Result<Outp
         let result = wait_unix(&mut child, &mut group, limit);
         #[cfg(windows)]
         let result = wait_windows(&mut child, &mut group, limit);
+        if result.is_err() {
+            drop(group);
+            let _ = child.wait();
+        }
         a.join().map_err(|_| anyhow::anyhow!("reading stdout"))??;
         b.join().map_err(|_| anyhow::anyhow!("reading stderr"))??;
         anyhow::Ok(result?)
@@ -280,6 +378,25 @@ fn capture(cmd: &mut Command, limit: Option<std::time::Duration>) -> Result<Outp
     })
 }
 
+/// Waits for a child that speaks with its owner, then kills what it left running before its PID is free.
+pub(crate) fn wait(child: &mut Child, group: &mut Group) -> Result<std::process::ExitStatus> {
+    // As `Child::wait` does, since it may read until its input ends.
+    drop(child.stdin.take());
+    #[cfg(unix)]
+    return wait_unix(child, group, None);
+    #[cfg(windows)]
+    return wait_windows(child, group, None);
+}
+
+/// Kills a child and all in its group, unless [`wait`] reaped it. One that exited by itself still has its PID until then.
+pub(crate) fn end(child: &mut Child, group: &mut Group) {
+    if group.armed {
+        group.kill();
+        // A group that is still armed after an error is killed again as it drops.
+        let _ = wait(child, group);
+    }
+}
+
 #[cfg(unix)]
 fn wait_unix(
     child: &mut Child,
@@ -288,68 +405,60 @@ fn wait_unix(
 ) -> Result<std::process::ExitStatus> {
     use std::os::unix::process::ExitStatusExt;
     let pid = child.id();
-    let (observed_send, observed_receive) = std::sync::mpsc::channel();
-    thread::scope(|scope| {
-        scope.spawn(move || {
-            let result = loop {
-                let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
-                // SAFETY: `info` is writable storage and this waits for the
-                // child PID returned by `Command::spawn`.
-                let result = unsafe {
-                    libc::waitid(
-                        libc::P_PID,
-                        pid,
-                        info.as_mut_ptr(),
-                        libc::WEXITED | libc::WNOWAIT,
-                    )
-                };
-                if result == 0 {
-                    break Ok(());
-                }
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                break Err(error);
-            };
-            let _ = observed_send.send(result);
-        });
-        let observed = match limit {
-            Some(limit) => match observed_receive.recv_timeout(limit) {
+    let observe = move || loop {
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        // SAFETY: info is writable. WNOWAIT keeps the child PID reserved
+        // until we have killed the group and locked the registry to reap.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid,
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    };
+    let timed_out = if let Some(limit) = limit {
+        thread::scope(|scope| -> Result<bool> {
+            let (send, receive) = std::sync::mpsc::channel();
+            scope.spawn(move || {
+                let _ = send.send(observe());
+            });
+            match receive.recv_timeout(limit) {
                 Ok(result) => {
                     result?;
-                    true
+                    Ok(false)
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    // The leader is either still running or is a zombie held
-                    // by the waitid thread. In both cases its owned descendants
-                    // can be killed before the PID is reaped.
                     group.kill();
-                    observed_receive
+                    receive
                         .recv()
                         .context("the child waiter ended before observing it")??;
-                    false
+                    Ok(true)
                 }
-                Err(error) => return Err(error.into()),
-            },
-            None => {
-                observed_receive
-                    .recv()
-                    .context("the child waiter ended before observing it")??;
-                true
+                Err(error) => Err(error.into()),
             }
-        };
-        // The leader is a zombie now. This stops what it left behind, also
-        // what it started while a timeout stopped its tree.
-        group.kill();
-        let status = child.wait()?;
-        group.reaped();
-        if observed {
-            Ok(status)
-        } else {
-            Ok(std::process::ExitStatus::from_raw(124 << 8))
-        }
-    })
+        })?
+    } else {
+        observe()?;
+        false
+    };
+    group.kill();
+    let state = active();
+    let status = child.wait()?;
+    group.remove(state);
+    if timed_out {
+        Ok(std::process::ExitStatus::from_raw(124 << 8))
+    } else {
+        Ok(status)
+    }
 }
 
 #[cfg(windows)]

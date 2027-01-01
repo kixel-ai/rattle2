@@ -162,18 +162,19 @@ impl<'t> Debug<'t> {
         self.kept.insert(scope.node, all);
     }
 
+    /// The two module flags that follow this unit's debug nodes.
+    pub fn flags(&self) -> [Node; 2] {
+        let after = FIRST + self.nodes.len();
+        [after, after + 1]
+    }
+
     /// All nodes, and what tells LLVM of them.
     pub fn text(&self) -> String {
         let format = match self.options.target().is_windows() {
             true => "!{i32 2, !\"CodeView\", i32 1}",
             false => "!{i32 7, !\"Dwarf Version\", i32 5}",
         };
-        let after = FIRST + self.nodes.len();
-        let mut text = format!(
-            "!llvm.dbg.cu = !{{!{}}}\n!llvm.module.flags = !{{!{after}, !{}}}\n",
-            self.unit,
-            after + 1
-        );
+        let mut text = format!("!llvm.dbg.cu = !{{!{}}}\n", self.unit);
         let version = "!{i32 2, !\"Debug Info Version\", i32 3}";
         let all = self.nodes.iter().map(String::as_str);
         for (number, node) in all.chain([format, version]).enumerate() {

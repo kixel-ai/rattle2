@@ -10,7 +10,8 @@ cd "$(dirname "$0")/.."
 if [ "$(uname -m)" != x86_64 ] && [ -z "${MIR2LLVM_CLANG:-}" ]; then exec nix develop .#llvm --command rattle/test.sh; fi
 here=$PWD
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Nobody can write to a checkout in the cache, so `rm` alone can't empty one.
+trap '[ ! -d "$work/cache/snek/git" ] || chmod -R u+w "$work/cache/snek/git"; rm -rf "$work"' EXIT
 cargo build -q -p snek
 # A build beside this one can replace that file, and `snek` takes no pass of another one.
 snek=$work/snek

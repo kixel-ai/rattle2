@@ -3,7 +3,7 @@
 use crate::store::hash;
 use anyhow::{Context, Result, bail, ensure};
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,6 +31,12 @@ pub fn base(url: &str) -> Result<&str> {
     Ok(url)
 }
 
+// The same client fetches the 450 MB compiler + stdlib (toolchain::fetch)
+// and the LLVM bundle. Allow a GiB, with 15 minutes for a 10 Mbit/s link.
+// The connection limit follows snek-release's index client. A public read
+// needs at most the front door, release page and signed object redirect.
+const MAX_TRANSFER: u64 = 1 << 30;
+
 fn curl() -> Command {
     let mut cmd = Command::new("curl");
     // Ignore .curlrc, including any credentials, redirects or tracing it might enable.
@@ -39,12 +45,22 @@ fn curl() -> Command {
         "--disable",
         "--silent",
         "--show-error",
+        "--globoff",
+        "--connect-timeout",
+        "30",
+        "--max-time",
+        "900",
+        "--max-redirs",
+        "3",
+        "--proto-redir",
+        protocols,
         "--proto",
         protocols,
     ])
+    .arg("--max-filesize")
+    .arg(MAX_TRANSFER.to_string())
     .arg("--user-agent")
-    .arg(format!("snek/{}", crate::VERSION))
-    .args(["--write-out", "%{http_code}"]);
+    .arg(format!("snek/{}", crate::VERSION));
     for var in [ENDPOINT, BUCKET, ACCESS, SECRET] {
         cmd.env_remove(var);
     }
@@ -53,15 +69,42 @@ fn curl() -> Command {
 
 fn read(url: &str, to: Option<&Path>) -> Result<u16> {
     let mut cmd = curl();
+    ensure!(
+        url.starts_with("https://") || (cfg!(test) && url.starts_with("http://127.0.0.1:")),
+        "expected an HTTPS URL"
+    );
     cmd.arg("--location");
-    if to.is_none() {
-        cmd.arg("--head");
-    }
-    cmd.arg("--output")
-        .arg(to.unwrap_or(Path::new(NULL)))
-        .arg(url);
-    let status = crate::repo::output(&mut cmd)?;
-    Ok(status.trim().parse()?)
+    let Some(path) = to else {
+        let status = crate::repo::output(
+            cmd.args(["--head", "--output", NULL, "--write-out", "%{http_code}"])
+                .arg(url),
+        )?;
+        return Ok(status.trim().parse()?);
+    };
+    // Before curl 8.4 --max-filesize did not limit chunked responses.
+    // Stream to the caller's temporary file and close stdout on overflow.
+    let mut file = File::create(path)?;
+    let mut child = cmd
+        .args(["--write-out", "%{stderr}%{http_code}"])
+        .arg(url)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("can't start curl for GET")?;
+    let stdout = child.stdout.take().context("curl has no stdout")?;
+    let copied = std::io::copy(&mut stdout.take(MAX_TRANSFER + 1), &mut file);
+    let done = child.wait_with_output()?;
+    ensure!(
+        copied? <= MAX_TRANSFER,
+        "GET {url} exceeds {MAX_TRANSFER} bytes"
+    );
+    let message = String::from_utf8_lossy(&done.stderr);
+    ensure!(
+        done.status.success(),
+        "curl GET {url} failed: {}",
+        message.trim()
+    );
+    Ok(message.trim().parse()?)
 }
 
 const NULL: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
@@ -116,6 +159,16 @@ fn put_with(
     key: &str,
     file: &Path,
 ) -> Result<bool> {
+    // All keys are single ASCII object names, never paths or URL syntax.
+    // S3 permits at most 1024 bytes in a key.
+    ensure!(
+        !matches!(key, "" | "." | "..")
+            && key.len() <= 1024
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b)),
+        "invalid S3 object key"
+    );
     let endpoint = base(endpoint).context(ENDPOINT)?;
     ensure!(
         bucket
@@ -132,7 +185,12 @@ fn put_with(
             "invalid {name}"
         );
     }
-    let digest = hash(&File::open(file)?)?;
+    let source = File::open(file)?;
+    ensure!(
+        source.metadata()?.len() <= MAX_TRANSFER,
+        "PUT {key} exceeds {MAX_TRANSFER} bytes"
+    );
+    let digest = hash(&source)?;
     let mut child = curl()
         .args([
             "--aws-sigv4",
@@ -144,23 +202,34 @@ fn put_with(
         ])
         .arg("--header")
         .arg(format!("x-amz-content-sha256: {digest}"))
-        .args(["--output", NULL, "--upload-file"])
+        .args([
+            "--write-out",
+            "%{http_code}",
+            "--output",
+            NULL,
+            "--upload-file",
+        ])
         .arg(file)
         .arg(format!("{endpoint}/{bucket}/{key}"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .context("can't start curl for R2 upload")?;
     let mut input = child.stdin.take().context("curl has no stdin")?;
     let sent = writeln!(input, "user = \"{access}:{secret}\"");
     drop(input);
     let done = child.wait_with_output()?;
-    ensure!(
-        done.status.success(),
-        "curl failed to PUT {key} ({})",
-        done.status
-    );
+    if !done.status.success() {
+        let message = String::from_utf8_lossy(&done.stderr)
+            .replace(access, "[redacted]")
+            .replace(secret, "[redacted]");
+        bail!(
+            "curl failed to PUT {key} ({}): {}",
+            done.status,
+            message.trim()
+        );
+    }
     sent?;
     let status = std::str::from_utf8(&done.stdout)?.parse::<u16>()?;
     match status {
@@ -242,6 +311,78 @@ mod test {
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
         assert_eq!(signature, expected_sig);
+    }
+
+    #[test]
+    fn put_rejects_url_syntax_before_opening_the_source() {
+        for key in [
+            "",
+            ".",
+            "..",
+            "../x",
+            "/x",
+            "x?query",
+            "x#hash",
+            "%2f",
+            "{a,b}",
+            "a\nb",
+            &"x".repeat(1025),
+        ] {
+            let error = put_with(
+                "https://example.org",
+                "bucket",
+                "id",
+                "secret",
+                key,
+                Path::new("absent"),
+            )
+            .unwrap_err();
+            assert!(
+                error.to_string().contains("invalid S3 object key"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn curl_errors_include_diagnostics_and_omit_credentials() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let error = put_with(
+            "http://127.0.0.1:65536",
+            "bucket",
+            "theid",
+            "thesecret",
+            "obj",
+            file.path(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("curl:") && !error.contains("theid") && !error.contains("thesecret"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn refuses_an_oversized_download_without_a_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/obj", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            assert_ne!(stream.read(&mut request).unwrap(), 0);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                MAX_TRANSFER + 1
+            )
+            .unwrap();
+        });
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let error = get(&url, file.path()).unwrap_err().to_string();
+        server.join().unwrap();
+        assert!(error.contains("(63)"), "{error}");
+        assert_eq!(file.as_file().metadata().unwrap().len(), 0);
     }
 
     #[test]

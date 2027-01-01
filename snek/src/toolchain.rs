@@ -95,12 +95,13 @@ fn is_program(path: &Path) -> bool {
 /// Each has to have its pinned hash. What is in place never changes, and others may use it.
 pub fn fetch(pins: &Pins, store: &Store) -> Result<()> {
     store.toolchain(&pins.commit)?;
+    let cache = pins.checkout.parent().context("it is in the cache")?;
+    fs::create_dir_all(cache)?;
+    let lock = crate::store::open_lock(cache.join(".fetch.lock"))?;
+    lock.lock()?;
     if is_here(pins) {
         return check(pins, &pins.stdlib);
     }
-    let cache = pins.checkout.parent().context("it is in the cache")?;
-    fs::create_dir_all(cache)?;
-    // Each run has a folder of its own, so none can disturb another.
     let work = tempfile::Builder::new().prefix("work.").tempdir_in(cache)?;
     if !pins.stdlib.exists() {
         eprintln!("getting Rattle's compiler and standard library, of 450 MB");
@@ -289,7 +290,11 @@ fn file(path: &Path, seen: Option<&Seen>) -> Result<Digest> {
 
 /// Puts a finished folder in its place, or finds that another run did.
 pub fn settle(from: &Path, to: &Path) -> Result<()> {
-    freeze(from)?;
+    if let Err(error) = freeze(from) {
+        // A partial traversal may have already frozen entire subtrees.
+        thaw(from)?;
+        return Err(error);
+    }
     match fs::rename(from, to) {
         Ok(()) => freeze_root(to),
         it => {

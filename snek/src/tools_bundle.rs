@@ -35,7 +35,7 @@ pub struct ToolsBundle {
     /// `~/.cache/snek`.
     cache: PathBuf,
     is_offline: bool,
-    lease: Mutex<Option<Store>>,
+    lease: Mutex<Option<(PathBuf, Store)>>,
 }
 
 impl ToolsBundle {
@@ -52,8 +52,8 @@ impl ToolsBundle {
     /// the bundle, which this gets if it isn't here.
     pub fn ready(&self, needs: &[&str]) -> Result<()> {
         let mut lease = self.lease.lock().unwrap_or_else(PoisonError::into_inner);
-        if lease.is_some() {
-            return Ok(());
+        if let Some((bin, _)) = &*lease {
+            return complete(bin, needs);
         }
         let missing = lacks(needs, None);
         if missing.is_empty() {
@@ -69,8 +69,15 @@ impl ToolsBundle {
         })?;
         complete(&bin, needs)?;
         tools::use_bundle(&bin).map_err(anyhow::Error::msg)?;
-        *lease = Some(store);
+        *lease = Some((bin, store));
         Ok(())
+    }
+
+    /// Once selected, its pinned digest identifies every tool it supplies.
+    pub(crate) fn selected_digest(&self) -> Option<snek::Digest> {
+        let lease = self.lease.lock().unwrap_or_else(PoisonError::into_inner);
+        lease.as_ref()?;
+        self.pin.as_ref().ok().map(|pin| pin.sha256)
     }
 
     /// Gets the bundle whatever is on `PATH`, tries each program of it, and gives their folder.

@@ -340,8 +340,7 @@ fn files_that_nobody_asked_for_start_no_step() {
         }
     }
     assert!(other.is_some(), "it asked for no step");
-    assert!(!child.child.wait().expect("its end").success());
-    child.group.reaped();
+    assert!(!child.wait().expect("its end").success());
 }
 
 #[test]
@@ -491,4 +490,34 @@ fn a_pass_with_another_bundle_of_the_same_library_counts_for_nothing() {
         crate::checked::Tree::of(&world.host).expect("another compiler"),
         before
     );
+}
+
+/// As when a signal ends the runner, and not what an image's script started in the background.
+#[cfg(unix)]
+#[test]
+fn what_a_runner_left_ends_with_it() {
+    use std::io::{BufRead, BufReader};
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "trap '' INT; sleep 60 & echo $!"])
+        .stdout(Stdio::piped());
+    let (child, group) = crate::sandbox::process::spawn(&mut command).expect("a shell");
+    let mut started = Started { child, group };
+    let mut line = String::new();
+    let mut out = BufReader::new(started.child.stdout.take().expect("its output"));
+    out.read_line(&mut line).expect("a PID");
+    let left: i32 = line.trim().parse().expect("a PID");
+    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+    // SAFETY: info is writable. WNOWAIT leaves the exited shell for its owner to reap.
+    let ended = unsafe {
+        let options = libc::WEXITED | libc::WNOWAIT;
+        libc::waitid(libc::P_PID, started.child.id(), info.as_mut_ptr(), options)
+    };
+    assert_eq!(ended, 0);
+    drop(started);
+    let start = std::time::Instant::now();
+    while crate::unix::kill_process(left, crate::unix::Signal::ZERO).is_ok() {
+        assert!(start.elapsed().as_secs() < 20, "it still runs");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }

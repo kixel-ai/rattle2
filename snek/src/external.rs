@@ -7,7 +7,7 @@
 
 use crate::bundle;
 use crate::repo::{Reader, crate_of, output};
-use crate::store::set_mode;
+use crate::store::{Store, set_mode};
 use crate::upstream::{Blobs, git, listed};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
@@ -60,25 +60,42 @@ struct Tree {
     blobs: Blobs,
 }
 
+pub(crate) fn commit_key(rev: &str) -> Digest {
+    Digest::of_parts([b"external git".as_slice(), rev.as_bytes()])
+}
+
 impl Tree {
     /// Gets the commit if this host lacks it. `config` is more of Git's configuration.
-    fn open(cache: &Path, from: &External, config: &[String]) -> Result<Self> {
-        let folder = cache.join("git").join(&from.rev);
+    fn open(store: &Store, from: &External, config: &[String]) -> Result<Self> {
+        store.uses("git", &from.rev, commit_key(&from.rev))?;
+        let folder = store.cache_root().join("git").join(&from.rev);
+        let lock = crate::store::open_lock(folder.with_extension("lock"))?;
+        lock.lock()?;
         if !folder.exists() {
             fetch(&folder, from, config)
                 .with_context(|| format!("can't get {} of {}", from.rev, from.git))?;
         }
+        // Also finish a checkout interrupted between rename and chmod.
+        set_mode(&folder, 0o555)?;
+        drop(lock);
         Tree::at(folder, from)
     }
 
-    /// The same for what never fetches, such as a lookup.
-    fn cached(cache: &Path, from: &External) -> Result<Self> {
+    /// The same for what never fetches, such as a lookup. Without the commit, it writes nothing to the cache.
+    fn cached(cache: &Path, lease: &mut Option<Store>, from: &External) -> Result<Self> {
         let folder = cache.join("git").join(&from.rev);
-        ensure!(
-            folder.exists(),
-            "{} isn't on this host; run `snek fetch --sources`",
-            from.place()
-        );
+        let is_here = || {
+            ensure!(
+                folder.exists(),
+                "{} isn't on this host; run `snek fetch --sources`",
+                from.place()
+            );
+            Ok(())
+        };
+        is_here()?;
+        leased(lease, cache)?.uses("git", &from.rev, commit_key(&from.rev))?;
+        // It may have been collected just before that pinned it.
+        is_here()?;
         Tree::at(folder, from)
     }
 
@@ -159,12 +176,6 @@ fn blob_of(bytes: &[u8]) -> String {
 
 /// Gets all files of the commit into this folder, which is there whole or not at all.
 fn fetch(folder: &Path, from: &External, config: &[String]) -> Result<()> {
-    fs::create_dir_all(folder.parent().context("it is in the cache")?)?;
-    let lock = crate::store::open_lock(folder.with_extension("lock"))?;
-    lock.lock()?;
-    if folder.exists() {
-        return Ok(());
-    }
     let new = folder.with_extension("part");
     if new.exists() {
         // A run that was killed left it.
@@ -200,21 +211,24 @@ fn fetch(folder: &Path, from: &External, config: &[String]) -> Result<()> {
     run(&["checkout", "-q", "--detach", "FETCH_HEAD"])?;
     let head = run(&["rev-parse", "HEAD"])?;
     ensure!(head.trim() == from.rev, "Git gave {} instead", head.trim());
-    set_modes(&new, false)?;
+    // Darwin needs write access to the root until it is in place.
+    set_children(&new, false)?;
     fs::rename(&new, folder)?;
     Ok(())
 }
 
 /// Lets nobody write to anything in a folder, or lets its owner again.
 fn set_modes(folder: &Path, is_writable: bool) -> Result<()> {
-    let (own, file) = if is_writable {
-        (0o755, 0o644)
-    } else {
-        (0o555, 0o444)
-    };
     if is_writable {
-        set_mode(folder, own)?;
+        set_mode(folder, 0o755)?;
     }
+    set_children(folder, is_writable)?;
+    set_mode(folder, if is_writable { 0o755 } else { 0o555 })?;
+    Ok(())
+}
+
+fn set_children(folder: &Path, is_writable: bool) -> Result<()> {
+    let file = if is_writable { 0o644 } else { 0o444 };
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -224,13 +238,13 @@ fn set_modes(folder: &Path, is_writable: bool) -> Result<()> {
             set_mode(&entry.path(), file)?;
         }
     }
-    set_mode(folder, own)?;
     Ok(())
 }
 
 /// Where the crates of other repositories are on this host, by what stands for their folders in rattle/.
 #[derive(Default)]
 pub struct Externals {
+    lease: Option<Store>,
     trees: BTreeMap<String, Tree>,
     crates: BTreeMap<String, (PathBuf, External)>,
 }
@@ -278,7 +292,7 @@ pub fn resolve(
         manifest,
         None,
         |_| false,
-        |from| Tree::open(cache, from, config),
+        |lease, from| Tree::open(leased(lease, cache)?, from, config),
     )
 }
 
@@ -293,7 +307,7 @@ pub fn resolve_cached(
         manifest,
         Some(roots),
         |_| false,
-        |from| Tree::cached(cache, from),
+        |lease, from| Tree::cached(cache, lease, from),
     )
 }
 
@@ -304,14 +318,24 @@ pub(crate) fn downstream(
     cache: &Path,
     replaces: impl Fn(&External) -> bool,
 ) -> Result<(Manifest, Externals)> {
-    resolve_with(manifest, None, replaces, |from| Tree::cached(cache, from))
+    resolve_with(manifest, None, replaces, |lease, from| {
+        Tree::cached(cache, lease, from)
+    })
+}
+
+/// The store that pins what this run reads, opened when it is first needed.
+fn leased<'a>(lease: &'a mut Option<Store>, cache: &Path) -> Result<&'a Store> {
+    if lease.is_none() {
+        *lease = Some(Store::open(cache, std::time::SystemTime::now())?);
+    }
+    lease.as_ref().context("it was just opened")
 }
 
 fn resolve_with(
     manifest: Manifest,
     roots: Option<&[String]>,
     replaces: impl Fn(&External) -> bool,
-    open: impl Fn(&External) -> Result<Tree>,
+    open: impl Fn(&mut Option<Store>, &External) -> Result<Tree>,
 ) -> Result<(Manifest, Externals)> {
     let (mut all, mut found) = (Externals::default(), BTreeMap::<String, Outside>::new());
     if manifest.is_resolved() {
@@ -365,7 +389,8 @@ fn resolve_with(
             continue;
         }
         if !all.trees.contains_key(&from.rev) {
-            all.trees.insert(from.rev.clone(), open(&from)?);
+            let tree = open(&mut all.lease, &from)?;
+            all.trees.insert(from.rev.clone(), tree);
         }
         let tree = all.trees.get(&from.rev).context("it was just opened")?;
         let failed = || format!("can't read [external.{name}] of {}", from.git);

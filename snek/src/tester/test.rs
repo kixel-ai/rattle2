@@ -381,7 +381,16 @@ fn a_pass_is_one_until_a_file_changes() {
         .unwrap();
     assert!(!passes.has(key) && checkout.is_unchanged());
     passes.record(key, "debug app").unwrap();
-    passes.forget();
+    let pass = keys.home.join("passes").join(key.to_string());
+    fs::File::open(&pass)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| passes.forget());
+        scope.spawn(|| passes.record(key, "debug app").unwrap());
+    });
+    assert_eq!(fs::read_to_string(pass).unwrap(), "debug app\n");
     assert!(passes.has(key));
     passes = Passes::new(
         folder.path().join("home/passes"),
@@ -754,7 +763,12 @@ fn a_run_leaves_nothing() {
     let root = folder.path();
     let left = root.join(".tmp/ci/killed");
     fs::create_dir_all(left.join("deep")).unwrap();
+    // A dangling entry returns the same ENOENT as a run that cleaned up
+    // between read_dir and open.
+    let gone = root.join(".tmp/ci/gone");
+    std::os::unix::fs::symlink(root.join("absent"), &gone).unwrap();
     let first = Scratch::new(root, 3, 1).unwrap();
+    fs::remove_file(gone).unwrap();
     assert!(!left.exists(), "one that was killed left it");
     let second = Scratch::new(root, 3, 1).unwrap();
     assert!(first.folder.is_dir(), "it runs beside the second");
@@ -795,6 +809,37 @@ fn a_single_cpu_uses_cargo_jobs_without_a_fifo() {
     assert!(!scratch.folder.join("jobs").exists());
 }
 
+#[test]
+fn nohup_keeps_hangups_ignored_after_sandbox_startup() {
+    let key = "SNEK_TEST_NOHUP";
+    if std::env::var_os(key).is_some() {
+        let output =
+            crate::sandbox::process::output(&mut std::process::Command::new("true")).unwrap();
+        assert!(output.status.success());
+        let mut action = std::mem::MaybeUninit::<libc::sigaction>::uninit();
+        // SAFETY: query only, then read the action initialized on success.
+        unsafe {
+            assert_eq!(
+                libc::sigaction(libc::SIGHUP, std::ptr::null(), action.as_mut_ptr()),
+                0
+            );
+            assert_eq!(action.assume_init().sa_sigaction, libc::SIG_IGN);
+        }
+        return;
+    }
+    let status = std::process::Command::new("sh")
+        .args(["-c", "trap '' HUP; exec \"$@\"", "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tester::test::nohup_keeps_hangups_ignored_after_sandbox_startup",
+        ])
+        .env(key, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 /// `snek` itself is the program, as a test can't end its own.
 #[test]
 fn what_it_started_ends_with_it() {
@@ -802,11 +847,16 @@ fn what_it_started_ends_with_it() {
     let mark = folder.path().join("started");
     if let Some(mark) = std::env::var_os("SNEK_TEST_STARTED") {
         let root = PathBuf::from(std::env::var_os("SNEK_TEST_ROOT").unwrap());
+        // An interpreter run installed the sandbox watcher before Rust tests.
+        let output =
+            crate::sandbox::process::output(&mut std::process::Command::new("true")).unwrap();
+        assert!(output.status.success());
         let run_scratch = Scratch::new(&root, 1, 1).unwrap();
         let run_folder = run_scratch.folder.clone();
         let processes = Processes::new(inherited(), move || scratch::remove(&run_folder)).unwrap();
         let mut command = processes.command("sh", &BTreeMap::new());
-        let script = "sleep 60 & echo $! >\"$1.new\" && mv \"$1.new\" \"$1\"; wait";
+        // Both leader and pipe-holding grandchild ignore the initial signal.
+        let script = "trap '' TERM; sleep 60 & echo $! >\"$1.new\" && mv \"$1.new\" \"$1\"; wait";
         command.args(["-c", script, "sh"]).arg(mark);
         processes.run(command, false).unwrap();
         return;
@@ -837,6 +887,21 @@ fn what_it_started_ends_with_it() {
     wait(&|| kill_process(started, Signal::ZERO).is_err());
     let scratch = folder.path().join(".tmp/ci");
     wait(&|| fs::read_dir(&scratch).is_ok_and(|mut it| it.next().is_none()));
+}
+
+#[test]
+fn draining_does_not_wait_for_a_grandchild_after_its_leader_exits() {
+    for split in [true, false] {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-c",
+            "(sleep 60 && printf leaked) & printf out; printf err >&2",
+        ]);
+        let done = processes(&[]).run(command, split).unwrap();
+        assert_eq!(done.status, 0);
+        assert_eq!(done.output, if split { "out" } else { "outerr" });
+        assert_eq!(done.errors, if split { "err" } else { "" });
+    }
 }
 
 #[test]

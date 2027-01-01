@@ -135,13 +135,9 @@ pub(super) fn run(request: Request) -> Result<()> {
     } else {
         std::env::current_dir()?.join(output)
     };
-    if !is_default_output && output.exists() {
-        ensure!(
-            output.is_dir() && output.read_dir()?.next().is_none(),
-            "--out {} must be an empty directory",
-            output.display()
-        );
-    }
+
+    // Reject an occupied --out before building. Check again under the publication lock.
+    check_output(&output, is_default_output)?;
     // All of it is made beside the output, which stays as it is if anything here fails.
     let parent = output.parent().context("the output is a root")?;
     fs::create_dir_all(parent).with_context(|| parent.display().to_string())?;
@@ -243,10 +239,7 @@ pub(super) fn run(request: Request) -> Result<()> {
     build_native(&repo, &manifest, &package_name, &wanted, commit, &libraries)?;
     let metadata = pack.write(&languages)?;
     fs::write(staged.join("metadata.json"), stamp(&metadata)?)?;
-    if output.exists() {
-        fs::remove_dir_all(&output).with_context(|| output.display().to_string())?;
-    }
-    fs::rename(&staged, &output).with_context(|| output.display().to_string())?;
+    publish(&staged, &output, is_default_output)?;
     println!("{metadata}");
     println!(
         "packed {} {} at {}",
@@ -254,6 +247,33 @@ pub(super) fn run(request: Request) -> Result<()> {
         package_version,
         output.display()
     );
+    Ok(())
+}
+
+fn check_output(output: &Path, is_default_output: bool) -> Result<()> {
+    if !is_default_output && output.exists() {
+        ensure!(
+            output.is_dir() && output.read_dir()?.next().is_none(),
+            "--out {} must be an empty directory",
+            output.display()
+        );
+    }
+    Ok(())
+}
+
+fn publish(staged: &Path, output: &Path, is_default_output: bool) -> Result<()> {
+    let _lock = crate::store::output_lock(output)?;
+    check_output(output, is_default_output)?;
+    let previous = staged.with_file_name("previous");
+    if output.exists() {
+        fs::rename(output, &previous).with_context(|| output.display().to_string())?;
+    }
+    if let Err(error) = fs::rename(staged, output) {
+        if previous.exists() {
+            fs::rename(previous, output)?;
+        }
+        return Err(error).with_context(|| output.display().to_string());
+    }
     Ok(())
 }
 

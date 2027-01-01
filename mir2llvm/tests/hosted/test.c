@@ -175,6 +175,24 @@ static void io_checks(void) {
 }
 
 static void directory_checks(void) {
+  unsigned invalid = (unsigned)INT_MAX + 1;
+  unsigned char out[256];
+  assert(mir2llvm_sys_openat(invalid, "/", 0, 0, 2) == -EBADF);
+  assert(mir2llvm_sys_newfstatat(invalid, "/", out, 0, 2) == -EBADF);
+  assert(mir2llvm_sys_statx(invalid, "/", 0, 0xfff, out, 2) == -EBADF);
+  assert(mir2llvm_sys_getdents64(invalid, out, sizeof out) == -EBADF);
+  assert(mir2llvm_sys_lseek(invalid, 0, SEEK_CUR) == -EBADF);
+  assert(mir2llvm_sys_read(invalid, out, 1) == -EBADF);
+  assert(mir2llvm_sys_write(invalid, out, 1) == -EBADF);
+  assert(mir2llvm_sys_readv(invalid, NULL, 0) == -EBADF);
+  assert(mir2llvm_sys_writev(invalid, NULL, 0) == -EBADF);
+  assert(mir2llvm_sys_pread64(invalid, out, 1, 0) == -EBADF);
+  assert(mir2llvm_sys_pwrite64(invalid, out, 1, 0) == -EBADF);
+  assert(mir2llvm_sys_ftruncate(invalid, 0) == -EBADF);
+  assert(mir2llvm_sys_fsync(invalid) == -EBADF);
+  assert(mir2llvm_sys_fdatasync(invalid) == -EBADF);
+  assert(mir2llvm_sys_fstat(invalid, out) == -EBADF);
+  assert(mir2llvm_sys_close(invalid) == -EBADF);
   assert(!mir2llvm_sys_mkdir("many", 0700, 5));
   assert(mir2llvm_sys_unlinkat(CWD, "many", 0, 5) == -21);
   int dir = (int)mir2llvm_sys_openat(CWD, "many", 0200000, 0, 5);
@@ -187,13 +205,30 @@ static void directory_checks(void) {
   }
   // A 24-byte record fits once. The trailing byte forces a lookahead on the next record.
   unsigned char bytes[27] = {0}, *record = bytes + 1;
+  char first[5], second[5];
+  assert(!mir2llvm_sys_lseek(dir, 0, SEEK_CUR));
+  // A read too small for any record returns none, so the position still names the first one.
+  // Linux file systems may spell that as the record's own cookie: XFS moves from 0, tmpfs doesn't.
   assert(mir2llvm_sys_getdents64(dir, record, 1) == -EINVAL);
+  long start = mir2llvm_sys_lseek(dir, 0, SEEK_CUR);
+#ifdef __APPLE__
+  assert(!start);
+#else
+  assert(start >= 0);
+#endif
   assert(mir2llvm_sys_getdents64(dir, record, 25) == 24);
+  memcpy(first, record + 19, sizeof first);
+  for (unsigned index = 0; index != 2; ++index) {
+    long position = index ? start : 0;
+    assert(mir2llvm_sys_lseek(dir, position, SEEK_SET) == position);
+    assert(mir2llvm_sys_getdents64(dir, record, 25) == 24 && !strcmp((char *)record + 19, first));
+  }
   long resume = word(record + 8);
+  assert(mir2llvm_sys_lseek(dir, 0, SEEK_CUR) == resume);
   assert(resume != 0 && mir2llvm_sys_getdents64(dir, record, 25) == 24);
-  char second[5];
   memcpy(second, record + 19, sizeof second);
   assert(mir2llvm_sys_lseek(dir, resume, SEEK_SET) == resume);
+  assert(mir2llvm_sys_lseek(dir, 0, SEEK_CUR) == resume);
   assert(mir2llvm_sys_getdents64(dir, record, 25) == 24 && !strcmp((char *)record + 19, second));
   assert(!mir2llvm_sys_lseek(dir, 0, SEEK_SET));
   bool seen[128] = {false};

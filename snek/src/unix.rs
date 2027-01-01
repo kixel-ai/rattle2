@@ -9,10 +9,11 @@ use std::io;
 use std::{collections::BTreeSet, fs};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Signal(i32);
+pub struct Signal(pub(crate) i32);
 
 impl Signal {
     pub const KILL: Self = Self(libc::SIGKILL);
+    #[cfg(test)]
     pub const TERM: Self = Self(libc::SIGTERM);
     pub const XCPU: Self = Self(libc::SIGXCPU);
     #[cfg(test)]

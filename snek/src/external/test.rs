@@ -258,6 +258,39 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
 }
 
 #[test]
+fn prune_spares_an_open_external_and_drops_it_after_release() {
+    let world = World::new();
+    let (codecs, _) = chain(&world);
+    let repo = world.ours(&external("rbsp", CODECS, &codecs));
+    let (_, externals) = world.resolve(&repo).unwrap();
+    let cache = world.path("cache");
+    let tree = cache.join("git").join(codecs);
+    let prune = || {
+        crate::store::collect(
+            &cache,
+            crate::store::Limits {
+                age: std::time::Duration::ZERO,
+                size: 0,
+            },
+            SystemTime::now() + std::time::Duration::from_secs(1),
+            false,
+        )
+        .unwrap()
+    };
+    prune();
+    assert!(tree.is_dir());
+    // What never fetches pins it too.
+    let roots = ["rattle/p".to_owned()];
+    let (_, cached) = resolve_cached(repo.manifest().unwrap(), &cache, &roots).unwrap();
+    drop(externals);
+    prune();
+    assert!(tree.is_dir());
+    drop(cached);
+    prune();
+    assert!(!tree.exists());
+}
+
+#[test]
 fn a_hyphenated_external_crate_is_normalized() {
     let world = World::new();
     let codecs = world.commit(
@@ -305,9 +338,12 @@ fn an_edited_or_missing_file_in_the_cache_is_refused() {
         let refused = world.refused(&repo);
         assert!(refused.contains("isn't what that commit has"), "{refused}");
         assert!(refused.contains("chmod -R u+w"), "{refused}");
+        // Opening the cached tree completes a possibly interrupted root freeze.
+        set_mode(&tree, 0o755).unwrap();
         fs::remove_file(&path).unwrap();
         let refused = world.refused(&repo);
         assert!(refused.contains("was changed since"), "{refused}");
+        set_mode(&tree, 0o755).unwrap();
         fs::write(&path, old).unwrap();
     }
     // Also between when a run looked at it first and when it reads the crate.

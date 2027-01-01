@@ -73,6 +73,10 @@ pub fn read(key: &Digest, bytes: Vec<u8>) -> Result<Vec<Entry>, String> {
 fn parse(text: &mut Text<'_>) -> Option<(Digest, Vec<Entry>)> {
     text.skip("{\"key\":")?;
     let key = text.digest()?;
+    // A hosted build's names the LLVM that made it. `Store::look` compares that before it lets a run reuse one, and a status takes any.
+    if text.skip(",\"llvm\":").is_some() {
+        text.digest()?;
+    }
     text.skip(",\"step\":")?;
     text.string()?;
     text.skip(",\"outputs\":{")?;

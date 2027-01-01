@@ -16,6 +16,13 @@ fn joined(axiom: Option<&str>) -> Mode {
 }
 
 #[test]
+fn defaults_select_the_system_allocator_and_a_single_unit() {
+    let plan = Plan::default();
+    assert_eq!(plan.hosted_allocator, "system");
+    assert_eq!(plan.hosted_cgus, 1);
+}
+
+#[test]
 fn hosted_runner_uses_the_unified_builder() {
     let mut runner = program("snek_runner");
     runner.is_foreign = true;

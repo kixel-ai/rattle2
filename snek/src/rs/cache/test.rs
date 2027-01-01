@@ -54,6 +54,37 @@ fn it_gives_what_it_got_and_nothing_damaged() {
 }
 
 #[test]
+fn publishing_and_aggressive_collection_can_overlap() {
+    let (_folder, cache) = cache();
+    let key = Digest::of(b"entry");
+    let files = files("one");
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            for _ in 0..16 {
+                cache.put(key, &files).unwrap();
+            }
+        });
+        start.wait();
+        for _ in 0..16 {
+            cache
+                .collect(
+                    Limits {
+                        size: 0,
+                        age: Duration::ZERO,
+                    },
+                    SystemTime::now(),
+                    false,
+                )
+                .unwrap();
+        }
+    });
+    cache.put(key, &files).unwrap();
+    assert_eq!(cache.get(key), Some(files));
+}
+
+#[test]
 fn what_was_used_last_stays_longest() {
     let (_folder, cache) = cache();
     let now = SystemTime::now();

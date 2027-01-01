@@ -18,6 +18,29 @@ fn a_build_reads_what_snek_keeps() {
     assert_eq!(mirs.path(digest), theirs);
 }
 
+#[test]
+fn concurrent_writers_replace_the_whole_output() {
+    let folder = tempfile::tempdir().unwrap();
+    let out = folder.path().join("generated");
+    let start = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for text in ["a", "b", "c", "d"] {
+            let (out, start) = (&out, &start);
+            scope.spawn(move || {
+                let files = ["lib.rs", "mir.rs"]
+                    .map(|name| (name.into(), text.into()))
+                    .to_vec();
+                start.wait();
+                super::write_output(out, &files).unwrap();
+            });
+        }
+    });
+    assert_eq!(
+        fs::read(out.join("lib.rs")).unwrap(),
+        fs::read(out.join("mir.rs")).unwrap()
+    );
+}
+
 /// An edit to the translator makes no proof stale, since nothing that proves has any of it.
 #[test]
 fn only_this_module_uses_the_translator() {

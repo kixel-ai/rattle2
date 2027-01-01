@@ -365,14 +365,11 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
 }
 
 #[test]
-fn hosted_imports_require_a_committed_abi_declaration() {
+fn hosted_imports_insert_c_import_declarations() {
     let mut program = runner_fixture();
-    let error = add_test_imports(&mut program, &mut Interface::default()).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("missing its hosted foreign ABI declaration")
-    );
+    let mut interface = Interface::default();
+    add_test_imports(&mut program, &mut interface).unwrap();
+    assert_eq!(interface.imports.len(), 6);
 }
 
 #[test]

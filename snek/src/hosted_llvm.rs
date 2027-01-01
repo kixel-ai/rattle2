@@ -161,15 +161,7 @@ fn hosted_signature_text(signature: &Signature) -> String {
 }
 
 fn same_hosted_abi(found: &Signature, expected: &Signature) -> bool {
-    found.lifetimes == expected.lifetimes
-        && found.receiver.as_ref() == expected.receiver.as_ref()
-        && found.result == expected.result
-        && found.parameters.len() == expected.parameters.len()
-        && found
-            .parameters
-            .iter()
-            .zip(&expected.parameters)
-            .all(|(found, expected)| found.ty == expected.ty)
+    hosted_signature_text(found) == hosted_signature_text(expected)
 }
 
 /// Adds explicit hosted foreign declarations to a joined package. The wrapper's MIR supplies
@@ -191,14 +183,14 @@ fn add_hosted_imports(
                 .is_some_and(|it| it == &hosted_signature_text(&expected)),
             "the {path} declaration differs from the committed hosted foreign ABI"
         );
-        let found = interface
-            .imports
-            .get(path)
-            .with_context(|| format!("{path} is missing its hosted foreign ABI declaration"))?;
-        ensure!(
-            same_hosted_abi(found, &expected),
-            "the {path} declaration differs from the hosted foreign ABI"
-        );
+        if let Some(found) = interface.imports.get(path) {
+            ensure!(
+                same_hosted_abi(found, &expected),
+                "the {path} declaration differs from the hosted foreign ABI"
+            );
+        } else {
+            interface.imports.insert(path.to_owned(), expected);
+        }
         binding.imports.insert(path.clone(), symbol.clone());
     }
     binding
@@ -250,13 +242,20 @@ impl HostedInputs {
         {
             return Ok(());
         }
-        if path.is_dir() {
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("hosted driver tree contains symlink {}", path.display()),
+            ));
+        }
+        if metadata.is_dir() {
             let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
             entries.sort_by_key(|it| it.path());
             for entry in entries {
                 Self::add_tree(&entry.path(), parts)?;
             }
-        } else if path.is_file() {
+        } else if metadata.is_file() {
             parts.push(path.to_string_lossy().as_bytes().to_vec());
             parts.push(fs::read(path)?);
         }
@@ -319,10 +318,13 @@ impl HostedInputs {
         for path in &self.c_sources {
             parts.push(path.to_string_lossy().as_bytes().to_vec());
             parts.push(fs::read(path)?);
+            Self::add_tree(path.parent().context("C source has no parent")?, &mut parts)?;
         }
         for path in &self.drivers {
             parts.push(path.to_string_lossy().as_bytes().to_vec());
-            Self::add_tree(path.parent().context("driver has no parent")?, &mut parts)?;
+        }
+        if !self.drivers.is_empty() {
+            Self::add_tree(&self.root, &mut parts)?;
         }
         for (path, symbol) in &self.imports {
             parts.push(path.as_bytes().to_vec());
@@ -520,6 +522,12 @@ impl Builder {
         if let Some(it) = foreign {
             foreign_key.push(it.axioms.clone());
             foreign_key.extend(foreign_sources.iter().flatten().cloned());
+            for path in &it.c_sources {
+                HostedInputs::add_tree(
+                    path.parent().context("C source has no parent")?,
+                    &mut foreign_key,
+                )?;
+            }
             for (path, symbol) in &it.imports {
                 foreign_key.push(path.as_bytes().to_vec());
                 foreign_key.push(symbol.as_bytes().to_vec());
@@ -536,12 +544,9 @@ impl Builder {
             }
             for path in &it.drivers {
                 foreign_key.push(path.to_string_lossy().as_bytes().to_vec());
-                let mut snapshot = Vec::new();
-                HostedInputs::add_tree(
-                    path.parent().context("driver has no parent")?,
-                    &mut snapshot,
-                )?;
-                foreign_key.extend(snapshot);
+            }
+            if !it.drivers.is_empty() {
+                HostedInputs::add_tree(&it.root, &mut foreign_key)?;
             }
         }
         let lto_name: &[u8] = match lto {

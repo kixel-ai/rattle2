@@ -799,12 +799,15 @@ impl Host {
         chain: &Chain,
         executable: Option<Level>,
         reader: Reader<'_>,
+        group: &Group<'_>,
     ) -> Result<(Mode, Vec<String>)> {
         let Some((folder, it)) = self.declared(chain) else {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.hosted_requested || self.hosted_by_default() {
+        let hosted_group = matches!(group, Group::Hosted(_))
+            || (self.hosted_by_default() && !matches!(group, Group::Native));
+        if hosted_group {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
         Ok((Mode::Linked(foreign), missing))
@@ -1011,7 +1014,7 @@ impl Host {
                     continue;
                 }
                 let mode = match target {
-                    Target::Mir => self.proving(chain, None, reader)?.0,
+                    Target::Mir => self.proving(chain, None, reader, &Group::Native)?.0,
                     Target::Linux | Target::Hosted if last.files.contains_key("src/lib.rt") => {
                         Mode::Tests
                     }
@@ -1387,7 +1390,7 @@ impl Host {
             let own = match mode {
                 Mode::Prove { executable } => {
                     let (own, missing) =
-                        self.proving(chain, *executable, Reader::Run(&self.store))?;
+                        self.proving(chain, *executable, Reader::Run(&self.store), group)?;
                     let named = crates.last().map_or("", |it| &it.folder);
                     ensure!(
                         missing.is_empty(),

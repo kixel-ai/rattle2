@@ -451,6 +451,16 @@ impl CheckForeign for Foreign {
                     "[foreign.hosted] libraries must use -l or -framework".to_owned(),
                 ));
             }
+            if hosted
+                .flags
+                .iter()
+                .any(|it| it.starts_with("-L") || it.contains('/') || it.contains('\\'))
+            {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] flags cannot name paths".to_owned(),
+                ));
+            }
         }
         Ok(())
     }

@@ -5,8 +5,8 @@
 
 use mir2llvm::tools::{self, run_within, save};
 use mir2llvm::{
-    Facts, NativeOptions, NativeTarget, Options, Request, UnprovedProgram, Wasm32Options, symbol,
-    web,
+    Facts, Features, Machine, NativeOptions, NativeTarget, Options, Request, UnprovedProgram,
+    Wasm32Feature, Wasm32Options, symbol, web,
 };
 use rattle_ir::syntax::Program;
 use std::fmt::Write;
@@ -28,10 +28,14 @@ pub enum Backend {
     Checked,
     /// `-O3`, where LLVM relies on every fact.
     Optimized,
+    /// The same for all that this host's processor has, which [`own_machine`] finds.
+    Featured,
     RustDebug,
     RustRelease,
     WasmPlain,
     WasmOptimized,
+    /// The same with `simd128`.
+    WasmSimd,
 }
 
 impl Backend {
@@ -39,11 +43,75 @@ impl Backend {
         match self {
             Backend::Checked => "mir2llvm -O0 with checks and AddressSanitizer",
             Backend::Optimized => "mir2llvm -O3 with all facts",
+            Backend::Featured => "mir2llvm -O3 with all facts for this processor",
             Backend::RustDebug => "mir2rs in a debug build",
             Backend::RustRelease => "mir2rs in a release build",
             Backend::WasmPlain => "mir2llvm -O0 for wasm32",
             Backend::WasmOptimized => "mir2llvm -O3 for wasm32",
+            Backend::WasmSimd => "mir2llvm -O3 for wasm32 with simd128",
         }
+    }
+}
+
+/// The features of x86-64 that the translation asks for, and those of ARM64.
+const X64_FEATURES: &str = "+ssse3,+bmi2,+pclmul,+sha";
+const ARM64_FEATURES: &str = "+aes,+sha2";
+
+/// A target with the features for which the translation has other instructions.
+pub fn with_features(target: NativeTarget) -> Result<Machine> {
+    let all = match target.is_arm() {
+        true => ARM64_FEATURES,
+        false => X64_FEATURES,
+    };
+    Machine::parse(target, "", all)
+}
+
+/// This host with what its own processor has of those, and as `x86-64-v3` if it is one. Nothing if that is no more than the least.
+pub fn own_machine() -> Result<Option<Machine>> {
+    let target = NativeTarget::host().ok_or("mir2llvm has no target for this host")?;
+    #[cfg(target_arch = "x86_64")]
+    let (cpu, known) = {
+        use std::is_x86_feature_detected as has;
+        let is_v3 = has!("avx2")
+            && has!("bmi1")
+            && has!("bmi2")
+            && has!("f16c")
+            && has!("fma")
+            && has!("lzcnt")
+            && has!("movbe")
+            && has!("popcnt");
+        let known = [
+            ("+ssse3", has!("ssse3")),
+            ("+bmi2", has!("bmi2")),
+            ("+pclmul", has!("pclmulqdq")),
+            ("+sha", has!("sha")),
+        ];
+        (if is_v3 { "x86-64-v3" } else { "" }, known)
+    };
+    #[cfg(target_arch = "aarch64")]
+    let (cpu, known) = {
+        use std::arch::is_aarch64_feature_detected as has;
+        // LLVM has `pmull` as a part of `aes`.
+        (
+            "",
+            [
+                ("+aes", has!("aes") && has!("pmull")),
+                ("+sha2", has!("sha2")),
+            ],
+        )
+    };
+    let mut names = known.to_vec();
+    names.retain(|it| it.1);
+    let names: Vec<&str> = names.iter().map(|it| it.0).collect();
+    let machine = Machine::parse(target, cpu, &names.join(","))?;
+    Ok((machine != Machine::from(target)).then_some(machine))
+}
+
+/// The options for wasm32 with every feature that it can have.
+pub fn wasm_simd() -> Wasm32Options {
+    Wasm32Options {
+        features: Features::default().with(Wasm32Feature::Simd128),
+        ..Wasm32Options::default()
     }
 }
 
@@ -96,9 +164,23 @@ pub struct Ran {
 /// Something that a test does to the IR, to see that the comparison finds it.
 pub type Tamper = fn(Backend, String) -> String;
 
+/// A call on wasm32, by the export and the number of its input. There a function of bytes is called by itself and not through the one
+/// that picks it, as `mir2llvm` may refuse another one. So it gets its input without the first byte, which is its number.
+#[derive(Clone, Debug)]
+pub struct Call {
+    /// The number of the case.
+    pub case: usize,
+    pub export: String,
+    pub input: usize,
+}
+
 pub struct Job<'j> {
     pub program: &'j Program,
     pub exports: &'j [String],
+    /// Only for wasm32. The other backends make each call.
+    pub calls: &'j [Call],
+    /// For [`Backend::Featured`].
+    pub machine: Option<Machine>,
     pub inputs: &'j Inputs,
     /// An empty folder of its own.
     pub folder: &'j Path,
@@ -109,9 +191,9 @@ impl Job<'_> {
     pub fn run(&self, backend: Backend) -> Result<Ran> {
         std::fs::create_dir_all(self.folder).map_err(|it| format!("{:?}: {it}", self.folder))?;
         match backend {
-            Backend::Checked | Backend::Optimized => self.native(backend),
+            Backend::Checked | Backend::Optimized | Backend::Featured => self.native(backend),
             Backend::RustDebug | Backend::RustRelease => self.rust(backend),
-            Backend::WasmPlain | Backend::WasmOptimized => self.wasm(backend),
+            Backend::WasmPlain | Backend::WasmOptimized | Backend::WasmSimd => self.wasm(backend),
         }
     }
 
@@ -154,12 +236,16 @@ impl Job<'_> {
 
     fn native(&self, backend: Backend) -> Result<Ran> {
         let target = NativeTarget::host().ok_or("mir2llvm has no target for this host")?;
+        let machine = match backend {
+            Backend::Featured => self.machine.ok_or("this host has no more than the least")?,
+            _ => target.into(),
+        };
         let is_checked = backend == Backend::Checked;
         let options = NativeOptions {
             facts: Facts::ALL,
             is_checked,
             is_sanitized: is_checked,
-            ..NativeOptions::new(target)
+            ..NativeOptions::new(machine)
         };
         let level = if is_checked { 0 } else { 3 };
         let objects = self.objects(backend, level, &options.into())?;
@@ -295,11 +381,11 @@ impl Job<'_> {
     }
 
     fn wasm(&self, backend: Backend) -> Result<Ran> {
-        let Inputs::Numbers(inputs) = self.inputs else {
-            return Err("only functions of numbers run on wasm32".into());
+        let (options, level) = match backend {
+            Backend::WasmPlain => (Wasm32Options::default(), 0),
+            Backend::WasmSimd => (wasm_simd(), 3),
+            _ => (Wasm32Options::default(), 3),
         };
-        let options = Wasm32Options::default();
-        let level = if backend == Backend::WasmPlain { 0 } else { 3 };
         let objects = self.objects(backend, level, &options.into())?;
         let module = self.folder.join("module.wasm");
         let mut linker = web::linker(self.folder, web::Level::Speed, &objects)?;
@@ -309,9 +395,19 @@ impl Job<'_> {
                 .map(|it| format!("--export={}", symbol(it))),
         );
         run_within(linker.arg("-o").arg(&module), COMPILES)?;
-        let names: Vec<String> = self.exports.iter().map(|it| symbol(it)).collect();
-        let inputs: Vec<String> = inputs.iter().map(|it| format!("{it}n")).collect();
-        // A trap leaves the module's stack pointer where it was, so the next call gets a new instance.
+        let calls: Vec<String> = self
+            .calls
+            .iter()
+            .map(|it| {
+                let input = match self.inputs {
+                    Inputs::Numbers(all) => format!("{}n", all[it.input]),
+                    Inputs::Bytes(all) => format!("{:?}", all[it.input].get(1..).unwrap_or(&[])),
+                };
+                format!("[{:?}, {input}]", symbol(&it.export))
+            })
+            .collect();
+        // A slice is a pointer and a length, and a function gets where that is. Nothing else allocates in between, so a fresh block
+        // for each is as good as any.
         let main = self.save(
             "main.mjs",
             &format!(
@@ -319,12 +415,25 @@ impl Job<'_> {
                  const module = new WebAssembly.Module(readFileSync(process.argv[2]));\n\
                  const start = () => new WebAssembly.Instance(module).exports;\n\
                  let own = start();\n\
-                 for (const name of {names:?}) for (const input of [{}]) {{\n\
+                 const call = (name, input) => {{\n\
+                 if (typeof input === 'bigint') return own[name](input);\n\
+                 const size = 8 + input.length;\n\
+                 const at = own.allocate(size, 8);\n\
+                 if (at === 0) throw new Error('no memory');\n\
+                 const view = new DataView(own.memory.buffer);\n\
+                 view.setUint32(at, at + 8, true);\n\
+                 view.setUint32(at + 4, input.length, true);\n\
+                 new Uint8Array(own.memory.buffer).set(input, at + 8);\n\
+                 const answer = own[name](at);\n\
+                 own.deallocate(at, size, 8);\n\
+                 return answer;\n}};\n\
+                 for (const [name, input] of [\n{}\n]) {{\n\
                  let answer;\n\
-                 try {{ answer = BigInt.asUintN(64, own[name](input)); }}\n\
+                 try {{ answer = BigInt.asUintN(64, call(name, input)); }}\n\
+                 // A trap leaves the module's stack pointer where it was, so the next call gets a new instance.\n\
                  catch (error) {{ if (!(error instanceof WebAssembly.RuntimeError)) throw error; answer = '{TRAP}'; own = start(); }}\n\
                  writeSync(1, `${{answer}}\\n`);\n}}\n",
-                inputs.join(", ")
+                calls.join(",\n")
             ),
         )?;
         self.execute(Command::new("node").arg(main).arg(module))

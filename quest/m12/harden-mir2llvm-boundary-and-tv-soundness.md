@@ -41,6 +41,5 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m12/expand-mir2llvm-fuzz-coverage.md`](/quest/m12/expand-mir2llvm-fuzz-coverage.md) - fuzzing coverage for `mir2llvm`
 - [`/quest/m12/expand-snek-ffi-fuzz-coverage.md`](/quest/m12/expand-snek-ffi-fuzz-coverage.md) - FFI fuzzing coverage for `snek-ffi`
 - [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md) - Python `mir2llvm_py_items_*` buffer abort and C++ callback fallback fixes

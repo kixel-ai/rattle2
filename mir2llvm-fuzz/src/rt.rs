@@ -16,8 +16,15 @@ pub const FUNCTIONS: usize = 256;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Int {
     name: &'static str,
+    /// Of a word those that it has on every target, as no function may ask how many there are. Wrapping operators give it others too.
     bits: u32,
     is_signed: bool,
+}
+
+impl Int {
+    fn is_word(self) -> bool {
+        self.name.ends_with("size")
+    }
 }
 
 const fn int(name: &'static str, bits: u32, is_signed: bool) -> Int {
@@ -31,7 +38,8 @@ const fn int(name: &'static str, bits: u32, is_signed: bool) -> Int {
 const U32: Int = int("u32", 32, false);
 const U64: Int = int("u64", 64, false);
 
-const INTS: [Int; 9] = [
+/// The last two are words.
+const INTS: [Int; 12] = [
     int("u8", 8, false),
     int("u16", 16, false),
     U32,
@@ -41,14 +49,62 @@ const INTS: [Int; 9] = [
     int("i16", 16, true),
     int("i32", 32, true),
     int("i64", 64, true),
+    int("i128", 128, true),
+    int("usize", 32, false),
+    int("isize", 32, true),
+];
+/// How many of them aren't words.
+const FIXED: usize = 10;
+
+/// A float's name, that of its bits, and some of those: both zeros, ends of the subnormal and the normal numbers, infinities, and NaNs
+/// that are quiet and signaling.
+const FLOATS: [(&str, &str, [u64; 12]); 2] = [
+    (
+        "f32",
+        "u32",
+        [
+            0,
+            0x8000_0000,
+            1,
+            0x807f_ffff,
+            0x0080_0000,
+            0x7f7f_ffff,
+            0x7f80_0000,
+            0xff80_0000,
+            0x7fc0_0000,
+            0xff80_0001,
+            0x3f00_0000,
+            0x4b80_0001,
+        ],
+    ),
+    (
+        "f64",
+        "u64",
+        [
+            0,
+            1 << 63,
+            1,
+            0x800f_ffff_ffff_ffff,
+            0x0010_0000_0000_0000,
+            0x7fef_ffff_ffff_ffff,
+            0x7ff0_0000_0000_0000,
+            0xfff0_0000_0000_0000,
+            0x7ff8_0000_0000_0000,
+            0xfff0_0000_0000_0001,
+            0x3fe0_0000_0000_0000,
+            0x4340_0000_0000_0001,
+        ],
+    ),
 ];
 
 /// How many of the first functions the others call.
 const HELPERS: usize = 3;
 
 const USES: &str = "\
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
 use std::simd::{Select, cmp::*, num::*, prelude::*};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 ";
 
 /// Each has these at the start.
@@ -81,10 +137,16 @@ fn narrow(ty: &str, it: &str) -> String {
         bits, is_signed, ..
     } = int_of(ty);
     match (bits, is_signed) {
+        // Only what has a place at 32 bits too, or each of these would just trap there.
+        (32, false) if ty == "usize" => format!("((({it}) & 4294967295u64) as usize)"),
+        (32, true) if ty == "isize" => {
+            format!("((((({it}) & 4294967295u64) as u32).cast_signed()) as isize)")
+        }
         (64, false) => format!("({it})"),
-        (128, _) => format!(
+        (128, false) => format!(
             "((({it}) as u128).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835u128))"
         ),
+        (128, true) => format!("({}.cast_signed())", narrow("u128", it)),
         (64, true) => format!("(({it}).cast_signed())"),
         (_, false) => format!("((({it}) & {}u64) as {ty})", (1u64 << bits) - 1),
         (_, true) => format!(
@@ -99,6 +161,7 @@ fn widen(ty: &str, it: &str) -> String {
     match ty {
         "u64" => it.into(),
         "u128" => format!("((({it}) >> 64) as u64 ^ (({it}) & 0xffff_ffff_ffff_ffffu128) as u64)"),
+        "i128" => widen("u128", &format!("({it}).cast_unsigned()")),
         _ if ty.starts_with('i') => format!("(({it}).cast_unsigned() as u64)"),
         _ => format!("(({it}) as u64)"),
     }
@@ -135,6 +198,8 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
     let (mut all, mut helpers) = (Vec::new(), Vec::new());
     for number in 0..count {
         let mut writer = Writer {
+            has_words: number % 4 == 3,
+            wasm: Wasm::Same,
             rng: &mut rng,
             shapes: &shapes,
             items,
@@ -147,16 +212,19 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
         let count = writer.rng.within(3, 9);
         let body = writer.body(count);
         let is_modeled = writer.is_modeled;
+        let wasm = match (writer.wasm, writer.has_words) {
+            (Wasm::Same, true) => Wasm::Word,
+            (it, _) => it,
+        };
         let case = Case {
             name: path(number),
             seed: mix(seed ^ number as u64),
             body,
-            wasm: Wasm::Refused,
+            wasm,
             is_modeled,
-            is_modeled_on_wasm: false,
         };
         if number < HELPERS {
-            helpers.push(is_modeled);
+            helpers.push((is_modeled, wasm));
             items.insert(short(&case).into(), function(&case));
         }
         all.push(case);
@@ -166,7 +234,7 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
 
 fn shape(rng: &mut Rng, name: String, items: &mut Items) -> Shape {
     let types = [
-        "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "bool",
+        "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "bool",
     ];
     let is_struct = rng.one_in(3);
     let count = if is_struct { 1 } else { rng.within(2, 5) };
@@ -204,8 +272,10 @@ fn shape(rng: &mut Rng, name: String, items: &mut Items) -> Shape {
 }
 
 struct Writer<'g> {
-    /// Whether `mir2llvm-tv` can take each function that this one may call.
-    helpers: &'g [bool],
+    /// Whether `mir2llvm-tv` can take each function that this one may call, and what it does on wasm32.
+    helpers: &'g [(bool, Wasm)],
+    has_words: bool,
+    wasm: Wasm,
     is_modeled: bool,
     rng: &'g mut Rng,
     shapes: &'g [Shape],
@@ -229,7 +299,7 @@ impl Writer<'_> {
             return it;
         }
         let mut text = String::from("{\n");
-        let kind = self.rng.below(19);
+        let kind = self.rng.below(21);
         // Where ways join, the validator has to guess which of LLVM's memory is for which value, and takes one for another.
         self.is_modeled &= self.depth == 0 || !matches!(kind, 6..=11);
         match kind {
@@ -247,6 +317,7 @@ impl Writer<'_> {
             14 => self.bytes(&mut text),
             15 | 16 => self.simd(&mut text),
             17 => self.atomic(&mut text),
+            18 | 19 => self.real(&mut text),
             _ => self.call(&mut text),
         }
         text.push('}');
@@ -337,12 +408,16 @@ impl Writer<'_> {
     }
 
     fn int(&mut self) -> Int {
-        self.rng.pick(&INTS)
+        match self.has_words && self.rng.one_in(3) {
+            true => self.rng.pick(&INTS[FIXED..]),
+            false => self.rng.pick(&INTS[..FIXED]),
+        }
     }
 
     fn constant(&mut self, ty: Int) -> String {
-        let bits = self.rng.edge(ty.bits);
-        if !ty.is_signed {
+        // Not the sign of a word, which has another place at 64 bits.
+        let bits = self.rng.edge(ty.bits - u32::from(ty.is_word()));
+        if !ty.is_signed || ty.is_word() {
             return format!("{bits}{}", ty.name);
         }
         let shift = 128 - ty.bits;
@@ -428,6 +503,10 @@ impl Writer<'_> {
             // Only a signed one may be below 0.
             1 if ty.is_signed => say!(text, "{to} = ({a} >> 1) - ({b} >> 1);"),
             1 => say!(text, "{to} = {a} - ({a} >> 1);"),
+            // At 64 bits a word has more than these, and `mir2llvm` refuses the other, as LLVM would call a helper that nobody proved.
+            2 if ty.is_word() || ty.name == "i128" => {
+                say!(text, "{to} = {a}.wrapping_mul({b});");
+            }
             2 => {
                 let half = ty.bits / 2 + 1;
                 say!(text, "{to} = ({a} >> {half}) * ({b} >> {half});");
@@ -687,7 +766,11 @@ impl Writer<'_> {
     fn option(&mut self, text: &mut String) {
         let ty = self.int();
         let (a, b, to) = (self.variable(ty), self.operand(ty), self.variable(ty));
-        let op = self.rng.pick(&["add", "sub", "mul"]);
+        let op = match ty.name {
+            // `mir2llvm` refuses such a product, as LLVM would call a helper that nobody proved.
+            "i128" => self.rng.pick(&["add", "sub"]),
+            _ => self.rng.pick(&["add", "sub", "mul"]),
+        };
         say!(text, "let it: Option<{}> = {a}.checked_{op}({b});", ty.name);
         match self.rng.below(3) {
             0 => {
@@ -741,11 +824,71 @@ impl Writer<'_> {
         say!(text, "{to} = a < b;");
     }
 
+    /// Any floats, mostly at an edge. Which NaN an operator gives is open, so it counts only that it is one.
+    fn real(&mut self, text: &mut String) {
+        let (ty, bits, edges) = self.rng.pick(&FLOATS);
+        for own in ["p", "q"] {
+            let from = self.variable(U64);
+            say!(text, "let {own} = {ty}::from_bits(match {from} & 3 {{");
+            for number in 0..3 {
+                say!(text, "{number} => {}{bits},", self.rng.pick(&edges));
+            }
+            say!(text, "_ => {},\n}});", narrow(bits, &from));
+        }
+        // These keep a NaN's bits.
+        for _ in 0..self.rng.within(1, 2) {
+            let it = self
+                .rng
+                .pick(&["p.abs()", "p.copysign(q)", "p.min(q)", "p.max(q)"]);
+            self.keeps(text, bits, &format!("{it}.to_bits()"));
+        }
+        say!(text, "let mut a = MaybeNan::<{ty}>::new(p);");
+        say!(text, "let b = MaybeNan::<{ty}>::new(q);");
+        for _ in 0..self.rng.within(1, 4) {
+            let it = self.rng.pick(&[
+                "a + b",
+                "a - b",
+                "a * b",
+                "a / b",
+                "b / a",
+                "a % b",
+                "-a",
+                "a.abs()",
+                "a.sqrt()",
+                "a.min(b)",
+                "a.max(b)",
+                "a.floor()",
+                "a.ceil()",
+                "a.trunc()",
+                "a.round()",
+            ]);
+            // wasm32 has no instruction for it.
+            if it == "a % b" {
+                self.wasm = Wasm::Refused;
+            }
+            say!(text, "a = {it};");
+            self.keeps(
+                text,
+                bits,
+                &format!("(if a.is_nan() {{ 1{bits} }} else {{ a.to_bits() }})"),
+            );
+        }
+        let (to, op) = (
+            self.named("bool"),
+            self.rng.pick(&["<", "<=", "==", ">", ">=", "!="]),
+        );
+        say!(text, "{to} = a {op} b;");
+        // It stops at the ends of the integer, and a NaN gives 0. None of 128 bits, which `mir2llvm` refuses.
+        let to = self.rng.pick(&["i8", "u16", "i32", "u32", "i64", "u64"]);
+        say!(text, "let own: {to} = a.cast();");
+        self.keeps(text, to, "own");
+    }
+
     /// Lanes of whole numbers, whose operators wrap, and of floats that hold whole numbers.
     fn simd(&mut self, text: &mut String) {
         let ty = loop {
             match self.int() {
-                it if it.bits < 128 => break it,
+                it if it.bits < 128 && !it.is_word() => break it,
                 _ => {}
             }
         };
@@ -828,7 +971,7 @@ impl Writer<'_> {
         self.keeps(text, name, &format!("c.to_array()[{at}]"));
         if self.rng.one_in(3) {
             let to = self.int();
-            if to.bits < 128 {
+            if to.bits < 128 && !to.is_word() {
                 // Drops the bits that don't fit.
                 say!(text, "let other = c.cast::<{}>();", to.name);
                 self.keeps(text, to.name, "other.reduce_xor()");
@@ -857,7 +1000,14 @@ impl Writer<'_> {
 
     /// One thread's use of them, so any order gives the same.
     fn atomic(&mut self, text: &mut String) {
-        let (ty, name) = self.rng.pick(&[(U32, "AtomicU32"), (U64, "AtomicU64")]);
+        let (ty, name) = match self.has_words && self.rng.one_in(2) {
+            true => (INTS[FIXED], "AtomicUsize"),
+            false => self.rng.pick(&[(U32, "AtomicU32"), (U64, "AtomicU64")]),
+        };
+        // wasm32 without threads has none of 64 bits.
+        if ty == U64 {
+            self.wasm = Wasm::Refused;
+        }
         let from = self.operand(ty);
         say!(text, "let all = {name}::new({from});");
         for _ in 0..self.rng.within(1, 5) {
@@ -943,7 +1093,9 @@ impl Writer<'_> {
         }
         let to = self.variable(U64);
         let other = self.rng.below(HELPERS);
-        self.is_modeled &= self.helpers[other];
+        let (is_modeled, wasm) = self.helpers[other];
+        self.is_modeled &= is_modeled;
+        self.wasm = self.wasm.with(wasm);
         say!(text, "{to} = {to} ^ f{other}(&input[(input.len() / 2)..]);");
     }
 }

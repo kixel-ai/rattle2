@@ -38,3 +38,7 @@ Implementation steps:
 
 - linux - runs Tier 2 Rattle fuzzing, ThinLTO/mimalloc differential checks, and `just ci`
 - x86_64
+
+## Related
+
+- [#873](https://github.com/kixel-ai/snek/issues/873) - LLVM bug that some seeds of each tier meet on wasm32 with `simd128`, so a nightly run fails until it is fixed

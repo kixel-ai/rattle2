@@ -38,6 +38,18 @@ fn is_wide(ty: Int) -> bool {
     ty.bits == 128
 }
 
+impl Int {
+    /// How many bits it has on every target.
+    fn least_bits(self) -> u32 {
+        if self.is_word { 32 } else { self.bits }
+    }
+
+    /// Whether a cast to this other type never changes a number on a target of 64 bits, whatever it is.
+    fn always_fits(self, to: Int) -> bool {
+        self.name == to.name || self.bits < to.bits && (to.is_signed || !self.is_signed)
+    }
+}
+
 /// The last two are words.
 const INTS: [Int; 12] = [
     U8,
@@ -71,7 +83,6 @@ struct Helper {
     name: String,
     wasm: Wasm,
     is_modeled: bool,
-    is_modeled_on_wasm: bool,
 }
 
 /// A struct or an enum, by what its fields are.
@@ -116,14 +127,13 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
     for number in 0..count {
         let name = format!("fuzz::f{seed}_{number}");
         if number % 8 == 7 {
-            all.push(trapping(&mut rng, name, seed));
+            all.push(trapping(&mut rng, name, seed, items));
             continue;
         }
         let mut writer = Writer {
             has_words: number % 4 == 3,
             wasm: Wasm::Same,
             is_modeled: true,
-            is_modeled_on_wasm: true,
             temporaries: 0,
             depth: 0,
             shapes: &shapes,
@@ -138,14 +148,13 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
             (Wasm::Same, true) => Wasm::Word,
             (it, _) => it,
         };
-        let (is_modeled, is_modeled_on_wasm) = (writer.is_modeled, writer.is_modeled_on_wasm);
+        let is_modeled = writer.is_modeled;
         // Later functions call the first ones, which so are at some depth in what LLVM inlines.
         if number < 3 {
             helpers.push(Helper {
                 name: name.clone(),
                 wasm,
                 is_modeled,
-                is_modeled_on_wasm,
             });
         }
         let case = Case {
@@ -154,7 +163,6 @@ pub fn cases(seed: u64, count: usize, items: &mut Items) -> Vec<Case> {
             body,
             wasm,
             is_modeled,
-            is_modeled_on_wasm,
         };
         if number < 3 {
             // The text of an item, so that a reduction of a caller keeps it.
@@ -234,7 +242,6 @@ struct Writer<'g> {
     has_words: bool,
     wasm: Wasm,
     is_modeled: bool,
-    is_modeled_on_wasm: bool,
     temporaries: usize,
     /// Of nested loops, each of which takes the time of the others again.
     depth: usize,
@@ -262,7 +269,7 @@ impl Writer<'_> {
             return it;
         }
         let mut text = String::new();
-        match self.rng.below(24) {
+        match self.rng.below(32) {
             0..=2 => self.binary(&mut text),
             3 | 4 => self.strict(&mut text),
             5 => self.quotient(&mut text),
@@ -278,7 +285,13 @@ impl Writer<'_> {
             19 | 20 => self.lanes(&mut text),
             21 => self.dynamic(&mut text),
             22 => self.call(&mut text),
-            _ => self.atomic(&mut text),
+            23 => self.atomic(&mut text),
+            24 | 25 => self.exact(&mut text),
+            26 => self.transmute(&mut text),
+            27 => self.restricted(&mut text),
+            28 | 29 => self.pointer(&mut text),
+            30 => self.static_item(&mut text),
+            _ => self.sha256(&mut text),
         }
         Node::Leaf(text)
     }
@@ -607,8 +620,7 @@ impl Writer<'_> {
     fn cast(&mut self, text: &mut String) {
         let (from, to) = (self.int(), self.int());
         let (it, a) = (self.variable(to.name), self.operand(from));
-        let is_kept =
-            from.name == to.name || from.bits < to.bits && (to.is_signed || !from.is_signed);
+        let is_kept = from.always_fits(to);
         let cast = match self.rng.below(4) {
             0 => {
                 let a = self.variable("bool");
@@ -620,6 +632,213 @@ impl Writer<'_> {
             _ => "truncating_cast",
         };
         say!(text, "{it} = {cast} {} -> {} {a}", from.name, to.name);
+    }
+
+    /// Strict casts to a type that doesn't have all numbers, of one that it has.
+    fn exact(&mut self, text: &mut String) {
+        let from = self.int();
+        let known = if self.has_words { 12 } else { 10 };
+        let mut all = INTS[..known].to_vec();
+        all.retain(|it| !from.always_fits(*it));
+        let to = self.rng.pick(&all);
+        let (a, it) = (self.operand(from), self.temporary(from.name));
+        let result = self.variable(to.name);
+        if from.is_signed == to.is_signed {
+            // The high bits, so that the ends of one type become those of the other. At 32 bits, a shift of a word wraps to just what
+            // that needs.
+            let by = from.bits - to.least_bits();
+            say!(text, "{it} = shr.wrapping {} {a}, {by}:u32", from.name);
+        } else {
+            let room = |ty: Int| ty.least_bits() - u32::from(ty.is_signed);
+            let mask = (1u128 << room(from).min(room(to))) - 1;
+            say!(text, "{it} = bit_and {} {a}, {mask}:{0}", from.name);
+        }
+        say!(text, "{result} = cast {} -> {} {it}", from.name, to.name);
+    }
+
+    /// The same bytes as another type. None has padding.
+    fn transmute(&mut self, text: &mut String) {
+        // As for vectors.
+        self.is_modeled &= self.depth == 0;
+        let size = self.rng.pick(&[16, 32, 64, 128]);
+        let mut wholes = INTS[..10].to_vec();
+        wholes.retain(|it| it.bits == size);
+        let mut parts = INTS[..10].to_vec();
+        parts.retain(|it| it.bits < size);
+        let array = |own: Int| (own.name, (size / own.bits) as usize);
+        match self.rng.below(5) {
+            0 => {
+                // To an array.
+                let (from, (element, count)) =
+                    (self.rng.pick(&wholes), array(self.rng.pick(&parts)));
+                let ty = format!("«[{element}; {count}]»");
+                let (a, it) = (self.operand(from), self.temporary(&ty));
+                say!(text, "{it} = intrinsic transmute<{}, {ty}>({a})", from.name);
+                self.keeps_all(text, element, count, &it);
+            }
+            1 => {
+                // From one.
+                let (to, own) = (self.rng.pick(&wholes), self.rng.pick(&parts));
+                let (_, count) = array(own);
+                let ty = format!("«[{}; {count}]»", own.name);
+                let it = self.new_array(text, own, count);
+                let result = self.variable(to.name);
+                say!(
+                    text,
+                    "{result} = intrinsic transmute<{ty}, {}>({it})",
+                    to.name
+                );
+            }
+            2 => {
+                let (one, two) = (self.rng.pick(&parts), self.rng.pick(&parts));
+                let ((_, first), (element, second)) = (array(one), array(two));
+                let (from, to) = (
+                    format!("«[{}; {first}]»", one.name),
+                    format!("«[{element}; {second}]»"),
+                );
+                let (a, it) = (self.new_array(text, one, first), self.temporary(&to));
+                say!(text, "{it} = intrinsic transmute<{from}, {to}>({a})");
+                self.keeps_all(text, element, second, &it);
+            }
+            3 => {
+                let halves: Vec<Int> = parts.into_iter().filter(|it| 2 * it.bits == size).collect();
+                let (one, two) = (self.rng.pick(&halves), self.rng.pick(&halves));
+                let pair = format!("«fuzz::Halves<«{}», «{}»>»", one.name, two.name);
+                let it = self.temporary(&pair);
+                let to = self.rng.pick(&wholes);
+                let (result, a, b) = (self.variable(to.name), self.operand(one), self.operand(two));
+                say!(text, "{it} = construct {pair}.0({a}, {b})");
+                say!(
+                    text,
+                    "{result} = intrinsic transmute<{pair}, {}>({it})",
+                    to.name
+                );
+            }
+            _ => {
+                // Any pattern of bits is a float, and stays as it is.
+                let (_, bare, bits) = self.rng.pick(&FLOATS);
+                let signed = bits.name.replace('u', "i");
+                let (it, a) = (self.temporary(bare), self.operand(bits));
+                let result = self.variable(&signed);
+                say!(
+                    text,
+                    "{it} = intrinsic transmute<{}, {bare}>({a})",
+                    bits.name
+                );
+                say!(
+                    text,
+                    "{result} = intrinsic transmute<{bare}, {signed}>({it})"
+                );
+            }
+        }
+    }
+
+    fn new_array(&mut self, text: &mut String, element: Int, count: usize) -> String {
+        let ty = format!("«[{}; {count}]»", element.name);
+        let all: Vec<String> = (0..count).map(|_| self.operand(element)).collect();
+        let it = self.temporary(&ty);
+        say!(text, "{it} = construct {ty}.0({})", all.join(", "));
+        it
+    }
+
+    /// Has each element of an array count.
+    fn keeps_all(&mut self, text: &mut String, element: &str, count: usize, it: &str) {
+        for index in 0..count {
+            let own = self.temporary(element);
+            say!(text, "{own} = extract {it}.0.{index}");
+            self.keeps(text, element, &own);
+        }
+    }
+
+    /// A type that doesn't have each number, and one that it has. An enum takes one of the others for its tag, and wasm32 tests it
+    /// wherever a value is made.
+    fn restricted(&mut self, text: &mut String) {
+        // As for vectors.
+        self.is_modeled &= self.depth == 0;
+        let mut all = vec![U8, INTS[1], U32, U64];
+        if self.has_words {
+            all.push(INTS[10]);
+        }
+        let ty = self.rng.pick(&all);
+        let name = ty.name;
+        let (one, two) = (
+            self.rng.edge(ty.least_bits()),
+            self.rng.edge(ty.least_bits()),
+        );
+        let (first, last) = (one.min(two), one.max(two));
+        let path = format!("{}_valid{}", self.prefix, self.temporaries);
+        self.items.insert(
+            path.clone(),
+            format!("type {path} {{ variant({name}) valid {first} {last} }}\n"),
+        );
+        let own = format!("«{path}»");
+        let number = |writer: &mut Self, text: &mut String| {
+            let (it, a) = (writer.temporary(name), writer.operand(ty));
+            say!(text, "{it} = min.strict {name} {a}, {last}:{name}");
+            say!(text, "{it} = max.strict {name} {it}, {first}:{name}");
+            it
+        };
+        let a = number(self, text);
+        let it = self.temporary(&own);
+        match self.rng.one_in(2) {
+            true => say_line(text, format!("{it} = construct {own}.0({a})")),
+            false => say_line(
+                text,
+                format!("{it} = intrinsic transmute<{name}, {own}>({a})"),
+            ),
+        }
+        match self.rng.below(5) {
+            0 => say_line(text, format!("{it} = intrinsic black_box<{own}>({it})")),
+            1 => {
+                let maybe = format!("«fuzz::Maybe<{own}>»");
+                let (some, variant) = (self.temporary(&maybe), self.temporary("u32"));
+                let condition = self.condition(text);
+                say!(text, "{some} = construct {maybe}.1({it})");
+                say!(
+                    text,
+                    "cond {condition} {{ {some} = construct {maybe}.0() }}"
+                );
+                say!(text, "{some} = intrinsic black_box<{maybe}>({some})");
+                say!(text, "{variant} = variant_of {some}");
+                self.keeps(text, "u32", &variant);
+                say!(
+                    text,
+                    "switch {variant} {{ 1 => {{ {it} = extract {some}.1.0 }} otherwise => {{}} }}"
+                );
+            }
+            2 => {
+                // Each of an array's.
+                let (from, to) = (format!("«[{name}; 2]»"), format!("«[{own}; 2]»"));
+                let b = number(self, text);
+                let (plain, both) = (self.temporary(&from), self.temporary(&to));
+                say!(text, "{plain} = construct {from}.0({a}, {b})");
+                say!(text, "{both} = intrinsic transmute<{from}, {to}>({plain})");
+                let index = self.rng.below(2);
+                say!(text, "{it} = extract {both}.0.{index}");
+            }
+            _ => {
+                let at = self.temporary("non_null");
+                say!(
+                    text,
+                    "with_storage {at}: {own} {{\nstore *({at}: {own}) = {it}"
+                );
+                if self.rng.one_in(2) {
+                    // Its only field, which has to be one of its numbers too.
+                    let b = number(self, text);
+                    say!(text, "store *({at}: {own}).0.0 = {b}");
+                }
+                say!(text, "{it} = load *({at}: {own})\n}}");
+            }
+        }
+        let number = self.temporary(name);
+        match self.rng.one_in(2) {
+            true => say_line(text, format!("{number} = extract {it}.0.0")),
+            false => say_line(
+                text,
+                format!("{number} = intrinsic transmute<{own}, {name}>({it})"),
+            ),
+        }
+        self.keeps(text, name, &number);
     }
 
     /// Those with two results.
@@ -699,8 +918,6 @@ impl Writer<'_> {
                 let op = self
                     .rng
                     .pick(&["neg", "abs.strict", "sqrt.strict", "to_whole.strict"]);
-                // Several instructions there, of which the validator knows only that they are others.
-                self.is_modeled_on_wasm &= op != "to_whole.strict" || way != "ties_away";
                 match op {
                     "to_whole.strict" => say_line(text, format!("{to} = {op}.{way} {ty} {a}")),
                     _ => say_line(text, format!("{to} = {op} {ty} {a}")),
@@ -1033,6 +1250,124 @@ impl Writer<'_> {
         }
     }
 
+    /// Pointers from other pointers and from addresses. No address counts for the answer, but what is between two of them does.
+    fn pointer(&mut self, text: &mut String) {
+        let ty = self.fixed();
+        let name = ty.name;
+        let size = (ty.bits / 8) as usize;
+        let count = self.rng.pick(&[2, 4, 8]);
+        let array = format!("«[{name}; {count}]»");
+        let whole = self.new_array(text, ty, count);
+        let at = self.temporary("non_null");
+        say!(
+            text,
+            "with_storage {at}: {array} {{\nstore *({at}: {array}) = {whole}"
+        );
+        for _ in 0..self.rng.within(2, 5) {
+            let (one, two) = (self.temporary("non_null"), self.temporary("non_null"));
+            let (first, second) = (self.index(text, count), self.index(text, count));
+            say!(text, "{one} = address_of *({at}: {array})[{first}]");
+            say!(text, "{two} = address_of *({at}: {array})[{second}]");
+            let (word, offset) = (self.temporary("usize"), self.temporary("isize"));
+            let moved = self.temporary("raw_pointer");
+            match self.rng.below(7) {
+                0 => {
+                    let own = self.temporary("i64");
+                    say!(text, "{offset} = intrinsic distance({one}, {two})");
+                    say!(text, "{own} = cast isize -> i64 {offset}");
+                    self.keeps(text, "i64", &own);
+                    continue;
+                }
+                1 => {
+                    // The address's own low bits, and how far it is from another.
+                    let (other, own) = (self.temporary("usize"), self.temporary("u64"));
+                    say!(text, "{word} = intrinsic addr({one})");
+                    say!(text, "{other} = bit_and usize {word}, {}:usize", size - 1);
+                    say!(text, "{own} = cast usize -> u64 {other}");
+                    self.keeps(text, "u64", &own);
+                    say!(text, "{other} = intrinsic addr({at})");
+                    say!(text, "{word} = sub.wrapping usize {word}, {other}");
+                    say!(text, "{own} = cast usize -> u64 {word}");
+                    self.keeps(text, "u64", &own);
+                    continue;
+                }
+                // Forwards or back.
+                2 => {
+                    say!(text, "{offset} = intrinsic distance({two}, {one})");
+                    say!(text, "{moved} = intrinsic offset({one}, {offset})");
+                }
+                3 => {
+                    let back = self.rng.below(count) * size;
+                    say!(
+                        text,
+                        "{one} = address_of *({at}: {array})[{}:usize]",
+                        count - 1
+                    );
+                    say!(text, "{offset} = {back}:isize");
+                    say!(text, "{offset} = neg isize {offset}");
+                    say!(text, "{moved} = intrinsic offset({one}, {offset})");
+                }
+                4 => {
+                    say!(text, "{word} = intrinsic addr({two})");
+                    say!(text, "{moved} = intrinsic with_addr({one}, {word})");
+                }
+                _ => {
+                    say!(text, "{word} = intrinsic expose_provenance({two})");
+                    say!(text, "{moved} = intrinsic with_exposed_provenance({word})");
+                }
+            }
+            let (it, value) = (self.temporary(name), self.operand(ty));
+            say!(text, "{it} = load *({moved}: {name})");
+            say!(text, "store *({moved}: {name}) = {value}");
+            self.keeps(text, name, &it);
+        }
+        say!(text, "{whole} = load *({at}: {array})\n}}");
+        self.keeps_all(text, name, count, &whole);
+    }
+
+    /// A static that nothing writes to, and one that is set before each use, as what an earlier call left there would depend on the
+    /// order of the calls.
+    fn static_item(&mut self, text: &mut String) {
+        let ty = self.fixed();
+        let name = ty.name;
+        let path = format!("{}_static{}", self.prefix, self.temporaries);
+        let (first, second) = (self.constant(ty), self.constant(ty));
+        for (own, initial) in [("fixed", &first), ("open", &second)] {
+            self.items.insert(
+                format!("{path}_{own}"),
+                format!("static {path}_{own}: {name} {{ writable initial {initial} }}\n"),
+            );
+        }
+        let (at, other) = (self.temporary("non_null"), self.temporary("non_null"));
+        let (it, unit) = (self.temporary(name), self.temporary("unit"));
+        say!(text, "{at} = static_pointer {path}_fixed");
+        say!(text, "{it} = load *({at}: {name})");
+        self.keeps(text, name, &it);
+        let value = self.operand(ty);
+        say!(text, "{at} = static_pointer {path}_open");
+        say!(text, "store *({at}: {name}) = {value}");
+        if self.rng.one_in(2) {
+            say!(text, "{unit} = intrinsic fence()");
+        }
+        if self.rng.one_in(2) {
+            // Another function changes it in between.
+            let hint = self.rng.pick(&["", "hint inline_never "]);
+            let by = self.constant(ty);
+            self.items.insert(
+                format!("{path}_step"),
+                format!(
+                    "fn {path}_step(_0: u64) -> u64 {{ {hint}let _1: non_null let _2: {name} _1 = static_pointer {path}_open _2 = load *(_1: {name}) _2 = add.wrapping {name} _2, {by} store *(_1: {name}) = _2 return _0 }}\n"
+                ),
+            );
+            let (own, x) = (self.temporary("u64"), self.operand(U64));
+            say!(text, "{own} = call {path}_step({x})");
+            self.keeps(text, "u64", &own);
+        }
+        say!(text, "{other} = static_pointer {path}_open");
+        say!(text, "{it} = load *({other}: {name})");
+        self.keeps(text, name, &it);
+    }
+
     /// Whole blocks, and numbers at any address in them.
     fn bytes(&mut self, text: &mut String) {
         let count = self.rng.pick(&[16, 32, 64]);
@@ -1114,6 +1449,9 @@ impl Writer<'_> {
             "with_storage {at}: {name} {{\nstore *({at}: {name}) = {start}"
         );
         for _ in 0..self.rng.within(1, 4) {
+            if self.rng.one_in(4) {
+                say!(text, "{unit} = intrinsic fence()");
+            }
             let order = self.rng.pick(&["seq_cst", "acquire_release"]);
             let (a, b, it) = (self.operand(ty), self.operand(ty), self.temporary(name));
             let what = match self.rng.below(5) {
@@ -1260,6 +1598,38 @@ impl Writer<'_> {
             say!(text, "{it} = extract {own}.0.{index}");
             self.keeps(text, name, &it);
         }
+    }
+
+    /// Rounds and a schedule, for which some processors have instructions.
+    fn sha256(&mut self, text: &mut String) {
+        // As for vectors.
+        self.is_modeled &= self.depth == 0;
+        let simd = |count: usize| format!("«simd [u32; {count}]»");
+        let vector = |writer: &mut Self, text: &mut String, count: usize| {
+            let array = writer.new_array(text, U32, count);
+            let it = writer.temporary(&simd(count));
+            say!(text, "{it} = vector from_array {array}");
+            it
+        };
+        let words = match self.rng.one_in(2) {
+            true => vector(self, text, 4),
+            false => {
+                let (all, it) = (vector(self, text, 16), self.temporary(&simd(4)));
+                say!(text, "{it} = vector sha256_schedule {all}");
+                it
+            }
+        };
+        let (last, count) = match self.rng.one_in(2) {
+            true => (words, 4),
+            false => {
+                let state = vector(self, text, 8);
+                say!(text, "{state} = vector sha256_rounds {state}, {words}");
+                (state, 8)
+            }
+        };
+        let own = self.temporary(&format!("«[u32; {count}]»"));
+        say!(text, "{own} = vector to_array {last}");
+        self.keeps_all(text, "u32", count, &own);
     }
 
     fn pick(&mut self, from: &[String]) -> String {
@@ -1438,12 +1808,7 @@ impl Writer<'_> {
         }
         for it in callees {
             self.is_modeled &= it.is_modeled;
-            self.is_modeled_on_wasm &= it.is_modeled_on_wasm;
-            self.wasm = match (it.wasm, self.wasm) {
-                (Wasm::Refused, _) | (_, Wasm::Refused) => Wasm::Refused,
-                (Wasm::Same, own) => own,
-                (other, _) => other,
-            };
+            self.wasm = self.wasm.with(it.wasm);
         }
         self.keeps(text, "u64", &it);
     }
@@ -1454,9 +1819,11 @@ fn say_line(text: &mut String, line: String) {
     text.push('\n');
 }
 
-/// Strict operators on words, which fit in 64 bits for each input and often not in 32. So the 64-bit answer says where wasm32 has to
-/// trap.
-fn trapping(rng: &mut Rng, name: String, seed: u64) -> Case {
+/// What is right at 64 bits and often not at 32, where wasm32 has to trap. The 64-bit answer says where.
+fn trapping(rng: &mut Rng, name: String, seed: u64, items: &mut Items) -> Case {
+    if rng.one_in(3) {
+        return restricted_word(rng, name, seed, items);
+    }
     let mut body = Vec::new();
     let is_signed = rng.one_in(3);
     for number in 0..if is_signed { 1 } else { rng.within(1, 4) } {
@@ -1483,19 +1850,29 @@ fn trapping(rng: &mut Rng, name: String, seed: u64) -> Case {
         }
         let result = it("r");
         let op = match is_signed {
-            true => rng.pick(&["add", "sub", "mul"]),
-            false => rng.pick(&["add", "mul", "double", "cast"]),
+            true => rng.pick(&["add", "sub", "mul", "i64", "i128", "usize"]),
+            false => rng.pick(&["add", "mul", "double", "u64", "u128", "i64", "i128"]),
         };
         match op {
             "double" => say_line(&mut text, format!("{result} = add.strict usize {x}, {x}")),
-            "cast" => {
-                let part = format!("‹t{number}part:u64›");
-                say!(
-                    text,
-                    "{part} = shr.strict u64 {bits}, {}:u32",
-                    20 + shift / 2
-                );
-                say!(text, "{result} = cast u64 -> usize {part}");
+            "usize" => {
+                let own = format!("‹t{number}own:usize›");
+                let part = format!("‹t{number}wide:u32›");
+                say!(text, "{part} = truncating_cast u64 -> u32 {bits}");
+                say!(text, "{part} = shr.strict u32 {part}, {}:u32", shift / 8);
+                say!(text, "{own} = cast u32 -> usize {part}");
+                say!(text, "{result} = cast usize -> isize {own}");
+            }
+            "u64" | "u128" | "i64" | "i128" => {
+                let part = format!("‹t{number}wide:{op}›");
+                // A signed one keeps its sign, and so has one that `usize` lacks.
+                let first = if is_signed { "i64" } else { "u64" };
+                let whole = format!("‹t{number}whole:{first}›");
+                let by = 20 + shift / 2;
+                say!(text, "{whole} = truncating_cast u64 -> {first} {bits}");
+                say!(text, "{whole} = shr.strict {first} {whole}, {by}:u32");
+                say!(text, "{part} = cast {first} -> {op} {whole}");
+                say!(text, "{result} = cast {op} -> {ty} {part}");
             }
             _ => say_line(&mut text, format!("{result} = {op}.strict {ty} {x}, {y}")),
         }
@@ -1523,7 +1900,70 @@ fn trapping(rng: &mut Rng, name: String, seed: u64) -> Case {
             false => Wasm::TrapsUnsigned,
         },
         is_modeled: true,
-        is_modeled_on_wasm: true,
+    }
+}
+
+/// A word of a type that doesn't have each number. At 64 bits it is always one of them, and at 32 it is any, for which wasm32 has to
+/// test. The answer has a bit above that number, so that it says whether there was one.
+fn restricted_word(rng: &mut Rng, name: String, seed: u64, items: &mut Items) -> Case {
+    let mut text = String::new();
+    let path = format!("{name}_valid");
+    let (own, low, it) = ("‹tbits:u64›", "‹tlow:u32›", "‹tword:usize›");
+    let (turn, shift) = (rng.below(64), rng.pick(&[0, 1, 8, 16, 24, 31]));
+    say!(text, "{own} = rotate_left u64 _0, {turn}:u32");
+    say!(text, "{low} = truncating_cast u64 -> u32 {own}");
+    say!(text, "{low} = shr.strict u32 {low}, {shift}:u32");
+    say!(text, "{it} = cast u32 -> usize {low}");
+    let edge = rng.edge(32) as u64;
+    let (first, last) = match rng.one_in(2) {
+        true => {
+            // Above all numbers of 32 bits, and at those only the low ones.
+            say!(text, "‹thigh:usize› = 65536:usize");
+            say!(
+                text,
+                "‹thigh:usize› = mul.wrapping usize ‹thigh:usize›, ‹thigh:usize›"
+            );
+            say!(text, "{it} = add.wrapping usize {it}, ‹thigh:usize›");
+            (edge.max(1), u64::MAX)
+        }
+        false => {
+            // Always 0, and a shift by none there.
+            say!(text, "{it} = shr.wrapping usize {it}, 32:u32");
+            (0, edge.min(u64::from(u32::MAX) - 1))
+        }
+    };
+    items.insert(
+        path.clone(),
+        format!("type {path} {{ variant(usize) valid {first} {last} }}\n"),
+    );
+    let valid = format!("‹tvalid:«{path}»›");
+    match rng.below(3) {
+        0 => say_line(&mut text, format!("{valid} = construct «{path}».0({it})")),
+        1 => say_line(
+            &mut text,
+            format!("{valid} = intrinsic transmute<usize, «{path}»>({it})"),
+        ),
+        _ => {
+            // Its field is all of it.
+            say!(text, "with_storage ‹tat:non_null›: «{path}» {{");
+            say!(text, "store *(‹tat:non_null›: «{path}»).0.0 = {it}");
+            say!(text, "{valid} = load *(‹tat:non_null›: «{path}»)\n}}");
+        }
+    }
+    say!(text, "{valid} = intrinsic black_box<«{path}»>({valid})");
+    say!(text, "‹tback:usize› = extract {valid}.0.0");
+    say!(text, "‹tback:usize› = bit_xor usize ‹tback:usize›, {it}");
+    say!(text, "‹tsame:u64› = cast usize -> u64 ‹tback:usize›");
+    let answer = "‹answer:u64›";
+    say!(text, "{answer} = cast u32 -> u64 {low}");
+    say!(text, "{answer} = bit_or u64 {answer}, {}:u64", 1u64 << 32);
+    say!(text, "{answer} = bit_or u64 {answer}, ‹tsame:u64›");
+    Case {
+        name,
+        seed,
+        body: vec![Node::Leaf(text)],
+        wasm: Wasm::TrapsOutside(first, last),
+        is_modeled: true,
     }
 }
 

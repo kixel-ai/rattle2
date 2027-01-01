@@ -38,8 +38,21 @@ pub enum Wasm {
     TrapsUnsigned,
     /// The same for a signed one.
     TrapsSigned,
+    /// Above 2^32, the answer has a number in its low 32 bits, and it traps just where that is before the first or after the last.
+    TrapsOutside(u64, u64),
     /// `mir2llvm` refuses something in it for wasm32, by design.
     Refused,
+}
+
+impl Wasm {
+    /// Of a function that calls this other one.
+    pub fn with(self, callee: Wasm) -> Wasm {
+        match (callee, self) {
+            (Wasm::Refused, _) | (_, Wasm::Refused) => Wasm::Refused,
+            (Wasm::Same, own) => own,
+            (other, _) => other,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -51,8 +64,6 @@ pub struct Case {
     pub wasm: Wasm,
     /// Whether `mir2llvm-tv` has a rule for all of it.
     pub is_modeled: bool,
-    /// The same for what `mir2llvm` writes for wasm32, which is something else for some.
-    pub is_modeled_on_wasm: bool,
 }
 
 pub fn text(body: &[Node]) -> String {

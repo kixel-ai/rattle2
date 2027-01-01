@@ -130,14 +130,7 @@ fn own_folder() -> Result<PathBuf> {
 
 fn campaign(arguments: &Arguments) -> Result<()> {
     let folder = own_folder()?;
-    let setup = Setup {
-        folder: folder.clone(),
-        // The harness for wasm32 only passes numbers, and these functions take bytes.
-        has_wasm: !arguments.is_rattle,
-        tamper: None,
-        is_strict: arguments.is_strict,
-        undecided: Default::default(),
-    };
+    let setup = Setup::new(folder.clone(), true, arguments.is_strict)?;
     let rattle = match arguments.is_rattle {
         true => Some(Rattle::find()?),
         false => None,
@@ -212,10 +205,7 @@ fn picked(
         return Ok(make(functions));
     }
     let mut cases = make((SPARE * functions).min(rt::FUNCTIONS));
-    cases.retain(|it| {
-        it.is_modeled
-            && (!setup.has_wasm || it.wasm == tree::Wasm::Refused || it.is_modeled_on_wasm)
-    });
+    cases.retain(|it| it.is_modeled);
     if cases.len() < functions {
         let count = cases.len();
         return Err(format!(

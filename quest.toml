@@ -586,7 +586,7 @@ cargo test -q -p mir2llvm-fuzz --no-run
 cargo build -q -p mir2llvm-fuzz
 nix develop .#tv --command nix/with-llvm.sh bash -ec '
   cargo test -q -p mir2llvm-fuzz
-  "$CARGO_TARGET_DIR/debug/mir2llvm-fuzz" --tier1 --validated --start 2 --functions 24
+  "$CARGO_TARGET_DIR/debug/mir2llvm-fuzz" --tier1 --validated --start 7 --functions 24
   "$CARGO_TARGET_DIR/debug/mir2llvm-fuzz" --tier1 --start 1 --functions 12
 '
 '''
@@ -638,7 +638,7 @@ run = '''
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-fuzz-rt"
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 if [ "$(uname -s)" = Linux ] && rattle/snek.sh toolchain --can-prove; then
-  mir2llvm-fuzz/run.sh --extremes -- --tier2 --validated --functions 24 -- --tier2 --start 1 --functions 12
+  mir2llvm-fuzz/run.sh --extremes -- --tier2 --validated --start 2 --functions 24 -- --tier2 --start 1 --functions 12
 else
   echo "Skipped: --extremes and --tier2 need x86-64 or ARM64 Linux"
 fi

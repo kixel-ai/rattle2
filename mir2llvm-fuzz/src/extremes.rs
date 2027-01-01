@@ -388,7 +388,7 @@ fn check_methods(setup: &Setup, rattle: &Rattle) -> Result<()> {
     let text = source(&methods);
     let pairs = |number| (0..PAIRS).map(move |pair| vec![number as u8, pair as u8]);
     let inputs = Inputs::Bytes((0..methods.len()).flat_map(pairs).collect());
-    // The harness for wasm32 only passes numbers.
+    // On wasm32 each function is called by itself, and only with a slice.
     let own = |it: &(String, String)| case(format!("fuzz::{}", it.0), Wasm::Refused);
     let cases: Vec<Case> = methods.iter().map(own).collect();
     let show = |it: Failure| {
@@ -416,7 +416,6 @@ fn case(name: String, wasm: Wasm) -> Case {
         body: Vec::new(),
         wasm,
         is_modeled: true,
-        is_modeled_on_wasm: true,
     }
 }
 
@@ -441,13 +440,7 @@ pub fn run() -> Result<()> {
     let start = Instant::now();
     let rattle = Rattle::find()?;
     let folder = crate::own_folder()?;
-    let setup = Setup {
-        folder: folder.clone(),
-        has_wasm: true,
-        tamper: None,
-        is_strict: true,
-        undecided: Default::default(),
-    };
+    let setup = Setup::new(folder.clone(), true, true)?;
     let operators = |lanes: usize| {
         let it = Matrix::new(lanes);
         let known = it.answers(&setup.work()?)?;

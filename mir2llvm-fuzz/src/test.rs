@@ -2,7 +2,7 @@ use crate::backend::{Backend, Inputs, Ran, execute};
 use crate::check::{Failure, Setup, Wrong};
 use crate::extremes::Matrix;
 use crate::shrink::shrink;
-use crate::tree::{self, Case, Node};
+use crate::tree::{self, Case, Node, Wasm};
 use crate::{check_mir, mir, rt};
 use mir2llvm::{Facts, NativeOptions, NativeTarget, Request, UnprovedProgram};
 use std::path::PathBuf;
@@ -48,6 +48,56 @@ fn each_piece_sets_its_own_variables_first() {
                 assert!(is_set, "{name} in {line}\n{text}");
             }
         }
+    }
+}
+
+/// A seed of the gate that lacks one would test less than it says.
+#[test]
+fn all_kinds_are_made_and_validated() {
+    let mut items = mir::items();
+    let all: Vec<Case> = (0..24)
+        .flat_map(|seed| mir::cases(seed, 256, &mut items))
+        .collect();
+    let of = |wanted: &dyn Fn(&Case) -> bool| {
+        let cases: Vec<&Case> = all.iter().filter(|it| wanted(it)).collect();
+        mir::program(&cases, &items)
+    };
+    let modeled = of(&|it| it.is_modeled);
+    let on_wasm = of(&|it| it.is_modeled && it.wasm != Wasm::Refused);
+    for what in [
+        " = cast usize -> isize ",
+        "intrinsic transmute<",
+        " valid ",
+        "intrinsic addr(",
+        "intrinsic with_addr(",
+        "intrinsic expose_provenance(",
+        "intrinsic with_exposed_provenance(",
+        " = neg isize ",
+        "intrinsic distance(",
+        "intrinsic fence()",
+        "static_pointer ",
+        "to_whole.strict.ties_away ",
+        "sha256_rounds ",
+        "sha256_schedule ",
+    ] {
+        assert!(modeled.contains(what), "{what}");
+        assert!(on_wasm.contains(what), "{what} on wasm32");
+    }
+    // One for each of LLVM's: `trunc nuw`, `trunc nsw`, and both of them or a test of the sign.
+    for (from, to) in [('u', 'u'), ('i', 'i'), ('u', 'i'), ('i', 'u')] {
+        let sizes = ["128", "64", "32", "16", "8"];
+        let narrows = |text: &str| {
+            sizes.iter().enumerate().any(|(at, own)| {
+                let mut less = sizes[at + 1..].iter();
+                less.any(|it| text.contains(&format!(" = cast {from}{own} -> {to}{it} ")))
+            })
+        };
+        assert!(narrows(&modeled) && narrows(&on_wasm), "{from} to {to}");
+    }
+    let rattle = rt::cases(1, 64, &mut rt::items());
+    for wasm in [Wasm::Same, Wasm::Word, Wasm::Refused] {
+        let is_there = |it: &Case| it.wasm == wasm && it.is_modeled;
+        assert!(rattle.iter().any(is_there), "{wasm:?}");
     }
 }
 
@@ -120,13 +170,8 @@ fn a_miscompilation_is_found_and_made_small() {
     let folder = folder("lies");
     let mut items = mir::items();
     let cases = mir::cases(0, 12, &mut items);
-    let setup = Setup {
-        folder: folder.clone(),
-        has_wasm: false,
-        tamper: Some(lies),
-        is_strict: false,
-        undecided: Default::default(),
-    };
+    let mut setup = Setup::new(folder.clone(), false, false).expect("a host");
+    setup.tamper = Some(lies);
     let wrong = Wrong::Answer(Backend::Optimized.name());
     let probe = |cases: &[&Case], inputs: &Inputs, only: Option<&Wrong>| -> Result<(), Failure> {
         check_mir(&setup, cases, &items, inputs, only)
@@ -141,6 +186,61 @@ fn a_miscompilation_is_found_and_made_small() {
     assert_eq!(shrunk.inputs.len(), 1);
     assert_eq!(shrunk.failure.wrong, wrong);
     assert_eq!(tree::size(&shrunk.case.body), 1, "{:?}", shrunk.case.body);
+    std::fs::remove_dir_all(folder).expect("the folder is there");
+}
+
+/// There it is several instructions, for which the validator has a rule.
+#[test]
+fn rounding_ties_away_is_validated_on_wasm() {
+    let folder = folder("ties");
+    let mut items = mir::items();
+    let all: Vec<Case> = (0..24)
+        .flat_map(|seed| mir::cases(seed, 256, &mut items))
+        .collect();
+    let mut cases: Vec<&Case> = all.iter().collect();
+    cases.retain(|it| {
+        it.is_modeled
+            && it.wasm != Wasm::Refused
+            && tree::text(&it.body).contains("to_whole.strict.ties_away ")
+    });
+    assert!(!cases.is_empty());
+    let setup = Setup::new(folder.clone(), true, false).expect("a host");
+    let inputs = Inputs::Numbers(vec![0]);
+    let only = Wrong::Validation("wasm32");
+    check_mir(&setup, &cases, &items, &inputs, Some(&only)).expect("no wrong verdict");
+    std::fs::remove_dir_all(folder).expect("the folder is there");
+}
+
+/// Has wasm32 go on where it has to trap.
+fn no_guards(backend: Backend, text: String) -> String {
+    match backend {
+        Backend::WasmOptimized => {
+            text.replace("call void @llvm.trap()\n  unreachable", "ret i64 0")
+        }
+        _ => text,
+    }
+}
+
+/// It runs on wasm32 what holds only at 64 bits, both where that is right and where that has to trap.
+#[test]
+fn a_missing_trap_is_found() {
+    let folder = folder("traps");
+    let mut items = mir::items();
+    let mut cases = mir::cases(1, 256, &mut items);
+    cases.retain(|it| matches!(it.wasm, Wasm::TrapsOutside(..)));
+    let cases: Vec<&Case> = cases.iter().collect();
+    assert!(cases.len() > 5, "{}", cases.len());
+    let inputs = Inputs::Numbers(vec![0, 1, 0x1234_5678_9abc_def0, u64::MAX]);
+    let mut setup = Setup::new(folder.clone(), true, false).expect("a host");
+    check_mir(&setup, &cases, &items, &inputs, None).expect("the same answers");
+    setup.tamper = Some(no_guards);
+    let wrong = Wrong::Answer(Backend::WasmOptimized.name());
+    let failure = check_mir(&setup, &cases, &items, &inputs, Some(&wrong)).expect_err("no trap");
+    assert!(
+        failure.details.ends_with("and not trap"),
+        "{}",
+        failure.details
+    );
     std::fs::remove_dir_all(folder).expect("the folder is there");
 }
 
@@ -191,13 +291,8 @@ fn a_wrong_tie_or_nan_is_found() {
     ] {
         for lanes in [0, 4] {
             let matrix = Matrix::new(lanes);
-            let setup = Setup {
-                folder: folder.clone(),
-                has_wasm: false,
-                tamper: Some(tamper),
-                is_strict: true,
-                undecided: Default::default(),
-            };
+            let mut setup = Setup::new(folder.clone(), false, true).expect("a host");
+            setup.tamper = Some(tamper);
             let failure = matrix.check(&setup, None).expect_err("another answer");
             assert_eq!(failure.wrong, Wrong::Answer(Backend::Optimized.name()));
             let case = &matrix.cases()[failure.case.expect("a function that is wrong")];

@@ -27,5 +27,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m12/expand-mir2llvm-fuzz-coverage.md`](/quest/m12/expand-mir2llvm-fuzz-coverage.md) - unblocked `mir2llvm-fuzz` counterpart
 - [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md) - concrete C++/Python/Kotlin/Node bug fixes uncovered during audit

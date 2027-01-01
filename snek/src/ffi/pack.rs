@@ -643,10 +643,10 @@ fn needs(
                 &NativeOptions::new(target),
                 has_drivers,
             ));
-            // The exports of a DLL, and the glibc that a wheel with a driver asks for.
+            // The exports of a DLL of any language, and the glibc that a wheel with a driver asks for.
             let is_linux = !target.is_windows() && !target.is_apple() && !target.is_android();
             let is_wheel = is_linux && kind.suffix == "py";
-            if (target.is_windows() && kind.suffix == "c") || (is_wheel && has_drivers) {
+            if target.is_windows() || (is_wheel && has_drivers) {
                 needs.insert("llvm-readobj");
             }
         }

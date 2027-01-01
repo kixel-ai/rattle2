@@ -1,4 +1,6 @@
-use super::{LANGUAGES, NativeTarget, check_release, is_incompatible, kinds, parsed};
+use super::{
+    LANGUAGES, NativeTarget, check_release, is_incompatible, kinds, language_name, parsed,
+};
 use snek_ffi::lock::{self, Lock};
 use std::fs;
 use std::path::Path;
@@ -71,13 +73,26 @@ fn drivers_need_what_filters_and_checks_them() -> Tested {
             &["clang", "llvm-objcopy", "llvm-readobj"],
         ),
         (Language::Kotlin, "android-arm64", &["llvm-objcopy"]),
-        (Language::Python, "windows-x64", &["llvm-readobj"]),
+        (Language::Python, "windows-x64", &[]),
     ] {
         let mut expected = needs(language, target, false)?;
         assert!(more.iter().all(|it| !expected.contains(it)), "{target}");
         expected.extend(more);
         expected.sort_unstable();
         assert_eq!(needs(language, target, true)?, expected, "{target}");
+    }
+    // Each DLL's exports are checked, whatever its language and with or without a driver.
+    for language in LANGUAGES {
+        for target in kinds(language).iter().flat_map(|it| it.targets) {
+            let is_checked = needs(language, target, false)?.contains(&"llvm-readobj");
+            let is_windows = target.starts_with("windows-");
+            assert_eq!(
+                is_checked,
+                is_windows,
+                "{} {target}",
+                language_name(language)
+            );
+        }
     }
     // Xcode's links it.
     assert!(needs(Language::C, "mac-arm64", false)?.contains(&"ld64.lld"));

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Improve developer and CI ergonomics across `mir2rs` and `snek` (opaque `PartialEq`/`Eq` exports, emitted `mir.rs` compile-time shrinking, host-budget prover `--threads` scaling, and stale-only MIR refresh) without outranking urgent soundness/CI-burn fixes (`m9`), TCB/runner/pin-bump foundations (`m12`), web/shadow-port retirement (`m14`), backend convergence (`m21`), or off-Nix distribution (`m22`).
+Improve developer and CI ergonomics across `mir2rs` and `snek` (opaque `PartialEq`/`Eq` exports, `&self` methods on owned `Value` structs holding `Vec`s, emitted `mir.rs` compile-time shrinking, host-budget prover `--threads` scaling, and stale-only MIR refresh) without outranking urgent soundness/CI-burn fixes (`m9`), TCB/runner/pin-bump foundations (`m12`), web/shadow-port retirement (`m14`), backend convergence (`m21`), or off-Nix distribution (`m22`).
 
 ## Plan
 

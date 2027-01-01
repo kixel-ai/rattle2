@@ -149,24 +149,53 @@ fn hosted_signature(program: &Program, path: &str) -> Result<Signature> {
     })
 }
 
+fn hosted_signature_text(signature: &Signature) -> String {
+    let parameters = signature
+        .parameters
+        .iter()
+        .map(|it| it.ty.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("fn({parameters}) -> {}", signature.result)
+}
+
+fn same_hosted_abi(found: &Signature, expected: &Signature) -> bool {
+    found.lifetimes == expected.lifetimes
+        && found.receiver.as_ref() == expected.receiver.as_ref()
+        && found.result == expected.result
+        && found.parameters.len() == expected.parameters.len()
+        && found
+            .parameters
+            .iter()
+            .zip(&expected.parameters)
+            .all(|(found, expected)| found.ty == expected.ty)
+}
+
 /// Adds explicit hosted foreign declarations to a joined package. The wrapper's MIR supplies
 /// the ABI, while the manifest supplies only the symbol mapping and its committed axioms.
 fn add_hosted_imports(
     program: &mut Program,
     interface: &mut Interface,
     imports: &BTreeMap<String, String>,
+    signatures: &BTreeMap<String, String>,
     axioms: &str,
 ) -> Result<CheckedBinding> {
     let mut binding = Binding::default();
     for (path, symbol) in imports {
         name_hosted_import(program, path)?;
         let expected = hosted_signature(program, path)?;
+        ensure!(
+            signatures
+                .get(path)
+                .is_some_and(|it| it == &hosted_signature_text(&expected)),
+            "the {path} declaration differs from the committed hosted foreign ABI"
+        );
         let found = interface
             .imports
             .get(path)
             .with_context(|| format!("{path} is missing its hosted foreign ABI declaration"))?;
         ensure!(
-            found == &expected,
+            same_hosted_abi(found, &expected),
             "the {path} declaration differs from the hosted foreign ABI"
         );
         binding.imports.insert(path.clone(), symbol.clone());
@@ -204,6 +233,7 @@ pub(crate) const fn use_hosted() -> bool {
 pub(crate) struct HostedInputs {
     pub root: PathBuf,
     pub imports: BTreeMap<String, String>,
+    pub signatures: BTreeMap<String, String>,
     pub axioms: Vec<u8>,
     pub c_sources: Vec<PathBuf>,
     pub drivers: BTreeSet<PathBuf>,
@@ -274,6 +304,7 @@ impl HostedInputs {
         Ok(Self {
             root: root.to_owned(),
             imports: hosted.imports.clone(),
+            signatures: hosted.signatures.clone(),
             axioms,
             c_sources,
             drivers,
@@ -295,6 +326,13 @@ impl HostedInputs {
         for (path, symbol) in &self.imports {
             parts.push(path.as_bytes().to_vec());
             parts.push(symbol.as_bytes().to_vec());
+            parts.push(
+                self.signatures
+                    .get(path)
+                    .context("hosted import has no committed ABI signature")?
+                    .as_bytes()
+                    .to_vec(),
+            );
         }
         for value in self.libraries.iter().chain(&self.flags) {
             parts.push(value.as_bytes().to_vec());
@@ -472,6 +510,13 @@ impl Builder {
             for (path, symbol) in &it.imports {
                 foreign_key.push(path.as_bytes().to_vec());
                 foreign_key.push(symbol.as_bytes().to_vec());
+                foreign_key.push(
+                    it.signatures
+                        .get(path)
+                        .context("hosted import has no committed ABI signature")?
+                        .as_bytes()
+                        .to_vec(),
+                );
             }
             for value in it.libraries.iter().chain(&it.flags) {
                 foreign_key.push(value.as_bytes().to_vec());
@@ -544,6 +589,7 @@ impl Builder {
                     .as_mut()
                     .context("hosted foreign package has no interface")?,
                 &foreign.imports,
+                &foreign.signatures,
                 str::from_utf8(&foreign.axioms).context("hosted imports.axioms is not UTF-8")?,
             )?)
         } else {

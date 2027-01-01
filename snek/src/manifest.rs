@@ -397,6 +397,26 @@ impl CheckForeign for Foreign {
                     "[foreign.hosted] needs nonempty imports".to_owned(),
                 ));
             }
+            if hosted.signatures.len() != hosted.imports.len()
+                || hosted
+                    .imports
+                    .keys()
+                    .any(|it| !hosted.signatures.contains_key(it))
+                || hosted
+                    .signatures
+                    .keys()
+                    .any(|it| !hosted.imports.contains_key(it))
+                || hosted
+                    .signatures
+                    .values()
+                    .any(|it| !it.starts_with("fn(") || it.contains(['\n', '\0']))
+            {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] signatures must cover imports with valid fn(...) text"
+                        .to_owned(),
+                ));
+            }
             if hosted.c.is_empty() && hosted.drivers.is_empty() {
                 return Err(Error::BadPath(
                     folder.to_owned(),

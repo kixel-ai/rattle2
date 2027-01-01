@@ -259,7 +259,7 @@ fn runner_fixture() -> Program {
 }
 
 fn add_test_imports(program: &mut Program, interface: &mut Interface) -> Result<CheckedBinding> {
-    let imports = [
+    let imports: BTreeMap<String, String> = [
         ("snek_runner::foreign::link", "snek_runner_link"),
         ("snek_runner::foreign::spawn", "snek_runner_spawn"),
         ("snek_runner::foreign::spawn_at", "snek_runner_spawn_at"),
@@ -270,10 +270,22 @@ fn add_test_imports(program: &mut Program, interface: &mut Interface) -> Result<
     .into_iter()
     .map(|(path, symbol)| (path.to_owned(), symbol.to_owned()))
     .collect();
+    let signatures = imports
+        .keys()
+        .map(|path| {
+            let mut declarations = runner_fixture();
+            name_hosted_import(&mut declarations, path).unwrap();
+            (
+                path.clone(),
+                hosted_signature_text(&hosted_signature(&declarations, path).unwrap()),
+            )
+        })
+        .collect();
     add_hosted_imports(
         program,
         interface,
         &imports,
+        &signatures,
         include_str!("../../../rattle/snek_runner/imports.axioms"),
     )
 }
@@ -344,6 +356,28 @@ fn hosted_imports_require_a_committed_abi_declaration() {
             .to_string()
             .contains("missing its hosted foreign ABI declaration")
     );
+}
+
+#[test]
+fn hosted_driver_tree_edits_change_the_input_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let driver = root.path().join("driver");
+    fs::create_dir_all(driver.join("src")).unwrap();
+    fs::write(driver.join("Cargo.toml"), b"[package]\nname = \"driver\"\n").unwrap();
+    fs::write(driver.join("src/lib.rs"), b"pub fn value() -> i32 { 1 }\n").unwrap();
+    let hosted = HostedInputs {
+        root: root.path().to_owned(),
+        imports: BTreeMap::new(),
+        signatures: BTreeMap::new(),
+        axioms: Vec::new(),
+        c_sources: Vec::new(),
+        drivers: [driver.join("Cargo.toml")].into_iter().collect(),
+        libraries: Vec::new(),
+        flags: Vec::new(),
+    };
+    let before = hosted.digest().unwrap();
+    fs::write(driver.join("src/lib.rs"), b"pub fn value() -> i32 { 2 }\n").unwrap();
+    assert_ne!(before, hosted.digest().unwrap());
 }
 
 #[test]

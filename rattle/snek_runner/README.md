@@ -4,7 +4,7 @@
 | Claim | How we know |
 |---|---|
 | `snek_runner` has no undefined behavior | **Proven** by Rattle, about its MIR, given [six axioms](snek_runner.verdict.axioms) about its C |
-| The hosted LLVM runner link keeps its six imports' contracts | **Conditional**, with the hosted binding checked against [`imports.axioms`](imports.axioms) and `process.c` |
+| The hosted LLVM runner link keeps its six imports' contracts | **Conditional**, with the hosted binding and committed signatures checked against [`imports.axioms`](imports.axioms) and `process.c` |
 | On x86-64 Linux [`snek_runner`](#the-runner-in-rattle) decides by default. It agrees with the Rust bootstrap on every crate here and rejects the invalid plans in [the tests](../../snek/src/runner/test.rs). On ARM64 Linux the Rust decides. `mir2llvm`'s build of the runner agrees with it there on `snek status` of each crate without foreign code, and rejects the same plans. It refuses the two with foreign code, whose verdicts take x86-64 Linux | **Tested**, [in detail](#the-runner-in-rattle) |
 <!-- /proven -->
 

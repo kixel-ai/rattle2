@@ -508,6 +508,9 @@ pub struct Foreign {
 pub struct Hosted {
     /// MIR foreign declarations and their C symbols.
     pub imports: BTreeMap<String, String>,
+    /// Committed ABI signatures, in `fn(type, ...) -> type` form, for those declarations.
+    #[serde(default)]
+    pub signatures: BTreeMap<String, String>,
     /// The committed contracts for those imports, relative to the crate folder.
     pub axioms: String,
     /// C sources, relative to the repository root.

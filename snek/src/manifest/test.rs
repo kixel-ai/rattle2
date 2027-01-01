@@ -122,6 +122,7 @@ axioms = "image.axioms"
 stack = 1
 [foreign.hosted]
 imports = { "crate::call" = "crate_call" }
+signatures = { "crate::call" = "fn() -> i32" }
 axioms = "imports.axioms"
 c = ["native.c"]
 "#;
@@ -139,11 +140,31 @@ axioms = "image.axioms"
 stack = 1
 [foreign.hosted]
 imports = { "crate::call" = "crate_call" }
+signatures = { "crate::call" = "fn() -> i32" }
 axioms = "imports.axioms"
 "#;
     assert!(matches!(
         of(&[("a", text)]),
         Err(Error::BadPath(_, reason)) if reason.contains("needs c or drivers")
+    ));
+}
+
+#[test]
+fn hosted_foreign_inputs_need_committed_signatures() {
+    let text = r#"
+[foreign]
+image = "image.sh"
+sources = ["native.c"]
+axioms = "image.axioms"
+stack = 1
+[foreign.hosted]
+imports = { "crate::call" = "crate_call" }
+axioms = "imports.axioms"
+c = ["native.c"]
+"#;
+    assert!(matches!(
+        of(&[("a", text)]),
+        Err(Error::BadPath(_, reason)) if reason.contains("signatures")
     ));
 }
 

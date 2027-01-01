@@ -95,6 +95,8 @@ For parsers, use `avx2 = "leaves"`. The call to the first function with a SIMD l
 
 To move the check outside a loop, add `avx2-roots = ["crate_name::path::to_loop"]` beside `avx2 = "leaves"`. Each path must name a function reached from an eligible export that itself reaches SIMD or a `mul_add`. Other paths still pick at their first SIMD use. In a library of several crates, each module keeps its crate's mode.
 
+Check for [shared leaves](mir2rs-h264-decode.md#3-generated-code) when measuring a root. If another path dispatches directly to an always-inline helper, the AVX2 root can end up calling that helper on every iteration.
+
 An x86-64 build with SSSE3 can look up bytes in a register. SSE4.1 adds 32-bit integer multiplication, signed byte and unsigned 16-bit min/max, signed and unsigned 32-bit min/max and 64-bit equality. The compiler's target features select these instructions without any more runtime copies.
 
 | Claim | How we know |

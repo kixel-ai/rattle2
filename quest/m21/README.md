@@ -8,6 +8,9 @@ Non-goals: investing in unproved x86-64 O3 passes inside Rattle's native backend
 
 ## Plan
 
+- The [H.264 decode measurements](/docs/mir2rs-h264-decode.md) separate the
+  original ports from the cost of a shared AVX2 leaf in the decoder.
+
 - **Runtime performance track ([#595](https://github.com/kixel-ai/rattle2/issues/595)), split into independently landable quests, after the whole-program benchmark and the runtime optimized with the module ([#626](https://github.com/kixel-ai/rattle2/pull/626)):**
   1. ThinLTO and standalone hosted allocator (done in [#631](https://github.com/kixel-ai/snek/pull/631), wasm32 sizes recorded in [#689](https://github.com/kixel-ai/snek/pull/689); lingering measurement-only follow-up quest dropped 2026-12-30 until a linkable proved `library/heap` object and PMU x86-64 host exist).
   2. [`mir2llvm-consume-mir-opt-metadata`](/quest/m21/mir2llvm-consume-mir-opt-metadata.md) (`[M]`, builds on PR [#631](https://github.com/kixel-ai/snek/pull/631) and waits on `kixel-ai/rattle`'s `quest/m2/mir-export-opt-metadata.md` + `snek.toml` pin bump): consume additive proved `noalias`/`inbounds` metadata and optional pre-scalarized MIR through `mirtext`, `rattle-ir`, `mir2llvm`, and `mir2llvm-tv` (on 64-bit targets only; never on `wasm32`), enabling by default only levers with verified translation validation and measured cross-target wins, paired with [`mir2rs-consume-mir-opt-metadata`](/quest/m21/mir2rs-consume-mir-opt-metadata.md) (`[S]`, closes [#728](https://github.com/kixel-ai/snek/issues/728)) for 64-bit `mir2rs` consumers.

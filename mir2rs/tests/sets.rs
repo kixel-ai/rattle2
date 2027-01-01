@@ -152,45 +152,29 @@ d = "real""#,
 }
 
 #[test]
-fn only_the_start_code_scanner_and_its_dependencies_are_copied() {
-    for (name, callers) in [
-        (
-            "kodecs_h264",
-            [
-                "kodecs_h264::nal::split_annex_b",
-                "kodecs_h264::nal::impl-Nalu-a::next",
-            ],
-        ),
-        (
-            "moq_mux_core",
-            [
-                "moq_mux_core::annexb::find_start_code",
-                "moq_mux_core::whole::annexb_units",
-            ],
-        ),
-    ] {
-        let path = std::path::Path::new("../rattle").join(name);
-        let files =
-            mir2rs::generate(mir2rs::load(&path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
-        let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
-        assert!(!copy.contains("pick!"));
-        for path in callers {
-            assert!(own.contains(path) && !copy.contains(path), "{path}");
-        }
-        let (_, scanner) = copy.split_once("`rbsp::start_code::find`").unwrap();
-        let (_, signature) = scanner.split_once("pub unsafe fn ").unwrap();
-        let (function, _) = signature.split_once('(').unwrap();
-        assert!(own.contains(&format!("pick!({function}(")), "{function}");
-        #[cfg(target_arch = "x86_64")]
-        assert!(
-            instructions(name).iter().any(|(label, code)| {
-                label.contains("4avx2")
-                    && label.contains(function)
-                    && code.iter().any(|it| it.contains("%ymm"))
-            }),
-            "{name}: no YMM instructions in {function}"
-        );
+fn permanent_slice_and_simd_fixtures_keep_their_lowering_sets() {
+    let path = std::path::Path::new("../rattle").join("fir");
+    let files = mir2rs::generate(mir2rs::load(&path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
+    let mir = file(&files, "mir.rs");
+    for path in ["fir::fir", "fir::filter_in_place", "fir::filter_into"] {
+        assert!(mir.contains(path), "{path}");
     }
+
+    let path = std::path::Path::new("../rattle").join("wire_simd");
+    let files = mir2rs::generate(mir2rs::load(&path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
+    let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
+    assert!(!copy.contains("pick!"));
+    for path in ["wire_simd::read_varints", "wire_simd::mask"] {
+        assert!(own.contains(path), "{path}");
+    }
+    assert!(copy.contains("wire_simd::vectors::read_varints"));
+    #[cfg(target_arch = "x86_64")]
+    assert!(
+        instructions("wire_simd").iter().any(|(label, code)| {
+            label.contains("4avx2") && code.iter().any(|it| it.contains("%ymm"))
+        }),
+        "wire_simd: no YMM instructions"
+    );
 }
 
 #[test]

@@ -147,7 +147,7 @@ const auto held = chunk.hold(); // or until the guard goes: held.span()
 - a `NonZero` and a `Range`, and a reference to a number or an array, which [only rustc checks](mir2rs.md#numbers-and-arrays-by-reference). A struct whose fields are all `pub` and that has one is refused too, so make a field private, which hides them all
 - a `#[non_exhaustive]` type whose fields or variants a foreign binding would expose. An opaque handle can carry the attribute.
 
-Three crates never crossed, as each exports one of those shapes: `fir`, `kodecs_h264` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Twenty-five of its exports](../snek-ffi/replay/refused.rs) are refused, [each by its reason](../snek-ffi/tests/committed.rs). The tests here replay the rest.
+Two crates never crossed, as each exports one of those shapes: `fir` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Twenty-five of its exports](../snek-ffi/replay/refused.rs) are refused, [each by its reason](../snek-ffi/tests/committed.rs). The tests here replay the rest.
 
 The binding surface leaves out futures, callback traits and constants because no proven crate exports any.
 

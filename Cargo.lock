@@ -382,15 +382,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "h264_transform"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
- "record",
- "swole",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -496,14 +487,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9146007611527ed370dc6240802550d460e25c578a1429c486668aba5eec57f"
 dependencies = [
  "hashbrown",
-]
-
-[[package]]
-name = "kodecs_h264"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
- "record",
 ]
 
 [[package]]

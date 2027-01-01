@@ -1,4 +1,4 @@
-//! Compares a function of kodecs with ours on random inputs, and records what kodecs answers. `parity/kodecs_syntax` has this
+//! Compares a function of kodecs with ours on random inputs, and records what kodecs answers. the parity harnesses have this
 //! module.
 
 use std::collections::BTreeMap;

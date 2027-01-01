@@ -382,14 +382,6 @@ unreached = [
   "s4.LEDGER",
 ]
 
-["rattle/h264_transform"]
-native = ["linux-arm64"]
-simd = true
-unreached = ["f109.empty_mut", "f110.to_mut_array", "f114.to_mut_array"]
-
-["rattle/h264_transform".wasm32]
-unreached = ["f109.empty_mut", "f110.to_mut_array", "f114.to_mut_array"]
-
 ["rattle/kuic_wire"]
 unreached = [
   "f1025.to_mut_array",
@@ -502,9 +494,6 @@ unreached = ["f30.empty_mut", "f31.to_mut_array"]
 ["rattle/flate"]
 unreached = ["s5.LEDGER"]
 
-["rattle/kodecs_h264"]
-unreached = ["f401.to_mut_array", "f506.to_mut_array", "s11.LEDGER"]
-
 ["rattle/moq_model"]
 unreached = ["f3256.swap_bytes", "f3730.to_mut_array", "s2.LEDGER"]
 
@@ -537,9 +526,6 @@ unreached = ["f30.empty_mut", "f31.to_mut_array"]
 
 ["rattle/flate".wasm32]
 unreached = ["s5.LEDGER"]
-
-["rattle/kodecs_h264".wasm32]
-unreached = ["f401.to_mut_array", "f506.to_mut_array", "s11.LEDGER"]
 
 ["rattle/moq_model".wasm32]
 unreached = ["f3256.swap_bytes", "f3730.to_mut_array", "s2.LEDGER"]

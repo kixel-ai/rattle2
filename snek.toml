@@ -73,23 +73,19 @@ ring = "8796a78f1ad94fdacd1817bf2b73fed601f8d205"
 webrtc = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 wire = "e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5"
 
-[upstream.kodecs]
-url = "https://github.com/moq-dev/kodecs"
-
-[upstream.kodecs.pins]
-h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
-# What the transforms are timed beside.
-h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
-syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
-
 # kodecs' own H.265 parser and the reader of bits that H.264, AV1 and the muxers share. Both pins are one commit, as `rbsp` is below
 # both.
 [external.kodecs_h265]
 git = "https://github.com/moq-dev/kodecs"
-rev = "b1bdd46b74bd151ac62ec91a73fdcd7dbb747470"
-path = "rattle/kodecs_h265"
+rev = "78a3a50ed1ccb34c5c8db252445b4283b18e1a28"
+path = "kodecs-h265"
+
+[external.kodecs_h264]
+git = "https://github.com/moq-dev/kodecs"
+rev = "78a3a50ed1ccb34c5c8db252445b4283b18e1a28"
+path = "kodecs-h264"
 
 [external.rbsp]
 git = "https://github.com/moq-dev/kodecs"
-rev = "b1bdd46b74bd151ac62ec91a73fdcd7dbb747470"
+rev = "78a3a50ed1ccb34c5c8db252445b4283b18e1a28"
 path = "rattle/rbsp"

@@ -407,7 +407,7 @@ fn catalogue(triple: &str, os: &str) -> Vec<Target> {
         // The loops that a target without any gets.
         Target {
             select: vec!["--test", "interpreter"],
-            only: Some(&["h264_transform", "wire_simd"]),
+            only: Some(&["wire_simd"]),
             ..miri("miri-scalar")
         }
         .set("RUSTFLAGS", "--cfg mir2rs_scalar"),

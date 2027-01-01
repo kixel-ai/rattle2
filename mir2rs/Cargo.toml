@@ -29,8 +29,6 @@ inputs = [
   "rattle/boundary/mir/rpkg.sha256",
   "rattle/boundary/snek.toml",
   "rattle/boundary/stand-ins.axioms",
-  "rattle/kodecs_h264/mir/rpkg.sha256",
-  "rattle/kodecs_h264/snek.toml",
   "rattle/lock_free/mir/rpkg.sha256",
   "rattle/lock_free/snek.toml",
   "rattle/loudness/mir/rpkg.sha256",

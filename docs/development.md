@@ -58,7 +58,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 54 crates and four MIR fixtures on native targets and for 33 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 52 crates and four MIR fixtures on native targets and for 31 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -130,7 +130,6 @@ just msf-js [COUNT]             # compare Rust and TypeScript MSF catalog parsin
 just json-js [COUNT]            # compare Rust and TypeScript JSON track framing (needs network)
 just mux-tests                  # run moq-mux jitter tests in lockstep with rattle/moq_jitter
 just webrtc-lockstep            # run moq-webrtc WHIP/WHEP tests in lockstep with rattle/moq_webrtc
-just kodecs-syntax-streams      # compare rattle/kodecs_h264 against kodecs-h264 on ITU-T H.264.1 streams
 ```
 
 ### Benchmarks

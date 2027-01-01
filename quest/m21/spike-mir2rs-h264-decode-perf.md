@@ -4,7 +4,7 @@
 
 Reproduce `moq-dev/kodecs`'s pre-port vs post-port H.264 decode regression (`7787a478`, `ff145dd4`, and `main`, reported in [`moq-dev/kodecs#951`](https://github.com/moq-dev/kodecs/pull/951)) on a pinned host, attribute the +9%–87% wall-time and instruction gap cleanly across four concrete buckets (existing `avx2 = "leaves"`/`avx2-roots`, existing `m21` `#728`/`#596` quests, net-new `mir2rs` codegen defects, and `kodecs`-side `.rt`/`Area` overhead), and turn the verified findings into targeted follow-up quests with minimized permanent micro-fixtures (and `moq-dev/kodecs#937` notes where `kodecs`-side).
 
-Non-goals: re-porting H.264 into `snek` (`rattle/kodecs_h264` and `rattle/h264_transform` are retiring in [`/quest/m14/retire-kodecs-h264.md`](/quest/m14/retire-kodecs-h264.md)), making blanket `mir2rs` codegen changes inside this spike, adding handwritten `unsafe` SIMD, or weakening Rattle `Area` proofs/invariants.
+Non-goals: re-porting H.264 into `snek` (the H.264 shadow ports are retired), making blanket `mir2rs` codegen changes inside this spike, adding handwritten `unsafe` SIMD, or weakening Rattle `Area` proofs/invariants.
 
 ## Plan
 
@@ -52,7 +52,7 @@ Implementation steps:
 
 - [Consume proved kixel-ai/rattle noalias and inbounds MIR metadata in mir2rs](/quest/m21/mir2rs-consume-mir-opt-metadata.md) - existing `#728` quest covering `noalias`/`inbounds` metadata
 - [Lower codec SIMD MIR ops and masked vector loads/stores in mir2llvm and mir2rs](/quest/m21/lower-codec-simd-and-masked-ops.md) - existing `#596` quest covering hardware codec SIMD lowering
-- [Retire kodecs_h264 and h264_transform shadow ports after kodecs graduation](/quest/m14/retire-kodecs-h264.md) - H.264 shadow ports are retiring from `snek`; never re-port H.264 here
+- The H.264 shadow ports are retired from `snek`; never re-port H.264 here
 - [kixel-ai/snek#876](https://github.com/kixel-ai/snek/issues/876) - related `mir2rs` performance/codegen issue
 - [moq-dev/kodecs#937](https://github.com/moq-dev/kodecs/issues/937) - `kodecs`-side decoder performance tracking
 

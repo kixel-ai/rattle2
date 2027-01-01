@@ -299,7 +299,6 @@ _2 = rt::Int::add(_2, _7);</code></pre>
 				<li><p>A token never grants more than its key’s scope.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/moq_auth/README.md">moq_auth</a></li>
 				<li><p>A QUIC connection never panics, whatever a peer sends.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kuic_connection/README.md">kuic_connection</a></li>
 				<li><p>A packet key never seals with the same nonce twice.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kuic_seal/README.md">kuic_seal</a></li>
-				<li><p>The H.264 parser never reads out of bounds, whatever the bytes.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/kodecs_h264/README.md">kodecs_h264</a></li>
 				<li><p>Memory is never reused while someone still reads it.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/slab/README.md">slab</a></li>
 				<li><p>A lock-free audio ring gives out each sample once, in order.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/lock_free/README.md">lock_free</a></li>
 				<li><p>DEFLATE reads back every frame that it wrote.</p><a href="https://github.com/kixel-ai/snek/blob/main/rattle/flate/README.md">flate</a></li>
@@ -316,7 +315,7 @@ _2 = rt::Int::add(_2, _7);</code></pre>
 			</div>
 			<dl>
 				<div><dt>Proven</dt><dd>The MIR does what its contracts say, for every input. Where code calls out, such as to a cipher or to Python, the proof assumes that the other side keeps to a written contract.</dd></div>
-				<div><dt>Validated</dt><dd>SMT solvers check that LLVM IR matches the MIR before optimization for reachable functions in 54 crates on native targets and 33 of those crates on wasm32.</dd></div>
+				<div><dt>Validated</dt><dd>SMT solvers check that LLVM IR matches the MIR before optimization for reachable functions in 52 crates on native targets and 31 of those crates on wasm32.</dd></div>
 				<div><dt>Tested</dt><dd>Everything after that: LLVM, the runtime, the Rust and each binding, against recorded answers from Rattle’s own interpreter.</dd></div>
 				<div><dt>Refused</dt><dd>Whatever snek can’t translate, by name.<samp>error: `boundary::asked`: Go has no binding for a callback yet</samp></dd></div>
 			</dl>

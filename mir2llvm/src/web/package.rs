@@ -1,7 +1,7 @@
 //! Links a module, and writes the files that a program loads. LLVM's `opt`, `llc` and `wasm-ld`, `clang` for the runtime and Binaryen's
 //! `wasm-opt` are the pinned ones. Only tests check what each does.
 
-use super::{Description, RUNTIME, Source, translate, typescript};
+use super::{Description, RUNTIME, Source, simd128_bug, translate, typescript};
 use crate::emit;
 use crate::tools::{self, run_within, save};
 use crate::{Features, Module, Request, Target, Wasm32Feature, Wasm32Options, wide};
@@ -65,13 +65,19 @@ struct Index<'d> {
 }
 
 impl Package {
-    /// Translates and links a program. It works in this folder, and leaves there what each tool wrote.
+    /// Translates and links a program. It works in this folder, and leaves there what each tool wrote. It refuses `simd128` where
+    /// [`simd128_bug`] finds that `llc` has that bug, and asks for nothing without that feature.
     pub fn new(
         source: &Source,
         features: Features<Wasm32Feature>,
         level: Level,
         work: &Path,
     ) -> Result<Package> {
+        if features.has(Wasm32Feature::Simd128)
+            && let Some(why) = simd128_bug(work)?
+        {
+            return Err(why.to_string());
+        }
         let options = Wasm32Options {
             features,
             is_small: level == Level::Size,

@@ -1181,9 +1181,25 @@ mod arch {
             })
         }
 
+        /// wasm has none, and the loop over the lanes is right for the others. Of one for these, LLVM 23 makes an `lshr` that it then
+        /// gets wrong (<https://github.com/kixel-ai/snek/issues/873>). So this moves all lanes by each power of two, and keeps that
+        /// where the lane's amount has it.
         #[inline(always)]
-        fn shift_each(_: bool, _: Kind, _: Self, _: Self) -> Option<Self> {
-            None
+        fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self> {
+            let (steps, signed) = match (is_left, kind) {
+                (false, U8) => (3, I8),
+                (false, U16) => (4, I16),
+                _ => return None,
+            };
+            let last = (1 << steps) - 1;
+            let mut moved = a;
+            for bit in 0..steps {
+                let top = Self::shift(true, kind, amounts, last - bit)?;
+                let is_set = Self::shift(false, signed, top, last)?;
+                let further = Self::shift(false, kind, moved, 1 << bit)?;
+                moved = v128_bitselect(further, moved, is_set);
+            }
+            Some(moved)
         }
 
         #[inline(always)]

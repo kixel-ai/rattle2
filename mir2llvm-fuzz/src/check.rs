@@ -7,6 +7,7 @@ use crate::rt;
 use crate::tree::{Case, Wasm};
 use mir2llvm::{
     Facts, Machine, NativeOptions, NativeTarget, Options, Request, UnprovedProgram, Wasm32Options,
+    web,
 };
 use mir2llvm_tv::module::Report;
 use mir2llvm_tv::subject;
@@ -144,6 +145,9 @@ pub struct Setup {
     pub is_strict: bool,
     /// How many functions no solver settled in time. **Nothing is known of them**, and it isn't a failure.
     pub undecided: AtomicUsize,
+    /// Why `mir2llvm` refuses wasm32 with `simd128` with this `llc`, if it does. Then nothing runs there, though `mir2llvm-tv` still looks
+    /// at what `mir2llvm` writes for it, as that is right. It does run as soon as `llc` has the bug fixed.
+    pub simd128_bug: Option<web::Simd128Bug>,
     builds: Vec<Build>,
     /// This host with more than the least of its target, if it has that.
     pub machine: Option<Machine>,
@@ -168,8 +172,13 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 impl Setup {
     /// Without a tamper.
     pub fn new(folder: PathBuf, has_wasm: bool, is_strict: bool) -> Result<Setup> {
+        let simd128_bug = match has_wasm {
+            true => web::simd128_bug(&folder)?,
+            false => None,
+        };
         Ok(Setup {
             folder,
+            simd128_bug,
             has_wasm,
             tamper: None,
             is_strict,
@@ -177,6 +186,16 @@ impl Setup {
             builds: Build::all(is_strict)?,
             machine: own_machine()?,
         })
+    }
+
+    /// Names the backend that didn't run, so that a run without it never looks like one with it.
+    pub fn say_what_is_left_out(&self) {
+        if let Some(why) = &self.simd128_bug {
+            println!(
+                "NOT RUN: `{}`. It runs again with an `llc` that gets it right. {why}",
+                Backend::WasmSimd.name()
+            );
+        }
     }
 
     /// A new folder, which nothing else uses.
@@ -254,6 +273,7 @@ impl Setup {
             Backend::WasmOptimized,
             Backend::WasmSimd,
         ];
+        wasms.retain(|it| *it != Backend::WasmSimd || self.simd128_bug.is_none());
         // All, as they may only differ from each other.
         if calls.is_empty() || !wasms.iter().any(|it| is_wanted(*it)) {
             wasms.clear();

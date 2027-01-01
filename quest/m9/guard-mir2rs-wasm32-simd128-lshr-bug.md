@@ -96,7 +96,6 @@ Implementation steps:
 
 ## Related
 
-- [Fail closed on LLVM 23 wasm32 +simd128 8/16-bit vector lshr miscompilation](/quest/m14/guard-wasm32-simd128-lshr-bug.md) - sibling `mir2llvm` guard for [`#873`](https://github.com/kixel-ai/snek/issues/873) ([PR `#885`](https://github.com/kixel-ai/snek/pull/885)); match its `mir2llvm/src/web/simd128.rs` fail-closed assembly-probe discipline and coordinate `mir2rs/tests/runs.rs` and `docs/mir2rs.md` edits
 - [Lower codec SIMD MIR ops and masked vector loads/stores in mir2llvm and mir2rs](/quest/m21/lower-codec-simd-and-masked-ops.md) - `mir2rs` `wasm32 +simd128` codec parity tests stay gated on the `rustc` probe until a fixed `rustc`/LLVM ships
 
 ## Hosts

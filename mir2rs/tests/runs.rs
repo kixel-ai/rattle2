@@ -174,6 +174,102 @@ fn float_lane_bounds_are_checked_in_debug_and_on_wasm32() {
     }
 }
 
+/// What a shift moves, each of which LLVM knows as scalars: one constant, a constant for each lane, one variable, and some of both.
+const SHIFTED: [&str; 4] = ["constant", "constants", "splat", "inserted"];
+
+/// LLVM 23's own `lshr` of lanes of 8 and 16 bits by varying amounts is wrong for wasm32 with `simd128` (#873), and rustc has one.
+/// `rt::simd` has no such shift there, so it goes lane by lane, and LLVM makes what it likes of that.
+#[test]
+fn lanes_shift_by_varying_amounts_on_wasm32() {
+    let values: [u64; 4] = [0x80, 0xffff_ff01, 0x1234_8000, u64::MAX];
+    // The amounts of each lane, before `wrapping` cuts them to the width.
+    let amounts: [[u64; 16]; 3] = [
+        std::array::from_fn(|lane| lane as u64),
+        std::array::from_fn(|lane| (7 * lane as u64 + 1) % 16),
+        std::array::from_fn(|lane| 255 - 3 * lane as u64),
+    ];
+    let (mut mir, mut entries, mut main) = (String::new(), Vec::new(), String::new());
+    let mut wanted = String::new();
+    for (bits, lanes) in [(8, 4), (8, 8), (8, 16), (16, 4), (16, 8)] {
+        for (op, sign) in [("shr", 'u'), ("shr", 'i'), ("shl", 'u')] {
+            for shifted in SHIFTED {
+                let ty = format!("{sign}{bits}");
+                let name = format!("{op}_{ty}_{lanes}_{shifted}");
+                let (mask, top) = ((1u64 << bits) - 1, 1u64 << (bits - 1));
+                // Each has its top bit, where the two shifts to the right differ.
+                let constant = |lane: usize| match shifted {
+                    "constant" => Some(top),
+                    "constants" => Some(top | lane as u64),
+                    "inserted" if lane % 2 == 1 => Some(top | lane as u64),
+                    _ => None,
+                };
+                let signed = |it: u64| match sign {
+                    'i' => ((it << (64 - bits)).cast_signed() >> (64 - bits)) as i128,
+                    _ => i128::from(it & mask),
+                };
+                let all: Vec<String> = (0..lanes)
+                    .map(|lane| constant(lane).map_or("_2".into(), |it| format!("{it}:{ty}")))
+                    .collect();
+                mir += &format!(
+                    "
+                    fn {name}(_0: u64, _1: t0) -> t0 {{
+                        term t0 = [{ty}; {lanes}] term t1 = simd [{ty}; {lanes}]
+                        let _2: {ty} let _3: t0 let _4: t1 let _5: t1 let _6: t1 let _7: t0
+                        _2 = truncating_cast u64 -> {ty} _0
+                        _3 = construct t0.0({})
+                        _4 = vector from_array _3
+                        _5 = vector from_array _1
+                        _6 = vector each_lane {op}.wrapping {ty} _4, _5
+                        _7 = vector to_array _6
+                        return _7
+                    }}",
+                    all.join(", ")
+                );
+                for value in values {
+                    for by in &amounts {
+                        let by: Vec<u64> = by[..lanes].iter().map(|it| it & mask).collect();
+                        let of: Vec<i128> = by.iter().map(|&it| signed(it)).collect();
+                        main += &format!(
+                            "println!(\"{{:?}}\", mir::{name}(black_box({value}), black_box({of:?})));\n"
+                        );
+                        let answer = by.iter().enumerate().map(|(lane, by)| {
+                            let (own, by) = (constant(lane).unwrap_or(value), by % bits);
+                            match op {
+                                "shl" => signed(own << by),
+                                _ => signed(own) >> by,
+                            }
+                        });
+                        wanted += &format!("{:?}\n", answer.collect::<Vec<_>>());
+                    }
+                }
+                entries.push(name);
+            }
+        }
+    }
+    let main = format!("use std::hint::black_box;\n{main}");
+    let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+    let (folder, program) = build(&mir, &entries, &main);
+    let path = folder.path();
+    assert_eq!(succeeds(&mut Command::new(program), path), wanted);
+    for level in ["-Copt-level=0", "-Copt-level=3"] {
+        for features in ["-Ctarget-feature=-simd128", "-Ctarget-feature=+simd128"] {
+            let target = "--target=wasm32-wasip1";
+            let mut rustc = Command::new("rustc");
+            rustc.args(["--edition=2024", target, level, features, "main.rs"]);
+            succeeds(&mut rustc, path);
+            let found = succeeds(Command::new("wasmtime").arg("main.wasm"), path);
+            let each = found.lines().zip(wanted.lines()).enumerate();
+            let calls = values.len() * amounts.len();
+            let wrong: Vec<String> = each
+                .filter(|(_, (own, right))| own != right)
+                .map(|(at, (own, right))| format!("{}: {own} and not {right}", entries[at / calls]))
+                .collect();
+            assert!(wrong.is_empty(), "{level} {features}: {wrong:#?}");
+            assert_eq!(found, wanted);
+        }
+    }
+}
+
 #[test]
 fn float_bit_casts_require_equal_lane_sizes() {
     for (from, to) in [("f32", "u64"), ("u32", "f64"), ("i32", "f32")] {

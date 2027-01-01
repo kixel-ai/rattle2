@@ -41,4 +41,4 @@ Implementation steps:
 
 ## Related
 
-- [#873](https://github.com/kixel-ai/snek/issues/873) - LLVM bug that some seeds of each tier meet on wasm32 with `simd128`, so a nightly run fails until it is fixed
+- [#873](https://github.com/kixel-ai/snek/issues/873) - LLVM bug for which `mir2llvm` refuses wasm32 with `simd128`, so a nightly run says `NOT RUN` for that backend until `llc` has it fixed

@@ -10,6 +10,7 @@
 //! Only tests check this. Rattle's proof ends at the MIR, and holds for 64 bits.
 
 mod package;
+mod simd128;
 mod source;
 #[cfg(test)]
 mod test;
@@ -36,6 +37,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 pub use package::{Level, Package as Built, TOOLS, linker};
+pub use simd128::{Simd128Bug, simd128_bug};
 pub use source::Source;
 
 fn refuse_non_exhaustive_value(path: &str, shape: &Shape, is_exposed: bool) -> Result<()> {

@@ -44,7 +44,7 @@ Exact JSON wire tags, operand orders, and lane-type signatures are provisional u
 - **Verification (proven vs tested):**
   - **Proven:** 64-bit Rattle MIR of the `core::simd` contracts (proved by Rattle's compiler in `kixel-ai/rattle`).
   - **Tested only:** [`rattle/mirtext`](/rattle/mirtext) (unproved per [`docs/proving.md`](/docs/proving.md#the-package-of-a-crate)) and everything from `rattle-ir` decoding through `mir2llvm`, `mir2rs`, and `mir2llvm-tv`:
-    1. Differential parity tests comparing `mir2llvm` (both hardware SIMD enabled and `-feature` scalar fallback) and `mir2rs` against Rattle's MIR interpreter on boundary lanes (min/max, signed/unsigned saturation, rounding ties, masked partial-tail buffers at page edges) across `x86_64-linux`, `aarch64-linux`, and `wasm32`.
+    1. Differential parity tests comparing `mir2llvm` (both hardware SIMD enabled and `-feature` scalar fallback) and `mir2rs` against Rattle's MIR interpreter on boundary lanes (min/max, signed/unsigned saturation, rounding ties, masked partial-tail buffers at page edges) across `x86_64-linux`, `aarch64-linux`, and `wasm32`. The `mir2llvm` tests with `wasm32` `simd128` stay gated on the [`llc` probe](/mir2llvm/src/web/simd128.rs) for [#873](https://github.com/kixel-ai/snek/issues/873), as `mir2llvm` refuses `simd128` until an LLVM 23.1.x has it fixed. Scalar `wasm32`, `x86_64`, `aarch64` and `mir2rs` tests go ahead without it.
     2. `mir2llvm-tv` SMT validation of `-O0` LLVM IR against MIR for each lowered codec op (and explicit refusal tests for unsupported lane types).
     3. Full `just ci` (`nix develop --command quest gate just ci`).
 

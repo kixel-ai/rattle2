@@ -1,5 +1,5 @@
 //! Every pair of edges through each `min` and `max` of floats, scalar and SIMD: MIR's `min`, `max`, `minimum` and `maximum`, and what
-//! Rattle's own methods are. This is a test, and proves nothing.
+//! Rattle's own methods are. Then the [`shifts`]. This is a test, and proves nothing.
 //!
 //! These are two things. `a.min(b)` and `a.simd_min(b)` in Rattle are a comparison and a selection, which give the second of two zeros
 //! where MIR's `min` gives the first, and no source gives `minimum` or `maximum`. So [`source`] calls the methods, which
@@ -12,6 +12,7 @@ use crate::backend::{Inputs, RUNS, Result, execute};
 use crate::check::{Failure, Setup, Task};
 use crate::rattle::{INTERPRETER, Rattle, TOOLS};
 use crate::rt::ENTRY;
+use crate::shifts;
 use crate::tree::{Case, Wasm};
 use rattle_ir::parse::parse;
 use std::fmt::Write;
@@ -440,7 +441,7 @@ pub fn run() -> Result<()> {
     let start = Instant::now();
     let rattle = Rattle::find()?;
     let folder = crate::own_folder()?;
-    let setup = Setup::new(folder.clone(), true, true)?;
+    let mut setup = Setup::new(folder.clone(), true, true)?;
     let operators = |lanes: usize| {
         let it = Matrix::new(lanes);
         let known = it.answers(&setup.work()?)?;
@@ -449,16 +450,19 @@ pub fn run() -> Result<()> {
             format!("{:?}{place}: {}", failure.wrong, failure.details)
         })
     };
-    let done =
-        check_methods(&setup, &rattle).and_then(|()| LANES.into_iter().try_for_each(operators));
+    let done = check_methods(&setup, &rattle)
+        .and_then(|()| LANES.into_iter().try_for_each(operators))
+        .and_then(|()| shifts::check(&mut setup, &rattle));
     let _ = std::fs::remove_dir_all(&folder);
     done?;
     assert_eq!(setup.undecided.load(Ordering::Relaxed), 0);
     println!(
         "Rattle's `min` and `max` of floats, and MIR's `{}`, gave the bits of {INTERPRETER} everywhere, for all {PAIRS} pairs of edges, \
-         as scalars and in 2, 4 and 8 lanes, in {:.1?}. This proves nothing. `mir2llvm-tv` validated each function.",
+         as scalars and in 2, 4 and 8 lanes. So did shifts of lanes of 8 and 16 bits by varying amounts. It took {:.1?}, and proves \
+         nothing. `mir2llvm-tv` validated each function.",
         OPERATORS.join("`, `"),
         start.elapsed(),
     );
+    setup.say_what_is_left_out();
     Ok(())
 }

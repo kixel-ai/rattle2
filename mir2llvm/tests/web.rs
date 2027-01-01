@@ -14,7 +14,7 @@ mod engines;
 use engines::{Engine, at_once};
 use kit::Crate;
 use mir2llvm::web::{self, Built, Level, Source};
-use mir2llvm::{Features, Request, Wasm32Options};
+use mir2llvm::{Features, Request, Wasm32Feature, Wasm32Options};
 use serde_json::{Value, json};
 use std::fmt::Write;
 use std::fs;
@@ -37,8 +37,12 @@ fn source(name: &str) -> PathBuf {
 }
 
 fn build(source: &Source, level: Level, to: &Path) {
+    build_with(source, Features::default(), level, to);
+}
+
+fn build_with(source: &Source, features: Features<Wasm32Feature>, level: Level, to: &Path) {
     let work = tempfile::tempdir().expect("a folder");
-    let package = Built::new(source, Features::default(), level, work.path()).expect("a package");
+    let package = Built::new(source, features, level, work.path()).expect("a package");
     package.write(to).expect("its files");
 }
 
@@ -79,6 +83,11 @@ fn ends(paths: &[String]) -> Vec<&str> {
 /// Compares each recorded call and case of these exports with what both kinds of packages give, and looks for blocks that nobody freed.
 #[track_caller]
 fn agrees(name: &str, exports: Option<Vec<String>>) {
+    agrees_with(name, exports, Features::default());
+}
+
+#[track_caller]
+fn agrees_with(name: &str, exports: Option<Vec<String>>, features: Features<Wasm32Feature>) {
     let folder = source(name);
     let own = Crate::read(&folder).expect("its MIR");
     // The calls are of all exports.
@@ -129,7 +138,7 @@ fn agrees(name: &str, exports: Option<Vec<String>>) {
         let (source, folder, cases, wanted) = (&source, &folder, &cases, &wanted);
         move || {
             let out = tempfile::tempdir().expect("a folder");
-            build(source, level, out.path());
+            build_with(source, features, level, out.path());
             let given = json!({
                 "run": "replay", "folder": out.path(), "crate": folder, "cases": cases, "hasCalls": has_calls,
                 "makesWeights": name == "fir",
@@ -150,6 +159,30 @@ fn runtime_steps() {
         "mir2llvm_wasm_rt",
         Some(vec!["mir2llvm_wasm_rt::interpreter_cases".into()]),
     );
+}
+
+/// Where `llc` miscompiles it, `simd128` is refused, and else it gives what Rattle's interpreter does. `just fuzz-mir --extremes` has the
+/// shifts that it gets wrong. A build without it never asks.
+#[test]
+fn simd128_is_refused_or_right() {
+    let features = Features::default().with(Wasm32Feature::Simd128);
+    let source = Source::read(&source("varint"), vec!["varint::value".into()]);
+    let source = source.expect("its sources");
+    let work = tempfile::tempdir().expect("a folder");
+    let new = |features| Built::new(&source, features, Level::Speed, work.path());
+    new(Features::default()).expect("a package");
+    assert!(!work.path().join("simd128.ll").exists());
+    match web::simd128_bug(work.path()).expect("`llc` runs") {
+        Some(why) => {
+            let why = why.to_string();
+            assert!(why.contains("issues/873"), "{why}");
+            assert_eq!(new(features).expect_err("no package"), why);
+        }
+        None => {
+            agrees_with("varint", None, features);
+            agrees_with("moq_wire", None, features);
+        }
+    }
 }
 
 #[test]

@@ -946,6 +946,128 @@ fn breaking_bump_raises_every_rejecting_requirement() {
 }
 
 #[test]
+fn parked_members_never_enter_the_plan_stage_or_publish_batch() {
+    let fixture = Fixture::new(
+        "[release]\n[release.crates.parked]\nrelease = false\n",
+        &[
+            ("parked", "version = \"0.1.0\"", "publish = true\n"),
+            (
+                "live",
+                "version = \"1.0.0\"",
+                "[dev-dependencies]\nparked = { path = \"../parked\" }\n",
+            ),
+        ],
+    );
+    // A parked package must never be built, looked up for a tag, or registered for first publish.
+    fixture.edit("parked/src/lib.rs", "compile_error!(\"parked\");\n");
+    fixture.commit("chore: park until verified");
+    let index = fixture.index.to_str().unwrap();
+    let wanted = [("live".into(), "1.0.0".into(), "1.0.0".into())];
+    assert_eq!(versions(&fixture.plan()), wanted);
+    let summary = fixture.run(&["plan"], index, &[]).unwrap();
+    assert!(
+        summary.contains("first publish") && !summary.contains("parked"),
+        "{summary}"
+    );
+    let manifest = fixture.read("parked/Cargo.toml");
+    assert_eq!(versions(&fixture.bump().unwrap()), wanted);
+    assert_eq!(fixture.read("parked/Cargo.toml"), manifest);
+    assert!(
+        !fixture
+            .root
+            .join("target/package/parked-0.1.0.crate")
+            .exists()
+    );
+    let batch = fixture.run(&["publish", "--dry-run"], index, &[]).unwrap();
+    assert_eq!(batch.trim(), "live 1.0.0");
+    let err = fixture
+        .run(&["publish", "--dry-run", "parked@0.1.0"], index, &[])
+        .unwrap_err();
+    assert!(
+        err.contains("parked") && err.contains("release = false"),
+        "{err}"
+    );
+}
+
+#[test]
+fn bump_refuses_to_raise_a_parked_requirement_before_editing() {
+    let fixture = Fixture::new(
+        "[workspace.package]\nversion = \"0.1.3\"\n",
+        &[
+            ("alpha", "version.workspace = true", ""),
+            (
+                "live",
+                "version.workspace = true",
+                "[dependencies]\nalpha = { path = \"../alpha\", version = \"0.1\" }\n",
+            ),
+        ],
+    );
+    fixture.publish_by_hand();
+    fixture.edit("snek.toml", "[release.crates.alpha]\nrelease = false\n");
+    fixture.edit("live/src/lib.rs", "pub fn g() {}\n");
+    fixture.commit("feat(live)!: incompatible change");
+    let err = fixture.bump().unwrap_err();
+    assert!(
+        err.contains("workspace version 0.2.0")
+            && err.contains("alpha")
+            && err.contains("release = false"),
+        "{err}"
+    );
+    assert_eq!(fixture.status(), "");
+}
+
+#[test]
+fn parked_dependency_can_only_supply_an_existing_registry_version() {
+    let fixture = Fixture::new(
+        "",
+        &[
+            ("alpha", "version = \"0.1.0\"", ""),
+            (
+                "live",
+                "version = \"1.0.0\"",
+                "[dependencies]\nalpha = { path = \"../alpha\", version = \"0.1\" }\n",
+            ),
+        ],
+    );
+    fixture.publish_by_hand();
+    fixture.edit("snek.toml", "[release.crates.alpha]\nrelease = false\n");
+    fixture.edit(
+        "alpha/src/lib.rs",
+        "compile_error!(\"only the registry can supply alpha\");\n",
+    );
+    fixture.edit("live/src/lib.rs", "pub fn f() { alpha::f() }\n");
+    fixture.commit("fix(live): call alpha");
+    let plan = fixture.bump().unwrap();
+    assert_eq!(
+        versions(&plan),
+        [("live".into(), "1.0.0".into(), "1.0.1".into())]
+    );
+    assert!(
+        !fixture
+            .root
+            .join("target/package/alpha-0.1.0.crate")
+            .exists()
+    );
+    fixture.edit(
+        "alpha/Cargo.toml",
+        &fixture.read("alpha/Cargo.toml").replace("0.1.0", "0.1.1"),
+    );
+    fixture.edit(
+        "live/Cargo.toml",
+        &fixture
+            .read("live/Cargo.toml")
+            .replace("\"0.1\"", "\"0.1.1\""),
+    );
+    let err = fixture
+        .run(&["plan"], fixture.index.to_str().unwrap(), &[])
+        .unwrap_err();
+    assert!(
+        err.contains("alpha") && err.contains("no published version"),
+        "{err}"
+    );
+}
+
+#[test]
 fn bump_keeps_inherited_versions_in_lockstep() {
     let fixture = Fixture::new(
         "\n[workspace.package]\nversion = \"0.3.0\"\n",

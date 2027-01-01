@@ -21,7 +21,7 @@ Implementation steps once `Waiting` and `Required` clear:
 1. **Consume versioned compiler-owned contract closure (`kixel-ai/rattle#207`) via attested sidecar:**
    - Integrate the complete canonical public-contract and trust-surface closure (covering exported signatures, transitive `specs/*.antt`, `lemmas/*.antt`, `proofs/Impls*`, `specs/Allows.antt`, external-trait clauses, and non-Boolean/starred/IO/confinement clauses).
    - Store the versioned contract closure as a hash-attested sidecar beside `mir/rpkg.sha256` (e.g. `mir/contracts.sha256` pointing to content-addressed `mir-url` storage, respecting `quest/m20/README.md`'s 2026-12-27 decision against bloating `.rpkg` / `mirtext` schema; only consider an `.rpkg` schema bump if `kixel-ai/rattle#207` proves a sidecar cannot capture the closure, coordinated with [`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md)). Refuse version mismatch, hash mismatch, or truncation fail-closed.
-   - Honor per-crate stable feature sets from [`/quest/m20/release-crate-exclusions-and-feature-sets.md`](/quest/m20/release-crate-exclusions-and-feature-sets.md) so contract diffing scopes accurately to the crate's published surface.
+   - Honor [per-crate stable feature sets](/docs/proving.md#releases-of-cargo-crates) so contract diffing scopes accurately to the crate's published surface.
 
 2. **Fail-closed `Level::Unknown`, bypass closure, and pre-contract baseline bootstrap in `snek-semver` and `snek-release`:**
    - Extend `snek_semver::Level` ([`snek-semver/src/lib.rs#L16-L21`](/snek-semver/src/lib.rs#L16-L21)) and [`snek-release/src/rattle.rs#L129-L141`](/snek-release/src/rattle.rs#L129-L141) so absent, pre-contract-schema (`Baseline::OlderSchema`), truncated, incomplete, or timed-out contract metadata classifies explicitly as `Unknown`/blocked — **never** `Level::None` / `Unchanged`.
@@ -50,10 +50,6 @@ Implementation steps once `Waiting` and `Required` clear:
 
 - kixel-ai/rattle#207: complete canonical public-contract closure (`contract-list` v2) and compiler-generated contract refinement landed and adopted in `snek.toml`'s `[rattle].commit` pin. Check with `gh issue view 207 --repo kixel-ai/rattle --json state` and `rg '^commit = ' snek.toml`.
 - moq-dev/moq#15066: downstream consumer adoption of `snek release` (`moq-dev/moq#15066` or `moq-dev/kodecs#942`) lifting `m20`'s 2026-12-30 feature freeze ([`quest/m20/README.md`](/quest/m20/README.md)). Check with `gh issue view 15066 --repo moq-dev/moq --json state` and `gh issue view 942 --repo moq-dev/kodecs --json state`.
-
-## Required
-
-- [Support per-crate release exclusions and semver feature sets in snek-release](/quest/m20/release-crate-exclusions-and-feature-sets.md) - per-crate stable feature sets (`#819`) that contract-aware semver must honor
 
 ## Closes
 

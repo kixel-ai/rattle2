@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
+use crate::index::{self, Entry, Index};
 use crate::solve::Level;
 
 /// `path` resolved, without the `\\?\` prefix Windows adds, since Git and Cargo report and match
@@ -63,7 +64,7 @@ pub struct Crate {
     pub inherits_version: bool,
     /// The directory holding its manifest.
     pub dir: PathBuf,
-    pub publish: bool,
+    pub crates_io: bool,
     /// Ships a `bin`, `cdylib`, or `staticlib`.
     pub artifact: bool,
     pub deps: Vec<Dep>,
@@ -101,6 +102,8 @@ pub struct Dep {
     pub target: Option<String>,
     /// Whether it names another crate by path.
     pub path: bool,
+    /// Cargo metadata spells both an omitted version and an explicit wildcard as `*`.
+    pub versioned: bool,
 }
 
 /// A packaged dependency on a publishable workspace member.
@@ -274,12 +277,13 @@ fn crates(packages: Vec<Package>) -> Vec<Crate> {
                 inherits_version: false,
                 dir,
                 // `publish = false` lists no registry; any list without crates.io skips it too.
-                publish: p.publish.is_none_or(|r| r.iter().any(|r| r == "crates-io")),
+                crates_io: p.publish.is_none_or(|r| r.iter().any(|r| r == "crates-io")),
                 artifact,
                 deps: p
                     .dependencies
                     .into_iter()
                     .map(|d| Dep {
+                        versioned: d.req != "*",
                         package: d.name,
                         rename: d.rename,
                         req: d.req,
@@ -372,6 +376,50 @@ fn manifest(path: &Path) -> Result<Option<snek_manifest::Root>> {
     snek_manifest::repository(&text).with_context(|| format!("parsing {}", path.display()))
 }
 
+fn cargo_manifest(dir: &Path) -> Result<toml::Table> {
+    let path = dir.join("Cargo.toml");
+    std::fs::read_to_string(&path)
+        .with_context(|| format!("reading {}", path.display()))?
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))
+}
+
+/// Only an omitted dev-dependency version is stripped. Look up ambiguous wildcards
+/// at their original target and alias, following workspace inheritance as Cargo does.
+fn explicit_version(doc: &toml::Table, root: &toml::Table, dep: &Dep) -> Result<bool> {
+    let key = dep.rename.as_deref().unwrap_or(&dep.package);
+    let table = match dep.kind.as_str() {
+        "dev" => "dev-dependencies",
+        "build" => "build-dependencies",
+        _ => "dependencies",
+    };
+    let scope = match &dep.target {
+        None => doc,
+        Some(target) => doc
+            .get("target")
+            .and_then(toml::Value::as_table)
+            .and_then(|t| {
+                t.iter()
+                    .find(|(name, _)| crate::detect::cfg(name) == crate::detect::cfg(target))
+            })
+            .and_then(|(_, value)| value.as_table())
+            .with_context(|| format!("no target table for {target}"))?,
+    };
+    let mut declaration = scope
+        .get(table)
+        .or_else(|| scope.get(&table.replace('-', "_")))
+        .and_then(|t| t.get(key))
+        .with_context(|| format!("no {key} in [{table}]"))?;
+    if declaration.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+        declaration = root
+            .get("workspace")
+            .and_then(|w| w.get("dependencies"))
+            .and_then(|deps| deps.get(key))
+            .with_context(|| format!("no {key} in [workspace.dependencies]"))?;
+    }
+    Ok(declaration.get("version").is_some())
+}
+
 impl Workspace {
     /// Read the workspace at `manifest`, or the one around the current directory.
     pub fn load(manifest: Option<&Path>) -> Result<Self> {
@@ -387,21 +435,23 @@ impl Workspace {
             None => std::env::current_dir()?,
         };
         let (mut crates, root, target_dir, meta) = metadata(&dir, &args)?;
+        let workspace_manifest = cargo_manifest(&root)?;
         // Git and cargo report resolved paths, so compare against resolved ones.
         for krate in &mut crates {
             krate.dir = canonicalize(&krate.dir)?;
-            let path = krate.dir.join("Cargo.toml");
-            let text = std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            let doc: toml::Table = text
-                .parse()
-                .with_context(|| format!("parsing {}", path.display()))?;
+            let doc = cargo_manifest(&krate.dir)?;
             krate.inherits_version = doc
                 .get("package")
                 .and_then(|p| p.get("version"))
                 .and_then(|v| v.get("workspace"))
                 .and_then(toml::Value::as_bool)
                 == Some(true);
+            for dep in krate.deps.iter_mut().filter(|d| d.path && !d.versioned) {
+                dep.versioned =
+                    explicit_version(&doc, &workspace_manifest, dep).with_context(|| {
+                        format!("reading {}'s dependency on {}", krate.name, dep.package)
+                    })?;
+            }
         }
         let root = canonicalize(root)?;
         let config = config(&root, &crates)?;
@@ -426,7 +476,7 @@ impl Workspace {
             crates,
             config,
         };
-        workspace.validate()?;
+        workspace.validate_config()?;
         Ok(workspace)
     }
 
@@ -463,6 +513,25 @@ impl Workspace {
         self.crates.iter().find(|c| c.name == name)
     }
 
+    pub fn excluded(&self, name: &str) -> bool {
+        self.config
+            .crates
+            .get(name)
+            .is_some_and(|c| c.release == Some(false))
+    }
+
+    pub fn is_releasable(&self, krate: &Crate) -> bool {
+        krate.crates_io && !self.excluded(&krate.name)
+    }
+
+    pub fn releasable(&self) -> impl Iterator<Item = &Crate> {
+        self.crates.iter().filter(|c| self.is_releasable(c))
+    }
+
+    pub fn feature_sets(&self, name: &str) -> Option<&[Vec<String>]> {
+        self.config.crates.get(name)?.features.as_deref()
+    }
+
     /// The policy ceiling on `name`: its own entry, its group's, or the `default`, if any.
     pub fn ceiling(&self, name: &str) -> Option<Ceiling> {
         let policy = &self.config.policy;
@@ -482,8 +551,23 @@ impl Workspace {
             .map(|(g, _)| g.as_str())
     }
 
-    fn validate(&self) -> Result<()> {
+    fn validate_config(&self) -> Result<()> {
         let config = &self.config;
+        for (name, settings) in &config.crates {
+            let krate = self.get(name).with_context(|| {
+                format!("snek.toml [release.crates.{name}] names no workspace member")
+            })?;
+            ensure!(
+                !self.excluded(name) || krate.crates_io,
+                "snek.toml [release.crates.{name}] sets release = false but Cargo already disables publication to crates.io (publish = false or restricted registries)"
+            );
+            for feature in settings.features.iter().flatten().flatten() {
+                ensure!(
+                    feature == "default" || krate.features.contains_key(feature),
+                    "snek.toml [release.crates.{name}] names unknown feature `{feature}`"
+                );
+            }
+        }
         for (key, command) in [("post-bump", &config.post_bump), ("check", &config.check)] {
             if let Some(command) = command {
                 ensure!(
@@ -515,8 +599,9 @@ impl Workspace {
                     );
                 };
                 ensure!(
-                    krate.publish,
-                    "snek.toml [release] group {group} names {member}, which is not published"
+                    self.is_releasable(krate),
+                    "snek.toml [release] group {group} names {member}, which is {}",
+                    self.reason(member)
                 );
                 lines.insert((krate.version.major, krate.version.minor));
             }
@@ -551,8 +636,9 @@ impl Workspace {
                 );
             }
             ensure!(
-                krate.publish,
-                "snek.toml [release] policy names {name}, which is not published"
+                self.is_releasable(krate),
+                "snek.toml [release] policy names {name}, which is {}",
+                self.reason(name)
             );
             if let Some(group) = self.group_of(name)
                 && let Some(theirs) = config.policy.get(group)
@@ -566,39 +652,131 @@ impl Workspace {
         Ok(())
     }
 
-    /// Each publishable crate's normal and build dependencies on other publishable members.
+    fn reason(&self, name: &str) -> &'static str {
+        if self.excluded(name) {
+            "excluded by release = false"
+        } else {
+            "not published"
+        }
+    }
+
+    /// An excluded member can supply only a registry version. Keep its entries for staging,
+    /// outside the solver, publish order and first-publish list.
+    pub fn validate(&self, index: &Index) -> Result<BTreeMap<String, Vec<Entry>>> {
+        let mut entries = BTreeMap::new();
+        for krate in self.releasable() {
+            for dep in self
+                .packaged(krate)
+                .filter(|dep| self.excluded(&dep.package))
+            {
+                let name = &dep.package;
+                ensure!(
+                    dep.versioned,
+                    "{} has a {} path dependency on {name} (release = false) with no registry version",
+                    krate.name,
+                    dep.kind
+                );
+                let edge = path_dependency(krate, dep)?;
+                if !entries.contains_key(name) {
+                    entries.insert(name.clone(), index.versions(name)?);
+                }
+                ensure!(
+                    index::matching(&entries[name], &edge.req, &edge.features).is_some(),
+                    "{} has a {} dependency on {edge} (release = false) that no published version supplies{}",
+                    krate.name,
+                    dep.kind,
+                    if dep.kind == "dev" {
+                        ". Make the dev-dependency path-only so Cargo strips it"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
+        Ok(entries)
+    }
+
+    /// A shared version edit moves parked members too. Refuse a requirement
+    /// the bumper would have to raise beyond what the registry supplies.
+    pub fn validate_inherited(
+        &self,
+        next: &Version,
+        entries: &BTreeMap<String, Vec<Entry>>,
+    ) -> Result<()> {
+        for krate in self.releasable() {
+            for dep in self.packaged(krate).filter(|dep| {
+                self.excluded(&dep.package)
+                    && self.get(&dep.package).is_some_and(|c| c.inherits_version)
+            }) {
+                let edge = path_dependency(krate, dep)?;
+                if !edge.req.matches(next) {
+                    let raised = crate::bump::raise(&edge.req, &dep.req, next);
+                    let req = VersionReq::parse(&raised)?;
+                    let available = entries
+                        .get(&dep.package)
+                        .context("a validated parked dependency")?;
+                    ensure!(
+                        index::matching(available, &req, &edge.features).is_some(),
+                        "workspace version {next} would raise {}'s dependency on {} to {raised}, which no published version supplies (release = false)",
+                        krate.name,
+                        dep.package
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The path dependencies Cargo retains when packaging, including versioned dev-dependencies.
+    fn packaged<'a>(&self, krate: &'a Crate) -> impl Iterator<Item = &'a Dep> {
+        krate
+            .deps
+            .iter()
+            .filter(|d| d.path && (d.kind != "dev" || d.versioned && d.package != krate.name))
+    }
+
+    /// Each releasable crate's normal and build dependencies on other releasable members.
     pub fn edges(&self, krate: &Crate) -> Result<Vec<PathDependency>> {
-        self.path_edges(krate, false)
+        self.path_edges(krate, |dep, target| {
+            dep.kind != "dev" && self.is_releasable(target)
+        })
     }
 
     /// The versioned dev-dependencies that Cargo keeps when packaging.
     pub fn dev_edges(&self, krate: &Crate) -> Result<Vec<PathDependency>> {
-        self.path_edges(krate, true)
+        self.path_edges(krate, |dep, target| {
+            dep.kind == "dev" && self.is_releasable(target)
+        })
     }
 
-    fn path_edges(&self, krate: &Crate, dev: bool) -> Result<Vec<PathDependency>> {
-        let mut edges = Vec::new();
-        for dep in &krate.deps {
-            if !dep.path
-                || (dep.kind == "dev") != dev
-                || dev && (dep.req == "*" || dep.package == krate.name)
-            {
-                continue;
-            }
-            let Some(target) = self.get(&dep.package).filter(|t| t.publish) else {
-                continue;
-            };
-            let req = VersionReq::parse(&dep.req)
-                .with_context(|| format!("{}'s requirement on {}", krate.name, dep.package))?;
-            edges.push(PathDependency {
-                package: target.name.clone(),
-                rename: dep.rename.clone(),
-                req,
-                features: effective_features(krate, dep),
-            });
-        }
-        Ok(edges)
+    /// Staging also needs registry versions of excluded dependencies.
+    pub fn stage_edges(&self, krate: &Crate) -> Result<Vec<PathDependency>> {
+        self.path_edges(krate, |_, target| {
+            self.is_releasable(target) || self.excluded(&target.name)
+        })
     }
+
+    fn path_edges(
+        &self,
+        krate: &Crate,
+        select: impl Fn(&Dep, &Crate) -> bool,
+    ) -> Result<Vec<PathDependency>> {
+        self.packaged(krate)
+            .filter(|dep| self.get(&dep.package).is_some_and(|t| select(dep, t)))
+            .map(|dep| path_dependency(krate, dep))
+            .collect()
+    }
+}
+
+fn path_dependency(krate: &Crate, dep: &Dep) -> Result<PathDependency> {
+    let req = VersionReq::parse(&dep.req)
+        .with_context(|| format!("{}'s requirement on {}", krate.name, dep.package))?;
+    Ok(PathDependency {
+        package: dep.package.clone(),
+        rename: dep.rename.clone(),
+        req,
+        features: effective_features(krate, dep),
+    })
 }
 
 /// The features a dependency is asked for: its own `features`, plus each the crate's `[features]`
@@ -642,13 +820,14 @@ mod tests {
             features: features.iter().map(|f| f.to_string()).collect(),
             target: None,
             path: true,
+            versioned: true,
         };
         let krate = Crate {
             name: "a".into(),
             version: Version::new(0, 1, 0),
             inherits_version: false,
             dir: PathBuf::new(),
-            publish: true,
+            crates_io: true,
             artifact: false,
             deps: Vec::new(),
             features: [
@@ -743,7 +922,7 @@ mod tests {
         .unwrap();
         assert_eq!(w.group_of("kongest"), Some("kuic"));
         assert_eq!(w.group_of("kio"), None);
-        assert!(!w.get("internal").unwrap().publish);
+        assert!(!w.is_releasable(w.get("internal").unwrap()));
     }
 
     #[test]

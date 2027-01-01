@@ -125,11 +125,14 @@ pub struct CratePlan {
     /// Its library API was checked against the published one, as a changed library or a
     /// dependent of a breaking one.
     pub api_checked: bool,
+    /// Show the per-set findings alongside the compact version table.
+    #[serde(skip)]
+    feature_matrix: bool,
     /// Each way `next` breaks callers of `published`, from the API checks and the check command.
     pub breaks: Vec<Finding>,
     /// Each compatible addition `next` makes to `published`'s API, from the same sources.
     pub additions: Vec<Finding>,
-    /// Informational Rattle interface notes, including skipped baselines and unexported changes.
+    /// Informational API notes, including skipped baselines and unexported changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     /// Commits touching the crate since `published`, newest first.
@@ -280,11 +283,11 @@ pub(crate) fn plan_workspace_options(
     }
     let git_root = crate::workspace::canonicalize(String::from_utf8(toplevel.stdout)?.trim())?;
     let selection = scope.select(workspace, &git_root)?;
+    let mut published_entries = workspace.validate(index)?;
     // Only these are read. Of one that isn't planned, only its published versions count.
     let crates: Vec<_> = workspace
-        .crates
-        .iter()
-        .filter(|c| c.publish && selection.needed.contains(&c.name))
+        .releasable()
+        .filter(|c| selection.needed.contains(&c.name))
         .collect();
     let planned: Vec<bool> = crates
         .iter()
@@ -317,11 +320,27 @@ pub(crate) fn plan_workspace_options(
             .collect();
         handles.into_iter().map(crate::join).collect::<Result<_>>()
     })?;
-    let published: Vec<(String, index::Entry)> = crates
+    let mut published: Vec<(String, index::Entry)> = crates
         .iter()
         .zip(&entries)
         .filter_map(|(krate, entries)| Some((krate.name.clone(), index::latest(entries)?.clone())))
         .collect();
+    // The scratch workspace patches published path dependencies back in by name.
+    // Parked dependencies can supply an archive, but never a solver input.
+    let mut parked = BTreeMap::new();
+    for (krate, entries) in crates.iter().zip(&entries) {
+        if published_entries.is_empty() || index::latest(entries).is_none() {
+            continue;
+        }
+        for dep in workspace.stage_edges(krate)? {
+            if let Some(entries) = published_entries.get(&dep.package)
+                && let Some(entry) = index::matching(entries, &dep.req, &dep.features)
+            {
+                parked.insert(dep.package, entry.clone());
+            }
+        }
+    }
+    published.extend(parked);
     let baselines = archive::load(
         index,
         &workspace.root,
@@ -463,10 +482,10 @@ pub(crate) fn plan_workspace_options(
         &materialized,
     )
     .context("checking Rattle interfaces")?;
-    let mut rattle_notes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut notes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut rattle_breaking = vec![false; inputs.len()];
     for (name, report) in rattle_reports {
-        rattle_notes.insert(name.clone(), report.notes);
+        notes.insert(name.clone(), report.notes);
         let Some(i) = inputs.iter().position(|input| input.name == name) else {
             continue;
         };
@@ -519,7 +538,13 @@ pub(crate) fn plan_workspace_options(
     if let Some(command) = &workspace.config.check {
         for (package, finding) in external::run(command, &workspace.root, &workspace.target_dir)? {
             ensure!(
-                workspace.get(&package).is_some_and(|c| c.publish),
+                !workspace.excluded(&package),
+                "the check command names {package}, which is excluded by release = false"
+            );
+            ensure!(
+                workspace
+                    .get(&package)
+                    .is_some_and(|c| workspace.is_releasable(c)),
                 "the check command names {package}, which is not a published workspace crate"
             );
             let Some(i) = inputs
@@ -569,6 +594,8 @@ pub(crate) fn plan_workspace_options(
     let deps = solve::closure(&inputs);
     let included: BTreeSet<&str> = crates.iter().map(|c| c.name.as_str()).collect();
     let mut checked = vec![false; inputs.len()];
+    let mut no_baseline = BTreeSet::new();
+    let mut exposures = vec![Vec::new(); inputs.len()];
     let has_api =
         |krate: &crate::workspace::Crate| krate.targets.iter().any(|t| api::has_api(&t.kind));
     // A library dropped since its release breaks every caller; one added breaks none, and adds API.
@@ -576,28 +603,37 @@ pub(crate) fn plan_workspace_options(
         let Some(base) = baselines.crates.get(&krate.name) else {
             continue;
         };
+        for (set, name) in &details[i].1.removed_features {
+            // The implicit all-public check already reports a public feature removal.
+            if workspace.feature_sets(&krate.name).is_none() && !crate::rustdoc::private(name) {
+                continue;
+            }
+            inputs[i]
+                .floors
+                .push((Level::Breaking, "feature compatibility".into()));
+            breaks[i].push(Finding {
+                source: Source::Feature,
+                id: None,
+                message: format!("features {set:?}: feature `{name}` removed"),
+                items: Vec::new(),
+            });
+        }
         // A package without a library still has features `cargo install --features` selects;
         // a library's are checked with its API.
         if !has_api(&base.krate) && !has_api(krate) {
-            let feature = |message| Finding {
-                source: Source::Feature,
-                id: None,
-                message,
-                items: Vec::new(),
-            };
-            let (lost, gained) = api::features(&base.krate.features, &krate.features);
-            if !lost.is_empty() {
+            let report = api::feature_report(workspace, &base.krate, krate);
+            if !report.breaks.is_empty() {
                 inputs[i]
                     .floors
                     .push((Level::Breaking, "feature compatibility".into()));
             }
-            if !gained.is_empty() {
+            if !report.additions.is_empty() {
                 inputs[i]
                     .floors
                     .push((Level::Additive, "feature added".into()));
             }
-            breaks[i].extend(lost.into_iter().map(feature));
-            additions[i].extend(gained.into_iter().map(feature));
+            breaks[i].extend(report.breaks);
+            additions[i].extend(report.additions);
         }
         let (level, why, found, list) = match (has_api(&base.krate), has_api(krate)) {
             (true, false) => (Level::Breaking, "library removed", "removed", &mut breaks),
@@ -649,6 +685,12 @@ pub(crate) fn plan_workspace_options(
             let report = reports
                 .remove(&crates[i].name)
                 .context("every checked crate reports")?;
+            if report.no_baseline {
+                no_baseline.insert(crates[i].name.as_str());
+                notes.entry(crates[i].name.clone()).or_default().push(
+                    "all configured feature sets are new, so no published Rust API could be compared".into()
+                );
+            }
             for found in &report.breaks {
                 let why = match found.source {
                     Source::CargoSemverChecks => {
@@ -679,9 +721,23 @@ pub(crate) fn plan_workspace_options(
             }
             breaks[i].extend(report.breaks);
             additions[i].extend(report.additions);
-            inputs[i].exposes = report.exposes;
+            for (dep, req, _) in &report.exposes {
+                let constraint = (dep.clone(), req.clone());
+                if !inputs[i].exposes.contains(&constraint) {
+                    inputs[i].exposes.push(constraint);
+                }
+            }
+            exposures[i] = report.exposes;
         }
     };
+    if !published_entries.is_empty()
+        && let Some((_, output)) = inputs
+            .iter()
+            .zip(&outputs)
+            .find(|(input, output)| input.inherits_version && input.current != output.next)
+    {
+        workspace.validate_inherited(&output.next, &published_entries)?;
+    }
     for (i, output) in outputs.iter_mut().enumerate() {
         if nightly_moved[i] && !checked[i] && output.level == Level::Breaking && has_api(crates[i])
         {
@@ -690,8 +746,8 @@ pub(crate) fn plan_workspace_options(
                 .push("API checks skipped: nightly changed since release".into());
         }
     }
-    for (input, crate_breaks) in inputs.iter().zip(&mut breaks) {
-        for (dep, req) in &input.exposes {
+    for (exposed, crate_breaks) in exposures.iter().zip(&mut breaks) {
+        for (dep, req, label) in exposed {
             let next = inputs
                 .iter()
                 .zip(&outputs)
@@ -703,7 +759,7 @@ pub(crate) fn plan_workspace_options(
 					source: Source::PublicDependency,
 					id: None,
 					message: format!(
-						"public API exposes {dep}, whose next version {next} is outside the published API's {req}"
+						"{label}public API exposes {dep}, whose next version {next} is outside the published API's {req}"
 					),
 					items: Vec::new(),
 				});
@@ -729,7 +785,6 @@ pub(crate) fn plan_workspace_options(
         grouping::partition(&inputs, &outputs, &planned, &dependencies, &entries);
     let mut plans = Vec::new();
     let mut bootstrap = Vec::new();
-    let mut published_entries = BTreeMap::new();
     for (
         (((((input, output), (entries, mut changes)), breaks), additions), api_checked),
         is_planned,
@@ -770,6 +825,7 @@ pub(crate) fn plan_workspace_options(
         }
         published_entries.insert(input.name.clone(), entries);
         plans.push(CratePlan {
+            feature_matrix: workspace.feature_sets(&input.name).is_some(),
             kind: kind(published, &output.next),
             breaking,
             // A first release breaks no one but adds its whole API.
@@ -797,10 +853,10 @@ pub(crate) fn plan_workspace_options(
                 })
                 .collect(),
             recheck: output.recheck,
-            api_checked,
+            api_checked: api_checked && !no_baseline.contains(input.name.as_str()),
             breaks,
             additions,
-            notes: rattle_notes.remove(&input.name).unwrap_or_default(),
+            notes: notes.remove(&input.name).unwrap_or_default(),
             commits: changes.commits,
         });
     }
@@ -958,6 +1014,13 @@ impl Plan {
             out += &format!("\n{} waits for {}\n", held.name, held.blocked_by.join(", "));
         }
         for krate in &self.crates {
+            if krate.feature_matrix {
+                for (kind, findings) in [("break", &krate.breaks), ("addition", &krate.additions)] {
+                    for finding in findings {
+                        out += &format!("\n{}: {kind}: {}\n", krate.name, finding.message);
+                    }
+                }
+            }
             for note in &krate.notes {
                 out += &format!("\n{}: note: {note}\n", krate.name);
             }

@@ -907,6 +907,9 @@ pub struct Release {
     /// The GitHub `owner/repository` used for releases, when the root declares it.
     #[serde(skip)]
     pub repository: Option<String>,
+    /// Release selection and stable Cargo feature sets, by workspace package name.
+    #[serde(default)]
+    pub crates: BTreeMap<String, CrateRelease>,
     /// Named sets of crates sharing one `MAJOR.MINOR`, each with its own patch.
     #[serde(default)]
     pub groups: BTreeMap<String, Vec<String>>,
@@ -921,6 +924,37 @@ pub struct Release {
     /// What `snek ffi pack` and `snek ffi publish` read for each library, by its name.
     #[serde(default, rename = "ffi")]
     pub ffi: BTreeMap<String, LibraryRelease>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct CrateRelease {
+    /// Exclude a publishable member from automated releases when false.
+    pub release: Option<bool>,
+    /// Each row selects one Cargo build. Omission checks all public features together.
+    #[serde(default, deserialize_with = "feature_sets")]
+    pub features: Option<Vec<Vec<String>>>,
+}
+
+/// Keep row order for diagnostics, but give each set a single spelling for comparisons and caching.
+fn feature_sets<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Vec<Vec<String>>>, D::Error> {
+    let mut sets = Vec::<Vec<String>>::deserialize(de)?;
+    if sets.is_empty() {
+        return Err(D::Error::custom(
+            "features must contain at least one feature set",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for set in &mut sets {
+        set.sort();
+        if let Some(pair) = set.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(D::Error::custom(format!("duplicate feature `{}`", pair[0])));
+        }
+        if !seen.insert(set.as_slice()) {
+            return Err(D::Error::custom(format!("duplicate feature set {set:?}")));
+        }
+    }
+    Ok(Some(sets))
 }
 
 /// The highest level a crate may release at, in a policy or `plan --max`.

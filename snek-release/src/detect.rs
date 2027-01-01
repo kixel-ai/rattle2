@@ -33,6 +33,8 @@ pub struct Changes {
     /// What changed in the published manifest: dependencies, features, or build settings.
     pub manifest: Vec<String>,
     pub commits: Vec<Commit>,
+    /// Explicitly stable Cargo features removed since the release, by published row.
+    pub removed_features: Vec<(Vec<String>, String)>,
 }
 
 impl Changes {
@@ -119,6 +121,35 @@ struct Object {
 }
 
 impl Repo<'_> {
+    /// Read only the release contract from the tag. Other manifest keys can belong
+    /// to an older schema, and the crate may have moved since then.
+    fn released_sets(&self, base: &str, dir: &str, name: &str) -> Result<Vec<Vec<String>>> {
+        for ancestor in Path::new(dir).ancestors() {
+            let path = ancestor
+                .join("snek.toml")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let Some(text) = self.show(base, &path)? else {
+                continue;
+            };
+            let manifest: toml::Table = text
+                .parse()
+                .with_context(|| format!("reading {base}:{path}"))?;
+            if let Some(settings) = manifest
+                .get("release")
+                .and_then(|r| r.get("crates"))
+                .and_then(|c| c.get(name))
+            {
+                let settings: snek_manifest::CrateRelease = settings
+                    .clone()
+                    .try_into()
+                    .with_context(|| format!("reading [release.crates.{name}] at {base}:{path}"))?;
+                return Ok(settings.features.unwrap_or_default());
+            }
+        }
+        Ok(Vec::new())
+    }
+
     fn git(&self, args: &[&str]) -> Result<String> {
         String::from_utf8(self.git_bytes(args)?).context("git printed non-UTF-8")
     }
@@ -443,6 +474,22 @@ impl Repo<'_> {
             .map(|n| relative(&krate.dir, n))
             .collect::<Result<_>>()?;
         let mut changes = Changes::default();
+        // A removed feature cannot remain in the current matrix, which must be
+        // valid for Cargo today. Preserve its previous guarantee from the tag.
+        let removed = |name: &String| {
+            name != "default"
+                && baseline.krate.features.contains_key(name)
+                && !krate.features.contains_key(name)
+        };
+        if baseline.krate.features.keys().any(removed) {
+            for set in
+                self.released_sets(base, shipped_from.as_deref().unwrap_or(&dir), &krate.name)?
+            {
+                for name in set.iter().filter(|name| removed(name)) {
+                    changes.removed_features.push((set.clone(), name.clone()));
+                }
+            }
+        }
 
         // Each shipped file against the archive's copy. Cargo copies a `readme` or
         // `license-file` from outside the crate into its root; the crate never holds those.
@@ -1570,16 +1617,20 @@ pub fn pr(subject: &str) -> Option<u64> {
         .ok()
 }
 
-/// A target `cfg(...)` without the whitespace Cargo's versions spell differently.
-fn cfg(target: &str) -> String {
+/// Cargo normalizes whitespace and drops trailing commas outside quoted values.
+pub(crate) fn cfg(target: &str) -> String {
     let mut quoted = false;
-    target
-        .chars()
-        .filter(|&c| {
-            quoted ^= c == '"';
-            quoted || !c.is_whitespace()
-        })
-        .collect()
+    let mut out = String::new();
+    for c in target.chars() {
+        quoted ^= c == '"';
+        if !quoted && c == ')' && out.ends_with(',') {
+            out.pop();
+        }
+        if quoted || !c.is_whitespace() {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

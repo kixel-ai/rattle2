@@ -133,17 +133,14 @@ fn package(
     std::fs::create_dir_all(&cache).with_context(|| format!("creating {}", cache.display()))?;
     let edited = Workspace::load(Some(&workspace.root.join("Cargo.toml")))?;
     let ships = |name: &str| release.iter().any(|r| r == name);
-    let best =
-        |dep: &PathDependency| index::matching(&published[&dep.package], &dep.req, &dep.features);
+    let best = |dep: &PathDependency| {
+        index::matching(published.get(&dep.package)?, &dep.req, &dep.features)
+    };
     let order = crate::order::order(&edited, ships, |dep| best(dep).is_some())?;
     let mut packaged_first = BTreeSet::new();
     let mut roots = BTreeMap::<_, BTreeSet<_>>::new();
     for krate in order.iter().filter(|c| ships(&c.name)) {
-        for dep in edited
-            .edges(krate)?
-            .into_iter()
-            .chain(edited.dev_edges(krate)?)
-        {
+        for dep in edited.stage_edges(krate)? {
             // A sibling outside the batch has nothing left to publish, so nothing could resolve it.
             ensure!(
                 ships(&dep.package) || best(&dep).is_some(),
@@ -550,7 +547,10 @@ fn edit_manifests(workspace: &Workspace, bumps: &mut Bumps) -> Result<bool> {
             );
         }
     }
-    let publishable: Vec<_> = inheritors.iter().filter(|(k, _)| k.publish).collect();
+    let publishable: Vec<_> = inheritors
+        .iter()
+        .filter(|(k, _)| workspace.is_releasable(k))
+        .collect();
     if let Some((krate, next)) = publishable.first() {
         if publishable.iter().any(|(_, v)| v != next) {
             let list: Vec<String> = publishable

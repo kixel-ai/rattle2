@@ -11,7 +11,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{Baseline, Baselines};
-use crate::rustdoc::{self, Artifacts, Instance, Request};
+use crate::rustdoc::{self, Artifacts, FeatureSet, Instance, Request};
 use crate::surface;
 use crate::workspace::{Crate, Workspace};
 
@@ -49,7 +49,27 @@ pub struct Report {
     pub additions: Vec<Finding>,
     /// Workspace dependencies the published or current public API exposes, with the published
     /// requirement on each, for the solver to hold against their next versions.
-    pub exposes: Vec<(String, VersionReq)>,
+    pub exposes: Vec<(String, VersionReq, String)>,
+    /// All configured rows are new, so only their current APIs were built.
+    pub no_baseline: bool,
+}
+
+impl Report {
+    /// Keep the set in diagnostics, even for a dependency the solver breaks later.
+    fn extend(&mut self, mut other: Report, set: FeatureSet) {
+        if let Some(set) = set {
+            let label = format!("features {set:?}: ");
+            for finding in other.breaks.iter_mut().chain(&mut other.additions) {
+                finding.message.insert_str(0, &label);
+            }
+            for (_, _, prefix) in &mut other.exposes {
+                prefix.clone_from(&label);
+            }
+        }
+        self.breaks.extend(other.breaks);
+        self.additions.extend(other.additions);
+        self.exposes.extend(other.exposes);
+    }
 }
 
 /// How to check a changed library's API.
@@ -61,9 +81,8 @@ pub enum Checks {
     FeaturesOnly,
 }
 
-/// Check each of `crates` against its baseline: one shared rustdoc build per side, then
-/// `cargo-semver-checks` on every crate, as many at once as the host has cores. `included` names the crates whose next
-/// versions the caller solves for.
+/// Compare each requested API against its baseline, as many at once as the host has cores.
+/// `included` names the crates whose next versions the caller solves for.
 pub fn check(
     workspace: &Workspace,
     baselines: &Baselines,
@@ -71,29 +90,64 @@ pub fn check(
     crates: &[&Crate],
     checks: Checks,
 ) -> Result<BTreeMap<String, Report>> {
-    if checks == Checks::FeaturesOnly {
-        return features_only(baselines, crates);
+    let mut reports = BTreeMap::new();
+    let mut builds = Vec::new();
+    for &krate in crates {
+        let base = baselines
+            .crates
+            .get(&krate.name)
+            .with_context(|| format!("{} has no baseline", krate.name))?;
+        reports.insert(
+            krate.name.clone(),
+            feature_report(workspace, &base.krate, krate),
+        );
+        if checks == Checks::FeaturesOnly {
+            continue;
+        }
+        let Some(rows) = workspace.feature_sets(&krate.name) else {
+            builds.push((krate, base, None, true));
+            continue;
+        };
+        // A new feature has no baseline. Still compare the existing part of a
+        // combined row on both sides, once, even if no other row selects it.
+        let mut seen: BTreeSet<_> = rows.iter().cloned().collect();
+        let mut comparable = false;
+        for row in rows {
+            let existing: Vec<_> = row
+                .iter()
+                .filter(|f| *f == "default" || base.krate.features.contains_key(*f))
+                .cloned()
+                .collect();
+            builds.push((krate, base, Some(row.clone()), existing.len() == row.len()));
+            comparable |= row.is_empty() || !existing.is_empty();
+            if !existing.is_empty() && seen.insert(existing.clone()) {
+                builds.push((krate, base, Some(existing), true));
+            }
+        }
+        if !comparable {
+            reports
+                .get_mut(&krate.name)
+                .context("every crate has a report")?
+                .no_baseline = true;
+        }
+    }
+    let mut current_requests = Vec::new();
+    let mut base_requests = Vec::new();
+    let mut comparisons = Vec::new();
+    for (krate, base, row, comparable) in &builds {
+        let set = row.as_deref();
+        current_requests.push(request(krate, set, None)?);
+        if *comparable {
+            base_requests.push(request(&base.krate, set, Some(&base.cksum))?);
+            comparisons.push((*krate, *base, set));
+        }
+    }
+    if current_requests.is_empty() {
+        return Ok(reports);
     }
     // Both sides write each API to a path that names no version, so another plan could replace one before this reads it, such
     // as that of a candidate, and the cache would keep the wrong API.
     let _lock = workspace.lock("plan")?;
-    let base: Vec<&Baseline> = crates
-        .iter()
-        .map(|k| {
-            baselines
-                .crates
-                .get(&k.name)
-                .with_context(|| format!("{} has no baseline", k.name))
-        })
-        .collect::<Result<_>>()?;
-    let current_requests = crates
-        .iter()
-        .map(|k| request(k, None))
-        .collect::<Result<Vec<_>>>()?;
-    let base_requests = base
-        .iter()
-        .map(|b| request(&b.krate, Some(&b.cksum)))
-        .collect::<Result<Vec<_>>>()?;
     let toolchain = rustdoc::toolchain(&workspace.root)?;
     let cache = crate::workspace::release_cache()?;
     let dirs: BTreeMap<String, PathBuf> = baselines
@@ -135,8 +189,9 @@ pub fn check(
         published.context("documenting the published baselines")?,
     );
 
-    let one = |krate: &Crate, base: &Baseline| -> Result<Report> {
-        let (current, published) = (&current[&krate.name], &published[&krate.name]);
+    let one = |krate: &Crate, base: &Baseline, set: FeatureSet| -> Result<Report> {
+        let key = (krate.name.as_str(), set);
+        let (current, published) = (&current[&key], &published[&key]);
         let (mut breaks, mut additions) = semver_checks(&published.json, &current.json)
             .with_context(|| format!("running cargo-semver-checks on {}", krate.name))?;
         // Spans name files from each side's workspace root; make them crate-relative.
@@ -169,15 +224,6 @@ pub fn check(
                 );
             }
         }
-        let feature = |message| Finding {
-            source: Source::Feature,
-            id: None,
-            message,
-            items: Vec::new(),
-        };
-        let (lost, gained) = features(&base.krate.features, &krate.features);
-        breaks.extend(lost.into_iter().map(feature));
-        additions.extend(gained.into_iter().map(feature));
         // Each side's JSON parses once, for both the surface diff and the exposure walk.
         let (published_doc, current_doc) = (read_json(&published.json)?, read_json(&current.json)?);
         additions.extend(
@@ -200,50 +246,64 @@ pub fn check(
     };
     // Each check holds two whole rustdoc JSON files, so at most one per core runs at once.
     let width = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let mut reports = BTreeMap::new();
-    for chunk in crates.iter().zip(&base).collect::<Vec<_>>().chunks(width) {
+    for chunk in comparisons.chunks(width) {
         let done: Vec<Result<Report>> = std::thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|(krate, base)| scope.spawn(|| one(krate, base)))
+                .map(|(krate, base, set)| scope.spawn(|| one(krate, base, *set)))
                 .collect();
             handles.into_iter().map(crate::join).collect()
         });
-        for ((krate, _), report) in chunk.iter().zip(done) {
-            reports.insert(krate.name.clone(), report?);
+        for ((krate, _, set), report) in chunk.iter().zip(done) {
+            reports
+                .get_mut(&krate.name)
+                .context("every crate has a report")?
+                .extend(report?, *set);
         }
     }
     Ok(reports)
 }
 
-/// [`check`] without rustdoc or `cargo-semver-checks`: only the Cargo feature diff, which needs
-/// neither, so each crate's API reads as unchanged and exposes no dependency.
-fn features_only(baselines: &Baselines, crates: &[&Crate]) -> Result<BTreeMap<String, Report>> {
+fn sets<'a>(workspace: &'a Workspace, krate: &Crate) -> Vec<FeatureSet<'a>> {
+    match workspace.feature_sets(&krate.name) {
+        Some(sets) => sets.iter().map(|s| Some(s.as_slice())).collect(),
+        None => vec![None],
+    }
+}
+
+/// The same Cargo contract applies to libraries and installable binaries.
+pub fn feature_report(workspace: &Workspace, base: &Crate, krate: &Crate) -> Report {
     let feature = |message| Finding {
         source: Source::Feature,
         id: None,
         message,
         items: Vec::new(),
     };
-    crates
-        .iter()
-        .map(|krate| {
-            let base = baselines
-                .crates
-                .get(&krate.name)
-                .with_context(|| format!("{} has no baseline", krate.name))?;
-            let (lost, gained) = features(&base.krate.features, &krate.features);
-            let report = Report {
+    let mut report = Report::default();
+    for set in sets(workspace, krate) {
+        let (lost, gained) = features(
+            &base.features,
+            &krate.features,
+            set,
+            workspace.feature_sets(&krate.name),
+        );
+        report.extend(
+            Report {
                 breaks: lost.into_iter().map(feature).collect(),
                 additions: gained.into_iter().map(feature).collect(),
-                exposes: Vec::new(),
-            };
-            Ok((krate.name.clone(), report))
-        })
-        .collect()
+                ..Report::default()
+            },
+            set,
+        );
+    }
+    report
 }
 
-fn request<'a>(krate: &'a Crate, cksum: Option<&'a str>) -> Result<Request<'a>> {
+fn request<'a>(
+    krate: &'a Crate,
+    set: FeatureSet<'a>,
+    cksum: Option<&'a str>,
+) -> Result<Request<'a>> {
     let target = krate
         .targets
         .iter()
@@ -251,9 +311,11 @@ fn request<'a>(krate: &'a Crate, cksum: Option<&'a str>) -> Result<Request<'a>> 
         .with_context(|| format!("{} has no library", krate.name))?;
     Ok(Request {
         name: &krate.name,
+        dir: &krate.dir,
         version: &krate.version,
         lib: target.name.replace('-', "_"),
         features: &krate.features,
+        set,
         cksum,
     })
 }
@@ -436,12 +498,21 @@ fn closure(features: &BTreeMap<String, Vec<String>>, start: &str) -> BTreeSet<St
 /// Each way `current`'s features break a caller of `baseline`'s: a public feature removed, or
 /// one (`default` included) that no longer turns on something it did; and each way they add to
 /// it: a public feature added, or one that turns on a public atom it did not.
-pub fn features(
+fn features(
     baseline: &BTreeMap<String, Vec<String>>,
     current: &BTreeMap<String, Vec<String>>,
+    set: FeatureSet,
+    matrix: Option<&[Vec<String>]>,
 ) -> (Vec<String>, Vec<String>) {
+    let covered = |f: &&String| set.map_or_else(|| !rustdoc::private(f), |s| s.contains(f));
+    let public_atom = |atom: &String| match matrix {
+        None => !rustdoc::private(atom),
+        Some(rows) => {
+            atom.starts_with("dep:") || atom.contains('/') || rows.iter().any(|s| s.contains(atom))
+        }
+    };
     let mut additions = Vec::new();
-    for feature in current.keys().filter(|f| !rustdoc::private(f)) {
+    for feature in current.keys().filter(covered) {
         if feature != "default" && !baseline.contains_key(feature) {
             additions.push(format!("feature `{feature}` added"));
             continue;
@@ -453,7 +524,7 @@ pub fn features(
         };
         let gained: Vec<String> = closure(current, feature)
             .difference(&then)
-            .filter(|atom| *atom != feature && !rustdoc::private(atom))
+            .filter(|atom| *atom != feature && public_atom(atom))
             .map(|a| format!("`{a}`"))
             .collect();
         if !gained.is_empty() {
@@ -464,7 +535,7 @@ pub fn features(
         }
     }
     let mut breaks = Vec::new();
-    for feature in baseline.keys().filter(|f| !rustdoc::private(f)) {
+    for feature in baseline.keys().filter(covered) {
         if feature != "default" && !current.contains_key(feature) {
             breaks.push(format!("feature `{feature}` removed"));
             continue;
@@ -477,7 +548,7 @@ pub fn features(
         let then = closure(baseline, feature);
         let lost: Vec<&String> = then
             .difference(&now)
-            .filter(|atom| *atom != feature && !rustdoc::private(atom))
+            .filter(|atom| *atom != feature && public_atom(atom))
             .collect();
         if !lost.is_empty() {
             let lost: Vec<String> = lost.iter().map(|a| format!("`{a}`")).collect();
@@ -577,7 +648,7 @@ fn dependencies(
             && included.contains(n.package.as_str())
             && workspace
                 .get(&n.package)
-                .is_some_and(|m| m.publish && m.version == n.version)
+                .is_some_and(|m| workspace.is_releasable(m) && m.version == n.version)
     };
     let mut report = Report::default();
     // Each package's published versions no current instance carries on, the versions now at the
@@ -611,9 +682,9 @@ fn dependencies(
                     if !report
                         .exposes
                         .iter()
-                        .any(|(p, r)| p == package && *r == req)
+                        .any(|(p, r, _)| p == package && *r == req)
                     {
-                        report.exposes.push((package.clone(), req));
+                        report.exposes.push((package.clone(), req, String::new()));
                     }
                     continue;
                 }
@@ -767,7 +838,7 @@ mod tests {
             ("serve", &["tokio/net"]),
             ("gone", &[]),
         ]);
-        assert_eq!(features(&base, &same).0, Vec::<String>::new());
+        assert_eq!(features(&base, &same, None, None).0, Vec::<String>::new());
         let broken = features_of(&[
             ("default", &["server"]),
             ("client", &["dep:reqwest"]),
@@ -777,7 +848,7 @@ mod tests {
             ("serve", &["tokio?/net"]),
         ]);
         assert_eq!(
-            features(&base, &broken).0,
+            features(&base, &broken, None, None).0,
             [
                 "feature `default` no longer enables `client`, `dep:hyper`, `dep:reqwest`",
                 "feature `full` no longer enables `dep:tokio`",
@@ -794,7 +865,7 @@ mod tests {
             version: Version::parse(version).unwrap(),
             inherits_version: false,
             dir: PathBuf::from("/w").join(name),
-            publish: true,
+            crates_io: true,
             artifact: false,
             deps: deps
                 .iter()
@@ -808,6 +879,7 @@ mod tests {
                     features: Vec::new(),
                     target: None,
                     path: *path,
+                    versioned: true,
                 })
                 .collect(),
             features: BTreeMap::new(),
@@ -1098,7 +1170,11 @@ mod tests {
         );
         assert_eq!(
             member.exposes,
-            [("types".to_string(), VersionReq::parse("^2.0.3").unwrap())]
+            [(
+                "types".to_string(),
+                VersionReq::parse("^2.0.3").unwrap(),
+                String::new()
+            )]
         );
         let registry = check(
             &base,
@@ -1120,7 +1196,11 @@ mod tests {
         assert!(both.breaks.is_empty());
         assert_eq!(
             both.exposes,
-            [("types".to_string(), VersionReq::parse("^2.0.3").unwrap())]
+            [(
+                "types".to_string(),
+                VersionReq::parse("^2.0.3").unwrap(),
+                String::new()
+            )]
         );
     }
 

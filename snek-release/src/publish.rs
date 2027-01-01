@@ -56,6 +56,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         |it| it.dir().join(&relative).join("Cargo.toml"),
     );
     let workspace = Workspace::load(Some(&manifest))?;
+    let explicit = parse_batch(&workspace, options.batch)?;
     let resume = resume_indexed_tags(&workspace, options.index, &root, &commit, options.dry_run)?;
     let plan = crate::plan::with_options(
         Some(&manifest),
@@ -68,7 +69,9 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         options.dry_run,
     )?
     .enforce(!options.no_check, options.max)?;
-    release(&options, &plan, &workspace, &root, &commit, &resume)
+    release(
+        &options, &plan, &workspace, &root, &commit, &resume, explicit,
+    )
 }
 
 /// Publish what `plan` has of `workspace`, which is a checkout of `commit`, and what `resume` found half done.
@@ -79,9 +82,9 @@ fn release(
     root: &Path,
     commit: &str,
     resume: &BTreeMap<String, (Version, bool)>,
+    explicit: BTreeMap<String, Version>,
 ) -> Result<()> {
     let manifest = workspace.root.join("Cargo.toml");
-    let explicit = parse_batch(workspace, options.batch)?;
     let mut wanted: BTreeMap<String, Version> = if explicit.is_empty() {
         plan.crates
             .iter()
@@ -149,7 +152,7 @@ fn release(
     };
 
     let mut entries = BTreeMap::new();
-    for krate in workspace.crates.iter().filter(|it| it.publish) {
+    for krate in workspace.releasable() {
         entries.insert(krate.name.clone(), options.index.versions(&krate.name)?);
     }
     let ships = |name: &str| {
@@ -271,7 +274,7 @@ fn resume_indexed_tags(
     dry_run: bool,
 ) -> Result<BTreeMap<String, (Version, bool)>> {
     let mut candidates = Vec::new();
-    for krate in workspace.crates.iter().filter(|krate| krate.publish) {
+    for krate in workspace.releasable() {
         let entries = index.versions(&krate.name)?;
         let Some(entry) = index::latest(&entries) else {
             continue;
@@ -433,9 +436,13 @@ fn parse_batch(workspace: &Workspace, batch: &[String]) -> Result<BTreeMap<Strin
             .split_once('@')
             .with_context(|| format!("{value} is not NAME@VERSION"))?;
         let version = Version::parse(version).with_context(|| format!("{value}'s version"))?;
+        ensure!(
+            !workspace.excluded(name),
+            "{name} is excluded from the publish batch by release = false"
+        );
         let krate = workspace
             .get(name)
-            .filter(|it| it.publish)
+            .filter(|it| workspace.is_releasable(it))
             .with_context(|| format!("{name} is not a published workspace crate"))?;
         ensure!(
             krate.version == version,

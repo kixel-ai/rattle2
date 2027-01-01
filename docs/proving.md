@@ -436,11 +436,25 @@ check = ["just", "ffi-diff"]                # prints more findings, as JSON
 [release.policy]
 default = "additive"  # the ceiling of each crate that no other line names
 moq = "fix"           # of a group, or a crate
+
+[release.crates.hardware]
+release = false       # leave its first upload to a maintainer
+
+[release.crates.codec]
+features = [["default"], ["session"]]
 ```
+
+`release = false` parks a Cargo package that can publish to crates.io. It stays out of plans, bumps, uploads, tag recovery and first-publish registration. Remove the setting to resume releases. Cargo still applies shared workspace versions and dependency requirements. A parked package cannot also have `publish = false` or appear in a group, policy, `--package` selection or explicit publish batch. A releasable member's path dependency on it must have a matching published version with the requested features. This includes build and versioned dev-dependencies. Leave the version off a dev-dependency to let Cargo strip it when packaging.
+
+Each row in `features` selects a separate stable Rust API. The example checks Cargo defaults alone, then `session` with defaults disabled. Use `["default", "session"]` in one row to enable both or `[]` as a row for no features. Cargo follows the selected features' dependencies. Unselected features such as `fuzz` and `internals` need no semver guarantee. Without a matrix, the check covers all non-`_` features together. Unknown package or feature names, an empty matrix, duplicate rows and repeated names in a row are errors.
+
+The planner labels findings by row and caches each published API separately. A new feature counts as an addition. If a row mixes new and existing features, the planner also compares the existing subset on both sides. When every row contains only new features, the plan notes that no published Rust API could be compared. Removing a feature selected at the release tag is breaking even if you also delete its row. These release checks are **tested** only.
+
+The external `check` command must omit parked packages. If a shared version bump would force a dependency on a parked package beyond its published versions, the plan fails before any manifest edits.
 
 `--max LEVEL` only lowers a ceiling. To raise one, edit the file, or pass `--no-check`, which ignores the policy but no `--max`.
 
-`--changed REV` compares the working tree, or the merge of `--candidate`, with the merge base. It plans each crate with a file there, all that depend on one, and all that share a version line with those. A change of the root `Cargo.toml`, `Cargo.lock`, the toolchain or `snek.toml` is one of every crate. No other crate is looked up, downloaded, documented or checked, except that what a planned one depends on counts as it was last published. If a planned one requires a version of it that isn't published yet, that one waits in `blocked`. So an earlier break in a dependency shows only in a plan without the flag.
+`--changed REV` compares the working tree, or the merge of `--candidate`, with the merge base. It plans each releasable crate with a file there, all that depend on one, and all that share a version line with those. A change of the root `Cargo.toml`, `Cargo.lock`, the toolchain or `snek.toml` is one of every crate. The planner still validates dependencies on parked packages across the workspace. Other dependencies of a planned crate count as last published. If a planned one requires a version of another releasable member that isn't published yet, that one waits in `blocked`. So an earlier break in a dependency shows only in a plan without the flag.
 
 What was published is kept in `~/.cache/snek/release`, which `snek cache prune` bounds by `--cache-days` and `--cache-gb`.
 

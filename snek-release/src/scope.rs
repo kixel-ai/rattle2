@@ -39,11 +39,21 @@ impl Scope {
 
     /// Select from the workspace, which is in the Git repository at `git_root`.
     pub fn select(&self, workspace: &Workspace, git_root: &Path) -> Result<Selection> {
-        let names = |crates: Vec<&Crate>| crates.iter().map(|c| c.name.clone()).collect();
+        let names = |crates: Vec<&Crate>| {
+            crates
+                .iter()
+                .filter(|c| !workspace.excluded(&c.name))
+                .map(|c| c.name.clone())
+                .collect()
+        };
         let start: BTreeSet<String> = match self {
             Scope::Workspace => names(workspace.crates.iter().collect()),
             Scope::Packages(packages) => {
                 for name in packages {
+                    ensure!(
+                        !workspace.excluded(name),
+                        "--package names {name}, which is excluded by release = false"
+                    );
                     ensure!(
                         workspace.get(name).is_some(),
                         "--package names {name}, which is not a workspace member"
@@ -135,7 +145,11 @@ fn touched<'a>(
     }
     // Cargo packages what a link in a crate points at, which may be anywhere in the repository, as may be the Rattle crates that
     // generated Rust comes from.
-    for krate in &workspace.crates {
+    for krate in workspace
+        .crates
+        .iter()
+        .filter(|c| !workspace.excluded(&c.name))
+    {
         let sources = rattle::dependencies(git_root, &krate.dir)?;
         for target in links(&krate.dir)?.into_iter().chain(sources) {
             if files.iter().any(|f| strip_prefix(f, &target).is_some()) {
@@ -179,13 +193,12 @@ fn movable(workspace: &Workspace, mut names: BTreeSet<String>) -> BTreeSet<Strin
     loop {
         let groups: BTreeSet<_> = names.iter().filter_map(|n| workspace.group_of(n)).collect();
         let inherits = workspace
-            .crates
-            .iter()
-            .any(|c| c.publish && c.inherits_version && names.contains(&c.name));
+            .releasable()
+            .any(|c| c.inherits_version && names.contains(&c.name));
         let more: Vec<String> = workspace
             .crates
             .iter()
-            .filter(|c| !names.contains(&c.name))
+            .filter(|c| !workspace.excluded(&c.name) && !names.contains(&c.name))
             .filter(|c| {
                 // A dev-dependency reaches no caller.
                 let mut deps = c.deps.iter().filter(|d| d.path && d.kind != "dev");
@@ -193,7 +206,7 @@ fn movable(workspace: &Workspace, mut names: BTreeSet<String>) -> BTreeSet<Strin
                     || workspace
                         .group_of(&c.name)
                         .is_some_and(|g| groups.contains(g))
-                    || inherits && c.publish && c.inherits_version
+                    || inherits && workspace.is_releasable(c) && c.inherits_version
             })
             .map(|c| c.name.clone())
             .collect();
@@ -210,7 +223,10 @@ fn dependencies(workspace: &Workspace, mut names: BTreeSet<String>) -> BTreeSet<
     while let Some(name) = pending.pop() {
         let deps = workspace.get(&name).map_or(&[][..], |c| &c.deps);
         for dep in deps.iter().filter(|d| d.path) {
-            if workspace.get(&dep.package).is_some() && names.insert(dep.package.clone()) {
+            if !workspace.excluded(&dep.package)
+                && workspace.get(&dep.package).is_some()
+                && names.insert(dep.package.clone())
+            {
                 pending.push(dep.package.clone());
             }
         }

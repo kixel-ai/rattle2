@@ -1,4 +1,4 @@
-//! Rustdoc JSON for each checked crate, from one shared `cargo doc` per side, and the
+//! Rustdoc JSON for each checked crate and feature set, and the
 //! dependencies its public API exposes.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,21 +48,47 @@ fn cap_lints(inner: std::ffi::OsString) -> ! {
     }
 }
 
-/// One crate to document.
+/// None is the implicit all-public build. Some([]) explicitly disables every feature.
+pub type FeatureSet<'a> = Option<&'a [String]>;
+pub type Key<'a> = (&'a str, FeatureSet<'a>);
+
+/// One build of a crate to document.
+#[derive(Clone)]
 pub struct Request<'a> {
     pub name: &'a str,
+    pub dir: &'a Path,
     pub version: &'a Version,
     /// The library target's name, which names its JSON.
     pub lib: String,
     pub features: &'a BTreeMap<String, Vec<String>>,
+    pub set: FeatureSet<'a>,
     /// The published archive's checksum, which keys a cached baseline.
     pub cksum: Option<&'a str>,
 }
 
-impl Request<'_> {
-    /// The features to build with: every one, unless the crate defines a private `_` feature,
-    /// which then stays off so workspace feature unification cannot leak its items into the API.
+impl<'a> Request<'a> {
+    fn key(&self) -> Key<'a> {
+        (self.name, self.set)
+    }
+
+    /// Cargo writes every variant of a library to doc/<lib>.json. Separate their
+    /// targets, including Cargo's fingerprints, before any variant is documented.
+    fn target(&self, side: &Side) -> PathBuf {
+        match self.set {
+            None => side.target.clone(),
+            Some(set) => side
+                .target
+                .join("snek-release/features")
+                .join(digest(&[self.name, &set.join(",")])),
+        }
+    }
+
+    /// Use an explicit row as given. Without one, keep private `_` features out
+    /// of the shared build so workspace feature unification cannot leak their API.
     fn features(&self) -> Option<Vec<&str>> {
+        if let Some(set) = self.set {
+            return Some(set.iter().map(String::as_str).collect());
+        }
         if !self.features.keys().any(|f| private(f)) {
             return None;
         }
@@ -74,6 +100,15 @@ impl Request<'_> {
                 .collect(),
         )
     }
+}
+
+fn digest(parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part.as_bytes());
+        hash.update([0]);
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A feature named `_x` is internal, not part of the crate's API.
@@ -111,9 +146,15 @@ pub struct Side<'a> {
 }
 
 impl Side<'_> {
-    fn cargo(&self, args: &[&str]) -> Result<Command> {
+    fn cargo(&self, args: &[&str], member: Option<&Path>) -> Result<Command> {
         let mut cargo = crate::toolchain::cargo(self.root)?;
-        cargo.args(args).arg("--manifest-path").arg(&self.manifest);
+        // Resolver 1 applies feature flags to the manifest's package, even
+        // when -p selects a different workspace member.
+        let manifest = member.map(|dir| dir.join("Cargo.toml"));
+        cargo
+            .args(args)
+            .arg("--manifest-path")
+            .arg(manifest.as_ref().unwrap_or(&self.manifest));
         if self.locked {
             cargo.arg("--locked");
         }
@@ -122,23 +163,28 @@ impl Side<'_> {
 }
 
 /// Document `crates` on `side`: one `cargo doc` for every crate building with all features, and
-/// one for each crate keeping its private features off, recording which package built each artifact.
-pub fn build(side: &Side, crates: &[Request]) -> Result<BTreeMap<String, Doc>> {
-    let artifacts = std::cell::RefCell::new(Artifacts::new());
+/// one per explicit or private-feature build, recording only that build's artifacts.
+pub fn build<'a>(side: &Side, crates: &[Request<'a>]) -> Result<BTreeMap<Key<'a>, Doc>> {
+    let mut built = BTreeMap::new();
     let wrapper = match side.locked {
         true => std::ffi::OsString::new(),
         false => workspace_wrapper(side.root)?,
     };
-    let doc = |packages: &[&Request], features: Option<&[&str]>| -> Result<()> {
-        let mut cargo = side.cargo(&[
-            "doc",
-            "--lib",
-            "--no-deps",
-            "--message-format=json-render-diagnostics",
-        ])?;
+    let mut doc = |packages: &[&Request<'a>], features: Option<Vec<&str>>| -> Result<()> {
+        let mut artifacts = Artifacts::new();
+        let target = packages[0].target(side);
+        let mut cargo = side.cargo(
+            &[
+                "doc",
+                "--lib",
+                "--no-deps",
+                "--message-format=json-render-diagnostics",
+            ],
+            features.as_ref().map(|_| packages[0].dir),
+        )?;
         cargo
             .arg("--target-dir")
-            .arg(&side.target)
+            .arg(&target)
             .env("RUSTC_BOOTSTRAP", "1")
             .env("RUSTDOCFLAGS", FLAGS)
             .stdout(Stdio::piped())
@@ -160,15 +206,25 @@ pub fn build(side: &Side, crates: &[Request]) -> Result<BTreeMap<String, Doc>> {
                 .arg("-p")
                 .arg(format!("{}@{}", krate.name, krate.version));
         }
-        match features {
-            None => cargo.arg("--all-features"),
-            Some(features) => cargo
-                .arg("--no-default-features")
-                .arg("--features")
-                .arg(features.join(",")),
-        };
+        if let Some(mut features) = features {
+            if !features.contains(&"default") {
+                cargo.arg("--no-default-features");
+            }
+            features.retain(|f| *f != "default");
+            if !features.is_empty() {
+                cargo.arg("--features").arg(features.join(","));
+            }
+        } else {
+            cargo.arg("--all-features");
+        }
         let output = cargo.output().context("running cargo doc")?;
-        let names: Vec<&str> = packages.iter().map(|k| k.name).collect();
+        let names: Vec<_> = packages
+            .iter()
+            .map(|k| match k.set {
+                Some(set) => format!("{} features {set:?}", k.name),
+                None => k.name.to_string(),
+            })
+            .collect();
         ensure!(
             output.status.success(),
             "cargo doc failed for {}:\n{}",
@@ -191,11 +247,20 @@ pub fn build(side: &Side, crates: &[Request]) -> Result<BTreeMap<String, Doc>> {
             )?;
             for file in message.filenames {
                 if let Some(name) = Path::new(&file).file_name().and_then(|n| n.to_str()) {
-                    artifacts
-                        .borrow_mut()
-                        .insert(name.to_string(), instance.clone());
+                    artifacts.insert(name.to_string(), instance.clone());
                 }
             }
+        }
+        for krate in packages {
+            let json = target.join("doc").join(format!("{}.json", krate.lib));
+            ensure!(json.is_file(), "cargo doc wrote no {}", json.display());
+            built.insert(
+                krate.key(),
+                Doc {
+                    json,
+                    artifacts: artifacts.clone(),
+                },
+            );
         }
         Ok(())
     };
@@ -205,21 +270,8 @@ pub fn build(side: &Side, crates: &[Request]) -> Result<BTreeMap<String, Doc>> {
     }
     for krate in crates {
         if let Some(features) = krate.features() {
-            doc(&[krate], Some(&features))?;
+            doc(&[krate], Some(features))?;
         }
-    }
-    let artifacts = artifacts.into_inner();
-    let mut built = BTreeMap::new();
-    for krate in crates {
-        let json = side.target.join("doc").join(format!("{}.json", krate.lib));
-        ensure!(json.is_file(), "cargo doc wrote no {}", json.display());
-        built.insert(
-            krate.name.to_string(),
-            Doc {
-                json,
-                artifacts: artifacts.clone(),
-            },
-        );
     }
     Ok(built)
 }
@@ -261,32 +313,24 @@ fn instance(id: &str) -> Result<Instance> {
 /// members resolve each other through `[patch.crates-io]`, reusing a copy (and its artifacts)
 /// cached in `cache` per crate, version, archive, toolchain, and feature set. Cargo still runs
 /// from the workspace root, so both sides build with one toolchain.
-pub fn baselines(
+pub fn baselines<'a>(
     side: &Side,
     scratch: &Path,
     dirs: &BTreeMap<String, PathBuf>,
     cache: &Path,
     toolchain: &str,
-    crates: &[Request],
-) -> Result<BTreeMap<String, Doc>> {
+    crates: &[Request<'a>],
+) -> Result<BTreeMap<Key<'a>, Doc>> {
     std::fs::create_dir_all(cache).with_context(|| format!("creating {}", cache.display()))?;
     let cached = |krate: &Request| {
-        let mut hash = Sha256::new();
-        for part in [
+        let key = digest(&[
             krate.name,
             &krate.version.to_string(),
             krate.cksum.unwrap_or_default(),
             toolchain,
             FLAGS,
-            &format!("{:?}", krate.features()),
-        ] {
-            hash.update(part.as_bytes());
-            hash.update([0]);
-        }
-        let key: String = hash.finalize()[..8]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+            &format!("{:?}", krate.set),
+        ]);
         let json = cache.join(format!("{}-{}-{key}.json", krate.name, krate.version));
         (json.with_extension("artifacts.json"), json)
     };
@@ -305,9 +349,9 @@ pub fn baselines(
         };
         if let Some(kept) = kept {
             let artifacts = serde_json::from_slice(&kept).context("parsing cached artifacts")?;
-            out.insert(krate.name.to_string(), Doc { json, artifacts });
+            out.insert(krate.key(), Doc { json, artifacts });
         } else {
-            missing.push(krate);
+            missing.push(krate.clone());
         }
     }
     if missing.is_empty() {
@@ -334,20 +378,12 @@ pub fn baselines(
             patches.join("\n")
         ),
     )?;
-    let requests: Vec<Request> = missing
-        .iter()
-        .map(|k| Request {
-            name: k.name,
-            version: k.version,
-            lib: k.lib.clone(),
-            features: k.features,
-            cksum: k.cksum,
-        })
-        .collect();
-    let mut built = build(side, &requests)?;
+    let mut built = build(side, &missing)?;
     for krate in missing {
-        let (artifacts, json) = cached(krate);
-        let doc = built.remove(krate.name).context("every crate was built")?;
+        let (artifacts, json) = cached(&krate);
+        let doc = built
+            .remove(&krate.key())
+            .context("every feature set was built")?;
         // Each written aside and renamed, so a concurrent plan never reads half a file.
         let partial = |path: &Path| path.with_extension(format!("{}.partial", std::process::id()));
         std::fs::write(partial(&artifacts), serde_json::to_vec(&doc.artifacts)?)?;
@@ -356,7 +392,7 @@ pub fn baselines(
             .with_context(|| format!("caching {}", json.display()))?;
         std::fs::rename(partial(&json), &json)?;
         out.insert(
-            krate.name.to_string(),
+            krate.key(),
             Doc {
                 json,
                 artifacts: doc.artifacts,

@@ -22,7 +22,7 @@ pub fn order(
 ) -> Result<Vec<&Crate>> {
     let mut order: Vec<&Crate> = Vec::new();
     let mut pending: BTreeMap<&str, Edges> = BTreeMap::new();
-    for krate in workspace.crates.iter().filter(|c| c.publish) {
+    for krate in workspace.releasable() {
         if !ships(&krate.name) {
             order.push(krate);
             continue;

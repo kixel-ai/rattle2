@@ -37,11 +37,40 @@ fn names_normalize_hyphens_and_refuse_invalid_identifiers() {
 const ENTRY: &str = "[rs]\nexports = [\"c::f\", \"c::g\"]\n";
 
 #[test]
+fn release_feature_sets_are_distinct_and_ordered() {
+    let text = r#"
+        [release.crates.parked]
+        release = false
+        [release.crates.active]
+        features = [["session", "default"], [], ["default"]]
+    "#;
+    let release = repository(text).unwrap().unwrap().release.unwrap();
+    assert_eq!(release.crates["parked"].release, Some(false));
+    assert_eq!(release.crates["parked"].features, None);
+    assert_eq!(release.crates["active"].release, None);
+    assert_eq!(
+        release.crates["active"].features.as_ref().unwrap(),
+        &[vec!["default", "session"], vec![], vec!["default"]]
+    );
+    for (sets, reason) in [
+        ("[]", "at least one feature set"),
+        (r#"[["x", "x"]]"#, "duplicate feature `x`"),
+        (r#"[["x", "y"], ["y", "x"]]"#, "duplicate feature set"),
+        ("[[], []]", "duplicate feature set"),
+    ] {
+        let err = repository(&format!("[release.crates.demo]\nfeatures = {sets}")).unwrap_err();
+        assert!(err.to_string().contains(reason), "{err}");
+    }
+}
+
+#[test]
 fn a_key_of_another_name_is_refused_at_every_level() {
     for root in [
         "crates_dir = \"rattle\"",
         "mir_url = \"https://a\"",
         "[release]\npost_bump = []",
+        "[release.crates.demo]\nfeature = []",
+        "[release.crates.demo]\nfeatures = [\"default\"]",
         "[release.ffi]\ndemo = true",
         "[release.ffi.demo]\nmaven-group = \"dev.moq\"",
         "[release.ffi.demo]\ngo-repo = \"https://a/b\"",

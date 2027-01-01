@@ -1,5 +1,6 @@
 //! `snek release plan` end to end, on scratch git workspaces against a directory index.
 
+mod crates;
 mod rattle;
 mod scope;
 #[path = "../seed/mod.rs"]

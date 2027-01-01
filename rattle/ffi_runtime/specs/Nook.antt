@@ -1,0 +1,61 @@
+-- What a `Nook` holds: a place with something in it, and what whoever takes that gets for the key. Or it is empty, and holds the key.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Atomic use definition_marked, only_latest
+from Rattle.core.specs.Threads.AtomicWord use AtomicInvariant, Kind, only_updates, pointers
+from Rattle.core.specs.Unsafe.Memory use value_at
+from Rattle.ffi_runtime.specs.Spare use Like, first_in, pointer_kind
+from RattleAssertions.Shares use whole
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula use Definition, Formula, feither, fvariable, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome, ftruth
+from RattleOwnership.Model use Model, left_of, number_of, right_of
+from RattleOwnership.Name use Name
+from RattleOwnership.References use pointer_from, pointer_model
+from std.Path use ◌≡◌
+
+-- What a contract sees of one: where its place is, the names that go in and out, and the first entry, whose first field all of them have.
+pub record Nook (E : Type 0) : Type 0 where
+  pub at : Pointer
+  pub key : ℕ
+  pub out : ℕ
+  pub value : E
+
+abbrev pub at_in : Model → Pointer
+at_in m = pointer_from (left_of (left_of m))
+
+abbrev pub key_in : Model → ℕ
+key_in m = number_of (left_of (right_of (left_of m)))
+
+abbrev pub out_in : Model → ℕ
+out_in m = number_of (right_of (right_of (left_of m)))
+
+abbrev pub entry_in : Model → Model
+entry_in m = right_of m
+
+abbrev pub nook_of : {E : Type 0} (decode : Model → E) (model : Model) → Nook E
+nook_of decode model = record { at = at_in model; key = key_in model; out = out_in model; value = decode (entry_in model) }
+
+mod _ {𝓁} where
+  abbrev pub is_vacant : ℕ → Formula {𝓁}
+  is_vacant name = fsome Model λ last. fvariable name whole last
+
+mod _ {𝓁} ⦃D : Declarations⦄ where
+  abbrev pub is_there : Name {𝓁} → Model → Pointer → Formula {𝓁}
+  is_there X m p =
+      fsome (Like (entry_in m) × (pointer_from (pointer_model p) ≡ at_in m)) λ z. value_at X p (z.0).0
+
+  abbrev pub is_out : Model → Pointer → Formula {𝓁}
+  is_out m p = ftruth (p.address ≡ 0) ⋆ is_vacant (key_in m)
+
+  abbrev pub is_in : Name {𝓁} → Model → Pointer → Formula {𝓁}
+  is_in X m p = is_there X m p ⋆ is_vacant (out_in m)
+
+  abbrev pub in_nook : Name {𝓁} → Model → Pointer → Formula {𝓁}
+  in_nook X m p = feither (is_out m p) (is_in X m p)
+
+  abbrev pub nook_holds : Name {𝓁} → Model → AtomicInvariant {𝓁}
+  nook_holds X m = only_latest only_updates (in_nook X m)
+
+  abbrev pub nook_definition : (self : Concrete) → Name {𝓁} → Definition {𝓁}
+  nook_definition self X = definition_marked self (nook_holds X)

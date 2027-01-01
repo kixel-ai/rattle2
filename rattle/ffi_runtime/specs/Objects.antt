@@ -1,18 +1,17 @@
 -- What a handle leads to, and what its operations promise.
 from Prim.Native.Nat use ℕ
-from Rattle.core.specs.Threads.Algebra.Parts use Owned
-from Rattle.ffi_runtime.specs.Block use Seam, Spot
+from Rattle.ffi_runtime.specs.Block use Hull, Seam, Spot
 from Rattle.ffi_runtime.specs.Kept use Stays
 from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Loans use Keeps
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.specs.Gate use
     Event, empties, encode, is_loan, is_moved, lent, moved, refuses, replay, shares, takes
-from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, Loaned, Names, Refuses, away, link_code
+from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, Lend, Loaned, Names, Refuses, away, link_code
 from Rattle.ffi_runtime.types use
     Empty, Loan, object-Inner, object-Object, object-Place, object-Says, object-Shared, object-Track, spare-Entry
 from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
-from Rattle.ffi_runtime.specs.Spare use Spare
+from Rattle.ffi_runtime.specs.Nook use Nook
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleLanguage.Value use Pointer
@@ -34,6 +33,9 @@ Loans _ = Keeps
 abbrev pub Seams : (A B : Type 0) → Type 0
 Seams _ _ = Seam
 
+abbrev pub Hulls : (A B : Type 0) → Type 0
+Hulls _ _ = Hull
+
 abbrev pub Says : Type 0
 Says = object-Says ℕ
 
@@ -50,13 +52,13 @@ mod _ (T : Type 0) where
   Inner = object-Inner T Spot Stays Stays Loans
 
   abbrev pub Track : Type 0
-  Track = object-Track T Addresses Lanes Piece Names
+  Track = object-Track T Addresses Lanes Lend Piece
 
   abbrev pub Object : Type 0
-  Object = object-Object T Seams Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Spare
+  Object = object-Object T Hulls Seams Spot Stays Stays Addresses Lanes Lend ℕ Life Piece ℕ Loans Loaned Names Nook
 
   abbrev pub Shared : Type 0
-  Shared = object-Shared T Stays Piece Names
+  Shared = object-Shared T Stays Lend Piece
 
   abbrev pub Spots : Type 0
   Spots = Model × Spot T
@@ -107,9 +109,9 @@ mod _ {T : Type 0} where
   places it = record { link = it.link.name; at = place_of it.at }
 
   -- The content is of the value in the room next to it, and stays in its own place.
-  abbrev pub IsObject : Names → Spare (spare-Entry (Inner T)) → Seam → Spots T → Type 0
+  abbrev pub IsObject : Names → Nook (spare-Entry (Inner T)) → Seam → Spots T → Type 0
   IsObject node content seam at =
-      (content.at ≡ some seam.head) × (seam.room ≡ place_of at)
+      (content.at ≡ seam.head) × (content.key ≡ node.key) × (seam.room ≡ place_of at)
         × (places content.value.first.1 ≡ record { link = node.link; at = place_of at })
 
   -- The lane is of the value here, and of the lifetimes that the node counts.
@@ -117,7 +119,7 @@ mod _ {T : Type 0} where
   IsLaned node track at = (track.lane.life ≡ node.life) × (track.lane.at ≡ at)
 
   abbrev pub IsIn : Object T → Inner T → Type 0
-  IsIn object inner = places inner ≡ record { link = object.node.now.link; at = place_of object.at }
+  IsIn object inner = places inner ≡ record { link = object.node.link; at = place_of object.at }
 
   -- A direct use that shares the value began, or was refused for what the machine says. It reads what the value is lent as now.
   abbrev pub Began : Names → (since : Log) → Result (Shared T) Status → Log → Type 0
@@ -128,7 +130,7 @@ mod _ {T : Type 0} where
       by : List Model → ℕ → Result (Shared T) Status → Type 0
       by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)
       by past fresh (Ok it) =
-          (refuses (replay past) (shares fresh) ≡ none) × (it.of.lend.node.now ≡ of) × (it.of.lend.seen ≡ seen)
+          (refuses (replay past) (shares fresh) ≡ none) × (it.of.lend.node ≡ of) × (it.of.lend.seen ≡ seen)
 
   -- A value came out, which nobody else used then, or none was there, or it was refused for what the machine says.
   abbrev pub Closes : Names → (since : Log) → Result (Option T) Status → Log → Type 0

@@ -4,7 +4,7 @@ deps = ["ffi_free", "ffi_runtime", "history", "slab"]
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::bench::Bench"]
 pointers = [
   "slab_c::types::slab_Bytes",
   "slab_c::types::slab_Cache",

@@ -78,6 +78,9 @@ log_of it = record { name = it.name; items = listed_in it.part }
 abbrev pub appended : Log → Model → Log
 appended log next = record { name = log.name; items = log.items ++ [ next ] }
 
+abbrev pub extended : Log → List Model → Log
+extended log more = record { name = log.name; items = log.items ++ more }
+
 -- ---- What a `Prefix` owns: a part that says how a log started, which composes with itself
 
 abbrev pub starts_a_log {𝓁} : Model → Formula {𝓁}

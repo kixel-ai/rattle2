@@ -1,16 +1,17 @@
 -- Who may use one value, as a machine that knows nothing of threads. Whatever a node answers is what this answers after all
 -- that happened to the node before, in the order of its log.
-from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌^◌, ◌-◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌^◌, ◌-◌
 from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
 from native.Bool use eqb, ltb
+from native.List use replicate
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], ◌++◌, ◌∷◌, foldl
+from std.List use List, foldl
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
 
--- The highest epoch that a node counts to. No borrow of it ever stands, so that what comes after it needs no number.
+-- The highest epoch that a node counts to, so that a word has room for it and a seat. No borrow of it ever stands, so what comes
+-- after it needs no number.
 abbrev pub limit : ℕ
-limit = 2 ^ 64 - 1
+limit = 2 ^ 58 - 1
 
 pub data Phase : Type 0 where
   -- No value is here.
@@ -197,6 +198,10 @@ start = record { epoch = 0; atom = 0; phase = moved }
 
 abbrev pub advance : State → Model → State
 advance now it = next now (decode it)
+
+-- Epochs that nobody had, so many of them.
+abbrev pub skips : ℕ → List Model
+skips count = replicate count (encode retires)
 
 -- How a node is after all this happened to it.
 unfoldable pub replay : List Model → State

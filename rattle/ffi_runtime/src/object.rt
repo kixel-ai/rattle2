@@ -1,7 +1,7 @@
 //! What the head of a handle's block holds: who uses the value in the block's room, and how it is lent. `Object` knows the value's
 //! type, and its node who uses it.
 //!
-//! Only a thread takes the content that has the node's lock or the value alone, so nobody ever waits for it.
+//! Only a thread takes the content that has the node's lock or the value alone. That one has the key to it, so nobody ever waits.
 //!
 //! A use that ends with its call may take neither: one use stands for all of these, and the lane counts them.
 
@@ -15,10 +15,11 @@ use crate::lend::{Lend, Use};
 use crate::lane::{Address, CLOSED, Lane, OUT};
 use crate::life::{Idle, Piece, Vacant};
 use crate::loan::KeptMut;
-use crate::node::{Berth, Beside, Node, Reserved, Stand};
+use crate::node::{Berth, Beside, Frame, Node, Reserved, Stand};
 use crate::part::Part;
 use crate::refs::Ref;
-use crate::spare::{Entry, Spare};
+use crate::nook::Nook;
+use crate::spare::Entry;
 use history::Seen;
 use std::algebra::Half;
 use std::cell::{HasKey, Seen as Of};
@@ -56,27 +57,34 @@ pub(crate) type Den<T> = Spot<Slot<Entry<Inner<T>>>>;
 
 /// It is linear: a handle takes it apart with its block.
 pub struct Object<T> {
-    pub(crate) node: &'static Node,
-    content: Spare<Entry<Inner<T>>>,
+    pub(crate) node: Node,
+    content: Nook<Entry<Inner<T>>>,
     /// What joins the content's place and the value's room again.
     pub(crate) seam: Seam<Slot<Entry<Inner<T>>>, Slot<T>>,
     pub(crate) at: Of<Spot<T>>,
     track: Track<T>,
     berth: Berth,
-    ghost linked: { IsObject node.now content seam at },
-    ghost laned: { IsLaned node.now track (place_of at) },
-    ghost bare: { berth.value ≡ None },
+    frame: Frame,
+    ghost linked: { IsObject node content seam at },
+    ghost laned: { IsLaned node track (place_of at) },
+    ghost bare: { (berth.value.resting ≡ None) × (track.lane.stand ≡ frame.hull.head) },
 }
 
 /// What is left of one.
 pub(crate) struct Parts<T> {
-    pub(crate) node: &'static Node,
+    pub(crate) node: Node,
     pub(crate) inner: Inner<T>,
     pub(crate) seam: Seam<Slot<Entry<Inner<T>>>, Slot<T>>,
     pub(crate) den: Den<T>,
-    /// The node is lost if this isn't back, which no contract rules out.
-    pub(crate) beside: Option<Beside>,
-    ghost fits: { den.at ≡ seam.head },
+    pub(crate) berth: Berth,
+    pub(crate) bed: Rested,
+    ghost fits: { (den.at ≡ seam.head) × (berth.value.resting ≡ None) },
+}
+
+/// Whether the place of the use that stood is back, which no contract says.
+pub(crate) enum Rested {
+    Back(Beside),
+    Lost(Frame),
 }
 
 /// What a use needs that goes past the locks.
@@ -118,7 +126,7 @@ pub struct Quick<'a, T> {
 pub struct Slow<'a, T> {
     object: &'a Object<T>,
     of: Shared<T>,
-    ghost fits: { (of.of.lend.node.now ≡ object.now.node.now) × (of.lent.at ≡ place_of object.now.at) },
+    ghost fits: { (of.of.lend.node ≡ object.now.node) × (of.lent.at ≡ place_of object.now.at) },
 }
 
 /// A use that has the value itself, in its place. What the value lent before has ended.
@@ -126,7 +134,7 @@ pub struct Owned<'a, T> {
     pub(crate) object: &'a Object<T>,
     pub(crate) turn: Turn,
     pub(crate) spot: Spot<T>,
-    ghost fits: { IsAway object.now.node.now turn },
+    ghost fits: { IsAway object.now.node turn },
     ghost place: { spot.at ≡ place_of object.now.at },
 }
 
@@ -149,6 +157,20 @@ pub(crate) fn relink(one: Half, other: Half, says: Says) -> (Half, Half)
     ensures other { (result.1.name ≡ other.name) × (specs.nodes.count result.1 ≡ code_by says) }
 {
     let _ = says;
+    let (mut one, mut other) = (one, other);
+    one.update(&mut other);
+    (one, other)
+}
+
+/// Both halves of a link say the same, which stays so.
+#[inline]
+#[total]
+pub(crate) fn agree(one: Half, other: Half) -> (Half, Half)
+    requires { one.name ≡ other.name }
+    ensures counts { specs.nodes.count one ≡ specs.nodes.count other }
+    ensures one { (result.0.name ≡ one.name) × (specs.nodes.count result.0 ≡ specs.nodes.count one) }
+    ensures other { (result.1.name ≡ other.name) × (specs.nodes.count result.1 ≡ specs.nodes.count one) }
+{
     let (mut one, mut other) = (one, other);
     one.update(&mut other);
     (one, other)
@@ -204,7 +226,7 @@ impl<T> Shared<T> {
     #[inline]
     #[partial]
     pub fn end(self, since: Seen) -> Seen
-        ensures { Happened self.of.lend.node.now since specs.gate.leaves result }
+        ensures { Happened self.of.lend.node since specs.gate.leaves result }
     {
         let Shared { of, lent: _ } = self;
         of.end(since)
@@ -249,7 +271,7 @@ impl<T> Track<T> {
     #[partial]
     pub(crate) fn new(lent: Lent<T>, stand: Stand, gate: Of<Gate>) -> Track<T>
         requires { stand.value ≡ None }
-        ensures { (result.lane.life ≡ (names gate.1).life) × (result.lane.at ≡ lent.at) }
+        ensures { (result.lane.life ≡ (names gate.1).life) × (result.lane.at ≡ lent.at) × (result.lane.stand ≡ stand.at) }
     {
         let (stand, at) = Address::beside(stand);
         // A use has bytes, though no contract says so.
@@ -280,7 +302,7 @@ impl<T> Track<T> {
     #[inline]
     #[total]
     fn open(&self, of: Shared<T>) -> Option<Piece>
-        requires { (of.of.lend.node.now.life ≡ self.now.lane.life) × (of.lent.at ≡ self.now.lane.at) }
+        requires { (of.of.lend.node.life ≡ self.now.lane.life) × (of.lent.at ≡ self.now.lane.at) }
         ensures { (it : _) → result ≡ Some it → it.name ≡ self.now.lane.life }
     {
         let Shared { of, lent } = of;
@@ -313,7 +335,8 @@ impl<'a, T: Sync + 'static> Passing<'a, T> {
         match self {
             Passing::Quick(quick) => {
                 let Use { lend, piece } = quick.stand.get(&quick.piece);
-                let lent = Ref { lend: *lend, part: Part::of(quick.lent, piece, part) };
+                let mut lend = *lend;
+                let lent = Ref { lend: lend.again(), part: Part::of(quick.lent, piece, part) };
                 Passing::Quick(quick).end();
                 lent
             }
@@ -359,7 +382,7 @@ impl<'a, T> Owned<'a, T> {
     #[partial]
     pub fn move_out(self, since: Seen) -> (T, Seen)
         ensures value { result.0 ≡ self.spot.value }
-        ensures moves { Happened self.object.now.node.now since specs.gate.empties result.1 }
+        ensures moves { Happened self.object.now.node since specs.gate.empties result.1 }
     {
         let Owned { object, turn, spot } = self;
         let (value, room) = emptied(spot);
@@ -372,8 +395,8 @@ impl<'a, T> Owned<'a, T> {
     #[partial]
     pub fn put_back(self, since: Seen) -> Lend
         ensures {
-            (result.node.now ≡ self.object.now.node.now)
-            × (fresh : _) × Happened self.object.now.node.now since (specs.gate.renews false fresh) result.seen
+            (result.node ≡ self.object.now.node)
+            × (fresh : _) × Happened self.object.now.node since (specs.gate.renews false fresh) result.seen
         }
     {
         let Owned { object, turn, spot } = self;
@@ -391,14 +414,14 @@ impl<'a, T: 'static> Owned<'a, T> {
     #[partial]
     pub fn lend_mut<F: FnOnce(&mut T) -> &mut [u8] + Unconditional>(self, part: F, since: Seen) -> Lend
         ensures {
-            (result.node.now ≡ self.object.now.node.now)
-            × (fresh : _) × Happened self.object.now.node.now since (specs.gate.renews true fresh) result.seen
+            (result.node ≡ self.object.now.node)
+            × (fresh : _) × Happened self.object.now.node since (specs.gate.renews true fresh) result.seen
         }
     {
         let Owned { object, turn, spot } = self;
         let (kept, view, fresh) = KeptMut::lend(spot, Idle::new(), part);
-        let Turn { mine, link, view: _ } = object.put(turn, Place::Loan(kept), Says::Lent(Of::of(&fresh), true));
-        let turn = Turn { mine, link, view: Some(view) };
+        let Turn { mine, link, key, view: _ } = object.put(turn, Place::Loan(kept), Says::Lent(Of::of(&fresh), true));
+        let turn = Turn { mine, link, key, view: Some(view) };
         object.node.renew(turn, true, fresh, since)
     }
 
@@ -408,8 +431,8 @@ impl<'a, T: 'static> Owned<'a, T> {
     #[partial]
     pub fn lend<U: Sync + 'static, F: FnOnce(&mut T) -> &[U] + Unconditional>(self, part: F, since: Seen) -> Ref<U>
         ensures {
-            (result.lend.node.now ≡ self.object.now.node.now)
-            × (fresh : _) × Happened self.object.now.node.now since (specs.gate.renews true fresh) result.lend.seen
+            (result.lend.node ≡ self.object.now.node)
+            × (fresh : _) × Happened self.object.now.node since (specs.gate.renews true fresh) result.lend.seen
         }
         ensures part {
             (then : T) × F-FnOnce.post part (record { old = self.spot.value; new = then }) (record { now = result.part.value })
@@ -427,11 +450,11 @@ impl<T: Sync + 'static> Object<T> {
     #[inline]
     #[partial]
     pub fn share(&self, since: Seen) -> (Result<Shared<T>, Status>, Seen)
-        ensures began { Began self.now.node.now since result.0 result.1 }
+        ensures began { Began self.now.node since result.0 result.1 }
         ensures place { (it : _) → result.0 ≡ Ok it → it.lent.at ≡ place_of self.now.at }
     {
         self.node.step(move |gate|
-            requires { names gate ≡ self.now.node.now }
+            requires { names gate ≡ self.now.node }
             ensures began { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
             ensures place { (it : _) → result.1.0 ≡ Ok it → it.lent.at ≡ place_of self.now.at }
         {
@@ -481,7 +504,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub(crate) fn begin(&self, gate: Gate, since: Seen) -> (Gate, (Result<Shared<T>, Status>, Seen))
-        requires { names gate ≡ self.now.node.now }
+        requires { names gate ≡ self.now.node }
         ensures began { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
         ensures place { (it : _) → result.1.0 ≡ Ok it → it.lent.at ≡ place_of self.now.at }
     {
@@ -494,7 +517,7 @@ impl<T> Object<T> {
             }
             Start::Goes(gate, piece) => {
                 let (mut gate, lent) = self.lent(gate);
-                let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
+                let lend = Lend::new(node, gate.epoch(), gate.witness());
                 let seen = gate.witness();
                 (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
             }
@@ -503,7 +526,7 @@ impl<T> Object<T> {
                 let (kept, lent) = Kept::new(spot, &Of::of(&fresh));
                 let turn = self.put(turn, Place::Shared(kept, lent), Says::Lent(Of::of(&fresh), false));
                 let (mut gate, piece) = rest.share(turn, fresh);
-                let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
+                let lend = Lend::new(node, gate.epoch(), gate.witness());
                 let seen = gate.witness();
                 (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
             }
@@ -515,7 +538,7 @@ impl<T> Object<T> {
     #[inline]
     #[total]
     pub(crate) fn rest(&self) -> Option<Piece>
-        ensures { (piece : _) → result ≡ Some piece → piece.name ≡ self.now.node.now.life }
+        ensures { (piece : _) → result ≡ Some piece → piece.name ≡ self.now.node.life }
     {
         if self.track.lane.look() != 1 {
             return None;
@@ -553,113 +576,109 @@ impl<T> Object<T> {
     #[inline]
     #[total]
     pub(crate) fn of(
-        node: &'static Node,
+        node: Node,
+        gate: Of<Gate>,
         inner: Inner<T>,
         track: Track<T>,
         berth: Berth,
+        frame: Frame,
         seam: Seam<Slot<Entry<Inner<T>>>, Slot<T>>,
         den: Den<T>,
     ) -> Object<T>
-        requires { (inner.link.name ≡ node.now.link) × IsLaned node.now track (place_of inner.at) × (berth.value ≡ None) }
+        requires gate { names gate.1 ≡ node }
+        requires { (inner.link.name ≡ node.link) × IsLaned node track (place_of inner.at) }
+        requires bare { (berth.value.resting ≡ None) × (track.lane.stand ≡ frame.hull.head) }
         requires places { (den.value ≡ None) × (den.at ≡ seam.head) × (seam.room ≡ place_of inner.at) }
-        ensures { (result.node.now ≡ node.now) × (result.seam ≡ seam) }
+        ensures { (result.node ≡ node) × (result.seam ≡ seam) }
     {
         let at = inner.at.clone();
         let mut den = den;
         den.as_mut().put(Entry { first: Of::of(&inner), value: inner });
-        Object { node, content: Spare::of(den.filled()), seam, at, track, berth }
+        let _ = gate;
+        Object { node, content: Nook::of(den.filled(), Vacant::new()), seam, at, track, berth, frame }
     }
 
     #[inline]
-    #[partial]
-    pub(crate) fn take_apart(self) -> Parts<T>
-        ensures same { (result.node.now ≡ self.node.now) × (result.seam ≡ self.seam) }
-        ensures inner { places result.inner ≡ record { link = self.node.now.link; at = self.seam.room } }
+    #[total]
+    pub(crate) fn take_apart(self, key: Vacant) -> (Parts<T>, Vacant)
+        requires { key ≡ self.node.key }
+        ensures same { (result.0.node ≡ self.node) × (result.0.seam ≡ self.seam) }
+        ensures inner { places result.0.inner ≡ record { link = self.node.link; at = self.seam.room } }
+        ensures key { result.1 ≡ key }
     {
-        let Object { node, content, seam, at: _, track: Track { lane, place: _, stand }, berth } = self;
-        let beside = match lane.end(stand) {
-            Some(stand) => Some(Beside { stand, berth }),
-            None => {
-                berth.lose();
-                None
-            }
+        let Object { node, content, seam, at: _, track: Track { lane, place: _, stand }, berth, frame } = self;
+        let bed = match lane.end(stand) {
+            Some(stand) => Rested::Back(Beside { stand, frame }),
+            None => Rested::Lost(frame),
         };
-        // Whoever took the content had the object, though no contract says that it is back.
-        let Some(content) = content.into_inner() else { 'never: loop {} };
+        let (content, key) = content.into_inner(key);
         let (Entry { first: _, value: inner }, den) = emptied(content);
-        Parts { node, inner, seam, den, beside }
+        (Parts { node, inner, seam, den, berth, bed }, key)
     }
 
-    /// Does this with the value's place.
+    /// Does this with the value's place, for whoever has its key. So nobody else is there, and it takes no lock.
     #[inline]
     #[partial]
-    fn visit<R, F: FnOnce(Inner<T>) -> (Inner<T>, R)>(&self, work: F) -> R
+    fn visit<R, F: FnOnce(Inner<T>) -> (Inner<T>, R)>(&self, key: Vacant, work: F) -> (Vacant, R)
+        requires key { key ≡ self.now.node.key }
         requires allowed { (inner : _) → specs.objects.IsIn self.now inner → F-FnOnce.pre work inner }
         requires keeps {
             (inner : _) (out : _) → specs.objects.IsIn self.now inner → F-FnOnce.post work inner out
             → places out.0 ≡ places inner
         }
+        ensures key { result.0 ≡ key }
         ensures ran {
-            (inner : _) × (new : _) × specs.objects.IsIn self.now inner × F-FnOnce.post work inner (new, result)
+            (inner : _) × (new : _) × specs.objects.IsIn self.now inner × F-FnOnce.post work inner (new, result.1)
         }
     {
-        let content = 'waiting: loop {
-            if let Some(content) = self.content.take() {
-                break 'waiting content;
-            }
-        };
+        let (content, out) = self.content.take(key);
         let (Entry { first, value: inner }, den) = emptied(content);
-        let (inner, out) = work(inner);
+        let (inner, done) = work(inner);
         let mut den = den;
         den.as_mut().put(Entry { first, value: inner });
-        if let Some(other) = self.content.give(den.filled()) {
-            // No contract says that there is none.
-            other.lose();
-        }
-        out
+        (self.content.give(den.filled(), out), done)
     }
 
     /// What the value is lent as, to a use that begins while the thread has the node's lock.
     #[inline]
     #[partial]
     fn lent(&self, gate: Gate) -> (Gate, Lent<T>)
-        requires {
-            ((names gate).link ≡ self.now.node.now.link) × (uses : _) × ((now gate).phase ≡ specs.gate.lent false uses)
-        }
+        requires { (names gate ≡ self.now.node) × (uses : _) × ((now gate).phase ≡ specs.gate.lent false uses) }
         ensures same { (names result.0 ≡ names gate) × (result.0.log ≡ gate.log) }
         ensures lends { (result.1.atom ≡ (now gate).atom) × (result.1.at ≡ place_of self.now.at) }
     {
-        self.visit(move |inner|
-            requires {
-                ((names gate).link ≡ inner.link.name) × (uses : _) × ((now gate).phase ≡ specs.gate.lent false uses)
-            }
+        let (open, turn) = gate.open();
+        let Turn { mine, link: lends, key, view } = turn;
+        let (key, (lends, lent)) = self.visit(key, move |inner|
+            requires { (atom : _) × (lends.name ≡ inner.link.name) × (specs.nodes.count lends ≡ link_code atom false) }
             ensures keeps { places result.0 ≡ places inner }
-            ensures same { (names result.1.0 ≡ names gate) × (result.1.0.log ≡ gate.log) }
-            ensures lends { (result.1.1.atom ≡ (now gate).atom) × (result.1.1.at ≡ place_of inner.at) }
+            ensures same { (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ specs.nodes.count lends) }
+            ensures lends { (link_code result.1.1.atom false ≡ specs.nodes.count lends) × (result.1.1.at ≡ place_of inner.at) }
         {
             let Inner { place, link, at } = inner;
-            let (gate, link) = gate.agree(link);
+            let (lends, link) = agree(lends, link);
             match place {
-                Place::Shared(kept, lent) => (Inner { place: Place::Shared(kept, lent), link, at }, (gate, lent)),
+                Place::Shared(kept, lent) => (Inner { place: Place::Shared(kept, lent), link, at }, (lends, lent)),
                 Place::Away => unreachable!(),
                 Place::Empty(_room) => unreachable!(),
                 Place::Loan(_kept) => unreachable!(),
             }
-        })
+        });
+        (open.close(Turn { mine, link: lends, key, view }), lent)
     }
 
     /// Ends all that the value lent, for a use that has it alone and gets its place.
     #[inline]
     #[partial]
     fn unlend(&self, turn: Turn, idle: Idle) -> (Turn, Spot<T>)
-        requires { (loan : _) × IsLink self.now.node.now turn.link (link_code idle loan) }
+        requires { (loan : _) × IsLink self.now.node turn.link (link_code idle loan) × (turn.key ≡ self.now.node.key) }
         ensures turn {
-            (result.0.mine ≡ turn.mine) × (result.0.view ≡ None) × IsLink self.now.node.now result.0.link away
+            (result.0.mine ≡ turn.mine) × (result.0.key ≡ turn.key) × (result.0.view ≡ None) × IsLink self.now.node result.0.link away
         }
         ensures spot { result.1.at ≡ place_of self.now.at }
     {
-        let Turn { mine, link: lends, view: _ } = turn;
-        let (lends, spot) = self.visit(move |inner|
+        let Turn { mine, link: lends, key, view: _ } = turn;
+        let (key, (lends, spot)) = self.visit(key, move |inner|
             requires { (loan : _) × (lends.name ≡ inner.link.name) × (specs.nodes.count lends ≡ link_code idle loan) }
             ensures keeps { places result.0 ≡ places inner }
             ensures lends { (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ away) }
@@ -669,21 +688,21 @@ impl<T> Object<T> {
             let (lends, link) = relink(lends, link, Says::Away);
             (Inner { place: Place::Away, link, at }, (lends, place.end(idle)))
         });
-        (Turn { mine, link: lends, view: None }, spot)
+        (Turn { mine, link: lends, key, view: None }, spot)
     }
 
     /// Puts something in its place while that is away.
     #[inline]
     #[partial]
     fn put(&self, turn: Turn, place: Place<T>, says: Says) -> Turn
-        requires turn { IsLink self.now.node.now turn.link away }
+        requires turn { IsLink self.now.node turn.link away × (turn.key ≡ self.now.node.key) }
         requires place { At place (place_of self.now.at) × (code_of place ≡ code_by says) }
         ensures {
-            (result.mine ≡ turn.mine) × (result.view ≡ None) × IsLink self.now.node.now result.link (code_of place)
+            (result.mine ≡ turn.mine) × (result.key ≡ turn.key) × (result.view ≡ None) × IsLink self.now.node result.link (code_of place)
         }
     {
-        let Turn { mine, link: lends, view: _ } = turn;
-        let lends = self.visit(move |inner|
+        let Turn { mine, link: lends, key, view: _ } = turn;
+        let (key, lends) = self.visit(key, move |inner|
             requires {
                 (lends.name ≡ inner.link.name) × (specs.nodes.count lends ≡ away) × At place (place_of inner.at)
                 × (code_of place ≡ code_by says)
@@ -701,7 +720,7 @@ impl<T> Object<T> {
             }
             (Inner { place, link, at }, lends)
         });
-        Turn { mine, link: lends, view: None }
+        Turn { mine, link: lends, key, view: None }
     }
 
     /// A use begins that has the value alone, and hasn't touched it. A call that takes many values takes each so first, and gives
@@ -709,7 +728,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub fn take(&self, since: Seen) -> (Result<Reserved, Status>, Seen)
-        ensures { Took self.now.node.now since result.0 result.1 }
+        ensures { Took self.now.node since result.0 result.1 }
     {
         self.node.take(self.rest(), since)
     }
@@ -718,7 +737,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub fn retire(&self, since: Seen) -> Seen
-        ensures { Happened self.now.node.now since specs.gate.retires result }
+        ensures { Happened self.now.node since specs.gate.retires result }
     {
         self.node.retire(since)
     }
@@ -728,7 +747,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub fn close(&self, since: Seen) -> (Result<Option<T>, Status>, Seen)
-        ensures { Closes self.now.node.now since result.0 result.1 }
+        ensures { Closes self.now.node since result.0 result.1 }
     {
         let (taken, seen) = self.node.take(self.rest(), since);
         match taken {
@@ -745,7 +764,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub fn own<'a>(&'a self, taken: Reserved) -> Owned<'a, T>
-        requires { taken.node.now ≡ self.now.node.now }
+        requires { taken.node ≡ self.now.node }
         ensures { result.object ≡ self }
     {
         let Reserved { node: _, turn, idle, loan: _ } = taken;

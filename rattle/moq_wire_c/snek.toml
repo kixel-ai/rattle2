@@ -13,7 +13,7 @@ deps = [
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::bench::Bench"]
 pointers = [
   "moq_wire_c::types::moq_wire_Announce",
   "moq_wire_c::types::moq_wire_AnnounceRead",

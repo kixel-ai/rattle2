@@ -124,7 +124,7 @@ began (Err _) (past, fresh, is, before, refused) = (fresh, (past, is, before, re
 
 pub used : {it : Ref ℕ} {since seen : Log} (answer : Result (Using ℕ) gate-Status)
     → UsesPart it since answer seen
-    → Answered it.lend.node.now since (holds it.lend.epoch false) (why answer) seen
+    → Answered it.lend.node since (holds it.lend.epoch false) (why answer) seen
 used (Ok _) (past, is, _, before, (goes, _, _)) = (past, is, before, went goes)
 used (Err _) (past, is, _, before, refused) = (past, is, before, refused)
 
@@ -136,7 +136,7 @@ took_it (Err _) ((past, is, before, refused), _) = (past, is, before, refused)
 
 pub entered : {it : Lend} {since seen : Log} (answer : Result Entered gate-Status)
     → Enters it since answer seen
-    → Answered it.node.now since (holds it.epoch true) (why answer) seen
+    → Answered it.node since (holds it.epoch true) (why answer) seen
 entered (Ok _) (past, is, _, before, (goes, _)) = (past, is, before, went goes)
 entered (Err _) (past, is, _, before, refused) = (past, is, before, refused)
 

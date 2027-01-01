@@ -1,3 +1,4 @@
+pub mod Benches
 pub mod Block
 pub mod Cross
 pub mod Exclusives
@@ -9,12 +10,14 @@ pub mod Lemmas
 pub mod Life
 pub mod Loans
 pub mod Nodes
+pub mod Nook
 pub mod Objects
 pub mod Owners
 pub mod Parts
 pub mod Refs
 pub mod Spare
 pub mod Tasks
+pub use Rattle.ffi_runtime.specs.Benches as benches
 pub use Rattle.ffi_runtime.specs.Block as block
 pub use Rattle.ffi_runtime.specs.Cross as cross
 pub use Rattle.ffi_runtime.specs.Exclusives as exclusive
@@ -25,6 +28,7 @@ pub use Rattle.ffi_runtime.specs.Lane as lane
 pub use Rattle.ffi_runtime.specs.Life as life
 pub use Rattle.ffi_runtime.specs.Loans as loan
 pub use Rattle.ffi_runtime.specs.Nodes as nodes
+pub use Rattle.ffi_runtime.specs.Nook as nook
 pub use Rattle.ffi_runtime.specs.Objects as objects
 pub use Rattle.ffi_runtime.specs.Owners as owners
 pub use Rattle.ffi_runtime.specs.Parts as parts

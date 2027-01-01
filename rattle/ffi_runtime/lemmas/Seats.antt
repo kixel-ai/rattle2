@@ -1,0 +1,90 @@
+-- What a step at one seat of a bench does to the others: nothing.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_end, at_front, at_set_other, at_set_same
+from Rattle.ffi_runtime.specs.Benches use
+    AllAt, FirstAt, AreRows, AreSeats, IsAt, IsBlankAt, IsClear, IsRow, IsTable, OthersSame, Seated, blank_at, flat, names_blank, row_at, seat_of, seats_of
+from Rattle.ffi_runtime.specs.Nodes use Blank
+from RattleGenerated.Prelude use ◌≢◌
+from native.List use get_elem?, get_elem?-eq-none, length, length-append, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub push_all : (P : Option A → Type 0) (count : ℕ) (items : List (Option A)) (last : Option A)
+      → AllAt P count items → P last → AllAt P (count + 1) (items ++ [ last ])
+  push_all P count items last (long, all) it = (length-append items [ last ] ∙ ap (λ n. n + 1) long, at)
+    where
+      at : (i : ℕ) → i < count + 1 → P (flat (get_elem? (items ++ [ last ]) i))
+      at i below = by omega
+        where
+          by : (i < count) ⊎ (i ≡ count) → P (flat (get_elem? (items ++ [ last ]) i))
+          by (inl less) = subst (λ x. P (flat x)) (sym (at_front items [ last ] i (omega (less, long)))) (all i less)
+          by (inr is) =
+              subst (λ x. P (flat x)) (sym (ap (get_elem? (items ++ [ last ])) (is ∙ sym long) ∙ at_end items last)) it
+
+  pub pushed : (P : Option A → Type 0) {count more : ℕ} {items after : List (Option A)} {last : Option A}
+      → AllAt P count items → after ≡ items ++ [ last ] → more ≡ count + 1 → P last → AllAt P more after
+  pushed P {count} {items = items} {last = last} all is next it =
+      subst (λ n. AllAt P n _) (sym next) (subst (AllAt P (count + 1)) (sym is) (push_all P count items last all it))
+
+  -- One more is as it should be, and those before it stay.
+  pub first_more : (P : Option A → Type 0) {count more : ℕ} {old new : List (Option A)}
+      → FirstAt P count old → OthersSame count old new → P (row_at new count) → more ≡ count + 1 → FirstAt P more new
+  first_more P {count} {more} {old} {new} all same it next i below = by omega
+    where
+      by : (i < count) ⊎ (i ≡ count) → P (row_at new i)
+      by (inl less) = subst P (sym (same i λ is. absurd (omega (is, less)))) (all i less)
+      by (inr is) = subst (λ i. P (row_at new i)) (sym is) it
+
+  pub none_past : (items : List (Option A)) (i : ℕ) → length items ≤ i → row_at items i ≡ none
+  none_past items i past = ap flat (get_elem?-eq-none items past)
+
+  pub all_none : (count : ℕ) (items : List (Option A)) → AllAt (λ it. it ≡ none) count items → (i : ℕ) → row_at items i ≡ none
+  all_none count items (long, all) i = by omega
+    where
+      by : (i < count) ⊎ (count ≤ i) → row_at items i ≡ none
+      by (inl below) = all i below
+      by (inr past) = none_past items i (omega (past, long))
+
+  pub row_set : (rows : List (Option A)) (seat : ℕ) (row : Option A) → seat < length rows → row_at (set rows seat row) seat ≡ row
+  row_set rows seat row below = ap flat (at_set_same rows seat row below)
+
+  pub others_set : (rows : List (Option A)) (seat : ℕ) (row : Option A) → OthersSame seat rows (set rows seat row)
+  others_set rows seat row other differs = ap flat (at_set_other rows seat other row differs)
+
+  -- The same of a slice whose place was written.
+  pub written_others : {old before after new : List (Option A)} {seat : ℕ} {row : Option A}
+      → before ≡ old → after ≡ set before seat row → after ≡ new → OthersSame seat old new
+  written_others {seat = seat} {row} first is last =
+      subst (λ new. OthersSame seat _ new) last (subst (λ after. OthersSame seat _ after) (sym is)
+        (subst (λ old. OthersSame seat old (set _ seat row)) first (others_set _ seat row)))
+
+  pub written_row : {before after new : List (Option A)} {seat : ℕ} {row : Option A}
+      → after ≡ set before seat row → after ≡ new → seat < length before → row_at new seat ≡ row
+  written_row {before} {seat = seat} {row} is last below = ap (λ it. row_at it seat) (sym last ∙ is) ∙ row_set before seat row below
+
+  pub in_reach : (items : List (Option A)) (seat : ℕ) → row_at items seat ≢ none → seat < length items
+  in_reach items seat there = by omega
+    where
+      by : (seat < length items) ⊎ (length items ≤ seat) → seat < length items
+      by (inl below) = below
+      by (inr past) = absurd (there (none_past items seat past))
+
+  pub others_same : {seat : ℕ} {one two three : List (Option A)} → OthersSame seat one two → OthersSame seat two three → OthersSame seat one three
+  others_same first then other differs = then other differs ∙ first other differs
+
+  -- Rows that are only made now had nothing in them.
+  pub others_made : {seat : ℕ} {rows made : List (Option A)} → length rows ≡ 0 → ((i : ℕ) → row_at made i ≡ none) → OthersSame seat rows made
+  others_made {rows = rows} empty made other _ = made other ∙ sym (none_past rows other (omega empty))
+
+pub seat_is : (blanks : List (Option Blank)) (seat : ℕ) → seat_of (seats_of blanks) seat ≡ names_blank (blank_at blanks seat)
+seat_is [] _ = refl
+seat_is (_ ∷ _) zero = refl
+seat_is (_ ∷ rest) (suc seat) = seat_is rest seat
+
+-- A new one.
+pub new_table : {blanks first : List (Option Blank)} → first ≡ blanks → AllAt (IsBlankAt 0) 64 blanks → IsTable 0 blanks [] first
+new_table {blanks} {first} is (long, all) =
+    (omega, long, inl refl, λ seat below. (all seat below, sym (ap (λ it. seat_of (seats_of it) seat) is ∙ seat_is blanks seat)))

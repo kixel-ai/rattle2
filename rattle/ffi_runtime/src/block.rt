@@ -12,7 +12,25 @@ use std::cell::UnsafeCell;
 use std::marker::{Owns, PhantomData};
 use std::mem::forget_linear;
 use std::ptr::NonNull;
-use std::slot::{Slot, empty_array};
+use std::slot::{Slot, empty_array, from_array};
+
+#[inline]
+#[total]
+pub(crate) fn full<T>(value: T) -> Slot<T>
+    ensures { result ≡ Some value }
+{
+    let [slot] = from_array([value]);
+    slot
+}
+
+#[inline]
+#[total]
+pub(crate) fn vacant<T>() -> Slot<T>
+    ensures { result ≡ None }
+{
+    let [slot] = empty_array();
+    slot
+}
 
 /// What one block holds.
 pub struct Both<A, B> {
@@ -100,17 +118,6 @@ impl<X> Spot<X> {
     {
         unsafe { &mut *self.0 }
     }
-
-    /// Nobody gets the place back.
-    #[inline]
-    #[total]
-    fn leak(self) -> &'static X
-        where X: 'static
-        ensures { result.now ≡ self.value }
-    {
-        let Spot(place) = self;
-        unsafe { &*place }
-    }
 }
 
 impl<T> Spot<T> {
@@ -172,18 +179,6 @@ impl<A, B> Shelf<A, B> {
     }
 }
 
-/// A block that nobody frees any more. Its first part is lent for as long as the process lasts.
-#[inline]
-#[total]
-pub(crate) fn rooted<A: 'static, B>(both: Box<Both<A, B>>) -> (&'static A, Spot<B>)
-    ensures head { result.0.now ≡ both.head }
-    ensures room { result.1.value ≡ both.room }
-{
-    let (hull, head, room) = Hull::open(both);
-    unsafe { forget_linear(hull) };
-    (head.leak(), room)
-}
-
 impl<A, B> Spot<Both<A, B>> {
     /// Its two places, each on its own, and what joins them again.
     #[inline]
@@ -199,13 +194,6 @@ impl<A, B> Spot<Both<A, B>> {
 }
 
 impl<A, B> Seam<A, B> {
-    /// Nobody joins them again.
-    #[inline]
-    #[total]
-    pub fn lose(self) {
-        unsafe { forget_linear(self) }
-    }
-
     #[inline]
     #[total]
     pub fn join(self, head: Spot<A>, room: Spot<B>) -> Spot<Both<A, B>>
@@ -221,6 +209,13 @@ impl<A, B> Seam<A, B> {
 }
 
 impl<A, B> Hull<A, B> {
+    /// Its place is lost, so nobody frees the block.
+    #[cold]
+    #[total]
+    pub fn lose(self) {
+        unsafe { forget_linear(self) }
+    }
+
     #[inline]
     #[total]
     pub fn open(both: Box<Both<A, B>>) -> (Hull<A, B>, Spot<A>, Spot<B>)

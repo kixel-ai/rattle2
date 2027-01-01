@@ -11,7 +11,9 @@ pub mod Lasting
 pub mod Lends
 pub mod Life
 pub mod Loans
+pub mod Nook
 pub mod Parts
+pub mod Seats
 pub mod Spare
 pub mod Visits
 pub from Rattle.ffi_runtime.crate.proofs.Beside {𝓁} use life-impl-Life-agrees-by_hand, life-impl-Vacant-beside-by_hand
@@ -22,7 +24,7 @@ pub from Rattle.ffi_runtime.crate.proofs.Block {𝓁} use
     block-Hull-threads-by_hand, block-Shelf-threads-by_hand, block-impl-Copy-for-Shelf-A-B-by_hand,
     block-impl-Shelf-A-B-get-by_hand, block-impl-Shelf-A-B-end-by_hand, block-impl-Hull-A-B-join-by_hand,
     block-Shelf-agrees-by_hand, block-Spot-agrees-by_hand, block-impl-Hull-A-B-open-by_hand, block-impl-Hull-A-B-shelve-by_hand, block-impl-Spot-X-as_mut-by_hand,
-    block-impl-Spot-T-as_slot-by_hand, block-impl-Spot-Slot-T-filled-by_hand, block-impl-Spot-X-leak-by_hand, block-impl-Spot-Both-A-B-split-by_hand, block-Seam-threads-by_hand,
+    block-impl-Spot-T-as_slot-by_hand, block-impl-Spot-Slot-T-filled-by_hand, block-impl-Spot-Both-A-B-split-by_hand, block-Seam-threads-by_hand,
     block-impl-Seam-A-B-join-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
     kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
@@ -42,13 +44,17 @@ pub from Rattle.ffi_runtime.crate.proofs.Loans {𝓁} use
     loan-KeptMut-threads-by_hand, loan-impl-KeptMut-T-2-end-by_hand,
     loan-impl-KeptMut-T-lend-by_hand, loan-impl-KeptMut-T-lend_shared-by_hand,
     loan-impl-PartMut-U-get_mut-by_hand
+pub from Rattle.ffi_runtime.crate.proofs.Nook {𝓁} use
+    nook-Nook-agrees-by_hand, nook-Nook-threads-by_hand, nook-impl-Nook-Entry-T-give-by_hand,
+    nook-impl-Nook-Entry-T-into_inner-by_hand, nook-impl-Nook-Entry-T-take-by_hand, nook-impl-Nook-X-of-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Parts {𝓁} use
     part-Part-agrees-by_hand, part-impl-Copy-for-Part-U-by_hand, part-impl-Part-U-get-by_hand, part-impl-Part-U-of-by_hand,
     part-impl-Part-U-part-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Spare {𝓁} use
+    spare-Home-agrees-by_hand, spare-Home-threads-by_hand, spare-impl-Home-X-into_box-by_hand, spare-impl-Home-X-of-by_hand,
     spare-Spare-agrees-by_hand, spare-Spare-threads-by_hand, spare-impl-Spare-Entry-T-give-by_hand, spare-impl-Spare-Entry-T-into_inner-by_hand,
     spare-impl-Spare-Entry-T-take-by_hand, spare-impl-Spare-X-is_empty-by_hand, spare-impl-Spare-X-of-by_hand
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none
+from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none, replay_skips
 
-pub ruleset default_tactic = (auto, replay_next, replay_none)
+pub ruleset default_tactic = (auto, replay_next, replay_none, replay_skips)

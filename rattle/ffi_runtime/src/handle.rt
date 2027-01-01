@@ -5,13 +5,13 @@
 ghost { from Rattle.ffi_runtime.specs.Handles use IsHandle, names_of };
 ghost { from Rattle.ffi_runtime.specs.Nodes use names };
 
-use crate::block::{Both, Hull, Seam, Shelf, Spot};
+use crate::block::{Both, Hull, Seam, Shelf, Spot, vacant};
 use crate::gate::{Armed, Gate, Status, Take, Turn};
 use crate::kept::Kept;
 use crate::lend::Use;
 use crate::life::{Idle, Piece};
-use crate::node::{Beside, Free, Node, ready, vacant};
-use crate::object::{Den, Inner, Object, Parts, Place, Says, Shared, Track, emptied, relink};
+use crate::node::{Berth, Beside, Free, Node, lose_frame, ready};
+use crate::object::{Den, Inner, Object, Parts, Place, Rested, Says, Shared, Track, agree, emptied, relink};
 use crate::spare::Entry;
 use history::Seen;
 use std::algebra::Half;
@@ -35,7 +35,7 @@ pub struct Keep<T> {
     shelf: Shelf<Slot<Object<T>>, Room<T>>,
     piece: Piece,
     of: Shared<T>,
-    ghost fits: { IsHandle shelf piece × (of.of.lend.node.now ≡ names_of shelf.value) },
+    ghost fits: { IsHandle shelf piece × (of.of.lend.node ≡ names_of shelf.value) },
 }
 
 /// What becomes of a block whose last owner gives it up.
@@ -48,7 +48,7 @@ pub enum End<T> {
 
 /// A block that nobody owns any more, and whose room has this in it.
 struct Rest<T, X> {
-    node: &'static Node,
+    node: Node,
     hull: Hull<Slot<Object<T>>, Room<T>>,
     head: Spot<Slot<Object<T>>>,
     seam: Seam<Slot<Entry<Inner<T>>>, Slot<T>>,
@@ -56,9 +56,9 @@ struct Rest<T, X> {
     room: Spot<X>,
     /// For the node's next value.
     armed: Armed,
-    /// The node is lost if this isn't back, which no contract rules out.
-    beside: Option<Beside>,
-    ghost fits: { specs.handles.IsRest hull head seam den room × (names armed.gate.1 ≡ node.now) },
+    berth: Berth,
+    bed: Rested,
+    ghost fits: { specs.handles.IsRest hull head seam den room × (names armed.gate.1 ≡ node) × (berth.value.resting ≡ None) },
 }
 
 /// What the last owner takes along from the node's lock.
@@ -83,14 +83,14 @@ impl<T: Send> Handle<T> {
         let mut room = room;
         room.as_mut().put(value);
         let spot = room.filled();
-        let Free { node, armed, beside: Beside { stand, berth } } = ready();
+        let Free { node, armed, berth, beside: Beside { stand, frame } } = ready();
         let Armed { link, fresh, piece, seen, gate } = armed;
         let at = Of::of(&spot);
         let (kept, lent) = Kept::new(spot, &fresh);
         let inner = Inner { place: Place::Shared(kept, lent), link, at };
-        let track = Track::new(lent, stand, gate);
+        let track = Track::new(lent, stand, gate.clone());
         let mut head = head;
-        head.as_mut().put(Object::of(node, inner, track, berth, seam, den));
+        head.as_mut().put(Object::of(node, gate, inner, track, berth, frame, seam, den));
         (Handle { shelf: hull.shelve(head, &piece), piece }, seen)
     }
 }
@@ -104,7 +104,7 @@ impl<T: Sync> Handle<T> {
     {
         let object = self.object();
         let (of, seen) = object.node.step(move |gate|
-            requires { (names gate ≡ object.now.node.now) × (self.now.piece.name ≡ (names gate).block) }
+            requires { (names gate ≡ object.now.node) × (self.now.piece.name ≡ (names gate).block) }
             ensures {
                 (names result.0 ≡ names gate)
                 × specs.handles.Begins (names gate) since self.now.piece result.1.0 result.1.1
@@ -138,8 +138,8 @@ impl<T> Handle<T> {
     /// What says who uses the value, for as long as the process lasts.
     #[inline]
     #[total]
-    pub fn node(&self) -> &'static Node
-        ensures { result.now ≡ names_of self.now.shelf.value }
+    pub fn node(&self) -> Node
+        ensures { result ≡ names_of self.now.shelf.value }
     {
         self.object().node
     }
@@ -188,13 +188,16 @@ fn last<T>(
     let mut head = head;
     match gate.follows(since).take() {
         Take::Refused(gate, Status::Moved) => {
-            let Parts { node, inner, seam, den, beside } = head.as_mut().take().take_apart();
+            let (open, turn) = gate.open();
+            let Turn { mine, link: lends, key, view } = turn;
+            let (Parts { node, inner, seam, den, berth, bed }, key) = head.as_mut().take().take_apart(key);
             let Inner { place, link, at: _ } = inner;
-            let (mut gate, link) = gate.agree(link);
+            let (lends, link) = agree(lends, link);
+            let mut gate = open.close(Turn { mine, link: lends, key, view });
             let seen = gate.witness();
             let (gate, armed) = gate.arm(link);
             match place {
-                Place::Empty(room) => (gate, (Some(Out::Empty(Rest { node, hull, head, seam, den, room, armed, beside })), seen)),
+                Place::Empty(room) => (gate, (Some(Out::Empty(Rest { node, hull, head, seam, den, room, armed, berth, bed })), seen)),
                 Place::Away => unreachable!(),
                 Place::Shared(_kept, _) => unreachable!(),
                 Place::Loan(_kept) => unreachable!(),
@@ -209,15 +212,15 @@ fn last<T>(
             (gate, (Some(Out::Busy(Handle { shelf, piece }, status)), seen))
         }
         Take::Goes(gate, turn, idle, _) => {
-            let Parts { node, inner, seam, den, beside } = head.as_mut().take().take_apart();
+            let Turn { mine, link: lends, key, view: _ } = turn;
+            let (Parts { node, inner, seam, den, berth, bed }, key) = head.as_mut().take().take_apart(key);
             let Inner { place, link, at: _ } = inner;
-            let Turn { mine, link: lends, view: _ } = turn;
             let (lends, link) = relink(lends, link, Says::Gone);
             let room = place.end(idle);
-            let mut gate = gate.empty(Turn { mine, link: lends, view: None });
+            let mut gate = gate.empty(Turn { mine, link: lends, key, view: None });
             let seen = gate.witness();
             let (gate, armed) = gate.arm(link);
-            (gate, (Some(Out::Full(Rest { node, hull, head, seam, den, room, armed, beside })), seen))
+            (gate, (Some(Out::Full(Rest { node, hull, head, seam, den, room, armed, berth, bed })), seen))
         }
     }
 }
@@ -226,11 +229,11 @@ impl<T> Rest<T, Slot<T>> {
     #[inline]
     #[partial]
     fn free(self) {
-        let Rest { node, hull, head, seam, den, room, armed, beside } = self;
+        let Rest { node, hull, head, seam, den, room, armed, berth, bed } = self;
         let Both { head: _head, room: Both { head: _den, room: _room } } = *hull.join(head, seam.join(den, room));
-        match beside {
-            Some(beside) => Free { node, armed, beside }.give_back(),
-            None => armed.lose(),
+        match bed {
+            Rested::Back(beside) => Free { node, armed, berth, beside }.give_back(),
+            Rested::Lost(frame) => lose_frame(node, armed, berth, frame),
         }
     }
 }
@@ -247,9 +250,9 @@ fn finish<T>(out: Option<Out<T>>) -> Option<End<T>>
             Some(End::Gone(None))
         }
         Some(Out::Full(rest)) => {
-            let Rest { node, hull, head, seam, den, room, armed, beside } = rest;
+            let Rest { node, hull, head, seam, den, room, armed, berth, bed } = rest;
             let (value, room) = emptied(room);
-            Rest { node, hull, head, seam, den, room, armed, beside }.free();
+            Rest { node, hull, head, seam, den, room, armed, berth, bed }.free();
             Some(End::Gone(Some(value)))
         }
         Some(Out::Busy(handle, status)) => {
@@ -278,7 +281,7 @@ impl<T> Keep<T> {
         let standing = self.shelf.get(&self.piece).get().rest();
         let Keep { shelf, piece, of } = self;
         let Use { lend, piece: used } = of.into_use();
-        let (out, seen) = lend.node.step(move |gate|
+        let (out, seen) = lend.node().step(move |gate|
             requires {
                 (names gate ≡ names_of shelf.value) × IsHandle shelf piece × (used.name ≡ (names gate).life)
             }

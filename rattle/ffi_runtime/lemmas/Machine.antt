@@ -1,10 +1,10 @@
 -- What the machine does, step by step.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from RattleGenerated.Prelude use ◌≢◌
 from Rattle.ffi_runtime.specs.Gate use
     Event, Phase, Refusal, State, advance, after, after_filled, after_held, after_shared, alone, decode, empties, encode, fills, given_back, holds,
-    is_loan, leaves, lent, moved, next, one_less, one_more, refuses, releases, renews, replay, retires, returns, shares, start, taken, takes, unless
-from native.List use drop, length, take, take-append-drop
+    is_loan, leaves, lent, moved, next, one_less, one_more, refuses, releases, renews, replay, retires, returns, shares, skips, start, taken, takes, unless
+from native.List use drop, length, replicate, take, take-append-drop
 from RattleOwnership.Model use Model
 from native.Nat use le_refl
 from std.Bool use Bool, false, true
@@ -124,3 +124,21 @@ outlasts {before} {now} starts =
     let is : now ≡ before ++ rest = sym (take-append-drop (length before) now) ∙ ap (λ it. it ++ rest) (sym starts) in
     subst (Outlasts (foldl advance start before)) (sym (ap (foldl advance start) is ∙ foldl-append advance start before rest))
       (outlasts_all (foldl advance start before) rest)
+
+-- ---- Epochs that nobody had
+
+retires_now : (now : State) → advance now (encode retires) ≡ record { epoch = now.epoch + 1; atom = now.atom; phase = now.phase }
+retires_now _ = refl
+
+skips_from : (now : State) (count : ℕ) → foldl advance now (skips count) ≡ record { epoch = now.epoch + count; atom = now.atom; phase = now.phase }
+unfolding replicate
+skips_from now zero = ap (λ it. record { epoch = it; atom = now.atom; phase = now.phase }) omega
+skips_from now (suc count) =
+    skips_from (record { epoch = now.epoch + 1; atom = now.atom; phase = now.phase }) count
+      ∙ ap (λ it. record { epoch = it; atom = now.atom; phase = now.phase }) omega
+
+pub replay_skips : (items : List Model) (count : ℕ)
+    → replay (items ++ skips count)
+      ≡ record { epoch = (replay items).epoch + count; atom = (replay items).atom; phase = (replay items).phase }
+unfolding replay
+replay_skips items count = foldl-append advance start items (skips count) ∙ skips_from (replay items) count

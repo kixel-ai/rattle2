@@ -1,5 +1,5 @@
 -- How far a walk of `walks.rt` is. What it promises is `IsStrange` alone, and the rest is how its proof goes.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.ffi_cases.types use walks-Walk
 from Rattle.ffi_runtime.specs.Gate use Event, Phase, empties, limit, next, refuses, replay, takes
 from Rattle.ffi_runtime.specs.Nodes use Refuses
@@ -10,9 +10,9 @@ from native.List use length
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
--- More happened to the value since the first look than the steps of this walk, or as much in all as an epoch can count.
+-- More happened to the value since the first look than the steps of this walk, or as much in all as an epoch counts.
 abbrev pub IsStrange : walks-Walk → Type 0
-IsStrange it = (length it.first.items + it.steps < length it.last.items) ⊎ (2 ^ 64 - 1 ≤ length it.last.items)
+IsStrange it = (length it.first.items + it.steps < length it.last.items) ⊎ (limit ≤ length it.last.items)
 
 abbrev pub IsStopped : Option walks-Walk → Type 0
 IsStopped none = Unit {0}

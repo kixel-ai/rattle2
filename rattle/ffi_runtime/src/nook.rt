@@ -1,0 +1,81 @@
+//! One place that only the thread with its key takes, and then puts back. So nobody ever finds it empty, or waits for it.
+//!
+//! Each step swaps two names, of which one is always in here. That is the key while the place is out, and otherwise the one that whoever
+//! takes the place gets for it. So nobody has the key while the place is out, and nobody has the other one while it is in.
+
+ghost { from Prim.Native.Nat use ℕ };
+
+use crate::block::Spot;
+use crate::life::Vacant;
+use crate::spare::Entry;
+use std::cell::HasKey;
+use std::marker::{Owns, PhantomData};
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+/// It always comes back with an entry of the same key, as `std`'s `KeyedCell` does. It is linear, so that nobody loses a place that
+/// some block needs back.
+pub struct Nook<X>(AtomicPtr<X>, PhantomData<*mut X>);
+
+unsafe impl<X> Owns for Nook<X> {
+    ghost Value = { specs.nook.Nook X };
+    ghost decode = { λ ends model. specs.nook.nook_of (X-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.nook.nook_definition Self-mir X-name };
+}
+
+unsafe impl<X: Send> Send for Nook<X> {}
+unsafe impl<X: Send> Sync for Nook<X> {}
+
+impl<X> Nook<X> {
+    /// Whoever has this key has the place alone from now on.
+    #[inline]
+    #[total]
+    pub fn of(spot: Spot<X>, out: Vacant) -> Nook<X>
+        ghost key: { ℕ }
+        ensures { result ≡ record { at = spot.at; key = key; out = out; value = spot.value } }
+    {
+        let Vacant(_) = out;
+        let Spot(place) = spot;
+        Nook(AtomicPtr::new(place), PhantomData)
+    }
+}
+
+impl<T: HasKey> Nook<Entry<T>> {
+    #[inline]
+    #[total]
+    pub fn take(&self, key: Vacant) -> (Spot<Entry<T>>, Vacant)
+        requires { key ≡ self.now.key }
+        ensures spot { (result.0.value.first ≡ self.now.value.first) × (result.0.at ≡ self.now.at) }
+        ensures out { result.1 ≡ self.now.out }
+    {
+        let Vacant(_) = key;
+        let found = self.0.swap(null_mut(), Ordering::AcqRel);
+        (Spot(found), Vacant(PhantomData))
+    }
+
+    #[inline]
+    #[total]
+    pub fn give(&self, spot: Spot<Entry<T>>, out: Vacant) -> Vacant
+        requires spot { (spot.value.first ≡ self.now.value.first) × (spot.at ≡ self.now.at) }
+        requires out { out ≡ self.now.out }
+        ensures { result ≡ self.now.key }
+    {
+        let Vacant(_) = out;
+        let Spot(place) = spot;
+        self.0.swap(place, Ordering::AcqRel);
+        Vacant(PhantomData)
+    }
+
+    /// Nobody else can use it any more, so this takes no step that others see.
+    #[inline]
+    #[total]
+    pub fn into_inner(self, key: Vacant) -> (Spot<Entry<T>>, Vacant)
+        requires { key ≡ self.key }
+        ensures spot { (result.0.value.first ≡ self.value.first) × (result.0.at ≡ self.at) }
+        ensures key { result.1 ≡ key }
+    {
+        let Nook(word, _) = self;
+        (Spot(word.into_inner()), key)
+    }
+}

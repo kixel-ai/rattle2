@@ -364,7 +364,7 @@ impl Writer<'_> {
         if !jni {
             let mut handles = vec![
                 "ffi_runtime::call::Hold".into(),
-                "ffi_runtime::node::Node".into(),
+                "ffi_runtime::bench::Bench".into(),
             ];
             if !self.work.is_empty() {
                 handles.push("ffi_runtime::task::Task".into());

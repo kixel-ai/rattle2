@@ -198,6 +198,8 @@ Current C call costs (`swole`):
 | Call a method that lends its bytes *(Ryzen 9 9950X, median of 7; read-only lane vs. lending in lane)* | 38.0 / 253 | **15.8 / 87** |
 | Make a handle, and free it *(Ryzen 9 9950X, median of 7; before vs. with node recycling)* | 52.5 / 477 | **24.8 / 347** |
 
+These are from before a freed node gave its memory back, which [added 60 to 130 instructions](../rattle/ffi_runtime/README.md#who-may-use-a-handle) to each that takes a lock.
+
 **To prove `moq_wire_c`**, the 1,143 functions that `moq_wire` makes, takes 13.4 s of CPU time for the theorem and 4.0 s for the MIR.
 
 Both C and C++ copy a payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`.

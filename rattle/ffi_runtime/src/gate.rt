@@ -5,16 +5,16 @@
 //! None of this knows the value's type, so all values share one kind of node.
 
 ghost { from Rattle.ffi_runtime.specs.Owners use IsNobody };
-ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsAlone, IsArmed, IsGate, IsHold, IsLink, IsRest, Leads, Lends, Refuses, Starts, Takes, Whose, now, names, rest_names };
+ghost { from Rattle.ffi_runtime.specs.Gate use replay };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsAlone, IsArmed, IsBlank, IsGate, IsHold, IsLink, IsOpen, IsOpened, IsRest, IsTurn, Leads, Lends, Refuses, Starts, Takes, Whose, blank_names, now, names, open_names, rest_names };
 
 use crate::life::{Idle, Life, Piece, Vacant};
 use crate::loan::PartMut;
-use crate::object::{Says, relink};
+use crate::object::{Says, agree, relink};
 use crate::owners::{Begun, Owners};
 use history::{Ledger, Seen};
 use std::algebra::Half;
 use std::cell::Seen as Of;
-use std::mem::forget_linear;
 
 /// Why a use is refused, before any code that it was for runs.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
@@ -29,11 +29,25 @@ pub enum Status {
     Outlived,
 }
 
+/// The highest epoch, and as many uses. 9 years of a billion a second don't get there, and then borrows are refused.
+pub(crate) const LIMIT: u64 = 288230376151711743;
+
+/// The epoch after this one, unless it is the highest.
+#[inline]
+#[total]
+fn one_later(epoch: u64) -> u64
+    ensures { result ≡ min (epoch + 1) specs.gate.limit }
+{
+    if epoch < LIMIT { epoch + 1 } else { LIMIT }
+}
+
 /// Whoever has this has the value alone. The link says what lends the value, as the other half does that is with it.
 #[derive(Drop)]
 pub struct Turn {
     pub(crate) mine: Half,
     pub(crate) link: Half,
+    /// Only this opens the value's place, so nobody else is there meanwhile.
+    pub(crate) key: Vacant,
     /// The bytes that a loan leads to, which whoever has the loan alone may write.
     pub(crate) view: Option<PartMut<u8>>,
 }
@@ -53,10 +67,11 @@ pub struct Gate {
     phase: Phase,
     own: Half,
     link: Of<Half>,
+    key: Of<Vacant>,
     log: Ledger,
     /// Who owns the block that the value is in.
     block: Owners,
-    ghost fits: { IsGate epoch phase own link log },
+    ghost fits: { IsGate epoch phase own link key log },
 }
 
 /// A gate whose turn is out, while the thread that has its lock changes what lends the value.
@@ -65,10 +80,91 @@ pub struct Rest {
     name: Vacant,
     own: Half,
     link: Of<Half>,
+    key: Of<Vacant>,
     log: Ledger,
     /// Who owns the block that the value is in.
     block: Owners,
     ghost fits: { IsRest epoch own log },
+}
+
+/// How the value is lent, without the turn.
+pub(crate) enum Parted {
+    Moved { name: Vacant },
+    Lent { loan: bool, uses: u64, life: Life },
+}
+
+/// A gate whose turn is out, while the thread that has its lock looks at what lends the value, which stays as it is.
+pub(crate) struct Open {
+    epoch: u64,
+    phase: Parted,
+    own: Half,
+    link: Of<Half>,
+    key: Of<Vacant>,
+    log: Ledger,
+    /// Who owns the block that the value is in.
+    block: Owners,
+    ghost fits: { IsOpen epoch phase own log },
+}
+
+/// All that stays of a gate where no value is, which takes no bytes. Its epoch is no higher than one that others keep for it.
+pub(crate) struct Blank {
+    own: Half,
+    mine: Half,
+    link: Half,
+    /// What says what lends the next value.
+    other: Half,
+    key: Vacant,
+    life: Vacant,
+    block: Vacant,
+    log: Ledger,
+    ghost fits: { IsBlank own mine link other log },
+}
+
+impl Blank {
+    /// One of its own, where nothing was yet.
+    #[total]
+    pub(crate) fn new() -> Blank
+        ensures { (replay result.log.items).epoch ≡ 0 }
+    {
+        let (own, mine) = Half::pair();
+        let (link, other) = Half::pair();
+        Blank {
+            own,
+            mine,
+            link,
+            other,
+            key: Vacant::new(),
+            life: Vacant::new(),
+            block: Vacant::new(),
+            log: Ledger::new(),
+        }
+    }
+
+    /// The same as a gate, which counts on from this epoch. It is as if nobody had had those before.
+    #[total]
+    pub(crate) fn unfold(self, epoch: u64) -> (Gate, Half)
+        requires { (min (replay self.log.items).epoch specs.gate.limit ≤ epoch) × (epoch ≤ specs.gate.limit) }
+        ensures gate { (names result.0 ≡ blank_names self) × ((now result.0).phase ≡ specs.gate.moved) × IsNobody result.0.block }
+        ensures link { IsLink (blank_names self) result.1 0 }
+    {
+        let Blank { own, mine, link, other, key, life, block, mut log } = self;
+        log.extend();
+        let of = Of::of(&link);
+        let opens = Of::of(&key);
+        let phase = Phase::Moved { name: life, turn: Turn { mine, link, key, view: None } };
+        (Gate { epoch, phase, own, link: of, key: opens, log, block: Owners::of(block) }, other)
+    }
+
+    /// Nobody else has what says what lends the next value.
+    #[total]
+    pub(crate) fn excludes(self, armed: Armed) -> Blank
+        requires { names armed.gate.1 ≡ blank_names self }
+        ensures { ⊥ }
+    {
+        let Blank { own, mine, link, other, key, life, block, log } = self;
+        let Armed { link: third, fresh: _, piece, seen: _, gate: _ } = armed;
+        Blank { own, mine, link: link.join(other).join(third), other: Half::pair().0, key, life, block: block.without(piece), log }
+    }
 }
 
 /// What becomes of a direct use that shares the value.
@@ -115,15 +211,6 @@ pub(crate) struct Armed {
     ghost fits: { IsArmed link fresh piece seen (names gate.1) },
 }
 
-impl Armed {
-    /// No value will come.
-    #[inline]
-    #[total]
-    pub(crate) fn lose(self) {
-        unsafe { forget_linear(self) }
-    }
-}
-
 /// For a caller that has seen nothing of a node, so no use has to come after another.
 #[inline]
 #[total]
@@ -139,7 +226,7 @@ impl Phase {
         ensures { Refuses (specs.gate.refuses_shared (specs.nodes.phase_of self.now)) result }
     {
         match self {
-            Phase::Lent { loan: false, uses, .. } => if *uses < u64::MAX { None } else { Some(Status::Borrowed) },
+            Phase::Lent { loan: false, uses, .. } => if *uses < LIMIT { None } else { Some(Status::Borrowed) },
             Phase::Lent { loan: true, uses, .. } => if *uses == 0 { None } else { Some(Status::Exclusive) },
             Phase::Moved { .. } => Some(Status::Moved),
             Phase::Alone { .. } | Phase::Taken { .. } => Some(Status::Exclusive),
@@ -167,7 +254,7 @@ impl Phase {
     {
         match self {
             Phase::Lent { loan, uses, .. } => {
-                let goes = if exclusive { *loan && *uses == 0 } else { *uses < u64::MAX };
+                let goes = if exclusive { *loan && *uses == 0 } else { *uses < LIMIT };
                 if goes { None } else { Some(Status::Borrowed) }
             }
             Phase::Moved { .. } => Some(Status::Outlived),
@@ -178,19 +265,6 @@ impl Phase {
 }
 
 impl Gate {
-    /// A gate where nothing is yet, and the other half of what says what lends its value.
-    #[inline]
-    #[total]
-    pub fn new() -> (Gate, Half)
-        ensures { (now result.0 ≡ specs.gate.start) × IsLink (names result.0) result.1 0 × IsNobody result.0.block }
-    {
-        let (own, mine) = Half::pair();
-        let (link, other) = Half::pair();
-        let of = Of::of(&link);
-        let phase = Phase::Moved { name: Vacant::new(), turn: Turn { mine, link, view: None } };
-        (Gate { epoch: 0, phase, own, link: of, log: Ledger::new(), block: Owners::new() }, other)
-    }
-
     /// All that happened to it so far. Whoever keeps this knows that it stays so.
     #[inline]
     #[total]
@@ -208,9 +282,9 @@ impl Gate {
         ensures { (result ≡ self) × specs.nodes.Extends since self.log }
     {
         let mut since = since;
-        let Gate { epoch, phase, own, link, mut log, block } = self;
+        let Gate { epoch, phase, own, link, key, mut log, block } = self;
         log.compare(&mut since);
-        Gate { epoch, phase, own, link, log, block }
+        Gate { epoch, phase, own, link, key, log, block }
     }
 
     /// The epoch at which a borrow is lent now.
@@ -235,32 +309,23 @@ impl Gate {
         }
     }
 
-    /// While nobody has the value alone, the other half of the link tells what it is lent as, or that it is gone.
+    /// While nobody has the value alone, the turn is here. The thread that has the lock may use it, and has to put it back.
     #[inline]
     #[total]
-    pub fn agree(self, half: Half) -> (Gate, Half)
-        requires { half.name ≡ (names self).link }
-        ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) × (result.0.block ≡ self.block) }
-        ensures half { IsLink (names self) result.1 (specs.nodes.count half) }
-        ensures tells { specs.nodes.Tells (now self) (specs.nodes.count half) }
+    pub(crate) fn open(self) -> (Open, Turn)
+        requires { specs.nodes.IsFree (now self).phase }
+        ensures same { IsOpened self result.0 }
+        ensures turn { IsTurn result.1 (names self) (specs.nodes.lends (now self)) }
     {
-        let Gate { epoch, phase, own, link, log, block } = self;
-        let mut half = half;
-        let phase = match phase {
+        let Gate { epoch, phase, own, link, key, log, block } = self;
+        match phase {
+            Phase::Moved { name, turn } => (Open { epoch, phase: Parted::Moved { name }, own, link, key, log, block }, turn),
             Phase::Lent { loan, uses, life, turn } => {
-                let Turn { mine, link: mut lends, view } = turn;
-                lends.update(&mut half);
-                Phase::Lent { loan, uses, life, turn: Turn { mine, link: lends, view } }
+                (Open { epoch, phase: Parted::Lent { loan, uses, life }, own, link, key, log, block }, turn)
             }
-            Phase::Moved { name, turn } => {
-                let Turn { mine, link: mut lends, view } = turn;
-                lends.update(&mut half);
-                Phase::Moved { name, turn: Turn { mine, link: lends, view } }
-            }
-            Phase::Alone { name } => Phase::Alone { name },
-            Phase::Taken { loan, name } => Phase::Taken { loan, name },
-        };
-        (Gate { epoch, phase, own, link, log, block }, half)
+            Phase::Alone { name: _ } => unreachable!(),
+            Phase::Taken { loan: _, name: _ } => unreachable!(),
+        }
     }
 
     /// A direct use begins that shares the value.
@@ -269,20 +334,20 @@ impl Gate {
     pub fn share(self, fresh: Idle) -> Start
         ensures { Starts self fresh result }
     {
-        let Gate { epoch, phase, own, link, mut log, block } = self;
+        let Gate { epoch, phase, own, link, key, mut log, block } = self;
         log.append();
         if let Some(status) = phase.refuses_shared() {
-            return Start::Refused(Gate { epoch, phase, own, link, log, block }, status);
+            return Start::Refused(Gate { epoch, phase, own, link, key, log, block }, status);
         }
         let Phase::Lent { loan, uses, life, turn } = phase else { unreachable!() };
         if loan {
             let (name, idle) = life.rest();
-            let epoch = epoch.saturating_add(1);
-            return Start::Ends(Rest { epoch, name, own, link, log, block }, turn, idle, fresh);
+            let epoch = one_later(epoch);
+            return Start::Ends(Rest { epoch, name, own, link, key, log, block }, turn, idle, fresh);
         }
         let (life, piece) = life.split();
         let phase = Phase::Lent { loan, uses: uses + 1, life, turn };
-        Start::Goes(Gate { epoch, phase, own, link, log, block }, piece)
+        Start::Goes(Gate { epoch, phase, own, link, key, log, block }, piece)
     }
 
     /// A use ends that shared the value or a loan of it.
@@ -292,13 +357,13 @@ impl Gate {
         requires { piece.name ≡ (specs.nodes.names self).life }
         ensures { Leads self specs.gate.leaves result }
     {
-        let Gate { epoch, phase, own, link, mut log, block } = self;
+        let Gate { epoch, phase, own, link, key, mut log, block } = self;
         log.append();
         match phase {
             Phase::Lent { loan, uses, life, turn } => {
                 let life = life.join(piece);
                 let phase = Phase::Lent { loan, uses: uses - 1, life, turn };
-                Gate { epoch, phase, own, link, log, block }
+                Gate { epoch, phase, own, link, key, log, block }
             }
             Phase::Moved { name, .. } | Phase::Alone { name } | Phase::Taken { name, .. } => {
                 name.without(piece);
@@ -326,17 +391,17 @@ impl Gate {
     pub fn take(self) -> Take
         ensures { Takes self result }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
         if let Some(status) = phase.refuses_alone() {
-            return Take::Refused(Gate { epoch, phase, own, link, log, block }, status);
+            return Take::Refused(Gate { epoch, phase, own, link, key, log, block }, status);
         }
         let Phase::Lent { loan, uses: _, life, turn } = phase else { unreachable!() };
         let (name, idle) = life.rest();
-        let Turn { mut mine, link: lends, view } = turn;
+        let Turn { mut mine, link: lends, key: opens, view } = turn;
         own.update(&mut mine);
         let phase = Phase::Taken { loan, name };
-        Take::Goes(Gate { epoch, phase, own, link, log, block }, Turn { mine, link: lends, view }, idle, loan)
+        Take::Goes(Gate { epoch, phase, own, link, key, log, block }, Turn { mine, link: lends, key: opens, view }, idle, loan)
     }
 
     /// It ends, and left the value as it was.
@@ -346,13 +411,13 @@ impl Gate {
         requires { (loan : _) × Whose (names self) turn idle (specs.gate.taken loan) (specs.nodes.link_code idle loan) }
         ensures { Leads self specs.gate.returns result }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
-        let Turn { mut mine, link: lends, view } = turn;
+        let Turn { mut mine, link: lends, key: opens, view } = turn;
         own.update(&mut mine);
         let Phase::Taken { loan, name } = phase else { unreachable!() };
-        let phase = Phase::Lent { loan, uses: 0, life: Life::new(name, idle), turn: Turn { mine, link: lends, view } };
-        Gate { epoch, phase, own, link, log, block }
+        let phase = Phase::Lent { loan, uses: 0, life: Life::new(name, idle), turn: Turn { mine, link: lends, key: opens, view } };
+        Gate { epoch, phase, own, link, key, log, block }
     }
 
     /// It ends, and may have changed the value. So all borrows end that the value lent, and a new one may be a loan.
@@ -365,13 +430,13 @@ impl Gate {
         }
         ensures { Leads self (specs.gate.renews loan fresh) result }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
-        let Turn { mut mine, link: lends, view } = turn;
+        let Turn { mut mine, link: lends, key: opens, view } = turn;
         own.update(&mut mine);
         let Phase::Taken { loan: _, name } = phase else { unreachable!() };
-        let phase = Phase::Lent { loan, uses: 0, life: Life::new(name, fresh), turn: Turn { mine, link: lends, view } };
-        Gate { epoch: epoch.saturating_add(1), phase, own, link, log, block }
+        let phase = Phase::Lent { loan, uses: 0, life: Life::new(name, fresh), turn: Turn { mine, link: lends, key: opens, view } };
+        Gate { epoch: one_later(epoch), phase, own, link, key, log, block }
     }
 
     /// It ends, and has moved the value out.
@@ -381,13 +446,13 @@ impl Gate {
         requires { (atom : _) × (was : _) × Whose (names self) turn atom (specs.gate.taken was) 0 }
         ensures { Leads self specs.gate.empties result × (result.block ≡ self.block) }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
-        let Turn { mut mine, link: lends, view } = turn;
+        let Turn { mut mine, link: lends, key: opens, view } = turn;
         own.update(&mut mine);
         let Phase::Taken { loan: _, name } = phase else { unreachable!() };
-        let phase = Phase::Moved { name, turn: Turn { mine, link: lends, view } };
-        Gate { epoch: epoch.saturating_add(1), phase, own, link, log, block }
+        let phase = Phase::Moved { name, turn: Turn { mine, link: lends, key: opens, view } };
+        Gate { epoch: one_later(epoch), phase, own, link, key, log, block }
     }
 
     /// A value moves in, if none is here, with a block of this lifetime.
@@ -396,18 +461,18 @@ impl Gate {
     pub fn fill(self, fresh: Idle, its_block: Idle) -> Fill
         ensures { Fills self fresh its_block result }
     {
-        let Gate { epoch, phase, own, link, mut log, block } = self;
+        let Gate { epoch, phase, own, link, key, mut log, block } = self;
         let Phase::Moved { name, turn } = phase else {
-            return Fill::Full(Gate { epoch, phase, own, link, log, block }, fresh, its_block);
+            return Fill::Full(Gate { epoch, phase, own, link, key, log, block }, fresh, its_block);
         };
         match block.begin(its_block) {
             Begun::Full(block, its_block) => {
                 let phase = Phase::Moved { name, turn };
-                Fill::Full(Gate { epoch, phase, own, link, log, block }, fresh, its_block)
+                Fill::Full(Gate { epoch, phase, own, link, key, log, block }, fresh, its_block)
             }
             Begun::Goes(block, piece) => {
                 log.append();
-                Fill::Goes(Rest { epoch, name, own, link, log, block }, turn, fresh, piece)
+                Fill::Goes(Rest { epoch, name, own, link, key, log, block }, turn, fresh, piece)
             }
         }
     }
@@ -423,14 +488,79 @@ impl Gate {
         match self.fill(Idle::new(), Idle::new()) {
             Fill::Full(_gate, _fresh, _block) => unreachable!(),
             Fill::Goes(rest, turn, fresh, piece) => {
-                let Turn { mine, link: lends, view: _ } = turn;
+                let Turn { mine, link: lends, key: opens, view: _ } = turn;
                 let its_life = Of::of(&fresh);
                 let (lends, link) = relink(lends, link, Says::Lent(its_life.clone(), false));
-                let mut gate = rest.lend(Turn { mine, link: lends, view: None }, fresh);
+                let mut gate = rest.lend(Turn { mine, link: lends, key: opens, view: None }, fresh);
                 let seen = gate.witness();
                 let of = Of::of(&gate);
                 (gate, Armed { link, fresh: its_life, piece, seen, gate: of })
             }
+        }
+    }
+
+    /// What stays of it, and its epoch, unless a value is here or may come.
+    #[total]
+    pub(crate) fn fold(self, link: Half) -> Result<(Blank, u64), (Gate, Half)>
+        requires { link.name ≡ (names self).link }
+        ensures blank {
+            (it : _) → result ≡ Ok it → (blank_names it.0 ≡ names self) × specs.nodes.Counts it.1 (replay it.0.log.items)
+        }
+        ensures gate { (it : _) → result ≡ Err it → (it.0 ≡ self) × (((now self).phase ≡ specs.gate.moved) → IsNobody self.block → ⊥) }
+    {
+        let Gate { epoch, phase, own, link: of, key: opens, log, block } = self;
+        let Phase::Moved { name, turn } = phase else {
+            return Err((Gate { epoch, phase, own, link: of, key: opens, log, block }, link));
+        };
+        match block.vacate() {
+            Err(block) => Err((Gate { epoch, phase: Phase::Moved { name, turn }, own, link: of, key: opens, log, block }, link)),
+            Ok(block) => {
+                let Turn { mine, link: lends, key, view: _ } = turn;
+                let (lends, other) = agree(lends, link);
+                Ok((Blank { own, mine, link: lends, other, key, life: name, block, log }, epoch))
+            }
+        }
+    }
+
+    /// Whether a value may come, or is here, and nobody uses it, and its block has one owner.
+    #[total]
+    fn is_quiet(&self) -> bool
+        ensures {
+            result ≡ true → (specs.gate.refuses_alone (now self.now).phase ≡ None) × (specs.owners.is_sole self.now.block.by ≡ true)
+        }
+    {
+        match &self.phase {
+            Phase::Lent { uses, .. } => *uses == 0 && self.block.is_sole(),
+            _ => false,
+        }
+    }
+
+    /// No value will come. Nothing happens if somebody uses the gate, which no contract rules out.
+    #[total]
+    pub(crate) fn disarm(self, armed: Armed) -> Result<(Blank, u64), (Gate, Armed)>
+        requires { names armed.gate.1 ≡ names self }
+        ensures blank {
+            (it : _) → result ≡ Ok it
+            → (blank_names it.0 ≡ names self) × specs.nodes.Counts it.1 (replay it.0.log.items)
+              × (specs.gate.is_used (now self).phase ≡ false)
+        }
+        ensures gate { (it : _) → result ≡ Err it → it ≡ (self, armed) }
+    {
+        if !self.is_quiet() {
+            return Err((self, armed));
+        }
+        let Armed { link, fresh: _, piece, seen: _, gate: _ } = armed;
+        let (gate, idle) = self.less(piece);
+        let Some(_) = idle else { unreachable!() };
+        let (gate, turn) = match gate.take() {
+            Take::Goes(gate, turn, _, _) => (gate, turn),
+            Take::Refused(_gate, _) => unreachable!(),
+        };
+        let Turn { mine, link: lends, key, view: _ } = turn;
+        let (lends, link) = relink(lends, link, Says::Gone);
+        match gate.empty(Turn { mine, link: lends, key, view: None }).fold(link) {
+            Ok(it) => Ok(it),
+            Err((_gate, _link)) => unreachable!(),
         }
     }
 
@@ -442,9 +572,9 @@ impl Gate {
         ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) }
         ensures piece { result.1 ≡ piece.now }
     {
-        let Gate { epoch, phase, own, link, log, block } = self;
+        let Gate { epoch, phase, own, link, key, log, block } = self;
         let (block, piece) = block.more(piece);
-        (Gate { epoch, phase, own, link, log, block }, piece)
+        (Gate { epoch, phase, own, link, key, log, block }, piece)
     }
 
     /// One less. The last one gets the lifetime for which the block was lent.
@@ -454,10 +584,11 @@ impl Gate {
         requires { piece.name ≡ (names self).block }
         ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) }
         ensures last { (idle : _) → result.1 ≡ Some idle → (idle ≡ piece.atom) × IsNobody result.0.block }
+        ensures sole { specs.owners.is_sole self.block.by ≡ true → result.1 ≢ None }
     {
-        let Gate { epoch, phase, own, link, log, block } = self;
+        let Gate { epoch, phase, own, link, key, log, block } = self;
         let (block, idle) = block.less(piece);
-        (Gate { epoch, phase, own, link, log, block }, idle)
+        (Gate { epoch, phase, own, link, key, log, block }, idle)
     }
 
     /// The block that nobody owned a moment ago has an owner again, for another lifetime.
@@ -468,10 +599,10 @@ impl Gate {
         ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) }
         ensures piece { result.1 ≡ record { name = (names self).block; atom = idle } }
     {
-        let Gate { epoch, phase, own, link, log, block } = self;
+        let Gate { epoch, phase, own, link, key, log, block } = self;
         match block.begin(idle) {
             Begun::Full(_block, _idle) => unreachable!(),
-            Begun::Goes(block, piece) => (Gate { epoch, phase, own, link, log, block }, piece),
+            Begun::Goes(block, piece) => (Gate { epoch, phase, own, link, key, log, block }, piece),
         }
     }
 
@@ -481,25 +612,25 @@ impl Gate {
     pub fn hold(self, at: u64, exclusive: bool) -> Hold
         ensures { IsHold self at exclusive result }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
-        if at != epoch || epoch == u64::MAX {
-            return Hold::Refused(Gate { epoch, phase, own, link, log, block }, Status::Outlived);
+        if at != epoch || epoch == LIMIT {
+            return Hold::Refused(Gate { epoch, phase, own, link, key, log, block }, Status::Outlived);
         }
         if let Some(status) = phase.refuses_held(exclusive) {
-            return Hold::Refused(Gate { epoch, phase, own, link, log, block }, status);
+            return Hold::Refused(Gate { epoch, phase, own, link, key, log, block }, status);
         }
         let Phase::Lent { loan, uses, life, turn } = phase else { unreachable!() };
         if exclusive {
             let (name, idle) = life.rest();
-            let Turn { mut mine, link: lends, view } = turn;
+            let Turn { mut mine, link: lends, key: opens, view } = turn;
             own.update(&mut mine);
             let phase = Phase::Alone { name };
-            return Hold::Goes(Gate { epoch, phase, own, link, log, block }, Turn { mine, link: lends, view }, idle);
+            return Hold::Goes(Gate { epoch, phase, own, link, key, log, block }, Turn { mine, link: lends, key: opens, view }, idle);
         }
         let (life, piece) = life.split();
         let phase = Phase::Lent { loan, uses: uses + 1, life, turn };
-        Hold::Shares(Gate { epoch, phase, own, link, log, block }, piece)
+        Hold::Shares(Gate { epoch, phase, own, link, key, log, block }, piece)
     }
 
     /// A use ends that had a loan alone.
@@ -509,13 +640,13 @@ impl Gate {
         requires { Whose (names self) turn idle specs.gate.alone (specs.nodes.link_code idle true) }
         ensures { Leads self specs.gate.releases result }
     {
-        let Gate { epoch, phase, mut own, link, mut log, block } = self;
+        let Gate { epoch, phase, mut own, link, key, mut log, block } = self;
         log.append();
-        let Turn { mut mine, link: lends, view } = turn;
+        let Turn { mut mine, link: lends, key: opens, view } = turn;
         own.update(&mut mine);
         let Phase::Alone { name } = phase else { unreachable!() };
-        let phase = Phase::Lent { loan: true, uses: 0, life: Life::new(name, idle), turn: Turn { mine, link: lends, view } };
-        Gate { epoch, phase, own, link, log, block }
+        let phase = Phase::Lent { loan: true, uses: 0, life: Life::new(name, idle), turn: Turn { mine, link: lends, key: opens, view } };
+        Gate { epoch, phase, own, link, key, log, block }
     }
 
     /// All borrows end that the value lent, though some use may still share it.
@@ -524,9 +655,9 @@ impl Gate {
     pub fn retire(self) -> Gate
         ensures { Leads self specs.gate.retires result }
     {
-        let Gate { epoch, phase, own, link, mut log, block } = self;
+        let Gate { epoch, phase, own, link, key, mut log, block } = self;
         log.append();
-        Gate { epoch: epoch.saturating_add(1), phase, own, link, log, block }
+        Gate { epoch: one_later(epoch), phase, own, link, key, log, block }
     }
 
     /// Nobody has a piece of a value while somebody has it alone.
@@ -535,8 +666,8 @@ impl Gate {
         requires { IsAlone (names self) turn × (piece.name ≡ (names self).life) }
         ensures { ⊥ }
     {
-        let Gate { epoch, phase, mut own, link, log, block } = self;
-        let Turn { mut mine, link: _, view: _ } = turn;
+        let Gate { epoch, phase, mut own, link, key, log, block } = self;
+        let Turn { mut mine, link: _, key: _, view: _ } = turn;
         own.update(&mut mine);
         let phase = match phase {
             Phase::Alone { name } => Phase::Alone { name: name.without(piece) },
@@ -544,7 +675,7 @@ impl Gate {
             Phase::Moved { name, turn } => Phase::Moved { name: name.without(piece), turn },
             Phase::Lent { loan, uses, life, turn } => Phase::Lent { loan, uses, life: life.join(piece), turn },
         };
-        Gate { epoch, phase, own, link, log, block }
+        Gate { epoch, phase, own, link, key, log, block }
     }
 
     /// Nobody else has a value alone while somebody has.
@@ -553,10 +684,27 @@ impl Gate {
         requires { IsAlone (names self) one × IsAlone (names self) other }
         ensures { ⊥ }
     {
-        let Gate { epoch, phase, own, link, log, block } = self;
-        let Turn { mine: one, link: _, view: _ } = one;
-        let Turn { mine: other, link: _, view: _ } = other;
-        Gate { epoch, phase, own: own.join(one).join(other), link, log, block }
+        let Gate { epoch, phase, own, link, key, log, block } = self;
+        let Turn { mine: one, link: _, key: _, view: _ } = one;
+        let Turn { mine: other, link: _, key: _, view: _ } = other;
+        Gate { epoch, phase, own: own.join(one).join(other), link, key, log, block }
+    }
+}
+
+impl Open {
+    /// The turn is back.
+    #[inline]
+    #[total]
+    pub(crate) fn close(self, turn: Turn) -> Gate
+        requires { IsTurn turn (open_names self) (specs.nodes.lends (replay self.log.items)) }
+        ensures { IsOpened result self }
+    {
+        let Open { epoch, phase, own, link, key, log, block } = self;
+        let phase = match phase {
+            Parted::Moved { name } => Phase::Moved { name, turn },
+            Parted::Lent { loan, uses, life } => Phase::Lent { loan, uses, life, turn },
+        };
+        Gate { epoch, phase, own, link, key, log, block }
     }
 }
 
@@ -568,9 +716,9 @@ impl Rest {
         requires { Lends self turn fresh 0 }
         ensures { (names result ≡ rest_names self) × (result.log ≡ self.log) }
     {
-        let Rest { epoch, name, own, link, log, block } = self;
+        let Rest { epoch, name, own, link, key, log, block } = self;
         let phase = Phase::Lent { loan: false, uses: 0, life: Life::new(name, fresh), turn };
-        Gate { epoch, phase, own, link, log, block }
+        Gate { epoch, phase, own, link, key, log, block }
     }
 
     /// The same, for a use that shares it.
@@ -580,9 +728,9 @@ impl Rest {
         requires { Lends self turn fresh 1 }
         ensures { (names result.0 ≡ rest_names self) × (result.0.log ≡ self.log) × (result.1 ≡ specs.nodes.a_piece result.0) }
     {
-        let Rest { epoch, name, own, link, log, block } = self;
+        let Rest { epoch, name, own, link, key, log, block } = self;
         let (life, piece) = Life::new(name, fresh).split();
         let phase = Phase::Lent { loan: false, uses: 1, life, turn };
-        (Gate { epoch, phase, own, link, log, block }, piece)
+        (Gate { epoch, phase, own, link, key, log, block }, piece)
     }
 }

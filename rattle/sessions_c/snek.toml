@@ -11,7 +11,7 @@ deps = [
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::bench::Bench"]
 pointers = [
   "sessions_c::types::sessions_Bytes",
   "sessions_c::types::sessions_ietf_Endpoint",

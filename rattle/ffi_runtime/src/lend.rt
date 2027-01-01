@@ -1,38 +1,76 @@
 //! What a borrow names of what lent it, and a use through one.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Enters, Happened, IsLend, Uses, Whose, lent_for, link_code };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Enters, Happened, IsLend, Uses, Whose, lent_for, link_code, seat_of };
 
+use crate::bench::Bench;
 use crate::gate::{Status, Turn};
 use crate::life::{Idle, Piece};
 use crate::node::{Held, Node};
 use history::Seen;
+use std::marker::Model;
 
 /// The node of its lender, and the epoch at which that lent. Once the epoch is over, no use begins through the borrow. An
-/// epoch goes with one lifetime of one value, however often the node lends another.
+/// epoch goes with one lifetime of one value, however often the node lends another, and whoever has its seat.
 #[derive(Clone, Copy)]
 pub struct Lend {
-    pub(crate) node: &'static Node,
-    pub(crate) epoch: u64,
-    pub(crate) seen: Seen,
-    ghost fits: { IsLend node.now epoch seen },
+    bench: &'static Bench,
+    /// The epoch, and below it 6 bits that say which seat.
+    word: u64,
+    seen: Seen,
+    ghost fits: { IsLend (seat_of bench.now (word % 64)) (word / 64) seen },
+}
+
+/// A contract sees the node and the epoch apart.
+impl Model for Lend {
+    ghost Value = { specs.nodes.Lend };
+    ghost reads_ends = { true };
+    ghost Lend = { λ bench word seen. specs.nodes.lend_of bench.now word seen };
 }
 
 /// It keeps the value, and all that was lent for the same lifetime. It is linear, so whoever began it ends it.
 pub struct Use {
     pub(crate) lend: Lend,
     pub(crate) piece: Piece,
-    ghost fits: { piece ≡ record { name = lend.node.now.life; atom = lent_for lend.seen } },
+    ghost fits: { piece ≡ record { name = lend.node.life; atom = lent_for lend.seen } },
 }
 
 impl Lend {
+    #[inline]
+    #[total]
+    pub(crate) fn new(node: Node, epoch: u64, seen: Seen) -> Lend
+        requires { IsLend node epoch seen }
+        ensures { result ≡ record { node = node; epoch = epoch; seen = seen } }
+    {
+        let Node { bench, seat } = node;
+        Lend { bench, word: epoch * 64 + seat as u64, seen }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn node(self) -> Node
+        ensures { result ≡ self.node }
+    {
+        Node { bench: self.bench, seat: (self.word % 64) as usize }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn epoch(self) -> u64
+        ensures { result ≡ self.epoch }
+    {
+        self.word / 64
+    }
+
     /// C copies a borrow as it likes.
     #[inline]
     #[total]
     pub fn again(&mut self) -> Lend
         ensures same { self.new ≡ self.old }
         ensures copied { result ≡ self.old }
+        ensures lends { IsLend result.node result.epoch result.seen }
     {
-        *self
+        let Lend { bench, word, seen } = *self;
+        Lend { bench, word, seen }
     }
 
     /// All that had happened to its lender by then.
@@ -41,8 +79,7 @@ impl Lend {
     pub fn seen(self) -> Seen
         ensures { result ≡ self.seen }
     {
-        let Lend { node: _, epoch: _, seen } = self;
-        seen
+        self.seen
     }
 
     /// A use begins, unless the borrow is over or something else has the value alone.
@@ -52,8 +89,7 @@ impl Lend {
         ensures { Uses self since result.0 result.1 }
     {
         let mut lend = self;
-        let Lend { node, epoch, seen: lent } = lend.again();
-        let (held, seen) = node.hold(epoch, false, lent, since);
+        let (held, seen) = lend.node().hold(lend.epoch(), false, lend.seen, since);
         let held = match held {
             Err(status) => return (Err(status), seen),
             Ok(held) => held,
@@ -70,8 +106,8 @@ impl Lend {
     pub fn enter(self, since: Seen) -> (Result<Entered, Status>, Seen)
         ensures { Enters self since result.0 result.1 }
     {
-        let Lend { node, epoch, seen: lent } = self;
-        let (held, seen) = node.hold(epoch, true, lent, since);
+        let node = self.node();
+        let (held, seen) = node.hold(self.epoch(), true, self.seen, since);
         let held = match held {
             Err(status) => return (Err(status), seen),
             Ok(held) => held,
@@ -85,10 +121,10 @@ impl Lend {
 
 /// A use through a loan. Nobody else has the value until it ends, and nothing ends the loan.
 pub struct Entered {
-    pub(crate) node: &'static Node,
+    pub(crate) node: Node,
     pub(crate) turn: Turn,
     pub(crate) idle: Idle,
-    ghost fits: { Whose node.now turn idle specs.gate.alone (link_code idle true) },
+    ghost fits: { Whose node turn idle specs.gate.alone (link_code idle true) },
 }
 
 impl Entered {
@@ -108,7 +144,7 @@ impl Entered {
     #[inline]
     #[partial]
     pub fn end(self, since: Seen) -> Seen
-        ensures { Happened self.node.now since specs.gate.releases result }
+        ensures { Happened self.node since specs.gate.releases result }
     {
         let Entered { node, turn, idle } = self;
         node.release(Held::Alone(turn, idle), since)
@@ -120,9 +156,9 @@ impl Use {
     #[inline]
     #[partial]
     pub fn end(self, since: Seen) -> Seen
-        ensures { Happened self.lend.node.now since specs.gate.leaves result }
+        ensures { Happened self.lend.node since specs.gate.leaves result }
     {
         let Use { lend, piece } = self;
-        lend.node.leave(piece, since)
+        lend.node().leave(piece, since)
     }
 }

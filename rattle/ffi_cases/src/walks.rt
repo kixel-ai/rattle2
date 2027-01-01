@@ -6,6 +6,7 @@
 
 ghost { from Rattle.ffi_runtime.specs.Gate use alone, empties, holds, leaves, lent, moved, releases, renews, returns, shares, taken, takes };
 ghost { from Rattle.ffi_runtime.specs.Handles use names_of };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
 ghost { from Rattle.ffi_cases.specs.Walks use Answers, At, Closing, Goes, IsStopped, IsStrange, IsWalk, at_first, borrowed, exclusive, gave, gone, outlived, steps_for, went, why };
 
 use crate::claims::leak;
@@ -38,9 +39,9 @@ fn start(seen: Seen) -> Walk
 }
 
 fn share(object: &Object<Bytes>, walk: Walk) -> (Result<Shared<Bytes>, Status>, Walk)
-    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ object.now.node.log) × (walk.steps < 1000) }
     ensures goes { (fresh : _) × Goes walk (shares fresh) (why result.0) result.1 }
-    ensures its { elim result.0 [ Ok it ↦ (it.of.lend.node.now ≡ object.now.node.now) × (it.of.lend.seen ≡ result.1.last) | Err _ ↦ ⊤ ] }
+    ensures its { elim result.0 [ Ok it ↦ (it.of.lend.node ≡ object.now.node) × (it.of.lend.seen ≡ result.1.last) | Err _ ↦ ⊤ ] }
 {
     let Walk { first, last, steps } = walk;
     let (shared, last) = object.share(last);
@@ -48,7 +49,7 @@ fn share(object: &Object<Bytes>, walk: Walk) -> (Result<Shared<Bytes>, Status>, 
 }
 
 fn hold(lent: Ref<u8>, walk: Walk) -> (Result<Using<u8>, Status>, Walk)
-    requires { (walk.last.name ≡ lent.lend.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ lent.lend.node.log) × (walk.steps < 1000) }
     ensures goes { Goes walk (holds lent.lend.epoch false) (why result.0) result.1 }
     ensures its { elim result.0 [ Ok it ↦ it.of.lend ≡ lent.lend | Err _ ↦ ⊤ ] }
 {
@@ -58,9 +59,9 @@ fn hold(lent: Ref<u8>, walk: Walk) -> (Result<Using<u8>, Status>, Walk)
 }
 
 fn take(object: &Object<Bytes>, walk: Walk) -> (Result<Reserved, Status>, Walk)
-    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ object.now.node.log) × (walk.steps < 1000) }
     ensures goes { Goes walk takes (why result.0) result.1 }
-    ensures its { elim result.0 [ Ok it ↦ it.node.now ≡ object.now.node.now | Err _ ↦ ⊤ ] }
+    ensures its { elim result.0 [ Ok it ↦ it.node ≡ object.now.node | Err _ ↦ ⊤ ] }
 {
     let Walk { first, last, steps } = walk;
     let (taken, last) = object.take(last);
@@ -68,9 +69,9 @@ fn take(object: &Object<Bytes>, walk: Walk) -> (Result<Reserved, Status>, Walk)
 }
 
 fn enter(loan: Lend, walk: Walk) -> (Result<Entered, Status>, Walk)
-    requires { (walk.last.name ≡ loan.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ loan.node.log) × (walk.steps < 1000) }
     ensures goes { Goes walk (holds loan.epoch true) (why result.0) result.1 }
-    ensures its { elim result.0 [ Ok it ↦ it.node.now ≡ loan.node.now | Err _ ↦ ⊤ ] }
+    ensures its { elim result.0 [ Ok it ↦ it.node ≡ loan.node | Err _ ↦ ⊤ ] }
 {
     let Walk { first, last, steps } = walk;
     let (entered, last) = loan.enter(last);
@@ -78,7 +79,7 @@ fn enter(loan: Lend, walk: Walk) -> (Result<Entered, Status>, Walk)
 }
 
 fn end_shared(shared: Shared<Bytes>, walk: Walk) -> Walk
-    requires { (walk.last.name ≡ shared.of.lend.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ shared.of.lend.node.log) × (walk.steps < 1000) }
     ensures { Goes walk leaves None result }
 {
     let Walk { first, last, steps } = walk;
@@ -86,7 +87,7 @@ fn end_shared(shared: Shared<Bytes>, walk: Walk) -> Walk
 }
 
 fn end_using(held: Using<u8>, walk: Walk) -> Walk
-    requires { (walk.last.name ≡ held.of.lend.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ held.of.lend.node.log) × (walk.steps < 1000) }
     ensures { Goes walk leaves None result }
 {
     let Walk { first, last, steps } = walk;
@@ -94,7 +95,7 @@ fn end_using(held: Using<u8>, walk: Walk) -> Walk
 }
 
 fn end_entered(entered: Entered, walk: Walk) -> Walk
-    requires { (walk.last.name ≡ entered.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ entered.node.log) × (walk.steps < 1000) }
     ensures { Goes walk releases None result }
 {
     let Walk { first, last, steps } = walk;
@@ -102,7 +103,7 @@ fn end_entered(entered: Entered, walk: Walk) -> Walk
 }
 
 fn give_back(taken: Reserved, walk: Walk) -> Walk
-    requires { (walk.last.name ≡ taken.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ taken.node.log) × (walk.steps < 1000) }
     ensures { Goes walk returns None result }
 {
     let Walk { first, last, steps } = walk;
@@ -110,7 +111,7 @@ fn give_back(taken: Reserved, walk: Walk) -> Walk
 }
 
 fn put_back(owned: Owned<Bytes>, walk: Walk) -> Walk
-    requires { (walk.last.name ≡ owned.object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ owned.object.now.node.log) × (walk.steps < 1000) }
     ensures { (fresh : _) × Goes walk (renews false fresh) None result }
 {
     let Walk { first, last, steps } = walk;
@@ -118,9 +119,10 @@ fn put_back(owned: Owned<Bytes>, walk: Walk) -> Walk
 }
 
 fn lend_mut(owned: Owned<Bytes>, walk: Walk) -> (Lend, Walk)
-    requires { (walk.last.name ≡ owned.object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ owned.object.now.node.log) × (walk.steps < 1000) }
     ensures goes { (fresh : _) × Goes walk (renews true fresh) None result.1 }
-    ensures its { (result.0.node.now ≡ owned.object.now.node.now) × (result.0.seen ≡ result.1.last) }
+    ensures its { (result.0.node ≡ owned.object.now.node) × (result.0.seen ≡ result.1.last) }
+    ensures lends { IsLend result.0.node result.0.epoch result.0.seen }
 {
     let Walk { first, last, steps } = walk;
     let mut lend = owned.lend_mut(all_mut, last);
@@ -129,9 +131,9 @@ fn lend_mut(owned: Owned<Bytes>, walk: Walk) -> (Lend, Walk)
 }
 
 fn lend(owned: Owned<Bytes>, walk: Walk) -> (Ref<u8>, Walk)
-    requires { (walk.last.name ≡ owned.object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ owned.object.now.node.log) × (walk.steps < 1000) }
     ensures goes { (fresh : _) × Goes walk (renews true fresh) None result.1 }
-    ensures its { (result.0.lend.node.now ≡ owned.object.now.node.now) × (result.0.lend.seen ≡ result.1.last) }
+    ensures its { (result.0.lend.node ≡ owned.object.now.node) × (result.0.lend.seen ≡ result.1.last) }
 {
     let Walk { first, last, steps } = walk;
     let mut lent = owned.lend(part, last);
@@ -145,7 +147,7 @@ fn part(bytes: &mut Bytes) -> &[u8] {
 
 /// It takes two steps if the value comes out: its owner takes it, and then moves it out.
 fn close(object: &Object<Bytes>, walk: Walk) -> (Result<Option<Bytes>, Status>, Walk)
-    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    requires { (walk.last.name ≡ object.now.node.log) × (walk.steps < 1000) }
     ensures { Closing walk (gave result.0) result.1 }
 {
     let Walk { first, last, steps } = walk;
@@ -258,7 +260,7 @@ pub fn a_borrow(bytes: Bytes) -> Option<Walk>
 /// The rest of that walk: closing the value gives it back, and then it is gone.
 fn is_closed(handle: Handle<Bytes>, borrow: Ref<u8>, walk: Walk) -> Option<Walk>
     requires names {
-        (walk.last.name ≡ (names_of handle.shelf.value).log) × (borrow.lend.node.now ≡ names_of handle.shelf.value)
+        (walk.last.name ≡ (names_of handle.shelf.value).log) × (borrow.lend.node ≡ names_of handle.shelf.value)
     }
     requires here { At walk 14 1 (lent false 0) borrow.lend.epoch 0 }
     ensures { IsStopped result }

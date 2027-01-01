@@ -1,14 +1,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.ffi_runtime.crate.given use bench-blanks-given, bench-is_clear-given, bench-no_rows-given
+from Rattle.ffi_runtime.specs.Benches use AllAt, FirstAt, IsBlankAt, IsClear
 from Rattle.ffi_runtime.crate.given use
-    gate-impl-Gate-agree-given, gate-impl-Gate-empty-given, gate-impl-Gate-excludes-given, gate-impl-Gate-fill-given, gate-impl-Gate-give_back-given, gate-impl-Gate-hold-given, gate-impl-Gate-leave-given, gate-impl-Gate-new-given, gate-impl-Gate-release-given, gate-impl-Gate-renew-given, gate-impl-Gate-retire-given, gate-impl-Gate-share-given, gate-impl-Gate-take-given, gate-unseen-given, node-start-given, object-impl-Object-T-2-of-given
+    gate-impl-Gate-empty-given, gate-impl-Gate-excludes-given, gate-impl-Gate-fill-given, gate-impl-Gate-give_back-given, gate-impl-Gate-hold-given, gate-impl-Gate-leave-given, gate-impl-Blank-new-given, gate-impl-Blank-unfold-given, gate-impl-Gate-release-given, gate-impl-Gate-renew-given, gate-impl-Gate-retire-given, gate-impl-Gate-share-given, gate-impl-Gate-take-given, gate-unseen-given, object-impl-Object-T-2-of-given
 from Rattle.ffi_runtime.specs.Gate use
-    alone, empties, encode, fills, holds, is_loan, leaves, releases, renews, replay, retires, returns, shares, taken, takes
-from Rattle.ffi_runtime.specs.Nodes use link_code, names, turn_code
+    alone, empties, encode, fills, holds, is_loan, leaves, releases, renews, replay, retires, returns, shares, skips, taken, takes
+from Rattle.ffi_runtime.specs.Nodes use names, turn_code
 from Rattle.core.contracts use slot-Slot-read
 from Rattle.ffi_runtime.crate.given use
-    object-Inner-is_parametric-goal, object-impl-Track-T-new-given, object-relink-given
+    object-Inner-is_parametric-goal, object-impl-Track-T-new-given, object-agree-given, object-relink-given
 from Rattle.ffi_runtime.specs.Objects use At, code_by, code_of
 from Rattle.ffi_runtime.contracts use object-Place-read
 from Rattle.ffi_runtime.crate.given use cross-Packed-is_parametric-goal, cross-Single-is_parametric-goal, retained-State-is_parametric-goal
@@ -20,27 +22,33 @@ from RattleGenerated.Logic.Types.Forms use read_code
 from RattleOwnership.Ends use Ends
 from RattleLanguage.Types use Declarations
 from RattleOwnership.Model use Model, left_of, number, pair, right_of
-from Prim.Native.Nat use suc, zero, ℕ
-from native.List use length-map
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌≤◌
+from native.List use length, length-map
 from std.List use []
-from std.Bool use false
-from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
 
--- The content stays in its place, and the pool's places are any ones.
+-- What opens the content's place goes with the node.
 abbrev pub object-impl-Object-T-2-of {𝓁} : ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → (generics : _) → object-impl-Object-T-2-of-given {𝓁} generics
-object-impl-Object-T-2-of _ = record { of-2-ghosts = λ _. record { stays = 1 } }
+object-impl-Object-T-2-of _ = record { of-2-ghosts = λ args. record { key = (names args.gate.1).key } }
 
-abbrev pub node-start {𝓁} : node-start-given {𝓁}
-node-start = record { of-ghosts = λ _. record { stays = 0 } }
+abbrev pub bench-blanks {𝓁} : bench-blanks-given {𝓁, _}
+bench-blanks = record { seating = λ now. (now.count ≤ 64) × (length now.blanks ≡ 64) × FirstAt (IsBlankAt 0) now.count now.blanks }
 
-abbrev pub gate-impl-Gate-new {𝓁} : gate-impl-Gate-new-given {𝓁}
-gate-impl-Gate-new = record { new-2-ghosts = record { items = [] } }
+abbrev pub bench-no_rows {𝓁} : bench-no_rows-given {𝓁, _}
+bench-no_rows = record { seating = λ now. (now.count ≤ 64) × AllAt (λ row. row ≡ none) now.count now.rows }
 
-abbrev pub gate-impl-Gate-agree {𝓁} : gate-impl-Gate-agree-given {𝓁}
-gate-impl-Gate-agree = record {
-  update-ghosts = λ _. record { change = λ count. count };
-  update-in-Moved-ghosts = λ _. record { change = λ count. count };
+-- If what is left is clear, all are.
+abbrev pub bench-is_clear {𝓁} : bench-is_clear-given {𝓁, _}
+bench-is_clear = record { loop-row = λ now. IsClear now.row-iterator → IsClear now.rows.now }
+
+abbrev pub gate-impl-Blank-new {𝓁} : gate-impl-Blank-new-given {𝓁}
+gate-impl-Blank-new = record { new-4-ghosts = record { items = [] } }
+
+-- As many epochs as it takes to get to this one.
+abbrev pub gate-impl-Blank-unfold {𝓁} : gate-impl-Blank-unfold-given {𝓁}
+gate-impl-Blank-unfold = record {
+  extend-ghosts = λ args. record { more = skips (args.epoch - (replay args.self.log.items).epoch) };
 }
 
 abbrev pub gate-impl-Gate-share {𝓁} : gate-impl-Gate-share-given {𝓁}
@@ -104,6 +112,9 @@ gate-impl-Gate-excludes = record { update-ghosts = λ _. record { change = λ co
 
 abbrev pub gate-unseen {𝓁} : gate-unseen-given {𝓁}
 gate-unseen = record { new-ghosts = record { items = [] } }
+
+abbrev pub object-agree {𝓁} : object-agree-given {𝓁}
+object-agree = record { update-ghosts = λ _. record { change = λ count. count } }
 
 abbrev pub object-relink {𝓁} : object-relink-given {𝓁}
 object-relink = record { update-ghosts = λ args. record { change = λ _. code_by args.says } }

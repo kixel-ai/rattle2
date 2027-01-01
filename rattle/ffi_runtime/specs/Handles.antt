@@ -1,14 +1,13 @@
 -- What a handle promises.
 from Prim.Native.Nat use ℕ
-from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Block use Hull, Seam, Shelf, Spot
-from Rattle.ffi_runtime.specs.Gate use Event, is_moved
+from Rattle.ffi_runtime.specs.Gate use Event
 from Rattle.ffi_runtime.specs.Kept use Stays
 from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
-from Rattle.ffi_runtime.specs.Nodes use Filled, Happened, Loaned, Names
-from Rattle.ffi_runtime.specs.Objects use Began, FindsGone, Inner, IsBusy, IsLaned, Loans, Object, Seams, Shared, TakesOut, Track
-from Rattle.ffi_runtime.specs.Spare use Spare
+from Rattle.ffi_runtime.specs.Nodes use Happened, Lend, Loaned, Names, nowhere
+from Rattle.ffi_runtime.specs.Objects use Began, FindsGone, Hulls, IsBusy, Loans, Object, Seams, Shared, TakesOut
+from Rattle.ffi_runtime.specs.Nook use Nook
 from Rattle.ffi_runtime.types use gate-Status as Status, handle-End, handle-Handle, handle-Keep, handle-Out
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -19,21 +18,18 @@ from std.Path use ◌≡◌
 abbrev pub Shelves : (A B : Type 0) → Type 0
 Shelves A _ = Shelf A
 
-abbrev pub Hulls : (A B : Type 0) → Type 0
-Hulls _ _ = Hull
-
 mod _ (T : Type 0) where
   abbrev pub Handle : Type 0
-  Handle = handle-Handle T Seams Shelves Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Spare
+  Handle = handle-Handle T Hulls Seams Shelves Spot Stays Stays Addresses Lanes Lend ℕ Life Piece ℕ Loans Loaned Names Nook
 
   abbrev pub Keep : Type 0
-  Keep = handle-Keep T Seams Shelves Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Spare
+  Keep = handle-Keep T Hulls Seams Shelves Spot Stays Stays Addresses Lanes Lend ℕ Life Piece ℕ Loans Loaned Names Nook
 
   abbrev pub End : Type 0
-  End = handle-End T Seams Shelves Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Spare
+  End = handle-End T Hulls Seams Shelves Spot Stays Stays Addresses Lanes Lend ℕ Life Piece ℕ Loans Loaned Names Nook
 
   abbrev pub Out : Type 0
-  Out = handle-Out T Hulls Seams Shelves Spot Stays Stays Addresses Lanes ℕ Life Piece ℕ Loans Loaned Names Spare
+  Out = handle-Out T Hulls Seams Shelves Spot Stays Stays Addresses Lanes Lend ℕ Life Piece ℕ Loans Loaned Names Nook
 
   abbrev pub Head : Type 0
   Head = Option (Object T)
@@ -41,12 +37,12 @@ mod _ (T : Type 0) where
 mod _ {T : Type 0} where
   -- The node that says who uses the value.
   abbrev pub names_of : Head T → Names
-  names_of none = record { log = 0; life = 0; turn = 0; link = 0; block = 0 }
-  names_of (some object) = object.node.now
+  names_of none = nowhere
+  names_of (some object) = object.node
 
   abbrev pub IsHead : Head T → (block : ℕ) → (room : Pointer) → Type 0
   IsHead none _ _ = ⊥
-  IsHead (some object) block room = (object.node.now.block ≡ block) × (object.seam.whole ≡ room)
+  IsHead (some object) block room = (object.node.block ≡ block) × (object.seam.whole ≡ room)
 
   -- The object in the block is of the value in it, and its node counts this owner.
   abbrev pub IsHandle : Shelf (Head T) → Piece → Type 0

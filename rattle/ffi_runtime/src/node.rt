@@ -1,114 +1,118 @@
-//! Nodes: each one lends one value at a time, to any number of threads. A node is never freed, so whoever keeps a borrow of
-//! a value that is gone may still ask the node, which says that the borrow ended.
+//! Nodes: each one lends one value at a time, to any number of threads. Whoever keeps a borrow of a value that is gone may still ask
+//! the node, which says that the borrow ended. A node that nobody needs takes no memory but its seat's share of a bench.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, IsLocked, Names, Took, Whose, names, names_in };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, Names, Took, Whose, names, seat_of };
 
-use crate::block::{Both, Spot, rooted};
+use crate::bench::{Bench, Benches, Seat};
+use crate::block::{Both, Hull, Spot, full, vacant};
 use crate::gate::{Armed, Gate, Hold, Status, Take, Turn};
 use crate::lend::{Lend, Use};
 use crate::life::{Idle, Piece};
-use crate::object::emptied;
-use crate::spare::{Entry, Spare};
-use ffi_parked::{Parked, Two};
+use crate::spare::{Entry, Home, Spare};
+use ffi_parked::Parked;
 use history::Seen;
 use std::cell::{HasKey, Seen as Of};
 use std::marker::Model;
 use core::sync::SetOnce;
-use std::algebra::Half;
 use std::boxed::Box;
-use std::slot::{Slot, empty_array, from_array};
-use std::sync::{KeyedMutex, Mutex};
+use std::slot::Slot;
+use std::sync::Mutex;
 
-/// The slots are empty only while the thread that has the lock takes a step. Nothing is parked here once no use goes on, so whatever
-/// ends the last one takes it along.
-#[derive(Drop)]
-struct Locked {
-    gate: Slot<Gate>,
-    parked: Slot<Option<Box<dyn Parked>>>,
-    ghost full: { IsLocked gate parked },
-}
-
-impl HasKey for Locked {
-    ghost Key = { Names };
-    ghost key = { λ it. names_in it.gate };
+/// One seat of a bench.
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub(crate) bench: &'static Bench,
+    pub(crate) seat: usize,
+    ghost fits: { seat < 64 },
 }
 
 /// A contract sees the names that whatever goes with it has.
-#[derive(Drop)]
-pub struct Node {
-    locked: KeyedMutex<Locked>,
-}
-
 impl Model for Node {
     ghost Value = { Names };
     ghost reads_ends = { true };
-    ghost Node = { λ locked. names_in locked.first.gate };
+    ghost Node = { λ bench seat. seat_of bench.now seat };
 }
 
-#[inline]
-#[total]
-pub(crate) fn full<T>(value: T) -> Slot<T>
-    ensures { result ≡ Some value }
-{
-    let [slot] = from_array([value]);
-    slot
-}
-
-#[inline]
-#[total]
-pub(crate) fn vacant<T>() -> Slot<T>
-    ensures { result ≡ None }
-{
-    let [slot] = empty_array();
-    slot
-}
-
-/// A place beside a node, for the use that stands for a lane's.
+/// A place for the use that stands for a lane's. The unit has no bytes.
 pub(crate) type Stand = Spot<Slot<Use>>;
-/// Another, which has the node in it while that lends nothing. So the pool only passes this place's address around.
-pub(crate) type Berth = Spot<Slot<Entry<Resting>>>;
+type Bed = Both<Slot<Use>, ()>;
+
+/// A box for a node that lends nothing. It goes along with a value that the node lends, with nothing in it. So the pool only passes an
+/// address on.
+pub(crate) type Berth = Box<Entry<Cot>>;
+
+pub(crate) struct Cot {
+    pub(crate) resting: Slot<Resting>,
+}
+
+/// The pool's have a node in them.
+impl HasKey for Cot {
+    ghost Key = { Bool };
+    ghost key = { λ it. specs.benches.is_full it.resting };
+}
 
 pub(crate) struct Resting {
-    node: &'static Node,
+    node: Node,
     armed: Armed,
-    stand: Stand,
-    ghost fits: { (names armed.gate.1 ≡ node.now) × (stand.value ≡ None) },
+    /// With nothing in it.
+    bed: Box<Bed>,
+    ghost fits: { (names armed.gate.1 ≡ node) × (bed.head ≡ None) },
 }
 
-/// Any of them will do.
-impl HasKey for Resting {
-    ghost Key = { Unit };
-    ghost key = { λ _. tt };
-}
-
-/// The places beside a node, with nothing in them.
+/// What goes along with a node, with nothing in it.
 pub(crate) struct Beside {
     pub(crate) stand: Stand,
-    pub(crate) berth: Berth,
-    ghost bare: { (stand.value ≡ None) × (berth.value ≡ None) },
+    pub(crate) frame: Frame,
+    ghost bare: { (stand.value ≡ None) × (stand.at ≡ frame.hull.head) },
+}
+
+/// What frees the place of a use that stands.
+pub(crate) struct Frame {
+    hull: Hull<Slot<Use>, ()>,
+    rest: Spot<()>,
+    ghost fits: { rest.at ≡ hull.room },
 }
 
 /// A node that is ready for a value, and what goes with that value.
 pub(crate) struct Free {
-    pub(crate) node: &'static Node,
+    pub(crate) node: Node,
     pub(crate) armed: Armed,
+    pub(crate) berth: Berth,
     pub(crate) beside: Beside,
-    ghost fits: { names armed.gate.1 ≡ node.now },
+    ghost fits: { (names armed.gate.1 ≡ node) × (berth.value.resting ≡ None) },
 }
 
 /// Has one node that lent a value before, or none.
 struct Pool {
-    spare: Spare<Entry<Resting>>,
+    spare: Spare<Entry<Cot>>,
     /// What every entry names, in proofs only.
-    first: Of<Resting>,
-    ghost same: { (spare.at ≡ None) × (spare.value.first ≡ first) },
+    first: Of<Cot>,
+    ghost same: { (spare.value.first ≡ first) × (specs.benches.is_full first.1.resting ≡ true) },
 }
 
-/// A node's memory stays a node's, since borrows of the value that it lent may still name it. The first node that is given back
-/// sets this.
+/// A box with a node in it.
+struct Full {
+    berth: Berth,
+    ghost fits: { specs.benches.is_full berth.value.resting ≡ true },
+}
+
+/// Nodes that lent a value before are ready for the next one, which then takes no lock. The first one that is given back sets this.
 static SPARE: SetOnce<Pool> = SetOnce::new();
 /// The others, which only a thread needs that has several handles.
-static FREE: Mutex<Vec<Spot<Entry<Resting>>>> = Mutex::new(Vec::new());
+static FREE: Mutex<Vec<Full>> = Mutex::new(Vec::new());
+/// No more than one bench has seats for, so that a burst of handles leaves that many boxes. The others are freed.
+const MOST_FREE: usize = 64;
+
+/// The benches where somebody may get a seat.
+struct Open {
+    benches: Vec<&'static Bench>,
+    /// Which of them is next.
+    next: usize,
+}
+
+static OPEN: Mutex<Open> = Mutex::new(Open { benches: Vec::new(), next: 0 });
+/// Values get seats at so many in turn, as those of a bench share a lock. The others are only for a burst.
+const ACTIVE: usize = 16;
 
 /// One that lent a value before, if there is one.
 #[inline]
@@ -117,7 +121,7 @@ pub(crate) fn ready() -> Free {
     if let Some(pool) = SPARE.get() {
         if !pool.spare.is_empty() {
             if let Some(found) = pool.spare.take() {
-                return Free::of(found);
+                return Free::of(Full::back(found));
             }
         }
     }
@@ -129,7 +133,7 @@ pub(crate) fn ready() -> Free {
 
 #[cold]
 #[partial]
-fn stored() -> Option<Spot<Entry<Resting>>> {
+fn stored() -> Option<Full> {
     let mut free = FREE.lock();
     let found = free.pop();
     free.unlock();
@@ -139,85 +143,196 @@ fn stored() -> Option<Spot<Entry<Resting>>> {
 /// The pool starts with this node, unless another thread was first.
 #[cold]
 #[partial]
-fn start(resting: Resting, berth: Berth)
-    requires { berth.value ≡ None }
-{
-    let mut berth = berth;
-    let first = Of::of(&resting);
-    berth.as_mut().put(Entry { first: first.clone(), value: resting });
-    if let Err(pool) = SPARE.set(Pool { spare: Spare::of(berth.filled()), first }) {
+fn start(full: Full) {
+    let Full { berth } = full;
+    let first = berth.first.clone();
+    if let Err(pool) = SPARE.set(Pool { spare: Spare::of(Home::of(berth)), first }) {
         let Pool { spare, first: _ } = pool;
-        if let Some(resting) = spare.into_inner() {
-            store(resting);
+        if let Some(home) = spare.into_inner() {
+            store(Full::back(home));
         }
     }
 }
 
+/// Keeps it for another value, or gives up its seat and all that it has.
 #[cold]
 #[partial]
-fn store(resting: Spot<Entry<Resting>>) {
+fn store(full: Full) {
     let mut free = FREE.lock();
-    free.push(resting);
+    if free.len() < MOST_FREE {
+        free.push(full);
+        free.unlock();
+        return;
+    }
     free.unlock();
+    Free::of(full).lose();
+}
+
+/// A seat for a value while no node is free.
+#[cold]
+#[partial]
+fn seated() -> (Node, Armed)
+    ensures { names result.1.gate.1 ≡ result.0 }
+{
+    let mut open = OPEN.lock();
+    'searching: while open.benches.len() > 0 {
+        let count = open.benches.len();
+        open.next = open.next.wrapping_add(1);
+        // The last ones, so that those of a burst stay empty after it.
+        let at = count - 1 - open.next % usize::min(count, ACTIVE);
+        let bench = open.benches[at];
+        match bench.give() {
+            None => {
+                open.benches.swap_remove(at);
+            }
+            Some(Seat { seat, armed, is_last }) => {
+                if is_last {
+                    open.benches.swap_remove(at);
+                }
+                open.unlock();
+                return (Node { bench, seat }, armed);
+            }
+        }
+    }
+    let (Benches { first, others }, Seat { seat, armed, is_last: _ }) = Bench::more();
+    for bench in others {
+        open.benches.push(bench);
+    }
+    open.benches.push(first);
+    open.unlock();
+    (Node { bench: first, seat }, armed)
+}
+
+impl Frame {
+    /// The place, with nothing in it, and what frees it.
+    #[inline]
+    #[total]
+    fn open(bed: Box<Bed>) -> Beside
+        requires { bed.head ≡ None }
+    {
+        let (hull, stand, rest) = Hull::open(bed);
+        Beside { stand, frame: Frame { hull, rest } }
+    }
+
+    /// The place isn't back, which no contract rules out.
+    #[cold]
+    #[total]
+    fn lose(self) {
+        let Frame { hull, rest } = self;
+        hull.lose();
+        rest.lose();
+    }
+}
+
+impl Full {
+    /// A box of the pool's has a node in it, since it names what the pool does.
+    #[inline]
+    #[total]
+    fn back(home: Home<Entry<Cot>>) -> Full
+        requires { specs.benches.is_full home.first.1.resting ≡ true }
+    {
+        let berth = home.into_box();
+        let _ = &berth.value;
+        Full { berth }
+    }
+
+    #[cold]
+    #[partial]
+    fn of(node: Node, armed: Armed) -> Full
+        requires { names armed.gate.1 ≡ node }
+    {
+        let cot = Cot { resting: full(Resting { node, armed, bed: Beside::new().close() }) };
+        Full { berth: Box::new(Entry { first: Of::of(&cot), value: cot }) }
+    }
 }
 
 impl Beside {
-    /// Nobody uses the places any more, nor the node.
     #[inline]
     #[total]
-    pub(crate) fn lose(self) {
-        let Beside { stand, berth } = self;
-        stand.lose();
-        berth.lose();
+    fn close(self) -> Box<Bed>
+        ensures { result.head ≡ None }
+    {
+        let Beside { stand, frame: Frame { hull, rest } } = self;
+        hull.join(stand, rest)
+    }
+
+    #[partial]
+    fn new() -> Beside {
+        Frame::open(Box::new(Both { head: vacant(), room: () }))
     }
 }
 
 impl Free {
     /// One of its own, for a value while no node is free.
     #[cold]
-    #[total]
+    #[partial]
     fn new() -> Free {
-        let (gate, link) = Gate::new();
-        let (gate, armed) = gate.arm(link);
-        let (node, beside) = Node::new(gate);
-        Free { node, armed, beside }
+        let (node, armed) = seated();
+        let cot = Cot { resting: vacant() };
+        let berth = Box::new(Entry { first: Of::of(&cot), value: cot });
+        Free { node, armed, berth, beside: Beside::new() }
     }
 
     #[inline]
     #[total]
-    fn of(found: Spot<Entry<Resting>>) -> Free {
-        let (Entry { first: _, value: Resting { node, armed, stand } }, berth) = emptied(found);
-        Free { node, armed, beside: Beside { stand, berth } }
+    fn of(found: Full) -> Free {
+        let Full { mut berth } = found;
+        let Entry { first, value } = &mut *berth;
+        let Resting { node, armed, bed } = value.resting.take();
+        *first = Of::of(&*value);
+        Free { node, armed, berth, beside: Frame::open(bed) }
     }
 
+    /// It is ready for another value.
     #[inline]
     #[partial]
     pub(crate) fn give_back(self) {
-        let Free { node, armed, beside: Beside { stand, berth } } = self;
-        let resting = Resting { node, armed, stand };
-        let Some(pool) = SPARE.get() else {
-            return start(resting, berth);
-        };
+        let Free { node, armed, berth, beside } = self;
         let mut berth = berth;
-        berth.as_mut().put(Entry { first: pool.first.clone(), value: resting });
-        let resting = berth.filled();
+        let Entry { first, value } = &mut *berth;
+        value.resting.put(Resting { node, armed, bed: beside.close() });
+        let Some(pool) = SPARE.get() else {
+            *first = Of::of(&*value);
+            return start(Full { berth });
+        };
+        *first = pool.first.clone();
         if !pool.spare.is_empty() {
-            return store(resting);
+            return store(Full { berth });
         }
-        if let Some(other) = pool.spare.give(resting) {
-            store(other);
+        if let Some(other) = pool.spare.give(Home::of(berth)) {
+            store(Full::back(other));
         }
     }
+
+    /// No value will come, so all that it has is freed.
+    #[cold]
+    #[partial]
+    fn lose(self) {
+        let Free { node, armed, berth, beside } = self;
+        let Both { head: _head, room: _room } = *beside.close();
+        let Entry { first: _first, value: Cot { resting: _resting } } = *berth;
+        node.leave_seat(armed);
+    }
+}
+
+/// The place of the use that stands isn't back, which no contract rules out. So only the node is left.
+#[cold]
+#[partial]
+pub(crate) fn lose_frame(node: Node, armed: Armed, berth: Berth, frame: Frame)
+    requires { (names armed.gate.1 ≡ node) × (berth.value.resting ≡ None) }
+{
+    frame.lose();
+    Free { node, armed, berth, beside: Beside::new() }.give_back();
 }
 
 /// A use that has the value alone, and hasn't touched it yet. So a call that takes many values may give them all back.
 pub struct Reserved {
-    pub(crate) node: &'static Node,
+    pub(crate) node: Node,
     pub(crate) turn: Turn,
     pub(crate) idle: Idle,
     /// Whether the value is lent as a `&mut`.
     pub(crate) loan: bool,
-    ghost fits: { specs.nodes.IsTaken node.now turn idle loan },
+    ghost fits: { specs.nodes.IsTaken node turn idle loan },
 }
 
 /// A use through a borrow, which keeps what lent it from ending the borrow.
@@ -231,7 +346,7 @@ impl Reserved {
     #[inline]
     #[partial]
     pub fn give_back(self, since: Seen) -> Seen
-        ensures { Happened self.node.now since specs.gate.returns result }
+        ensures { Happened self.node since specs.gate.returns result }
     {
         let Reserved { node, turn, idle, loan: _ } = self;
         node.step(move |gate|
@@ -248,75 +363,53 @@ impl Reserved {
 }
 
 impl Node {
-    /// It lasts as long as the process.
-    #[inline]
-    #[total]
-    pub(crate) fn new(gate: Gate) -> (&'static Node, Beside)
-        ensures { result.0.now ≡ names gate }
-    {
-        let head = Node { locked: KeyedMutex::new(Locked { gate: full(gate), parked: full(None) }) };
-        let (node, room) = rooted(Box::new(Both { head, room: Both { head: vacant(), room: vacant() } }));
-        let (seam, stand, berth) = room.split();
-        seam.lose();
-        (node, Beside { stand, berth })
-    }
-
     /// Takes one step, or more that others see as one.
     #[inline]
     #[partial]
-    pub(crate) fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&self, step: F) -> R
-        requires allowed { (gate : _) → names gate ≡ self.now → F-FnOnce.pre step gate }
+    pub(crate) fn step<R, F: FnOnce(Gate) -> (Gate, R)>(self, step: F) -> R
+        requires allowed { (gate : _) → names gate ≡ self → F-FnOnce.pre step gate }
         requires keeps_names {
-            (gate : _) (out : _) → names gate ≡ self.now → F-FnOnce.post step gate out → names out.0 ≡ names gate
+            (gate : _) (out : _) → names gate ≡ self → F-FnOnce.post step gate out → names out.0 ≡ names gate
         }
-        ensures ran { (gate : _) × (new : _) × (names gate ≡ self.now) × F-FnOnce.post step gate (new, result) }
+        ensures ran { (gate : _) × (new : _) × (names gate ≡ self) × F-FnOnce.post step gate (new, result) }
     {
-        let (out, over) = self.locked.with(move |locked|
-            requires { (gate : _) → locked.old.gate ≡ Some gate → F-FnOnce.pre step gate }
-            ensures {
-                (gate : _) × (new : _) × (locked.old.gate ≡ Some gate) × (locked.new.gate ≡ Some new)
-                × F-FnOnce.post step gate (new, result.0)
-            }
-        {
-            let (gate, out) = step(locked.gate.take());
-            let parked = locked.parked.take();
-            let (parked, over) = if gate.is_used() { (parked, None) } else { (None, parked) };
-            locked.gate.put(gate);
-            locked.parked.put(parked);
-            (out, over)
-        });
-        if let Some(it) = over {
-            // The lock is free again, since this drops values.
-            it.end();
-        }
-        out
+        self.bench.step(self.seat, step)
     }
 
     /// Keeps it until the last use of the value ends, which ends it. It comes back if none goes on.
     #[partial]
-    pub fn park<P: Parked + 'static>(&self, it: Box<P>) -> Option<Box<P>> {
-        self.locked.with(move |locked|
-            ensures { names_in locked.new.gate ≡ names_in locked.old.gate }
-        {
-            if !locked.gate.get().is_used() {
-                return Some(it);
+    pub fn park<P: Parked + 'static>(self, it: Box<P>) -> Option<Box<P>> {
+        self.bench.park(self.seat, it)
+    }
+
+    /// Nobody needs it any more, until somebody gets the seat.
+    #[cold]
+    #[partial]
+    fn leave_seat(self, armed: Armed)
+        requires { names armed.gate.1 ≡ self }
+    {
+        match self.bench.leave(self.seat, armed) {
+            Ok(false) => {}
+            Ok(true) => {
+                let mut open = OPEN.lock();
+                open.benches.push(self.bench);
+                open.unlock();
             }
-            // A block has one last owner, so there is only ever one, but no contract says so.
-            let parked: Box<dyn Parked> = match locked.parked.take() {
-                None => it,
-                Some(other) => Box::new(Two(other, it)),
-            };
-            locked.parked.put(Some(parked));
-            None
-        })
+            // Somebody uses it, though no value is here. No contract says that this can't be, so it stays ready for one.
+            Err(armed) => {
+                let mut free = FREE.lock();
+                free.push(Full::of(self, armed));
+                free.unlock();
+            }
+        }
     }
 
     /// A use ends that shared the value or a loan of it.
     #[inline]
     #[partial]
-    pub fn leave(&self, piece: Piece, since: Seen) -> Seen
-        requires { piece.name ≡ self.now.life }
-        ensures { Happened self.now since specs.gate.leaves result }
+    pub fn leave(self, piece: Piece, since: Seen) -> Seen
+        requires { piece.name ≡ self.life }
+        ensures { Happened self since specs.gate.leaves result }
     {
         self.step(move |gate|
             requires { piece.name ≡ (names gate).life }
@@ -331,9 +424,9 @@ impl Node {
     /// A use of the lender itself begins that has the value alone, once the one is over that stood for a lane's.
     #[inline]
     #[partial]
-    pub(crate) fn take(&'static self, standing: Option<Piece>, since: Seen) -> (Result<Reserved, Status>, Seen)
-        requires { (piece : _) → standing ≡ Some piece → piece.name ≡ self.now.life }
-        ensures { Took self.now since result.0 result.1 }
+    pub(crate) fn take(self, standing: Option<Piece>, since: Seen) -> (Result<Reserved, Status>, Seen)
+        requires { (piece : _) → standing ≡ Some piece → piece.name ≡ self.life }
+        ensures { Took self since result.0 result.1 }
     {
         let (taken, seen) = self.step(move |gate|
             requires { (piece : _) → standing ≡ Some piece → piece.name ≡ (names gate).life }
@@ -361,9 +454,10 @@ impl Node {
     /// It ends, and has put a value that is lent for this lifetime.
     #[inline]
     #[partial]
-    pub(crate) fn renew(&'static self, turn: Turn, loan: bool, fresh: Idle, since: Seen) -> Lend
-        requires { specs.nodes.IsRenewed self.now turn loan fresh }
-        ensures { (result.node.now ≡ self.now) × Happened self.now since (specs.gate.renews loan fresh) result.seen }
+    pub(crate) fn renew(self, turn: Turn, loan: bool, fresh: Idle, since: Seen) -> Lend
+        requires { specs.nodes.IsRenewed self turn loan fresh }
+        ensures { (result.node ≡ self) × Happened self since (specs.gate.renews loan fresh) result.seen }
+        ensures lends { specs.nodes.IsLend result.node result.epoch result.seen }
     {
         let (epoch, seen) = self.step(move |gate|
             requires { specs.nodes.IsRenewed (names gate) turn loan fresh }
@@ -377,15 +471,15 @@ impl Node {
             let seen = gate.witness();
             (gate, (epoch, seen))
         });
-        Lend { node: self, epoch, seen }
+        Lend::new(self, epoch, seen)
     }
 
     /// It ends, and has moved the value out.
     #[inline]
     #[partial]
-    pub(crate) fn empty(&self, turn: Turn, since: Seen) -> Seen
-        requires { specs.nodes.IsEmptied self.now turn }
-        ensures { Happened self.now since specs.gate.empties result }
+    pub(crate) fn empty(self, turn: Turn, since: Seen) -> Seen
+        requires { specs.nodes.IsEmptied self turn }
+        ensures { Happened self since specs.gate.empties result }
     {
         self.step(move |gate|
             requires { specs.nodes.IsEmptied (names gate) turn }
@@ -401,8 +495,8 @@ impl Node {
     /// nobody else may use the value until it ends.
     #[inline]
     #[partial]
-    pub fn hold(&self, epoch: u64, exclusive: bool, lent: Seen, since: Seen) -> (Result<Held, Status>, Seen)
-        ensures { Held self.now lent since epoch exclusive result.0 result.1 }
+    pub fn hold(self, epoch: u64, exclusive: bool, lent: Seen, since: Seen) -> (Result<Held, Status>, Seen)
+        ensures { Held self lent since epoch exclusive result.0 result.1 }
     {
         self.step(move |gate|
             ensures { (names result.0 ≡ names gate) × Held (names gate) lent since epoch exclusive result.1.0 result.1.1 }
@@ -430,9 +524,9 @@ impl Node {
     /// It ends, on any thread.
     #[inline]
     #[partial]
-    pub fn release(&self, held: Held, since: Seen) -> Seen
-        requires { specs.nodes.IsHeld self.now held }
-        ensures { Happened self.now since (specs.nodes.release_of held) result }
+    pub fn release(self, held: Held, since: Seen) -> Seen
+        requires { specs.nodes.IsHeld self held }
+        ensures { Happened self since (specs.nodes.release_of held) result }
     {
         match held {
             Held::Shares(piece) => self.leave(piece, since),
@@ -450,8 +544,8 @@ impl Node {
     /// All borrows end that the value lent, though some use may still share it.
     #[inline]
     #[partial]
-    pub fn retire(&self, since: Seen) -> Seen
-        ensures { Happened self.now since specs.gate.retires result }
+    pub fn retire(self, since: Seen) -> Seen
+        ensures { Happened self since specs.gate.retires result }
     {
         self.step(move |gate|
             ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.retires result.1 }

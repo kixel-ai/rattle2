@@ -45,7 +45,7 @@ pub fn take_both(
     since: Seen,
     since_from: Seen,
 ) -> (Result<(), Status>, Seen, Seen)
-    ensures { specs.claims.IsBoth object.now.node.now from.now.node.now since since_from result.0 result.1 result.2 }
+    ensures { specs.claims.IsBoth object.now.node from.now.node since since_from result.0 result.1 result.2 }
 {
     let (taken, seen) = object.take(since);
     let taken = match taken {
@@ -77,7 +77,7 @@ pub enum Change {
 
 /// Gives what the caller has seen then, unless a use of the value goes on or it was gone.
 fn change(object: &Object<Vec<u8>>, how: Change, since: Seen) -> Option<Seen>
-    ensures { specs.claims.HasChanged object.now.node.now since result }
+    ensures { specs.claims.HasChanged object.now.node since result }
 {
     if let Change::Closes = how {
         let (closed, seen) = object.close(since);

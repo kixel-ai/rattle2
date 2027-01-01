@@ -1,0 +1,456 @@
+//! Seats for nodes. A bench is never freed, so whoever keeps a borrow of a value that is gone may still ask its node. But what a node
+//! needs to lend a value is in boxes, which are freed once nobody has the seat. Then the bench has one cache line for all its seats.
+//!
+//! What stays of a node has no bytes, and is only in proofs: who it is, and all that happened to it. Its epoch goes on from one that
+//! no seat here was past. So no value ever gets an epoch that a borrow from before names.
+
+ghost { from Rattle.ffi_runtime.specs.Gate use limit, replay };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Counts, IsLocked, Names, blank_names, names };
+ghost { from Rattle.ffi_runtime.specs.Benches use AllAt, AreRows, IsClear, IsTable, blank_at, row_at, seat_of, seats_of };
+
+use crate::block::{full, vacant};
+use crate::gate::{Armed, Blank, Gate};
+use ffi_parked::{Parked, Two};
+use std::algebra::Half;
+use std::array::from_fn;
+use std::boxed::Box;
+use std::cell::{HasKey, Seen as Of};
+use std::marker::Model;
+use std::slot::{Slot, empty_array};
+use std::sync::KeyedMutex;
+
+/// As many as a word has bits.
+pub(crate) const SEATS: usize = 64;
+
+/// What a node needs to lend a value. The slots are empty only while the thread that has the lock takes a step. Nothing is parked here
+/// once no use goes on, so whatever ends the last one takes it along.
+#[derive(Drop)]
+struct Seated {
+    gate: Slot<Gate>,
+    parked: Slot<Option<Box<dyn Parked>>>,
+    /// What the node lends through, if nobody has the seat. It has no bytes.
+    link: Slot<Half>,
+    ghost full: { IsLocked gate parked },
+}
+
+type Blanks = [Slot<Blank>; 64];
+type Rows = Vec<Option<Box<Seated>>>;
+
+#[derive(Drop)]
+struct Table {
+    /// No seat that nobody has was at a higher epoch.
+    high: u64,
+    /// Which seats somebody has, only to find another at once. So each is looked at first.
+    taken: u64,
+    /// What stays of each node, which is here while nobody has its seat. It has no bytes.
+    blanks: Blanks,
+    /// One for each seat, or none at all while nobody has any.
+    rows: Rows,
+    /// Which nodes they are, in proofs only.
+    first: Of<Blanks>,
+    ghost fits: { IsTable high blanks rows first.1 },
+}
+
+impl HasKey for Table {
+    ghost Key = { List Names };
+    ghost key = { λ it. seats_of it.first.1 };
+}
+
+/// A contract sees the names that whatever goes with each node has. Its line has no other's lock.
+#[derive(Drop)]
+#[repr(align(64))]
+pub struct Bench {
+    table: KeyedMutex<Table>,
+}
+
+impl Model for Bench {
+    ghost Value = { List Names };
+    ghost reads_ends = { true };
+    ghost Bench = { λ table. seats_of table.first.first.1 };
+}
+
+/// As many as fill a page. One at a time would each keep one from the allocator, as what is around it comes and goes.
+#[derive(Drop)]
+pub(crate) struct Benches {
+    pub(crate) first: Bench,
+    pub(crate) others: [Bench; 63],
+}
+
+/// What a seat is given to.
+pub(crate) struct Seat {
+    pub(crate) seat: usize,
+    pub(crate) armed: Armed,
+    /// Whether nobody else gets one at this bench for now.
+    pub(crate) is_last: bool,
+    ghost fits: { seat < 64 },
+}
+
+impl Seated {
+    #[inline]
+    #[total]
+    fn of(gate: Gate, link: Slot<Half>) -> Seated
+        ensures { result.gate ≡ Some gate }
+    {
+        Seated { gate: full(gate), parked: full(None), link }
+    }
+
+    /// Takes one step, and gives what was parked if no use goes on.
+    #[inline]
+    #[partial]
+    fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&mut self, step: F) -> (R, Option<Box<dyn Parked>>)
+        requires { (gate : _) → self.old.gate ≡ Some gate → F-FnOnce.pre step gate }
+        ensures {
+            (gate : _) × (new : _) × (self.old.gate ≡ Some gate) × (self.new.gate ≡ Some new)
+            × F-FnOnce.post step gate (new, result.0)
+        }
+    {
+        let (gate, out) = step(self.gate.take());
+        let parked = self.parked.take();
+        let (parked, over) = if gate.is_used() { (parked, None) } else { (None, parked) };
+        self.gate.put(gate);
+        self.parked.put(parked);
+        (out, over)
+    }
+
+    /// Keeps it while a use goes on.
+    #[partial]
+    fn park<P: Parked + 'static>(&mut self, it: Box<P>) -> Option<Box<P>>
+        ensures { self.new.gate ≡ self.old.gate }
+    {
+        if !self.gate.get().is_used() {
+            return Some(it);
+        }
+        // A block has one last owner, so there is only ever one, but no contract says so.
+        let parked: Box<dyn Parked> = match self.parked.take() {
+            None => it,
+            Some(other) => Box::new(Two(other, it)),
+        };
+        self.parked.put(Some(parked));
+        None
+    }
+}
+
+/// Seats that nobody has.
+#[partial]
+fn blanks() -> Blanks
+    ensures { AllAt (specs.benches.IsBlankAt 0) 64 result }
+{
+    let mut blanks: Blanks = empty_array();
+    let mut count = 0;
+    'seating: while count < SEATS {
+        lay(&mut blanks, count, Blank::new());
+        count += 1;
+    }
+    blanks
+}
+
+#[partial]
+fn no_rows() -> Rows
+    ensures { AllAt (λ row. row ≡ None) 64 result }
+{
+    let mut rows: Rows = Vec::with_capacity(SEATS);
+    let mut count = 0;
+    'seating: while count < SEATS {
+        rows.push(None);
+        count += 1;
+    }
+    rows
+}
+
+/// Whether nobody has a seat.
+#[total]
+fn is_clear(rows: &Rows) -> bool
+    ensures { result ≡ true → IsClear rows.now }
+{
+    for row in rows {
+        if row.is_some() {
+            return false;
+        }
+    }
+    true
+}
+
+/// What is at this seat, which is put back after a step, or somebody leaves with it.
+#[inline]
+#[total]
+fn lift(rows: &mut Rows, seat: usize) -> Option<Box<Seated>>
+    ensures row { result ≡ row_at rows.old seat }
+    ensures others { specs.benches.OthersSame seat rows.old rows.new }
+    ensures gone { (row_at rows.new seat ≡ None) × (length rows.new ≡ length rows.old) }
+{
+    if seat < rows.len() { rows[seat].take() } else { None }
+}
+
+/// Puts this there. The rows are only made for the first one.
+#[inline]
+#[partial]
+fn sit(rows: &mut Rows, seat: usize, row: Box<Seated>)
+    requires { (seat < 64) × AreRows rows.old }
+    ensures row { row_at rows.new seat ≡ Some row }
+    ensures others { specs.benches.OthersSame seat rows.old rows.new }
+    ensures length { length rows.new ≡ 64 }
+{
+    if rows.len() == 0 {
+        *rows = no_rows();
+    }
+    rows[seat] = Some(row);
+}
+
+/// What stays of the node at this seat, which is put back once the node is over.
+#[inline]
+#[total]
+fn draw(blanks: &mut Blanks, seat: usize) -> Blank
+    requires { blank_at blanks.old seat ≢ None }
+    ensures blank { blank_at blanks.old seat ≡ Some result }
+    ensures others { specs.benches.OthersSame seat blanks.old blanks.new }
+    ensures length { length blanks.new ≡ length blanks.old }
+{
+    blanks[seat].take()
+}
+
+#[inline]
+#[total]
+fn lay(blanks: &mut Blanks, seat: usize, blank: Blank)
+    requires { seat < length blanks.old }
+    ensures blank { blank_at blanks.new seat ≡ Some blank }
+    ensures others { specs.benches.OthersSame seat blanks.old blanks.new }
+    ensures length { length blanks.new ≡ length blanks.old }
+{
+    blanks[seat].put(blank);
+}
+
+impl Table {
+    #[partial]
+    fn new() -> Table
+        ensures { IsClear result.rows }
+    {
+        let blanks = blanks();
+        let first = Of::of(&blanks);
+        Table { high: 0, taken: 0, blanks, rows: Vec::new(), first }
+    }
+
+    /// Takes one step of a node.
+    #[inline]
+    #[partial]
+    fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&mut self, seat: usize, step: F) -> (R, Option<Box<dyn Parked>>)
+        requires { seat < 64 }
+        requires allowed { (gate : _) → names gate ≡ seat_of (seats_of self.old.first.1) seat → F-FnOnce.pre step gate }
+        requires keeps_names {
+            (gate : _) (out : _) → names gate ≡ seat_of (seats_of self.old.first.1) seat → F-FnOnce.post step gate out
+            → names out.0 ≡ names gate
+        }
+        ensures same { self.new.first ≡ self.old.first }
+        ensures ran {
+            (gate : _) × (new : _) × (names gate ≡ seat_of (seats_of self.old.first.1) seat)
+            × F-FnOnce.post step gate (new, result.0)
+        }
+    {
+        match lift(&mut self.rows, seat) {
+            None => (self.step_blank(seat, step), None),
+            Some(row) => {
+                let mut row = row;
+                let out = row.step(step);
+                sit(&mut self.rows, seat, row);
+                out
+            }
+        }
+    }
+
+    /// The same for a node whose seat nobody has. It is one for as long as the step.
+    #[cold]
+    #[partial]
+    fn step_blank<R, F: FnOnce(Gate) -> (Gate, R)>(&mut self, seat: usize, step: F) -> R
+        requires { (seat < 64) × (row_at self.old.rows seat ≡ None) }
+        requires allowed { (gate : _) → names gate ≡ seat_of (seats_of self.old.first.1) seat → F-FnOnce.pre step gate }
+        requires keeps_names {
+            (gate : _) (out : _) → names gate ≡ seat_of (seats_of self.old.first.1) seat → F-FnOnce.post step gate out
+            → names out.0 ≡ names gate
+        }
+        ensures same { self.new.first ≡ self.old.first }
+        ensures ran {
+            (gate : _) × (new : _) × (names gate ≡ seat_of (seats_of self.old.first.1) seat)
+            × F-FnOnce.post step gate (new, result)
+        }
+    {
+        let (gate, link) = draw(&mut self.blanks, seat).unfold(self.high);
+        let (gate, out) = step(gate);
+        match gate.fold(link) {
+            Ok((blank, epoch)) => {
+                lay(&mut self.blanks, seat, blank);
+                self.high = u64::max(self.high, epoch);
+            }
+            // Only whoever has the seat brings a value, so this isn't so, but no contract says that.
+            Err((gate, link)) => sit(&mut self.rows, seat, Box::new(Seated::of(gate, full(link)))),
+        }
+        out
+    }
+
+    /// Gives a seat to somebody, if this one is free.
+    #[partial]
+    fn give(&mut self, seat: usize) -> Option<Armed>
+        requires { seat < 64 }
+        ensures same { self.new.first ≡ self.old.first }
+        ensures armed { (it : _) → result ≡ Some it → names it.gate.1 ≡ seat_of (seats_of self.old.first.1) seat }
+        ensures given { row_at self.old.rows seat ≡ None → result ≢ None }
+    {
+        if let Some(row) = lift(&mut self.rows, seat) {
+            sit(&mut self.rows, seat, row);
+            return None;
+        }
+        let (gate, link) = draw(&mut self.blanks, seat).unfold(self.high);
+        let (gate, armed) = gate.arm(link);
+        sit(&mut self.rows, seat, Box::new(Seated::of(gate, vacant())));
+        self.taken |= 1 << seat;
+        Some(armed)
+    }
+
+    /// Nobody has the seat any more, if this is so. It says whether nobody could get one until now, and gives what was parked.
+    #[partial]
+    fn leave(&mut self, seat: usize, armed: Armed) -> Result<(bool, Option<Box<dyn Parked>>), Armed>
+        requires { (seat < 64) × (names armed.gate.1 ≡ seat_of (seats_of self.old.first.1) seat) }
+        ensures same { self.new.first ≡ self.old.first }
+        ensures armed { (it : _) → result ≡ Err it → it ≡ armed }
+    {
+        let Some(row) = lift(&mut self.rows, seat) else {
+            let blank = draw(&mut self.blanks, seat).excludes(armed);
+            lay(&mut self.blanks, seat, blank);
+            unreachable!()
+        };
+        let Seated { gate, parked, link } = *row;
+        let (mut gate, mut parked) = (gate, parked);
+        match gate.take().disarm(armed) {
+            Err((gate, armed)) => {
+                sit(&mut self.rows, seat, Box::new(Seated { gate: full(gate), parked, link }));
+                Err(armed)
+            }
+            Ok((blank, epoch)) => {
+                lay(&mut self.blanks, seat, blank);
+                self.high = u64::max(self.high, epoch);
+                let was_full = self.taken == u64::MAX;
+                self.taken &= !(1 << seat);
+                if self.taken == 0 && is_clear(&self.rows) {
+                    self.rows = Vec::new();
+                }
+                Ok((was_full, parked.take()))
+            }
+        }
+    }
+}
+
+impl Bench {
+    /// They last as long as the process. Whoever asked gets a seat at the first.
+    #[cold]
+    #[partial]
+    pub(crate) fn more() -> (&'static Benches, Seat)
+        ensures { names result.1.armed.gate.1 ≡ seat_of result.0.now.first result.1.seat }
+    {
+        let mut table = Table::new();
+        let Some(armed) = table.give(0) else { unreachable!() };
+        let first = Bench { table: KeyedMutex::new(table) };
+        let others = from_fn(|_| Bench { table: KeyedMutex::new(Table::new()) });
+        (Box::leak(Box::new(Benches { first, others })), Seat { seat: 0, armed, is_last: false })
+    }
+
+    #[inline]
+    #[partial]
+    pub(crate) fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&self, seat: usize, step: F) -> R
+        requires { seat < 64 }
+        requires allowed { (gate : _) → names gate ≡ seat_of self.now seat → F-FnOnce.pre step gate }
+        requires keeps_names {
+            (gate : _) (out : _) → names gate ≡ seat_of self.now seat → F-FnOnce.post step gate out → names out.0 ≡ names gate
+        }
+        ensures ran {
+            (gate : _) × (new : _) × (names gate ≡ seat_of self.now seat) × F-FnOnce.post step gate (new, result)
+        }
+    {
+        let (out, over) = self.table.with(move |table|
+            requires { seat < 64 }
+            requires allowed { (gate : _) → names gate ≡ seat_of (seats_of table.old.first.1) seat → F-FnOnce.pre step gate }
+            requires keeps_names {
+                (gate : _) (out : _) → names gate ≡ seat_of (seats_of table.old.first.1) seat → F-FnOnce.post step gate out
+                → names out.0 ≡ names gate
+            }
+            ensures same { table.new.first ≡ table.old.first }
+            ensures ran {
+                (gate : _) × (new : _) × (names gate ≡ seat_of (seats_of table.old.first.1) seat)
+                × F-FnOnce.post step gate (new, result.0)
+            }
+        {
+            table.step(seat, step)
+        });
+        if let Some(it) = over {
+            // The lock is free again, since this drops values.
+            it.end();
+        }
+        out
+    }
+
+    /// Keeps it until the last use of the seat's value ends, which ends it. It comes back if none goes on.
+    #[partial]
+    pub(crate) fn park<P: Parked + 'static>(&self, seat: usize, it: Box<P>) -> Option<Box<P>>
+        requires { seat < 64 }
+    {
+        self.table.with(move |table|
+            requires { seat < 64 }
+            ensures { table.new.first ≡ table.old.first }
+        {
+            match lift(&mut table.rows, seat) {
+                None => Some(it),
+                Some(row) => {
+                    let mut row = row;
+                    let it = row.park(it);
+                    sit(&mut table.rows, seat, row);
+                    it
+                }
+            }
+        })
+    }
+
+    /// A seat, if one is free.
+    #[partial]
+    pub(crate) fn give(&self) -> Option<Seat>
+        ensures { (it : _) → result ≡ Some it → names it.armed.gate.1 ≡ seat_of self.now it.seat }
+    {
+        self.table.with(|table|
+            ensures same { table.new.first ≡ table.old.first }
+            ensures seat {
+                (it : _) → result ≡ Some it → names it.armed.gate.1 ≡ seat_of (seats_of table.old.first.1) it.seat
+            }
+        {
+            let seat = table.taken.trailing_ones() as usize;
+            if seat >= SEATS {
+                return None;
+            }
+            match table.give(seat) {
+                None => None,
+                Some(armed) => Some(Seat { seat, armed, is_last: table.taken == u64::MAX }),
+            }
+        })
+    }
+
+    /// Nobody has the seat any more. It says whether none was free until now. If a use goes on, which no contract rules out, nothing
+    /// happened.
+    #[partial]
+    pub(crate) fn leave(&self, seat: usize, armed: Armed) -> Result<bool, Armed>
+        requires { (seat < 64) × (names armed.gate.1 ≡ seat_of self.now seat) }
+        ensures { (it : _) → result ≡ Err it → it ≡ armed }
+    {
+        let left = self.table.with(move |table|
+            requires { (seat < 64) × (names armed.gate.1 ≡ seat_of (seats_of table.old.first.1) seat) }
+            ensures same { table.new.first ≡ table.old.first }
+            ensures armed { (it : _) → result ≡ Err it → it ≡ armed }
+        {
+            table.leave(seat, armed)
+        });
+        match left {
+            Err(armed) => Err(armed),
+            Ok((was_full, over)) => {
+                if let Some(it) = over {
+                    // No contract says that whatever ended the last use took this along. The lock is free again.
+                    it.end();
+                }
+                Ok(was_full)
+            }
+        }
+    }
+}

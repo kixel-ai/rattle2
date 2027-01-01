@@ -1,0 +1,491 @@
+-- `nook.rt`, by hand.
+from RattleGenerated.Prelude use ThisTarget
+mod Nook {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, zero
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.mir as core_mir
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    asking_only, calls_down, passing_in, rewriting_latest, scalar_owned, scalars, size_by_model, the_callee, typing_latest, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    Means, as_tuple, known_struct, owned_in, owned_out, starred_fact, the_row, tuple_in, tuple_parts, with_a_parameter, without_parameters,
+    without_starred
+from Rattle.core.specs.Lemmas.Threads.AtomicSharing {𝓁} use look_marked, marking, struct_value
+from Rattle.core.specs.Lemmas.Threads.AtomicTypes {𝓁} use a_pointer
+from Rattle.core.specs.Lemmas.Threads.LatestCalls {𝓁} use glancing, updating
+from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core, in_shared_under
+from Rattle.core.specs.Lemmas.Written use asked_possible, fact_among, ghost_of, with_clause
+from Rattle.core.specs.Threads.Atomic use Access, loads, owned_under, swaps
+from Rattle.core.specs.Threads.AtomicWord use IsJustA, MarksAnAtomic, is_pointer, only_field, only_updates
+use Rattle.core.types {𝓁} as core_types
+use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use right_is_smaller, spot_means
+from Rattle.ffi_runtime.crate.proofs.Lane {𝓁} use its_some, none_in, option_type, some_in
+use Rattle.ffi_runtime.crate.src
+use Rattle.ffi_runtime.mir
+from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use two_names
+from Rattle.ffi_runtime.specs.Kept use holding
+from Rattle.ffi_runtime.specs.Life use vacant_definition
+from Rattle.ffi_runtime.specs.Nook use
+    at_in, entry_in, in_nook, is_in, is_out, is_there, is_vacant, key_in, nook_definition, nook_holds, out_in
+from Rattle.ffi_runtime.specs.Spare use Like, pointer_kind
+from RattleAssertions.Shares use whole
+from RattleOwnership.Formula {𝓁} use fvariable
+from RattleSep.Derived {𝓁} use anything
+use Rattle.ffi_runtime.types {𝓁} as types
+from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use exists, given, truth
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleStatements.Goal {𝓁} use IsMet, at_height
+from RattleDescriptions.Function {𝓁} use lasts_the_call
+from RattleStatements.Proofs.Calls {𝓁} use all_met_above, called, declared_at, known_by
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at, to_height
+from RattleDescriptions.DataType {𝓁} use fields_use, fixed_in, parameter_in, parameters_in, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleDescriptions.Linking.HostFacts {𝓁} use SupportsAtomicPointers
+from RattleDescriptions.Rows {𝓁} use calls_rows
+from RattleDescriptions.Use {𝓁} use Basics, lower_rank, of_the_host
+from RattleGenerated.Logic.Types.Kept use seen
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Target use unsigned_word
+from RattleLanguage.Types use Concrete, instance_of, to_args
+from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
+from RattleOwnership.Builtin {𝓁} use Scalar
+from RattleOwnership.Formula {𝓁} use ftrue
+from RattleOwnership.Meaning {𝓁} use defining, mean, own
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, life_in
+from RattleOwnership.Observations.Observing use observed
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use pointer_from, pointer_model, scalar_model, variant
+from RattleOwnership.Source {𝓁} use pointer_source
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Values use a_usize, field_pointer, first_value, other_values, integer_of, pointer_of, raw_pointer_type, usize_type
+from RattleSep.Derived {𝓁} use acquire
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing
+from RattleSep.Statements.Known use Known
+from RattleContracts.Forms.Facts use by_fact
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from Rattle.core.specs.Lemmas.Threads.PlainSharing {𝓁} use atomic_owned, scalar_is_copy, scalars_copy
+from RattleSep.Statements.Scalars use typed_raw
+from RattleSep.Statements.Steps {𝓁} use assigning, branching, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, applied, assoc, assoc', assuming, comm, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepDerived {𝓁} use either, on_left, on_right
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give
+from RattleSpecs.Proofs.SepScript {𝓁} use entailed, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Owned {𝓁} use data_in, scalar_out
+from RattleTypes.Builtin.Shared {𝓁} use ref_out
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_refl
+from RattleTypes.Observing use observed_possible
+from RattleTypes.Rules.Threadless {𝓁} use by_shape, in_some
+from RattleTyping.Givens {𝓁} use use_among
+from RattleIntegers.Integer use eqb_ℤ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev word_type : Concrete
+word_type = concrete_of (core_types.sync-atomic-plain-Atomic-name (Scalar Ty.raw_pointer))
+
+abbrev marker_type : Concrete
+marker_type = instance_of core_types.marker-PhantomData-head.id (to_args [ raw_pointer_type ])
+
+abbrev Nook : Name → Name
+Nook = types.nook-Nook-name
+
+pub nook-Nook-agrees-by_hand : goals.nook-Nook-agrees
+nook-Nook-agrees-by_hand _ _ _ _ _ _ agrees = record {
+  on = λ m small.
+      ap (λ value. record { at = at_in m; key = key_in m; out = out_in m; value = value })
+        (agrees.on (right_of m) (omega (small, right_is_smaller m)));
+}
+
+pub nook-Nook-threads-by_hand : goals.nook-Nook-threads
+nook-Nook-threads-by_hand D K a =
+    let instance declarations = D in
+    let X = (parameters_in contracts.nook-Nook-head a).type 0 in
+    (λ is_send. hlevel (by_shape, is_send, in_core, in_std),
+      λ is_send κ m p. in_some _ _ λ _.
+        in_shared_under (nook_holds X m) κ _ (hlevel by_shape) (hlevel (by_shape, is_send, in_core, in_std)),
+      λ is_send. hlevel (by_shape, is_send, in_core, in_std))
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  its_meaning : Defines types.nook-Nook-head.id
+        (λ a. nook_definition (fixed_in a).self (parameter_in types.nook-Nook-head a 0))
+      → (X : Name)
+      → Means types.nook-Nook-head.id (arguments_of (Nook X)) (nook_definition (concrete_of (Nook X)) X)
+  its_meaning defines X = with_a_parameter types.nook-Nook-head.id nook_definition X defines
+
+  its_layout : (K : Known) (X : Name)
+      → K.types types.nook-Nook-head.id ≡ some mir.nook-Nook
+      → K.types core_types.marker-PhantomData-head.id ≡ some core_mir.marker-PhantomData
+      → IsJustA raw_pointer_type word_type
+      → MarksAnAtomic (concrete_of (Nook X))
+  its_layout K X has_struct has_marker word = (word_type, marker_type,
+      declared_variants (K.has_types _ _ has_struct) (to_args [ concrete_of X ]) refl,
+      declared_variants (K.has_types _ _ has_marker) (to_args [ raw_pointer_type ]) refl,
+      word)
+
+  held_defining : (X : Name) (m : Model) (p : Pointer)
+      → mean (owned_under (nook_holds X m) p) ⊢ defining (owned_under (nook_holds X m) p)
+  held_defining X m p = itself
+
+  -- Two that are the only one of one name.
+  never_two : (name : ℕ) {Q : Assertion} → mean (is_vacant name) ∗ mean (is_vacant name) ⊢ Q
+  never_two name =
+      for_each_beside _ _ λ one. comm _ _ ⨾ for_each_beside _ _ λ other.
+        two_names name name whole other one ⨾ for_each λ differ. absurd (differ refl)
+
+  -- Whoever has the key finds the place, and leaves the key for it.
+  takes_it : (X : Name) (m : Model) (old new : Pointer)
+      → mean (in_nook X m old) ∗ mean (is_out m new) ⊢ mean (in_nook X m new) ∗ mean (is_in X m old)
+  takes_it X m old new =
+      mono (either (assuming _ _ _ two) (assuming _ _ _ (comm _ _ ⨾ mono (on_left _) itself))) itself ⨾ applied _
+    where
+      two : mean (is_out m old) ∗ mean (is_out m new) ⊢ mean (in_nook X m new) ∗ mean (is_in X m old)
+      two = mono (second _) (second _) ⨾ never_two (key_in m)
+
+  -- And whoever has what it got for the key finds that.
+  gives_it : (X : Name) (m : Model) (old new : Pointer)
+      → mean (in_nook X m old) ∗ mean (is_in X m new) ⊢ mean (in_nook X m new) ∗ mean (is_out m old)
+  gives_it X m old new =
+      mono (either (assuming _ _ _ (comm _ _ ⨾ mono (on_right _) itself)) (assuming _ _ _ two)) itself ⨾ applied _
+    where
+      two : mean (is_in X m old) ∗ mean (is_in X m new) ⊢ mean (in_nook X m new) ∗ mean (is_out m old)
+      two = mono (second _) (second _) ⨾ never_two (out_in m)
+
+  -- The same of one that nobody else uses.
+  has_it : (X : Name) (m : Model) (p : Pointer)
+      → mean (in_nook X m p) ∗ mean (is_vacant (key_in m)) ⊢ mean (is_there X m p) ∗ mean (is_vacant (key_in m))
+  has_it X m p =
+      mono (either (assuming _ _ _ (mono (second _) itself ⨾ never_two (key_in m))) (assuming _ _ _ (mono (first _) itself))) itself
+      ⨾ applied _
+
+  pub nook-impl-Nook-X-of-by_hand : goals.nook-impl-Nook-X-of
+  nook-impl-Nook-X-of-by_hand G B x uses met _ =
+      let all = goals.nook-impl-Nook-X-of-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let its = contracts.nook-impl-Nook-X-of-contract in
+      let during = B.witnesses.during in
+      let new = core.sync-atomic-plain-impl-Atomic-mut-T-new-contract in
+      implementing_plain src.nook-impl-Nook-X-of [ concrete_of x.X.name ] its none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let vacant = without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+          let X = x.X.name
+          let Self = Nook X
+          let spot = left_of a.models
+          let out = left_of (right_of a.models)
+          let m = pair (pair (left_of spot) (pair (number (ghost_of a).key) out)) (right_of spot)
+          have [ "pre" ] [ "spot", "out" ] (
+              first _
+              ⨾ mono (owned_out (spot_means (has contracts.block-Spot-ownership refl) X) (concrete_of (types.block-Spot-name X)) _ _)
+                  (first _ ⨾ owned_out vacant _ _ _))
+          z ← obtain "spot" itself
+          let mine = z.0
+          have [ "spot" ] [ "is", "spot" ] itself
+          is ← obtain "is" itself
+          have [ "spot", "out" ] [ "mine" ] (
+              mono (choosing _ ((entry_in m, refl), ap pointer_from (sym is)) itself) itself ⨾ on_right _
+              ⨾ same (mean (in_nook X m mine)))
+          rewriting 0 refl (sym z.1)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          u ←
+              invoking τ t
+                (declared_at B.wanted (
+                  called G new (record { T = x.X }) (at_height B during B.witnesses.level 0) (has (calls_function new) refl) tt tt))
+                (scalars [ ptr mine ]) [] "word" refl lasts (passed_on B t _ suits) (may_call_at B during B.witnesses.level 1)
+                (scalar_owned G Ty.raw_pointer (ptr mine) ⨾ alone ⨾ without_starred (asking_only B.wanted tt))
+          made ← obtain "word" (
+              starred_fact _ _ _ λ u. IsJustA raw_pointer_type word_type × (only_field (only_field u) ≡ ptr mine))
+          assigning refl
+          past_copies refl
+          assigning refl
+          returning refl
+          leaving [ "mine" ] refl (
+              choosing _ m (
+                add_emp
+                ⨾ comm _ _
+                ⨾ along (λ v. mean (owned_under (nook_holds X m) (pointer_of v))) (sym made.1)
+                ⨾ held_defining X m _
+                ⨾ give (its_layout K X refl refl made.0)
+                ⨾ owned_in (its_meaning (has contracts.nook-Nook-ownership refl) X) (concrete_of Self) m (marking (concrete_of Self) marker_type u)
+                ⨾ with_clause λ _. refl))
+
+  pub nook-impl-Nook-Entry-T-take-by_hand : goals.nook-impl-Nook-Entry-T-take
+  nook-impl-Nook-Entry-T-take-by_hand G B x uses met _ =
+      let all = goals.nook-impl-Nook-Entry-T-take-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let its = contracts.nook-impl-Nook-Entry-T-take-contract in
+      let during = B.witnesses.during in
+      let bounds = all_met_above G B.wanted.is_total (its.at_generics S.declarations x).constraints
+          (to_height B during 0 ⊑_refl) met in
+      -- An entry lives as long as what it is of.
+      let longer =
+          subst (λ all. IsMet G B.wanted.is_total (at_height B during B.witnesses.level 0) (lasts_the_call all) × Unit {𝓁 + 1})
+            (sym (append-nil (life_in x.T.name))) bounds.1 in
+      let fact = fact_among G B.callees all uses in
+      let f = core.sync-atomic-plain-impl-Atomic-mut-T-swap-contract in
+      let rows = core.sync-atomic-plain-impl-Atomic-mut-T-swap-rows in
+      let null = core.ptr-null_mut-contract in
+      implementing_plain src.nook-impl-Nook-Entry-T-take [ concrete_of x.T.name, x.T-HasKey-witness ] its none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let vacant = without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+          let kept = contracts.spare-Entry-kept_invariants S.declarations (seen x.T) (record { T-HasKey = x.T-HasKey })
+          let source = contracts.spare-Entry-source S.declarations x.T x.T-HasKey-witness kept
+          let E = source.name
+          let Self = Nook E
+          let Place = types.block-Spot-name E
+          let κ = a.ghost.0 0
+          let is_within = ⊑_trans lasts (meet_left κ during)
+          let lives = ⊑_trans lasts (meet_right κ during)
+          let m = left_of a.models
+          let p = pointer_of (first_value a.values)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "nook", "key" ] (
+              first _
+              ⨾ mono (ref_out ⦃B = G.runtime.builtins⦄ κ Self _ _)
+                  (first _ ⨾ owned_out vacant _ _ _ ⨾ along (λ n. mean (is_vacant n)) facts.1.0))
+          past_copies refl
+          update [ "nook", "alive" ] [ "nook", "alive" ] (
+              look_marked is_pointer
+                (a_pointer (fact (of_the_host 1 SupportsAtomicPointers) refl)).aligned
+                (concrete_of Self) (nook_holds E) τ m p
+                (its_meaning (has contracts.nook-Nook-ownership refl) E) (held_defining E m) is_within)
+          is_field ← obtain "nook" itself
+          past_copies refl
+          addressing refl is_field
+          v ←
+              invoking τ t
+                (declared_at B.wanted (
+                  called G null (record { T = source }) (at_height B during B.witnesses.level 0) (has (calls_function null) refl) tt longer))
+                (scalars []) [] "null" refl lives (passed_on B t _ suits) (may_call_at B during B.witnesses.level 1)
+                (with_plain λ _. asking_only B.wanted tt)
+          typed ← typing_latest refl
+          rewriting_latest refl (typed_raw typed).0
+          y ← obtain "null" itself
+          is ← learn [ "null" ] (first _ ⨾ scalar_out Ty.raw_pointer y v)
+          said ← learn [ "null" ] (second _ ⨾ observed_possible _)
+          let none = pointer_of v
+          let is_null : none.address ≡ 0 =
+              sym (ap (λ v. (pointer_from (scalar_model v)).address) (typed_raw typed).0)
+                ∙ ap (λ m. (pointer_from m).address) is ∙ said.1.lower
+          let access : Access = record {
+            action = swaps none;
+            lifetime = κ;
+            address = field_pointer (concrete_of Self) 0 0 p;
+            order = 3;
+            is_order = omega;
+          }
+          have [ "key" ] [ "mine" ] (add_emp ⨾ mono (give is_null) itself ⨾ same (mean (is_out m none)))
+          past_copies refl
+          assigning refl
+          found ←
+              updating τ t is_pointer access only_updates (in_nook E m) (is_out m none) (is_in E m) tt
+                (λ old _. entailed (mono (acquire _) itself ⨾ takes_it E m old none)) "nook" "mine"
+                (the_row G B f rows (record { T = source }) (has (calls_rows lower_rank f rows) refl) (tt, tt))
+                refl refl is_within (passed_on B t _ suits) (calls_down B 1) itself
+          have [ "mine" ] [ "place", "out" ] itself
+          k ← obtain "place" itself
+          past_copies refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          let made = pair (pointer_model found) (k.0).0
+          let Result = ((its.at_generics S.declarations x).callable.stated a.ghost).result
+          let both = variant 0 [ made, number (out_in m) ]
+          leaving [ "place", "out" ] refl (
+              choosing _ both (
+                mono
+                    (add_emp
+                      ⨾ mono (give refl) itself
+                      ⨾ choosing _ (found, refl) itself
+                      ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) E) (concrete_of Place) made _)
+                    (owned_in vacant _ _ _ ⨾ alone)
+                ⨾ data_in
+                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                    (aggregate (concrete_of Result) 0 (to_values [ holding (concrete_of Place) found, _ ])) refl
+                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+                ⨾ with_clause λ π. record { spot = (ap (λ y. (y, x.T.decode π y)) (k.0).1, k.1); out = refl }))
+
+  pub nook-impl-Nook-Entry-T-give-by_hand : goals.nook-impl-Nook-Entry-T-give
+  nook-impl-Nook-Entry-T-give-by_hand G B x uses met _ =
+      let all = goals.nook-impl-Nook-Entry-T-give-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let its = contracts.nook-impl-Nook-Entry-T-give-contract in
+      let during = B.witnesses.during in
+      let bounds = all_met_above G B.wanted.is_total (its.at_generics S.declarations x).constraints
+          (to_height B during 0 ⊑_refl) met in
+      -- An entry lives as long as what it is of.
+      let longer =
+          subst (λ all. IsMet G B.wanted.is_total (at_height B during B.witnesses.level 0) (lasts_the_call all) × Unit {𝓁 + 1})
+            (sym (append-nil (life_in x.T.name))) bounds.1 in
+      let fact = fact_among G B.callees all uses in
+      let f = core.sync-atomic-plain-impl-Atomic-mut-T-swap-contract in
+      let rows = core.sync-atomic-plain-impl-Atomic-mut-T-swap-rows in
+      implementing_plain src.nook-impl-Nook-Entry-T-give [ concrete_of x.T.name, x.T-HasKey-witness ] its none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let vacant = without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+          let kept = contracts.spare-Entry-kept_invariants S.declarations (seen x.T) (record { T-HasKey = x.T-HasKey })
+          let source = contracts.spare-Entry-source S.declarations x.T x.T-HasKey-witness kept
+          let E = source.name
+          let Self = Nook E
+          let Place = types.block-Spot-name E
+          let κ = a.ghost.0 0
+          let is_within = ⊑_trans lasts (meet_left κ during)
+          let lives = ⊑_trans lasts (meet_right κ during)
+          let m = left_of a.models
+          let p = pointer_of (first_value a.values)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "nook", "spot", "out" ] (
+              first _
+              ⨾ mono (ref_out ⦃B = G.runtime.builtins⦄ κ Self _ _)
+                  (mono (owned_out (spot_means (has contracts.block-Spot-ownership refl) E) (concrete_of Place) _ _)
+                    (first _ ⨾ owned_out vacant _ _ _ ⨾ along (λ n. mean (is_vacant n)) facts.1.0.out)))
+          z ← obtain "spot" itself
+          let mine = z.0
+          rewriting 1 refl (sym z.1)
+          have [ "spot" ] [ "is", "spot" ] itself
+          is ← obtain "is" itself
+          let entry : Like (entry_in m) × (pointer_from (pointer_model mine) ≡ at_in m) =
+              ((right_of (left_of (right_of a.models)), λ i. (facts.1.0.spot.0 i).0),
+                ap pointer_from (sym is) ∙ facts.1.0.spot.1)
+          have [ "spot", "out" ] [ "mine" ] (mono (choosing _ entry itself) itself ⨾ same (mean (is_in E m mine)))
+          past_copies refl
+          assigning refl
+          update [ "nook", "alive" ] [ "nook", "alive" ] (
+              look_marked is_pointer
+                (a_pointer (fact (of_the_host 1 SupportsAtomicPointers) refl)).aligned
+                (concrete_of Self) (nook_holds E) τ m p
+                (its_meaning (has contracts.nook-Nook-ownership refl) E) (held_defining E m) is_within)
+          is_field ← obtain "nook" itself
+          past_copies refl
+          addressing refl is_field
+          let access : Access = record {
+            action = swaps mine;
+            lifetime = κ;
+            address = field_pointer (concrete_of Self) 0 0 p;
+            order = 3;
+            is_order = omega;
+          }
+          past_copies refl
+          assigning refl
+          found ←
+              updating τ t is_pointer access only_updates (in_nook E m) (is_in E m mine) (is_out m) tt
+                (λ old _. entailed (mono (acquire _) itself ⨾ gives_it E m old mine)) "nook" "mine"
+                (the_row G B f rows (record { T = source }) (has (calls_rows lower_rank f rows) refl) (tt, tt))
+                refl refl is_within (passed_on B t _ suits) (calls_down B 1) itself
+          have [ "mine" ] [ "null", "key" ] itself
+          past_copies refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "key" ] refl (choosing _ (number (key_in m)) (owned_in vacant _ _ _ ⨾ with_clause λ _. refl))
+
+  pub nook-impl-Nook-Entry-T-into_inner-by_hand : goals.nook-impl-Nook-Entry-T-into_inner
+  nook-impl-Nook-Entry-T-into_inner-by_hand G B x uses met _ =
+      let all = goals.nook-impl-Nook-Entry-T-into_inner-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let its = contracts.nook-impl-Nook-Entry-T-into_inner-contract in
+      let during = B.witnesses.during in
+      let into = core.sync-atomic-plain-impl-Atomic-T-into_inner-contract in
+      implementing_plain src.nook-impl-Nook-Entry-T-into_inner [ concrete_of x.T.name, x.T-HasKey-witness ] its none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let vacant = without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+          let kept = contracts.spare-Entry-kept_invariants S.declarations (seen x.T) (record { T-HasKey = x.T-HasKey })
+          let source = contracts.spare-Entry-source S.declarations x.T x.T-HasKey-witness kept
+          let E = source.name
+          let Self = Nook E
+          let Place = types.block-Spot-name E
+          let m = left_of a.models
+          let key = left_of (right_of a.models)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "nook", "key" ] (
+              first _
+              ⨾ mono (owned_out (its_meaning (has contracts.nook-Nook-ownership refl) E) (concrete_of Self) _ _)
+                  (first _ ⨾ owned_out vacant _ _ _ ⨾ along (λ n. mean (is_vacant n)) facts.1.0))
+          _ ← obtain "nook" itself
+          typed ← typing 0 refl
+          let (values, is, _) =
+              struct_value (known_struct {types = [ word_type, marker_type ]} K (concrete_of Self) refl) typed
+          let word = values.0
+          have [ "nook" ] [ "nook" ] (
+              first _ ⨾ along (λ v. mean (in_nook E m (pointer_of (only_field (only_field (only_field v)))))) (sym is))
+          rewriting 0 refl (sym is)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          seen ←
+              invoking τ t
+                (the_callee G B into (record { T = pointer_source Ty.raw_pointer }) (has (calls_function into) refl)
+                  (tt, (record { satisfied = by_fact (scalar_is_copy G B Ty.raw_pointer (has scalars_copy refl)) }, (for_ever, tt))))
+                (passing_in [] [ nil ] [ word ]) [] "seen" refl ⊑_static
+                (passed_on B t _ suits) (calls_down B 1)
+                (atomic_owned (has core.sync-atomic-plain-Atomic-ownership refl) Ty.raw_pointer nil word
+                  ⨾ alone
+                  ⨾ without_starred (asking_only B.wanted tt))
+          is_seen ← obtain "seen" (starred_fact _ _ _ λ u. only_field (only_field word) ≡ u)
+          let found = pointer_of seen
+          typed_seen ← typing_latest refl
+          let is_found : seen ≡ ptr found = (typed_raw typed_seen).0
+          have [ "nook", "key" ] [ "place", "key" ] (mono (along (λ v. mean (in_nook E m (pointer_of v))) is_seen) itself ⨾ has_it E m found)
+          k ← obtain "place" itself
+          rewriting_latest refl is_found
+          past_copies refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          returning refl
+          let made = pair (pointer_model found) (k.0).0
+          let Result = ((its.at_generics S.declarations x).callable.stated a.ghost).result
+          let both = variant 0 [ made, number (key_in m) ]
+          leaving [ "place", "key" ] refl (
+              choosing _ both (
+                mono
+                    (add_emp
+                      ⨾ mono (give refl) itself
+                      ⨾ choosing _ (found, refl) itself
+                      ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) E) (concrete_of Place) made _)
+                    (owned_in vacant _ _ _ ⨾ alone)
+                ⨾ data_in
+                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                    (aggregate (concrete_of Result) 0 (to_values [ holding (concrete_of Place) found, _ ])) refl
+                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+                ⨾ with_clause λ π. record { spot = (ap (λ y. (y, x.T.decode π y)) (k.0).1, k.1); key = sym facts.1.0 }))

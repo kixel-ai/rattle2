@@ -6,7 +6,7 @@ deps = ["courier", "ffi_free", "ffi_runtime", "history"]
 drivers = ["rattle/courier/Cargo.toml"]
 opaque = ["courier_raw::Worker"]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::bench::Bench"]
 pointers = [
   "courier_c::types::courier_Bytes",
   "courier_c::types::courier_Queue",

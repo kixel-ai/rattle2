@@ -19,7 +19,7 @@ Close verified Critical/High/Medium soundness, memory-safety, crash, concurrency
    - Fail closed in `setup.py.in` on unsupported OS/arch instead of silently installing `*-x64` (matching `pack/node.rs:64-68`).
    - Emit `pkgconfig/{target}/{name}.pc` only for packed targets, emit proper Windows library link flags (not POSIX `-l`), verify exported entry symbols for Python (`PyInit__native`), Kotlin (`Java_org_kixel_rattle_*`), and Node (`napi_register_module_v1`), and strip at most one leading `_` on Mach-O (`strip_prefix('_')` instead of `trim_start_matches('_')`).
 
-Non-goals: bounding `ffi_runtime` freed handle nodes (tracked in PR `#837` / [`/quest/m13/bound-ffi-runtime-nodes-and-wait-proof.md`](/quest/m13/bound-ffi-runtime-nodes-and-wait-proof.md)), Python `abi3t`/fork hangs (`quest/m9/fix-python-*`), or new `snek ffi` features (frozen under `m18` pull gate).
+Non-goals: bounding `ffi_runtime` freed handle nodes (tracked in [PR #837](https://github.com/kixel-ai/snek/pull/837)), Python `abi3t`/fork hangs (`quest/m9/fix-python-*`), or new `snek ffi` features (frozen under `m18` pull gate).
 
 ## Plan
 

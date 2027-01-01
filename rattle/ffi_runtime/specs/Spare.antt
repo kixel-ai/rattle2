@@ -1,35 +1,23 @@
--- What a `Spare` holds: no address, or that of a place with something in it, which is whoever's that takes it.
-from Prim.Native.Nat use ℕ
+-- What a `Spare` holds: no address, or that of a box, which is whoever's that takes it.
 from Rattle.core.specs.Threads.Atomic use definition_marked, only_latest
 from Rattle.core.specs.Threads.AtomicWord use AtomicInvariant, Kind, only_updates, pointers
+from Rattle.alloc.specs.Heap use allocation
 from Rattle.core.specs.Unsafe.Memory use value_at
+from Rattle.ffi_runtime.specs.Kept use holding
 from RattleLanguage.Types use Concrete, Declarations
 from RattleLanguage.Value use Pointer
-from RattleOwnership.Formula use Definition, Formula, feither
+from RattleOwnership.Formula use Definition, Formula, feither, ◌⋆◌
 from RattleOwnership.Formula.Binders use fsome, ftruth
+from RattleOwnership.Formula.Forms use ffalse
 pub from RattleOwnership.Model use Model
-from RattleOwnership.Model use left_of, number_of, right_of
+from RattleOwnership.Model use left_of, right_of
 from RattleOwnership.Name use Name
-from RattleOwnership.References use pointer_from, pointer_model
-from native.Bool use eqb
-from std.Bool use cond
-from std.Option use Option, none, some
+from std.Option use none
 from std.Path use ◌≡◌
 
--- What a contract sees of one: where its place is, if that is always the same one, and the first entry, whose first field all of them have.
+-- What a contract sees of one: the first entry, whose first field all of them have.
 pub record Spare (E : Type 0) : Type 0 where
-  pub at : Option Pointer
   pub value : E
-
--- Which place it is, unless this is 0.
-abbrev pub if_it_stays : ℕ → Pointer → Option Pointer
-if_it_stays stays at = cond (eqb stays 0) none (some at)
-
-abbrev pub at_in : Model → Option Pointer
-at_in m = if_it_stays (number_of (left_of m)) (pointer_from (left_of (right_of m)))
-
-abbrev pub entry_in : Model → Model
-entry_in m = right_of (right_of m)
 
 -- The model of an entry's first field, which all entries of one `Spare` have.
 abbrev pub first_in : Model → Model
@@ -39,19 +27,25 @@ abbrev pub Like : Model → Type 0
 Like made = (entry : Model) × (first_in entry ≡ first_in made)
 
 abbrev pub spare_of : {E : Type 0} (decode : Model → E) (model : Model) → Spare E
-spare_of decode model = record { at = at_in model; value = decode (entry_in model) }
-
-abbrev pub IsAt : Option Pointer → Pointer → Type 0
-IsAt none _ = Unit {0}
-IsAt (some at) p = p ≡ at
+spare_of decode model = record { value = decode model }
 
 instance abbrev pub pointer_kind : Kind
 pointer_kind = pointers
 
 mod _ {𝓁} ⦃D : Declarations⦄ where
+  -- A value, and the right to free the block that it is all of.
+  abbrev pub boxed_at : Name {𝓁} → Model → Pointer → Formula {𝓁}
+  boxed_at X m p = value_at X p m ⋆ allocation X p 1
+
+  abbrev pub home_definition : (self : Concrete) → Name {𝓁} → Definition {𝓁}
+  home_definition self X = record {
+    owned = λ m v. fsome ((p : Pointer) × (holding self p ≡ v)) λ z. boxed_at X m z.0;
+    lent = λ _ _ _. ffalse;
+    pinned = none;
+  }
+
   abbrev pub is_there : Name {𝓁} → Model → Pointer → Formula {𝓁}
-  is_there X m p =
-      fsome (Like (entry_in m) × IsAt (at_in m) (pointer_from (pointer_model p))) λ z. value_at X p (z.0).0
+  is_there X m p = fsome (Like m) λ z. boxed_at X z.0 p
 
   abbrev pub may_be_there : Name {𝓁} → Model → Pointer → Formula {𝓁}
   may_be_there X m p = feither (ftruth (p.address ≡ 0)) (is_there X m p)

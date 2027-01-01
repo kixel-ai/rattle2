@@ -1,9 +1,6 @@
-//! One address that threads take out and put back in one step each, without a lock.
+//! One box that threads take out and put back in one step each, without a lock.
 
-ghost { from Prim.Native.Nat use ℕ };
-ghost { from Rattle.ffi_runtime.specs.Spare use IsAt, if_it_stays };
-
-use crate::block::Spot;
+use std::boxed::Box;
 use std::cell::{HasKey, Seen as Of};
 use std::marker::{Owns, PhantomData};
 use std::ptr::null_mut;
@@ -19,8 +16,40 @@ pub struct Entry<T: HasKey> {
     ghost has_its_key: { T-HasKey.key value ≡ T-HasKey.key first.1 },
 }
 
-/// It has a place, or none. Whoever takes it has the place alone, and what others did there happened before. A contract sees the
-/// entry that it was made with. It is linear, so that nobody loses a place that some block needs back.
+/// A `Box` that is its address, so a thread may pass it on in one step.
+pub struct Home<X>(*mut X);
+
+unsafe impl<X> Owns for Home<X> {
+    ghost Value = { X };
+    ghost decode = { X-decode };
+    ghost agrees = { true };
+    ghost definition = { specs.spare.home_definition Self-mir X-name };
+}
+
+unsafe impl<X: Send> Send for Home<X> {}
+unsafe impl<X: Sync> Sync for Home<X> {}
+
+impl<X> Home<X> {
+    #[inline]
+    #[total]
+    pub fn of(boxed: Box<X>) -> Home<X>
+        ensures { result ≡ boxed }
+    {
+        Home(unsafe { Box::into_raw_linear(boxed) })
+    }
+
+    #[inline]
+    #[total]
+    pub fn into_box(self) -> Box<X>
+        ensures { result ≡ self }
+    {
+        let Home(place) = self;
+        unsafe { Box::from_raw(place) }
+    }
+}
+
+/// It has a box, or none. Whoever takes it has the box alone, and what others did there happened before. A contract sees the
+/// entry that it was made with. It is linear, so that nobody loses the box.
 pub struct Spare<X>(AtomicPtr<X>, PhantomData<*mut X>);
 
 unsafe impl<X> Owns for Spare<X> {
@@ -41,14 +70,12 @@ impl<X> Spare<X> {
         self.0.load(Ordering::Relaxed).addr() == 0
     }
 
-    /// It has this place, and only ever this one unless `stays` is 0.
     #[inline]
     #[total]
-    pub fn of(spot: Spot<X>) -> Spare<X>
-        ghost stays: { ℕ }
-        ensures { result ≡ record { at = if_it_stays stays spot.at; value = spot.value } }
+    pub fn of(home: Home<X>) -> Spare<X>
+        ensures { result.value ≡ home }
     {
-        let Spot(place) = spot;
+        let Home(place) = home;
         Spare(AtomicPtr::new(place), PhantomData)
     }
 }
@@ -56,42 +83,42 @@ impl<X> Spare<X> {
 impl<T: HasKey> Spare<Entry<T>> {
     #[inline]
     #[total]
-    pub fn take(&self) -> Option<Spot<Entry<T>>>
-        ensures { (it : _) → result ≡ Some it → (it.value.first ≡ self.now.value.first) × IsAt self.now.at it.at }
+    pub fn take(&self) -> Option<Home<Entry<T>>>
+        ensures { (it : _) → result ≡ Some it → it.first ≡ self.now.value.first }
     {
         let found = self.0.swap(null_mut(), Ordering::AcqRel);
         if found.addr() == 0 {
             return None;
         }
-        Some(Spot(found))
+        Some(Home(found))
     }
 
     /// If it had another, that comes back.
     #[inline]
     #[total]
-    pub fn give(&self, spot: Spot<Entry<T>>) -> Option<Spot<Entry<T>>>
-        requires { (spot.value.first ≡ self.now.value.first) × IsAt self.now.at spot.at }
-        ensures { (it : _) → result ≡ Some it → (it.value.first ≡ self.now.value.first) × IsAt self.now.at it.at }
+    pub fn give(&self, home: Home<Entry<T>>) -> Option<Home<Entry<T>>>
+        requires { home.first ≡ self.now.value.first }
+        ensures { (it : _) → result ≡ Some it → it.first ≡ self.now.value.first }
     {
-        let Spot(place) = spot;
+        let Home(place) = home;
         let found = self.0.swap(place, Ordering::AcqRel);
         if found.addr() == 0 {
             return None;
         }
-        Some(Spot(found))
+        Some(Home(found))
     }
 
     /// Nobody else can take it any more, so this takes no step that others see.
     #[inline]
     #[total]
-    pub fn into_inner(self) -> Option<Spot<Entry<T>>>
-        ensures { (it : _) → result ≡ Some it → (it.value.first ≡ self.value.first) × IsAt self.at it.at }
+    pub fn into_inner(self) -> Option<Home<Entry<T>>>
+        ensures { (it : _) → result ≡ Some it → it.first ≡ self.value.first }
     {
         let Spare(word, _) = self;
         let found = word.into_inner();
         if found.addr() == 0 {
             return None;
         }
-        Some(Spot(found))
+        Some(Home(found))
     }
 }

@@ -3,19 +3,20 @@
 
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsAlone, names };
 
+use crate::block::full;
 use crate::exclusive::Exclusive as Exclusively;
 use crate::gate::Turn;
 use crate::handle::Handle;
 use crate::lend::{Entered, Use};
-use crate::node::{Node, Reserved, full};
+use crate::node::{Node, Reserved};
 use crate::object::Owned;
 
 /// Any use that has the value or a loan of it alone.
 #[derive(Drop)]
 pub struct Exclusive {
-    node: &'static Node,
+    node: Node,
     turn: Turn,
-    ghost fits: { IsAlone node.now turn },
+    ghost fits: { IsAlone node turn },
 }
 
 impl Exclusive {
@@ -47,7 +48,7 @@ impl Exclusive {
     /// Nobody shares a value while somebody has it alone.
     #[partial]
     pub fn beside_shared(self, shared: Use)
-        requires { self.node.now ≡ shared.lend.node.now }
+        requires { self.node ≡ shared.lend.node }
         ensures { ⊥ }
     {
         let Exclusive { node, turn } = self;
@@ -63,7 +64,7 @@ impl Exclusive {
     /// Nobody else has a value alone while somebody has.
     #[partial]
     pub fn twice(self, other: Exclusive)
-        requires { self.node.now ≡ other.node.now }
+        requires { self.node ≡ other.node }
         ensures { ⊥ }
     {
         let Exclusive { node, turn } = self;

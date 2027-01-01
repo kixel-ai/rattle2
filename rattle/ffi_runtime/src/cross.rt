@@ -23,6 +23,7 @@ pub struct Packed<U: 'static> {
     part: MaybeUninit<Part<U>>,
     lend: Lend,
     ghost fits: { (it : Lends U) × (part ≡ Some it) × (it.atom ≡ lent_for lend.seen) },
+    ghost lends: { IsLend lend.node lend.epoch lend.seen },
 }
 
 impl<U: 'static> Packed<U> {

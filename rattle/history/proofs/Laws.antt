@@ -30,10 +30,10 @@ pub starts_self : (s : List Model) → starts s s ≡ true
 starts_self [] = refl
 starts_self (a ∷ s) = grind_qf (same_self a, starts_self s)
 
-pub starts_append : (s t : List Model) (next : Model) → starts s t ≡ true → starts s (t ++ [ next ]) ≡ true
+pub starts_append : (s t more : List Model) → starts s t ≡ true → starts s (t ++ more) ≡ true
 starts_append [] t _ _ = refl
 starts_append (a ∷ s) [] _ h = grind_qf only h
-starts_append (a ∷ s) (b ∷ t) next h = grind_qf (h, starts_append s t next)
+starts_append (a ∷ s) (b ∷ t) more h = grind_qf (h, starts_append s t more)
 
 starts_trans : (s t u : List Model) → starts s t ≡ true → starts t u ≡ true → starts s u ≡ true
 starts_trans [] _ _ _ _ = refl
@@ -176,14 +176,19 @@ fits_longer old new longer =
         subst (λ it. IsValid (composed composition it m)) (sym (rejoined new))
           (subst IsValid (sym joined) refl))
 
+pub fits_extended : (old : Model) (more : List Model)
+    → old ≡ owner (listed_in old)
+    → MaySplit composition old (owner (listed_in old ++ more), seen (listed_in old ++ more))
+fits_extended old more is =
+    subst (λ it. MaySplit composition it (owner (listed_in old ++ more), seen (listed_in old ++ more)))
+      (sym is)
+      (fits_longer (listed_in old) (listed_in old ++ more) λ s. starts_append s (listed_in old) more)
+
 pub fits_appended : (old : Model) (next : Model)
     → old ≡ owner (listed_in old)
     → MaySplit composition old
         (owner (listed_in old ++ [ next ]), seen (listed_in old ++ [ next ]))
-fits_appended old next is =
-    subst (λ it. MaySplit composition it (owner (listed_in old ++ [ next ]), seen (listed_in old ++ [ next ])))
-      (sym is)
-      (fits_longer (listed_in old) (listed_in old ++ [ next ]) λ s. starts_append s (listed_in old) next)
+fits_appended old next = fits_extended old [ next ]
 
 pub is_viewed : (old : Model) → old ≡ owner (listed_in old) → MaySplit composition old (old, seen (listed_in old))
 is_viewed old is =

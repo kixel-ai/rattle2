@@ -15,7 +15,7 @@ pub struct Ref<U: 'static> {
     pub(crate) lend: Lend,
     pub(crate) part: Part<U>,
     ghost fits: { part.atom ≡ lent_for lend.seen },
-    ghost lends: { IsLend lend.node.now lend.epoch lend.seen },
+    ghost lends: { IsLend lend.node lend.epoch lend.seen },
 }
 
 /// A use through one.
@@ -125,7 +125,7 @@ impl<U: 'static> Using<U> {
     #[inline]
     #[partial]
     pub fn end(self, since: Seen) -> Seen
-        ensures { Happened self.of.lend.node.now since specs.gate.leaves result }
+        ensures { Happened self.of.lend.node since specs.gate.leaves result }
     {
         let Using { of, part: _ } = self;
         of.end(since)

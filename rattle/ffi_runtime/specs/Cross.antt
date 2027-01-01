@@ -1,7 +1,7 @@
 -- What a call needs of a borrow that C gives it. C may give none, so whoever begins a use of one asks first.
 from Prim.Native.Nat use ℕ
-from Rattle.ffi_runtime.specs.Life use Life, Piece
-from Rattle.ffi_runtime.specs.Nodes use Lend, Loaned, Names
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Lend
 from Rattle.ffi_runtime.specs.Refs use Part
 pub from Rattle.core.specs.utf8 use IsUtf8
 from Rattle.ffi_runtime.types use cross-Borrow, cross-Loan, cross-Near, cross-Reading, gate-Status as Status
@@ -12,16 +12,16 @@ from std.Path use ◌≡◌
 
 mod _ (T : Type 0) where
   abbrev pub Borrow : Type 0
-  Borrow = cross-Borrow T Names Part
+  Borrow = cross-Borrow T Lend Part
 
   abbrev pub Reading : Type 0
-  Reading = cross-Reading T Piece Names Part
+  Reading = cross-Reading T Lend Piece Part
 
   abbrev pub Near : Type 0
-  Near = cross-Near T Names Part
+  Near = cross-Near T Lend Part
 
 abbrev pub Loan : Type 0
-Loan = cross-Loan Names
+Loan = cross-Loan Lend
 
 mod _ {T : Type 0} where
   abbrev pub IsSome : Borrow T → Type 0

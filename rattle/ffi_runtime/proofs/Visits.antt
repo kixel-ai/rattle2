@@ -5,13 +5,13 @@ mod Visits ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.history.contracts use Ledger-read-Hidden
 from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
-from Rattle.ffi_runtime.crate.needs use node-vacant-returns-goal, object-impl-Object-T-2-visit-returns-clause-ran-goal
+from Rattle.ffi_runtime.crate.needs use block-vacant-returns-goal, object-impl-Object-T-2-visit-returns-clause-ran-goal
 from Rattle.ffi_runtime.specs.Objects use places
 from std.Path use ap, ◌∙◌
 
-pub node-vacant-returns {𝓁} : node-vacant-returns-goal {𝓁}
+pub block-vacant-returns {𝓁} : block-vacant-returns-goal {𝓁}
 unfolding native.List.replicate
-node-vacant-returns generics known =
+block-vacant-returns generics known =
     grind (auto, known.take-slot.ensures.value, known.open.ensures.value, known.empty_array-slot.ensures.value)
 
 -- What came out has the key of what the object was made with.
@@ -22,6 +22,6 @@ pub object-impl-Object-T-2-visit-returns-clause-ran {𝓁} :
     → object-impl-Object-T-2-visit-returns-clause-ran-goal {𝓁}
 object-impl-Object-T-2-visit-returns-clause-ran generics known =
     let out = known.emptied-first in
-    let first = ap (λ it. it.first) out.ensures.value.0 ∙ (known.take.ensures.value _ known.in-Some.is).0 in
-    let is = out.range-field-0-invariant.has_its_key ∙ ap (λ first. places first.1) first ∙ known.ranges.self-invariant.linked.2 in
+    let first = ap (λ it. it.first) out.ensures.value.0 ∙ known.take-content.ensures.spot.0 in
+    let is = out.range-field-0-invariant.has_its_key ∙ ap (λ first. places first.1) first ∙ known.ranges.self-invariant.linked.3 in
     (out.result.0.value, known.work-inner.result.0, is, known.work-inner.ensures.value)

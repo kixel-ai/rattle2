@@ -29,7 +29,42 @@ impl Owners {
     pub fn new() -> Owners
         ensures { IsNobody result }
     {
-        Owners { by: By::Nobody(Vacant::new()) }
+        Owners::of(Vacant::new())
+    }
+
+    /// Of blocks whose lifetimes go by this name.
+    #[inline]
+    #[total]
+    pub(crate) fn of(name: Vacant) -> Owners
+        ensures { IsNobody result × (name_of result ≡ name) }
+    {
+        Owners { by: By::Nobody(name) }
+    }
+
+    /// The name again, if no block has the node.
+    #[inline]
+    #[total]
+    pub(crate) fn vacate(self) -> Result<Vacant, Owners>
+        ensures none { (name : _) → result ≡ Ok name → name ≡ name_of self }
+        ensures some { (it : _) → result ≡ Err it → (it ≡ self) × (IsNobody self → ⊥) }
+    {
+        let Owners { by } = self;
+        match by {
+            By::Nobody(name) => Ok(name),
+            By::Several { count, life } => Err(Owners { by: By::Several { count, life } }),
+        }
+    }
+
+    /// Whether there is one owner.
+    #[inline]
+    #[total]
+    pub(crate) fn is_sole(&self) -> bool
+        ensures { result ≡ specs.owners.is_sole self.now.by }
+    {
+        match &self.by {
+            By::Nobody(_) => false,
+            By::Several { count, .. } => *count == 1,
+        }
     }
 
     /// The first owner of a block, whose lifetime this is.
@@ -76,6 +111,7 @@ impl Owners {
         requires { piece.name ≡ name_of self }
         ensures same { name_of result.0 ≡ name_of self }
         ensures last { (idle : _) → result.1 ≡ Some idle → (idle ≡ piece.atom) × IsNobody result.0 }
+        ensures sole { specs.owners.is_sole self.by ≡ true → result.1 ≢ None }
     {
         let Owners { by } = self;
         match by {

@@ -3,10 +3,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod Ledgers ⦃this_target : ThisTarget⦄ where
 
 from Rattle.history.crate.needs use
-    impl-Ledger-append-needs, impl-Ledger-compare-returns-clause-starts-goal,
+    impl-Ledger-append-needs, impl-Ledger-compare-returns-clause-starts-goal, impl-Ledger-extend-needs,
     impl-Ledger-new-needs, impl-Ledger-witness-needs, impl-Seen-agree-returns-clause-agree-goal
 from Rattle.history.crate.proofs.Laws use
-    agreeing, as_owner, as_seen, covering, fits_appended, laws
+    agreeing, as_owner, as_seen, covering, fits_appended, fits_extended, laws
 from Rattle.core.specs.Threads.Algebra.Parts use IsValid, Owned, composed
 from Rattle.history.specs use Log, Model, composition, listed_in, log_of, owner, seen
 from native.List use length, take
@@ -46,6 +46,17 @@ impl-Ledger-append ghosts = record {
   split-whole-requires-clause-laws = λ _. laws;
   split-whole-requires-clause-fits = λ known.
       fits_appended _ ghosts.next (moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns);
+  invariant_of-self = λ known. record { owns = (as_owner (part_of known.split-whole.ensures.left)).0 };
+  returns = λ known. grind only (
+      known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2,
+      owner_seen known.split-whole.ensures.left);
+}
+
+pub impl-Ledger-extend {𝓁} : (ghosts : _) → impl-Ledger-extend-needs {𝓁} ghosts
+impl-Ledger-extend ghosts = record {
+  split-whole-requires-clause-laws = λ _. laws;
+  split-whole-requires-clause-fits = λ known.
+      fits_extended _ ghosts.more (moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns);
   invariant_of-self = λ known. record { owns = (as_owner (part_of known.split-whole.ensures.left)).0 };
   returns = λ known. grind only (
       known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2,

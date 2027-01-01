@@ -1,0 +1,77 @@
+-- A step at one seat of a bench keeps the others, and what is there stays that seat's node.
+from RattleGenerated.Prelude use ThisTarget
+mod Seats ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.ffi_runtime.crate.needs use
+    bench-blanks-seating-preserved-goal, bench-draw-in_bounds-blanks-goal, bench-draw-returns-clause-others-goal, bench-lay-returns-clause-blank-goal, bench-lay-returns-clause-others-goal, bench-lift-returns-clause-gone-goal, bench-lift-returns-clause-others-goal,
+    bench-lift-returns-clause-row-goal, bench-no_rows-seating-preserved-goal, bench-sit-returns-clause-others-goal,
+    bench-sit-returns-clause-row-goal, bench-impl-Table-new-invariant_of-result-goal
+from Rattle.ffi_runtime.specs.Benches use AllAt, IsBlankAt, IsTable, flat, row_at
+from Rattle.ffi_runtime.specs.Lemmas.Seats use
+    all_none, first_more, in_reach, new_table, none_past, others_made, others_same, pushed, written_others, written_row
+from native.List use length, length-set
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub bench-blanks-seating-preserved {𝓁} : bench-blanks-seating-preserved-goal {𝓁}
+bench-blanks-seating-preserved known =
+    (omega (known.seating-test.is, known.count.is), known.lay.ensures.length ∙ known.seating.invariant.1,
+      first_more (IsBlankAt 0) known.seating.invariant.2 known.lay.ensures.others
+        (subst (IsBlankAt 0) (sym known.lay.ensures.blank) (grind (known.new.ensures.value))) known.count.is)
+
+pub bench-no_rows-seating-preserved {𝓁} : bench-no_rows-seating-preserved-goal {𝓁}
+bench-no_rows-seating-preserved known =
+    (omega (known.seating-test.is, known.count.is),
+      pushed (λ row. row ≡ none) known.seating.invariant.1 known.push.ensures.value known.count.is refl)
+
+pub bench-lift-returns-clause-row {𝓁} : bench-lift-returns-clause-row-goal {𝓁}
+bench-lift-returns-clause-row known = elim known.if-seat-len.branch [
+  | inl way ↦ way.value-is ∙ way.take.ensures.value ∙ sym (ap flat way.element-value.is) ∙ ap (λ rows. row_at rows known.args.seat) way.deref_mut.ensures.before
+  | inr way ↦ way.value-is ∙ sym (none_past known.args.rows.old known.args.seat (subst (λ n. n ≤ known.args.seat) known.len.ensures.value way.if-seat-len.is)) ]
+
+pub bench-lift-returns-clause-others {𝓁} : bench-lift-returns-clause-others-goal {𝓁}
+bench-lift-returns-clause-others known = elim known.if-seat-len.branch [
+  | inl way ↦ written_others way.deref_mut.ensures.before way.end-value way.deref_mut.ensures.after
+  | inr way ↦ λ other _. ap (λ rows. row_at rows other) way.end-rows ]
+
+pub bench-lift-returns-clause-gone {𝓁} : bench-lift-returns-clause-gone-goal {𝓁}
+bench-lift-returns-clause-gone known = elim known.if-seat-len.branch [
+  | inl way ↦
+      (written_row way.end-value way.deref_mut.ensures.after
+          (subst (λ rows. known.args.seat < length rows) (sym way.deref_mut.ensures.before) (subst (λ n. known.args.seat < n) known.len.ensures.value way.if-seat-len.is))
+        ∙ way.take.ensures.unnamed-2,
+        sym (ap length way.deref_mut.ensures.after) ∙ ap length way.end-value ∙ length-set _ _ _ ∙ ap length way.deref_mut.ensures.before)
+  | inr way ↦ (ap (λ rows. row_at rows known.args.seat) way.end-rows ∙ none_past known.args.rows.old known.args.seat (subst (λ n. n ≤ known.args.seat) known.len.ensures.value way.if-seat-len.is), ap length way.end-rows) ]
+
+pub bench-sit-returns-clause-row {𝓁} : bench-sit-returns-clause-row-goal {𝓁}
+bench-sit-returns-clause-row known =
+    written_row known.end-value known.deref_mut.ensures.after (at_bound _ _ known.element-value.is)
+
+pub bench-sit-returns-clause-others {𝓁} : bench-sit-returns-clause-others-goal {𝓁}
+bench-sit-returns-clause-others known = elim known.if-len-eq0.branch [
+  | inl way ↦ others_same
+      (others_made (sym known.len.ensures.value ∙ way.if-len-eq0.is) (all_none 64 known.if-len-eq0.rows (subst (AllAt (λ row. row ≡ none) 64) (sym way.rows-is) way.no_rows-rows.ensures.value)))
+      (written_others known.deref_mut.ensures.before known.end-value known.deref_mut.ensures.after)
+  | inr way ↦ written_others (known.deref_mut.ensures.before ∙ way.rows-is) known.end-value known.deref_mut.ensures.after ]
+
+pub bench-draw-in_bounds-blanks {𝓁} : bench-draw-in_bounds-blanks-goal {𝓁}
+bench-draw-in_bounds-blanks known =
+    subst (λ n. known.args.seat < n) known.ranges.blanks-length (in_reach known.args.blanks.old known.args.seat known.requires)
+
+pub bench-draw-returns-clause-others {𝓁} : bench-draw-returns-clause-others-goal {𝓁}
+bench-draw-returns-clause-others known = written_others refl known.end-blanks refl
+
+pub bench-lay-returns-clause-blank {𝓁} : bench-lay-returns-clause-blank-goal {𝓁}
+bench-lay-returns-clause-blank known = written_row known.end-blanks refl known.requires ∙ known.put.ensures.value
+
+pub bench-lay-returns-clause-others {𝓁} : bench-lay-returns-clause-others-goal {𝓁}
+bench-lay-returns-clause-others known = written_others refl known.end-blanks refl
+
+pub bench-impl-Table-new-invariant_of-result {𝓁} : bench-impl-Table-new-invariant_of-result-goal {𝓁}
+bench-impl-Table-new-invariant_of-result known = record {
+  fits = subst (λ rows. IsTable 0 known.blanks-blanks.result rows known.of-first.result.1) (sym known.new.ensures.value)
+    (new_table known.of-first.ensures.value known.blanks-blanks.ensures.value);
+}

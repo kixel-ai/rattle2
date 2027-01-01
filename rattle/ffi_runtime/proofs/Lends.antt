@@ -14,7 +14,7 @@ from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Ok, Result, ◌≢◌
 from std.Bool use false
 from std.Option use none
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 stood : {at : ℕ} {now : State} → refuses now (holds at false) ≡ none → (at ≡ now.epoch) × (at < limit)
 stood {at} {now} allowed = grind (auto, allowed)
@@ -38,9 +38,11 @@ shares_its {of} {at_lend} {since} {seen} {at} (name, counts, there) held is =
 
 pub lend-impl-Lend-hold-invariant_of-result {𝓁} : lend-impl-Lend-hold-invariant_of-result-goal {𝓁}
 lend-impl-Lend-hold-invariant_of-result = λ known.
-    let same = known.again-node.ensures.copied ∙ sym known.again-node.ensures.same in
-    let held = shares_its {of = known.again-node.result.node.now} known.again-node.range-invariant.fits known.hold-held.ensures.value
-        (known.in-Ok.is ∙ ap Ok known.in-Shares.is) in
-    record {
-      fits = subst (λ (it : Lend). known.in-Shares.field-0 ≡ record { name = it.node.now.life; atom = lent_for it.seen }) same held;
-    }
+    let is = known.fields_of-lend.is in
+    let its_node = known.node.ensures.value in
+    let lends : IsLend known.node.result known.epoch.result known.args.self.seen =
+        rw (its_node, known.epoch.ensures.value) (subst (λ (it : Lend). IsLend it.node it.epoch it.seen) (sym is) known.invariant_of-lend.fits) in
+    let held = subst (λ seen. Held known.node.result seen known.args.since known.epoch.result false known.hold-held.result.0 known.hold-held.result.1)
+        (sym (ap (λ (it : Lend). it.seen) is)) known.hold-held.ensures.value in
+    let shared = shares_its {of = known.node.result} lends held (known.in-Ok.is ∙ ap Ok known.in-Shares.is) in
+    record { fits = subst (λ of. known.in-Shares.field-0 ≡ record { name = of.life; atom = lent_for known.args.self.seen }) its_node shared }

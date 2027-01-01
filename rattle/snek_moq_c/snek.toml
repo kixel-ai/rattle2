@@ -14,7 +14,7 @@ deps = [
 
 [c]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
-handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::bench::Bench"]
 pointers = [
   "snek_moq_c::types::snek_moq_Bytes",
   "snek_moq_c::types::snek_moq_String",

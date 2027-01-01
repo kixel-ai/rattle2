@@ -85,6 +85,18 @@ impl Ledger {
         self.whole = whole;
     }
 
+    /// Any number of items at once.
+    #[total]
+    pub fn extend(&mut self)
+        ghost more: { List specs.Model }
+        ensures { self.new ≡ specs.extended self.old more }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        let (whole, _) = spare.split();
+        self.whole = whole;
+    }
+
     #[total]
     pub fn witness(&mut self) -> Seen
         ensures same { self.new ≡ self.old }

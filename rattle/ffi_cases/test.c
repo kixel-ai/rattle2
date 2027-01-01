@@ -14,6 +14,10 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#include <sys/prctl.h>
+#endif
 
 enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
 
@@ -150,7 +154,7 @@ static void on_malloc(const volatile void *place, size_t size) {
 	made++;
 }
 static void on_free(const volatile void *place) { freed += place != NULL; }
-// What C has the address of is all that a handle takes, and its value is inside. A node outlives it for the next one.
+// What C has the address of is all that a handle takes, and its value is inside. The node keeps its boxes for the next one.
 static void allocates(void) {
 	SAYS(journal_free(journal_new()), OK);
 	CHECK(__sanitizer_install_malloc_and_free_hooks(on_malloc, on_free) > 0);
@@ -660,6 +664,79 @@ static void passes(void) {
 	CHECK(!journal_bytes(own, &why).ptr && why == OUTLIVED);
 }
 
+#if __has_feature(address_sanitizer)
+size_t __sanitizer_get_current_allocated_bytes(void);
+#endif
+// How many bytes are allocated now, or none if this system doesn't say.
+static size_t in_use(void) {
+#if __has_feature(address_sanitizer)
+	return __sanitizer_get_current_allocated_bytes();
+#elif defined __GLIBC__
+	const struct mallinfo2 all = mallinfo2();
+	return all.uordblks + all.hblkhd;
+#else
+	return 0;
+#endif
+}
+// How many bytes of memory the process has, once the allocator gave back what it can. AddressSanitizer keeps what is freed.
+static size_t resident(void) {
+#if defined __GLIBC__ && !__has_feature(address_sanitizer)
+	malloc_trim(0);
+	FILE *file = fopen("/proc/self/statm", "r");
+	unsigned long pages = 0;
+	CHECK(file && fscanf(file, "%*u %lu", &pages) == 1);
+	fclose(file);
+	return pages * (size_t)sysconf(_SC_PAGESIZE);
+#else
+	return 0;
+#endif
+}
+
+// Many handles at once. A lender's boxes go with them, though borrows from before still say that they are over. A bench of 64 bytes
+// stays for each 64 of them, and its place in a list. The pool keeps 64 nodes, whose benches may each have a row of 64 boxes.
+#define BURST 128000
+#define KEPT 128
+#define BENCHES (BURST + BURST / 4)
+#define POOL (64 * 1024)
+static Journal *many[BURST];
+static void burst(bool backward, BytesRef *kept, BytesRef *before) {
+	for (int n = 0; n < BURST; n++) {
+		many[n] = journal_new();
+		// Each seat has been given up and has another value now, which these aren't of.
+		if (before && n % (BURST / KEPT) == 0) is_over(&before[n / (BURST / KEPT)], OUTLIVED);
+		SAYS(journal_as_ref(many[n], &kept[n / (BURST / KEPT)]), OK);
+	}
+	for (int n = 0; before && n < KEPT; n++) is_over(&before[n], OUTLIVED);
+	for (int n = 0; n < KEPT; n++) CHECK(lent_sum(&kept[n]) == 0);
+	for (int n = 0; n < BURST; n++) SAYS(journal_free(many[backward ? BURST - 1 - n : n]), OK);
+	for (int n = 0; n < KEPT; n++) is_over(&kept[n], OUTLIVED);
+}
+static void bursts(void) {
+	BytesRef old, first[KEPT], second[KEPT], third[KEPT];
+	Journal *journal = journal_of("\1");
+	SAYS(journal_as_ref(journal, &old), OK);
+	SAYS(journal_free(journal), OK);
+#ifdef __GLIBC__
+	// The kernel would otherwise turn a few pages that stay into 2 MB.
+	CHECK(prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) == 0);
+#endif
+	// So that these pages aren't new later.
+	memset(many, 1, sizeof many);
+	const size_t bytes = in_use(), pages = resident();
+	burst(false, first, NULL);
+	is_over(&old, OUTLIVED);
+	const size_t then = in_use();
+	CHECK(then <= bytes + BENCHES + POOL);
+	// What stays may keep some pages of the allocator's, but few of the 38 MB.
+	CHECK(resident() <= pages + (1 << 20));
+	// The same seats do for the next ones, so nothing grows.
+	burst(true, second, first);
+	burst(false, third, second);
+	is_over(&old, OUTLIVED);
+	CHECK(in_use() <= then + POOL);
+	CHECK(resident() <= pages + (1 << 20));
+}
+
 int main(void) {
 	Rooms need;
 	rooms(&need);
@@ -678,5 +755,6 @@ int main(void) {
 	at = "views", views();
 	at = "passes", passes();
 	at = "threads", threads();
+	at = "bursts", bursts();
 	return 0;
 }

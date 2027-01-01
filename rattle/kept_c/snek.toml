@@ -6,7 +6,7 @@ deps = ["ffi_free", "ffi_runtime", "history", "kept", "kept_raw"]
 no-interp-reason = "These generated ABI entry points require a foreign caller."
 handles = [
   "ffi_runtime::call::Hold",
-  "ffi_runtime::node::Node",
+  "ffi_runtime::bench::Bench",
   "ffi_runtime::task::Task",
   "kept_raw::calls::Work",
 ]

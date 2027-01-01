@@ -1,0 +1,76 @@
+-- What a bench keeps for its seats.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.ffi_runtime.specs.Gate use limit, replay
+from Rattle.ffi_runtime.specs.Life use Life
+from Rattle.ffi_runtime.specs.Nodes use Blank, Gate, Loaned, Names, blank_names, names, nowhere
+pub from Rattle.ffi_runtime.specs.Nodes use seat_of
+from Rattle.ffi_runtime.types use bench-Seated
+from RattleGenerated.Prelude use min, ◌≢◌
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, map
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub names_blank : Option Blank → Names
+names_blank none = nowhere
+names_blank (some it) = blank_names it
+
+-- Which nodes these are, by what stays of each.
+abbrev pub seats_of : List (Option Blank) → List Names
+seats_of = map names_blank
+
+abbrev pub flat : {A : Type 0} → Option (Option A) → Option A
+flat none = none
+flat (some it) = it
+
+abbrev pub is_full : {A : Type 0} → Option A → Bool
+is_full none = false
+is_full (some _) = true
+
+abbrev pub blank_at : List (Option Blank) → ℕ → Option Blank
+blank_at blanks seat = flat (get_elem? blanks seat)
+
+mod _ {Row : Type 0} where
+  abbrev pub row_at : List (Option Row) → ℕ → Option Row
+  row_at rows seat = flat (get_elem? rows seat)
+
+  abbrev pub AreRows : List (Option Row) → Type 0
+  AreRows rows = (length rows ≡ 0) ⊎ (length rows ≡ 64)
+
+  abbrev pub IsClear : List (Option Row) → Type 0
+  IsClear rows = (seat : ℕ) → row_at rows seat ≡ none
+
+  abbrev pub OthersSame : (seat : ℕ) → (old new : List (Option Row)) → Type 0
+  OthersSame seat old new = (other : ℕ) → other ≢ seat → row_at new other ≡ row_at old other
+
+-- What stays of a node is there, and its epoch is no higher.
+abbrev pub IsBlankAt : (high : ℕ) → Option Blank → Type 0
+IsBlankAt high none = ⊥
+IsBlankAt high (some it) = min (replay it.log.items).epoch limit ≤ high
+
+abbrev pub Seated : Type 0
+Seated = bench-Seated Life ℕ Loaned
+
+abbrev pub IsRow : Names → Seated → Type 0
+IsRow of row = (gate : Gate) × (row.gate ≡ some gate) × (names gate ≡ of)
+
+-- A node is at each seat, or what stays of it.
+abbrev pub IsAt : (high : ℕ) → Names → Option Blank → Option Seated → Type 0
+IsAt high of blank none = IsBlankAt high blank × (names_blank blank ≡ of)
+IsAt high of _ (some row) = IsRow of row
+
+abbrev pub AreSeats : (high : ℕ) → List (Option Blank) → List (Option Seated) → (first : List (Option Blank)) → Type 0
+AreSeats high blanks rows first =
+    (seat : ℕ) → seat < 64 → IsAt high (seat_of (seats_of first) seat) (blank_at blanks seat) (row_at rows seat)
+
+abbrev pub IsTable : (high : ℕ) → List (Option Blank) → List (Option Seated) → (first : List (Option Blank)) → Type 0
+IsTable high blanks rows first = (high ≤ limit) × (length blanks ≡ 64) × AreRows rows × AreSeats high blanks rows first
+
+-- What each of the first `count` places has.
+abbrev pub FirstAt : {A : Type 0} → (Option A → Type 0) → ℕ → List (Option A) → Type 0
+FirstAt P count items = (i : ℕ) → i < count → P (flat (get_elem? items i))
+
+abbrev pub AllAt : {A : Type 0} → (Option A → Type 0) → ℕ → List (Option A) → Type 0
+AllAt P count items = (length items ≡ count) × FirstAt P count items

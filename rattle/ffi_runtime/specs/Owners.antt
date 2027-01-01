@@ -1,9 +1,10 @@
 -- What a node's count of a block's owners promises.
-from Prim.Native.Nat use ℕ
-from Rattle.ffi_runtime.specs.Gate use limit
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.types use Nobody, Several, owners-Begun, owners-By, owners-Owners
 from RattleGenerated.Prelude use ◌≢◌
+from native.Bool use eqb
+from std.Bool use Bool, false
 from std.Path use ◌≡◌
 
 abbrev pub By : Type 0
@@ -12,9 +13,13 @@ By = owners-By Life ℕ
 abbrev pub Owners : Type 0
 Owners = owners-Owners Life ℕ
 
+-- The highest count, which stays.
+abbrev pub most : ℕ
+most = 2 ^ 64 - 1
+
 abbrev pub IsCount : By → Type 0
 IsCount (Nobody _) = Unit {0}
-IsCount (Several count life) = count ≢ limit → life.out ≡ count
+IsCount (Several count life) = count ≢ most → life.out ≡ count
 
 abbrev pub name_by : By → ℕ
 name_by (Nobody name) = name
@@ -30,6 +35,10 @@ is_nobody (Several _ _) = ⊥
 
 abbrev pub IsNobody : Owners → Type 0
 IsNobody owners = is_nobody owners.by
+
+abbrev pub is_sole : By → Bool
+is_sole (Nobody _) = false
+is_sole (Several count _) = eqb count 1
 
 abbrev pub Begins : Owners → (idle : ℕ) → owners-Begun ℕ Life Piece ℕ → Type 0
 Begins old idle (owners-Begun.Full new again) = (new ≡ old) × (again ≡ idle) × (IsNobody old → ⊥)

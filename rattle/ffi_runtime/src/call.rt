@@ -1,14 +1,17 @@
 //! What each function that C calls does beside its own call: it refuses with a status, or ends the process if C gave nothing where
 //! it had to give something.
 
+use crate::block::full;
 use crate::cross::{Borrow, Loan, Near, Nearby, Reading, Single};
 ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use crate::gate::{Status, unseen};
 use crate::handle::{End, Handle};
-use crate::node::{Reserved, full};
+use crate::lend::{Entered, Use};
+use crate::node::Reserved;
 use crate::object::{Object, Owned};
 use std::fmt::{Debug, Write};
 use std::marker::Unconditional;
+use std::mem::size_of;
 use std::slot::Slot;
 use std::process::abort;
 use std::str::from_utf8;
@@ -42,7 +45,7 @@ pub fn missing() -> !
 pub struct Taken<'a, T> {
     object: &'a Object<T>,
     of: Reserved,
-    ghost fits: { of.node.now ≡ object.now.node.now },
+    ghost fits: { of.node ≡ object.now.node },
 }
 
 #[inline]
@@ -369,19 +372,34 @@ impl Words {
     }
 }
 
-/// Zero is Empty. Only Active has an initialized linear slot, and only release opens it.
+/// Zero is Empty. C has room for 7 words, so one tag also says which use goes on. Only release opens the linear slots.
 #[derive(Drop)]
 #[repr(u64)]
 pub enum Hold {
     Empty,
-    Active(Active),
+    /// C's own bytes, which no use of ours keeps.
+    View(Bytes),
+    Shared(Bytes, Reads),
+    Alone(Bytes, Writes),
+}
+
+const _: () = if size_of::<Hold>() != 7 * 8 { abort() };
+
+#[derive(Clone, Copy)]
+pub struct Bytes {
+    at: *const u8,
+    len: usize,
 }
 
 #[derive(Drop)]
-pub struct Active {
-    at: *const u8,
-    len: usize,
-    held: Slot<crate::cross::Hold>,
+pub struct Reads {
+    held: Slot<Use>,
+    ghost is_there: { slot.IsFull held },
+}
+
+#[derive(Drop)]
+pub struct Writes {
+    held: Slot<Entered>,
     ghost is_there: { slot.IsFull held },
 }
 
@@ -391,7 +409,7 @@ impl Hold {
     pub fn ptr(&self) -> *const u8 {
         match self {
             Hold::Empty => std::ptr::null(),
-            Hold::Active(live) => live.at,
+            Hold::View(bytes) | Hold::Shared(bytes, _) | Hold::Alone(bytes, _) => bytes.at,
         }
     }
 
@@ -400,7 +418,7 @@ impl Hold {
     pub fn len(&self) -> usize {
         match self {
             Hold::Empty => 0,
-            Hold::Active(live) => live.len,
+            Hold::View(bytes) | Hold::Shared(bytes, _) | Hold::Alone(bytes, _) => bytes.len,
         }
     }
 
@@ -409,11 +427,36 @@ impl Hold {
     pub fn release(&mut self) -> i32 {
         match std::mem::replace(self, Hold::Empty) {
             Hold::Empty => code(Status::Outlived),
-            Hold::Active(mut live) => {
-                std::mem::replace(live.held.get_mut(), crate::cross::Hold::None).end();
+            Hold::View(_) => 0,
+            Hold::Shared(_, Reads { held }) => {
+                let mut held = held;
+                held.take().end(unseen());
+                0
+            }
+            Hold::Alone(_, Writes { held }) => {
+                let mut held = held;
+                held.take().end(unseen());
                 0
             }
         }
+    }
+
+    #[inline]
+    #[total]
+    fn is_empty(&self) -> bool {
+        matches!(self, Hold::Empty)
+    }
+
+    #[inline]
+    #[total]
+    fn keep(&mut self, at: *const u8, len: usize, held: crate::cross::Hold) -> i32 {
+        let bytes = Bytes { at, len };
+        *self = match held {
+            crate::cross::Hold::None => Hold::View(bytes),
+            crate::cross::Hold::Shared(held) => Hold::Shared(bytes, Reads { held: full(held) }),
+            crate::cross::Hold::Alone(held) => Hold::Alone(bytes, Writes { held: full(held) }),
+        };
+        0
     }
 
     #[inline]
@@ -422,14 +465,13 @@ impl Hold {
         let items = reading.get();
         let at = items.as_ptr() as *const u8;
         let len = items.len();
-        *self = Hold::Active(Active { at, len, held: full(reading.hold()) });
-        0
+        self.keep(at, len, reading.hold())
     }
 
     #[inline]
     #[partial]
     pub fn borrow<U: Drop + 'static>(&mut self, borrow: Borrow<U>) -> i32 {
-        if matches!(self, Hold::Active(_)) { return code(Status::Borrowed); }
+        if !self.is_empty() { return code(Status::Borrowed); }
         if borrow.is_none() { return code(Status::Outlived); }
         match borrow.begin() {
             Err(why) => code(why),
@@ -440,7 +482,7 @@ impl Hold {
     #[inline]
     #[partial]
     pub fn loan(&mut self, loan: Loan) -> i32 {
-        if matches!(self, Hold::Active(_)) { return code(Status::Borrowed); }
+        if !self.is_empty() { return code(Status::Borrowed); }
         if loan.is_none() { return code(Status::Outlived); }
         match loan.begin() {
             Err(why) => code(why),
@@ -448,8 +490,7 @@ impl Hold {
                 let bytes = held.get_mut();
                 let len = bytes.len();
                 let at = bytes.as_mut_ptr() as *const u8;
-                *self = Hold::Active(Active { at, len, held: full(held.hold()) });
-                0
+                self.keep(at, len, held.hold())
             }
         }
     }
@@ -457,7 +498,7 @@ impl Hold {
     #[inline]
     #[partial]
     pub fn text(&mut self, text: Text) -> i32 {
-        if matches!(self, Hold::Active(_)) { return code(Status::Borrowed); }
+        if !self.is_empty() { return code(Status::Borrowed); }
         if text.is_none() { return code(Status::Outlived); }
         match text.begin() {
             Err(why) => code(why),

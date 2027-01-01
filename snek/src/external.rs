@@ -83,7 +83,12 @@ impl Tree {
     }
 
     fn at(folder: PathBuf, from: &External) -> Result<Self> {
-        let blobs = output(git(&folder).args(["ls-tree", "-r", "-z", &from.rev]));
+        let blobs = output(
+            git(&folder)
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .env("GIT_ALLOW_PROTOCOL", "")
+                .args(["ls-tree", "-r", "-z", &from.rev]),
+        );
         let blobs = blobs.with_context(|| damaged(&folder))?;
         Ok(Tree {
             rev: from.rev.clone(),
@@ -269,7 +274,12 @@ pub fn resolve(
     cache: &Path,
     config: &[String],
 ) -> Result<(Manifest, Externals)> {
-    resolve_with(manifest, None, |from| Tree::open(cache, from, config))
+    resolve_with(
+        manifest,
+        None,
+        |_| false,
+        |from| Tree::open(cache, from, config),
+    )
 }
 
 /// The same for what these crates use, whose folders these are, and without fetching: a commit that this host lacks is an
@@ -279,12 +289,28 @@ pub fn resolve_cached(
     cache: &Path,
     roots: &[String],
 ) -> Result<(Manifest, Externals)> {
-    resolve_with(manifest, Some(roots), |from| Tree::cached(cache, from))
+    resolve_with(
+        manifest,
+        Some(roots),
+        |_| false,
+        |from| Tree::cached(cache, from),
+    )
+}
+
+/// Follow cached downstream dependencies up to the pins a caller audit
+/// will replace. The replaced pins need no local checkout of their own.
+pub(crate) fn downstream(
+    manifest: Manifest,
+    cache: &Path,
+    replaces: impl Fn(&External) -> bool,
+) -> Result<(Manifest, Externals)> {
+    resolve_with(manifest, None, replaces, |from| Tree::cached(cache, from))
 }
 
 fn resolve_with(
     manifest: Manifest,
     roots: Option<&[String]>,
+    replaces: impl Fn(&External) -> bool,
     open: impl Fn(&External) -> Result<Tree>,
 ) -> Result<(Manifest, Externals)> {
     let (mut all, mut found) = (Externals::default(), BTreeMap::<String, Outside>::new());
@@ -323,6 +349,18 @@ fn resolve_with(
                 "{} and {} are both `{name}`, and all that use it have to pin the same",
                 places[0],
                 places[1]
+            );
+            continue;
+        }
+        if replaces(&from) {
+            found.insert(
+                name,
+                Outside {
+                    from,
+                    deps: Vec::new(),
+                    is_model_only: false,
+                    files: BTreeMap::new(),
+                },
             );
             continue;
         }

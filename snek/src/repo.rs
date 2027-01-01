@@ -710,7 +710,11 @@ impl Repo {
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
     pub fn sources(&self) -> Result<Sources<'_>> {
         let manifest = self.manifest()?;
-        let mut files = self.listed_in(manifest.crates())?;
+        self.sources_from(self.listed_in(manifest.crates())?)
+    }
+
+    /// Build the same ledger for an already enumerated local snapshot.
+    pub(crate) fn sources_from(&self, mut files: BTreeSet<String>) -> Result<Sources<'_>> {
         // Those of `snek` count, and not what this repository may have in their place.
         files.retain(|it| !self.inside(it).is_some_and(is_printing));
         let brought = bundle::PRINTING.into_iter().flat_map(bundle::ours);
@@ -904,7 +908,7 @@ impl Tree {
 }
 
 /// Gives the root `snek.toml` of an older commit the keys of now, as nobody can add them there.
-fn adapt(root: &mut toml::Table, now: toml::Table) -> Result<()> {
+pub(crate) fn adapt(root: &mut toml::Table, now: toml::Table) -> Result<()> {
     let mut crate_base = None;
     if let Some(value) = root
         .remove("crates-dir")

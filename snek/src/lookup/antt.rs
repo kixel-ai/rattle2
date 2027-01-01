@@ -507,3 +507,39 @@ pub(super) fn without_comments(text: &str) -> Vec<String> {
     };
     text.lines().map(clean).collect()
 }
+
+/// A declaration owns its indented body. Only a module header can open a
+/// nested scope of declarations. An equation may follow its type signature.
+pub(super) fn declaration(source: &str, line: usize) -> Option<String> {
+    let clean = without_comments(source);
+    let mut lines = clean.get(..line)?.iter().peekable();
+    let mut current = None;
+    while let Some(text) = lines.next() {
+        let Some(indent) = indent_of(text) else {
+            continue;
+        };
+        let mut words = text
+            .split_whitespace()
+            .skip_while(|word| MARKS.contains(word));
+        let first = words.next()?;
+        let mut header = first == "mod" && ends_header(text);
+        while !header
+            && let Some(next) = lines.next_if(|it| indent_of(it).is_none_or(|n| n > indent))
+        {
+            header = first == "mod" && ends_header(next);
+        }
+        match first {
+            "from" | "use" | "mod" | "open" => current = None,
+            "ruleset" | "data" | "record" | "instances" => {
+                current = words.next().filter(|it| !it.starts_with('{'))
+            }
+            _ if !first.starts_with(['{', '(', '⦃', '}', ')', '⦄', ']', '|', '='])
+                && !matches!(first, "let" | "in" | "where" | "→") =>
+            {
+                current = Some(first)
+            }
+            _ => {}
+        }
+    }
+    current.map(str::to_owned)
+}

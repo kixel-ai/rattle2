@@ -8,7 +8,7 @@
 | [`collections`](../rattle/collections), scripts on `BTreeMap` and `Arc`, never panics | **Proven** by Rattle, about its MIR |
 <!-- /proven -->
 
-**Contents:** [ARM64 bundle](#the-arm64-bundle) · [Benchmarks](#how-fast-a-crate-is) · [`snek.toml`](#a-crates-snektoml) · [Packages (`.rpkg`)](#the-package-of-a-crate) · [crates.io](#a-proven-crate-on-cratesio) · [MIR distribution](#mir-for-hosts-without-rattle) · [External repos](#in-another-repository) · [Rattle compiler](#the-rattle-compiler) · [Cargo releases](#releases-of-cargo-crates) · [32-bit stdlib](#the-standard-library-at-32-bits)
+**Contents:** [Caller proofs](#auditing-caller-proofs) · [ARM64 bundle](#the-arm64-bundle) · [Benchmarks](#how-fast-a-crate-is) · [`snek.toml`](#a-crates-snektoml) · [Packages (`.rpkg`)](#the-package-of-a-crate) · [crates.io](#a-proven-crate-on-cratesio) · [MIR distribution](#mir-for-hosts-without-rattle) · [External repos](#in-another-repository) · [Rattle compiler](#the-rattle-compiler) · [Cargo releases](#releases-of-cargo-crates) · [32-bit stdlib](#the-standard-library-at-32-bits)
 
 Rattle's proof covers the MIR produced by its pinned compiler. The translator, generated Rust, CLI freshness checks and package
 materialization are tested, and never extend that proof.
@@ -129,6 +129,33 @@ These are single runs. The MIR had the same bytes each time.
 - **It skips, by name,** what `snek ffi` wrote, crates with `generated` in their `snek.toml`, and in this repository the three files that [rustfmt formats](../nix/fmt.nix).
 - **Operators.** AnTT breaks lines by how operators bind, and reads that off the modules that a file imports. So `snek fmt` gives it a copy of the crate, of all crates below it, of Rattle's standard library and of the logic, under the names that proofs import. A file that imports an operator from anywhere else is refused. That is so for an `.antt` file outside the `specs/`, `lemmas/` and `proofs/` of a crate.
 - **It makes MIR stale.** An edit of a crate's files is one, even of its spaces. After formatting a translated crate, run `just mir --upload CRATE`.
+
+### Auditing caller proofs
+
+Run `snek audit callers --against v1.0.0 --candidate HEAD --json my_library` in a trusted checkout.
+Supply multiple library names to change them together. The candidate defaults to the committed `HEAD`.
+Install the pinned toolchain first on `x86_64-linux`, `aarch64-linux` or `aarch64-darwin`.
+The audit uses local objects only and refuses `SNEK_SEED_CACHE`. Other external dependencies must already be in the verified local Git cache. It runs independently of `snek release plan` and release archive checks.
+
+The audit finds library and program callers through the baseline manifest, including transitive dependencies.
+Repeat `--caller-repo PATH` to include trusted local working copies whose `[external]` pins name this GitHub repository and a baseline library path.
+The audit follows cached intermediate pins, substitutes the requested baseline for pins into this repository and rejects a named checkout with no matching callers.
+It freezes the working copies, including local edits, for both runs. It generates FFI callers once from the baseline's locally cached MIR.
+Only the selected libraries and their internal library dependencies come from the candidate. The audit refuses overlapping replacements and changes to the host's Rattle pin.
+Each pair shares the caller's pinned toolchain and the content-addressed proof store.
+
+Schema version 1 gives both commit IDs, selected libraries and each caller's repository, Rattle commit, name and status.
+`pass` and `regressed` start with a successful baseline. `fixed` and `still-failing` start with a failed one.
+Both sides list failure sites and open goal counts. A failed hand proof can have zero goals.
+`regressions` lists candidate sites absent from the baseline, even for `still-failing`.
+The audit matches failures by crate, file, declaration and goal. It also matches the line in frozen sources. Diagnostic wording can change independently.
+Exit 1 means new failures, 0 means none and 2 means the audit could not complete.
+An unavailable proof (including missing local glue inputs) has status `unsupported`. Other callers still get results.
+An unsupported caller or omitted diagnostics set `complete` and `ok` to false.
+The audit never runs image scripts. For programs with `[foreign]`, ARM64 checks the theorem conditionally and names the unchecked image axioms. The native x86-64 runner requires a linked image and reports these programs as unsupported here.
+Check the failing crate on each site since a dependency failure can block a caller.
+Only Rattle's 64-bit MIR proofs are proven, conditional where they rely on foreign contracts.
+Discovery, staging, diagnostic attribution and comparison are tested only.
 
 ### The ARM64 bundle
 

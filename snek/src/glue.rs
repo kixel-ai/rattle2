@@ -134,6 +134,19 @@ pub fn write_all(repo: &Repo, manifest: &Manifest, folders: &BTreeSet<&str>) -> 
 
 /// Writes the crates of one library for one language.
 fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> Result<()> {
+    for (folder, files) in generate(repo, manifest, it, folders)? {
+        repo.set_written(&folder, files)?;
+    }
+    Ok(())
+}
+
+/// Check the tracked metadata and return the generated sources without modifying the checkout.
+pub(crate) fn generate(
+    repo: &Repo,
+    manifest: &Manifest,
+    it: &Generated,
+    folders: &[&str],
+) -> Result<BTreeMap<String, Written>> {
     let failed = || {
         let folders: Vec<_> = folders.iter().map(|it| repo.path(it)).collect();
         format!(
@@ -190,11 +203,10 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
             );
         }
     }
-    for (folder, files) in crates {
-        let folder = manifest.folder(folder)?.to_owned();
-        repo.set_written(&folder, files)?;
-    }
-    Ok(())
+    crates
+        .into_iter()
+        .map(|(folder, files)| Ok((manifest.folder(folder)?.to_owned(), files)))
+        .collect()
 }
 
 #[cfg(feature = "ffi")]

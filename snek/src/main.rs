@@ -192,6 +192,9 @@ impl Keep {
 
 #[derive(Subcommand)]
 enum Task {
+    /// Audit changes independently of release planning
+    #[command(subcommand)]
+    Audit(cmd::audit::Audit),
     /// Try the proofs of a crate, in seconds. This proves nothing
     ///
     /// Without a CRATE, tries each that isn't proven.
@@ -637,6 +640,24 @@ impl Host {
         publish: bool,
         hosted_requested: bool,
     ) -> Result<Self> {
+        Self::prepare(
+            repo,
+            policy,
+            selection,
+            publish,
+            hosted_requested,
+            |manifest, cache| external::resolve(manifest, cache, &[]),
+        )
+    }
+
+    fn prepare(
+        repo: Repo,
+        policy: Policy,
+        selection: &Selection,
+        publish: bool,
+        hosted_requested: bool,
+        resolve: impl FnOnce(Manifest, &Path) -> Result<(Manifest, Externals)>,
+    ) -> Result<Self> {
         ensure!(
             can_prove(),
             "this `snek` can't run the pinned Rattle on this host. x86-64 Linux, ARM64 Linux and ARM64 macOS can with the `llvm` feature"
@@ -663,7 +684,7 @@ impl Host {
             "the pinned Rattle isn't here; run `snek toolchain`"
         );
         ensure_host_compiler_arch(&pins.stdlib.join("rattle"))?;
-        let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
+        let (manifest, externals) = resolve(manifest, &shared)?;
         #[cfg(feature = "llvm")]
         let hosted = (hosted_requested
             || hosted_llvm::use_hosted()
@@ -2304,6 +2325,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     jobs::configure(cli.keep.jobs)?;
     let limits = cli.keep.limits();
     match cli.command {
+        Task::Audit(command) => cmd::audit::run(command, limits),
         Task::Check { chosen, only, raw } => cmd::check::run(chosen, only, raw, limits),
         Task::Prove {
             chosen,

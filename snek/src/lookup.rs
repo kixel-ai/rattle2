@@ -455,3 +455,20 @@ pub fn run(it: &Lookup) -> Result<ExitCode> {
     }
     Ok(ExitCode::from(u8::from(found.total == (0, 0))))
 }
+
+/// Recover a declaration when AnTT points inside its body without naming it.
+/// Imports and module headers have no enclosing theorem.
+pub(crate) fn declaration(file: &str, source: &str, line: usize) -> Option<String> {
+    if file.ends_with(".rt") {
+        return source
+            .lines()
+            .take(line)
+            .filter_map(contracts::function)
+            .last()
+            .map(str::to_owned);
+    }
+    if !file.ends_with(".antt") {
+        return None;
+    }
+    antt::declaration(source, line)
+}

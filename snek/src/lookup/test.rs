@@ -873,3 +873,31 @@ fn inner_binders_are_scoped_and_shadow_outer_names() {
         assert_eq!(found.lemmas[0].import, "from lib use z-exact", "{query}");
     }
 }
+
+#[test]
+fn enclosing_theorem_ignores_indented_signatures_and_record_expressions() {
+    let source = "mod Top where
+from Prim use T
+pub law {𝓁} :
+    needs.goal {𝓁}
+law known =
+    let x : T = known in
+    record {
+        field = x
+}
+mod Inner where
+    pub nested : T
+    nested = record { field = x }
+";
+    assert_eq!(declaration("Test.antt", source, 2), None);
+    for line in 3..=9 {
+        assert_eq!(
+            declaration("Test.antt", source, line).as_deref(),
+            Some("law")
+        );
+    }
+    assert_eq!(
+        declaration("Test.antt", source, 12).as_deref(),
+        Some("nested")
+    );
+}

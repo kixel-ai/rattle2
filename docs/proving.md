@@ -8,7 +8,7 @@
 | [`collections`](../rattle/collections), scripts on `BTreeMap` and `Arc`, never panics | **Proven** by Rattle, about its MIR |
 <!-- /proven -->
 
-**Contents:** [Caller proofs](#auditing-caller-proofs) · [ARM64 bundle](#the-arm64-bundle) · [Benchmarks](#how-fast-a-crate-is) · [`snek.toml`](#a-crates-snektoml) · [Packages (`.rpkg`)](#the-package-of-a-crate) · [crates.io](#a-proven-crate-on-cratesio) · [MIR distribution](#mir-for-hosts-without-rattle) · [External repos](#in-another-repository) · [Rattle compiler](#the-rattle-compiler) · [Cargo releases](#releases-of-cargo-crates) · [32-bit stdlib](#the-standard-library-at-32-bits)
+**Contents:** [ARM64 bundle](#the-arm64-bundle) · [Benchmarks](#how-fast-a-crate-is) · [`snek.toml`](#a-crates-snektoml) · [Packages (`.rpkg`)](#the-package-of-a-crate) · [crates.io](#a-proven-crate-on-cratesio) · [MIR distribution](#mir-for-hosts-without-rattle) · [External repos](#in-another-repository) · [Rattle compiler](#the-rattle-compiler) · [Cargo releases](#releases-of-cargo-crates) · [32-bit stdlib](#the-standard-library-at-32-bits)
 
 Rattle's proof covers the MIR produced by its pinned compiler. The translator, generated Rust, CLI freshness checks and package
 materialization are tested, and never extend that proof.
@@ -46,13 +46,9 @@ just migrate path/to/rust path/to/new --rust # keep it in Rattle's dialect of Ru
 
 A failed `just check` prints each open goal. The first few have what is known there and the lines that would answer them, cut short for a whole crate and in full with `--only`, and the log that it names has the rest. A prefix that no function has gets those that someone may have meant, from the crate's compiled bodies.
 
-Use `snek lookup --goal -` to paste one AnTT context followed by `⊢` or `|-` and its claim, or the `known.*` lines and `goal NAME, line N : CLAIM` from `snek check`. For a claim alone, try `snek lookup --conclusion '(s t : List A) → length (s ++ t) ≡ length s + length t'`. Either accepts up to 64 KiB and 64 levels of nesting. Add words to filter the lemmas. Exact conclusions after renaming bound variables come first, then similar shapes, then other conclusions with the same head. These suggestions are advisory. Check each application in AnTT.
-
-Lookup JSON results have `schema_version: 1`. The `advisory` field is true for goal and conclusion searches. A search with no matches exits with 1.
-
 `just lookup --rulesets` lists every matching public ruleset unless you supply `--limit COUNT`. With `--json`, each entry in `lemmas` has the declaration in `signature`.
 
-`just lookup` reads the libraries that proofs get, without AnTT. It prints an import only for what a proof can name, so through modules that are all `pub`, and names the sections whose parameters a lemma takes first. `just test-prove` has AnTT take each import that it can print of these libraries.
+`just lookup` reads the libraries that proofs get, without AnTT. It prints an import only for what a proof can name, so through modules that are all `pub`, and names the sections whose parameters a lemma takes first. `just test-prove` has AnTT take each import that it can print of these libraries. It matches words, never goals: search by goal is for AnTT to offer ([rattle#231](https://github.com/kixel-ai/rattle/issues/231)).
 
 `snek lookup --crate CRATE WORD...` also searches a crate and all that it uses, and `--workspace` all crates of the repository and all that those use: their specs, their lemmas as `specs.Lemmas`, and their contracts. Each match names its crate. Neither fetches anything: a commit of `[external]` that isn't on this host is an error, which `snek fetch --sources` mends. A `generated` crate is written again first, and if that fails, `--crate` refuses it and `--workspace` names what it leaves out. `just test-prove` has AnTT take the imports of `--crate` for one small crate and the one that it uses of another repository. For any other crate, and for `--workspace`, nothing checks them, and a crate can only import from those that it uses.
 
@@ -130,33 +126,6 @@ These are single runs. The MIR had the same bytes each time.
 - **It skips, by name,** what `snek ffi` wrote, crates with `generated` in their `snek.toml`, and in this repository the three files that [rustfmt formats](../nix/fmt.nix).
 - **Operators.** AnTT breaks lines by how operators bind, and reads that off the modules that a file imports. So `snek fmt` gives it a copy of the crate, of all crates below it, of Rattle's standard library and of the logic, under the names that proofs import. A file that imports an operator from anywhere else is refused. That is so for an `.antt` file outside the `specs/`, `lemmas/` and `proofs/` of a crate.
 - **It makes MIR stale.** An edit of a crate's files is one, even of its spaces. After formatting a translated crate, run `just mir --upload CRATE`.
-
-### Auditing caller proofs
-
-Run `snek audit callers --against v1.0.0 --candidate HEAD --json my_library` in a trusted checkout.
-Supply multiple library names to change them together. The candidate defaults to the committed `HEAD`.
-Install the pinned toolchain first on `x86_64-linux`, `aarch64-linux` or `aarch64-darwin`.
-The audit uses local objects only and refuses `SNEK_SEED_CACHE`. Other external dependencies must already be in the verified local Git cache. It runs independently of `snek release plan` and release archive checks.
-
-The audit finds library and program callers through the baseline manifest, including transitive dependencies.
-Repeat `--caller-repo PATH` to include trusted local working copies whose `[external]` pins name this GitHub repository and a baseline library path.
-The audit follows cached intermediate pins, substitutes the requested baseline for pins into this repository and rejects a named checkout with no matching callers.
-It freezes the working copies, including local edits, for both runs. It generates FFI callers once from the baseline's locally cached MIR.
-Only the selected libraries and their internal library dependencies come from the candidate. The audit refuses overlapping replacements and changes to the host's Rattle pin.
-Each pair shares the caller's pinned toolchain and the content-addressed proof store.
-
-Schema version 1 gives both commit IDs, selected libraries and each caller's repository, Rattle commit, name and status.
-`pass` and `regressed` start with a successful baseline. `fixed` and `still-failing` start with a failed one.
-Both sides list failure sites and open goal counts. A failed hand proof can have zero goals.
-`regressions` lists candidate sites absent from the baseline, even for `still-failing`.
-The audit matches failures by crate, file, declaration and goal. It also matches the line in frozen sources. Diagnostic wording can change independently.
-Exit 1 means new failures, 0 means none and 2 means the audit could not complete.
-An unavailable proof (including missing local glue inputs) has status `unsupported`. Other callers still get results.
-An unsupported caller or omitted diagnostics set `complete` and `ok` to false.
-The audit never runs image scripts. For programs with `[foreign]`, ARM64 checks the theorem conditionally and names the unchecked image axioms. The native x86-64 runner requires a linked image and reports these programs as unsupported here.
-Check the failing crate on each site since a dependency failure can block a caller.
-Only Rattle's 64-bit MIR proofs are proven, conditional where they rely on foreign contracts.
-Discovery, staging, diagnostic attribution and comparison are tested only.
 
 ### The ARM64 bundle
 
@@ -276,7 +245,9 @@ The same crate always gives the same bytes. The hash is of the JSON and not of t
 
 ## A proven crate on crates.io
 
-A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` beside its `snek.toml`. Copy [`snek/tests/consumer`](../snek/tests/consumer), whose [`build.rs`](../snek/tests/consumer/build.rs) uses only `std` and needs no `[build-dependencies]`, and set the name. Have Git ignore `target/` and the Rust, with `**/src/generated/`, as `src/generated/` in the root's `.gitignore` would match only there. Its build script must declare `cargo::rustc-check-cfg=cfg(mir2rs_scalar)` and `cargo::rustc-check-cfg=cfg(mir2rs_test_sets)` before compiling generated Rust.
+A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` beside its `snek.toml`. Copy [`snek/tests/consumer`](../snek/tests/consumer), whose [`build.rs`](../snek/tests/consumer/build.rs) uses only `std` and needs no `[build-dependencies]`, and set the name. Have Git ignore `target/` and the Rust, with `**/src/generated/`, as `src/generated/` in the root's `.gitignore` would match only there. Its build script must declare `cargo::rustc-check-cfg=cfg(mir2rs_scalar)`, `cargo::rustc-check-cfg=cfg(mir2rs_test_sets)` and `cargo::rustc-check-cfg=cfg(mir2rs_wasm_simd128_lshr_ok)` before compiling generated Rust.
+
+Keep the template’s `check_wasm()` call and [std-only probe](../mir2rs-rt/src/wasm.rs) in both checkout and packaged builds. Only wasm32 with `simd128` needs the probe. It asks Cargo’s rustc to compile a small offline library with the target’s `core` and inspects the assembly before enabling the cfg. If the probe fails or is missing, generated Rust refuses that target because LLVM 23 can [miscompile vectorized right shifts](https://github.com/kixel-ai/snek/issues/887). Drop `+simd128` or use a rustc that passes the probe. To protect published crates, sync `build.rs`, materialize again with the updated `snek` and publish a new version.
 
 | Where | What `build.rs` does | What it needs |
 |---|---|---|

@@ -31,7 +31,28 @@ pub struct Words {
     pub allow_stale_mir: bool,
 }
 
+const SIMD128_REFUSED: &str =
+    "simd128 failed the rustc probe (#887). Use --target wasm32 or upgrade rustc.";
+
 impl Words {
+    /// Only this repository has the wire_simd refusal fixture.
+    pub(super) fn select_simd128(&self, chosen: &mut Chosen, has_translator: bool) -> Result<()> {
+        if chosen
+            .targets
+            .iter()
+            .any(|it| it.name == "simd128" && !it.refuses.is_empty())
+        {
+            if has_translator {
+                eprintln!("simd128: checking only the wire_simd compile error (#887)");
+            } else {
+                ensure!(self.targets.is_empty(), "{SIMD128_REFUSED}");
+                chosen.targets.retain(|it| it.name != "simd128");
+                chosen.skipped.push(("simd128", SIMD128_REFUSED));
+            }
+        }
+        Ok(())
+    }
+
     /// Whether Rattle's own interpreter runs the crates too.
     pub fn is_interpreted(&self) -> bool {
         self.targets.iter().any(|it| it == INTERPRETER)
@@ -43,12 +64,13 @@ impl Words {
     }
 
     /// Fails before anything runs if this host can't run one of the targets.
-    pub fn check(&self) -> Result<()> {
-        if self.cargo.is_empty() {
-            let environment = inherited();
-            self.choose(&host(&environment, self.wants_armv7())?.0, &environment)?;
+    pub fn check(&self) -> Result<(Host, String)> {
+        let environment = inherited();
+        let found = host(&environment, self)?;
+        if self.cargo.is_empty() && self.is_interpreted() {
+            self.choose(&found.0, &environment)?;
         }
-        Ok(())
+        Ok(found)
     }
 
     pub(super) fn choose(&self, host: &Host, environment: &Environment) -> Result<Chosen> {
@@ -95,9 +117,12 @@ fn require_runner(
 }
 
 /// This host, and what its rustc says of itself.
-pub(super) fn host(environment: &Environment, wants_armv7: bool) -> Result<(Host, String)> {
-    let mut rustc = process::command(environment, OsStr::new("rustc"), &BTreeMap::new());
-    let said = rustc.arg("-vV").output().context("can't start rustc")?;
+fn host(environment: &Environment, words: &Words) -> Result<(Host, String)> {
+    let program = environment
+        .get(OsStr::new("RUSTC"))
+        .map_or(OsStr::new("rustc"), OsString::as_os_str);
+    let rustc = || process::command(environment, program, &BTreeMap::new());
+    let said = rustc().arg("-vV").output().context("can't start rustc")?;
     ensure!(said.status.success(), "rustc doesn't say its version");
     let said = String::from_utf8(said.stdout)?;
     let triple = said.lines().find_map(|it| it.strip_prefix("host: "));
@@ -106,7 +131,7 @@ pub(super) fn host(environment: &Environment, wants_armv7: bool) -> Result<(Host
     // On ARM64, Linux rejects a 32-bit personality when it can't execute AArch32 programs.
     let has_aarch32 = match (arch, os) {
         ("arm", "linux") => true,
-        ("aarch64", "linux") if wants_armv7 => {
+        ("aarch64", "linux") if words.wants_armv7() => {
             let status = process::command(environment, OsStr::new("linux32"), &BTreeMap::new())
                 .arg("true")
                 .output()
@@ -119,24 +144,41 @@ pub(super) fn host(environment: &Environment, wants_armv7: bool) -> Result<(Host
         }
         _ => false,
     };
+    let wants_simd128 = words.targets.is_empty()
+        || words
+            .targets
+            .iter()
+            .any(|it| matches!(it.as_str(), "host" | "simd128"));
+    let has_simd128 = wants_simd128
+        && mir2rs::wasm_simd128_lshr_ok(rustc(), "wasm32-wasip1").unwrap_or_else(|error| {
+            eprintln!("simd128 probe failed: {error}");
+            false
+        });
+    if wants_simd128 && !has_simd128 {
+        eprintln!(
+            "simd128: {} failed the wasm32 right-shift probe (#887). Drop +simd128 or upgrade rustc.",
+            said.lines().next().unwrap_or("rustc")
+        );
+    }
     let host = Host {
         arch,
         os,
         triple: triple.context("rustc doesn't name its host")?.to_owned(),
         has_aarch32,
+        has_simd128,
     };
     Ok((host, said))
 }
 
 /// Runs Cargo as a target does, with someone's own arguments, such as on tests of other repositories.
-pub(super) fn run_cargo(words: &Words) -> Result<ExitCode> {
+pub(super) fn run_cargo(words: &Words, host: &Host) -> Result<ExitCode> {
     use std::os::unix::process::CommandExt;
     let [name] = &words.targets[..] else {
         bail!("say with one --target how Cargo runs");
     };
     let environment = inherited();
-    let host = host(&environment, name == "armv7")?.0;
-    let target = named(&host, name)?;
+    let target = named(host, name)?;
+    ensure!(name != "simd128" || host.has_simd128, "{SIMD128_REFUSED}");
     if words.strict_targets {
         require_runner(&target, &environment)?;
     }

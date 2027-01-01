@@ -136,7 +136,6 @@ pub fn files(library: &Library) -> Result<Files> {
         "Bindings",
         "Handle",
         "Loan",
-        "Nursery",
         "Lifetime",
         "Outcome",
         "BindingError",

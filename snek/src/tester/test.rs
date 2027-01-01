@@ -48,6 +48,7 @@ fn checkout() -> (TempDir, PathBuf) {
         ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", &package("mir2rs", "")),
         ("mir2rs/src/config.rs", ""),
+        ("mir2rs-rt/src/wasm.rs", ""),
         ("mir2rs/src/lib.rs", ""),
         ("rattle-ir/src/proof.rs", ""),
         ("rattle-lower/src/library.rs", ""),
@@ -120,6 +121,7 @@ fn target(name: &str) -> Target {
         os: "linux",
         triple: "x86_64-unknown-linux-gnu".to_owned(),
         has_aarch32: false,
+        has_simd128: true,
     };
     named(&host, name).unwrap()
 }
@@ -166,6 +168,7 @@ fn all_that_a_test_depends_on_is_in_its_key() {
         "app/src/new.rs",
         "generated/low/src/lib.rs",
         "generated/build.rs",
+        "mir2rs-rt/src/wasm.rs",
         "rattle-lower/src/library.rs",
         "snek-manifest/src/lib.rs",
         "rattle/low/mir/calls.txt",
@@ -966,6 +969,7 @@ fn strict_targets_require_the_probe_the_runner_and_all_named_group_members() {
         os: "linux",
         triple: "aarch64-unknown-linux-gnu".into(),
         has_aarch32: false,
+        has_simd128: true,
     };
     for (targets, why) in [
         (vec![], "linux32"),
@@ -1006,6 +1010,7 @@ fn thirty_two_bit_execution_is_an_opt_in_or_an_explicit_selection() -> Result<()
                 os: "linux",
                 triple: "aarch64-unknown-linux-gnu".into(),
                 has_aarch32: true,
+                has_simd128: true,
             };
             let target = named(&host, name)?;
             let all = deciding::parts(&checkout, &target, &BTreeSet::new())?;
@@ -1024,4 +1029,51 @@ fn thirty_two_bit_execution_is_an_opt_in_or_an_explicit_selection() -> Result<()
         }
     }
     Ok(())
+}
+
+#[test]
+fn simd128_checks_the_refusal_only_where_the_fixture_lives() {
+    let mut host = Host {
+        arch: "x86_64",
+        os: "linux",
+        triple: "x86_64-unknown-linux-gnu".into(),
+        has_aarch32: false,
+        has_simd128: false,
+    };
+    let refused = named(&host, "simd128").unwrap();
+    assert_eq!(refused.refuses, ["wire_simd"]);
+    assert!(refused.emulator.is_none() && refused.runtime.is_none());
+    for target in [None, Some("host"), Some("simd128")] {
+        let words = Words {
+            targets: target.into_iter().map(str::to_owned).collect(),
+            strict_targets: target != Some("host"),
+            crates: vec![],
+            cargo: vec![],
+            no_cache: false,
+            allow_stale_mir: false,
+        };
+        let mut chosen = snek::testing::targets::choose(&host, &words.targets).unwrap();
+        words.select_simd128(&mut chosen, true).unwrap();
+        assert!(chosen.targets.iter().any(|it| it.name == "simd128"));
+        let result = words.select_simd128(&mut chosen, false);
+        if target.is_some() {
+            assert!(result.unwrap_err().to_string().contains("#887"));
+        } else {
+            result.unwrap();
+            assert!(
+                chosen
+                    .skipped
+                    .iter()
+                    .any(|(name, why)| *name == "simd128" && why.contains("#887"))
+            );
+            assert!(!chosen.targets.iter().any(|it| it.name == "simd128"));
+            assert!(chosen.targets.iter().any(|it| it.name == "wasm32"));
+        }
+    }
+    host.has_simd128 = true;
+    let fixed = named(&host, "simd128").unwrap();
+    assert_ne!(fixed.settings(), refused.settings());
+    assert_eq!(fixed.runtime, Some("simd"));
+    assert_eq!(fixed.emulator, Some("wasmtime"));
+    assert!(fixed.refuses.is_empty());
 }

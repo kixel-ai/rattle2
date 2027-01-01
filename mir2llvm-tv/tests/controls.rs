@@ -323,6 +323,371 @@ fn dereferences_require_exposure_on_every_path() {
     }
 }
 
+#[track_caller]
+fn fails_provenance(mir: &str) {
+    let module = translate(mir);
+    let all = verdicts(mir, &module);
+    assert!(
+        all.iter()
+            .any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+        "{all:?}\n{module}"
+    );
+}
+
+const JOIN: &str = "cond _1 { _2 = address_of *(_0: u8) } else { _2 = 0:raw_pointer }";
+const LOAD: &str = "_5 = load *(_2: u8)";
+const INVALID: [&str; 2] = [
+    "intrinsic offset(0:raw_pointer, 1:isize)",
+    "intrinsic with_exposed_provenance(1:usize)",
+];
+
+fn guarded(pointer: &str, operation: &str) -> String {
+    format!(
+        "fn t::f(_0: non_null, _1: bool) -> u8 {{
+        let _2: raw_pointer let _3: usize let _4: bool let _5: u8
+        let _6: raw_pointer let _7: raw_pointer let _8: bool let _9: unit
+        {pointer}
+        _3 = intrinsic addr(_2)
+        _4 = ne usize _3, 0:usize
+        cond _4 {{ {operation} return _5 }}
+        return 0:u8
+    }}"
+    )
+}
+
+#[test]
+fn guarded_nullable_pointer() {
+    let select = "_6 = address_of *(_0: u8) _7 = 0:raw_pointer
+        _2 = intrinsic select<raw_pointer>(_1, _6, _7)";
+    let spill = format!("{select} _2 = _2");
+    let exposed = format!(
+        "{select} _3 = intrinsic expose_provenance(_2)
+        _2 = intrinsic with_exposed_provenance(_3)"
+    );
+    for pointer in [JOIN, select, &spill, &exposed] {
+        let mir = guarded(pointer, LOAD);
+        validates(&mir);
+        validates(&mir.replace("cond _4", "cond _1"));
+        fails_provenance(&mir.replace("ne usize", "eq usize"));
+        fails_provenance(&mir.replace("cond _4", "cond 1:bool"));
+        for invalid in INVALID {
+            fails_provenance(&mir.replace("0:raw_pointer", invalid));
+        }
+    }
+    let flag = "cond _1 { _8 = 1:bool _2 = address_of *(_0: u8) }
+        else { _8 = 0:bool _2 = 0:raw_pointer }";
+    let mir = guarded(flag, LOAD).replace("cond _4", "cond _8");
+    validates(&mir);
+    fails_provenance(&mir.replace("_8 = 0:bool", "_8 = 1:bool"));
+}
+
+#[test]
+fn selected_spill_slots_keep_provenance() {
+    use mir2llvm_tv::rope::Rope;
+    use mir2llvm_tv::term::Terms;
+
+    for width in [32, 64] {
+        let mut t = Terms::new(width);
+        let address = t.any_word();
+        let plain = Rope::term(&t, address);
+        let mut missing = Rope::new();
+        missing.push_pointer(&t, address, None);
+        let cond = t.variable(1);
+        for (yes, no, valid) in [(&plain, &missing, cond), (&missing, &plain, t.not(cond))] {
+            let bytes = Rope::pick(&mut t, cond, yes, no).unwrap();
+            let (bits, p) = bytes.pointer_at(&mut t, 0, plain.len()).unwrap();
+            let p = p.unwrap();
+            assert_eq!((bits, p.origin, p.valid), (address, address, valid));
+            let partial = bytes.part(&mut t, 0, 1).unwrap();
+            assert!(partial.pointer_at(&mut t, 0, 1).unwrap().1.is_none());
+        }
+    }
+}
+
+#[test]
+fn only_the_selected_origin_may_reach_a_parameter() {
+    let mir = "fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {
+        let _3: usize let _4: raw_pointer let _5: raw_pointer let _6: u8
+        _3 = intrinsic addr(_1)
+        _4 = intrinsic with_addr(_0, _3)
+        _5 = address_of *(_1: u8)
+        _5 = intrinsic select<raw_pointer>(_2, _5, _4)
+        cond _2 { _6 = load *(_5: u8) return _6 }
+        return 0:u8
+    }";
+    validates(mir);
+    fails_provenance(&mir.replace("_2, _5, _4", "_2, _4, _5"));
+}
+
+#[test]
+fn bulk_runs_require_provenance_only_when_nonempty() {
+    for operation in [
+        "_6 = bulk fill_bytes(_4, 0:u8, SIZE)",
+        "_6 = bulk copy_bytes(_4, _1, SIZE)",
+        "_6 = bulk copy_nonoverlapping(_1, _4, SIZE)",
+        "_7 = bulk compare_bytes(_4, _1, SIZE)",
+        "_7 = bulk compare_bytes(_1, _4, SIZE)",
+    ] {
+        let mir = format!(
+            "fn t::f(_0: non_null, _1: non_null, _2: bool, _3: usize) -> u8 {{
+            let _4: raw_pointer let _5: raw_pointer let _6: unit let _7: i8 let _8: usize
+            _5 = address_of *(_0: u8)
+            _4 = intrinsic with_exposed_provenance(1:usize)
+            _4 = intrinsic select<raw_pointer>(_2, _5, _4)
+            cond _2 {{ {operation} }}
+            return 0:u8
+        }}"
+        );
+        for size in ["1:usize", "_3"] {
+            let guarded = mir.replace("SIZE", size);
+            validates(&guarded);
+            let bad = guarded.replace("cond _2", "cond 1:bool");
+            fails_provenance(&bad);
+            let foreign = bad.replace(
+                "_4 = intrinsic with_exposed_provenance(1:usize)",
+                "_8 = intrinsic addr(_0) _4 = intrinsic with_addr(_1, _8)",
+            );
+            fails_provenance(&foreign);
+        }
+        validates(
+            &mir.replace("SIZE", "0:usize")
+                .replace("cond _2", "cond 1:bool"),
+        );
+    }
+}
+
+#[test]
+fn repeated_pointers_keep_provenance() {
+    let mir = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        term t0 = [raw_pointer; 17]
+        let _2: raw_pointer let _3: t0 let _4: u8
+        _2 = address_of *(_0: u8)
+        _2 = intrinsic select<raw_pointer>(_1, _2, 0:raw_pointer)
+        _3 = intrinsic repeat<t0>(_2)
+        _2 = extract _3.0.0
+        cond _1 { _4 = load *(_2: u8) return _4 }
+        return 0:u8
+    }";
+    validates(mir);
+    fails_provenance(&mir.replace("cond _1", "cond 1:bool"));
+    let joined = mir.replace("_3 = intrinsic repeat<t0>(_2)", "cond _1 { _3 = intrinsic repeat<t0>(_2) } else { _3 = intrinsic repeat<t0>(0:raw_pointer) }");
+    let all = verdicts(&joined, &translate(&joined));
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Refused
+            && v.findings.iter().any(|f| f
+                .why
+                .contains("renewing a repeated array with pointer provenance"))),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn joined_addresses_can_be_loaded_or_derived() {
+    validates(&guarded(
+        &JOIN.replace("address_of *(_0: u8)", "load *(_0: raw_pointer)"),
+        LOAD,
+    ));
+    let aggregate = "type t::S { variant(raw_pointer, usize) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::S
+            let _2: raw_pointer let _3: t0 let _4: u8
+            _2 = intrinsic offset(_0, 1:isize)
+            cond _1 { _3 = construct t0.0(_2, 2:usize) }
+            else { _3 = construct t0.0(_2, 1:usize) }
+            _2 = extract _3.0.0
+            _4 = load *(_2: u8)
+            return _4
+        }";
+    validates(aggregate);
+    let cursor = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: u8
+        _2 = intrinsic offset(_0, 1:isize)
+        loop {
+            _3 = load *(_2: u8)
+            cond _1 { return _3 }
+            _2 = intrinsic offset(_2, 1:isize)
+        }
+    }";
+    validates(cursor);
+}
+
+#[test]
+fn an_enum_tag_guards_its_pointer_payload() {
+    let mir = "type t::S { variant() variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::S
+            let _2: raw_pointer let _3: t0 let _4: u8 let _5: u32 let _6: bool
+            _2 = intrinsic offset(_0, 1:isize)
+            cond _1 { _3 = construct t0.1(_2) } else { _3 = construct t0.0() }
+            _5 = variant_of _3
+            _6 = eq u32 _5, 1:u32
+            cond _6 { _2 = extract _3.1.0 _4 = load *(_2: u8) return _4 }
+            return 0:u8
+        }";
+    validates(mir);
+    validates(
+        &mir.replace("variant()", "variant(u32)")
+            .replace("t0.0()", "t0.0(1:u32)"),
+    );
+    let round = mir
+        .replace(
+            "cond _1 { _3 = construct t0.1(_2) } else { _3 = construct t0.0() }",
+            "_3 = construct t0.0() loop {",
+        )
+        .replace("return 0:u8", "_3 = construct t0.1(_2) }");
+    validates(&round);
+    validates(
+        &round
+            .replace("variant()", "variant(u32)")
+            .replace("t0.0()", "t0.0(1:u32)"),
+    );
+    fails_provenance(&round.replace(
+        "intrinsic offset(_0, 1:isize)",
+        "intrinsic with_exposed_provenance(1:usize)",
+    ));
+}
+
+#[test]
+fn nullable_loop_copies_and_exits() {
+    let copied = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: raw_pointer let _4: usize let _5: bool let _6: u8
+        _2 = 0:raw_pointer
+        _3 = address_of *(_0: u8)
+        loop {
+            _4 = intrinsic addr(_3)
+            _5 = ne usize _4, 0:usize
+            cond _5 { _6 = load *(_3: u8) cond _1 { return _6 } }
+            _3 = _2
+            _2 = address_of *(_0: u8)
+        }
+    }";
+    validates(copied);
+    let exit = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: usize let _4: bool let _5: u8
+        _2 = address_of *(_0: u8)
+        block { loop { cond _1 { exit 1 } _2 = 0:raw_pointer } }
+        _3 = intrinsic addr(_2)
+        _4 = ne usize _3, 0:usize
+        cond _4 { _5 = load *(_2: u8) return _5 }
+        return 0:u8
+    }";
+    validates(exit);
+    fails_provenance(&exit.replace("cond _4", "cond 1:bool"));
+}
+
+#[test]
+fn atomic_pointer_provenance() {
+    for operation in [
+        "_5 = intrinsic atomic_load.seq_cst<u8>(_2)",
+        "_9 = intrinsic atomic_store.seq_cst<u8>(_2, 1:u8) _5 = 0:u8",
+        "_5 = intrinsic fetch.add.wrapping.seq_cst<u8>(_2, 1:u8)",
+        "_5 = intrinsic compare_exchange.seq_cst<u8>(_2, 1:u8, 2:u8)",
+    ] {
+        let mir = guarded(JOIN, operation);
+        validates(&mir);
+        fails_provenance(&mir.replace("cond _4", "cond 1:bool"));
+        fails_provenance(&guarded(
+            "_2 = intrinsic with_exposed_provenance(1:usize)",
+            operation,
+        ));
+    }
+}
+
+#[test]
+fn loop_pointer_provenance() {
+    let round = |entry: &str, back: &str| {
+        format!(
+            "fn t::f(_0: non_null, _1: bool) -> u8 {{
+        let _2: raw_pointer let _3: usize let _4: bool let _5: u8
+        _2 = {entry}
+        loop {{
+            _3 = intrinsic addr(_2)
+            _4 = ne usize _3, 0:usize
+            cond _4 {{ _5 = load *(_2: u8) return _5 }}
+            _2 = {back}
+        }}
+    }}"
+        )
+    };
+    let valid = "address_of *(_0: u8)";
+    validates(&round("0:raw_pointer", valid));
+    let selected = round(
+        "intrinsic select<raw_pointer>(_1, _6, 0:raw_pointer)",
+        valid,
+    )
+    .replace(
+        "let _5: u8",
+        "let _5: u8 let _6: raw_pointer _6 = address_of *(_0: u8)",
+    );
+    validates(&selected);
+    fails_provenance(&selected.replace("0:raw_pointer)", "_7)").replace(
+        "let _6: raw_pointer",
+        "let _6: raw_pointer let _7: raw_pointer _7 = intrinsic with_exposed_provenance(1:usize)",
+    ));
+    let reset = round(valid, "0:raw_pointer");
+    validates(&reset);
+    for bad in INVALID {
+        fails_provenance(&round("0:raw_pointer", bad));
+        fails_provenance(&round(bad, valid));
+    }
+    let reset = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: usize let _4: bool let _5: u8
+        _2 = address_of *(_0: u8)
+        loop {
+            cond _1 { _2 = 0:raw_pointer }
+            _3 = intrinsic addr(_2)
+            _4 = ne usize _3, 0:usize
+            cond _4 { _5 = load *(_2: u8) return _5 }
+        }
+    }";
+    validates(reset);
+    fails_provenance(&reset.replace("cond _4", "cond 1:bool"));
+}
+
+#[test]
+fn loop_scratch_copied_after_a_join() {
+    let mir = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: raw_pointer let _4: u8
+        loop {
+            cond _1 { _2 = address_of *(_0: u8) } else { _2 = 0:raw_pointer }
+            _3 = _2
+            _3 = _2
+            cond _1 { _4 = load *(_3: u8) return _4 }
+        }
+    }";
+    validates(mir);
+    fails_provenance(&mir.replace("cond _1 { _4", "cond 1:bool { _4"));
+}
+
+#[test]
+fn with_addr_cannot_launder_an_origin() {
+    for body in [
+        "cond _2 { _4 = intrinsic with_addr(_0, _3) }
+         _5 = load *(_4: u8) return _5",
+        "loop {
+            cond _2 { _5 = load *(_4: u8) return _5 }
+            _4 = intrinsic with_addr(_0, _3)
+        }",
+        "_4 = intrinsic with_addr(_0, _3)
+         loop {
+            cond _2 { _5 = load *(_4: u8) return _5 }
+            _4 = intrinsic with_addr(_0, _3)
+         }",
+    ] {
+        let mir = format!(
+            "fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {{
+            let _3: usize let _4: raw_pointer let _5: u8
+            _3 = intrinsic addr(_1)
+            _4 = address_of *(_1: u8)
+            {body}
+        }}"
+        );
+        validates(&mir.replace("with_addr(_0", "with_addr(_1"));
+        fails_provenance(&mir);
+    }
+}
+
 #[test]
 fn a_loop_cannot_restore_a_missing_pointer_origin() {
     let mir = "fn t::f(_0: non_null) -> u8 {

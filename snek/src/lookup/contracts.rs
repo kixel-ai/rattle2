@@ -101,7 +101,7 @@ fn indent_of(line: &str) -> usize {
 }
 
 /// The name of the function that this line starts, if it starts one.
-pub(super) fn function(line: &str) -> Option<&str> {
+fn function(line: &str) -> Option<&str> {
     let mut words = line.split_whitespace();
     let is_before = |it: &str| {
         matches!(

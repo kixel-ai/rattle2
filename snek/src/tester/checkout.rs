@@ -53,7 +53,11 @@ fn debug_workspace(root: &Path, out: &Path, files: &BTreeSet<String>) -> Result<
     if files.contains("generated/build.rs") {
         fs::write(
             out.join("generated/build.rs"),
-            include_str!("debug_build.rs"),
+            concat!(
+                include_str!("debug_build.rs"),
+                "\n",
+                include_str!("../../../mir2rs-rt/src/wasm.rs")
+            ),
         )?;
     }
     Ok(())

@@ -29,7 +29,7 @@ Implementation steps:
 2. **Fix `scripts/quest_paths.py` and `quest.toml` bugs:**
    - Fix `of_flake()` (`scripts/quest_paths.py:524-561`) so `#deno` / `#pythons` shells pull only the Nix files that actually define those shells (not every `import ./nix/...` in `flake.nix`), with a negative-control test in `scripts/quest_paths_test.py` proving `android.nix` / `packaging.nix` stay out of `snek-ffi-javascript` and `snek-ffi-fuzz`.
    - Fix `HOST_STATE` (`scripts/quest_paths.py:678-693`) to catch `snek` and `$SNEK_BIN` invocations (not only `rattle/snek.sh`), and make `uncommented()` ignore Python triple-quoted docstrings. Add unit tests for both.
-   - Keep the warm `prove --check` inside `[tests.docs-status]` (required on docs-only edits where `[tests.prove]` does not run) and give `[tests.docs-status]` and `[tests.snek-ffi-{c,libraries,python,kotlin,javascript}]` explicit measured `cpus`/`memory` reservations; ensure no two parallel tasks share a `CARGO_TARGET_DIR` (note `[tests.callers]` is removed by [`revert-audit-callers-and-lookup-goal.md`](/quest/m9/revert-audit-callers-and-lookup-goal.md); isolate its target dir if still present).
+   - Keep the warm `prove --check` inside `[tests.docs-status]` (required on docs-only edits where `[tests.prove]` does not run) and give `[tests.docs-status]` and `[tests.snek-ffi-{c,libraries,python,kotlin,javascript}]` explicit measured `cpus`/`memory` reservations; ensure no two parallel tasks share a `CARGO_TARGET_DIR`.
 
 3. **Decouple and simplify repo-hygiene `[frozen]` checks out of `scripts/quest_paths.py` / `scripts/quest_paths.toml`:**
    - Move repo-hygiene policy checks (no new shadow ports, no new `parity/` workspaces, no new `rust-dialect` or `oracle` shadow entries) out of `scripts/quest_paths.py` so `just quest-paths` / `just fix` stays purely about `quest.toml` path derivation.
@@ -45,7 +45,6 @@ Implementation steps:
 
 ## Related
 
-- [Revert snek audit callers (#896) and snek lookup --goal/--conclusion (#852)](/quest/m9/revert-audit-callers-and-lookup-goal.md) - removes `[tests.callers]` which otherwise collides with `[tests.tools]` on `.tmp/targets/tools`
 - [`kixel-ai/quest#3007`](https://github.com/kixel-ai/quest/issues/3007) - upstream tracking issue to eventually retire committed `quest.toml` path globs
 
 ## Hosts

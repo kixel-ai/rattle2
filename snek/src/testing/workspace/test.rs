@@ -33,7 +33,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 35] = [
+const FILES: [&str; 36] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -47,6 +47,7 @@ const FILES: [&str; 35] = [
     "generated/low/tests/said/mod.rs",
     "generated/sorted.rs",
     "mir2rs-rt/Cargo.toml",
+    "mir2rs-rt/build.rs",
     "mir2rs-rt/src/lib.rs",
     "mir2rs-rt/src/rt.rs",
     "mir2rs-rt/src/test.rs",
@@ -132,6 +133,7 @@ fn a_key_has_each_file_that_a_test_reads() {
         "generated/low/Cargo.toml",
         "mir2rs/Cargo.toml",
         "mir2rs/src/config.rs",
+        "mir2rs-rt/src/wasm.rs",
         "rattle-ir/src/proof.rs",
         "rattle-lower/src/library.rs",
         "snek-manifest/src/lib.rs",
@@ -198,6 +200,7 @@ fn the_runtime_is_tested_by_itself() {
         "mir2rs-rt/src/rt.rs",
         "mir2rs-rt/src/test.rs",
         "mir2rs-rt/Cargo.toml",
+        "mir2rs-rt/build.rs",
     ];
     assert_eq!(runtime, expected);
 }

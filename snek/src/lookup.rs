@@ -1,11 +1,10 @@
-//! `snek lookup`: finds what the libraries of the pinned Rattle have, by name or conclusion, and says how to import it.
+//! `snek lookup`: finds what the libraries of the pinned Rattle have, by name, and says how to import it.
 //!
 //! It reads their sources, and not what AnTT made of them. An import is only printed if every module on its path is `pub`, or
 //! if a module that is passes the name on.
 
 mod antt;
 mod contracts;
-mod goal;
 #[cfg(test)]
 mod test;
 
@@ -36,8 +35,8 @@ const BUNDLED: &str = "bundled-with-snek";
 #[derive(Args)]
 pub struct Lookup {
     /// Match all words, ignoring case and treating `-` and `_` alike. Names rank before modules, then text.
-    /// In word-only searches, text matches appear only if nothing else fits
-    #[arg(value_name = "WORD", required_unless_present_any = ["rulesets", "goal", "conclusion"])]
+    /// Without --rulesets, text matches appear only if nothing else fits
+    #[arg(value_name = "WORD", required_unless_present = "rulesets")]
     words: Vec<String>,
     /// List importable rulesets with their full bodies. Optionally filter by WORDs
     #[arg(long)]
@@ -48,12 +47,6 @@ pub struct Lookup {
     /// Also search all crates of this repository and all that they use. It fetches nothing
     #[arg(long, conflicts_with = "crate_name")]
     workspace: bool,
-    /// Suggest lemmas for one ⊢, |- or Rattle goal block. Use - for stdin. AnTT must check each candidate
-    #[arg(long, value_name = "TEXT|-", conflicts_with_all = ["rulesets", "conclusion"])]
-    goal: Option<String>,
-    /// Suggest lemmas by conclusion, ignoring binder names. WORDs filter candidates
-    #[arg(long, value_name = "PATTERN", conflicts_with = "rulesets")]
-    conclusion: Option<String>,
     /// Print at most this many of each kind (default: 10 each, or all with --rulesets)
     #[arg(long, value_name = "COUNT")]
     limit: Option<usize>,
@@ -194,8 +187,6 @@ fn sources(
 
 #[derive(Debug, Serialize)]
 struct Found {
-    schema_version: u32,
-    advisory: bool,
     folders: Folders,
     lemmas: Vec<Lemma>,
     contracts: Vec<Contract>,
@@ -234,7 +225,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The first of those that fit best, and how many fit.
-fn best<K: Ord, T>(mut found: Vec<((usize, usize), K, T)>, limit: usize) -> (Vec<T>, usize) {
+fn best<T>(mut found: Vec<((usize, usize), String, T)>, limit: usize) -> (Vec<T>, usize) {
     found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let total = found.len();
     let first = found.into_iter().take(limit).map(|it| it.2).collect();
@@ -262,7 +253,6 @@ fn find(
     proved: &Path,
     logic: &[String],
     query: &Lookup,
-    conclusion: Option<&goal::Conclusion>,
     scoped: &[Scoped],
 ) -> Result<Found> {
     let words: Vec<String> = query
@@ -271,10 +261,7 @@ fn find(
         .flat_map(|it| it.split_whitespace())
         .map(plain)
         .collect();
-    ensure!(
-        query.rulesets || conclusion.is_some() || !words.is_empty(),
-        "say what to look for"
-    );
+    ensure!(query.rulesets || !words.is_empty(), "say what to look for");
     let crates = crates(&folders.library, proved)?;
 
     let mut index = antt::Index::default();
@@ -293,18 +280,10 @@ fn find(
     }
     let mut lemmas = Vec::new();
     for (module, it) in index.importable() {
-        if (query.rulesets && it.kind != antt::Kind::Ruleset)
-            || (conclusion.is_some() && it.kind != antt::Kind::Signature)
-        {
+        if query.rulesets && !it.is_ruleset {
             continue;
         }
-        if let Some(mut rank) = rank(&words, &it.name, module, &it.text) {
-            if let Some(pattern) = conclusion {
-                let Some(score) = pattern.rank(it) else {
-                    continue;
-                };
-                rank = (score, 0);
-            }
+        if let Some(rank) = rank(&words, &it.name, module, &it.text) {
             let lemma = Lemma {
                 import: format!("from {module} use {}", it.name),
                 signature: it.text.clone(),
@@ -313,12 +292,12 @@ fn find(
                 line: it.line,
                 crate_name: it.crate_name.clone(),
             };
-            lemmas.push((rank, (module, &it.name, &it.file, it.line), lemma));
+            lemmas.push((rank, format!("{module} {}", it.name), lemma));
         }
     }
 
     let mut contracts = Vec::new();
-    if !query.rulesets && conclusion.is_none() {
+    if !query.rulesets {
         let mut all = Vec::new();
         for (name, folder) in &crates {
             all.append(&mut contracts::read(name, &folder.join("src"))?);
@@ -347,8 +326,6 @@ fn find(
     let (lemmas, of_lemmas) = best(lemmas, limit);
     let (contracts, of_contracts) = best(contracts, limit);
     Ok(Found {
-        schema_version: 1,
-        advisory: conclusion.is_some(),
         folders,
         lemmas,
         contracts,
@@ -375,9 +352,6 @@ impl Found {
             self.folders.logic.display(),
             self.folders.library.display()
         );
-        if self.advisory {
-            text.push_str("Advisory candidates only. Check each application with AnTT.\n");
-        }
         for it in &self.lemmas {
             text.push_str(&format!("\n{}\n", it.import));
             if let Some(crate_name) = &it.crate_name {
@@ -423,7 +397,6 @@ impl Found {
 }
 
 pub fn run(it: &Lookup) -> Result<ExitCode> {
-    let pattern = goal::Conclusion::query(it, std::io::stdin().lock())?;
     let repo = Repo::find()?;
     let root = repo.settings()?;
     let pins = Repo::pins(&root, &caches()?)?;
@@ -440,35 +413,11 @@ pub fn run(it: &Lookup) -> Result<ExitCode> {
         library: pins.checkout.join("rattle/library"),
         root: repo.root.clone(),
     };
-    let found = find(
-        folders,
-        &pins.stdlib.join("crates"),
-        &logic,
-        it,
-        pattern.as_ref(),
-        &scoped,
-    )?;
+    let found = find(folders, &pins.stdlib.join("crates"), &logic, it, &scoped)?;
     if it.json {
         println!("{}", json(&found)?);
     } else {
         print!("{}", found.text(it.rulesets));
     }
     Ok(ExitCode::from(u8::from(found.total == (0, 0))))
-}
-
-/// Recover a declaration when AnTT points inside its body without naming it.
-/// Imports and module headers have no enclosing theorem.
-pub(crate) fn declaration(file: &str, source: &str, line: usize) -> Option<String> {
-    if file.ends_with(".rt") {
-        return source
-            .lines()
-            .take(line)
-            .filter_map(contracts::function)
-            .last()
-            .map(str::to_owned);
-    }
-    if !file.ends_with(".antt") {
-        return None;
-    }
-    antt::declaration(source, line)
 }

@@ -72,3 +72,35 @@ fn reader_pump_helpers_are_private_to_bindings() {
         assert!(bindings.contains(method), "{method}");
     }
 }
+
+/// Only a name that `runtime.kt` declares is reserved.
+#[test]
+fn a_type_may_be_named_nursery() {
+    let named = |name: &str| {
+        let mut library = crate::read(
+            std::path::Path::new("../rattle/slab"),
+            crate::Caller::Kotlin,
+        )
+        .unwrap();
+        let objects = &mut library.api.objects;
+        let object = objects.iter_mut().find(|it| it.form == Form::Hidden);
+        *object.unwrap().path.last_mut().unwrap() = name.into();
+        super::files(&library)
+    };
+    let files = named("Nursery").unwrap();
+    let (_, bindings) = files
+        .iter()
+        .find(|(path, _)| *path == "kotlin/Bindings.kt")
+        .unwrap();
+    assert_eq!(
+        bindings.matches("class Nursery").count(),
+        2,
+        "it and its Ref"
+    );
+    assert_eq!(bindings.matches("class NurseryRef").count(), 1);
+    assert!(!include_str!("runtime.kt").contains("Nursery"));
+    assert_eq!(
+        named("Cleanup").unwrap_err(),
+        "duplicate Kotlin class Cleanup"
+    );
+}

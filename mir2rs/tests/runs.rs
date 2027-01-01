@@ -101,6 +101,35 @@ fn a_debug_build_stops_at_what_the_proof_excludes() {
     }
 }
 
+/// Return false only after seeing the intended refusal, never run a stale wasm file.
+fn compile_wasi(path: &Path, level: &str, simd: bool) -> bool {
+    static SAFE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        mir2rs::wasm_simd128_lshr_ok(Command::new("rustc"), "wasm32-wasip1").unwrap()
+    });
+    let mut rustc = Command::new("rustc");
+    rustc
+        .args(["--edition=2024", "--target=wasm32-wasip1", level, "main.rs"])
+        .current_dir(path);
+    if simd {
+        rustc.arg("-Ctarget-feature=+simd128");
+        if !*SAFE {
+            let output = rustc.output().unwrap();
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success()
+                    && errors.contains("https://github.com/kixel-ai/snek/issues/887"),
+                "{errors}"
+            );
+            return false;
+        }
+        rustc.args(["--cfg", "mir2rs_wasm_simd128_lshr_ok"]);
+    } else {
+        rustc.arg("-Ctarget-feature=-simd128");
+    }
+    succeeds(&mut rustc, path);
+    true
+}
+
 /// Even an unused lane must fit before a float can be converted without saturation.
 #[test]
 fn float_lane_bounds_are_checked_in_debug_and_on_wasm32() {
@@ -137,16 +166,9 @@ fn float_lane_bounds_are_checked_in_debug_and_on_wasm32() {
     "#;
     let (folder, program) = build(&mir, &["signed", "unsigned"], main);
     let path = folder.path();
-    succeeds(
-        Command::new("rustc").args([
-            "--edition=2024",
-            "--target=wasm32-wasip1",
-            "-O",
-            "-Ctarget-feature=+simd128",
-            "main.rs",
-        ]),
-        path,
-    );
+    if !compile_wasi(path, "-O", true) {
+        compile_wasi(path, "-O", false);
+    }
     for wasm in [false, true] {
         let command = || {
             if wasm {
@@ -170,6 +192,81 @@ fn float_lane_bounds_are_checked_in_debug_and_on_wasm32() {
                 !result.status.success() && errors.contains(reason),
                 "{arg}: {errors}"
             );
+        }
+    }
+}
+
+/// Even ordinary Rust loops can reach the same vector shifts. Keep the splat and amounts
+/// opaque at the call site, and compare with arithmetic in a wider type on the host.
+#[test]
+fn scalar_loops_shift_narrow_unsigned_values_on_wasm32() {
+    let mut main = String::from("use std::hint::black_box;\n");
+    let mut wanted = String::new();
+    for bits in [8, 16] {
+        let top = 1u32 << (bits - 1);
+        let mask = 2 * top - 1;
+        let amounts: Vec<u32> = (0..64).map(|i| (i * 7) % bits).collect();
+        for (kind, input) in [("constant", top), ("variable", 0xffff_8183)] {
+            let value = if kind == "constant" {
+                format!("{top}u{bits}")
+            } else {
+                format!("(x as u{bits})")
+            };
+            for (op, expression) in [
+                (
+                    "strict",
+                    format!("unsafe {{ rt::Int::shr({value}, k as u64) }}"),
+                ),
+                ("wrap", format!("{value}.wrapping_shr(k)")),
+                ("rotate", format!("{value}.rotate_right(k)")),
+                ("divide", format!("{value} / (1u{bits} << k)")),
+                ("wide", format!("(({value} as u32) >> k) as u{bits}")),
+            ] {
+                let name = format!("{op}_{kind}_{bits}");
+                main += &format!(
+                    r#"
+                    #[inline(never)]
+                    fn {name}(x: u32, by: &[u{bits}], out: &mut [u{bits}]) {{
+                        for (dst, amount) in out.iter_mut().zip(by) {{
+                            let k = (*amount & {last}) as u32;
+                            *dst = {expression};
+                        }}
+                    }}
+                    let mut out = [0; 64];
+                    {name}(black_box({input}), black_box(&{amounts:?}), &mut out);
+                    println!("{name} {{out:?}}");
+                "#,
+                    last = bits - 1
+                );
+                let x = input & mask;
+                let answers: Vec<_> = amounts
+                    .iter()
+                    .map(|k| {
+                        let low = x / (1 << k);
+                        if op == "rotate" {
+                            low | ((x << (bits - k)) & mask)
+                        } else {
+                            low
+                        }
+                    })
+                    .collect();
+                wanted += &format!("{name} {answers:?}\n");
+            }
+        }
+    }
+    let (folder, program) = build(
+        "fn identity(_0: u8) -> u8 { return _0 }",
+        &["identity"],
+        &main,
+    );
+    let path = folder.path();
+    assert_eq!(succeeds(&mut Command::new(program), path), wanted);
+    for level in ["-Copt-level=0", "-Copt-level=2", "-Copt-level=3"] {
+        for simd in [false, true] {
+            if compile_wasi(path, level, simd) {
+                let found = succeeds(Command::new("wasmtime").arg("main.wasm"), path);
+                assert_eq!(found, wanted, "{level} simd={simd}");
+            }
         }
     }
 }
@@ -252,11 +349,10 @@ fn lanes_shift_by_varying_amounts_on_wasm32() {
     let path = folder.path();
     assert_eq!(succeeds(&mut Command::new(program), path), wanted);
     for level in ["-Copt-level=0", "-Copt-level=3"] {
-        for features in ["-Ctarget-feature=-simd128", "-Ctarget-feature=+simd128"] {
-            let target = "--target=wasm32-wasip1";
-            let mut rustc = Command::new("rustc");
-            rustc.args(["--edition=2024", target, level, features, "main.rs"]);
-            succeeds(&mut rustc, path);
+        for simd in [false, true] {
+            if !compile_wasi(path, level, simd) {
+                continue;
+            }
             let found = succeeds(Command::new("wasmtime").arg("main.wasm"), path);
             let each = found.lines().zip(wanted.lines()).enumerate();
             let calls = values.len() * amounts.len();
@@ -264,7 +360,7 @@ fn lanes_shift_by_varying_amounts_on_wasm32() {
                 .filter(|(_, (own, right))| own != right)
                 .map(|(at, (own, right))| format!("{}: {own} and not {right}", entries[at / calls]))
                 .collect();
-            assert!(wrong.is_empty(), "{level} {features}: {wrong:#?}");
+            assert!(wrong.is_empty(), "{level} simd={simd}: {wrong:#?}");
             assert_eq!(found, wanted);
         }
     }
